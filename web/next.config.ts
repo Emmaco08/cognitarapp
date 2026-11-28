@@ -133,9 +133,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/static/:path*",
+        source: "/static/fonts/:path*",
         headers: [
           { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+        ],
+      },
+      {
+        source: "/static/css/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=300, must-revalidate" },
         ],
       },
       {

@@ -14,12 +14,12 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   return (
     <div className="pt-offline-root">
       <link rel="preload" href="/static/fonts/ui/PlusJakartaSans-Variable.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-      <link rel="stylesheet" href="/static/css/cognitara-web.css" />
-      <link rel="stylesheet" href="/static/css/cognitara-editorial-auth.css" />
-      <link rel="stylesheet" href="/static/css/cognitara-student-studio.css" />
-      <link rel="stylesheet" href="/static/css/cognitara-teacher-studio.css" />
-      <link rel="stylesheet" href="/static/css/cognitara-admin-studio.css" />
-      <link rel="stylesheet" href="/static/css/cognitara-offline-pages.css" />
+      <link rel="stylesheet" href="/static/css/cognitara-web.css?v=2.7.0" />
+      <link rel="stylesheet" href="/static/css/cognitara-editorial-auth.css?v=2.7.0" />
+      <link rel="stylesheet" href="/static/css/cognitara-student-studio.css?v=2.7.0" />
+      <link rel="stylesheet" href="/static/css/cognitara-teacher-studio.css?v=2.7.0" />
+      <link rel="stylesheet" href="/static/css/cognitara-admin-studio.css?v=2.7.0" />
+      <link rel="stylesheet" href="/static/css/cognitara-offline-pages.css?v=2.7.0" />
       <link rel="stylesheet" href="/katex/katex.min.css" />
       <script dangerouslySetInnerHTML={{ __html: OFFLINE_BOOT_SCRIPT }} />
       <PortalBodyClassSync />
