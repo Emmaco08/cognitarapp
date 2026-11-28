@@ -305,7 +305,13 @@ export function HqBroadcastsTab({
 
   const [announcement, setAnnouncement] = useState(settings.global_announcement || "");
   const [level, setLevel] = useState(settings.global_announcement_level || "info");
-  const [minVer, setMinVer] = useState(settings.min_desktop_version || "2.2.0");
+  const [minVer, setMinVer] = useState(settings.min_desktop_version || "2.0.0");
+  const [forceUpdate, setForceUpdate] = useState(Boolean(settings.force_desktop_update));
+  const [latestVer, setLatestVer] = useState(settings.latest_desktop_version || "2.9.0");
+  const [updateMsg, setUpdateMsg] = useState(settings.desktop_update_message || "");
+  const [releaseNotesText, setReleaseNotesText] = useState(() =>
+    (settings.desktop_release_notes || []).map((n) => `${n.type}: ${n.text}`).join("\n")
+  );
   const [maintMode, setMaintMode] = useState(Boolean(settings.maintenance_mode));
   const [maintMsg, setMaintMsg] = useState(settings.maintenance_message || "");
   const [allowSignup, setAllowSignup] = useState(Boolean(settings.allow_self_signup));
@@ -321,13 +327,29 @@ export function HqBroadcastsTab({
     setFreeTrialDays(String(settings.free_trial_days ?? 7));
     setAnnouncement(settings.global_announcement || "");
     setLevel(settings.global_announcement_level || "info");
-    setMinVer(settings.min_desktop_version || "2.2.0");
+    setMinVer(settings.min_desktop_version || "2.0.0");
+    setForceUpdate(Boolean(settings.force_desktop_update));
+    setLatestVer(settings.latest_desktop_version || "2.9.0");
+    setUpdateMsg(settings.desktop_update_message || "");
+    setReleaseNotesText((settings.desktop_release_notes || []).map((n) => `${n.type}: ${n.text}`).join("\n"));
     setMaintMode(Boolean(settings.maintenance_mode));
     setMaintMsg(settings.maintenance_message || "");
     setAllowSignup(Boolean(settings.allow_self_signup));
     setAllowCheckout(Boolean(settings.allow_paystack_checkout));
     setAllowTrial(Boolean(settings.allow_trial_activation));
   }, [settings]);
+
+  function parseReleaseNotesLines(raw: string) {
+    return raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const m = line.match(/^(new|improved|fixed)\s*:\s*(.+)$/i);
+        if (m) return { type: m[1].toLowerCase(), text: m[2].trim() };
+        return { type: "improved", text: line };
+      });
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -341,7 +363,11 @@ export function HqBroadcastsTab({
         free_trial_days: Math.max(1, Math.min(90, Math.floor(Number(freeTrialDays) || 7))),
         global_announcement: announcement,
         global_announcement_level: level,
-        min_desktop_version: minVer,
+        min_desktop_version: minVer.trim(),
+        force_desktop_update: forceUpdate,
+        latest_desktop_version: latestVer.trim().replace(/^v/i, ""),
+        desktop_update_message: updateMsg.trim(),
+        desktop_release_notes: parseReleaseNotesLines(releaseNotesText),
         maintenance_mode: maintMode,
         maintenance_message: maintMsg,
         allow_self_signup: allowSignup,
@@ -357,10 +383,10 @@ export function HqBroadcastsTab({
     <form onSubmit={save} style={{ display: "grid", gap: 18 }}>
       <div className="hq-head" style={{ marginBottom: 0 }}>
         <div>
-          <h1>Website banners, trials &amp; flags</h1>
-          <p>Control the landing page discount event pill, free trial availability and duration, desktop broadcasts, and platform access switches.</p>
+          <h1>Website banners, trials &amp; updates</h1>
+          <p>Control the landing page discount event pill, free trial policy, desktop force updates and release notes, broadcasts, and platform switches.</p>
         </div>
-        <button type="submit" className="btn btn--primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
+        <button type="submit" className="btn btn--primary" disabled={saving}>{saving ? "Saving..." : "Save changes"}</button>
       </div>
 
       {/* 1. Landing Page Hero Discount Event Pill */}
@@ -494,9 +520,82 @@ export function HqBroadcastsTab({
               value={freeTrialDays}
               onChange={(e) => setFreeTrialDays(e.target.value)}
             />
-            <span className="field-hint">Choose between 1 and 90 days (default 7 days).</span>
+            <span className="field-hint">Choose between 1 and 90 days (default 7 days). Single-use per PC and account.</span>
           </div>
         ) : null}
+      </section>
+
+      {/* 2b. Desktop Updates & Force Update Policy */}
+      <section className="card" style={{ display: "grid", gap: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 16 }}>Desktop app updates &amp; force update</h2>
+            <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-2)" }}>
+              Publish what is new in each release and optionally require schools on older versions to update before running exams.
+            </p>
+          </div>
+          <span className={`status-txt ${forceUpdate ? "status-txt--bad" : "status-txt--ok"}`}>
+            {forceUpdate ? "Force Update ACTIVE" : "Optional Update"}
+          </span>
+        </div>
+
+        <div className="hq-switch-row" style={{ paddingTop: 4 }}>
+          <div>
+            <strong>Force update on older desktop apps</strong>
+            <span>Blocks starting the exam server until the school installs version {latestVer || "2.9.0"} or newer.</span>
+          </div>
+          <input
+            type="checkbox"
+            checked={forceUpdate}
+            onChange={(e) => setForceUpdate(e.target.checked)}
+            style={{ width: 18, height: 18 }}
+          />
+        </div>
+
+        <div className="form-row">
+          <div className="field">
+            <label htmlFor="latestDesktopVer">Latest desktop version</label>
+            <input
+              id="latestDesktopVer"
+              className="mono"
+              value={latestVer}
+              onChange={(e) => setLatestVer(e.target.value)}
+              placeholder="2.9.0"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="minDesktopVer">Minimum allowed Studio version</label>
+            <input
+              id="minDesktopVer"
+              className="mono"
+              value={minVer}
+              onChange={(e) => setMinVer(e.target.value)}
+              placeholder="2.0.0"
+            />
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="desktopUpdMsg">Update notice message shown to schools</label>
+          <input
+            id="desktopUpdMsg"
+            value={updateMsg}
+            onChange={(e) => setUpdateMsg(e.target.value)}
+            placeholder="A new CogniTara Studio release with important fixes is ready."
+          />
+        </div>
+
+        <div className="field">
+          <label htmlFor="desktopReleaseNotes">Release highlights (one per line, optional prefix: new:, improved:, fixed:)</label>
+          <textarea
+            id="desktopReleaseNotes"
+            rows={4}
+            value={releaseNotesText}
+            onChange={(e) => setReleaseNotesText(e.target.value)}
+            placeholder={"new: CSV-first AI exam import for Gemini and ChatGPT\nimproved: Fully responsive student exam room with visible Submit button\nfixed: Section deletion and option contrast fixes"}
+          />
+          <span className="field-hint">Leave empty to automatically show the latest changelog highlights from cognitara.net/changelogs.</span>
+        </div>
       </section>
 
       {/* 3. Desktop Broadcasts & Platform Switches */}
@@ -505,18 +604,15 @@ export function HqBroadcastsTab({
         <div className="form-row">
           <div className="field">
             <label>Desktop banner message (leave blank to hide)</label>
-            <input value={announcement} onChange={(e) => setAnnouncement(e.target.value)} placeholder="Scheduled maintenance on Sunday 10 PM…" />
+            <input value={announcement} onChange={(e) => setAnnouncement(e.target.value)} placeholder="Scheduled maintenance on Sunday 10 PM..." />
           </div>
           <div className="field">
-            <label>Tone &amp; minimum Studio version</label>
-            <div className="form-row">
-              <select value={level} onChange={(e) => setLevel(e.target.value)}>
-                <option value="info">Info</option>
-                <option value="warning">Warning</option>
-                <option value="critical">Critical</option>
-              </select>
-              <input className="mono" value={minVer} onChange={(e) => setMinVer(e.target.value)} placeholder="2.8.0" />
-            </div>
+            <label>Banner tone</label>
+            <select value={level} onChange={(e) => setLevel(e.target.value)}>
+              <option value="info">Info</option>
+              <option value="warning">Warning</option>
+              <option value="critical">Critical</option>
+            </select>
           </div>
         </div>
 

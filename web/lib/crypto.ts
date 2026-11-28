@@ -118,7 +118,7 @@ export function signLicenseLease(params: {
   paidDurationSeconds: number | null;
   leaseSeconds: number;
 }): { payload: Record<string, unknown>; ed25519_sig: string } {
-  const normalizedTier = ["monthly", "termly", "annual", "lifetime", "custom"].includes(params.planTier)
+  const normalizedTier = ["trial", "monthly", "termly", "annual", "lifetime", "custom"].includes(params.planTier)
     ? params.planTier
     : "annual";
 

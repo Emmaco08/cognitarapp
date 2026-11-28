@@ -277,13 +277,36 @@ export async function POST(req: NextRequest) {
     `;
     const paymentId = paymentRows[0]?.id as string;
 
+    const optHwid = body.hwid_hash ? String(body.hwid_hash).trim().toLowerCase() : null;
+    const optDisplayHwid = body.display_hwid ? String(body.display_hwid).trim().slice(0, 64) : null;
+    const optHwComponents =
+      body.hw_component_hashes && typeof body.hw_component_hashes === "object"
+        ? (body.hw_component_hashes as Record<string, string>)
+        : null;
+    const optHostname = body.machine_hostname ? String(body.machine_hostname).trim().slice(0, 120) : null;
+    const optOsVersion = body.os_version ? String(body.os_version).trim().slice(0, 120) : null;
+
+    const customSeconds =
+      evalRes.code_type === "redeem" && promo.grant_duration_seconds && Number(promo.grant_duration_seconds) > 0
+        ? Number(promo.grant_duration_seconds)
+        : undefined;
+
     const { license, signed_lease } = await issueSignedLicenseForSchool({
       schoolId: targetSchoolId,
       planId: targetPlanId,
       paymentId,
       schoolNameOverride: schoolNameInput,
+      durationSecondsOverride: customSeconds,
       durationDaysOverride:
-        evalRes.code_type === "redeem" && promo.grant_duration_days ? Number(promo.grant_duration_days) : undefined,
+        !customSeconds && evalRes.code_type === "redeem" && promo.grant_duration_days
+          ? Number(promo.grant_duration_days)
+          : undefined,
+      planTierOverride: customSeconds ? "custom" : undefined,
+      hwidHash: optHwid,
+      displayHwid: optDisplayHwid,
+      hwComponentHashes: optHwComponents,
+      machineHostname: optHostname,
+      osVersion: optOsVersion,
     });
 
     await sql`

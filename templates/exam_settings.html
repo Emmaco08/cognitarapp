@@ -388,24 +388,6 @@
             <p>Configure exam settings, sections, and question groups</p>
         </div>
 
-        <!-- Smart Override Info Box -->
-        <div class="smart-override-info">
-            <i class="fas fa-lightbulb"></i>
-            <div class="info-content">
-                <h5>Smart Override System Active</h5>
-                <p>
-                    <strong>Class: {{ exam.class if exam else 'Not set' }} | Specialisation: {{ exam.specialisation_tag if exam else 'General' }}</strong><br>
-                    {% if exam and exam.specialisation_tag == 'General' %}
-                    <i class="fas fa-bullhorn"></i> <strong>General Mode:</strong> This exam will be visible to <strong>ALL students</strong> in {{ exam.class }} (Science, Art, and Commercial).
-                    {% elif exam %}
-                    <i class="fas fa-lock"></i> <strong>Restricted Mode:</strong> This exam is <strong>ONLY visible</strong> to {{ exam.specialisation_tag }} students in {{ exam.class }}.
-                    {% else %}
-                    "General" exams broadcast to all students in a class. Specific specialisations restrict visibility to that department only.
-                    {% endif %}
-                </p>
-            </div>
-        </div>
-
         <!-- Exam Settings Form -->
         <div class="card-custom">
             <div class="card-header-custom">
@@ -749,7 +731,8 @@
         }
         
         async function confirmDeleteSection() {
-            if (!pendingDeleteSectionId) return;
+            const targetId = pendingDeleteSectionId;
+            if (!targetId) return;
             
             const confirmBtn = document.getElementById('confirmDeleteBtn');
             const originalText = confirmBtn.innerHTML;
@@ -757,7 +740,7 @@
             confirmBtn.disabled = true;
             
             try {
-                const response = await fetch(`/teacher/exam_section/${pendingDeleteSectionId}/delete`, {
+                const response = await fetch(`/teacher/exam_section/${targetId}/delete`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });
@@ -766,7 +749,7 @@
                 if (data.success) {
                     closeDeleteModal();
                     showToast(data.message, 'success');
-                    document.getElementById(`section-card-${pendingDeleteSectionId}`)?.remove();
+                    document.getElementById(`section-card-${targetId}`)?.remove();
                     
                     if (document.querySelectorAll('.section-card').length === 0) {
                         document.getElementById('sectionsListContainer').innerHTML = `

@@ -92,6 +92,7 @@ export interface HqCodeRow {
   grant_plan_id: string | null;
   grant_plan_name?: string | null;
   grant_duration_days: number | null;
+  grant_duration_seconds?: number | null;
   applicable_plan_ids?: string[] | null;
   min_amount_ngn_kobo?: number | null;
   min_amount_usd_cents?: number | null;
@@ -127,6 +128,26 @@ function fmtNgn(kobo: number) {
   return `₦${(Number(kobo || 0) / 100).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
 }
 
+function fmtDurSec(secTotal: number | null | undefined): string {
+  const n = Math.max(0, Math.floor(Number(secTotal || 0)));
+  if (!n) return "";
+  let rem = n;
+  const y = Math.floor(rem / (365 * 86400)); rem -= y * 365 * 86400;
+  const mo = Math.floor(rem / (30 * 86400)); rem -= mo * 30 * 86400;
+  const d = Math.floor(rem / 86400); rem -= d * 86400;
+  const h = Math.floor(rem / 3600); rem -= h * 3600;
+  const m = Math.floor(rem / 60); rem -= m * 60;
+  const s = rem;
+  const parts: string[] = [];
+  if (y) parts.push(`${y}y`);
+  if (mo) parts.push(`${mo}mo`);
+  if (d) parts.push(`${d}d`);
+  if (h) parts.push(`${h}h`);
+  if (m) parts.push(`${m}m`);
+  if (s) parts.push(`${s}s`);
+  return parts.join(" ");
+}
+
 /* ==========================================================================
    1. SCHOOLS & ACCOUNTS (+ FRAUD & BANS FILTER) + SLIDE-OVER POWER DRAWER
    ========================================================================== */
@@ -148,9 +169,14 @@ export function HqSchoolsTab({
   const [selected, setSelected] = useState<HqSchoolRow | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Power Drawer controls
+  // Power Drawer controls (precision custom duration in years, months, days, hours, minutes, seconds)
   const [grantPlanId, setGrantPlanId] = useState(plans[0]?.id || "");
+  const [grantYears, setGrantYears] = useState("");
+  const [grantMonths, setGrantMonths] = useState("");
   const [grantDays, setGrantDays] = useState("");
+  const [grantHours, setGrantHours] = useState("");
+  const [grantMinutes, setGrantMinutes] = useState("");
+  const [grantSeconds, setGrantSeconds] = useState("");
   const [extendDays, setExtendDays] = useState("30");
   const [noticeText, setNoticeText] = useState("");
   const [noticeLevel, setNoticeLevel] = useState("info");
@@ -562,46 +588,90 @@ export function HqSchoolsTab({
 
             <div className="hq-section-block">
               <h3>Grant or extend licence</h3>
-              <div className="form-row">
-                <div className="field">
-                  <label>Plan</label>
-                  <select value={grantPlanId} onChange={(e) => setGrantPlanId(e.target.value)}>
-                    {plans.map((p) => (
-                      <option key={p.id} value={p.id}>{p.display_name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Custom days (blank = plan default)</label>
-                  <input type="number" min={1} value={grantDays} onChange={(e) => setGrantDays(e.target.value)} placeholder="Default" />
+              <div className="field">
+                <label>Plan</label>
+                <select value={grantPlanId} onChange={(e) => setGrantPlanId(e.target.value)}>
+                  {plans.map((p) => (
+                    <option key={p.id} value={p.id}>{p.display_name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field" style={{ marginTop: 10 }}>
+                <label>Custom precision duration (leave all blank for plan default)</label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 6 }}>
+                  <div>
+                    <input type="number" min={0} placeholder="0" value={grantYears} onChange={(e) => setGrantYears(e.target.value)} aria-label="Years" />
+                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Years</span>
+                  </div>
+                  <div>
+                    <input type="number" min={0} placeholder="0" value={grantMonths} onChange={(e) => setGrantMonths(e.target.value)} aria-label="Months" />
+                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Months</span>
+                  </div>
+                  <div>
+                    <input type="number" min={0} placeholder="0" value={grantDays} onChange={(e) => setGrantDays(e.target.value)} aria-label="Days" />
+                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Days</span>
+                  </div>
+                  <div>
+                    <input type="number" min={0} placeholder="0" value={grantHours} onChange={(e) => setGrantHours(e.target.value)} aria-label="Hours" />
+                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Hours</span>
+                  </div>
+                  <div>
+                    <input type="number" min={0} placeholder="0" value={grantMinutes} onChange={(e) => setGrantMinutes(e.target.value)} aria-label="Minutes" />
+                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Mins</span>
+                  </div>
+                  <div>
+                    <input type="number" min={0} placeholder="0" value={grantSeconds} onChange={(e) => setGrantSeconds(e.target.value)} aria-label="Seconds" />
+                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Secs</span>
+                  </div>
                 </div>
               </div>
-              <div className="hq-btn-row">
+              <div className="hq-btn-row" style={{ marginTop: 10 }}>
                 <button
                   type="button"
                   className="btn btn--primary btn--sm"
                   disabled={busy}
-                  onClick={() => void runAction("grant_license", { plan_id: grantPlanId, duration_days: grantDays || undefined })}
+                  onClick={() =>
+                    void runAction("grant_license", {
+                      plan_id: grantPlanId,
+                      duration_years: grantYears || undefined,
+                      duration_months: grantMonths || undefined,
+                      duration_days: grantDays || undefined,
+                      duration_hours: grantHours || undefined,
+                      duration_minutes: grantMinutes || undefined,
+                      duration_seconds: grantSeconds || undefined,
+                    })
+                  }
                 >
                   Grant licence
                 </button>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="btn btn--ok btn--sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction("extend_license", {
+                      duration_years: grantYears || undefined,
+                      duration_months: grantMonths || undefined,
+                      duration_days: grantDays || (grantYears || grantMonths || grantHours || grantMinutes || grantSeconds ? undefined : Number(extendDays || 30)),
+                      duration_hours: grantHours || undefined,
+                      duration_minutes: grantMinutes || undefined,
+                      duration_seconds: grantSeconds || undefined,
+                    })
+                  }
+                >
+                  + Extend active licence
+                </button>
+                <div style={{ display: "flex", gap: 6, alignItems: "center", marginLeft: "auto" }}>
                   <input
                     type="number"
                     min={1}
                     max={3650}
                     value={extendDays}
                     onChange={(e) => setExtendDays(e.target.value)}
-                    style={{ width: 72, height: 32, padding: "0 8px", borderRadius: 7, border: "1px solid var(--border-2)", background: "var(--field)", color: "var(--ink)" }}
+                    title="Quick extend days when custom duration is blank"
+                    style={{ width: 64, height: 32, padding: "0 8px", borderRadius: 7, border: "1px solid var(--border-2)", background: "var(--field)", color: "var(--ink)" }}
                   />
-                  <button
-                    type="button"
-                    className="btn btn--ok btn--sm"
-                    disabled={busy}
-                    onClick={() => void runAction("extend_license", { days: Number(extendDays || 30) })}
-                  >
-                    + Extend days
-                  </button>
+                  <span style={{ fontSize: 11, color: "var(--ink-3)" }}>default d</span>
                 </div>
               </div>
             </div>
@@ -998,7 +1068,12 @@ export function HqCodesTab({
   const [discountKind, setDiscountKind] = useState("percent");
   const [discountValue, setDiscountValue] = useState("20");
   const [grantPlanId, setGrantPlanId] = useState(plans[0]?.id || "");
+  const [grantYears, setGrantYears] = useState("");
+  const [grantMonths, setGrantMonths] = useState("");
   const [grantDays, setGrantDays] = useState("");
+  const [grantHours, setGrantHours] = useState("");
+  const [grantMinutes, setGrantMinutes] = useState("");
+  const [grantSeconds, setGrantSeconds] = useState("");
   const [applicablePlanIds, setApplicablePlanIds] = useState<string[]>([]);
   const [minAmountNgn, setMinAmountNgn] = useState("");
   const [minAmountUsd, setMinAmountUsd] = useState("");
@@ -1123,6 +1198,12 @@ export function HqCodesTab({
           discount_value: Number(discountValue || 0),
           grant_plan_id: codeType === "redeem" ? grantPlanId : undefined,
           grant_duration_days: grantDays.trim() ? Number(grantDays) : undefined,
+          duration_years: codeType === "redeem" && grantYears.trim() ? Number(grantYears) : undefined,
+          duration_months: codeType === "redeem" && grantMonths.trim() ? Number(grantMonths) : undefined,
+          duration_days: codeType === "redeem" && grantDays.trim() ? Number(grantDays) : undefined,
+          duration_hours: codeType === "redeem" && grantHours.trim() ? Number(grantHours) : undefined,
+          duration_minutes: codeType === "redeem" && grantMinutes.trim() ? Number(grantMinutes) : undefined,
+          duration_seconds: codeType === "redeem" && grantSeconds.trim() ? Number(grantSeconds) : undefined,
           applicable_plan_ids: codeType === "discount" ? applicablePlanIds : [],
           min_amount_ngn: codeType === "discount" && minAmountNgn.trim() ? Number(minAmountNgn) : 0,
           min_amount_usd: codeType === "discount" && minAmountUsd.trim() ? Number(minAmountUsd) : 0,
@@ -1315,7 +1396,13 @@ export function HqCodesTab({
                         </td>
                         <td className="mono" style={{ fontSize: 12.5 }}>
                           {c.code_type === "redeem"
-                            ? `${c.grant_plan_name || "Licence"}${c.grant_duration_days ? ` (${c.grant_duration_days}d)` : ""}`
+                            ? `${c.grant_plan_name || "Licence"}${
+                                c.grant_duration_seconds
+                                  ? ` (${fmtDurSec(c.grant_duration_seconds)})`
+                                  : c.grant_duration_days
+                                  ? ` (${c.grant_duration_days}d)`
+                                  : ""
+                              }`
                             : c.discount_kind === "percent"
                             ? `${c.discount_value}% off`
                             : `${c.discount_kind === "fixed_usd" ? "$" : "₦"}${Number(c.discount_value).toLocaleString()} off`}
@@ -1473,7 +1560,7 @@ export function HqCodesTab({
                   </div>
                 </>
               ) : (
-                <div className="form-row">
+                <div style={{ display: "grid", gap: 12 }}>
                   <div className="field">
                     <label>Plan granted</label>
                     <select value={grantPlanId} onChange={(e) => setGrantPlanId(e.target.value)}>
@@ -1483,8 +1570,33 @@ export function HqCodesTab({
                     </select>
                   </div>
                   <div className="field">
-                    <label>Override days (optional)</label>
-                    <input type="number" min={1} value={grantDays} onChange={(e) => setGrantDays(e.target.value)} placeholder="Plan default" />
+                    <label>Custom precision duration (leave all blank for plan default)</label>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 6 }}>
+                      <div>
+                        <input type="number" min={0} placeholder="0" value={grantYears} onChange={(e) => setGrantYears(e.target.value)} aria-label="Years" />
+                        <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Years</span>
+                      </div>
+                      <div>
+                        <input type="number" min={0} placeholder="0" value={grantMonths} onChange={(e) => setGrantMonths(e.target.value)} aria-label="Months" />
+                        <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Months</span>
+                      </div>
+                      <div>
+                        <input type="number" min={0} placeholder="0" value={grantDays} onChange={(e) => setGrantDays(e.target.value)} aria-label="Days" />
+                        <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Days</span>
+                      </div>
+                      <div>
+                        <input type="number" min={0} placeholder="0" value={grantHours} onChange={(e) => setGrantHours(e.target.value)} aria-label="Hours" />
+                        <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Hours</span>
+                      </div>
+                      <div>
+                        <input type="number" min={0} placeholder="0" value={grantMinutes} onChange={(e) => setGrantMinutes(e.target.value)} aria-label="Minutes" />
+                        <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Mins</span>
+                      </div>
+                      <div>
+                        <input type="number" min={0} placeholder="0" value={grantSeconds} onChange={(e) => setGrantSeconds(e.target.value)} aria-label="Seconds" />
+                        <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-3)", marginTop: 2 }}>Secs</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}

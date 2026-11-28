@@ -53,12 +53,19 @@ export async function POST(
       );
     }
 
-    // 1. GRANT / ISSUE LICENSE INSTANTLY
+    // 1. GRANT / ISSUE LICENSE INSTANTLY (supports precision years/months/days/hours/minutes/seconds)
     if (action === "grant_license") {
       const planId = String(body.plan_id || "").trim();
-      const customDays = body.duration_days !== undefined && body.duration_days !== "" && body.duration_days !== null
-        ? Number(body.duration_days)
-        : undefined;
+      const { computeCustomDurationSeconds, formatDurationHuman } = await import("@/lib/platform");
+      const customSeconds = computeCustomDurationSeconds({
+        totalSeconds: body.duration_seconds_total,
+        years: body.duration_years,
+        months: body.duration_months,
+        days: body.duration_days,
+        hours: body.duration_hours,
+        minutes: body.duration_minutes,
+        seconds: body.duration_seconds,
+      });
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(planId)) {
         return NextResponse.json({ ok: false, error: "invalid_plan", message: "Select a valid plan to grant." }, { status: 400 });
       }
@@ -76,8 +83,10 @@ export async function POST(
         schoolId: school.id,
         planId,
         paymentId: payRows[0]?.id as string,
-        durationDaysOverride: customDays,
+        durationSecondsOverride: customSeconds ?? undefined,
+        planTierOverride: customSeconds ? "custom" : undefined,
       });
+      const durText = customSeconds ? ` (${formatDurationHuman(customSeconds)})` : "";
       await logDeveloperAudit({
         actorUserId: hq.user.id,
         actorEmail: hq.user.email,
@@ -85,18 +94,30 @@ export async function POST(
         targetType: "school",
         targetId: school.id,
         ipAddress: ip,
-        details: { license_key: license.license_key, plan_id: planId, custom_days: customDays ?? null, reason },
+        details: { license_key: license.license_key, plan_id: planId, custom_seconds: customSeconds ?? null, reason },
       });
       return NextResponse.json({
         ok: true,
-        message: `Issued licence ${license.license_key} for ${school.school_name}.`,
+        message: `Issued licence ${license.license_key}${durText} for ${school.school_name}.`,
         license_key: license.license_key,
+        expires_at: license.expires_at,
       });
     }
 
-    // 2. EXTEND ACTIVE LICENSE BY N BONUS DAYS
+    // 2. EXTEND ACTIVE LICENSE BY CUSTOM PRECISION DURATION (OR BONUS DAYS)
     if (action === "extend_license") {
-      const days = Math.max(1, Math.min(3650, Math.floor(Number(body.days || 30))));
+      const { computeCustomDurationSeconds, formatDurationHuman } = await import("@/lib/platform");
+      const customSec = computeCustomDurationSeconds({
+        totalSeconds: body.duration_seconds_total,
+        years: body.duration_years,
+        months: body.duration_months,
+        days: body.duration_days ?? body.days,
+        hours: body.duration_hours,
+        minutes: body.duration_minutes,
+        seconds: body.duration_seconds,
+      });
+      const addSeconds = customSec || 30 * 86400;
+      const bonusDaysRounded = Math.max(0, Math.round(addSeconds / 86400));
       const lics = await sql`
         SELECT * FROM licenses WHERE school_id = ${school.id}::uuid AND status IN ('active', 'issued', 'expired')
         ORDER BY created_at DESC LIMIT 1
@@ -106,18 +127,18 @@ export async function POST(
       }
       const lic = lics[0] as Record<string, any>;
       const baseTime = lic.expires_at ? Math.max(Date.now(), new Date(lic.expires_at).getTime()) : Date.now();
-      const nextExpires = new Date(baseTime + days * 86400 * 1000).toISOString();
+      const nextExpires = new Date(baseTime + addSeconds * 1000).toISOString();
       await sql`
         UPDATE licenses
         SET expires_at = ${nextExpires}::timestamptz,
-            bonus_days_total = bonus_days_total + ${days},
+            bonus_days_total = bonus_days_total + ${bonusDaysRounded},
             status = CASE WHEN status = 'expired' THEN 'active' ELSE status END,
             updated_at = NOW()
         WHERE id = ${lic.id}::uuid
       `;
       await sql`
         INSERT INTO school_bans_audit (school_id, license_id, actor_hq_user_id, action, reason, metadata_json)
-        VALUES (${school.id}::uuid, ${lic.id}::uuid, ${hq.user.id}::uuid, 'grant_bonus_days', ${reason}, ${JSON.stringify({ days })}::jsonb)
+        VALUES (${school.id}::uuid, ${lic.id}::uuid, ${hq.user.id}::uuid, 'grant_bonus_days', ${reason}, ${JSON.stringify({ add_seconds: addSeconds, bonus_days: bonusDaysRounded })}::jsonb)
       `;
       await logDeveloperAudit({
         actorUserId: hq.user.id,
@@ -126,9 +147,9 @@ export async function POST(
         targetType: "license",
         targetId: lic.id,
         ipAddress: ip,
-        details: { school_name: school.school_name, days, new_expires_at: nextExpires, reason },
+        details: { school_name: school.school_name, add_seconds: addSeconds, new_expires_at: nextExpires, reason },
       });
-      return NextResponse.json({ ok: true, message: `Extended licence by +${days} days (new expiry: ${nextExpires.slice(0, 10)}).` });
+      return NextResponse.json({ ok: true, message: `Extended licence by +${formatDurationHuman(addSeconds)} (new expiry: ${nextExpires.slice(0, 19).replace("T", " ")} UTC).` });
     }
 
     // 3. REMOTE REVOKE LICENSE (BURNS SIGNED ED25519 TOMBSTONE)

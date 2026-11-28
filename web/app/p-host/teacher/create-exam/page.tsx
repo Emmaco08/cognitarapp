@@ -251,7 +251,7 @@ export default function TeacherCreateExamPage() {
               <div className="tc-card__head">
                 <div className="tc-card__title">
                   <h3>Audience Visibility</h3>
-                  <p>Smart Override rules preview</p>
+                  <p>Class and stream visibility preview</p>
                 </div>
                 <span className={`tc-pill ${!targetClass ? "" : specialisation === "General" ? "tc-pill--ok" : "tc-pill--accent"}`}>
                   {!targetClass ? "Pending" : specialisation === "General" ? "General" : "Restricted"}

@@ -28,6 +28,7 @@ import { HqLoginGate } from "@/components/hq/HqLoginGate";
 import { HqPaymentRow, HqPaymentsKpis, HqPaymentsTab } from "@/components/hq/HqPaymentsTab";
 import { HqPaymentSettingsTab, HqSettingsData } from "@/components/hq/HqPaymentSettingsTab";
 import { HqCodeRow, HqCodesTab, HqPlanRow, HqPlansTab, HqRedemptionRow, HqSchoolRow, HqSchoolsTab } from "@/components/hq/HqSchoolsAndPlansTabs";
+import { HqErrorReportsTab } from "@/components/hq/HqErrorReportsTab";
 import {
   HqBackupsTab,
   HqBroadcastsTab,
@@ -51,6 +52,7 @@ type TabId =
   | "payment_settings"
   | "codes"
   | "backups"
+  | "error_reports"
   | "broadcasts"
   | "emails"
   | "security"
@@ -67,7 +69,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", group: "Overview", label: "Dashboard", icon: <IconLayout size={15} /> },
   { id: "cms", group: "Website", label: "Website CMS", icon: <IconFileText size={15} /> },
   { id: "reviews", group: "Website", label: "Reviews & ratings", icon: <IconStar size={15} /> },
-  { id: "broadcasts", group: "Website", label: "Banners, trials & flags", icon: <IconMegaphone size={15} /> },
+  { id: "broadcasts", group: "Website", label: "Banners, trials & updates", icon: <IconMegaphone size={15} /> },
   { id: "schools", group: "Schools", label: "Schools & accounts", icon: <IconUsers size={15} /> },
   { id: "download_leads", group: "Schools", label: "Download leads", icon: <IconDownload size={15} /> },
   { id: "referrals", group: "Schools", label: "Referrals & payouts", icon: <IconGift size={15} /> },
@@ -77,6 +79,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "payment_settings", group: "Money", label: "Payment settings", icon: <IconSettings size={15} /> },
   { id: "codes", group: "Money", label: "Redeem & promo codes", icon: <IconGift size={15} /> },
   { id: "backups", group: "App control", label: "Cloud exam backups", icon: <IconCloud size={15} /> },
+  { id: "error_reports", group: "App control", label: "Error reports", icon: <IconBan size={15} /> },
   { id: "emails", group: "System", label: "Emails & OTP", icon: <IconMail size={15} /> },
   { id: "security", group: "System", label: "Staff & 2FA security", icon: <IconShield size={15} /> },
   { id: "audit", group: "System", label: "Audit log", icon: <IconList size={15} /> },
@@ -490,6 +493,8 @@ export default function DeveloperHqPage() {
           ) : null}
 
           {tab === "backups" ? <HqBackupsTab onToast={showToast} /> : null}
+
+          {tab === "error_reports" ? <HqErrorReportsTab onToast={showToast} /> : null}
 
           {tab === "broadcasts" && settings ? (
             <HqBroadcastsTab settings={settings} onSaveSettings={saveSettings} />

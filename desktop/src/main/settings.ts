@@ -267,6 +267,7 @@ export function defaultSettings(): StudioSettings {
     theme: "light",
     startWithWindows: true,
     autoStartServer: false,
+    autoUpdate: true,
     port: 5000,
     lanOnly: true,
     backupSchedule: "30m",

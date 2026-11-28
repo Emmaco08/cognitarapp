@@ -117,8 +117,12 @@ export async function POST(req: NextRequest) {
     const issuedAtIso = new Date(lic.issued_at || Date.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
     const expiresAtIso = lic.expires_at ? new Date(lic.expires_at).toISOString().replace(/\.\d{3}Z$/, "Z") : null;
     const paidDurationSeconds = expiresAtIso
-      ? Math.max(86400, Math.floor((new Date(expiresAtIso).getTime() - new Date(issuedAtIso).getTime()) / 1000))
+      ? Math.max(1, Math.floor((new Date(expiresAtIso).getTime() - new Date(issuedAtIso).getTime()) / 1000))
       : null;
+    const rawLeaseSeconds = Number(lic.lease_seconds || (lic.plan_lease_days || 30) * 86400);
+    const effectiveLeaseSeconds = paidDurationSeconds
+      ? Math.min(rawLeaseSeconds, Math.max(1, paidDurationSeconds))
+      : rawLeaseSeconds;
 
     const leaseEnvelope = signLicenseLease({
       licenseId: lic.id,
@@ -132,7 +136,7 @@ export async function POST(req: NextRequest) {
       issuedAtIso,
       expiresAtIso,
       paidDurationSeconds,
-      leaseSeconds: Number(lic.lease_seconds || (lic.plan_lease_days || 30) * 86400),
+      leaseSeconds: effectiveLeaseSeconds,
     });
 
     await sql`

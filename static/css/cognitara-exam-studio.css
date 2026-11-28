@@ -383,20 +383,39 @@ body.ct-exam-studio .progress-text {
 
 /* ==========================================================================
    2. TWO-COLUMN MONOCHROME EXAMINATION WORKSPACE (.main-content Grid)
-   Left: Distraction-free Question Reading Sheet
-   Right (.exam-rail): Sticky Command Column with
-     1. Previous / Next Dock AT THE VERY TOP (immediately visible above palette!)
-     2. Question Navigator Palette with Monochrome Legend
-     3. Submit Exam Action CTA
+   Viewport-locked & fluidly responsive across all laptop/desktop sizes:
+     - Left: Question Reading Sheet (scales cleanly with viewport)
+     - Right (.exam-rail): Exact viewport-bounded Command Column where
+       1. Question Controls (Previous / Next)
+       2. Question Navigator Palette (auto-sizing, internal smooth scroll)
+       3. Submit Exam CTA
+       are ALWAYS 100% visible on screen simultaneously.
    ========================================================================== */
+body.ct-exam-studio {
+  --ex-top-offset: clamp(92px, 13.5vh, 114px);
+  --ex-footer-h: 36px;
+  --ex-rail-w: clamp(260px, 24vw, 316px);
+  --ex-rail-gap: clamp(8px, 1.3vh, 12px);
+  --ex-rail-pad: clamp(10px, 1.6vh, 15px);
+  --ex-tile-h: clamp(28px, 4.1vh, 36px);
+  --ex-tile-gap: clamp(5px, 0.85vh, 8px);
+  --ex-nav-h: clamp(34px, 4.8vh, 44px);
+  --ex-submit-h: clamp(38px, 5.2vh, 48px);
+  --ex-card-py: clamp(16px, 2.8vh, 28px);
+  --ex-card-px: clamp(18px, 2.6vw, 34px);
+  --ex-q-fs: clamp(15px, 0.9vw + 0.55vh + 4px, 18.5px);
+  --ex-opt-py: clamp(9px, 1.45vh, 15px);
+  --ex-opt-gap: clamp(7px, 1.1vh, 11px);
+}
+
 body.ct-exam-studio .main-content {
   max-width: 1200px !important;
-  margin: 114px auto 72px !important;
-  padding: 0 28px !important;
+  margin: var(--ex-top-offset) auto calc(var(--ex-footer-h) + 16px) !important;
+  padding: 0 clamp(14px, 2.2vw, 28px) !important;
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 316px !important;
-  column-gap: 24px !important;
-  row-gap: 16px !important;
+  grid-template-columns: minmax(0, 1fr) var(--ex-rail-w) !important;
+  column-gap: clamp(14px, 2vw, 24px) !important;
+  row-gap: 14px !important;
   align-items: start !important;
 }
 body.ct-exam-studio #questionsContainer {
@@ -404,16 +423,19 @@ body.ct-exam-studio #questionsContainer {
   min-width: 0;
 }
 
-/* Sticky Right-Hand Exam Command Rail */
+/* Sticky Viewport-Bounded Right-Hand Exam Command Rail */
 body.ct-exam-studio .exam-rail {
   grid-column: 2 !important;
   position: sticky !important;
-  top: 114px !important;
+  top: var(--ex-top-offset) !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 12px !important;
-  max-height: calc(100vh - 160px) !important;
+  gap: var(--ex-rail-gap) !important;
+  height: calc(100dvh - var(--ex-top-offset) - var(--ex-footer-h) - 12px) !important;
+  max-height: calc(100dvh - var(--ex-top-offset) - var(--ex-footer-h) - 12px) !important;
   min-width: 0;
+  overflow-x: clip !important;
+  overflow-y: hidden !important;
 }
 
 /* Previous / Next Card - Right-Hand Side ABOVE Question Palette */
@@ -424,13 +446,14 @@ body.ct-exam-studio .nav-buttons {
   right: auto !important;
   bottom: auto !important;
   z-index: auto !important;
+  flex: none !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: stretch !important;
-  gap: 10px !important;
+  gap: clamp(6px, 1vh, 10px) !important;
   margin: 0 !important;
-  padding: 15px 16px 14px !important;
-  border-radius: 18px !important;
+  padding: var(--ex-rail-pad) !important;
+  border-radius: 16px !important;
   background: var(--ex-surface) !important;
   border: 1px solid var(--ex-line-2) !important;
   backdrop-filter: none !important;
@@ -453,7 +476,7 @@ body.ct-exam-studio .nav-rail-eyebrow {
 }
 body.ct-exam-studio .nav-rail-pos {
   font-family: var(--ct-mono) !important;
-  font-size: 11.5px !important;
+  font-size: 11px !important;
   font-weight: 700 !important;
   font-variant-numeric: tabular-nums !important;
   color: var(--ex-ink) !important;
@@ -473,9 +496,9 @@ body.ct-exam-studio .nav-rail-hint {
   justify-content: center !important;
   gap: 6px !important;
   font-family: var(--ct-mono) !important;
-  font-size: 10.5px !important;
+  font-size: 10px !important;
   color: var(--ex-ink-3) !important;
-  padding-top: 2px !important;
+  padding-top: 1px !important;
 }
 body.ct-exam-studio .nav-rail-hint kbd {
   font-family: var(--ct-mono) !important;
@@ -494,13 +517,14 @@ body.ct-exam-studio .palette-container {
   top: auto !important;
   display: flex !important;
   flex-direction: column !important;
-  flex: 1 1 auto !important;
-  min-height: 224px !important;
-  max-height: clamp(232px, calc(100vh - 304px), 440px) !important;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: hidden !important;
   background: var(--ex-surface) !important;
   border: 1px solid var(--ex-line-2) !important;
-  border-radius: 18px !important;
-  padding: 15px 16px 14px !important;
+  border-radius: 16px !important;
+  padding: var(--ex-rail-pad) !important;
   margin: 0 !important;
   box-shadow: var(--ex-shadow) !important;
 }
@@ -510,13 +534,14 @@ body.ct-exam-studio .palette-legend {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  gap: 8px !important;
-  padding: 6px 10px !important;
-  margin-bottom: 10px !important;
-  border-radius: 10px !important;
+  flex: none !important;
+  gap: 6px !important;
+  padding: clamp(4px, 0.7vh, 6px) 9px !important;
+  margin-bottom: clamp(6px, 1vh, 10px) !important;
+  border-radius: 9px !important;
   background: var(--ex-well) !important;
   border: 1px solid var(--ex-line) !important;
-  font-size: 11px !important;
+  font-size: clamp(10px, 1.35vh, 11px) !important;
   font-weight: 560 !important;
   color: var(--ex-ink-2) !important;
 }
@@ -527,8 +552,8 @@ body.ct-exam-studio .palette-legend-item {
   white-space: nowrap !important;
 }
 body.ct-exam-studio .palette-swatch {
-  width: 10px !important;
-  height: 10px !important;
+  width: 9px !important;
+  height: 9px !important;
   border-radius: 3px !important;
   display: inline-block !important;
   flex: none !important;
@@ -546,21 +571,25 @@ body.ct-exam-studio .palette-swatch--unanswered {
   border: 1px solid var(--ex-line-2) !important;
 }
 
-/* Submit Exam Button - Anchored Cleanly Inside Right Rail */
+/* Submit Exam Button - Always Visible & Anchored Inside Right Rail */
 body.ct-exam-studio .submit-btn {
   position: static !important;
   bottom: auto !important;
   right: auto !important;
   width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
   z-index: auto !important;
-  height: 50px !important;
+  height: var(--ex-submit-h) !important;
+  padding: 0 12px !important;
+  margin-top: 0 !important;
   flex: none !important;
-  border-radius: 14px !important;
+  border-radius: 13px !important;
   border: 1.5px solid var(--ex-ink) !important;
   background: var(--ex-surface) !important;
   color: var(--ex-ink) !important;
   font-family: var(--ct-font) !important;
-  font-size: 14px !important;
+  font-size: clamp(12.5px, 1.7vh, 14px) !important;
   font-weight: 680 !important;
   letter-spacing: -0.01em;
   cursor: pointer;
@@ -586,8 +615,8 @@ body.ct-exam-studio .submit-btn:active { transform: scale(0.985); }
 body.ct-exam-studio .question-card {
   background: var(--ex-surface) !important;
   border: 1px solid var(--ex-line-2) !important;
-  border-radius: 20px !important;
-  padding: 30px 36px 34px !important;
+  border-radius: 18px !important;
+  padding: var(--ex-card-py) var(--ex-card-px) !important;
   margin: 0 !important;
   box-shadow: var(--ex-shadow) !important;
   color: var(--ex-ink) !important;
@@ -605,8 +634,8 @@ body.ct-exam-studio .question-header {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 20px !important;
-  padding-bottom: 14px !important;
+  margin-bottom: clamp(12px, 2vh, 20px) !important;
+  padding-bottom: clamp(9px, 1.4vh, 14px) !important;
   border-bottom: 1px solid var(--ex-line) !important;
 }
 body.ct-exam-studio .question-number {
@@ -674,18 +703,18 @@ body.ct-exam-studio .passage-expand-cta {
 
 /* Generous High-Legibility Question Stem + Stacked Image Media */
 body.ct-exam-studio .question-text {
-  font-size: 18.5px !important;
+  font-size: var(--ex-q-fs) !important;
   font-weight: 540 !important;
-  line-height: 1.66 !important;
+  line-height: 1.58 !important;
   letter-spacing: -0.012em;
   color: var(--ex-ink) !important;
-  margin-bottom: 24px !important;
+  margin-bottom: clamp(14px, 2.2vh, 24px) !important;
 }
 body.ct-exam-studio .question-image,
 body.ct-exam-studio .passage-image {
   display: block !important;
   max-width: 100% !important;
-  max-height: 220px !important;
+  max-height: clamp(135px, 24vh, 220px) !important;
   width: auto !important;
   height: auto !important;
   object-fit: contain !important;
@@ -706,7 +735,7 @@ body.ct-exam-studio .image-enlarge-hint {
   color: var(--ex-ink-2) !important;
   font-size: 11.5px !important;
   font-weight: 560 !important;
-  margin: 0 0 18px 0 !important;
+  margin: 0 0 14px 0 !important;
   text-decoration: none !important;
 }
 body.ct-exam-studio .image-enlarge-hint:hover {
@@ -724,7 +753,7 @@ body.ct-exam-studio .question-text .frac-num {
 /* Tactile A/B/C/D Keycap MCQ Option Cards with Crisp Monochrome Check Indicator */
 body.ct-exam-studio .options-container {
   display: grid !important;
-  gap: 11px !important;
+  gap: var(--ex-opt-gap) !important;
   counter-reset: ct-opt;
 }
 body.ct-exam-studio .radio-option {
@@ -732,9 +761,9 @@ body.ct-exam-studio .radio-option {
   counter-increment: ct-opt;
   display: flex !important;
   align-items: center !important;
-  gap: 14px !important;
-  padding: 15px 46px 15px 16px !important;
-  border-radius: 14px !important;
+  gap: clamp(10px, 1.3vw, 14px) !important;
+  padding: var(--ex-opt-py) 44px var(--ex-opt-py) clamp(12px, 1.4vw, 16px) !important;
+  border-radius: 13px !important;
   border: 1.5px solid var(--ex-line-2) !important;
   background: var(--ex-well) !important;
   color: var(--ex-ink) !important;
@@ -748,14 +777,14 @@ body.ct-exam-studio .radio-option {
 body.ct-exam-studio .radio-option::before {
   content: counter(ct-opt, upper-alpha);
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: clamp(26px, 3.4vh, 30px);
+  height: clamp(26px, 3.4vh, 30px);
   border-radius: 8px;
   border: 1px solid var(--ex-line-2);
   background: var(--ex-surface);
   color: var(--ex-ink-2);
   font-family: var(--ct-mono);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   display: inline-grid;
   place-items: center;
@@ -765,10 +794,10 @@ body.ct-exam-studio .radio-option::before {
 body.ct-exam-studio .radio-option::after {
   content: "";
   position: absolute;
-  right: 16px;
+  right: 15px;
   top: 50%;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   border: 1.5px solid var(--ex-line-2);
   background: transparent;
@@ -813,26 +842,40 @@ body.ct-exam-studio .radio-option input[type="radio"] {
 }
 body.ct-exam-studio .radio-option label {
   flex: 1;
-  font-size: 15.5px !important;
-  line-height: 1.56 !important;
+  min-width: 0;
+  font-size: clamp(13.5px, 1.5vh + 4px, 15.5px) !important;
+  line-height: 1.5 !important;
   color: var(--ex-ink) !important;
   cursor: pointer;
   margin: 0 !important;
+}
+body.ct-exam-studio .radio-option label p,
+body.ct-exam-studio .radio-option label div {
+  margin: 0 !important;
+  display: inline !important;
+  color: inherit !important;
+}
+body.ct-exam-studio .radio-option label .katex-display {
+  display: inline-block !important;
+  margin: 0 !important;
+  text-align: left !important;
 }
 
 /* Previous / Next Navigation Buttons (Inside Right Rail Above Palette) */
 body.ct-exam-studio .nav-btn {
   width: 100% !important;
-  height: 44px !important;
-  padding: 0 14px !important;
-  border-radius: 11px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: var(--ex-nav-h) !important;
+  padding: 0 10px !important;
+  border-radius: 10px !important;
   font-family: var(--ct-font) !important;
-  font-size: 13.5px !important;
+  font-size: clamp(12.5px, 1.55vh, 13.5px) !important;
   font-weight: 660 !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 7px;
+  gap: 6px;
   cursor: pointer;
   transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, border-color 160ms ease, opacity 160ms ease !important;
 }
@@ -852,6 +895,7 @@ body.ct-exam-studio .nav-btn-secondary {
   body.ct-exam-studio .nav-btn-secondary:hover:not(:disabled) {
     background: var(--ex-elevated) !important;
     border-color: var(--ex-line-3) !important;
+    color: var(--ex-ink) !important;
   }
 }
 body.ct-exam-studio .nav-btn-primary {
@@ -863,6 +907,7 @@ body.ct-exam-studio .nav-btn-primary {
 @media (hover: hover) and (pointer: fine) {
   body.ct-exam-studio .nav-btn-primary:hover:not(:disabled) {
     background: var(--ex-cta-hover) !important;
+    color: var(--ex-cta-ink) !important;
     filter: none !important;
     transform: translateY(-1px);
   }
@@ -874,11 +919,11 @@ body.ct-exam-studio .palette-title {
   align-items: center !important;
   justify-content: space-between !important;
   flex: none !important;
-  font-size: 13px !important;
+  font-size: clamp(12px, 1.5vh, 13px) !important;
   font-weight: 700 !important;
   letter-spacing: -0.01em !important;
   color: var(--ex-ink) !important;
-  margin-bottom: 10px !important;
+  margin-bottom: clamp(6px, 1vh, 10px) !important;
   padding-bottom: 0 !important;
   border-bottom: 0 !important;
 }
@@ -909,12 +954,12 @@ body.ct-exam-studio .palette-buttons {
   display: grid !important;
   grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
   align-content: start !important;
-  gap: 8px !important;
+  gap: var(--ex-tile-gap) !important;
   overflow-y: auto !important;
-  flex: 1 1 auto !important;
+  flex: 1 1 0 !important;
   min-height: 0 !important;
-  padding: 5px 6px 8px 5px !important;
-  scroll-padding-block: 16px !important;
+  padding: 4px 5px 6px 4px !important;
+  scroll-padding-block: 14px !important;
   scrollbar-width: thin !important;
   scrollbar-color: var(--ex-line-2) transparent !important;
 }
@@ -935,24 +980,29 @@ body.ct-exam-studio .palette-btn {
   position: relative !important;
   width: 100% !important;
   min-width: 0 !important;
-  min-height: 36px !important;
-  height: 36px !important;
+  min-height: var(--ex-tile-h) !important;
+  height: var(--ex-tile-h) !important;
   display: inline-grid !important;
   place-items: center !important;
   padding: 0 !important;
-  border-radius: 9px !important;
+  border-radius: 8px !important;
   font-family: var(--ct-mono) !important;
   font-variant-numeric: tabular-nums !important;
-  font-size: 12.5px !important;
+  font-size: clamp(11px, 1.45vh, 12.5px) !important;
   font-weight: 640 !important;
   line-height: 1 !important;
   border: 1px solid var(--ex-line-2) !important;
   cursor: pointer;
   transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease !important;
 }
-body.ct-exam-studio .palette-btn:hover {
+body.ct-exam-studio .palette-btn:not(.current):hover {
   border-color: var(--ex-ink) !important;
   color: var(--ex-ink) !important;
+}
+body.ct-exam-studio .palette-btn.current:hover {
+  background: var(--ex-cta-hover) !important;
+  border-color: var(--ex-cta-hover) !important;
+  color: var(--ex-cta-ink) !important;
 }
 body.ct-exam-studio .palette-btn:active {
   transform: scale(0.95) !important;
@@ -967,16 +1017,6 @@ body.ct-exam-studio .palette-btn.answered {
   color: var(--ex-ink) !important;
   font-weight: 740 !important;
 }
-body.ct-exam-studio .palette-btn.answered::after {
-  content: "";
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ex-ink);
-}
 body.ct-exam-studio .palette-btn.current {
   background: var(--ex-cta-bg) !important;
   border-color: var(--ex-cta-bg) !important;
@@ -985,9 +1025,6 @@ body.ct-exam-studio .palette-btn.current {
   font-weight: 780 !important;
   transform: none !important;
   z-index: 2;
-}
-body.ct-exam-studio .palette-btn.current::after {
-  background: var(--ex-cta-ink);
 }
 
 /* Dedicated Non-Overlapping Bottom Status Rail */
@@ -2245,6 +2282,70 @@ body.ct-exam-studio .toast-close { color: var(--ex-ink-3) !important; }
   }
 }
 
+/* Dynamic Compact Laptop / Small Desktop Scaling (height <= 740px or width <= 1160px) */
+@media (min-width: 961px) and (max-height: 760px) {
+  body.ct-exam-studio {
+    --ex-top-offset: 92px;
+    --ex-rail-gap: 8px;
+    --ex-rail-pad: 11px;
+    --ex-tile-h: 30px;
+    --ex-tile-gap: 5px;
+    --ex-nav-h: 36px;
+    --ex-submit-h: 40px;
+    --ex-card-py: 18px;
+    --ex-opt-py: 10px;
+    --ex-opt-gap: 8px;
+  }
+  body.ct-exam-studio .fixed-header {
+    padding: 7px 24px !important;
+  }
+  body.ct-exam-studio .nav-rail-hint {
+    display: none !important;
+  }
+}
+
+@media (min-width: 961px) and (max-height: 640px) {
+  body.ct-exam-studio {
+    --ex-top-offset: 84px;
+    --ex-rail-gap: 6px;
+    --ex-rail-pad: 9px;
+    --ex-tile-h: 26px;
+    --ex-tile-gap: 4px;
+    --ex-nav-h: 32px;
+    --ex-submit-h: 36px;
+    --ex-card-py: 14px;
+    --ex-opt-py: 8px;
+    --ex-opt-gap: 6px;
+    --ex-q-fs: 15px;
+  }
+  body.ct-exam-studio .fixed-header {
+    padding: 5px 20px !important;
+  }
+  body.ct-exam-studio .palette-legend {
+    padding: 3px 7px !important;
+    margin-bottom: 5px !important;
+  }
+  body.ct-exam-studio .palette-title {
+    margin-bottom: 5px !important;
+  }
+  body.ct-exam-studio .question-header {
+    margin-bottom: 10px !important;
+    padding-bottom: 8px !important;
+  }
+  body.ct-exam-studio .question-text {
+    margin-bottom: 12px !important;
+  }
+}
+
+@media (min-width: 961px) and (max-width: 1140px) {
+  body.ct-exam-studio {
+    --ex-rail-w: 256px;
+    --ex-card-px: 20px;
+    --ex-tile-h: 29px;
+    --ex-tile-gap: 5px;
+  }
+}
+
 /* Responsive Collapse (Tablets & Mobile <= 960px) */
 @media (max-width: 960px) {
   body.ct-exam-studio .main-content {
@@ -2256,7 +2357,9 @@ body.ct-exam-studio .toast-close { color: var(--ex-ink-3) !important; }
   body.ct-exam-studio .exam-rail {
     grid-column: 1 !important;
     position: static !important;
+    height: auto !important;
     max-height: none !important;
+    overflow: visible !important;
   }
   /* On small mobile screens, dock Previous / Next flush above the bottom status bar so students never have to scroll to navigate */
   body.ct-exam-studio .nav-buttons {
@@ -2279,10 +2382,11 @@ body.ct-exam-studio .toast-close { color: var(--ex-ink-3) !important; }
     display: none !important;
   }
   body.ct-exam-studio .palette-container {
-    max-height: none !important;
+    flex: none !important;
+    max-height: 260px !important;
   }
   body.ct-exam-studio .fixed-header { padding: 10px 16px !important; }
-  body.ct-exam-studio .question-card { padding: 22px 18px !important; }
+  body.ct-exam-studio .question-card { padding: 20px 16px !important; }
 }
 @media (max-width: 600px) {
   body.ct-exam-studio .main-content { margin-top: 176px !important; }

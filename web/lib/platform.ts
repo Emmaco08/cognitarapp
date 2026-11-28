@@ -9,6 +9,11 @@ import {
 
 export type PaystackFeeMode = "merchant" | "customer_added" | "paystack_checkout";
 
+export interface DesktopReleaseNoteItem {
+  type: "new" | "improved" | "fixed";
+  text: string;
+}
+
 export interface PlatformSettingsRow {
   // Active resolved Paystack keys (based on paystack_mode)
   paystack_public_key: string;
@@ -50,6 +55,10 @@ export interface PlatformSettingsRow {
   maintenance_mode: boolean;
   maintenance_message: string;
   min_desktop_version: string;
+  force_desktop_update: boolean;
+  latest_desktop_version: string;
+  desktop_update_message: string;
+  desktop_release_notes: DesktopReleaseNoteItem[];
   global_announcement: string;
   global_announcement_level: string;
   allow_self_signup: boolean;
@@ -63,7 +72,113 @@ export interface PlatformSettingsRow {
   updated_at: string | null;
 }
 
+let v290SchemaPromise: Promise<void> | null = null;
+
+/** Idempotent runtime auto-migration for v2.9.0 Neon tables and columns. */
+export async function ensureV290Schema(): Promise<void> {
+  if (!v290SchemaPromise) {
+    v290SchemaPromise = (async () => {
+      const sql = getSql();
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS force_desktop_update BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS latest_desktop_version TEXT NOT NULL DEFAULT '2.9.0'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS desktop_update_message TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS desktop_release_notes_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS grant_duration_seconds BIGINT DEFAULT NULL`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS trial_claims (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          hwid_hash TEXT NOT NULL,
+          user_id UUID REFERENCES users_hq(id) ON DELETE SET NULL,
+          school_id UUID REFERENCES schools(id) ON DELETE SET NULL,
+          license_id UUID REFERENCES licenses(id) ON DELETE SET NULL,
+          app_version TEXT NOT NULL DEFAULT '',
+          ip_address TEXT NOT NULL DEFAULT '',
+          claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_trial_claims_hwid ON trial_claims(hwid_hash)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_trial_claims_user ON trial_claims(user_id) WHERE user_id IS NOT NULL`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_trial_claims_school ON trial_claims(school_id) WHERE school_id IS NOT NULL`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS error_reports (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID REFERENCES schools(id) ON DELETE SET NULL,
+          user_id UUID REFERENCES users_hq(id) ON DELETE SET NULL,
+          school_name TEXT NOT NULL DEFAULT '',
+          school_email TEXT NOT NULL DEFAULT '',
+          category TEXT NOT NULL DEFAULT 'bug',
+          subject TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL,
+          app_version TEXT NOT NULL DEFAULT '',
+          os_info TEXT NOT NULL DEFAULT '',
+          diagnostics_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'investigating', 'resolved', 'dismissed')),
+          hq_note TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_error_reports_created ON error_reports(created_at DESC)`;
+    })().catch((err) => {
+      v290SchemaPromise = null;
+      console.error("ensureV290Schema error:", err);
+    });
+  }
+  await v290SchemaPromise;
+}
+
+export function computeCustomDurationSeconds(parts: {
+  years?: unknown;
+  months?: unknown;
+  days?: unknown;
+  hours?: unknown;
+  minutes?: unknown;
+  seconds?: unknown;
+  totalSeconds?: unknown;
+}): number | null {
+  const direct = Number(parts.totalSeconds ?? 0);
+  if (Number.isFinite(direct) && direct > 0) {
+    return Math.min(100 * 365 * 86400, Math.floor(direct));
+  }
+  const y = Math.max(0, Math.floor(Number(parts.years || 0) || 0));
+  const mo = Math.max(0, Math.floor(Number(parts.months || 0) || 0));
+  const d = Math.max(0, Math.floor(Number(parts.days || 0) || 0));
+  const h = Math.max(0, Math.floor(Number(parts.hours || 0) || 0));
+  const mi = Math.max(0, Math.floor(Number(parts.minutes || 0) || 0));
+  const s = Math.max(0, Math.floor(Number(parts.seconds || 0) || 0));
+  const total = y * 365 * 86400 + mo * 30 * 86400 + d * 86400 + h * 3600 + mi * 60 + s;
+  if (total <= 0) return null;
+  return Math.min(100 * 365 * 86400, total);
+}
+
+export function formatDurationHuman(totalSeconds: number | null | undefined): string {
+  const secTotal = Math.max(0, Math.floor(Number(totalSeconds || 0)));
+  if (!secTotal) return "";
+  let rem = secTotal;
+  const years = Math.floor(rem / (365 * 86400));
+  rem -= years * 365 * 86400;
+  const months = Math.floor(rem / (30 * 86400));
+  rem -= months * 30 * 86400;
+  const days = Math.floor(rem / 86400);
+  rem -= days * 86400;
+  const hours = Math.floor(rem / 3600);
+  rem -= hours * 3600;
+  const minutes = Math.floor(rem / 60);
+  rem -= minutes * 60;
+  const seconds = rem;
+
+  const parts: string[] = [];
+  if (years) parts.push(`${years}y`);
+  if (months) parts.push(`${months}mo`);
+  if (days) parts.push(`${days}d`);
+  if (hours) parts.push(`${hours}h`);
+  if (minutes) parts.push(`${minutes}m`);
+  if (seconds) parts.push(`${seconds}s`);
+  return parts.join(" ");
+}
+
 export async function getPlatformSettings(): Promise<PlatformSettingsRow> {
+  await ensureV290Schema();
   const sql = getSql();
   await sql`INSERT INTO platform_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING`;
   const rows = await sql`SELECT * FROM platform_settings WHERE id = 1 LIMIT 1`;
@@ -99,6 +214,23 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRow> {
   const rawFeeMode = String(r.paystack_fee_mode || "merchant");
   const paystackFeeMode: PaystackFeeMode =
     rawFeeMode === "customer_added" || rawFeeMode === "paystack_checkout" ? rawFeeMode : "merchant";
+
+  const rawNotes = Array.isArray(r.desktop_release_notes_json) ? r.desktop_release_notes_json : [];
+  const desktopReleaseNotes: DesktopReleaseNoteItem[] = rawNotes
+    .map((item: any) => {
+      if (typeof item === "string" && item.trim()) {
+        return { type: "improved" as const, text: item.trim() };
+      }
+      if (item && typeof item === "object" && String(item.text || "").trim()) {
+        const t = String(item.type || "improved").toLowerCase();
+        return {
+          type: (t === "new" || t === "fixed" ? t : "improved") as "new" | "improved" | "fixed",
+          text: String(item.text).trim().slice(0, 260),
+        };
+      }
+      return null;
+    })
+    .filter(Boolean) as DesktopReleaseNoteItem[];
 
   return {
     paystack_public_key: activePublic,
@@ -137,6 +269,10 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRow> {
     maintenance_mode: Boolean(r.maintenance_mode),
     maintenance_message: String(r.maintenance_message || ""),
     min_desktop_version: String(r.min_desktop_version || "2.0.0"),
+    force_desktop_update: Boolean(r.force_desktop_update),
+    latest_desktop_version: String(r.latest_desktop_version || "2.9.0").trim(),
+    desktop_update_message: String(r.desktop_update_message || "").trim(),
+    desktop_release_notes: desktopReleaseNotes,
     global_announcement: String(r.global_announcement || ""),
     global_announcement_level: String(r.global_announcement_level || "info"),
     allow_self_signup: r.allow_self_signup !== false,
@@ -229,6 +365,10 @@ export function toPublicPlatformDirectives(s: PlatformSettingsRow) {
     maintenance_mode: s.maintenance_mode,
     maintenance_message: s.maintenance_message,
     min_desktop_version: s.min_desktop_version,
+    force_desktop_update: s.force_desktop_update,
+    latest_desktop_version: s.latest_desktop_version,
+    desktop_update_message: s.desktop_update_message,
+    desktop_release_notes: s.desktop_release_notes,
     global_announcement: s.global_announcement,
     global_announcement_level: s.global_announcement_level,
     allow_self_signup: s.allow_self_signup,
@@ -341,6 +481,7 @@ export async function evaluatePromoCode(params: {
   schoolId?: string | null;
   email?: string | null;
 }): Promise<PromoEvalResult> {
+  await ensureV290Schema();
   const code = String(params.rawCode || "").trim().toUpperCase();
   if (!code) {
     return { valid: false, error: "empty_code", message: "Please enter a code." };
@@ -409,6 +550,12 @@ export async function evaluatePromoCode(params: {
       currency === "USD"
         ? Number(promo.grant_plan_price_usd_cents || 0)
         : Number(promo.grant_plan_price_ngn_kobo || 0);
+    const customSec = promo.grant_duration_seconds ? Number(promo.grant_duration_seconds) : null;
+    const durationDesc = customSec
+      ? formatDurationHuman(customSec)
+      : promo.grant_duration_days
+      ? `${promo.grant_duration_days} days`
+      : "";
     return {
       valid: true,
       promo,
@@ -422,13 +569,14 @@ export async function evaluatePromoCode(params: {
             slug: promo.grant_plan_slug,
             display_name: promo.grant_plan_name,
             duration_days: promo.grant_duration_days ?? promo.grant_plan_duration_days,
+            duration_seconds: customSec,
             plan_tier: promo.grant_plan_tier || "annual",
             lease_days: promo.grant_plan_lease_days || 30,
             max_devices: promo.grant_plan_max_devices || 1,
           }
         : null,
       message: `100% Free Voucher · Grants ${promo.grant_plan_name || "CogniTara Licence"}${
-        promo.grant_duration_days ? ` (${promo.grant_duration_days} days)` : ""
+        durationDesc ? ` (${durationDesc})` : ""
       }`,
     };
   }
@@ -509,6 +657,8 @@ export async function issueSignedLicenseForSchool(params: {
   paymentId?: string | null;
   schoolNameOverride?: string | null;
   durationDaysOverride?: number | null;
+  durationSecondsOverride?: number | null;
+  planTierOverride?: string | null;
   bonusDays?: number;
   hwidHash?: string | null;
   displayHwid?: string | null;
@@ -537,16 +687,25 @@ export async function issueSignedLicenseForSchool(params: {
   const now = new Date();
   const issuedAtIso = now.toISOString().replace(/\.\d{3}Z$/, "Z");
 
-  const baseDays =
-    params.durationDaysOverride !== undefined ? params.durationDaysOverride : plan.duration_days;
-  const totalDays = baseDays === null || baseDays === undefined ? null : Math.max(1, Number(baseDays) + Number(params.bonusDays || 0));
+  let paidDurationSeconds: number | null = null;
+  if (params.durationSecondsOverride !== undefined && params.durationSecondsOverride !== null && Number(params.durationSecondsOverride) > 0) {
+    paidDurationSeconds = Math.max(1, Math.floor(Number(params.durationSecondsOverride)) + Math.max(0, Number(params.bonusDays || 0)) * 86400);
+  } else {
+    const baseDays =
+      params.durationDaysOverride !== undefined ? params.durationDaysOverride : plan.duration_days;
+    const totalDays = baseDays === null || baseDays === undefined ? null : Math.max(1, Number(baseDays) + Number(params.bonusDays || 0));
+    paidDurationSeconds = totalDays === null ? null : Math.round(totalDays * 86400);
+  }
+
   const expiresAtIso =
-    totalDays === null
+    paidDurationSeconds === null
       ? null
-      : new Date(now.getTime() + totalDays * 86400 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const paidDurationSeconds = totalDays === null ? null : totalDays * 86400;
-  const leaseSeconds = Math.max(1, Number(plan.lease_days || 30)) * 86400;
-  const planTier = String(plan.plan_tier || plan.billing_cycle || "annual").toLowerCase();
+      : new Date(now.getTime() + paidDurationSeconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const baseLeaseSeconds = Math.max(1, Number(plan.lease_days || 30)) * 86400;
+  const leaseSeconds = paidDurationSeconds !== null
+    ? Math.min(baseLeaseSeconds, Math.max(1, paidDurationSeconds))
+    : baseLeaseSeconds;
+  const planTier = String(params.planTierOverride || plan.plan_tier || plan.billing_cycle || "annual").toLowerCase();
   const maxDevices = Math.max(1, Number(plan.max_devices || 1));
 
   const cleanHwid = params.hwidHash && /^[0-9a-f]{64}$/i.test(params.hwidHash) ? params.hwidHash.toLowerCase() : null;

@@ -753,3 +753,45 @@ CREATE TABLE IF NOT EXISTS app_feedback (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_app_feedback_created ON app_feedback(created_at DESC);
+
+-- 28. v2.9.0: Desktop Update Policy (Force Update & Release Notes), Precision Durations, Single-Use Trial Claims, and Error Reports
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS force_desktop_update BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS latest_desktop_version TEXT NOT NULL DEFAULT '2.9.0';
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS desktop_update_message TEXT NOT NULL DEFAULT '';
+ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS desktop_release_notes_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS grant_duration_seconds BIGINT DEFAULT NULL;
+
+CREATE TABLE IF NOT EXISTS trial_claims (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    hwid_hash TEXT NOT NULL,
+    user_id UUID REFERENCES users_hq(id) ON DELETE SET NULL,
+    school_id UUID REFERENCES schools(id) ON DELETE SET NULL,
+    license_id UUID REFERENCES licenses(id) ON DELETE SET NULL,
+    app_version TEXT NOT NULL DEFAULT '',
+    ip_address TEXT NOT NULL DEFAULT '',
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_trial_claims_hwid ON trial_claims(hwid_hash);
+CREATE INDEX IF NOT EXISTS idx_trial_claims_user ON trial_claims(user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_trial_claims_school ON trial_claims(school_id) WHERE school_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS error_reports (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    school_id UUID REFERENCES schools(id) ON DELETE SET NULL,
+    user_id UUID REFERENCES users_hq(id) ON DELETE SET NULL,
+    school_name TEXT NOT NULL DEFAULT '',
+    school_email TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'bug',
+    subject TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL,
+    app_version TEXT NOT NULL DEFAULT '',
+    os_info TEXT NOT NULL DEFAULT '',
+    diagnostics_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'investigating', 'resolved', 'dismissed')),
+    hq_note TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_error_reports_created ON error_reports(created_at DESC);
+

@@ -91,6 +91,10 @@ async function buildSettingsResponse(req: NextRequest) {
     maintenance_mode: s.maintenance_mode,
     maintenance_message: s.maintenance_message,
     min_desktop_version: s.min_desktop_version,
+    force_desktop_update: s.force_desktop_update,
+    latest_desktop_version: s.latest_desktop_version,
+    desktop_update_message: s.desktop_update_message,
+    desktop_release_notes: s.desktop_release_notes,
     global_announcement: s.global_announcement,
     global_announcement_level: s.global_announcement_level,
     allow_self_signup: s.allow_self_signup,
@@ -202,6 +206,34 @@ export async function PUT(req: NextRequest) {
     const maintenanceMode = body.maintenance_mode !== undefined ? Boolean(body.maintenance_mode) : cur.maintenance_mode;
     const maintenanceMsg = body.maintenance_message !== undefined ? String(body.maintenance_message || "").trim().slice(0, 400) : cur.maintenance_message;
     const minVersion = body.min_desktop_version !== undefined ? String(body.min_desktop_version || "2.0.0").trim().slice(0, 24) : cur.min_desktop_version;
+    const forceDesktopUpdate = body.force_desktop_update !== undefined ? Boolean(body.force_desktop_update) : cur.force_desktop_update;
+    const latestDesktopVersion =
+      body.latest_desktop_version !== undefined
+        ? String(body.latest_desktop_version || "2.9.0").trim().replace(/^v/i, "").slice(0, 24)
+        : cur.latest_desktop_version;
+    const desktopUpdateMessage =
+      body.desktop_update_message !== undefined
+        ? String(body.desktop_update_message || "").trim().slice(0, 400)
+        : cur.desktop_update_message;
+    let desktopReleaseNotes = cur.desktop_release_notes;
+    if (Array.isArray(body.desktop_release_notes)) {
+      desktopReleaseNotes = body.desktop_release_notes
+        .map((item: any) => {
+          if (typeof item === "string" && item.trim()) {
+            return { type: "improved" as const, text: item.trim().slice(0, 260) };
+          }
+          if (item && typeof item === "object" && String(item.text || "").trim()) {
+            const t = String(item.type || "improved").toLowerCase();
+            return {
+              type: (t === "new" || t === "fixed" ? t : "improved") as "new" | "improved" | "fixed",
+              text: String(item.text).trim().slice(0, 260),
+            };
+          }
+          return null;
+        })
+        .filter(Boolean)
+        .slice(0, 30) as typeof cur.desktop_release_notes;
+    }
     const announcement = body.global_announcement !== undefined ? String(body.global_announcement || "").trim().slice(0, 500) : cur.global_announcement;
     const announcementLevel = ["info", "warning", "critical", "promo"].includes(String(body.global_announcement_level || ""))
       ? String(body.global_announcement_level)
@@ -262,6 +294,10 @@ export async function PUT(req: NextRequest) {
           maintenance_mode = ${maintenanceMode},
           maintenance_message = ${maintenanceMsg},
           min_desktop_version = ${minVersion},
+          force_desktop_update = ${forceDesktopUpdate},
+          latest_desktop_version = ${latestDesktopVersion},
+          desktop_update_message = ${desktopUpdateMessage},
+          desktop_release_notes_json = ${JSON.stringify(desktopReleaseNotes)}::jsonb,
           global_announcement = ${announcement},
           global_announcement_level = ${announcementLevel},
           allow_self_signup = ${allowSelfSignup},

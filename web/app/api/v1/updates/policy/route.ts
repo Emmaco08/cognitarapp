@@ -1,0 +1,76 @@
+import { NextResponse } from "next/server";
+import { getPlatformSettings, type DesktopReleaseNoteItem } from "@/lib/platform";
+import { CHANGELOG_RELEASES } from "@/lib/site-content";
+import { LATEST_WINDOWS_RELEASE } from "@/lib/releases";
+
+export const dynamic = "force-dynamic";
+
+function buildFallbackNotes(targetVersion: string): { title: string; notes: DesktopReleaseNoteItem[] } {
+  const cleanTarget = targetVersion.replace(/^v/i, "");
+  const matched =
+    CHANGELOG_RELEASES.find((r) => r.version.replace(/^v/i, "") === cleanTarget) ||
+    CHANGELOG_RELEASES[0];
+  if (!matched) {
+    return {
+      title: `CogniTara Studio ${cleanTarget}`,
+      notes: [
+        { type: "improved", text: "Stability, speed, and security improvements across CogniTara Studio." },
+      ],
+    };
+  }
+  const notes: DesktopReleaseNoteItem[] = [];
+  for (const text of matched.newItems || []) notes.push({ type: "new", text });
+  for (const text of matched.improvedItems || []) notes.push({ type: "improved", text });
+  for (const text of matched.fixedItems || []) notes.push({ type: "fixed", text });
+  return { title: matched.title, notes };
+}
+
+/**
+ * Public Desktop Update & Onboarding Policy endpoint.
+ * Used by CogniTara Studio Desktop on launch, periodic checks, and onboarding to know:
+ * - Latest version + release changelog highlights (new features, improvements, bug fixes)
+ * - Whether HQ Admin has activated Force Update or raised min_desktop_version
+ * - Whether HQ Admin currently permits Free Trial activation and for how many days
+ */
+export async function GET() {
+  try {
+    const s = await getPlatformSettings();
+    const latestVersion = (s.latest_desktop_version || LATEST_WINDOWS_RELEASE.version || "2.9.0").replace(/^v/i, "");
+    const fallback = buildFallbackNotes(latestVersion);
+    const releaseNotes = s.desktop_release_notes.length > 0 ? s.desktop_release_notes : fallback.notes;
+
+    return NextResponse.json({
+      ok: true,
+      latest_version: latestVersion,
+      min_desktop_version: (s.min_desktop_version || "2.0.0").replace(/^v/i, ""),
+      force_update: Boolean(s.force_desktop_update),
+      force_message:
+        s.desktop_update_message ||
+        "A required CogniTara Studio update is available. Update now to continue running exams.",
+      release_title: fallback.title,
+      release_notes: releaseNotes,
+      allow_trial_activation: Boolean(s.allow_trial_activation),
+      free_trial_days: Math.max(1, Number(s.free_trial_days || 7)),
+      download_url: "https://cognitara.net/api/v1/download/windows",
+      release_url: `https://github.com/Emmaco08/cognitarapp/releases/tag/v${latestVersion}`,
+      checked_at: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error("Updates policy GET error:", err);
+    const fallback = buildFallbackNotes(LATEST_WINDOWS_RELEASE.version);
+    return NextResponse.json({
+      ok: true,
+      latest_version: LATEST_WINDOWS_RELEASE.version,
+      min_desktop_version: "2.0.0",
+      force_update: false,
+      force_message: "",
+      release_title: fallback.title,
+      release_notes: fallback.notes,
+      allow_trial_activation: true,
+      free_trial_days: 7,
+      download_url: "https://cognitara.net/api/v1/download/windows",
+      release_url: LATEST_WINDOWS_RELEASE.releaseUrl,
+      checked_at: new Date().toISOString(),
+    });
+  }
+}

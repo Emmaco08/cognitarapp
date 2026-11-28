@@ -193,7 +193,10 @@ def api_internal_license_recheck():
 def api_internal_license_start_trial():
     data = request.get_json(silent=True) or {}
     guard = _get_guard()
-    res = guard.activate_trial(school_name=data.get("school_name"))
+    res = guard.activate_trial(
+        school_name=data.get("school_name"),
+        duration_days=data.get("duration_days"),
+    )
     code = 200 if res.get("ok") else 400
     return jsonify(res), code
 

@@ -823,24 +823,33 @@ def edit_ce_question(question_id):
     return render_template("ce_edit_question.html", question=question)
 
 
-@admin_ce_bp.route("/admin/ce_question/<int:question_id>/delete")
+@admin_ce_bp.route("/admin/ce_question/<int:question_id>/delete", methods=["GET", "POST"])
 def delete_ce_question(question_id):
+    is_ajax = request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest" or "application/json" in request.headers.get("Accept", "")
     if "admin_id" not in session:
-        return redirect("/")
-    
+        return ({"success": False, "error": "Unauthorized"}, 401) if is_ajax else redirect("/")
+
     conn = get_db_connection()
     question = conn.execute("SELECT section_id, image FROM ce_questions WHERE id=?", (question_id,)).fetchone()
+    if not question:
+        conn.close()
+        return ({"success": False, "error": "Question not found"}, 404) if is_ajax else redirect("/admin/common_entrance")
     section_id = question["section_id"]
-    
+
     if question["image"]:
         img_path = get_upload_path(question["image"])
         if os.path.exists(img_path):
-            os.remove(img_path)
-    
+            try:
+                os.remove(img_path)
+            except Exception:
+                pass
+
     conn.execute("DELETE FROM ce_questions WHERE id=?", (question_id,))
     conn.commit()
     conn.close()
-    
+
+    if is_ajax:
+        return {"success": True, "message": "Question deleted"}
     return redirect(f"/admin/ce_section/{section_id}/questions")
 
 

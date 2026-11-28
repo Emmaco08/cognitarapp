@@ -114,6 +114,7 @@ jobs:
             tests/test_portal_fixes_v223.py `
             tests/test_disaster_recovery.py `
             tests/test_portal_merge_online.py `
+            tests/test_v290_full_scale.py `
             -v
 
       - name: Run Rust unit tests for custom setup app
@@ -379,17 +380,18 @@ jobs:
           $latestYml = (Resolve-Path "desktop/release/latest.yml").Path
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $notes = @'
-          CogniTara Studio __VER__ - Dedicated Cloud Workspace, Clean Backups vs Cloud Separation & Post-Stop Feedback Flow
+          CogniTara Studio __VER__ - Responsive Exam Room, CSV AI Exam Import, Auto-Update & HQ Force-Update, Single-Use Trials & Onboarding Merge
 
           ### Downloads
           - **Recommended Direct Installer:** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
           - **In-App Auto-Updater Channel:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically by CogniTara Studio's built-in updater).
 
           ### What's New & Fixed in __VER__
-          - **Dedicated Cloud Workspace (Cloud to this PC):** Replaced the old `Cloud & rate` page with a focused `Cloud` screen dedicated strictly to the `portal.cognitara.net` online exam session and pulling cloud updates down into this PC. View incoming online exams, newly authored questions, pending student results, and roster updates, then import them with one click (automatically saving a local safety backup first).
-          - **Full Cloud-to-PC Delta Merge:** Importing from Cloud now merges online exams, exam sections, reading passages/question groups, newly added or edited questions on both new and existing offline exams, teacher and student accounts, and student exam scores/responses idempotently into SQLite.
-          - **Clear Separation Between Backups (Up) and Cloud (Down):** `Backups` is now focused purely on local backups and sending encrypted backups up to Cloud (`This PC to Cloud`), while all online portal controls, cloud imports, and full cloud snapshot restores live in `Cloud`.
-          - **Smart Post-Stop Rating & Improvement Prompts:** Removed static rating cards from the Cloud screen. After a server session stops cleanly, schools occasionally see a concise prompt to rate CogniTara Studio; once rated, the rating dialog stops permanently and switches to occasional "What do you think we need to improve on our app?" suggestion prompts synced directly to CogniTara HQ.
+          - **Auto-Update Toggle, HQ Force Update & What's New Cards:** Schools can turn automatic updates on or off in Settings. When enabled, updates download automatically with an informing progress banner; when disabled, an Update Reminder modal shows What's New & Bug Fixes. HQ can enforce mandatory updates via a non-dismissible Update Gate.
+          - **Report an Error to HQ:** Added an in-app Report an Error form in Desktop Settings that attaches app version, hardware ID, and OS context and routes reports directly to the CogniTara HQ Error Reports console.
+          - **Admin-Controlled Single-Use Trial, Custom Precision Durations & Onboarding Merge:** Removed the hardcoded 14-day trial. Free trials are controlled from CogniTara HQ and locked permanently per computer and Cloud account (surviving uninstalls/reinstalls). HQ can issue licences and redeem codes down to exact Years, Months, Days, Hours, Minutes, and Seconds. Onboarding now supports Redeem Codes alongside Licence Keys and includes a Returning School `exam.db` Merge step.
+          - **CSV-First AI Exam Import:** Teachers on both the offline LAN server and `portal.cognitara.net` can download a sample CSV or copy a ready-made AI prompt for Gemini/ChatGPT, then upload or paste the CSV to build multi-section exams in seconds.
+          - **Responsive Student Exam Room & Clean Monochrome Teacher UI:** Exam navigation, question palette (with answered indicator dot removed), and Submit Exam dynamically scale to remain 100% visible simultaneously on every desktop viewport. Removed the Smart Override card, fixed Option D alignment, fixed instant section/question delete without reload, fixed black-on-black contrast bugs globally, removed the personal profile badge from Desktop Studio, and redesigned Teacher Live Technical Support.
           '@.Replace("__VER__", $pkgVer)
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

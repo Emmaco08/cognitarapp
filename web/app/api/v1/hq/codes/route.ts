@@ -117,8 +117,24 @@ export async function POST(req: NextRequest) {
     if (codeType === "redeem" && !grantPlanId) {
       return NextResponse.json({ ok: false, message: "Select a Plan that this redeem voucher will grant." }, { status: 400 });
     }
+    const { ensureV290Schema, computeCustomDurationSeconds } = await import("@/lib/platform");
+    await ensureV290Schema();
+    const grantDurationSeconds =
+      codeType === "redeem"
+        ? computeCustomDurationSeconds({
+            totalSeconds: body.grant_duration_seconds,
+            years: body.duration_years,
+            months: body.duration_months,
+            days: body.duration_days ?? body.grant_duration_days,
+            hours: body.duration_hours,
+            minutes: body.duration_minutes,
+            seconds: body.duration_seconds,
+          })
+        : null;
     const grantDurationDays =
-      codeType === "redeem" && body.grant_duration_days !== "" && body.grant_duration_days !== null && body.grant_duration_days !== undefined
+      codeType === "redeem" && grantDurationSeconds
+        ? Math.max(1, Math.ceil(grantDurationSeconds / 86400))
+        : codeType === "redeem" && body.grant_duration_days !== "" && body.grant_duration_days !== null && body.grant_duration_days !== undefined
         ? Math.max(1, Math.floor(Number(body.grant_duration_days)))
         : null;
     const maxUses =
@@ -148,7 +164,7 @@ export async function POST(req: NextRequest) {
           : `${prefix || "CT"}-${randomCodePart(4)}-${randomCodePart(4)}`;
       const rows = await sql`
         INSERT INTO promo_codes (
-          code, code_type, discount_kind, discount_value, grant_plan_id, grant_duration_days,
+          code, code_type, discount_kind, discount_value, grant_plan_id, grant_duration_days, grant_duration_seconds,
           applicable_plan_ids, max_uses, per_school_limit, per_email_limit,
           min_amount_ngn_kobo, min_amount_usd_cents, starts_at, expires_at,
           is_active, notes, description, created_by
@@ -159,6 +175,7 @@ export async function POST(req: NextRequest) {
           ${discountValue},
           ${grantPlanId}::uuid,
           ${grantDurationDays},
+          ${grantDurationSeconds},
           ${JSON.stringify(applicablePlanIds)}::jsonb,
           ${maxUses},
           ${perSchoolLimit},
@@ -191,6 +208,7 @@ export async function POST(req: NextRequest) {
         discount_kind: discountKind,
         discount_value: discountValue,
         grant_plan_id: grantPlanId,
+        grant_duration_seconds: grantDurationSeconds,
         applicable_plan_ids: applicablePlanIds,
         expires_at: expiresAt,
       },

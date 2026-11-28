@@ -117,7 +117,6 @@
           <svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
           <b class="tb-badge" id="bellBadge" hidden>0</b>
         </button>
-        <button class="tb-avatar" id="avatarBtn" title="CogniTara Cloud Account"><span id="tbAvatar">SA</span></button>
       </div>
       <span class="tb-sep" aria-hidden="true"></span>
       <div class="titlebar__ctrls">
@@ -166,7 +165,7 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.8.0</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.9.0</p>
                 <h1 class="kinetic">Your exam hall, running from one computer</h1>
                 <p class="lede rv">This PC becomes your school's exam server. Students write on any laptop, desktop or tablet on the school Wi‑Fi or network cable. No internet needed during exams.</p>
                 <ul class="welcome__facts">
@@ -283,22 +282,58 @@
             </div>
           </article>
 
-          <!-- Step 3: School profile -->
+          <!-- Step 3: School profile + Optional Merge Existing exam.db -->
           <article class="pane" data-pane="2">
             <h1 class="kinetic">Tell us about your school</h1>
-            <p class="lede rv">This appears on every student login screen and on printed results.</p>
+            <p class="lede rv">This appears on every student login screen and on printed results. Returning schools can also merge an existing exam.db file below.</p>
             <div class="split2">
-              <form class="form rv" id="schoolForm">
-                <label class="field"><span>School name</span><input id="fSchool" value="CogniTara School" autocomplete="off"></label>
-                <label class="field"><span>Motto <i>optional</i></span><input id="fMotto" value="Knowledge, Discipline, Excellence" autocomplete="off"></label>
-                <div class="field-row">
-                  <label class="field"><span>Session</span><input id="fSession" value="2026/2027"></label>
-                  <label class="field"><span>Term</span>
-                    <select id="fTerm"><option>First Term</option><option>Second Term</option><option>Third Term</option></select>
-                  </label>
+              <div class="onb-school-col rv">
+                <form class="form" id="schoolForm">
+                  <label class="field"><span>School name</span><input id="fSchool" value="CogniTara School" autocomplete="off"></label>
+                  <label class="field"><span>Motto <i>optional</i></span><input id="fMotto" value="Knowledge, Discipline, Excellence" autocomplete="off"></label>
+                  <div class="field-row">
+                    <label class="field"><span>Session</span><input id="fSession" value="2026/2027"></label>
+                    <label class="field"><span>Term</span>
+                      <select id="fTerm"><option>First Term</option><option>Second Term</option><option>Third Term</option></select>
+                    </label>
+                  </div>
+                  <label class="drop" id="logoDrop"><svg><use href="#i-upload"/></svg><span><strong>Upload school logo</strong><em>PNG or SVG, square works best</em></span><input type="file" accept="image/*" id="fLogo" hidden></label>
+                </form>
+
+                <div class="onb-merge-card" id="onbLegacyCard">
+                  <div class="onb-merge-card__head">
+                    <div>
+                      <strong>Returning school? Merge existing exam.db</strong>
+                      <em>Bring over students, teachers, exams, questions, and results safely. Optional.</em>
+                    </div>
+                    <button type="button" class="btn btn--ghost btn--sm" id="onbLegacyPickBtn">
+                      <svg><use href="#i-backup"/></svg><span>Select exam.db</span>
+                    </button>
+                  </div>
+                  <div class="cloud-modal__err" id="onbLegacyErr" hidden style="margin:0"></div>
+                  <div class="onb-merge-preview" id="onbLegacyPreview" hidden>
+                    <div class="onb-merge-preview__top">
+                      <strong id="onbLegSchoolName">Former School Database</strong>
+                      <span class="mono" id="onbLegMeta">exam.db</span>
+                    </div>
+                    <div class="onb-merge-counts">
+                      <span><b id="onbLegStudents">0</b> students</span>
+                      <span><b id="onbLegTeachers">0</b> teachers</span>
+                      <span><b id="onbLegExams">0</b> exams</span>
+                      <span><b id="onbLegQuestions">0</b> questions</span>
+                      <span><b id="onbLegScores">0</b> results</span>
+                    </div>
+                    <div class="onb-merge-actions">
+                      <button type="button" class="btn btn--ghost btn--sm" id="onbLegacyCancelBtn">Cancel</button>
+                      <button type="button" class="btn btn--primary btn--sm" id="onbLegacyImportBtn">Merge database now</button>
+                    </div>
+                  </div>
+                  <div class="onb-merge-done" id="onbLegacyDone" hidden>
+                    <svg><use href="#i-check"/></svg>
+                    <span id="onbLegacyDoneText">Existing database merged cleanly into this computer.</span>
+                  </div>
                 </div>
-                <label class="drop" id="logoDrop"><svg><use href="#i-upload"/></svg><span><strong>Upload school logo</strong><em>PNG or SVG, square works best</em></span><input type="file" accept="image/*" id="fLogo" hidden></label>
-              </form>
+              </div>
               <div class="stage stage--login rv" id="tiltStage">
                 <span class="stage__tag"><i></i>Live preview of the student login</span>
                 <div class="mock-login__card" id="tiltCard">
@@ -314,29 +349,67 @@
             </div>
           </article>
 
-          <!-- Step 4: Licence -->
+          <!-- Step 4: Licence (Licence Key, Redeem Code, .cgnlic File, Admin-Controlled Single-Use Trial) -->
           <article class="pane" data-pane="3">
             <h1 class="kinetic">Activate your licence</h1>
-            <p class="lede rv">Enter the licence key from cognitara.net, import a .cgnlic file, or start a free trial. It locks securely to this computer.</p>
+            <p class="lede rv">Activate this computer with a school licence key, an admin-issued redeem code, or a signed .cgnlic file.</p>
             <div class="lic-act">
               <div class="keybox rv" id="keybox">
-                <label for="keyInput">Licence key</label>
-                <div class="segkey" id="segkey">
-                  <span class="segkey__pre">CGNT</span>
-                  <span class="segkey__box" data-i="0"></span><span class="segkey__box" data-i="1"></span><span class="segkey__box" data-i="2"></span><span class="segkey__box" data-i="3"></span>
-                  <input id="keyInput" maxlength="19" spellcheck="false" autocomplete="off" aria-describedby="keyHint" aria-label="Licence key">
+                <div class="seg seg--sm onb-lic-tabs" id="onbLicTabs">
+                  <button type="button" class="is-active" data-oltab="key">Licence key</button>
+                  <button type="button" data-oltab="redeem">Redeem code</button>
+                  <button type="button" data-oltab="trial" id="onbTrialTabBtn" hidden>Free trial</button>
                 </div>
-                <p class="hint" id="keyHint">16 letters and numbers. Dashes are added for you.</p>
+
+                <!-- Tab A: Licence Key -->
+                <div class="onb-lic-pane" id="onbLicKeyPane">
+                  <label for="keyInput">Licence key</label>
+                  <div class="segkey" id="segkey">
+                    <span class="segkey__pre">CGNT</span>
+                    <span class="segkey__box" data-i="0"></span><span class="segkey__box" data-i="1"></span><span class="segkey__box" data-i="2"></span><span class="segkey__box" data-i="3"></span>
+                    <input id="keyInput" maxlength="19" spellcheck="false" autocomplete="off" aria-describedby="keyHint" aria-label="Licence key">
+                  </div>
+                  <p class="hint" id="keyHint">16 letters and numbers. Dashes are added for you.</p>
+                  <div class="lic-act__actions">
+                    <button type="button" class="btn btn--primary" id="activateBtn" disabled><svg><use href="#i-key"/></svg>Activate key</button>
+                    <button type="button" class="btn btn--primary" id="licCloudBtn" hidden><svg><use href="#i-check"/></svg>Use my Cloud licence</button>
+                    <button type="button" class="btn btn--ghost" id="licFileBtn"><svg><use href="#i-doc"/></svg>Import .cgnlic file</button>
+                  </div>
+                </div>
+
+                <!-- Tab B: Redeem Code -->
+                <div class="onb-lic-pane" id="onbLicRedeemPane" hidden>
+                  <label for="onbRedeemInput">Admin redeem code</label>
+                  <input
+                    id="onbRedeemInput"
+                    class="mono onb-redeem-input"
+                    maxlength="40"
+                    spellcheck="false"
+                    autocomplete="off"
+                    placeholder="e.g. CT-SCHOOL-2026"
+                    aria-label="Admin redeem code"
+                  >
+                  <p class="hint" id="onbRedeemHint">Enter a redeem voucher code issued by CogniTara HQ for custom school access time.</p>
+                  <div class="lic-act__actions">
+                    <button type="button" class="btn btn--primary" id="onbRedeemBtn"><svg><use href="#i-key"/></svg>Redeem &amp; activate</button>
+                  </div>
+                </div>
+
+                <!-- Tab C: Admin-Controlled Single-Use Free Trial (hidden when HQ disables trial) -->
+                <div class="onb-lic-pane" id="onbLicTrialPane" hidden>
+                  <div class="onb-trial-box">
+                    <strong id="onbTrialHeading">One-time school evaluation trial</strong>
+                    <p id="onbTrialBody">Checking free trial availability with CogniTara HQ...</p>
+                  </div>
+                  <div class="lic-act__actions">
+                    <button type="button" class="btn btn--primary" id="licTrialBtn" disabled><svg><use href="#i-shield"/></svg><span id="licTrialBtnLabel">Start free trial</span></button>
+                  </div>
+                </div>
+
                 <div class="pcid">
                   <span><svg><use href="#i-cpu"/></svg>This computer's ID</span>
                   <code id="pcId">CT-HWID-0000-0000-0000</code>
-                  <button class="btn btn--ghost btn--sm" data-copy="#pcId"><svg><use href="#i-copy"/></svg>Copy</button>
-                </div>
-                <div class="lic-act__actions">
-                  <button class="btn btn--primary" id="activateBtn" disabled><svg><use href="#i-key"/></svg>Activate</button>
-                  <button class="btn btn--primary" id="licCloudBtn" hidden><svg><use href="#i-check"/></svg>Use my Cloud licence</button>
-                  <button class="btn btn--ghost" id="licFileBtn"><svg><use href="#i-doc"/></svg>Licence file</button>
-                  <button class="btn btn--ghost" id="licTrialBtn"><svg><use href="#i-shield"/></svg>Start 14-day trial</button>
+                  <button type="button" class="btn btn--ghost btn--sm" data-copy="#pcId"><svg><use href="#i-copy"/></svg>Copy</button>
                 </div>
                 <p class="buy">Need a school licence key? <a id="buyLicLink" href="#">Get one at cognitara.net/license ↗</a> · <a id="onbCloudLink" href="#">Manage Cloud Account</a>.</p>
               </div>
@@ -352,7 +425,7 @@
                   <li data-k="pc"><i></i>Locked to this computer</li>
                   <li data-k="clock"><i></i>System clock</li>
                 </ul>
-                <div class="verify__result" id="verifyResult"><span>Waiting for your key</span></div>
+                <div class="verify__result" id="verifyResult"><span>Waiting for your key or redeem code</span></div>
               </div>
             </div>
           </article>
@@ -444,6 +517,19 @@
       </nav>
 
       <main class="views" id="views">
+        <div class="auto-upd-banner" id="autoUpdateBanner" hidden>
+          <div class="auto-upd-banner__copy">
+            <strong id="autoUpdTitle">Updating CogniTara Studio...</strong>
+            <span id="autoUpdSub">Downloading the latest release in the background.</span>
+            <div class="auto-upd-banner__track"><i id="autoUpdBar" style="--p:0"></i></div>
+          </div>
+          <div class="auto-upd-banner__actions">
+            <span class="mono auto-upd-banner__pct" id="autoUpdPct">0%</span>
+            <button type="button" class="btn btn--ghost btn--sm" id="autoUpdDetailsBtn">What's new</button>
+            <button type="button" class="btn btn--primary btn--sm" id="autoUpdInstallBtn" hidden>Restart &amp; install</button>
+          </div>
+        </div>
+
         <div class="hq-banner" id="hqNoticeBanner" data-level="info" hidden>
           <div class="hq-banner__body">
             <strong id="hqNoticeLabel">CogniTara HQ Notice</strong>
@@ -575,7 +661,7 @@
         <!-- ===== LICENCE ===== -->
         <div class="view" data-view="licence">
           <header class="vhead">
-            <div><h1>Licence</h1><p>Activate or renew this computer using your Ed25519 licence key from cognitara.net.</p></div>
+            <div><h1>Licence</h1><p>Activate or renew this computer using your Ed25519 licence key or redeem code from cognitara.net.</p></div>
           </header>
           <div class="lic">
             <section class="lic__gauge">
@@ -606,8 +692,12 @@
           <section class="card lic-renew" id="licRenewCard">
             <div class="lic-renew__head">
               <div>
-                <h2>Activate or renew with a licence key</h2>
-                <p>Purchase or renew your school licence on <strong>cognitara.net/license</strong>, then paste the Ed25519 licence key below to activate this computer.</p>
+                <h2>Activate with a licence key or redeem code</h2>
+                <p>Enter a licence key from <strong>cognitara.net/license</strong> or an HQ redeem code to activate this computer immediately.</p>
+              </div>
+              <div class="seg seg--sm" id="licRenewTabs">
+                <button type="button" class="is-active" data-lrtab="key">Licence key</button>
+                <button type="button" data-lrtab="redeem">Redeem code</button>
               </div>
             </div>
             <form class="lic-renew__form" id="licRenewForm">
@@ -623,6 +713,21 @@
               <button type="submit" class="btn btn--primary" id="licRenewSubmitBtn">
                 <svg><use href="#i-key"/></svg>
                 <span>Activate licence key</span>
+              </button>
+            </form>
+            <form class="lic-renew__form" id="licRedeemForm" hidden>
+              <input
+                id="licRedeemCodeInput"
+                class="mono lic-renew__input"
+                maxlength="40"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="e.g. CT-SCHOOL-2026"
+                aria-label="Enter redeem code"
+              >
+              <button type="submit" class="btn btn--primary" id="licRedeemSubmitBtn">
+                <svg><use href="#i-key"/></svg>
+                <span>Redeem &amp; activate</span>
               </button>
             </form>
             <div class="lic-renew__msg" id="licRenewMsg" hidden></div>
@@ -841,14 +946,21 @@
                 </div>
               </div>
             </section>
-            <section>
-              <h2>Software Updates & About</h2>
+            <section id="settingsUpdatesSection">
+              <h2>Software Updates &amp; About</h2>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.8.0</strong>
-                  <em id="updSubtitle">5-layer licence vault active · Direct GitHub Releases auto-updater ready.</em>
+                  <strong id="aboutVersion">CogniTara Studio 2.9.0</strong>
+                  <em id="updSubtitle">5-layer licence vault active · Direct GitHub Releases updater ready.</em>
                 </span>
-                <button class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
+                <button type="button" class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
+              </div>
+              <div class="set-row">
+                <span>
+                  <strong>Automatic updates</strong>
+                  <em>Download new updates automatically while informing you. Turn off to receive a reminder popup instead.</em>
+                </span>
+                <label class="toggle"><input type="checkbox" id="setAutoUpdate" checked><i></i></label>
               </div>
               <div class="upd-box" id="updBox" hidden>
                 <div class="upd-box__meta">
@@ -856,11 +968,54 @@
                   <span class="mono" id="updProgressMeta">0%</span>
                 </div>
                 <div class="upd-box__track"><i id="updBar" style="--p:0"></i></div>
+                <div class="upd-notes-wrap" id="updHighlightsWrap" hidden>
+                  <span class="upd-notes-title" id="updHighlightsTitle">What's new in this update</span>
+                  <ul class="upd-notes-list" id="updHighlightsList"></ul>
+                </div>
                 <div class="upd-box__actions">
-                  <button class="btn btn--primary btn--sm" id="updDownloadBtn" hidden>Download update</button>
-                  <button class="btn btn--primary btn--sm" id="updInstallBtn" hidden>Stop server &amp; restart to install</button>
+                  <button type="button" class="btn btn--primary btn--sm" id="updDownloadBtn" hidden>Download update</button>
+                  <button type="button" class="btn btn--primary btn--sm" id="updInstallBtn" hidden>Stop server &amp; restart to install</button>
                   <span class="hint" id="updReleaseNotes"></span>
                 </div>
+              </div>
+            </section>
+            <section id="settingsReportErrorSection">
+              <h2>Report an Error</h2>
+              <div class="err-report-card">
+                <p class="err-report-intro">Found a bug or unexpected issue? Send a report straight to CogniTara HQ with optional diagnostic metadata so our engineers can fix it quickly.</p>
+                <form class="form" id="errReportForm">
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Category</span>
+                      <select id="errReportCat">
+                        <option value="bug">General bug / UI issue</option>
+                        <option value="exam_room">Exam room / student session</option>
+                        <option value="network">LAN / Wi-Fi / Hotspot</option>
+                        <option value="license">Licence / activation</option>
+                        <option value="cloud">Cloud / Online portal</option>
+                        <option value="crash">Crash / performance</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>Subject</span>
+                      <input id="errReportSubject" required maxlength="160" placeholder="Short summary of the problem">
+                    </label>
+                  </div>
+                  <label class="field">
+                    <span>What happened?</span>
+                    <textarea id="errReportDesc" rows="3" required minlength="8" maxlength="3000" placeholder="Describe the steps that caused the error and what you expected to happen."></textarea>
+                  </label>
+                  <label class="check">
+                    <input type="checkbox" id="errReportDiag" checked>
+                    <span>Attach diagnostics (app version, Windows info, network state &amp; licence status)</span>
+                  </label>
+                  <div class="cloud-modal__err" id="errReportErr" hidden style="margin:0"></div>
+                  <div class="cloud-modal__ok" id="errReportOk" hidden style="margin:0"></div>
+                  <div class="err-report-foot">
+                    <span class="hint">Delivered directly to CogniTara HQ Engineering.</span>
+                    <button type="submit" class="btn btn--primary btn--sm" id="errReportSubmitBtn">Send error report</button>
+                  </div>
+                </form>
               </div>
             </section>
           </div>
@@ -1214,6 +1369,56 @@
               <button type="submit" class="btn btn--primary" id="fbImproveSubmitBtn">Send suggestion</button>
             </div>
           </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Update Reminder Modal (shown when Auto-Update is OFF and an update is available) -->
+    <div class="upd-modal" id="updateReminderModal" hidden>
+      <div class="upd-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="updRemHeading">
+        <button type="button" class="fb-modal__close" id="updRemClose" aria-label="Close">
+          <svg><use href="#i-x"/></svg>
+        </button>
+        <span class="fb-kicker" id="updRemKicker">Update available</span>
+        <h2 id="updRemHeading">CogniTara Studio update ready</h2>
+        <p class="fb-sub" id="updRemSub">A newer version of CogniTara Studio is available with new features and bug fixes.</p>
+        <div class="upd-notes-wrap" id="updRemHighlightsWrap">
+          <span class="upd-notes-title">What's new &amp; bug fixes</span>
+          <ul class="upd-notes-list" id="updRemHighlights"></ul>
+        </div>
+        <div class="upd-modal__actions">
+          <button type="button" class="btn btn--ghost btn--sm" id="updRemLaterBtn">Remind me later</button>
+          <button type="button" class="btn btn--primary" id="updRemUpdateBtn"><svg><use href="#i-download"/></svg><span>Update now</span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mandatory Force Update Gate (non-dismissible when CogniTara HQ enforces an update) -->
+    <div class="upd-gate" id="updateGateModal" hidden role="alertdialog" aria-modal="true" aria-labelledby="updGateHeading">
+      <div class="upd-gate__card">
+        <span class="upd-gate__kicker">Required update</span>
+        <h1 id="updGateHeading">Update required to continue</h1>
+        <p class="upd-gate__reason" id="updGateReason">CogniTara HQ requires updating to the latest version of CogniTara Studio before running exams.</p>
+        <div class="upd-gate__versions">
+          <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.9.0</strong></div>
+          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.9.0</strong></div>
+        </div>
+        <div class="upd-notes-wrap" id="updGateHighlightsWrap" hidden>
+          <span class="upd-notes-title">What's new &amp; bug fixes</span>
+          <ul class="upd-notes-list" id="updGateHighlights"></ul>
+        </div>
+        <div class="upd-gate__prog" id="updGateProgWrap" hidden>
+          <div class="upd-box__meta">
+            <strong id="updGateProgLabel">Downloading update...</strong>
+            <span class="mono" id="updGateProgPct">0%</span>
+          </div>
+          <div class="upd-box__track"><i id="updGateBar" style="--p:0"></i></div>
+        </div>
+        <div class="cloud-modal__err" id="updGateErr" hidden style="margin:0"></div>
+        <div class="upd-gate__actions">
+          <button type="button" class="btn btn--primary btn--lg" id="updGateDownloadBtn"><svg><use href="#i-download"/></svg><span>Download &amp; install update</span></button>
+          <button type="button" class="btn btn--primary btn--lg" id="updGateInstallBtn" hidden><svg><use href="#i-restore"/></svg><span>Restart &amp; install now</span></button>
+          <a class="upd-gate__manual" id="updGateManualLink" href="#">Download installer manually from cognitara.net ↗</a>
         </div>
       </div>
     </div>

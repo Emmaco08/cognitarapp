@@ -45,6 +45,10 @@ export interface HqSettingsData {
   maintenance_mode: boolean;
   maintenance_message: string;
   min_desktop_version: string;
+  force_desktop_update?: boolean;
+  latest_desktop_version?: string;
+  desktop_update_message?: string;
+  desktop_release_notes?: Array<{ type: "new" | "improved" | "fixed"; text: string }>;
   global_announcement: string;
   global_announcement_level: string;
   allow_self_signup: boolean;

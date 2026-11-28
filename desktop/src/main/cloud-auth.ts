@@ -678,4 +678,120 @@ export class CloudAuthManager {
     );
     return res.ok ? res.data : { ok: false };
   }
+
+  // ---- v2.9.0 Redeem Code Activation, Admin-Controlled Single-Use Trial & HQ Error Reports ----
+
+  public async redeemCode(payload: {
+    code: string;
+    school_name?: string;
+    email?: string;
+    hwid_hash?: string;
+    display_hwid?: string;
+    hw_component_hashes?: Record<string, string>;
+    machine_hostname?: string;
+    os_version?: string;
+  }): Promise<any> {
+    const token = this.getAccessToken() || undefined;
+    const res = await this.requestJson(
+      "/api/v1/promo/redeem",
+      "POST",
+      {
+        ...payload,
+        machine_hostname: payload.machine_hostname || os.hostname(),
+        os_version: payload.os_version || `${os.platform()} ${os.release()}`,
+        app_version: app.getVersion(),
+      },
+      token,
+      25_000
+    );
+    if (res.ok && res.data?.ok) {
+      return res.data;
+    }
+    return {
+      ok: false,
+      error: res.data?.error || (res.networkError ? "network_offline" : "redeem_failed"),
+      message: res.data?.message || "Could not redeem this code. Check the code and your internet connection.",
+    };
+  }
+
+  public async checkTrialEligibility(hwidHash?: string): Promise<any> {
+    const token = this.getAccessToken() || undefined;
+    const qs = hwidHash ? `?hwid_hash=${encodeURIComponent(hwidHash)}` : "";
+    const res = await this.requestJson(`/api/v1/licenses/trial${qs}`, "GET", undefined, token, 15_000);
+    if (res.ok && res.data?.ok) {
+      return res.data;
+    }
+    return {
+      ok: false,
+      offline: Boolean(res.networkError),
+      allow_trial_activation: false,
+      free_trial_days: 0,
+      eligible: false,
+      reason: res.networkError ? "offline" : res.data?.error || "unavailable",
+      message: res.data?.message || "Connect to the internet to check free trial eligibility.",
+    };
+  }
+
+  public async claimTrial(payload: {
+    hwid_hash: string;
+    display_hwid?: string;
+    hw_component_hashes?: Record<string, string>;
+    machine_hostname?: string;
+    os_version?: string;
+    school_name?: string;
+  }): Promise<any> {
+    const token = this.getAccessToken() || undefined;
+    const res = await this.requestJson(
+      "/api/v1/licenses/trial",
+      "POST",
+      {
+        ...payload,
+        machine_hostname: payload.machine_hostname || os.hostname(),
+        os_version: payload.os_version || `${os.platform()} ${os.release()}`,
+        app_version: app.getVersion(),
+      },
+      token,
+      25_000
+    );
+    if (res.ok && res.data?.ok) {
+      return res.data;
+    }
+    return {
+      ok: false,
+      error: res.data?.error || (res.networkError ? "network_offline" : "trial_claim_failed"),
+      message: res.data?.message || "Could not activate free trial.",
+    };
+  }
+
+  public async submitErrorReport(payload: {
+    category?: string;
+    subject: string;
+    description: string;
+    school_name?: string;
+    school_email?: string;
+    display_hwid?: string;
+    os_info?: string;
+    diagnostics?: Record<string, unknown>;
+  }): Promise<any> {
+    const token = this.getAccessToken() || undefined;
+    const res = await this.requestJson(
+      "/api/v1/error-reports",
+      "POST",
+      {
+        ...payload,
+        app_version: app.getVersion(),
+        os_info: payload.os_info || `${os.platform()} ${os.release()} (${os.arch()})`,
+      },
+      token,
+      20_000
+    );
+    if (res.ok && res.data?.ok) {
+      return res.data;
+    }
+    return {
+      ok: false,
+      error: res.data?.error || (res.networkError ? "network_offline" : "error_report_failed"),
+      message: res.data?.message || "Could not send error report to CogniTara HQ right now.",
+    };
+  }
 }

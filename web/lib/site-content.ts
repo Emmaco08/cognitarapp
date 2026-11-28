@@ -15,6 +15,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.9.0",
+    date: "November 28, 2026",
+    title: "Responsive Exam Room, CSV AI Exam Import, Auto-Update & HQ Force-Update Controls, Single-Use HQ Trials & Onboarding Merge",
+    summary:
+      "Pre-launch quality, licensing, and classroom reliability release across CogniTara Studio Desktop, the offline LAN exam server, portal.cognitara.net, and CogniTara HQ: dynamic responsive student exam layout, CSV-first exam import with ready-made Gemini/ChatGPT prompts, Desktop Auto-Update toggle with HQ Force Update & What's New release cards, in-app Error Reporting to HQ, admin-controlled single-use trials, custom precision licence/redeem durations down to exact seconds, and legacy exam.db merge directly inside onboarding.",
+    newItems: [
+      "Desktop Auto-Update switch (On/Off in Settings), live Auto-Updating progress banner, Update Reminder modal when auto-update is off, and non-dismissible HQ Force Update lock screen.",
+      "What's New & Bug Fixes release highlights displayed across Settings, Update Reminder, Auto-Updating banner, and Force Update gate, plus a built-in Report an Error form routed directly to CogniTara HQ.",
+      "CSV-first Import Exam workflow on both the offline LAN server and portal.cognitara.net with downloadable sample CSV, copyable AI prompt for Gemini and ChatGPT, and instant file upload or paste-in import.",
+      "Admin-controlled single-use Free Trial bound permanently to both computer hardware ID and Cloud account (preventing trial reset via reinstall or duplicate copies), plus HQ custom precision duration controls (Years, Months, Days, Hours, Minutes, Seconds) for both school licences and redeem codes.",
+      "Desktop Onboarding upgraded with Redeem Code activation right beside Licence Key and a Returning School Merge exam.db step.",
+    ],
+    improvedItems: [
+      "Student Exam Room dynamically scales question tiles and spacing across every desktop screen size so Previous/Next, Question Navigator, and Submit Exam remain 100% visible simultaneously, and removed the answered indicator dot from palette tiles.",
+      "Redesigned Teacher Exam Settings (Smart Override card removed, clean monochrome layout), Question Editor (Option D aligned cleanly inline with Option A), Delete Confirmation modal, and Teacher Live Technical Support console.",
+      "Removed the personal Super Admin initials badge next to the notification bell in CogniTara Studio Desktop.",
+    ],
+    fixedItems: [
+      "Fixed deleted sections and questions remaining on screen until page reload across Teacher Settings, Question Editor, and Common Entrance editors.",
+      "Fixed black-on-black and unreadable hover/active/correct-answer button contrast globally across Light and Dark themes.",
+    ],
+  },
+  {
     version: "v2.8.0",
     date: "November 28, 2026",
     title: "Redesigned Cloud Session Workspace, Cloud-to-PC Exam Import, Clean Backups Separation & Smart Post-Session Feedback",

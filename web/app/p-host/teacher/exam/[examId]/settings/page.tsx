@@ -46,6 +46,8 @@ export default function TeacherExamSettingsPage() {
   const [newSecName, setNewSecName] = useState("");
   const [newSecLimit, setNewSecLimit] = useState(0);
   const [newSecRand, setNewSecRand] = useState(true);
+  const [pendingDeleteSection, setPendingDeleteSection] = useState<SectionRow | null>(null);
+  const [deletingSection, setDeletingSection] = useState(false);
 
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [newGrpName, setNewGrpName] = useState("");
@@ -142,18 +144,27 @@ export default function TeacherExamSettingsPage() {
     } else showCtToast(json.message || "Could not add section.", "bad");
   };
 
-  const deleteSection = async (secId: number) => {
-    if (!window.confirm("Delete this section and its assigned questions?")) return;
-    const res = await fetch(`/api/v1/portal/exams/${examId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ action: "delete_section", section_local_id: secId }),
-    });
-    const json = await res.json();
-    if (json.ok) {
-      showCtToast("Section removed.", "ok");
-      await loadAll();
+  const confirmDeleteSection = async () => {
+    if (!pendingDeleteSection) return;
+    const targetId = pendingDeleteSection.local_id;
+    setDeletingSection(true);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${examId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action: "delete_section", section_local_id: targetId }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setSections((prev) => prev.filter((item) => item.local_id !== targetId));
+        setPendingDeleteSection(null);
+        showCtToast("Section removed.", "ok");
+      } else {
+        showCtToast(json.message || "Could not remove section.", "bad");
+      }
+    } finally {
+      setDeletingSection(false);
     }
   };
 
@@ -378,7 +389,7 @@ export default function TeacherExamSettingsPage() {
                         type="button"
                         className="tc-btn tc-btn--ghost tc-btn--icon"
                         style={{ color: "var(--tc-bad)" }}
-                        onClick={() => void deleteSection(s.local_id)}
+                        onClick={() => setPendingDeleteSection(s)}
                       >
                         <CtIco name="i-trash" className="ct-ico--sm" />
                       </button>
@@ -466,6 +477,68 @@ export default function TeacherExamSettingsPage() {
                   ))}
                 </div>
               </section>
+            </div>
+          </div>
+        )}
+
+        {pendingDeleteSection && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-sec-title"
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 1200,
+              background: "rgba(17, 17, 18, 0.56)",
+              backdropFilter: "blur(3px)",
+              display: "grid",
+              placeItems: "center",
+              padding: 16,
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !deletingSection) setPendingDeleteSection(null);
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                maxWidth: 440,
+                background: "var(--tc-surface)",
+                border: "1px solid var(--tc-line-2)",
+                borderRadius: 14,
+                padding: 22,
+                boxShadow: "0 20px 50px rgba(0, 0, 0, 0.24)",
+                display: "grid",
+                gap: 14,
+              }}
+            >
+              <div style={{ display: "grid", gap: 6 }}>
+                <h3 id="delete-sec-title" style={{ margin: 0, fontSize: 17, fontWeight: 740, color: "var(--tc-ink)" }}>
+                  Delete section?
+                </h3>
+                <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--tc-ink-2)" }}>
+                  This permanently deletes <strong>{pendingDeleteSection.section_name}</strong> and every question inside it. This action cannot be undone.
+                </p>
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <button
+                  type="button"
+                  className="tc-btn tc-btn--secondary"
+                  disabled={deletingSection}
+                  onClick={() => setPendingDeleteSection(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="tc-btn tc-btn--primary"
+                  disabled={deletingSection}
+                  onClick={() => void confirmDeleteSection()}
+                >
+                  {deletingSection ? "Deleting..." : "Delete Section"}
+                </button>
+              </div>
             </div>
           </div>
         )}

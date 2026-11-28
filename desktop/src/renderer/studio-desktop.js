@@ -40,6 +40,7 @@
       theme: "light",
       startWithWindows: true,
       autoStartServer: false,
+      autoUpdate: true,
       port: 5000,
       lanOnly: true,
       backupSchedule: "30m",
@@ -51,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.8.0",
+    version: "2.9.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -62,7 +63,16 @@
       stopsSincePrompt: 0,
       lastImproveAt: 0
     },
-    updateState: null
+    updateState: null,
+    updatePolicy: null,
+    trialPolicy: {
+      checked: false,
+      allow_trial_activation: false,
+      free_trial_days: 0,
+      eligible: false,
+      already_used: false,
+      message: ""
+    }
   };
 
   var themeColors = { accent: "#171614", line: "rgba(23, 22, 20, 0.08)", ok: "#171614" };
@@ -195,9 +205,6 @@
     unread = 0; $("#bellBadge").hidden = true;
     if (state.mode !== "app") { toast("Notifications appear here once setup is done"); return; }
     showView("activity");
-  });
-  $("#avatarBtn").addEventListener("click", function () {
-    openCloudModal();
   });
   $("#tbSchoolBtn").addEventListener("click", function () {
     if (state.mode === "onboarding") {
@@ -372,6 +379,7 @@
     if (data.serverStartedAt) state.startedAt = data.serverStartedAt;
     if (data.serverState) state.server = data.serverState;
     if (data.cloudAccount) state.cloudAccount = data.cloudAccount;
+    if (data.updatePolicy) state.updatePolicy = data.updatePolicy;
     if (data.updateState) state.updateState = data.updateState;
     if (typeof data.isMaximized === "boolean") syncMaximizedUi(data.isMaximized);
 
@@ -384,9 +392,6 @@
     paintStats();
     renderCloudAccount(state.cloudAccount);
     if (state.updateState) renderUpdateState(state.updateState);
-    if (state.settings.adminFullName) {
-      $("#tbAvatar").textContent = initials(state.settings.adminFullName);
-    }
   }
 
   /* ------------------------------------------------------------------ onboarding (6 steps incl. Cloud OTP) */
@@ -494,7 +499,6 @@
       }
       if ($("#fName") && s.user.full_name && !$("#fName").value.trim()) {
         $("#fName").value = s.user.full_name;
-        $("#tbAvatar").textContent = initials(s.user.full_name);
       }
     }
     // Show 1-click "Use my Cloud licence" button in Step 4 if account already has an active cloud licence
@@ -701,6 +705,7 @@
     if (n === 1) syncOnboardingCloudUi();
     if (n === 3) {
       syncOnboardingCloudUi();
+      refreshOnboardingTrialEligibility();
       if (activated) paintActivatedVerify();
     }
     if (n === 4) scanNetwork();
@@ -928,8 +933,202 @@
     });
   })();
 
-  // Step 3: real licence activation (key or signed .cgnlic file)
+  // Step 3 (extra): Returning school exam.db merge inside Onboarding
+  var onbPendingLegacyPath = "";
+  function showOnbLegacyErr(msg) {
+    var el = $("#onbLegacyErr");
+    if (!el) return;
+    el.hidden = !msg;
+    el.textContent = msg || "";
+  }
+  function renderOnbLegacyPreview(info) {
+    onbPendingLegacyPath = info.file_path || "";
+    showOnbLegacyErr("");
+    if ($("#onbLegacyDone")) $("#onbLegacyDone").hidden = true;
+    var c = info.counts || {};
+    if ($("#onbLegSchoolName")) $("#onbLegSchoolName").textContent = info.school_name || "Existing School Database";
+    if ($("#onbLegMeta")) $("#onbLegMeta").textContent = (info.file_name || "exam.db") + " · " + fmtBytesCompact(info.file_size_bytes || 0);
+    if ($("#onbLegStudents")) $("#onbLegStudents").textContent = String(c.students || 0);
+    if ($("#onbLegTeachers")) $("#onbLegTeachers").textContent = String(c.teachers || 0);
+    if ($("#onbLegExams")) $("#onbLegExams").textContent = String(c.exams || 0);
+    if ($("#onbLegQuestions")) $("#onbLegQuestions").textContent = String(c.questions || 0);
+    if ($("#onbLegScores")) $("#onbLegScores").textContent = String(c.scores || 0);
+    if ($("#onbLegacyPreview")) {
+      $("#onbLegacyPreview").hidden = false;
+      setTimeout(function () {
+        var el = $("#onbLegacyPreview");
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "end" });
+      }, 60);
+    }
+  }
+  if ($("#onbLegacyPickBtn")) {
+    $("#onbLegacyPickBtn").addEventListener("click", async function () {
+      var btn = this;
+      showOnbLegacyErr("");
+      btn.disabled = true;
+      var origHtml = btn.innerHTML;
+      btn.textContent = "Inspecting...";
+      try {
+        var res = bridge && bridge.pickAndInspectLegacyDb
+          ? await bridge.pickAndInspectLegacyDb()
+          : {
+              ok: true,
+              file_path: "C:\\CogniTara\\Legacy\\exam.db",
+              file_name: "exam.db",
+              file_size_bytes: 1843200,
+              school_name: "Cedar Hills International Academy",
+              academic_session: "2026/2027",
+              counts: { students: 486, teachers: 24, exams: 18, questions: 640, scores: 312 }
+            };
+        if (res && res.canceled) return;
+        if (!res || !res.ok) {
+          showOnbLegacyErr((res && res.message) || "Selected file is not a valid CogniTara exam.db database.");
+          return;
+        }
+        renderOnbLegacyPreview(res);
+      } catch (err) {
+        showOnbLegacyErr((err && err.message) || "Could not inspect selected database.");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    });
+  }
+  if ($("#onbLegacyCancelBtn")) {
+    $("#onbLegacyCancelBtn").addEventListener("click", function () {
+      onbPendingLegacyPath = "";
+      showOnbLegacyErr("");
+      if ($("#onbLegacyPreview")) $("#onbLegacyPreview").hidden = true;
+    });
+  }
+  if ($("#onbLegacyImportBtn")) {
+    $("#onbLegacyImportBtn").addEventListener("click", async function () {
+      if (!onbPendingLegacyPath) return;
+      var btn = this;
+      showOnbLegacyErr("");
+      btn.disabled = true;
+      var orig = btn.textContent;
+      btn.textContent = "Merging...";
+      try {
+        var res = bridge && bridge.importLegacyDb
+          ? await bridge.importLegacyDb({ file_path: onbPendingLegacyPath, preserve_current_admin: true })
+          : {
+              ok: true,
+              school_name: "Cedar Hills International Academy",
+              academic_session: "2026/2027",
+              counts: { students: 486, teachers: 24, exams: 18, questions: 640, scores: 312 }
+            };
+        if (!res || !res.ok) {
+          showOnbLegacyErr((res && res.message) || "Could not merge exam.db.");
+          return;
+        }
+        if ($("#onbLegacyPreview")) $("#onbLegacyPreview").hidden = true;
+        onbPendingLegacyPath = "";
+        if (res.school_name && $("#fSchool")) {
+          $("#fSchool").value = res.school_name;
+        }
+        if (res.academic_session && $("#fSession")) {
+          $("#fSession").value = res.academic_session;
+        }
+        syncSchool();
+        var c = res.counts || {};
+        if ($("#onbLegacyDoneText")) {
+          $("#onbLegacyDoneText").textContent =
+            "Merged " + (c.students || 0) + " students, " + (c.teachers || 0) + " teachers, " +
+            (c.exams || 0) + " exams, and " + (c.questions || 0) + " questions cleanly.";
+        }
+        if ($("#onbLegacyDone")) $("#onbLegacyDone").hidden = false;
+        toast("Existing exam.db merged into this server.");
+      } catch (err) {
+        showOnbLegacyErr((err && err.message) || "Unexpected error while merging exam.db.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+  }
+
+  // Step 4: real licence activation (licence key, admin redeem code, .cgnlic file, HQ-controlled single-use trial)
   var keyInput = $("#keyInput"), segBoxes = $$(".segkey__box"), lastRaw = "";
+  function switchOnbLicTab(tab) {
+    $$("#onbLicTabs button").forEach(function (b) { b.classList.toggle("is-active", b.dataset.oltab === tab); });
+    if ($("#onbLicKeyPane")) $("#onbLicKeyPane").hidden = tab !== "key";
+    if ($("#onbLicRedeemPane")) $("#onbLicRedeemPane").hidden = tab !== "redeem";
+    if ($("#onbLicTrialPane")) $("#onbLicTrialPane").hidden = tab !== "trial";
+  }
+  $$("#onbLicTabs button").forEach(function (b) {
+    b.addEventListener("click", function () { switchOnbLicTab(b.dataset.oltab); });
+  });
+
+  function renderTrialPolicyUi(tp) {
+    state.trialPolicy = Object.assign({}, state.trialPolicy, tp || {});
+    var tabBtn = $("#onbTrialTabBtn");
+    var heading = $("#onbTrialHeading");
+    var body = $("#onbTrialBody");
+    var startBtn = $("#licTrialBtn");
+    var startLbl = $("#licTrialBtnLabel");
+    if (!tabBtn) return;
+
+    var allowed = Boolean(state.trialPolicy.allow_trial_activation) && Number(state.trialPolicy.free_trial_days || 0) > 0;
+    tabBtn.hidden = !allowed;
+    if (!allowed) {
+      if ($("#onbLicTrialPane") && !$("#onbLicTrialPane").hidden) {
+        switchOnbLicTab("key");
+      }
+      return;
+    }
+
+    var days = Number(state.trialPolicy.free_trial_days || 0);
+    tabBtn.textContent = days + "-day trial";
+    if (heading) heading.textContent = "One-time " + days + "-day evaluation trial";
+
+    if (state.trialPolicy.already_used || state.trialPolicy.eligible === false) {
+      if (body) {
+        body.textContent =
+          state.trialPolicy.message ||
+          "A free trial has already been used on this computer or Cloud account. Enter a licence key or redeem code to continue.";
+      }
+      if (startBtn) startBtn.disabled = true;
+      if (startLbl) startLbl.textContent = "Free trial already used";
+    } else {
+      if (body) {
+        body.textContent =
+          "Start a single-use " + days + "-day trial bound permanently to this computer and verified Cloud account. Reinstalling the app will not reset the trial.";
+      }
+      if (startBtn) startBtn.disabled = activated;
+      if (startLbl) startLbl.textContent = "Start " + days + "-day free trial";
+    }
+  }
+
+  async function refreshOnboardingTrialEligibility() {
+    if (!bridge || !bridge.checkTrialEligibility) {
+      renderTrialPolicyUi(state.trialPolicy);
+      return;
+    }
+    var res = await bridge.checkTrialEligibility().catch(function () { return null; });
+    if (res) {
+      renderTrialPolicyUi({
+        checked: true,
+        allow_trial_activation: Boolean(res.allow_trial_activation),
+        free_trial_days: Number(res.free_trial_days || 0),
+        eligible: Boolean(res.eligible),
+        already_used: Boolean(res.already_used || res.reason === "trial_already_used"),
+        message: res.message || ""
+      });
+    } else {
+      // If offline or unreachable, never fall back to a hardcoded trial
+      var dir = (state.cloudAccount && state.cloudAccount.directives) || state.updatePolicy || null;
+      renderTrialPolicyUi({
+        checked: true,
+        allow_trial_activation: Boolean(dir && dir.allow_trial_activation && Number(dir.free_trial_days || 0) > 0),
+        free_trial_days: Number((dir && dir.free_trial_days) || 0),
+        eligible: false,
+        already_used: false,
+        message: "Connect to the internet to check free trial eligibility with CogniTara HQ."
+      });
+    }
+  }
+
   function paintKey() {
     var raw = keyInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
     var focused = document.activeElement === keyInput;
@@ -963,16 +1162,45 @@
     if (!REDUCED) { r.classList.remove("is-swap"); void r.offsetWidth; r.classList.add("is-swap"); }
   }
 
+  function fmtPrecisionDuration(totalSeconds) {
+    var s = Math.max(0, Math.floor(Number(totalSeconds || 0)));
+    if (s >= 86400) {
+      var d = Math.floor(s / 86400);
+      var remH = Math.floor((s % 86400) / 3600);
+      return remH > 0 && d < 7 ? (d + "d " + remH + "h") : (d + " day" + (d === 1 ? "" : "s"));
+    }
+    if (s >= 3600) {
+      var h = Math.floor(s / 3600);
+      var m = Math.floor((s % 3600) / 60);
+      return h + "h" + (m > 0 ? (" " + m + "m") : "");
+    }
+    if (s >= 60) {
+      var mins = Math.floor(s / 60);
+      var secs = s % 60;
+      return mins + "m" + (secs > 0 ? (" " + secs + "s") : "");
+    }
+    return s + "s";
+  }
+
   function planDisplayName(tier) {
-    if (tier === "trial") return "14-Day Trial";
+    if (tier === "trial") return "Evaluation Trial";
     if (tier === "monthly") return "Monthly";
+    if (tier === "termly") return "Termly";
+    if (tier === "custom") return "Custom";
     if (tier === "lifetime") return "Lifetime";
     return "Annual";
   }
 
-  function planActivatedLine(tier) {
-    if (tier === "trial") return "14-day local evaluation bound to this PC. Protected by the 5-layer vault.";
+  function planActivatedLine(tier, licObj) {
+    var remSec = licObj && licObj.remaining_seconds != null ? Number(licObj.remaining_seconds) : null;
+    if (tier === "trial") {
+      return (remSec ? fmtPrecisionDuration(remSec) : "Evaluation") + " single-use trial bound to this PC. Protected by the 5-layer vault.";
+    }
+    if (tier === "custom" && remSec != null) {
+      return "Valid for " + fmtPrecisionDuration(remSec) + ". Bound to this PC and protected by the 5-layer vault.";
+    }
     if (tier === "monthly") return "Renews monthly. Works offline for up to 7 days at a time.";
+    if (tier === "termly") return "Valid for one school term. Works offline for up to 14 days at a time.";
     if (tier === "lifetime") return "Never expires. Checks in with cognitara.net every 90 days.";
     return "Valid for 12 months. Works offline for up to 30 days at a time.";
   }
@@ -984,12 +1212,13 @@
     items.forEach(function (li) { li.className = "is-ok"; });
     $("#segkey").classList.add("is-done");
     var tier = (state.license && state.license.plan_tier) || "annual";
-    setVerifyResult("<strong>" + esc(planDisplayName(tier)) + " active</strong><span>" + esc(planActivatedLine(tier)) + "</span>");
+    setVerifyResult("<strong>" + esc(planDisplayName(tier)) + " active</strong><span>" + esc(planActivatedLine(tier, state.license)) + "</span>");
   }
 
   async function runRealActivation(mode) {
     var v = $("#verify"), arc = $("#verifyArc"), items = $$(".verify__list li", v);
-    $("#activateBtn").disabled = true;
+    if ($("#activateBtn")) $("#activateBtn").disabled = true;
+    if ($("#onbRedeemBtn")) $("#onbRedeemBtn").disabled = true;
     if ($("#licTrialBtn")) $("#licTrialBtn").disabled = true;
     if ($("#licCloudBtn")) $("#licCloudBtn").disabled = true;
     v.dataset.state = "run";
@@ -998,20 +1227,33 @@
     arc.style.strokeDashoffset = "66";
     setVerifyResult(
       mode === "file"
-        ? "<span>Verifying signed licence file…</span>"
+        ? "<span>Verifying signed licence file...</span>"
+        : mode === "redeem"
+        ? "<span>Redeeming code &amp; sealing Ed25519 licence vault...</span>"
         : mode === "trial"
-        ? "<span>Sealing 14-day hardware-bound trial vault…</span>"
+        ? "<span>Checking single-use eligibility &amp; sealing trial vault...</span>"
         : mode === "cloud"
-        ? "<span>Activating licence from your verified Cloud account…</span>"
-        : "<span>Contacting cognitara.net…</span>"
+        ? "<span>Activating licence from your verified Cloud account...</span>"
+        : "<span>Contacting cognitara.net...</span>"
     );
 
     var result;
     if (bridge) {
       if (mode === "file") {
         result = await bridge.importLicenseFile();
+      } else if (mode === "redeem") {
+        var codeVal = ($("#onbRedeemInput") ? $("#onbRedeemInput").value : "").trim().toUpperCase();
+        if (!codeVal) {
+          result = { ok: false, message: "Enter a redeem code first." };
+        } else {
+          result = await bridge.redeemLicenseCode({
+            code: codeVal,
+            school_name: $("#fSchool").value.trim(),
+            email: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.email) || undefined
+          });
+        }
       } else if (mode === "trial") {
-        result = await bridge.startTrialLicense($("#fSchool").value.trim());
+        result = await bridge.claimHqTrial($("#fSchool").value.trim());
       } else if (mode === "cloud") {
         result = await bridge.activateCloudLicense();
       } else {
@@ -1019,16 +1261,79 @@
         result = await bridge.activateLicenseKey(fullKey);
       }
     } else {
-      result = { ok: false, error: "desktop_bridge_unavailable" };
+      // Interactive browser preview fallback (Playwright walkthrough)
+      var nowSec = Math.floor(Date.now() / 1000);
+      if (mode === "redeem") {
+        var previewCode = ($("#onbRedeemInput") ? $("#onbRedeemInput").value : "").trim().toUpperCase();
+        if (!previewCode) {
+          result = { ok: false, message: "Enter a redeem code first." };
+        } else {
+          result = {
+            ok: true,
+            status: {
+              lock_state: "ACTIVE",
+              is_licensed: true,
+              display_hwid: "CT-HWID-8F4B-7E2C-91A0",
+              plan_tier: "custom",
+              school_name: $("#fSchool").value.trim() || "Cedar Hills Academy",
+              expires_at: new Date((nowSec + 90 * 86400) * 1000).toISOString(),
+              days_remaining: 90,
+              total_days: 90,
+              remaining_seconds: 90 * 86400,
+              total_seconds: 90 * 86400,
+              now_utc: nowSec,
+              lease_remaining_seconds: 30 * 86400
+            }
+          };
+        }
+      } else if (mode === "trial") {
+        var tDays = Number((state.trialPolicy && state.trialPolicy.free_trial_days) || 7);
+        result = {
+          ok: true,
+          status: {
+            lock_state: "ACTIVE",
+            is_licensed: true,
+            display_hwid: "CT-HWID-8F4B-7E2C-91A0",
+            plan_tier: "trial",
+            school_name: $("#fSchool").value.trim() || "Cedar Hills Academy",
+            expires_at: new Date((nowSec + tDays * 86400) * 1000).toISOString(),
+            days_remaining: tDays,
+            total_days: tDays,
+            remaining_seconds: tDays * 86400,
+            total_seconds: tDays * 86400,
+            now_utc: nowSec,
+            lease_remaining_seconds: tDays * 86400
+          }
+        };
+      } else {
+        result = {
+          ok: true,
+          status: {
+            lock_state: "ACTIVE",
+            is_licensed: true,
+            display_hwid: "CT-HWID-8F4B-7E2C-91A0",
+            plan_tier: "annual",
+            school_name: $("#fSchool").value.trim() || "Cedar Hills Academy",
+            expires_at: new Date((nowSec + 365 * 86400) * 1000).toISOString(),
+            days_remaining: 365,
+            total_days: 365,
+            remaining_seconds: 365 * 86400,
+            total_seconds: 365 * 86400,
+            now_utc: nowSec,
+            lease_remaining_seconds: 30 * 86400
+          }
+        };
+      }
     }
 
     if (result && result.canceled) {
       v.dataset.state = "idle";
       items.forEach(function (li) { li.className = ""; });
       arc.style.strokeDashoffset = "100";
-      setVerifyResult("<span>Waiting for your key</span>");
+      setVerifyResult("<span>Waiting for your key or redeem code</span>");
       $("#activateBtn").disabled = paintKey().length !== 16;
-      if ($("#licTrialBtn")) $("#licTrialBtn").disabled = false;
+      if ($("#onbRedeemBtn")) $("#onbRedeemBtn").disabled = false;
+      if ($("#licTrialBtn")) $("#licTrialBtn").disabled = !(state.trialPolicy && state.trialPolicy.eligible);
       if ($("#licCloudBtn")) $("#licCloudBtn").disabled = false;
       return;
     }
@@ -1047,15 +1352,35 @@
     v.dataset.state = "idle";
     items.forEach(function (li) { li.className = ""; });
     arc.style.strokeDashoffset = "100";
-    var errMsg = (result && (result.message || result.error)) || "Activation failed. Check your key, import a .cgnlic file, or start a 14-day trial.";
+    var errMsg = (result && (result.message || result.error)) || "Activation failed. Check your key, redeem code, or licence file.";
     setVerifyResult("<strong style='color:var(--bad)'>Activation failed</strong><span>" + esc(errMsg) + "</span>");
     $("#activateBtn").disabled = paintKey().length !== 16;
-    if ($("#licTrialBtn")) $("#licTrialBtn").disabled = false;
+    if ($("#onbRedeemBtn")) $("#onbRedeemBtn").disabled = false;
+    if ($("#licTrialBtn")) {
+      if (result && result.error === "trial_already_used") {
+        renderTrialPolicyUi({ eligible: false, already_used: true, message: errMsg });
+      } else {
+        $("#licTrialBtn").disabled = !(state.trialPolicy && state.trialPolicy.eligible);
+      }
+    }
     if ($("#licCloudBtn")) $("#licCloudBtn").disabled = false;
     toast(errMsg);
   }
 
   $("#activateBtn").addEventListener("click", function () { runRealActivation("key"); });
+  if ($("#onbRedeemBtn")) {
+    $("#onbRedeemBtn").addEventListener("click", function () {
+      if (!activated) runRealActivation("redeem");
+    });
+  }
+  if ($("#onbRedeemInput")) {
+    $("#onbRedeemInput").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (!activated) runRealActivation("redeem");
+      }
+    });
+  }
   if ($("#licCloudBtn")) {
     $("#licCloudBtn").addEventListener("click", function () {
       if (!activated) runRealActivation("cloud");
@@ -1277,8 +1602,6 @@
     updateNext();
   });
   $("#fName").addEventListener("input", function () {
-    var n = this.value.trim();
-    $("#tbAvatar").textContent = n ? initials(n) : "SA";
     updateNext();
   });
   $("#fUser").addEventListener("input", updateNext);
@@ -1958,12 +2281,18 @@
     var planName = planDisplayName(tier);
     var isLifetime = tier === "lifetime";
     var days = lic.days_remaining;
-    var total = lic.total_days || (tier === "trial" ? 14 : tier === "monthly" ? 30 : 365);
-    var frac = isLifetime ? 1 : (days != null && total > 0 ? Math.max(0, Math.min(1, days / total)) : 0);
+    var remSec = lic.remaining_seconds != null ? Number(lic.remaining_seconds) : (days != null ? Number(days) * 86400 : null);
+    var totSec = lic.total_seconds != null ? Number(lic.total_seconds) : null;
+    var total = lic.total_days || (tier === "trial" ? 14 : tier === "monthly" ? 30 : tier === "termly" ? 120 : 365);
+    var frac = isLifetime
+      ? 1
+      : (remSec != null && totSec && totSec > 0
+          ? Math.max(0, Math.min(1, remSec / totSec))
+          : (days != null && total > 0 ? Math.max(0, Math.min(1, days / total)) : 0));
 
     $("#licPlan").textContent = lic.is_licensed ? planName : "Not activated";
     $("#licSchool").textContent = lic.school_name || state.school.school_name;
-    $("#licExp").textContent = isLifetime ? "Never" : fmtDateShort(lic.expires_at);
+    $("#licExp").textContent = isLifetime ? "Never" : (remSec != null && remSec < 86400 && lic.expires_at ? new Date(lic.expires_at).toLocaleString() : fmtDateShort(lic.expires_at));
     if (lic.display_hwid) {
       $("#licHwid").textContent = lic.display_hwid;
       $("#pcId").textContent = lic.display_hwid;
@@ -1972,8 +2301,10 @@
 
     if (lic.lease_remaining_seconds != null && lic.now_utc) {
       var leaseDue = lic.now_utc + Math.max(0, lic.lease_remaining_seconds);
-      var leaseNote = tier === "trial" ? "14-day local evaluation bound to this PC"
+      var leaseNote = tier === "trial" ? "single-use evaluation bound to this PC"
+        : tier === "custom" ? "custom duration bound to this PC"
         : tier === "monthly" ? "works offline for 7 days at a time"
+        : tier === "termly" ? "works offline for 14 days at a time"
         : tier === "lifetime" ? "check in every 90 days to stay active"
         : "works offline for 30 days at a time";
       $("#licLease").innerHTML = esc(fmtDateShort(leaseDue)) + " <em>" + esc(leaseNote) + "</em>";
@@ -1981,15 +2312,30 @@
       $("#licLease").textContent = "-";
     }
 
-    $("#licDays").textContent = isLifetime ? "∞" : (days != null ? String(days) : "-");
-    $("#licDaysLabel").textContent = isLifetime ? "never expires" : (days != null ? "days left of " + total : "no active licence");
+    if (isLifetime) {
+      $("#licDays").textContent = "∞";
+      $("#licDaysLabel").textContent = "never expires";
+      $("#railDays").textContent = "Never expires";
+    } else if (remSec != null && remSec < 86400) {
+      var shortDur = fmtPrecisionDuration(remSec);
+      $("#licDays").textContent = shortDur;
+      $("#licDaysLabel").textContent = remSec > 0 ? "remaining on licence" : "licence expired";
+      $("#railDays").textContent = remSec > 0 ? (shortDur + " left") : "Expired";
+    } else if (days != null) {
+      $("#licDays").textContent = String(days);
+      $("#licDaysLabel").textContent = "days left of " + total;
+      $("#railDays").textContent = days + " days left";
+    } else {
+      $("#licDays").textContent = "-";
+      $("#licDaysLabel").textContent = "no active licence";
+      $("#railDays").textContent = "Activate now";
+    }
 
     var arc = $("#licArc");
     arc.style.transition = "none"; arc.style.strokeDashoffset = "100"; void arc.getBoundingClientRect();
     arc.style.transition = ""; arc.style.strokeDashoffset = String(100 - frac * 100);
 
-    $("#railPlan").textContent = lic.is_licensed ? (tier === "trial" ? "14-Day Trial" : planName + " plan") : "Unactivated";
-    $("#railDays").textContent = isLifetime ? "Never expires" : (days != null ? days + " days left" : "Activate now");
+    $("#railPlan").textContent = lic.is_licensed ? (tier === "trial" ? "Evaluation Trial" : tier === "custom" ? "Custom Licence" : planName + " plan") : "Unactivated";
     $("#railRing").style.strokeDashoffset = String(100 - frac * 100);
 
     $("#checkSig").classList.toggle("is-bad", lic.lock_state === "HQ_REVOKED_LOCK");
@@ -2738,6 +3084,7 @@
   function syncSettingsUI() {
     $("#setStartWin").checked = Boolean(state.settings.startWithWindows);
     $("#setAutoStart").checked = Boolean(state.settings.autoStartServer);
+    if ($("#setAutoUpdate")) $("#setAutoUpdate").checked = state.settings.autoUpdate !== false;
     $("#setPort").value = String(state.settings.port || 5000);
     $("#setPortHint").textContent = "Change only if another program uses " + (state.settings.port || 5000) + ".";
     $("#setLanOnly").checked = Boolean(state.settings.lanOnly);
@@ -2753,6 +3100,13 @@
     state.settings.autoStartServer = this.checked;
     if (bridge) bridge.updateSettings({ autoStartServer: this.checked }).catch(function () {});
   });
+  if ($("#setAutoUpdate")) {
+    $("#setAutoUpdate").addEventListener("change", function () {
+      state.settings.autoUpdate = this.checked;
+      if (bridge) bridge.updateSettings({ autoUpdate: this.checked }).catch(function () {});
+      toast(this.checked ? "Automatic updates turned on." : "Automatic updates turned off. You will be reminded when updates arrive.");
+    });
+  }
   $("#setLanOnly").addEventListener("change", function () {
     state.settings.lanOnly = this.checked;
     if (bridge) bridge.updateSettings({ lanOnly: this.checked }).catch(function () {});
@@ -2949,7 +3303,145 @@
       if ($("#portalAdmin")) $("#portalAdmin").click();
     });
   }
-  /* ------------------------------------------------------------------ direct in-app auto-updater */
+  /* ------------------------------------------------------------------ direct in-app auto-updater, reminder & force gate */
+  var remindedUpdateVersion = null;
+
+  function renderHighlightsList(ulEl, highlights, fallbackNotes) {
+    if (!ulEl) return false;
+    var items = Array.isArray(highlights) ? highlights.filter(function (x) { return x && x.text; }) : [];
+    if (!items.length && fallbackNotes) {
+      String(fallbackNotes).split(/\r?\n/).forEach(function (rawLine) {
+        var clean = rawLine.replace(/^[-*•\s]+/, "").trim();
+        if (!clean || clean.length < 4 || /^#/.test(clean)) return;
+        var tag = /\bfix(ed|es)?\b|\bbug\b/i.test(clean) ? "fixed" : /\bnew\b|\badd(ed|s)?\b/i.test(clean) ? "new" : "improved";
+        items.push({ tag: tag, text: clean.slice(0, 200) });
+      });
+    }
+    if (!items.length) {
+      ulEl.innerHTML = "";
+      return false;
+    }
+    ulEl.innerHTML = items.slice(0, 8).map(function (item) {
+      var rawTag = String(item.tag || item.type || item.kind || "").toLowerCase();
+      var t = rawTag === "new" ? "new" : (rawTag === "fixed" || rawTag === "fix" || rawTag === "bugfix") ? "fixed" : "improved";
+      var lbl = t === "new" ? "New" : t === "fixed" ? "Bug fix" : "Improved";
+      return "<li><span class='upd-tag upd-tag--" + t + "'>" + lbl + "</span><span>" + esc(item.text) + "</span></li>";
+    }).join("");
+    return true;
+  }
+
+  function closeUpdateReminderModal() {
+    var modal = $("#updateReminderModal");
+    if (modal) modal.hidden = true;
+  }
+
+  function openUpdateReminderModal(upd) {
+    var modal = $("#updateReminderModal");
+    if (!modal || !upd) return;
+    var ver = upd.availableVersion || "";
+    if ($("#updRemKicker")) $("#updRemKicker").textContent = "Version " + ver + " available";
+    if ($("#updRemHeading")) $("#updRemHeading").textContent = upd.releaseTitle || ("CogniTara Studio v" + ver);
+    if ($("#updRemSub")) {
+      $("#updRemSub").textContent =
+        "Automatic updates are turned off. Update now to receive the latest features, security hardening, and bug fixes.";
+    }
+    var hasNotes = renderHighlightsList($("#updRemHighlights"), upd.releaseHighlights, upd.releaseNotes);
+    if ($("#updRemHighlightsWrap")) $("#updRemHighlightsWrap").hidden = !hasNotes;
+    modal.hidden = false;
+  }
+
+  function renderForceUpdateGate(upd) {
+    var gate = $("#updateGateModal");
+    if (!gate) return;
+    var isForced = Boolean(upd && upd.forced && upd.status !== "not-available");
+    if (!isForced) {
+      gate.hidden = true;
+      return;
+    }
+    gate.hidden = false;
+    var ver = upd.availableVersion || upd.minRequiredVersion || "";
+    if ($("#updGateHeading")) $("#updGateHeading").textContent = "Update to v" + ver + " required";
+    if ($("#updGateReason")) {
+      $("#updGateReason").textContent =
+        upd.forceReason ||
+        "CogniTara HQ requires updating to CogniTara Studio v" + ver + " before starting exams or using the server.";
+    }
+    if ($("#updGateCurVer")) $("#updGateCurVer").textContent = "v" + (upd.currentVersion || state.version);
+    if ($("#updGateReqVer")) $("#updGateReqVer").textContent = "v" + ver;
+
+    var hasNotes = renderHighlightsList($("#updGateHighlights"), upd.releaseHighlights, upd.releaseNotes);
+    if ($("#updGateHighlightsWrap")) $("#updGateHighlightsWrap").hidden = !hasNotes;
+
+    var progWrap = $("#updGateProgWrap");
+    var progLbl = $("#updGateProgLabel");
+    var progPct = $("#updGateProgPct");
+    var bar = $("#updGateBar");
+    var dlBtn = $("#updGateDownloadBtn");
+    var instBtn = $("#updGateInstallBtn");
+    var errEl = $("#updGateErr");
+
+    if (errEl) {
+      errEl.hidden = upd.status !== "error" && upd.status !== "offline";
+      errEl.textContent = upd.error || "";
+    }
+
+    if (upd.status === "downloading") {
+      var pct = Math.max(0, Math.min(100, Number(upd.percent || 0)));
+      if (progWrap) progWrap.hidden = false;
+      if (progLbl) progLbl.textContent = "Downloading CogniTara Studio v" + ver + "...";
+      if (progPct) progPct.textContent = pct.toFixed(1) + "%";
+      if (bar) bar.style.setProperty("--p", String(pct / 100));
+      if (dlBtn) { dlBtn.hidden = false; dlBtn.disabled = true; }
+      if (instBtn) instBtn.hidden = true;
+    } else if (upd.status === "downloaded") {
+      if (progWrap) progWrap.hidden = false;
+      if (progLbl) progLbl.textContent = "v" + ver + " downloaded and SHA-256 verified";
+      if (progPct) progPct.textContent = "100%";
+      if (bar) bar.style.setProperty("--p", "1");
+      if (dlBtn) dlBtn.hidden = true;
+      if (instBtn) { instBtn.hidden = false; instBtn.disabled = false; }
+    } else {
+      if (progWrap) progWrap.hidden = true;
+      if (dlBtn) { dlBtn.hidden = false; dlBtn.disabled = false; }
+      if (instBtn) instBtn.hidden = true;
+    }
+  }
+
+  function renderAutoUpdateBanner(upd) {
+    var banner = $("#autoUpdateBanner");
+    if (!banner) return;
+    var showAuto = Boolean(
+      upd &&
+      !upd.forced &&
+      (upd.autoUpdating || state.settings.autoUpdate !== false) &&
+      (upd.status === "downloading" || upd.status === "downloaded")
+    );
+    var viewsEl = $(".views");
+    if (!showAuto) {
+      banner.hidden = true;
+      if (viewsEl) viewsEl.classList.remove("has-auto-banner");
+      return;
+    }
+    banner.hidden = false;
+    if (viewsEl) viewsEl.classList.add("has-auto-banner");
+    var ver = upd.availableVersion || "";
+    var pct = Math.max(0, Math.min(100, Number(upd.percent || 0)));
+    if (upd.status === "downloaded") {
+      if ($("#autoUpdTitle")) $("#autoUpdTitle").textContent = "CogniTara Studio v" + ver + " is ready to install";
+      if ($("#autoUpdSub")) $("#autoUpdSub").textContent = "Update downloaded automatically and verified. Restart whenever exams are clear.";
+      if ($("#autoUpdBar")) $("#autoUpdBar").style.setProperty("--p", "1");
+      if ($("#autoUpdPct")) $("#autoUpdPct").textContent = "Ready";
+      if ($("#autoUpdInstallBtn")) { $("#autoUpdInstallBtn").hidden = false; $("#autoUpdInstallBtn").disabled = false; }
+    } else {
+      var speed = upd.bytesPerSecond ? (" · " + fmtBytes(upd.bytesPerSecond) + "/s") : "";
+      if ($("#autoUpdTitle")) $("#autoUpdTitle").textContent = "Updating CogniTara Studio to v" + ver + "...";
+      if ($("#autoUpdSub")) $("#autoUpdSub").textContent = "Automatic update is downloading in the background" + speed + ". You can keep working.";
+      if ($("#autoUpdBar")) $("#autoUpdBar").style.setProperty("--p", String(pct / 100));
+      if ($("#autoUpdPct")) $("#autoUpdPct").textContent = Math.round(pct) + "%";
+      if ($("#autoUpdInstallBtn")) $("#autoUpdInstallBtn").hidden = true;
+    }
+  }
+
   function renderUpdateState(upd) {
     if (!upd) return;
     state.updateState = upd;
@@ -2971,26 +3463,32 @@
 
     checkBtn.disabled = upd.status === "checking" || upd.status === "downloading";
 
+    var hasHighlights = renderHighlightsList($("#updHighlightsList"), upd.releaseHighlights, upd.releaseNotes);
+    if ($("#updHighlightsWrap")) $("#updHighlightsWrap").hidden = !hasHighlights;
+    if ($("#updHighlightsTitle") && upd.availableVersion) {
+      $("#updHighlightsTitle").textContent = "What's new in v" + upd.availableVersion;
+    }
+
     if (upd.status === "checking") {
-      sub.textContent = "Checking GitHub Releases for CogniTara Studio updates…";
+      sub.textContent = "Checking GitHub Releases and CogniTara HQ for updates...";
       box.hidden = true;
       tbBtn.hidden = true;
     } else if (upd.status === "available") {
       sub.textContent = "Version " + (upd.availableVersion || "") + " is ready to download directly inside Studio.";
       box.hidden = false;
-      title.textContent = "CogniTara Studio " + (upd.availableVersion || "") + " available";
-      meta.textContent = "Ready";
+      title.textContent = upd.releaseTitle || ("CogniTara Studio " + (upd.availableVersion || "") + " available");
+      meta.textContent = upd.forced ? "Required" : "Ready";
       bar.style.setProperty("--p", "0");
       dlBtn.hidden = false;
       dlBtn.disabled = false;
       instBtn.hidden = true;
-      notes.textContent = upd.releaseNotes ? upd.releaseNotes.split("\n")[0].slice(0, 90) : "Includes latest Windows fixes & improvements.";
+      notes.textContent = hasHighlights ? "" : (upd.releaseNotes ? upd.releaseNotes.split("\n")[0].slice(0, 100) : "Includes latest Windows fixes & improvements.");
       tbBtn.hidden = false;
       tbBtn.dataset.ready = "0";
-      tbLbl.textContent = "Update v" + (upd.availableVersion || "");
+      tbLbl.textContent = upd.forced ? ("Required v" + (upd.availableVersion || "")) : ("Update v" + (upd.availableVersion || ""));
     } else if (upd.status === "downloading") {
       var pct = Math.max(0, Math.min(100, Number(upd.percent || 0)));
-      sub.textContent = "Downloading CogniTara Studio " + (upd.availableVersion || "") + "…";
+      sub.textContent = "Downloading CogniTara Studio " + (upd.availableVersion || "") + "...";
       box.hidden = false;
       title.textContent = "Downloading v" + (upd.availableVersion || "");
       var speed = upd.bytesPerSecond ? (" · " + fmtBytes(upd.bytesPerSecond) + "/s") : "";
@@ -3002,7 +3500,7 @@
       notes.textContent = "You can keep using Studio while the update downloads.";
       tbBtn.hidden = false;
       tbBtn.dataset.ready = "0";
-      tbLbl.textContent = "Downloading " + Math.round(pct) + "%";
+      tbLbl.textContent = "Updating " + Math.round(pct) + "%";
     } else if (upd.status === "downloaded") {
       sub.textContent = "Version " + (upd.availableVersion || "") + " downloaded and verified. Safe server-stop runs before restart.";
       box.hidden = false;
@@ -3029,6 +3527,49 @@
       box.hidden = true;
       tbBtn.hidden = true;
     }
+
+    renderAutoUpdateBanner(upd);
+    renderForceUpdateGate(upd);
+
+    // Pop up reminder modal for school management if Auto-Update is OFF and update is non-forced
+    var autoOff = upd.autoUpdateEnabled === false || state.settings.autoUpdate === false;
+    if (!upd.forced && autoOff && upd.status === "available" && upd.availableVersion && remindedUpdateVersion !== upd.availableVersion) {
+      remindedUpdateVersion = upd.availableVersion;
+      openUpdateReminderModal(upd);
+    } else if (upd.forced || upd.status === "downloading" || upd.status === "downloaded") {
+      closeUpdateReminderModal();
+    }
+  }
+
+  async function triggerUpdateDownload(btnEl) {
+    if (btnEl) btnEl.disabled = true;
+    if (!bridge) {
+      renderUpdateState(Object.assign({}, state.updateState || {}, {
+        status: "downloading",
+        autoUpdating: true,
+        percent: 42.5,
+        bytesPerSecond: 4.1 * 1024 * 1024,
+        transferred: 36 * 1024 * 1024,
+        total: 85 * 1024 * 1024
+      }));
+      return;
+    }
+    var res = await bridge.downloadUpdate().catch(function () { return null; });
+    if (res && res.state) renderUpdateState(res.state);
+    else if (btnEl) btnEl.disabled = false;
+  }
+
+  async function triggerUpdateInstall(btnEl) {
+    if (btnEl) btnEl.disabled = true;
+    if (!bridge) { toast("Safe server-stop + restart triggered"); return; }
+    var res = await bridge.installUpdateNow().catch(function () { return null; });
+    if (res && res.canceled) {
+      if (btnEl) btnEl.disabled = false;
+      toast("Update postponed while exams are running");
+    } else if (!res || !res.ok) {
+      if (btnEl) btnEl.disabled = false;
+      toast("Could not start installer yet");
+    }
   }
 
   $("#setCheckUpdateBtn").addEventListener("click", async function () {
@@ -3049,32 +3590,107 @@
     else if (st && st.status === "offline") toast("You are offline. Connect to check for updates.");
   });
 
-  $("#updDownloadBtn").addEventListener("click", async function () {
-    this.disabled = true;
-    if (!bridge) return;
-    var res = await bridge.downloadUpdate().catch(function () { return null; });
-    if (res && res.state) renderUpdateState(res.state);
-  });
-
-  $("#updInstallBtn").addEventListener("click", async function () {
-    this.disabled = true;
-    if (!bridge) { toast("Safe server-stop + restart triggered"); return; }
-    var res = await bridge.installUpdateNow().catch(function () { return null; });
-    if (res && res.canceled) {
-      this.disabled = false;
-      toast("Update postponed while exams are running");
-    } else if (!res || !res.ok) {
-      this.disabled = false;
-      toast("Could not start installer yet");
-    }
-  });
+  $("#updDownloadBtn").addEventListener("click", function () { triggerUpdateDownload(this); });
+  $("#updInstallBtn").addEventListener("click", function () { triggerUpdateInstall(this); });
+  if ($("#autoUpdInstallBtn")) $("#autoUpdInstallBtn").addEventListener("click", function () { triggerUpdateInstall(this); });
+  if ($("#autoUpdDetailsBtn")) {
+    $("#autoUpdDetailsBtn").addEventListener("click", function () {
+      enterAppIfNeeded();
+      showView("settings");
+      var sec = $("#settingsUpdatesSection");
+      if (sec) sec.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" });
+    });
+  }
+  if ($("#updRemClose")) $("#updRemClose").addEventListener("click", closeUpdateReminderModal);
+  if ($("#updRemLaterBtn")) $("#updRemLaterBtn").addEventListener("click", closeUpdateReminderModal);
+  if ($("#updateReminderModal")) {
+    $("#updateReminderModal").addEventListener("click", function (e) {
+      if (e.target === $("#updateReminderModal")) closeUpdateReminderModal();
+    });
+  }
+  if ($("#updRemUpdateBtn")) {
+    $("#updRemUpdateBtn").addEventListener("click", function () {
+      closeUpdateReminderModal();
+      enterAppIfNeeded();
+      showView("settings");
+      triggerUpdateDownload($("#updDownloadBtn"));
+    });
+  }
+  if ($("#updGateDownloadBtn")) $("#updGateDownloadBtn").addEventListener("click", function () { triggerUpdateDownload(this); });
+  if ($("#updGateInstallBtn")) $("#updGateInstallBtn").addEventListener("click", function () { triggerUpdateInstall(this); });
+  if ($("#updGateManualLink")) {
+    $("#updGateManualLink").addEventListener("click", function (e) {
+      e.preventDefault();
+      var url = (state.updateState && state.updateState.downloadUrl) || "https://cognitara.net/download";
+      openExternalUrl(url);
+    });
+  }
 
   $("#tbUpdateBtn").addEventListener("click", function () {
     enterAppIfNeeded();
     showView("settings");
+    var sec = $("#settingsUpdatesSection");
+    if (sec) sec.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "start" });
   });
 
-  /* ------------------------------------------------------------------ CogniTara Cloud Account & 5-Star Rating Studio */
+  /* ------------------------------------------------------------------ Settings: Report an Error -> CogniTara HQ */
+  if ($("#errReportForm")) {
+    $("#errReportForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var errEl = $("#errReportErr"), okEl = $("#errReportOk");
+      if (errEl) { errEl.hidden = true; errEl.textContent = ""; }
+      if (okEl) { okEl.hidden = true; okEl.textContent = ""; }
+
+      var subject = ($("#errReportSubject") ? $("#errReportSubject").value : "").trim();
+      var desc = ($("#errReportDesc") ? $("#errReportDesc").value : "").trim();
+      var cat = $("#errReportCat") ? $("#errReportCat").value : "bug";
+      var includeDiag = $("#errReportDiag") ? Boolean($("#errReportDiag").checked) : true;
+
+      if (subject.length < 3 || desc.length < 8) {
+        if (errEl) {
+          errEl.textContent = "Please enter a short subject and describe what happened (at least 8 characters).";
+          errEl.hidden = false;
+        }
+        return;
+      }
+
+      var btn = $("#errReportSubmitBtn");
+      var orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Sending report...";
+      try {
+        var res = bridge && bridge.submitErrorReport
+          ? await bridge.submitErrorReport({
+              category: cat,
+              subject: subject,
+              description: desc,
+              include_diagnostics: includeDiag
+            })
+          : { ok: true, report_id: "ERR-290-DEMO", message: "Error report received by CogniTara HQ." };
+
+        if (res && res.ok) {
+          if ($("#errReportSubject")) $("#errReportSubject").value = "";
+          if ($("#errReportDesc")) $("#errReportDesc").value = "";
+          if (okEl) {
+            okEl.textContent = (res.message || "Error report sent to CogniTara HQ.") + (res.report_id ? (" Reference: " + res.report_id) : "");
+            okEl.hidden = false;
+          }
+          toast("Error report sent to CogniTara HQ.");
+          logEvent("server", "ok", "i-alert", "<b>Error report submitted</b> to CogniTara HQ");
+        } else {
+          if (errEl) {
+            errEl.textContent = (res && (res.message || res.error)) || "Could not send error report. Check your internet connection.";
+            errEl.hidden = false;
+          }
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ CogniTara Cloud Account */
   function setCloudMsg(errText, okText) {
     var errEl = $("#cloudErr"), okEl = $("#cloudOk");
     if (errEl) { errEl.hidden = !errText; errEl.textContent = errText || ""; }
@@ -3097,7 +3713,6 @@
       if (sub) sub.textContent = s.user.full_name + " (" + s.user.email + ")" + (s.referralCode ? " · Ref " + s.referralCode : "");
       if (openBtn) { openBtn.textContent = "Manage account"; openBtn.className = "btn btn--ghost btn--sm"; }
       if (syncBtn) syncBtn.hidden = false;
-      $("#tbAvatar").textContent = initials(s.user.full_name || schoolLabel);
 
       if ($("#cloudSignedInPane")) $("#cloudSignedInPane").hidden = false;
       if ($("#cloudAuthPane")) $("#cloudAuthPane").hidden = true;
@@ -3767,10 +4382,79 @@
     });
   });
 
+  if ($("#licRenewTabs")) {
+    $$("#licRenewTabs button").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var tab = btn.dataset.lrtab || "key";
+        $$("#licRenewTabs button").forEach(function (b) { b.classList.toggle("is-active", b === btn); });
+        if ($("#licRenewForm")) $("#licRenewForm").hidden = tab !== "key";
+        if ($("#licRedeemForm")) $("#licRedeemForm").hidden = tab !== "redeem";
+        showInlineRenewFeedback($("#licRenewMsg"), "", false);
+      });
+    });
+  }
+
   if ($("#licRenewForm")) {
     $("#licRenewForm").addEventListener("submit", function (e) {
       e.preventDefault();
       void submitInlineLicenceKey($("#licRenewKeyInput"), $("#licRenewSubmitBtn"), $("#licRenewMsg"), false);
+    });
+  }
+
+  if ($("#licRedeemForm")) {
+    $("#licRedeemForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var inputEl = $("#licRedeemCodeInput");
+      var btnEl = $("#licRedeemSubmitBtn");
+      var msgEl = $("#licRenewMsg");
+      var code = String((inputEl && inputEl.value) || "").trim().toUpperCase();
+      if (!code || code.length < 4) {
+        showInlineRenewFeedback(msgEl, "Enter a valid redeem code issued by CogniTara HQ.", false);
+        return;
+      }
+      showInlineRenewFeedback(msgEl, "", false);
+      if (btnEl) btnEl.disabled = true;
+      var span = btnEl && btnEl.querySelector("span");
+      var origLabel = span ? span.textContent : "";
+      if (span) span.textContent = "Redeeming...";
+      try {
+        var res = bridge && bridge.redeemLicenseCode
+          ? await bridge.redeemLicenseCode(code)
+          : {
+              ok: true,
+              message: "Code redeemed and licence bound to this computer.",
+              status: Object.assign({}, state.license, {
+                is_licensed: true,
+                lock_state: "ACTIVE",
+                plan_tier: "custom",
+                days_remaining: 30,
+                total_days: 30,
+                remaining_seconds: 30 * 86400,
+                total_seconds: 30 * 86400,
+                license_key: "CGNT-REDM-2026-CODE-9001"
+              })
+            };
+        if (res && res.ok) {
+          if (res.status) {
+            state.license = res.status;
+            activated = Boolean(res.status.is_licensed);
+            paintLicence();
+          } else {
+            await refreshLicenceFromEngine();
+          }
+          if (inputEl) inputEl.value = "";
+          showInlineRenewFeedback(msgEl, res.message || "Redeem code verified and licence activated on this PC!", true);
+          toast("Redeem code activated!");
+          logEvent("licence", "ok", "i-key", "<b>Redeem code activated</b> (" + esc(code) + ")");
+        } else {
+          showInlineRenewFeedback(msgEl, (res && (res.message || res.error)) || "Could not redeem that code. Check the code and your internet connection.", false);
+        }
+      } catch (_err) {
+        showInlineRenewFeedback(msgEl, "Could not reach cognitara.net to redeem your code. Check your internet connection.", false);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+        if (span) span.textContent = origLabel;
+      }
     });
   }
 
@@ -4183,6 +4867,50 @@
     state.writing = 79;
     state.devices = 82;
     state.samples = state.samples.map(function (_, i) { return i > 80 ? 28 + Math.sin(i * 0.4) * 12 : 12 + (i % 7); });
+    if (params.get("license") === "unlicensed") {
+      state.license = Object.assign({}, state.license, {
+        is_licensed: false,
+        lock_state: "UNACTIVATED",
+        plan_tier: "none",
+        days_remaining: 0,
+        total_days: 0,
+        remaining_seconds: 0,
+        total_seconds: 0,
+        license_key: ""
+      });
+      activated = false;
+    }
+
+    var trialParam = params.get("trial");
+    if (trialParam === "off") {
+      state.trialPolicy = {
+        checked: true,
+        allow_trial_activation: false,
+        free_trial_days: 0,
+        eligible: false,
+        already_used: false,
+        message: "Free trials are currently turned off by CogniTara HQ."
+      };
+    } else if (trialParam === "used") {
+      state.trialPolicy = {
+        checked: true,
+        allow_trial_activation: true,
+        free_trial_days: 7,
+        eligible: false,
+        already_used: true,
+        message: "A free trial has already been claimed on this computer or Cloud account. Enter a licence key or redeem code to continue."
+      };
+    } else if (trialParam === "on" || screenParam === "onboarding") {
+      state.trialPolicy = {
+        checked: true,
+        allow_trial_activation: true,
+        free_trial_days: 7,
+        eligible: true,
+        already_used: false,
+        message: ""
+      };
+    }
+
     hydrateSchoolInputs();
     syncSchool();
     syncAddr(false);
@@ -4193,25 +4921,100 @@
     paintStats();
     renderCloudAccount(state.cloudAccount);
     renderOnlinePortalSnapshot(state.onlinePortal);
+    renderTrialPolicyUi(state.trialPolicy);
 
-    if (params.get("update") === "downloading") {
+    var sampleHighlights = [
+      { kind: "new", text: "Auto-Update toggle, HQ Force Update lock, and What's New release cards inside Desktop Studio" },
+      { kind: "new", text: "CSV-first exam import with AI prompt templates for Gemini and ChatGPT" },
+      { kind: "new", text: "Admin-controlled single-use trial, custom precision licence durations, and redeem codes in onboarding" },
+      { kind: "fixed", text: "Responsive student exam room keeping Previous/Next, Question Navigator, and Submit always visible" },
+      { kind: "fixed", text: "Instant delete without page reload and monochrome contrast fixes across Teacher & Student pages" }
+    ];
+
+    var updParam = params.get("update");
+    if (updParam === "downloading") {
       renderUpdateState({
         status: "downloading",
-        currentVersion: "2.7.0",
-        availableVersion: "2.8.0",
+        currentVersion: "2.8.0",
+        availableVersion: "2.9.0",
+        releaseTitle: "CogniTara Studio 2.9.0",
+        releaseHighlights: sampleHighlights,
+        autoUpdateEnabled: true,
         percent: 68.4,
         bytesPerSecond: 4.2 * 1024 * 1024,
         transferred: 58.2 * 1024 * 1024,
         total: 85.1 * 1024 * 1024
       });
-    } else if (params.get("update") === "downloaded") {
+    } else if (updParam === "autoupdating") {
+      state.settings.autoUpdate = true;
+      renderUpdateState({
+        status: "downloading",
+        currentVersion: "2.8.0",
+        availableVersion: "2.9.0",
+        releaseTitle: "CogniTara Studio 2.9.0",
+        releaseHighlights: sampleHighlights,
+        autoUpdateEnabled: true,
+        autoUpdating: true,
+        percent: 54.0,
+        bytesPerSecond: 3.8 * 1024 * 1024,
+        transferred: 45.9 * 1024 * 1024,
+        total: 85.1 * 1024 * 1024
+      });
+    } else if (updParam === "reminder") {
+      state.settings.autoUpdate = false;
+      renderUpdateState({
+        status: "available",
+        currentVersion: "2.8.0",
+        availableVersion: "2.9.0",
+        releaseTitle: "CogniTara Studio 2.9.0",
+        releaseHighlights: sampleHighlights,
+        autoUpdateEnabled: false,
+        autoUpdating: false,
+        forced: false
+      });
+    } else if (updParam === "forced") {
+      renderUpdateState({
+        status: "available",
+        currentVersion: "2.8.0",
+        availableVersion: "2.9.0",
+        minRequiredVersion: "2.9.0",
+        releaseTitle: "CogniTara Studio 2.9.0 Security & Exam Update",
+        releaseHighlights: sampleHighlights,
+        forced: true,
+        forceReason: "Mandatory v2.9.0 security and responsive exam room update required by CogniTara HQ before hosting exams."
+      });
+    } else if (updParam === "available") {
+      state.settings.autoUpdate = true;
+      renderUpdateState({
+        status: "available",
+        currentVersion: "2.8.0",
+        availableVersion: "2.9.0",
+        releaseTitle: "CogniTara Studio 2.9.0",
+        releaseHighlights: sampleHighlights,
+        autoUpdateEnabled: true,
+        forced: false
+      });
+    } else if (updParam === "downloaded") {
       renderUpdateState({
         status: "downloaded",
-        currentVersion: "2.7.0",
-        availableVersion: "2.8.0",
+        currentVersion: "2.8.0",
+        availableVersion: "2.9.0",
+        releaseTitle: "CogniTara Studio 2.9.0",
+        releaseHighlights: sampleHighlights,
+        autoUpdateEnabled: true,
         percent: 100
       });
     }
+
+    window.__studioPreview = {
+      goStep: goStep,
+      switchOnbLicTab: switchOnbLicTab,
+      renderTrialPolicyUi: renderTrialPolicyUi,
+      renderUpdateState: renderUpdateState,
+      showView: showView,
+      showOnbOtpStep: showOnbOtpStep,
+      setTheme: function (t) { applyTheme(t, false, false); }
+    };
 
     if (screenParam === "boot") {
       playBoot(function () {});
@@ -4219,6 +5022,8 @@
       var st = parseInt(params.get("step") || "0", 10);
       startOnboarding(isNaN(st) ? 0 : st);
       if (params.get("otp") === "1") showOnbOtpStep("principal@cedarhills.edu.ng", "signup_verify", "6-digit Brevo OTP sent to principal@cedarhills.edu.ng");
+      var onbLicTab = params.get("lictab");
+      if (onbLicTab) switchOnbLicTab(onbLicTab);
     } else if (screenParam === "app") {
       if (params.get("running") === "1") {
         state.startedAt = Date.now() - 4920 * 1000;

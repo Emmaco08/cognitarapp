@@ -2398,26 +2398,90 @@ html.ct-motion .ct-lift.is-settled { transition: transform var(--ct-d-3) var(--c
 .ct-bs .btn-primary, .ct-bs .btn-save, .ct-bs .btn-submit {
   background: var(--ct-primary) !important;
   border-color: var(--ct-primary) !important;
-  color: #FFFFFF !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px -8px rgba(23, 22, 20, 0.65);
+  color: var(--ct-primary-ink) !important;
+  box-shadow: none;
 }
-.ct-bs .btn-primary:hover { filter: brightness(1.08); }
-.ct-bs .btn-outline-primary { color: var(--ct-accent) !important; border-color: var(--ct-accent-line) !important; background: transparent !important; }
-.ct-bs .btn-outline-primary:hover { background: var(--ct-accent-soft) !important; color: var(--ct-accent) !important; }
+.ct-bs .btn-primary:hover, .ct-bs .btn-primary:focus, .ct-bs .btn-primary:active,
+.ct-bs .btn-save:hover, .ct-bs .btn-submit:hover {
+  background: var(--ct-primary) !important;
+  border-color: var(--ct-primary) !important;
+  color: var(--ct-primary-ink) !important;
+  opacity: 0.9;
+  filter: none;
+}
+.ct-bs .btn-outline-primary,
+.ct-bs .btn-outline-dark {
+  color: var(--ct-ink) !important;
+  border-color: var(--ct-line-3) !important;
+  background: var(--ct-surface) !important;
+}
+.ct-bs .btn-outline-primary:hover,
+.ct-bs .btn-outline-primary:focus-visible,
+.ct-bs .btn-outline-primary:active,
+.ct-bs .btn-outline-primary.active,
+.ct-bs .btn-outline-dark:hover,
+.ct-bs .btn-outline-dark:active,
+.ct-bs .btn-outline-dark.active,
+.ct-bs .btn-check:checked + .btn-outline-primary,
+.ct-bs .btn-check:checked + .btn-outline-dark {
+  background: var(--ct-primary) !important;
+  border-color: var(--ct-primary) !important;
+  color: var(--ct-primary-ink) !important;
+}
 .ct-bs .btn-secondary, .ct-bs .btn-light, .ct-bs .btn-outline-secondary, .ct-bs .btn-back {
   background: var(--ct-surface-2) !important;
   border-color: var(--ct-line-2) !important;
   color: var(--ct-ink) !important;
 }
-.ct-bs .btn-secondary:hover, .ct-bs .btn-light:hover, .ct-bs .btn-outline-secondary:hover {
+.ct-bs .btn-secondary:hover, .ct-bs .btn-light:hover, .ct-bs .btn-outline-secondary:hover, .ct-bs .btn-back:hover,
+.ct-bs .btn-secondary:active, .ct-bs .btn-light:active, .ct-bs .btn-outline-secondary:active {
   background: var(--ct-surface-3) !important;
   border-color: var(--ct-line-3) !important;
+  color: var(--ct-ink) !important;
 }
-.ct-bs .btn-danger, .ct-bs .btn-outline-danger:hover { background: var(--ct-bad-solid) !important; border-color: var(--ct-bad-solid) !important; color: #FFFFFF !important; }
-.ct-bs .btn-outline-danger { color: var(--ct-bad) !important; border-color: var(--ct-bad-line) !important; background: var(--ct-bad-soft) !important; }
-.ct-bs .btn-success { background: var(--ct-ok) !important; border-color: var(--ct-ok) !important; color: #FFFFFF !important; }
-.ct-bs .btn-warning { background: var(--ct-warn) !important; border-color: var(--ct-warn) !important; color: #171614 !important; }
-.ct-bs .btn-info { background: var(--ct-accent) !important; border-color: var(--ct-accent) !important; color: var(--ct-accent-ink) !important; }
+.ct-bs .btn-danger,
+.ct-bs .btn-danger:hover,
+.ct-bs .btn-danger:active,
+.ct-bs .btn-outline-danger:hover,
+.ct-bs .btn-outline-danger:active,
+.ct-bs .btn-outline-danger.active {
+  background: var(--ct-bad-solid) !important;
+  border-color: var(--ct-bad-solid) !important;
+  color: var(--ct-primary-ink) !important;
+}
+.ct-bs .btn-outline-danger {
+  color: var(--ct-bad) !important;
+  border-color: var(--ct-bad-line) !important;
+  background: var(--ct-bad-soft) !important;
+}
+.ct-bs .btn-success,
+.ct-bs .btn-success:hover,
+.ct-bs .btn-success:active,
+.ct-bs .btn-outline-success:hover,
+.ct-bs .btn-outline-success.active {
+  background: var(--ct-ok) !important;
+  border-color: var(--ct-ok) !important;
+  color: var(--ct-primary-ink) !important;
+}
+.ct-bs .btn-outline-success {
+  color: var(--ct-ok) !important;
+  border-color: var(--ct-ok-line) !important;
+  background: var(--ct-ok-soft) !important;
+}
+.ct-bs .btn-warning,
+.ct-bs .btn-warning:hover,
+.ct-bs .btn-warning:active {
+  background: var(--ct-warn) !important;
+  border-color: var(--ct-warn) !important;
+  color: var(--ct-primary-ink) !important;
+}
+.ct-bs .btn-info,
+.ct-bs .btn-info:hover,
+.ct-bs .btn-info:active {
+  background: var(--ct-accent) !important;
+  border-color: var(--ct-accent) !important;
+  color: var(--ct-accent-ink) !important;
+}
 .ct-bs .table,
 .ct-bs table {
   color: var(--ct-ink) !important;
@@ -2460,7 +2524,7 @@ html.ct-motion .ct-lift.is-settled { transition: transform var(--ct-d-3) var(--c
 .ct-bs .nav-tabs, .ct-bs .nav-pills { border-color: var(--ct-line) !important; }
 .ct-bs .nav-tabs .nav-link, .ct-bs .nav-pills .nav-link { color: var(--ct-ink-3) !important; border: 0; border-radius: var(--ct-r-sm); }
 .ct-bs .nav-tabs .nav-link.active { color: var(--ct-ink) !important; background: transparent !important; box-shadow: inset 0 -2px 0 var(--ct-accent); }
-.ct-bs .nav-pills .nav-link.active { background: var(--ct-primary) !important; color: #FFFFFF !important; }
+.ct-bs .nav-pills .nav-link.active { background: var(--ct-primary) !important; color: var(--ct-primary-ink) !important; }
 .ct-bs .list-group-item { background: var(--ct-surface) !important; color: var(--ct-ink) !important; border-color: var(--ct-line) !important; }
 .ct-bs .accordion-item, .ct-bs .accordion-button { background: var(--ct-surface) !important; color: var(--ct-ink) !important; border-color: var(--ct-line) !important; }
 .ct-bs .text-dark { color: var(--ct-ink) !important; }
@@ -2468,7 +2532,7 @@ html.ct-motion .ct-lift.is-settled { transition: transform var(--ct-d-3) var(--c
 .ct-bs .bg-white, .ct-bs .bg-light, .ct-bs .table-light { background-color: var(--ct-surface-2) !important; color: var(--ct-ink) !important; }
 .ct-bs .border, .ct-bs .border-top, .ct-bs .border-bottom { border-color: var(--ct-line) !important; }
 .ct-bs .page-link { background: var(--ct-surface) !important; border-color: var(--ct-line-2) !important; color: var(--ct-ink-2) !important; }
-.ct-bs .page-item.active .page-link { background: var(--ct-primary) !important; border-color: var(--ct-primary) !important; color: #FFFFFF !important; }
+.ct-bs .page-item.active .page-link { background: var(--ct-primary) !important; border-color: var(--ct-primary) !important; color: var(--ct-primary-ink) !important; }
 /* KaTeX math preview & editor containers */
 .ct-bs .katex-preview, .ct-bs .math-preview, .ct-bs .ct-math-toolbar, .ct-bs .katex-toolbar {
   background: var(--ct-well) !important;
@@ -2479,7 +2543,7 @@ html.ct-motion .ct-lift.is-settled { transition: transform var(--ct-d-3) var(--c
 .ct-app .swal2-popup { background: var(--ct-surface) !important; color: var(--ct-ink) !important; border: 1px solid var(--ct-line-2) !important; border-radius: var(--ct-r-xl) !important; box-shadow: var(--ct-shadow-pop) !important; font-family: var(--ct-font) !important; }
 .ct-app .swal2-title { color: var(--ct-ink) !important; font-size: 1.2rem; font-weight: 700; }
 .ct-app .swal2-html-container { color: var(--ct-ink-2) !important; font-size: 14px; }
-.ct-app .swal2-styled.swal2-confirm { background: var(--ct-primary) !important; border-radius: var(--ct-r-sm) !important; font-weight: 600; }
+.ct-app .swal2-styled.swal2-confirm { background: var(--ct-primary) !important; color: var(--ct-primary-ink) !important; border-radius: var(--ct-r-sm) !important; font-weight: 600; }
 .ct-app .swal2-styled.swal2-cancel { background: var(--ct-surface-2) !important; color: var(--ct-ink) !important; border: 1px solid var(--ct-line-2) !important; border-radius: var(--ct-r-sm) !important; font-weight: 600; }
 .ct-app .swal2-input, .ct-app .swal2-textarea, .ct-app .swal2-select { background: var(--ct-well) !important; color: var(--ct-ink) !important; border: 1px solid var(--ct-line-2) !important; border-radius: var(--ct-r-sm) !important; }
 .ct-app .swal2-container.swal2-backdrop-show { background: var(--ct-scrim) !important; }
@@ -3477,19 +3541,69 @@ body.ct-app .btn-primary,
 body.ct-app .btn-success,
 body.ct-app .btn-danger,
 body.ct-app .btn-warning,
-body.ct-app .btn-info {
+body.ct-app .btn-info,
+body.ct-app .btn-dark {
   background: var(--ct-primary, #171614) !important;
   border-color: var(--ct-primary, #171614) !important;
   color: var(--ct-primary-ink, #FFFFFF) !important;
   box-shadow: none !important;
 }
 body.ct-app .btn-primary:hover,
+body.ct-app .btn-primary:focus,
+body.ct-app .btn-primary:active,
 body.ct-app .btn-success:hover,
+body.ct-app .btn-success:focus,
+body.ct-app .btn-success:active,
 body.ct-app .btn-danger:hover,
+body.ct-app .btn-danger:focus,
+body.ct-app .btn-danger:active,
 body.ct-app .btn-warning:hover,
-body.ct-app .btn-info:hover {
+body.ct-app .btn-warning:focus,
+body.ct-app .btn-warning:active,
+body.ct-app .btn-info:hover,
+body.ct-app .btn-info:focus,
+body.ct-app .btn-info:active,
+body.ct-app .btn-dark:hover,
+body.ct-app .btn-dark:focus,
+body.ct-app .btn-dark:active {
+  background: var(--ct-primary, #171614) !important;
+  border-color: var(--ct-primary, #171614) !important;
+  color: var(--ct-primary-ink, #FFFFFF) !important;
   opacity: 0.9;
   filter: none !important;
+}
+body.ct-app .btn-outline-primary:hover,
+body.ct-app .btn-outline-primary:active,
+body.ct-app .btn-outline-primary.active,
+body.ct-app .btn-outline-success:hover,
+body.ct-app .btn-outline-success:active,
+body.ct-app .btn-outline-success.active,
+body.ct-app .btn-outline-danger:hover,
+body.ct-app .btn-outline-danger:active,
+body.ct-app .btn-outline-danger.active,
+body.ct-app .btn-outline-warning:hover,
+body.ct-app .btn-outline-warning:active,
+body.ct-app .btn-outline-info:hover,
+body.ct-app .btn-outline-info:active,
+body.ct-app .btn-outline-dark:hover,
+body.ct-app .btn-outline-dark:active,
+body.ct-app .btn-outline-dark.active {
+  background: var(--ct-primary, #171614) !important;
+  border-color: var(--ct-primary, #171614) !important;
+  color: var(--ct-primary-ink, #FFFFFF) !important;
+}
+body.ct-app .btn-primary *,
+body.ct-app .btn-success *,
+body.ct-app .btn-danger *,
+body.ct-app .btn-warning *,
+body.ct-app .btn-info *,
+body.ct-app .btn-dark *,
+body.ct-app .bg-primary,
+body.ct-app .bg-success,
+body.ct-app .bg-danger,
+body.ct-app .bg-warning,
+body.ct-app .bg-info {
+  color: var(--ct-primary-ink, #FFFFFF) !important;
 }
 body.ct-app .bg-primary,
 body.ct-app .bg-success,
@@ -3497,7 +3611,6 @@ body.ct-app .bg-danger,
 body.ct-app .bg-warning,
 body.ct-app .bg-info {
   background-color: var(--ct-primary, #171614) !important;
-  color: var(--ct-primary-ink, #FFFFFF) !important;
 }
 body.ct-app .badge.bg-warning,
 body.ct-app .badge.bg-info,
@@ -3506,11 +3619,11 @@ body.ct-app .badge.bg-secondary {
   color: var(--ct-ink, #171614) !important;
   border: 1px solid var(--ct-line-2, rgba(23, 22, 20, 0.14)) !important;
 }
-body.ct-app .text-primary,
-body.ct-app .text-success,
-body.ct-app .text-danger,
-body.ct-app .text-warning,
-body.ct-app .text-info {
+body.ct-app .text-primary:not(.btn *),
+body.ct-app .text-success:not(.btn *),
+body.ct-app .text-danger:not(.btn *),
+body.ct-app .text-warning:not(.btn *),
+body.ct-app .text-info:not(.btn *) {
   color: var(--ct-ink, #171614) !important;
 }
 body.ct-app .alert-primary,

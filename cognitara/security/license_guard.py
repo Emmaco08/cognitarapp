@@ -360,6 +360,13 @@ class LicenseGuard:
 
             prior_state = existing.get("state") if existing["status"] in ("OK", "CLOCK_TAMPER") else None
             same_license = bool(prior_state and prior_state.get("license_id") == payload["license_id"])
+            is_trial_tier = str(payload.get("plan_tier") or "").lower() == "trial"
+            trial_used_ever = bool(
+                is_trial_tier
+                or (prior_state and prior_state.get("trial_used_permanently"))
+                or (prior_state and str(prior_state.get("license_id") or "").startswith("TRIAL-"))
+                or self.has_used_trial_locally(hwid_hash)
+            )
 
             prev_max_seen = max(int(existing.get("max_seen_utc") or 0), now_ts)
             # If clock is rolled back before recorded exam activity or prior anchor, reject activation
@@ -386,17 +393,86 @@ class LicenseGuard:
                 "lock_state": "ACTIVE",
                 "active_exam_drain_until": None,
                 "revocation_tombstone": None,
+                "trial_used_permanently": trial_used_ever,
             }
             self.vault.seal_all(state, hwid_hash)
+            if trial_used_ever:
+                self._write_trial_marker(hwid_hash, str(payload["license_id"]), now_ts)
             self._last_monotonic = self._clock_monotonic()
             status = self.evaluate(advance_monotonic=False)
             return {"ok": True, "status": status}
 
-    def activate_trial(self, school_name: Optional[str] = None) -> Dict[str, Any]:
+    def _trial_marker_paths(self) -> list[str]:
+        seen: set[str] = set()
+        paths: list[str] = []
+        candidates: list[str] = []
+        vp_single = getattr(self.vault, "vault_path", None)
+        if vp_single:
+            candidates.append(str(vp_single))
+        for vp in (getattr(self.vault, "vault_paths", None) or []):
+            if vp:
+                candidates.append(str(vp))
+        reg_file = getattr(getattr(self.vault, "registry", None), "fallback_file", None)
+        if reg_file:
+            candidates.append(str(reg_file))
+        for raw_p in candidates:
+            try:
+                mp = os.path.join(os.path.dirname(os.path.abspath(raw_p)), "trial_claim.mac")
+                if mp not in seen:
+                    seen.add(mp)
+                    paths.append(mp)
+            except Exception:
+                pass
+        return paths
+
+    @staticmethod
+    def _compute_trial_marker_sig(hwid_hash: str, license_id: str, claimed_at: int) -> str:
+        key = hashlib.sha256(f"CogniTara-TrialLock-v29|{hwid_hash}".encode("utf-8")).digest()
+        msg = f"{hwid_hash}|{license_id}|{int(claimed_at)}".encode("utf-8")
+        return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+    def _write_trial_marker(self, hwid_hash: str, license_id: str, claimed_at: int) -> None:
+        payload = json.dumps({
+            "hwid_hash": hwid_hash,
+            "license_id": license_id,
+            "claimed_at": int(claimed_at),
+            "sig": self._compute_trial_marker_sig(hwid_hash, license_id, claimed_at),
+        }, separators=(",", ":")).encode("utf-8")
+        for mp in self._trial_marker_paths():
+            try:
+                os.makedirs(os.path.dirname(mp), exist_ok=True)
+                with open(mp, "wb") as fh:
+                    fh.write(payload)
+            except OSError:
+                pass
+
+    def has_used_trial_locally(self, hwid_hash: Optional[str] = None) -> bool:
+        target_hwid = hwid_hash or self.get_fingerprint()["hwid_hash"]
+        for mp in self._trial_marker_paths():
+            if not os.path.isfile(mp):
+                continue
+            try:
+                with open(mp, "rb") as fh:
+                    obj = json.loads(fh.read().decode("utf-8"))
+                if obj.get("hwid_hash") != target_hwid:
+                    continue
+                expected = self._compute_trial_marker_sig(
+                    target_hwid,
+                    str(obj.get("license_id") or ""),
+                    int(obj.get("claimed_at") or 0),
+                )
+                if hmac.compare_digest(expected, str(obj.get("sig") or "")):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def activate_trial(self, school_name: Optional[str] = None, duration_days: Optional[int] = None) -> Dict[str, Any]:
         """
-        Activate a one-time 14-day hardware-bound evaluation trial sealed across all
-        3 anchors (DPAPI, Registry + AnchorMac, SQLite). Enforces the exact same
-        anti-clock-tamper, monotonic usage, and 15-minute drain rules as paid plans.
+        Activate a one-time hardware-bound evaluation trial sealed across all
+        3 anchors (DPAPI, Registry + AnchorMac, SQLite) plus a permanent trial marker.
+        Enforces the exact same anti-clock-tamper, monotonic usage, and 15-minute drain
+        rules as paid plans.
         """
         with self._lock:
             now_ts = int(self._clock_utc())
@@ -427,16 +503,31 @@ class LicenseGuard:
             prior_state = existing.get("state")
             if prior_state:
                 prior_lic = str(prior_state.get("license_id") or "")
-                if prior_lic.startswith("TRIAL-"):
+                if prior_lic.startswith("TRIAL-") or prior_state.get("trial_used_permanently"):
                     cur = self.evaluate(advance_monotonic=False)
-                    if cur.get("is_licensed"):
-                        return {"ok": True, "already_active": True, "status": cur}
                     return {
                         "ok": False,
                         "error": "trial_already_used",
-                        "message": "The 14-day evaluation trial on this computer has already ended. Please activate a licence key.",
+                        "message": "A free trial has already been used on this computer. Activate a licence key or redeem code to continue.",
                         "status": cur,
                     }
+
+            if self.has_used_trial_locally(hwid_hash):
+                cur = self.evaluate(advance_monotonic=False)
+                return {
+                    "ok": False,
+                    "error": "trial_already_used",
+                    "message": "A free trial has already been used on this computer. Activate a licence key or redeem code to continue.",
+                    "status": cur,
+                }
+
+            resolved_days = TRIAL_DURATION_DAYS
+            if duration_days is not None:
+                try:
+                    resolved_days = max(1, min(TRIAL_DURATION_DAYS, int(duration_days)))
+                except (TypeError, ValueError):
+                    resolved_days = TRIAL_DURATION_DAYS
+            trial_secs = resolved_days * 86400
 
             resolved_school = (school_name or "").strip()
             if not resolved_school:
@@ -453,7 +544,7 @@ class LicenseGuard:
             resolved_school = resolved_school or "CogniTara Evaluation School"
 
             issued_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
-            expires_dt = issued_dt + timedelta(days=TRIAL_DURATION_DAYS)
+            expires_dt = issued_dt + timedelta(seconds=trial_secs)
             payload = {
                 "schema_version": 2,
                 "license_id": f"TRIAL-{hwid_hash[:10].upper()}",
@@ -464,8 +555,8 @@ class LicenseGuard:
                 "hw_component_hashes": fp["component_hashes"],
                 "issued_at": issued_dt.isoformat().replace("+00:00", "Z"),
                 "expires_at": expires_dt.isoformat().replace("+00:00", "Z"),
-                "paid_duration_seconds": TRIAL_DURATION_SECONDS,
-                "lease_seconds": TRIAL_DURATION_SECONDS,
+                "paid_duration_seconds": trial_secs,
+                "lease_seconds": trial_secs,
                 "key_id": "local-trial-v2",
             }
             trial_envelope = {
@@ -576,7 +667,7 @@ class LicenseGuard:
             "hw_component_hashes": fp["component_hashes"],
             "machine_hostname": fp["hostname"],
             "os_version": fp["os_version"],
-            "app_version": "2.2.2",
+            "app_version": "2.9.0",
         }).encode("utf-8")
         req = urllib.request.Request(
             f"{base}/api/v1/licenses/activate",
@@ -620,7 +711,7 @@ class LicenseGuard:
         req_body = json.dumps({
             "license_id": status["license_id"],
             "hwid_hash": fp["hwid_hash"],
-            "app_version": "2.2.2",
+            "app_version": "2.9.0",
             "client_utc": datetime.fromtimestamp(self._clock_utc(), tz=timezone.utc).isoformat(),
             "used_seconds": status.get("used_seconds", 0),
             "lock_state": status["lock_state"],
@@ -678,6 +769,7 @@ class LicenseGuard:
             rec = self.vault.load_and_reconcile(hwid_hash, now_utc=now_ts, current_fp=fp)
             reg_active, ce_active = self._count_active_exams()
             active_exams_count = reg_active + ce_active
+            local_trial_used = self.has_used_trial_locally(hwid_hash)
 
             base_report: Dict[str, Any] = {
                 "lock_state": "UNACTIVATED",
@@ -690,6 +782,9 @@ class LicenseGuard:
                 "display_hwid": fp["display_hwid"],
                 "hwid_hash": hwid_hash,
                 "component_hashes": fp["component_hashes"],
+                "hostname": fp.get("hostname"),
+                "os_version": fp.get("os_version"),
+                "trial_used_locally": local_trial_used,
                 "anchors": rec["anchors"],
                 "now_utc": now_ts,
                 "max_seen_utc": int(rec.get("max_seen_utc") or 0),
@@ -703,6 +798,8 @@ class LicenseGuard:
                 "expires_at": None,
                 "days_remaining": None,
                 "total_days": None,
+                "remaining_seconds": None,
+                "total_seconds": None,
                 "lease_seconds": None,
                 "lease_remaining_seconds": None,
                 "last_heartbeat_utc": None,
@@ -794,6 +891,7 @@ class LicenseGuard:
             paid_duration_seconds = payload.get("paid_duration_seconds")
             expires_at_str = payload.get("expires_at")
             expires_at_ts = _parse_iso_utc(expires_at_str) if expires_at_str else None
+            issued_at_ts = _parse_iso_utc(payload.get("issued_at")) if payload.get("issued_at") else None
             lease_seconds = int(payload.get("lease_seconds") or PLAN_LEASE_SECONDS.get(plan_tier, 30 * 86400))
 
             # Determine paid expiry & offline lease expiry
@@ -842,20 +940,34 @@ class LicenseGuard:
                 except Exception as exc:
                     logger.warning("Triple-anchor seal update error: %s", exc)
 
-            # Compute friendly remaining days / lease metadata
+            # Compute friendly remaining time & exact second-level custom duration metadata
             days_remaining: Optional[int] = None
             total_days: Optional[int] = None
+            remaining_seconds: Optional[int] = None
+            total_seconds: Optional[int] = None
             if paid_duration_seconds is not None:
-                total_days = max(1, int(round(int(paid_duration_seconds) / 86400)))
-                rem_by_used = max(0, int(paid_duration_seconds) - used_seconds)
+                total_seconds = max(1, int(paid_duration_seconds))
+                total_days = max(1, int(round(total_seconds / 86400)))
+                rem_by_used = max(0, total_seconds - used_seconds)
                 rem_by_wall = max(0, expires_at_ts - now_ts) if expires_at_ts is not None else rem_by_used
                 rem_sec = min(rem_by_used, rem_by_wall)
+                remaining_seconds = rem_sec
                 days_remaining = int(rem_sec // 86400) if rem_sec > 0 else 0
             elif expires_at_ts is not None:
                 rem_sec = max(0, expires_at_ts - now_ts)
+                remaining_seconds = rem_sec
                 days_remaining = int(rem_sec // 86400)
+                if issued_at_ts is not None and expires_at_ts > issued_at_ts:
+                    total_seconds = max(1, expires_at_ts - issued_at_ts)
+                    total_days = max(1, int(round(total_seconds / 86400)))
 
             lease_remaining = max(0, lease_seconds - lease_elapsed)
+            trial_used_flag = bool(
+                local_trial_used
+                or state.get("trial_used_permanently")
+                or plan_tier == "trial"
+                or str(state.get("license_id") or "").startswith("TRIAL-")
+            )
 
             report = {
                 **base_report,
@@ -865,6 +977,7 @@ class LicenseGuard:
                 "allow_new_exams": target_lock == "ACTIVE",
                 "is_draining": target_lock == "DRAINING",
                 "drain_remaining_seconds": drain_remaining,
+                "trial_used_locally": trial_used_flag,
                 "license_id": str(payload.get("license_id")),
                 "license_key": payload.get("license_key"),
                 "school_name": payload.get("school_name"),
@@ -872,6 +985,8 @@ class LicenseGuard:
                 "expires_at": expires_at_str,
                 "days_remaining": days_remaining,
                 "total_days": total_days,
+                "remaining_seconds": remaining_seconds,
+                "total_seconds": total_seconds,
                 "lease_seconds": lease_seconds,
                 "lease_remaining_seconds": lease_remaining,
                 "last_heartbeat_utc": last_hb,

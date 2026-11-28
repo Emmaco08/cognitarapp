@@ -13,6 +13,7 @@ export interface StudioSettings {
   theme: ThemeMode;
   startWithWindows: boolean;
   autoStartServer: boolean;
+  autoUpdate: boolean;
   port: number;
   lanOnly: boolean;
   backupSchedule: "30m" | "60m" | "daily" | "off";
@@ -42,6 +43,10 @@ export interface LicenseStatus {
   active_exams_count: number;
   display_hwid: string;
   hwid_hash: string;
+  component_hashes?: Record<string, string>;
+  hostname?: string;
+  os_version?: string;
+  trial_used_locally?: boolean;
   anchors: {
     dpapi_vault: string;
     registry: string;
@@ -55,10 +60,12 @@ export interface LicenseStatus {
   license_id: string | null;
   license_key: string | null;
   school_name: string | null;
-  plan_tier: "trial" | "monthly" | "annual" | "lifetime" | null;
+  plan_tier: "trial" | "monthly" | "termly" | "annual" | "lifetime" | "custom" | null;
   expires_at: string | null;
   days_remaining: number | null;
   total_days: number | null;
+  remaining_seconds?: number | null;
+  total_seconds?: number | null;
   lease_seconds: number | null;
   lease_remaining_seconds: number | null;
   last_heartbeat_utc: number | null;
@@ -90,6 +97,25 @@ export interface NetworkAdapterInfo {
   note: string;
 }
 
+export interface DesktopReleaseNoteItem {
+  tag: "new" | "improved" | "fixed";
+  text: string;
+}
+
+export interface UpdatePolicyInfo {
+  latest_version: string;
+  min_desktop_version: string;
+  force_update: boolean;
+  update_message: string;
+  release_title: string;
+  release_date: string;
+  release_notes: DesktopReleaseNoteItem[];
+  download_url: string;
+  release_page_url: string;
+  allow_trial_activation: boolean;
+  free_trial_days: number;
+}
+
 export type UpdateLifecycleStatus =
   | "idle"
   | "checking"
@@ -105,6 +131,14 @@ export interface UpdateStatusState {
   currentVersion: string;
   availableVersion: string | null;
   releaseNotes: string | null;
+  releaseTitle?: string | null;
+  releaseHighlights?: DesktopReleaseNoteItem[];
+  forced?: boolean;
+  forceReason?: string | null;
+  minRequiredVersion?: string | null;
+  autoUpdateEnabled?: boolean;
+  autoUpdating?: boolean;
+  downloadUrl?: string | null;
   percent: number;
   bytesPerSecond: number;
   transferred: number;
@@ -117,6 +151,9 @@ export interface CloudDirectives {
   maintenance_mode?: boolean;
   maintenance_message?: string;
   min_desktop_version?: string;
+  force_desktop_update?: boolean;
+  latest_desktop_version?: string;
+  desktop_update_message?: string;
   global_announcement?: string;
   global_announcement_level?: string;
   school_status?: string;
@@ -124,6 +161,7 @@ export interface CloudDirectives {
   school_notice?: string;
   school_notice_level?: string;
   allow_trial_activation?: boolean;
+  free_trial_days?: number;
   backup_reminder_days?: number;
   last_cloud_backup_at?: string | null;
   feature_overrides?: Record<string, unknown>;

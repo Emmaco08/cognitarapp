@@ -17,7 +17,44 @@ interface ParsedQuestion {
   section_name?: string;
 }
 
-function parseCsvRows(text: string): string[][] {
+const SAMPLE_CSV = [
+  "section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
+  `"Section A: Algebra","Solve for $x$: $2x + 6 = 14$","3","4","5","6","B","Subtract 6 to get $2x = 8$, then divide by 2.","no"`,
+  `"Section A: Algebra","Factorize $x^2 - 9$ completely.","$(x - 3)(x + 3)$","$(x - 3)^2$","$(x + 3)^2$","$x(x - 9)$","A","Difference of two squares: $a^2 - b^2 = (a - b)(a + b)$.","yes"`,
+  `"Section B: Science","What is the chemical formula for water?","$\\ce{CO2}$","$\\ce{H2O}$","$\\ce{NaCl}$","$\\ce{O2}$","B","Water consists of two hydrogen atoms and one oxygen atom.","no"`,
+  `"Section B: Science","What is the SI unit of Force?","Joule","Watt","Newton","Pascal","C","Force is measured in Newtons.","no"`,
+].join("\n");
+
+const AI_PROMPT = [
+  "Generate multiple-choice exam questions in valid CSV format for CogniTara CBT.",
+  "Return ONLY raw CSV inside a single code block with this exact header row:",
+  "section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
+  "",
+  "Rules:",
+  "1. Wrap every field containing commas or math in double quotes (\"...\").",
+  "2. Set correct_answer to A, B, C, or D.",
+  "3. Use LaTeX inside $...$ for math formulas (e.g. \"$\\frac{3}{4}$\") and $\\ce{...}$ for chemistry (e.g. \"$\\ce{H2O}$\").",
+  "4. Group questions by section name in the first column (e.g. \"Section A: Algebra\").",
+  "5. Set mandatory to yes or no.",
+  "",
+  "Sample rows:",
+  "section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
+  `"Section A: Algebra","Solve for $x$: $2x + 6 = 14$","3","4","5","6","B","Subtract 6 to get $2x = 8$, then divide by 2.","no"`,
+  "",
+  "Now generate [NUMBER] questions on [SUBJECT / TOPIC] for [CLASS LEVEL]:",
+].join("\n");
+
+function stripCodeFence(raw: string): string {
+  const t = raw.trim();
+  if (!t.startsWith("```")) return t;
+  const lines = t.split(/\r?\n/);
+  if (lines.length && lines[0].trim().startsWith("```")) lines.shift();
+  if (lines.length && lines[lines.length - 1].trim().startsWith("```")) lines.pop();
+  return lines.join("\n").trim();
+}
+
+function parseCsvRows(raw: string): string[][] {
+  const text = stripCodeFence(raw);
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -55,6 +92,14 @@ function parseCsvRows(text: string): string[][] {
   return rows;
 }
 
+function resolveAnswerLetter(raw: string, o1: string, o2: string, o3: string, o4: string): string {
+  const clean = raw.trim().toUpperCase().replace(/^OPTION\s+/, "").replace(/^OPT\s+/, "");
+  if (clean === "2" || clean === "B" || (o2 && raw.trim().toLowerCase() === o2.trim().toLowerCase())) return "B";
+  if (clean === "3" || clean === "C" || (o3 && raw.trim().toLowerCase() === o3.trim().toLowerCase())) return "C";
+  if (clean === "4" || clean === "D" || (o4 && raw.trim().toLowerCase() === o4.trim().toLowerCase())) return "D";
+  return "A";
+}
+
 export default function TeacherImportExamPage() {
   const router = useRouter();
   const [school, setSchool] = useState<OfflineSchoolMeta | null>(null);
@@ -68,6 +113,8 @@ export default function TeacherImportExamPage() {
   const [calculatorType, setCalculatorType] = useState<"none" | "basic" | "scientific">("none");
   const [active, setActive] = useState(false);
 
+  const [inputMode, setInputMode] = useState<"file" | "paste">("file");
+  const [csvPasteText, setCsvPasteText] = useState("");
   const [fileName, setFileName] = useState("");
   const [sections, setSections] = useState<Array<{ section_name: string; questions_to_show?: number; randomize?: boolean }>>([]);
   const [questions, setQuestions] = useState<ParsedQuestion[]>([]);
@@ -96,12 +143,68 @@ export default function TeacherImportExamPage() {
       .catch(() => {});
   }, [router]);
 
+  const parseCsvString = (text: string, fallbackTitle?: string) => {
+    setParseErr("");
+    if (!text.trim()) {
+      setQuestions([]);
+      setSections([]);
+      return;
+    }
+    try {
+      const rows = parseCsvRows(text);
+      if (rows.length < 1) throw new Error("CSV appears to be empty.");
+      const header = rows[0].map((h) => h.toLowerCase().replace(/\s+/g, "_"));
+      const hasHdr = header.some((h) => h.includes("question") || h === "q");
+      const dataRows = hasHdr ? rows.slice(1) : rows;
+      const idxOf = (...keys: string[]) => header.findIndex((h) => keys.some((k) => h === k || h.includes(k)));
+      const secIdx = hasHdr ? idxOf("section", "part", "topic") : -1;
+      const qIdx = hasHdr ? Math.max(0, idxOf("question")) : 0;
+      const aIdx = hasHdr ? idxOf("option_a", "option1", "opt_a", "opt1") : 1;
+      const bIdx = hasHdr ? idxOf("option_b", "option2", "opt_b", "opt2") : 2;
+      const cIdx = hasHdr ? idxOf("option_c", "option3", "opt_c", "opt3") : 3;
+      const dIdx = hasHdr ? idxOf("option_d", "option4", "opt_d", "opt4") : 4;
+      const ansIdx = hasHdr ? idxOf("correct_answer", "answer", "correct", "ans") : 5;
+      const expIdx = hasHdr ? idxOf("explanation", "exp", "hint") : 6;
+
+      const parsed: ParsedQuestion[] = dataRows
+        .map((r) => {
+          const o1 = r[aIdx >= 0 ? aIdx : 1] || "";
+          const o2 = r[bIdx >= 0 ? bIdx : 2] || "";
+          const o3 = r[cIdx >= 0 ? cIdx : 3] || "";
+          const o4 = r[dIdx >= 0 ? dIdx : 4] || "";
+          const ansRaw = r[ansIdx >= 0 ? ansIdx : 5] || "A";
+          return {
+            question: r[qIdx] || "",
+            option1: o1,
+            option2: o2,
+            option3: o3,
+            option4: o4,
+            answer: resolveAnswerLetter(ansRaw, o1, o2, o3, o4),
+            explanation: expIdx >= 0 ? r[expIdx] || "" : "",
+            section_name: secIdx >= 0 && r[secIdx] ? r[secIdx] : "Section A",
+          };
+        })
+        .filter((q) => q.question && q.option1 && q.option2);
+
+      if (!parsed.length) throw new Error("No valid question rows parsed from CSV.");
+      if (!examName && fallbackTitle) setExamName(fallbackTitle);
+      const secNames = Array.from(new Set(parsed.map((p) => p.section_name || "Section A")));
+      setSections(secNames.map((section_name) => ({ section_name, randomize: true })));
+      setQuestions(parsed);
+    } catch (e: unknown) {
+      setQuestions([]);
+      setSections([]);
+      setParseErr(e instanceof Error ? e.message : "Could not parse CSV content.");
+    }
+  };
+
   const handleFile = async (file: File) => {
     setParseErr("");
     setFileName(file.name);
     const text = await file.text();
-    try {
-      if (file.name.toLowerCase().endsWith(".json")) {
+    const cleanTitle = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+    if (file.name.toLowerCase().endsWith(".json")) {
+      try {
         const obj = JSON.parse(text);
         const rawQs: Record<string, unknown>[] = Array.isArray(obj)
           ? obj
@@ -124,82 +227,37 @@ export default function TeacherImportExamPage() {
             option4: String(q.option4 || q.d || q.D || "").trim(),
             answer: String(q.answer || q.correct || "A").trim(),
             explanation: String(q.explanation || "").trim(),
-            section_name: String(q.section_name || q.section || "").trim(),
+            section_name: String(q.section_name || q.section || "Section A").trim(),
           }))
           .filter((q) => q.question && q.option1 && q.option2);
         if (!parsed.length) throw new Error("No valid questions found in JSON file.");
         setQuestions(parsed);
-      } else {
-        const rows = parseCsvRows(text);
-        if (rows.length < 2) throw new Error("CSV file needs a header row and at least one question.");
-        const header = rows[0].map((h) => h.toLowerCase());
-        const idxOf = (...keys: string[]) => header.findIndex((h) => keys.some((k) => h.includes(k)));
-        const qIdx = Math.max(0, idxOf("question"));
-        const aIdx = idxOf("option1", "option a", "opt_a", "a");
-        const bIdx = idxOf("option2", "option b", "opt_b", "b");
-        const cIdx = idxOf("option3", "option c", "opt_c", "c");
-        const dIdx = idxOf("option4", "option d", "opt_d", "d");
-        const ansIdx = idxOf("answer", "correct");
-        const secIdx = idxOf("section");
-
-        const parsed: ParsedQuestion[] = rows
-          .slice(1)
-          .map((r) => ({
-            question: r[qIdx] || "",
-            option1: r[aIdx >= 0 ? aIdx : 1] || "",
-            option2: r[bIdx >= 0 ? bIdx : 2] || "",
-            option3: r[cIdx >= 0 ? cIdx : 3] || "",
-            option4: r[dIdx >= 0 ? dIdx : 4] || "",
-            answer: r[ansIdx >= 0 ? ansIdx : 5] || "A",
-            section_name: secIdx >= 0 ? r[secIdx] || "" : "",
-          }))
-          .filter((q) => q.question && q.option1 && q.option2);
-
-        if (!parsed.length) throw new Error("No valid question rows parsed from CSV.");
-        if (!examName) setExamName(file.name.replace(/\.[^.]+$/, ""));
-        const secNames = Array.from(new Set(parsed.map((p) => p.section_name).filter(Boolean))) as string[];
-        setSections(secNames.map((section_name) => ({ section_name })));
-        setQuestions(parsed);
+      } catch (e: unknown) {
+        setQuestions([]);
+        setParseErr(e instanceof Error ? e.message : "Could not parse uploaded JSON file.");
       }
-    } catch (e: unknown) {
-      setQuestions([]);
-      setParseErr(e instanceof Error ? e.message : "Could not parse uploaded file.");
+    } else {
+      parseCsvString(text, cleanTitle);
     }
   };
 
-  const downloadTemplate = (kind: "json" | "csv") => {
-    const content =
-      kind === "json"
-        ? JSON.stringify(
-            {
-              name: "Sample Mathematics Assessment",
-              exam_class: classes[0] || "SS 1",
-              subject_tag: "Mathematics",
-              duration: 45,
-              sections: [{ section_name: "Section A: Algebra", randomize: true }],
-              questions: [
-                {
-                  section_name: "Section A: Algebra",
-                  question: "Solve for $x$: $2x + 6 = 14$",
-                  option1: "3",
-                  option2: "4",
-                  option3: "5",
-                  option4: "6",
-                  answer: "B",
-                },
-              ],
-            },
-            null,
-            2
-          )
-        : `question,option1,option2,option3,option4,answer,section\n"Solve for x: 2x + 6 = 14","3","4","5","6","B","Algebra"\n"What is the SI unit of Force?","Joule","Newton","Watt","Pascal","B","Physics"\n`;
-    const blob = new Blob([content], { type: kind === "json" ? "application/json" : "text/csv" });
+  const downloadSampleCsv = () => {
+    const blob = new Blob([SAMPLE_CSV], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `cognitara_exam_template.${kind}`;
+    a.download = "cognitara_exam_template.csv";
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const copyAiPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(AI_PROMPT);
+      showCtToast("AI prompt copied. Paste it into Gemini or ChatGPT.", "ok");
+    } catch {
+      showCtToast("Could not copy automatically. Download the sample CSV instead.", "bad");
+    }
   };
 
   const handleImport = async (e: React.FormEvent) => {
@@ -209,7 +267,7 @@ export default function TeacherImportExamPage() {
       return;
     }
     if (!questions.length) {
-      showCtToast("Upload a JSON or CSV file containing questions first.", "bad");
+      showCtToast("Upload or paste a CSV containing questions first.", "bad");
       return;
     }
     setImporting(true);
@@ -245,69 +303,136 @@ export default function TeacherImportExamPage() {
 
   return (
     <div className="ct-app tc-studio">
-      <TeacherShell active="import" crumb="Import Exam" school={school} username={teacherName}>
+      <TeacherShell active="import" crumb="Import Exam (CSV)" school={school} username={teacherName}>
         <header className="tc-head">
           <div className="tc-head__txt">
-            <span className="tc-eyebrow">Bulk Assessment Import</span>
-            <h1>Import Exam Package (JSON / CSV)</h1>
-            <p>Upload a CogniTara JSON export or spreadsheet CSV to build an entire exam and question bank in one step.</p>
+            <span className="tc-eyebrow">AI-Ready CSV Exam Import</span>
+            <h1>Import Exam from CSV</h1>
+            <p>Give our sample CSV to Gemini or ChatGPT to generate questions, then upload or paste the CSV to create a complete exam instantly.</p>
           </div>
           <div className="tc-head__actions">
-            <button type="button" className="tc-btn tc-btn--secondary" onClick={() => downloadTemplate("csv")}>
-              <CtIco name="i-download" className="ct-ico--sm" />
-              CSV Template
+            <button type="button" className="tc-btn tc-btn--secondary" onClick={() => void copyAiPrompt()}>
+              <CtIco name="i-copy" className="ct-ico--sm" />
+              Copy AI Prompt (Gemini / ChatGPT)
             </button>
-            <button type="button" className="tc-btn tc-btn--secondary" onClick={() => downloadTemplate("json")}>
+            <button type="button" className="tc-btn tc-btn--primary" onClick={downloadSampleCsv}>
               <CtIco name="i-download" className="ct-ico--sm" />
-              JSON Template
+              Download Sample CSV
             </button>
           </div>
         </header>
+
+        <section
+          className="tc-card"
+          style={{ marginBottom: 20, padding: "16px 20px", display: "grid", gap: 10 }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <strong style={{ display: "block", fontSize: 14.5, color: "var(--tc-ink)" }}>
+                How to generate questions with Gemini or ChatGPT
+              </strong>
+              <span style={{ fontSize: 13, color: "var(--tc-ink-2)" }}>
+                Copy the AI Prompt or download the sample CSV, ask Gemini or ChatGPT to fill your subject questions, then upload or paste the CSV below.
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <span className="tc-pill">Supports LaTeX Math ($...$)</span>
+              <span className="tc-pill">Multi-Section CSV</span>
+            </div>
+          </div>
+          <div
+            style={{
+              fontFamily: "var(--ct-mono)",
+              fontSize: 12,
+              padding: "9px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--tc-line)",
+              background: "var(--tc-surface-2)",
+              color: "var(--tc-ink-2)",
+              overflowX: "auto",
+              whiteSpace: "nowrap",
+            }}
+          >
+            section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory
+          </div>
+        </section>
 
         <div className="tc-grid-form">
           <section className="tc-card">
             <div className="tc-card__head">
               <div className="tc-card__title">
-                <h2>Upload &amp; Configure</h2>
-                <p>Drop your .json or .csv file, verify settings, and import</p>
+                <h2>Upload or Paste CSV &amp; Configure</h2>
+                <p>CSV is the primary format. Legacy .json files are also supported.</p>
               </div>
-              {questions.length > 0 && <span className="tc-pill tc-pill--ok">{questions.length} questions parsed</span>}
+              <div style={{ display: "inline-flex", gap: 4, padding: 3, borderRadius: 9, background: "var(--tc-surface-2)", border: "1px solid var(--tc-line)" }}>
+                <button
+                  type="button"
+                  className={`tc-btn tc-btn--sm ${inputMode === "file" ? "tc-btn--primary" : "tc-btn--ghost"}`}
+                  onClick={() => setInputMode("file")}
+                >
+                  Upload CSV
+                </button>
+                <button
+                  type="button"
+                  className={`tc-btn tc-btn--sm ${inputMode === "paste" ? "tc-btn--primary" : "tc-btn--ghost"}`}
+                  onClick={() => setInputMode("paste")}
+                >
+                  Paste CSV
+                </button>
+              </div>
             </div>
             <div className="tc-card__body">
               <form onSubmit={handleImport} className="tc-form-grid">
-                <label
-                  className={`imp-dropzone${dragging ? " is-drag" : ""}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragging(true);
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragging(false);
-                    const f = e.dataTransfer.files?.[0];
-                    if (f) void handleFile(f);
-                  }}
-                >
-                  <input
-                    type="file"
-                    accept=".json,.csv"
-                    style={{ display: "none" }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
+                {inputMode === "file" ? (
+                  <label
+                    className={`imp-dropzone${dragging ? " is-drag" : ""}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragging(false);
+                      const f = e.dataTransfer.files?.[0];
                       if (f) void handleFile(f);
                     }}
-                  />
-                  <div style={{ display: "grid", gap: 8, justifyItems: "center" }}>
-                    <CtIco name="i-upload" className="ct-ico--lg" />
-                    <strong style={{ fontSize: 14.5 }}>
-                      {fileName ? `Selected: ${fileName}` : "Click or drag a JSON / CSV exam file here"}
-                    </strong>
-                    <span style={{ fontSize: 12.5, color: "var(--tc-ink-3)" }}>
-                      Supports CogniTara offline JSON exports and standard CSV question sheets
-                    </span>
+                  >
+                    <input
+                      type="file"
+                      accept=".csv,.json,text/csv"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleFile(f);
+                      }}
+                    />
+                    <div style={{ display: "grid", gap: 8, justifyItems: "center" }}>
+                      <CtIco name="i-upload" className="ct-ico--lg" />
+                      <strong style={{ fontSize: 14.5 }}>
+                        {fileName ? `Selected: ${fileName}` : "Click or drag your .csv exam file here"}
+                      </strong>
+                      <span style={{ fontSize: 12.5, color: "var(--tc-ink-3)" }}>
+                        Columns: section, question, option_a, option_b, option_c, option_d, correct_answer, explanation, mandatory
+                      </span>
+                    </div>
+                  </label>
+                ) : (
+                  <div className="tc-field">
+                    <label className="tc-label">Paste CSV output from Gemini, ChatGPT, or Excel</label>
+                    <textarea
+                      rows={6}
+                      className="tc-input tc-mono"
+                      style={{ paddingTop: 10, minHeight: 140, fontSize: 12 }}
+                      placeholder={SAMPLE_CSV}
+                      value={csvPasteText}
+                      onChange={(e) => {
+                        setCsvPasteText(e.target.value);
+                        parseCsvString(e.target.value);
+                      }}
+                    />
                   </div>
-                </label>
+                )}
 
                 {parseErr && (
                   <div className="ed-alert" role="alert">
@@ -409,17 +534,17 @@ export default function TeacherImportExamPage() {
               <div className="tc-card__head">
                 <div className="tc-card__title">
                   <h3>Parsed Preview</h3>
-                  <p>First 6 questions detected in your file</p>
+                  <p>First 8 questions detected in your CSV</p>
                 </div>
-                <span className="tc-pill">{sections.length} sections</span>
+                <span className="tc-pill">{sections.length} section{sections.length === 1 ? "" : "s"}</span>
               </div>
               <div className="tc-card__body" style={{ display: "grid", gap: 10 }}>
                 {questions.length === 0 ? (
                   <p style={{ margin: 0, fontSize: 13, color: "var(--tc-ink-3)" }}>
-                    Upload a CSV or JSON file to inspect parsed questions before saving.
+                    Upload a CSV file or paste CSV rows from Gemini or ChatGPT to inspect parsed questions before saving.
                   </p>
                 ) : (
-                  questions.slice(0, 6).map((q, idx) => (
+                  questions.slice(0, 8).map((q, idx) => (
                     <div key={idx} style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--tc-line)", background: "var(--tc-surface-2)" }}>
                       <div style={{ fontSize: 11, fontFamily: "var(--ct-mono)", color: "var(--tc-ink-3)", marginBottom: 4 }}>
                         Q{idx + 1}{q.section_name ? ` · ${q.section_name}` : ""} · Ans: {q.answer}

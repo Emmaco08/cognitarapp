@@ -414,12 +414,13 @@ function registerIpcHandlers(): void {
       settings.onboardingComplete || setupRes.data?.onboarding_complete
     );
 
-    // Optional auto-start LAN server on boot if configured & licensed
+    // Optional auto-start LAN server on boot if configured, licensed, and not blocked by mandatory update
     if (
       onboardingComplete &&
       settings.autoStartServer &&
       license &&
       !isLockStateBlockingStart(license) &&
+      !updater?.isForceUpdateBlocking() &&
       engine!.getLanState() === "stopped"
     ) {
       engine!.startLanServer().catch(() => {});
@@ -453,6 +454,7 @@ function registerIpcHandlers(): void {
       backupDir: bkRes.data?.backup_dir || settings.backupDir,
       cloudAccount: cloudAuth ? cloudAuth.getSession() : null,
       updateState: updater ? updater.getState() : null,
+      updatePolicy: updater ? updater.getPolicy() : null,
       isMaximized: mainWindow && !mainWindow.isDestroyed() ? mainWindow.isMaximized() : false,
     };
   });
@@ -530,6 +532,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle("license:activateKey", async (_evt, licenseKey: string) => {
     const res = await engine!.callInternal("POST", "/license/activate", {
       license_key: String(licenseKey || "").trim(),
+      cloud_url: cloudAuth?.getCloudUrl(),
     });
     return res.data;
   });
@@ -574,7 +577,9 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("license:checkIn", async () => {
-    const res = await engine!.callInternal("POST", "/license/checkin", {});
+    const res = await engine!.callInternal("POST", "/license/checkin", {
+      cloud_url: cloudAuth?.getCloudUrl(),
+    });
     return res.data;
   });
 
@@ -583,19 +588,89 @@ function registerIpcHandlers(): void {
     return res.data;
   });
 
-  ipcMain.handle("license:startTrial", async (_evt, schoolName?: string) => {
-    const sess = cloudAuth?.getSession();
-    if (sess?.directives && sess.directives.allow_trial_activation === false) {
+  async function claimSingleUseHqTrial(schoolName?: string): Promise<any> {
+    if (!cloudAuth) {
+      return { ok: false, error: "cloud_unavailable", message: "CogniTara Cloud service is unavailable." };
+    }
+    const lic = await engine!.getLicenseStatus().catch(() => null);
+    if (!lic || !lic.hwid_hash) {
+      return { ok: false, error: "hwid_unavailable", message: "Could not read this computer's hardware ID." };
+    }
+    if (lic.trial_used_locally) {
       return {
         ok: false,
-        error: "trial_disabled_by_hq",
-        message: "Free trial activation is currently disabled by CogniTara HQ. Obtain a school licence key at cognitara.net/license and enter it here.",
+        error: "trial_already_used",
+        message: "A free trial has already been used on this computer. Enter a licence key or redeem code to continue.",
       };
     }
-    const res = await engine!.callInternal("POST", "/license/start-trial", {
+    const claimRes = await cloudAuth.claimTrial({
+      hwid_hash: lic.hwid_hash,
+      display_hwid: lic.display_hwid,
+      hw_component_hashes: lic.component_hashes,
+      machine_hostname: lic.hostname,
+      os_version: lic.os_version,
       school_name: schoolName || undefined,
     });
-    return res.data;
+    if (!claimRes?.ok || !claimRes.signed_lease) {
+      return {
+        ok: false,
+        error: claimRes?.error || "trial_rejected",
+        message: claimRes?.message || "Free trial is not available on this computer.",
+      };
+    }
+    const electronCheck = verifyEd25519LeaseInElectron(claimRes.signed_lease);
+    if (!electronCheck.ok) {
+      return {
+        ok: false,
+        error: electronCheck.reason,
+        message: "Signed trial lease failed signature verification.",
+      };
+    }
+    const actRes = await engine!.callInternal("POST", "/license/activate", {
+      lease: claimRes.signed_lease,
+    });
+    if (actRes.data?.ok) {
+      return {
+        ok: true,
+        status: actRes.data.status,
+        free_trial_days: claimRes.free_trial_days,
+        license: claimRes.license,
+        message: claimRes.message,
+      };
+    }
+    return {
+      ok: false,
+      error: actRes.data?.error || "vault_seal_failed",
+      message: actRes.data?.message || "Could not seal trial licence on this computer.",
+    };
+  }
+
+  ipcMain.handle("license:startTrial", async (_evt, schoolName?: string) => {
+    return claimSingleUseHqTrial(schoolName);
+  });
+
+  ipcMain.handle("cloud:checkTrial", async () => {
+    if (!cloudAuth) {
+      return { ok: false, allow_trial_activation: false, free_trial_days: 0, eligible: false, reason: "cloud_unavailable" };
+    }
+    const lic = await engine!.getLicenseStatus().catch(() => null);
+    const localUsed = Boolean(lic?.trial_used_locally);
+    const res = await cloudAuth.checkTrialEligibility(lic?.hwid_hash || undefined);
+    if (localUsed) {
+      return {
+        ...res,
+        ok: true,
+        eligible: false,
+        already_used: true,
+        reason: "trial_already_used",
+        message: "A free trial has already been used on this computer. Enter a licence key or redeem code.",
+      };
+    }
+    return res;
+  });
+
+  ipcMain.handle("cloud:claimTrial", async (_evt, schoolName?: string) => {
+    return claimSingleUseHqTrial(schoolName);
   });
 
   ipcMain.handle("license:repairVault", async () => {
@@ -604,6 +679,15 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("server:start", async () => {
+    if (updater?.isForceUpdateBlocking()) {
+      return {
+        ok: false,
+        error: "update_required",
+        message:
+          updater.getState().forceReason ||
+          "A mandatory CogniTara Studio update is required by CogniTara HQ before starting the exam server.",
+      };
+    }
     return engine!.startLanServer();
   });
 
@@ -974,6 +1058,9 @@ function registerIpcHandlers(): void {
     engine!.updateSettings(settings);
     applyStartupLoginItem();
     configureAutoBackupTimer();
+    if (typeof partial.autoUpdate === "boolean") {
+      updater?.syncAutoUpdateSetting();
+    }
     tray?.refresh();
 
     if (mainWindow && !mainWindow.isDestroyed() && partial.theme) {
@@ -1020,9 +1107,14 @@ function registerIpcHandlers(): void {
     return Promise.resolve();
   });
 
-  // ---- Direct In-App Auto-Updater (electron-updater) ----
+  // ---- Direct In-App Auto-Updater (electron-updater + HQ Update Policy) ----
   ipcMain.handle("updater:getState", () => {
     return updater ? updater.getState() : null;
+  });
+
+  ipcMain.handle("updater:getPolicy", async () => {
+    if (!updater) return null;
+    return updater.fetchUpdatePolicy().catch(() => updater!.getPolicy());
   });
 
   ipcMain.handle("updater:check", async () => {
@@ -1104,7 +1196,7 @@ function registerIpcHandlers(): void {
     return res;
   });
 
-  // ---- Cloud Licence Activation (Key / Signed Lease Only, Zero In-App Payments) ----
+  // ---- Cloud Licence Activation (Key / Redeem Code / Signed Lease) ----
   async function activateSignedLeaseLocally(
     signedLease: Record<string, unknown> | null | undefined,
     fallbackLicenseKey?: string | null
@@ -1147,6 +1239,104 @@ function registerIpcHandlers(): void {
       message: act?.message || "Could not activate the cloud licence on this computer.",
     };
   });
+
+  ipcMain.handle(
+    "cloud:redeemCode",
+    async (_evt, payload: { code: string; school_name?: string; email?: string }) => {
+      if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
+      const cleanCode = String(payload?.code || "").trim().toUpperCase();
+      if (!cleanCode) {
+        return { ok: false, error: "missing_code", message: "Enter a redeem code first." };
+      }
+      const sess = cloudAuth.getSession();
+      const lic = await engine!.getLicenseStatus().catch(() => null);
+      const redeemRes = await cloudAuth.redeemCode({
+        code: cleanCode,
+        school_name: payload?.school_name || sess?.school?.school_name || undefined,
+        email: payload?.email || sess?.user?.email || undefined,
+        hwid_hash: lic?.hwid_hash || undefined,
+        display_hwid: lic?.display_hwid || undefined,
+        hw_component_hashes: lic?.component_hashes || undefined,
+        machine_hostname: lic?.hostname || undefined,
+        os_version: lic?.os_version || undefined,
+      });
+      if (!redeemRes?.ok) {
+        return redeemRes;
+      }
+      const act = await activateSignedLeaseLocally(
+        redeemRes.signed_lease || redeemRes.license?.signed_lease_json,
+        redeemRes.license?.license_key
+      );
+      if (act && act.ok) {
+        if (sess?.signedIn) {
+          cloudAuth
+            .syncProfile()
+            .then((syncR) => {
+              if (syncR?.session && mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send("cloud:sessionChanged", syncR.session);
+              }
+            })
+            .catch(() => {});
+        }
+        return {
+          ok: true,
+          status: act.status,
+          license: redeemRes.license,
+          duration_label: redeemRes.duration_label,
+          message: redeemRes.message || "Redeem code activated on this computer.",
+        };
+      }
+      return {
+        ok: false,
+        error: act?.error || "activation_failed",
+        message: act?.message || "Redeem code accepted, but sealing the local licence vault failed.",
+      };
+    }
+  );
+
+  // ---- Desktop Error Reporting to CogniTara HQ (/hq) ----
+  ipcMain.handle(
+    "support:reportError",
+    async (
+      _evt,
+      payload: {
+        category?: string;
+        subject: string;
+        description: string;
+        include_diagnostics?: boolean;
+      }
+    ) => {
+      if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
+      const sess = cloudAuth.getSession();
+      const lic = await engine?.getLicenseStatus().catch(() => null);
+      const setupRes = await engine?.callInternal<any>("GET", "/setup/status").catch(() => null);
+      const diagnostics: Record<string, unknown> = payload?.include_diagnostics === false
+        ? {}
+        : {
+            app_version: app.getVersion(),
+            platform: process.platform,
+            arch: process.arch,
+            server_state: engine?.getLanState() || "stopped",
+            port: settings.port,
+            selected_lan_ip: settings.selectedLanIp,
+            auto_update: settings.autoUpdate,
+            lock_state: lic?.lock_state || "UNKNOWN",
+            plan_tier: lic?.plan_tier || null,
+            display_hwid: lic?.display_hwid || null,
+            update_status: updater?.getState()?.status || "idle",
+          };
+
+      return cloudAuth.submitErrorReport({
+        category: payload?.category || "bug",
+        subject: String(payload?.subject || "").trim(),
+        description: String(payload?.description || "").trim(),
+        school_name: setupRes?.data?.school?.school_name || sess?.school?.school_name || undefined,
+        school_email: sess?.user?.email || sess?.school?.contact_email || undefined,
+        display_hwid: lic?.display_hwid || undefined,
+        diagnostics,
+      });
+    }
+  );
 
   // ---- In-App School Reviews & Post-Stop Improvement Feedback ----
   const getFeedbackStateSafe = () => ({
@@ -1265,6 +1455,8 @@ app.whenReady().then(async () => {
   updater = new StudioUpdater({
     onStatusChanged: (st) => broadcastUpdateState(st),
     onBeforeQuitAndInstall: () => prepareSafeRestartForUpdate(),
+    getAutoUpdateEnabled: () => settings.autoUpdate !== false,
+    getCloudUrl: () => cloudAuth?.getCloudUrl() || "https://cognitara-cloud.vercel.app",
   });
 
   registerIpcHandlers();
@@ -1278,8 +1470,12 @@ app.whenReady().then(async () => {
       if (!engine) return;
       if (engine.getLanState() === "running") {
         engine.stopLanServer().catch(() => {});
-      } else {
+      } else if (!updater?.isForceUpdateBlocking()) {
         engine.startLanServer().catch(() => {});
+      } else if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
       }
     },
     onRequestQuit: () => {

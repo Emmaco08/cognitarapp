@@ -64,11 +64,22 @@ export interface CogniTaraDesktopBridge {
   openExternal: (url: string) => Promise<void>;
   openWindowsDateSettings: () => Promise<void>;
   exportDataBackup: () => Promise<any>;
-  // Direct In-App Auto-Updates (electron-updater)
+  // Direct In-App Auto-Updates (electron-updater + HQ Policy)
   getUpdateState: () => Promise<any>;
+  getUpdatePolicy: () => Promise<any>;
   checkForUpdates: () => Promise<any>;
   downloadUpdate: () => Promise<any>;
   installUpdateNow: () => Promise<any>;
+  // v2.9.0 Redeem Codes, Admin-Controlled Single-Use Trial & HQ Error Reports
+  redeemLicenseCode: (payload: { code: string; school_name?: string; email?: string }) => Promise<any>;
+  checkTrialEligibility: () => Promise<any>;
+  claimHqTrial: (schoolName?: string) => Promise<any>;
+  submitErrorReport: (payload: {
+    category?: string;
+    subject: string;
+    description: string;
+    include_diagnostics?: boolean;
+  }) => Promise<any>;
   // CogniTara Cloud Auth (Neon + Vercel + Offline Cache)
   getCloudSession: () => Promise<any>;
   cloudSignUp: (payload: {
@@ -164,9 +175,14 @@ const api: CogniTaraDesktopBridge = {
   openWindowsDateSettings: () => ipcRenderer.invoke("shell:dateSettings"),
   exportDataBackup: () => ipcRenderer.invoke("backups:exportAndOpen"),
   getUpdateState: () => ipcRenderer.invoke("updater:getState"),
+  getUpdatePolicy: () => ipcRenderer.invoke("updater:getPolicy"),
   checkForUpdates: () => ipcRenderer.invoke("updater:check"),
   downloadUpdate: () => ipcRenderer.invoke("updater:download"),
   installUpdateNow: () => ipcRenderer.invoke("updater:install"),
+  redeemLicenseCode: (payload) => ipcRenderer.invoke("cloud:redeemCode", payload),
+  checkTrialEligibility: () => ipcRenderer.invoke("cloud:checkTrial"),
+  claimHqTrial: (schoolName) => ipcRenderer.invoke("cloud:claimTrial", schoolName),
+  submitErrorReport: (payload) => ipcRenderer.invoke("support:reportError", payload),
   getCloudSession: () => ipcRenderer.invoke("cloud:getSession"),
   cloudSignUp: (payload) => ipcRenderer.invoke("cloud:signUp", payload),
   cloudSignIn: (payload) => ipcRenderer.invoke("cloud:signIn", payload),

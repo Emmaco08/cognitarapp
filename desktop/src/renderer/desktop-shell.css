@@ -3079,6 +3079,472 @@ html[data-theme="light"] .ps-transfer-poll {
   .ck-pane, .ck-wait-spinner { animation: none !important; }
 }
 
+/* ==========================================================================
+   CogniTara Studio v2.9.0: Onboarding Merge, Redeem/Trial Tabs, Auto-Update
+   Banner, Update Reminder Modal, Force Update Gate & Report Error Card
+   (Pure neutral monochrome, crisp contrast in Light & Dark themes)
+   ========================================================================== */
+
+.onb-school-col {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-content: start;
+}
+
+.onb-merge-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.onb-merge-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.onb-merge-card__head strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 660;
+  color: var(--ink);
+}
+
+.onb-merge-card__head em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+
+.onb-merge-preview {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.onb-merge-preview__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.onb-merge-preview__top span {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.onb-merge-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.onb-merge-counts b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.onb-merge-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.onb-merge-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--field);
+  border: 1px solid var(--line-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.onb-merge-done svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--ink);
+}
+
+.onb-lic-tabs {
+  margin-bottom: 14px;
+}
+
+.onb-lic-pane {
+  display: grid;
+  gap: 10px;
+}
+
+.onb-lic-pane label {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ink-2);
+}
+
+.onb-redeem-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--field);
+  border: 1px solid var(--line-2);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 640;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.onb-redeem-input:focus {
+  outline: none;
+  border-color: var(--ink);
+}
+
+.onb-trial-box {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--field);
+  border: 1px solid var(--line-2);
+}
+
+.onb-trial-box strong {
+  font-size: 13.5px;
+  font-weight: 680;
+  color: var(--ink);
+}
+
+.onb-trial-box p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+/* Structured What's New & Bug Fixes List (Settings, Reminder Modal & Force Gate) */
+.upd-notes-wrap {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+
+.upd-notes-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.upd-notes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.upd-notes-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.upd-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--line-2);
+  background: var(--card-solid);
+  color: var(--ink-2);
+  margin-top: 1px;
+}
+
+.upd-tag--new {
+  background: var(--ink);
+  color: var(--win-solid);
+  border-color: var(--ink);
+}
+
+.upd-tag--fixed {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--ink-2);
+}
+
+/* Auto-Updating Live Banner */
+.auto-upd-banner {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 14px 32px 0;
+  padding: 11px 16px;
+  border-radius: 12px;
+  background: var(--card-solid);
+  border: 1px solid var(--ink);
+  color: var(--ink);
+}
+.views:has(.auto-upd-banner:not([hidden])) > .view,
+.views.has-auto-banner > .view {
+  top: 82px;
+  padding-top: 18px;
+}
+
+.auto-upd-banner__copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.auto-upd-banner__copy strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.auto-upd-banner__copy span {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.auto-upd-banner__track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line-2);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.auto-upd-banner__track i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  transform-origin: left;
+  transform: scaleX(var(--p, 0));
+  transition: transform 200ms linear;
+}
+
+.auto-upd-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.auto-upd-banner__pct {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Update Reminder Modal */
+.upd-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.56);
+}
+
+.upd-modal__dialog {
+  position: relative;
+  width: min(500px, 100%);
+  padding: 26px 26px 22px;
+  border-radius: 16px;
+  background: var(--card-solid);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  display: grid;
+  gap: 14px;
+}
+
+.upd-modal__dialog h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.upd-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* Mandatory Force Update Gate (covers entire client area beneath titlebar) */
+.upd-gate {
+  position: fixed;
+  top: 48px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: var(--win-solid);
+}
+
+.upd-gate__card {
+  width: min(540px, 100%);
+  padding: 32px 30px;
+  border-radius: 16px;
+  background: var(--card-solid);
+  border: 1px solid var(--line-2);
+  display: grid;
+  gap: 16px;
+  text-align: left;
+}
+
+.upd-gate__kicker {
+  display: inline-flex;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--win-solid);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.upd-gate__card h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 760;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.upd-gate__reason {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.upd-gate__versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+
+.upd-gate__versions > div {
+  display: grid;
+  gap: 2px;
+}
+
+.upd-gate__versions span {
+  font-size: 11px;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.upd-gate__versions strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.upd-gate__prog {
+  display: grid;
+  gap: 8px;
+}
+
+.upd-gate__actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.upd-gate__actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.upd-gate__manual {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Settings: Report an Error Card */
+.err-report-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+
+.err-report-intro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+.err-report-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 [hidden] {
   display: none !important;
 }

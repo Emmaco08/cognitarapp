@@ -2572,136 +2572,228 @@ def teacher_results(exam_id):
     return render_template("teacher_results.html", results=results, exam=exam)
 
 
+SAMPLE_IMPORT_CSV = (
+    "section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory\n"
+    "\"Section A: Algebra\",\"Solve for $x$: $2x + 6 = 14$\",\"3\",\"4\",\"5\",\"6\",\"B\",\"Subtract 6 to get $2x = 8$, then divide by 2.\",\"no\"\n"
+    "\"Section A: Algebra\",\"Factorize $x^2 - 9$ completely.\",\"$(x - 3)(x + 3)$\",\"$(x - 3)^2$\",\"$(x + 3)^2$\",\"$x(x - 9)$\",\"A\",\"Difference of two squares: $a^2 - b^2 = (a - b)(a + b)$.\",\"yes\"\n"
+    "\"Section B: Science\",\"What is the chemical formula for water?\",\"$\\ce{CO2}$\",\"$\\ce{H2O}$\",\"$\\ce{NaCl}$\",\"$\\ce{O2}$\",\"B\",\"Water consists of two hydrogen atoms and one oxygen atom.\",\"no\"\n"
+    "\"Section B: Science\",\"What is the SI unit of Force?\",\"Joule\",\"Watt\",\"Newton\",\"Pascal\",\"C\",\"Force is measured in Newtons ($1\\,\\text{N} = 1\\,\\text{kg}\\cdot\\text{m/s}^2$).\",\"no\"\n"
+)
+
+
+@teacher_bp.route("/teacher/import_exam/sample.csv", methods=["GET"])
+def download_sample_import_csv():
+    if "teacher_id" not in session:
+        return redirect("/")
+    return Response(
+        SAMPLE_IMPORT_CSV,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=cognitara_exam_template.csv"},
+    )
+
+
+def _parse_exam_csv_to_sections(raw_csv: str):
+    """Parse AI-friendly or standard CSV exam text into ordered sections."""
+    import csv as _csv
+    import io as _io
+
+    text = (raw_csv or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].strip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+
+    reader = _csv.reader(_io.StringIO(text))
+    csv_rows = [r for r in reader if r and any(str(c).strip() for c in r)]
+    if not csv_rows:
+        return []
+
+    hdr = [h.strip().lower().replace(" ", "_") for h in csv_rows[0]]
+    has_hdr = any("question" in h or h == "q" for h in hdr)
+    data_rows = csv_rows[1:] if has_hdr else csv_rows
+
+    col_map = {
+        "section": None,
+        "question": 0,
+        "option1": 1,
+        "option2": 2,
+        "option3": 3,
+        "option4": 4,
+        "answer": 5,
+        "explanation": 6,
+        "mandatory": None,
+    }
+    if has_hdr:
+        for idx, h in enumerate(hdr):
+            if "section" in h or "part" in h or "topic" in h:
+                col_map["section"] = idx
+            elif "question" in h or h == "q":
+                col_map["question"] = idx
+            elif h in ("option_a", "option1", "opt_a", "opt1", "a") or "option_1" in h or "optiona" in h:
+                col_map["option1"] = idx
+            elif h in ("option_b", "option2", "opt_b", "opt2", "b") or "option_2" in h or "optionb" in h:
+                col_map["option2"] = idx
+            elif h in ("option_c", "option3", "opt_c", "opt3", "c") or "option_3" in h or "optionc" in h:
+                col_map["option3"] = idx
+            elif h in ("option_d", "option4", "opt_d", "opt4", "d") or "option_4" in h or "optiond" in h:
+                col_map["option4"] = idx
+            elif "answer" in h or "ans" in h or "correct" in h:
+                col_map["answer"] = idx
+            elif "explanation" in h or "exp" in h or "hint" in h:
+                col_map["explanation"] = idx
+            elif "mandatory" in h or "required" in h:
+                col_map["mandatory"] = idx
+
+    grouped = {}
+    section_order = []
+
+    def gv(row, key, default=""):
+        idx = col_map.get(key)
+        return row[idx].strip() if idx is not None and idx < len(row) else default
+
+    for r in data_rows:
+        q_text = gv(r, "question")
+        if not q_text:
+            continue
+        o1, o2, o3, o4 = gv(r, "option1"), gv(r, "option2"), gv(r, "option3"), gv(r, "option4")
+        if not o1 and not o2:
+            continue
+        ans_raw = gv(r, "answer")
+        ans_clean = ans_raw.strip().upper().replace("OPTION ", "").replace("OPT ", "").strip()
+        ans_num = 1
+        if ans_clean in ("2", "B") or (o2 and ans_raw.strip().lower() == o2.strip().lower()):
+            ans_num = 2
+        elif ans_clean in ("3", "C") or (o3 and ans_raw.strip().lower() == o3.strip().lower()):
+            ans_num = 3
+        elif ans_clean in ("4", "D") or (o4 and ans_raw.strip().lower() == o4.strip().lower()):
+            ans_num = 4
+
+        sec_name = gv(r, "section") or "Section A"
+        mand_raw = gv(r, "mandatory").lower()
+        mandatory = mand_raw in ("1", "true", "yes", "y", "mandatory")
+
+        if sec_name not in grouped:
+            grouped[sec_name] = []
+            section_order.append(sec_name)
+
+        grouped[sec_name].append({
+            "text": q_text,
+            "opt1": o1,
+            "opt2": o2,
+            "opt3": o3,
+            "opt4": o4,
+            "answer": ans_num,
+            "explanation": gv(r, "explanation"),
+            "mandatory": mandatory,
+        })
+
+    return [
+        {
+            "name": sec_name,
+            "questionsToShow": len(grouped[sec_name]),
+            "randomize": 1,
+            "questions": grouped[sec_name],
+        }
+        for sec_name in section_order
+    ]
+
+
 @teacher_bp.route("/teacher/import_exam", methods=["GET", "POST"])
 def import_exam():
     if "teacher_id" not in session:
         return redirect("/")
-    
-    if request.method == "POST":
-        teacher_id = session["teacher_id"]
-        
-        # Check if JSON or CSV file was uploaded
-        file = request.files.get('json_file') or request.files.get('csv_file') or request.files.get('file')
-        if not file or file.filename == '':
-            return json.dumps({"success": False, "error": "No file selected"}), 400
 
-        fname = file.filename.lower()
+    teacher_id = session["teacher_id"]
+
+    if request.method == "POST":
+        file = request.files.get('csv_file') or request.files.get('file') or request.files.get('json_file')
+        pasted_csv = (request.form.get('csv_text') or '').strip()
+
+        if (not file or file.filename == '') and not pasted_csv:
+            return Response(json.dumps({"success": False, "error": "Please upload a CSV file or paste CSV rows."}), status=400, mimetype="application/json")
+
+        fname = (file.filename or "").lower() if file else ""
         exam_data = None
 
-        if fname.endswith('.csv'):
+        if pasted_csv or fname.endswith('.csv') or (file and not fname.endswith('.json')):
             try:
-                import csv, io
-                raw_csv = file.read().decode('utf-8-sig', errors='replace')
-                reader = csv.reader(io.StringIO(raw_csv))
-                csv_rows = list(reader)
-                if not csv_rows:
-                    return json.dumps({"success": False, "error": "CSV file is empty"}), 400
+                raw_csv = pasted_csv if pasted_csv else file.read().decode('utf-8-sig', errors='replace')
+                parsed_sections = _parse_exam_csv_to_sections(raw_csv)
+                if not parsed_sections:
+                    return Response(json.dumps({"success": False, "error": "No valid questions found in CSV. Check that each row has question, option_a, option_b, option_c, option_d, and correct_answer."}), status=400, mimetype="application/json")
 
-                hdr = [h.strip().lower() for h in csv_rows[0]]
-                has_hdr = any("question" in h for h in hdr)
-                data_rows = csv_rows[1:] if has_hdr else csv_rows
-
-                col_map = {"question": 0, "option1": 1, "option2": 2, "option3": 3, "option4": 4, "answer": 5, "explanation": 6}
-                if has_hdr:
-                    for idx, h in enumerate(hdr):
-                        if "question" in h or h == "q": col_map["question"] = idx
-                        elif "option1" in h or "opt1" in h or h == "a": col_map["option1"] = idx
-                        elif "option2" in h or "opt2" in h or h == "b": col_map["option2"] = idx
-                        elif "option3" in h or "opt3" in h or h == "c": col_map["option3"] = idx
-                        elif "option4" in h or "opt4" in h or h == "d": col_map["option4"] = idx
-                        elif "answer" in h or "ans" in h or "correct" in h: col_map["answer"] = idx
-                        elif "explanation" in h or "exp" in h: col_map["explanation"] = idx
-
-                parsed_questions = []
-                for r in data_rows:
-                    if not r or all(not str(c).strip() for c in r):
-                        continue
-                    def gv(k, d=""):
-                        idx = col_map.get(k)
-                        return r[idx].strip() if idx is not None and idx < len(r) else d
-                    q_text = gv("question")
-                    if not q_text:
-                        continue
-                    o1, o2, o3, o4 = gv("option1"), gv("option2"), gv("option3"), gv("option4")
-                    ans_r = gv("answer")
-                    exp = gv("explanation")
-                    ans_num = 1
-                    ans_clean = ans_r.strip().upper()
-                    if ans_clean in ("2", "B") or ans_r == o2: ans_num = 2
-                    elif ans_clean in ("3", "C") or ans_r == o3: ans_num = 3
-                    elif ans_clean in ("4", "D") or ans_r == o4: ans_num = 4
-
-                    parsed_questions.append({
-                        "text": q_text,
-                        "opt1": o1, "opt2": o2, "opt3": o3, "opt4": o4,
-                        "answer": ans_num,
-                        "explanation": exp,
-                        "mandatory": False
-                    })
-
-                exam_title = request.form.get("name") or os.path.splitext(file.filename)[0].replace('_', ' ').title()
+                default_title = os.path.splitext(file.filename)[0].replace('_', ' ').replace('-', ' ').title() if (file and file.filename) else "Imported CSV Exam"
+                exam_title = (request.form.get("name") or "").strip() or default_title
                 exam_data = {
                     "name": exam_title,
-                    "class": request.form.get("class") or session.get("class", "SS 1"),
-                    "subject": request.form.get("subject", "General"),
-                    "specialisation": request.form.get("specialisation", "General"),
-                    "duration": int(request.form.get("duration", 60)),
-                    "maxWarnings": int(request.form.get("maxWarnings", 5)),
-                    "calculator": request.form.get("calculator", "none"),
-                    "sections": [{
-                        "name": "Section A",
-                        "questionsToShow": len(parsed_questions),
-                        "randomize": 1,
-                        "questions": parsed_questions
-                    }]
+                    "class": (request.form.get("class") or "").strip() or session.get("class", ""),
+                    "subject": (request.form.get("subject") or "").strip() or "General",
+                    "specialisation": (request.form.get("specialisation") or "").strip() or "General",
+                    "duration": max(1, int(request.form.get("duration") or 60)),
+                    "maxWarnings": max(1, int(request.form.get("maxWarnings") or 5)),
+                    "calculator": (request.form.get("calculator") or "none").strip(),
+                    "sections": parsed_sections,
                 }
             except Exception as e:
-                return json.dumps({"success": False, "error": f"Invalid CSV file format: {str(e)}"}), 400
+                return Response(json.dumps({"success": False, "error": f"Invalid CSV file format: {str(e)}"}), status=400, mimetype="application/json")
         else:
             try:
                 exam_data = json.loads(file.read().decode('utf-8'))
             except Exception:
-                return json.dumps({"success": False, "error": "Invalid JSON file"}), 400
-        
+                return Response(json.dumps({"success": False, "error": "Invalid JSON file"}), status=400, mimetype="application/json")
+
         conn = get_db_connection()
-        
-        # Extract data from JSON
-        name = exam_data.get("name", "Imported Exam")
-        target_class = exam_data.get("class")
-        specialisation_tag = exam_data.get("specialisation", "General")
-        subject_tag = exam_data.get("subject", "General")
-        duration = int(exam_data.get("duration", 60))
-        max_warnings = int(exam_data.get("maxWarnings", 5))
-        calculator_type = exam_data.get("calculator", "none")
-        
+
+        name = (exam_data.get("name") or "Imported Exam").strip()
+        target_class = (exam_data.get("class") or "").strip()
+        specialisation_tag = (exam_data.get("specialisation") or "General").strip()
+        subject_tag = (exam_data.get("subject") or "General").strip()
+        duration = max(1, int(exam_data.get("duration", 60)))
+        max_warnings = max(1, int(exam_data.get("maxWarnings", 5)))
+        calculator_type = (exam_data.get("calculator") or "none").strip()
+
+        # Fallback target_class to teacher's first assigned class if omitted
+        if not target_class:
+            try:
+                first_row = conn.execute(
+                    "SELECT class_name FROM teacher_class_assignments WHERE teacher_id=? ORDER BY id LIMIT 1",
+                    (teacher_id,),
+                ).fetchone()
+                if first_row:
+                    target_class = first_row["class_name"]
+            except sqlite3.OperationalError:
+                pass
+        if not target_class:
+            t_row = conn.execute("SELECT class FROM teachers WHERE id=?", (teacher_id,)).fetchone()
+            target_class = (t_row["class"] if t_row and t_row["class"] else "SS 1")
+
         # Verify teacher is authorized for this class/specialisation
         allowed = False
         try:
-            # Check exact class+specialisation match
             allowed = conn.execute("""
-                SELECT id FROM teacher_class_assignments 
+                SELECT id FROM teacher_class_assignments
                 WHERE teacher_id=? AND class_name=? AND specialisation=?
             """, (teacher_id, target_class, specialisation_tag)).fetchone()
-            
-            # If not exact match, check if teacher has this class at all (for General)
-            if not allowed and specialisation_tag != "General":
+
+            if not allowed:
                 allowed = conn.execute("""
-                    SELECT id FROM teacher_class_assignments 
+                    SELECT id FROM teacher_class_assignments
                     WHERE teacher_id=? AND class_name=?
                 """, (teacher_id, target_class)).fetchone()
         except sqlite3.OperationalError:
-            # Fallback if table doesn't exist
             teacher = conn.execute("SELECT class FROM teachers WHERE id=?", (teacher_id,)).fetchone()
             allowed = teacher and teacher["class"] == target_class
-        
+
         if not allowed:
             conn.close()
-            return json.dumps({
-                "success": False, 
-                "error": f"You are not authorized to create exams for {target_class}/{specialisation_tag}."
-            }), 403
-        
-        # Create exam
+            return Response(json.dumps({
+                "success": False,
+                "error": f"You are not authorized to create exams for {target_class} ({specialisation_tag}). Select one of your assigned classes."
+            }), status=403, mimetype="application/json")
+
         cursor = conn.cursor()
         try:
             cursor.execute("""
@@ -2709,32 +2801,26 @@ def import_exam():
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
             """, (name, target_class, duration, teacher_id, subject_tag, specialisation_tag, max_warnings, calculator_type))
         except sqlite3.OperationalError:
-            # Fallback without new columns
             cursor.execute("""
                 INSERT INTO exams (name, class, duration, teacher_id, subject_tag, specialisation_tag, active)
                 VALUES (?, ?, ?, ?, ?, ?, 0)
-            """, (name, target_class, duration, teacher_id, specialisation_tag))
-        
+            """, (name, target_class, duration, teacher_id, subject_tag, specialisation_tag))
+
         exam_id = cursor.lastrowid
-        
-        # Process sections
         sections = exam_data.get("sections", [])
         total_questions = 0
-        
+
         for sec_order, section in enumerate(sections):
             section_name = section.get("name", f"Section {sec_order + 1}")
             questions_to_show = section.get("questionsToShow", 0)
             randomize = section.get("randomize", 1)
-            
-            # Insert section
+
             cursor.execute("""
                 INSERT INTO exam_sections (exam_id, section_name, questions_to_show, randomize, section_order, active)
                 VALUES (?, ?, ?, ?, ?, 1)
             """, (exam_id, section_name, questions_to_show, randomize, sec_order))
-            
             section_id = cursor.lastrowid
-            
-            # Insert standalone questions
+
             for q_order, q in enumerate(section.get("questions", [])):
                 question_text = q.get("text", "")
                 opt1 = q.get("opt1", "")
@@ -2742,16 +2828,14 @@ def import_exam():
                 opt3 = q.get("opt3", "")
                 opt4 = q.get("opt4", "")
                 answer_num = q.get("answer", 1)
+                explanation = q.get("explanation", "")
                 mandatory = 1 if q.get("mandatory") else 0
-                
-                # Convert answer number to actual text
-                answer_text = ""
-                if answer_num == 1: answer_text = opt1
-                elif answer_num == 2: answer_text = opt2
+
+                answer_text = opt1
+                if answer_num == 2: answer_text = opt2
                 elif answer_num == 3: answer_text = opt3
                 elif answer_num == 4: answer_text = opt4
-                
-                # Handle image (base64)
+
                 image_filename = None
                 if q.get("img"):
                     image_filename = f"exam_{exam_id}_{section_id}_{q_order}_{int(datetime.now().timestamp())}.jpg"
@@ -2763,23 +2847,27 @@ def import_exam():
                             img_data = img_data.split(',')[1]
                         with open(save_path, 'wb') as f:
                             f.write(base64.b64decode(img_data))
-                    except:
+                    except Exception:
                         image_filename = None
-                
-                cursor.execute("""
-                    INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (exam_id, section_id, question_text, opt1, opt2, opt3, opt4, answer_text, image_filename, mandatory, q_order))
+
+                try:
+                    cursor.execute("""
+                        INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (exam_id, section_id, question_text, opt1, opt2, opt3, opt4, answer_text, image_filename, mandatory, q_order, explanation))
+                except sqlite3.OperationalError:
+                    cursor.execute("""
+                        INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (exam_id, section_id, question_text, opt1, opt2, opt3, opt4, answer_text, image_filename, mandatory, q_order))
                 total_questions += 1
-            
-            # Process groups
+
             for grp_order, group in enumerate(section.get("groups", [])):
                 group_name = group.get("name", f"Group {grp_order + 1}")
                 group_type = group.get("type", "normal")
                 group_content = group.get("content", "")
                 instruction_text = group.get("instruction", "")
-                
-                # Handle group image
+
                 group_image = None
                 if group.get("img"):
                     group_image = f"exam_grp_{exam_id}_{section_id}_{grp_order}_{int(datetime.now().timestamp())}.jpg"
@@ -2791,17 +2879,15 @@ def import_exam():
                             img_data = img_data.split(',')[1]
                         with open(save_path, 'wb') as f:
                             f.write(base64.b64decode(img_data))
-                    except:
+                    except Exception:
                         group_image = None
-                
+
                 cursor.execute("""
                     INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, group_image, instruction_text, display_order)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """, (exam_id, section_id, group_name, group_type, group_content, group_image, instruction_text, grp_order))
-                
                 group_id = cursor.lastrowid
-                
-                # Insert group questions
+
                 for gq_order, gq in enumerate(group.get("questions", [])):
                     question_text = gq.get("text", "")
                     opt1 = gq.get("opt1", "")
@@ -2810,30 +2896,60 @@ def import_exam():
                     opt4 = gq.get("opt4", "")
                     answer_num = gq.get("answer", 1)
                     mandatory = 1 if gq.get("mandatory") else 0
-                    
-                    answer_text = ""
-                    if answer_num == 1: answer_text = opt1
-                    elif answer_num == 2: answer_text = opt2
+
+                    answer_text = opt1
+                    if answer_num == 2: answer_text = opt2
                     elif answer_num == 3: answer_text = opt3
                     elif answer_num == 4: answer_text = opt4
-                    
+
                     cursor.execute("""
                         INSERT INTO questions (exam_id, section_id, group_id, question, option1, option2, option3, option4, answer, mandatory, display_order)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (exam_id, section_id, group_id, question_text, opt1, opt2, opt3, opt4, answer_text, mandatory, gq_order))
                     total_questions += 1
-        
-        log_action("Teacher", session["username"], f"Imported exam '{name}' with {total_questions} questions", conn=conn)
+
+        log_action("Teacher", session.get("username") or session.get("teacher_username") or "teacher", f"Imported exam '{name}' with {total_questions} questions", conn=conn)
         conn.commit()
         conn.close()
-        
-        return json.dumps({
+
+        return Response(json.dumps({
             "success": True,
-            "message": f"Exam '{name}' imported with {total_questions} questions!",
+            "exam_id": exam_id,
+            "questions_count": total_questions,
+            "sections_count": len(sections),
+            "message": f"Exam '{name}' imported with {total_questions} questions across {len(sections)} section(s)!",
             "redirect": f"/teacher/exam/{exam_id}/settings"
-        })
-    
-    return render_template("import_exam.html")
+        }), status=200, mimetype="application/json")
+
+    conn = get_db_connection()
+    assigned_classes = []
+    assigned_specs = ["General"]
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT class_name, specialisation FROM teacher_class_assignments WHERE teacher_id=? ORDER BY class_name",
+            (teacher_id,),
+        ).fetchall()
+        for r in rows:
+            if r["class_name"] and r["class_name"] not in assigned_classes:
+                assigned_classes.append(r["class_name"])
+            if r["specialisation"] and r["specialisation"] not in assigned_specs:
+                assigned_specs.append(r["specialisation"])
+    except sqlite3.OperationalError:
+        pass
+    if not assigned_classes:
+        t_row = conn.execute("SELECT class FROM teachers WHERE id=?", (teacher_id,)).fetchone()
+        if t_row and t_row["class"]:
+            assigned_classes.append(t_row["class"])
+    for default_spec in ("Science", "Art", "Commercial"):
+        if default_spec not in assigned_specs:
+            assigned_specs.append(default_spec)
+    conn.close()
+
+    return render_template(
+        "import_exam.html",
+        assigned_classes=assigned_classes,
+        assigned_specs=assigned_specs,
+    )
 
 
 @teacher_bp.route("/teacher/download_builder")

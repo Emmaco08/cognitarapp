@@ -16,23 +16,62 @@ import * as fs from "fs";
 import * as http from "http";
 import * as https from "https";
 import * as path from "path";
-import { UpdateStatusState } from "./types";
+import { DesktopReleaseNoteItem, UpdatePolicyInfo, UpdateStatusState } from "./types";
 
 const GITHUB_OWNER = "Emmaco08";
 const GITHUB_REPO = "cognitarapp";
 
+function parseSemver(v: string | null | undefined): [number, number, number] {
+  const clean = String(v || "")
+    .trim()
+    .replace(/^v/i, "")
+    .split("-")[0];
+  const parts = clean.split(".").map((n) => parseInt(n, 10) || 0);
+  return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+}
+
+export function semverLt(a: string | null | undefined, b: string | null | undefined): boolean {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] < pb[i];
+  }
+  return false;
+}
+
+function parseNotesToHighlights(rawText: string | null): DesktopReleaseNoteItem[] {
+  if (!rawText) return [];
+  const out: DesktopReleaseNoteItem[] = [];
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const line = rawLine.replace(/^[-*•\s]+/, "").trim();
+    if (!line || line.length < 4 || /^#/.test(line)) continue;
+    const lower = line.toLowerCase();
+    let tag: "new" | "improved" | "fixed" = "improved";
+    if (/\bfix(ed|es)?\b|\bbug\b|\brepair|\bresolv/.test(lower)) tag = "fixed";
+    else if (/\bnew\b|\badd(ed|s)?\b|\bintroduc/.test(lower)) tag = "new";
+    out.push({ tag, text: line.slice(0, 200) });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 export interface UpdaterCallbacks {
   onStatusChanged: (state: UpdateStatusState) => void;
   onBeforeQuitAndInstall: () => Promise<boolean>;
+  getAutoUpdateEnabled: () => boolean;
+  getCloudUrl: () => string;
 }
 
 export class StudioUpdater {
   private state: UpdateStatusState;
+  private policy: UpdatePolicyInfo | null = null;
   private readonly callbacks: UpdaterCallbacks;
   private initialized = false;
   private startupTimer: NodeJS.Timeout | null = null;
+  private periodicTimer: NodeJS.Timeout | null = null;
   private downloadedSetupPath: string | null = null;
   private activeDownloadReq: http.ClientRequest | null = null;
+  private autoDownloadTriggeredForVersion: string | null = null;
 
   constructor(callbacks: UpdaterCallbacks) {
     this.callbacks = callbacks;
@@ -41,6 +80,14 @@ export class StudioUpdater {
       currentVersion: app.getVersion(),
       availableVersion: null,
       releaseNotes: null,
+      releaseTitle: null,
+      releaseHighlights: [],
+      forced: false,
+      forceReason: null,
+      minRequiredVersion: null,
+      autoUpdateEnabled: callbacks.getAutoUpdateEnabled(),
+      autoUpdating: false,
+      downloadUrl: null,
       percent: 0,
       bytesPerSecond: 0,
       transferred: 0,
@@ -51,18 +98,52 @@ export class StudioUpdater {
   }
 
   public getState(): UpdateStatusState {
-    return { ...this.state };
+    return {
+      ...this.state,
+      autoUpdateEnabled: this.callbacks.getAutoUpdateEnabled(),
+    };
+  }
+
+  public getPolicy(): UpdatePolicyInfo | null {
+    return this.policy ? { ...this.policy } : null;
+  }
+
+  public isForceUpdateBlocking(): boolean {
+    if (!this.state.forced) return false;
+    const target = this.state.availableVersion || this.state.minRequiredVersion;
+    if (!target) return false;
+    return semverLt(this.state.currentVersion, target);
+  }
+
+  public syncAutoUpdateSetting(): void {
+    const enabled = this.callbacks.getAutoUpdateEnabled();
+    this.setState({ autoUpdateEnabled: enabled });
+    if (
+      enabled &&
+      app.isPackaged &&
+      this.state.status === "available" &&
+      this.state.availableVersion &&
+      this.autoDownloadTriggeredForVersion !== this.state.availableVersion
+    ) {
+      this.autoDownloadTriggeredForVersion = this.state.availableVersion;
+      this.setState({ autoUpdating: true });
+      this.downloadUpdate().catch(() => {});
+    }
   }
 
   private setState(partial: Partial<UpdateStatusState>): void {
-    this.state = { ...this.state, ...partial };
+    this.state = {
+      ...this.state,
+      ...partial,
+      autoUpdateEnabled: this.callbacks.getAutoUpdateEnabled(),
+    };
     this.callbacks.onStatusChanged(this.getState());
   }
 
   private normalizeReleaseNotes(info: UpdateInfo): string | null {
     if (!info.releaseNotes) return null;
     if (typeof info.releaseNotes === "string") {
-      return info.releaseNotes.replace(/<[^>]+>/g, "").trim().slice(0, 600);
+      return info.releaseNotes.replace(/<[^>]+>/g, "").trim().slice(0, 900);
     }
     if (Array.isArray(info.releaseNotes)) {
       return info.releaseNotes
@@ -70,7 +151,7 @@ export class StudioUpdater {
         .join("\n")
         .replace(/<[^>]+>/g, "")
         .trim()
-        .slice(0, 600);
+        .slice(0, 900);
     }
     return null;
   }
@@ -114,7 +195,7 @@ export class StudioUpdater {
           {
             headers: {
               "User-Agent": `CogniTara-Studio-Updater/${app.getVersion()}`,
-              Accept: "text/plain, */*",
+              Accept: "application/json, text/plain, */*",
             },
             timeout: 15_000,
           },
@@ -150,6 +231,115 @@ export class StudioUpdater {
       };
       visit(urlStr, maxHops);
     });
+  }
+
+  public async fetchUpdatePolicy(): Promise<UpdatePolicyInfo | null> {
+    const cloudBase = this.callbacks.getCloudUrl().replace(/\/+$/, "");
+    const raw = await this.fetchTextWithRedirects(`${cloudBase}/api/v1/updates/policy`);
+    if (!raw) return this.policy;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.ok) return this.policy;
+      const highlights: DesktopReleaseNoteItem[] = Array.isArray(parsed.release_notes)
+        ? parsed.release_notes
+            .filter((x: any) => x && typeof x.text === "string" && x.text.trim())
+            .map((x: any) => ({
+              tag: (x.tag === "new" || x.tag === "fixed" || x.tag === "improved" ? x.tag : "improved") as
+                | "new"
+                | "improved"
+                | "fixed",
+              text: String(x.text).trim(),
+            }))
+        : [];
+      const info: UpdatePolicyInfo = {
+        latest_version: String(parsed.latest_version || app.getVersion()).replace(/^v/i, ""),
+        min_desktop_version: String(parsed.min_desktop_version || "2.0.0").replace(/^v/i, ""),
+        force_update: Boolean(parsed.force_update),
+        update_message: String(parsed.update_message || ""),
+        release_title: String(parsed.release_title || `CogniTara Studio ${parsed.latest_version || ""}`),
+        release_date: String(parsed.release_date || ""),
+        release_notes: highlights,
+        download_url: String(parsed.download_url || ""),
+        release_page_url: String(parsed.release_page_url || ""),
+        allow_trial_activation: parsed.allow_trial_activation !== false,
+        free_trial_days: Math.max(0, Number(parsed.free_trial_days ?? 14)),
+      };
+      this.policy = info;
+      this.reconcilePolicyIntoState(info);
+      return info;
+    } catch {
+      return this.policy;
+    }
+  }
+
+  private reconcilePolicyIntoState(policy: UpdatePolicyInfo): void {
+    const cur = this.state.currentVersion;
+    const targetVer =
+      this.state.availableVersion && semverLt(policy.latest_version, this.state.availableVersion)
+        ? this.state.availableVersion
+        : policy.latest_version;
+
+    const belowLatest = semverLt(cur, targetVer);
+    const belowMin = Boolean(policy.min_desktop_version && semverLt(cur, policy.min_desktop_version));
+    const forced = Boolean((policy.force_update && belowLatest) || belowMin);
+    const forceReason = forced
+      ? policy.update_message ||
+        (belowMin
+          ? `CogniTara Studio v${policy.min_desktop_version} or newer is required by CogniTara HQ.`
+          : `CogniTara HQ requires updating to CogniTara Studio v${targetVer} before continuing.`)
+      : policy.update_message || null;
+
+    const highlights =
+      policy.release_notes.length > 0
+        ? policy.release_notes
+        : this.state.releaseHighlights && this.state.releaseHighlights.length > 0
+        ? this.state.releaseHighlights
+        : parseNotesToHighlights(this.state.releaseNotes);
+
+    const downloadUrl =
+      policy.download_url ||
+      `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/CogniTara-Studio-Setup-${targetVer}-x64.exe`;
+
+    if (belowLatest) {
+      const alreadyActive = this.state.status === "downloading" || this.state.status === "downloaded";
+      this.setState({
+        status: alreadyActive ? this.state.status : "available",
+        availableVersion: targetVer,
+        releaseTitle: policy.release_title || this.state.releaseTitle || `CogniTara Studio v${targetVer}`,
+        releaseHighlights: highlights,
+        releaseNotes:
+          this.state.releaseNotes ||
+          highlights.map((h) => `[${h.tag.toUpperCase()}] ${h.text}`).join("\n") ||
+          null,
+        forced,
+        forceReason,
+        minRequiredVersion: policy.min_desktop_version,
+        downloadUrl,
+        checkedAt: Date.now(),
+      });
+
+      const autoOn = this.callbacks.getAutoUpdateEnabled();
+      if (
+        !alreadyActive &&
+        app.isPackaged &&
+        autoOn &&
+        !forced &&
+        this.autoDownloadTriggeredForVersion !== targetVer
+      ) {
+        this.autoDownloadTriggeredForVersion = targetVer;
+        this.setState({ autoUpdating: true });
+        this.downloadUpdate().catch(() => {});
+      }
+    } else {
+      this.setState({
+        forced: false,
+        forceReason: null,
+        minRequiredVersion: policy.min_desktop_version,
+        releaseTitle: policy.release_title || this.state.releaseTitle,
+        releaseHighlights: highlights,
+        downloadUrl,
+      });
+    }
   }
 
   private parseExpectedSha256(sumsText: string | null, assetName: string): string | null {
@@ -310,19 +500,35 @@ export class StudioUpdater {
     autoUpdater.allowDowngrade = false;
 
     autoUpdater.on("checking-for-update", () => {
-      this.setState({
-        status: "checking",
-        error: null,
-        checkedAt: Date.now(),
-      });
+      if (this.state.status !== "downloading" && this.state.status !== "downloaded") {
+        this.setState({
+          status: "checking",
+          error: null,
+          checkedAt: Date.now(),
+        });
+      }
     });
 
     autoUpdater.on("update-available", (info: UpdateInfo) => {
       this.downloadedSetupPath = null;
+      const notesStr = this.normalizeReleaseNotes(info);
+      const parsedHighlights =
+        this.policy && this.policy.release_notes.length > 0
+          ? this.policy.release_notes
+          : parseNotesToHighlights(notesStr);
+      const forced = Boolean(
+        this.policy &&
+          ((this.policy.force_update && semverLt(this.state.currentVersion, info.version)) ||
+            (this.policy.min_desktop_version && semverLt(this.state.currentVersion, this.policy.min_desktop_version)))
+      );
       this.setState({
         status: "available",
         availableVersion: info.version,
-        releaseNotes: this.normalizeReleaseNotes(info),
+        releaseNotes: notesStr,
+        releaseTitle: this.policy?.release_title || `CogniTara Studio v${info.version}`,
+        releaseHighlights: parsedHighlights,
+        forced,
+        forceReason: forced ? this.policy?.update_message || `CogniTara HQ requires updating to v${info.version}.` : null,
         percent: 0,
         bytesPerSecond: 0,
         transferred: 0,
@@ -330,12 +536,25 @@ export class StudioUpdater {
         error: null,
         checkedAt: Date.now(),
       });
+
+      const autoOn = this.callbacks.getAutoUpdateEnabled();
+      if (app.isPackaged && autoOn && !forced && this.autoDownloadTriggeredForVersion !== info.version) {
+        this.autoDownloadTriggeredForVersion = info.version;
+        this.setState({ autoUpdating: true });
+        this.downloadUpdate().catch(() => {});
+      }
     });
 
     autoUpdater.on("update-not-available", (info: UpdateInfo) => {
+      if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
+        this.reconcilePolicyIntoState(this.policy);
+        return;
+      }
       this.setState({
         status: "not-available",
         availableVersion: info?.version || this.state.currentVersion,
+        forced: false,
+        autoUpdating: false,
         percent: 0,
         error: null,
         checkedAt: Date.now(),
@@ -367,25 +586,36 @@ export class StudioUpdater {
       const msg = err?.message || "Update check failed";
       const isOffline =
         /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|net::/i.test(msg);
+      if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
+        this.reconcilePolicyIntoState(this.policy);
+        return;
+      }
       this.setState({
         status: isOffline ? "offline" : "error",
+        autoUpdating: false,
         error: isOffline ? "Offline. Will check automatically when internet is available." : msg,
         checkedAt: Date.now(),
       });
     });
 
-    // Silent background update check 12 seconds after launch (packaged builds only)
-    if (app.isPackaged) {
-      this.startupTimer = setTimeout(() => {
-        this.checkForUpdates().catch(() => {});
-      }, 12_000);
-    }
+    // Silent background update + HQ policy check 6 seconds after launch, then every 30 minutes
+    this.startupTimer = setTimeout(() => {
+      this.checkForUpdates().catch(() => {});
+    }, 6_000);
+
+    this.periodicTimer = setInterval(() => {
+      this.fetchUpdatePolicy().catch(() => {});
+    }, 30 * 60 * 1000);
   }
 
   public dispose(): void {
     if (this.startupTimer) {
       clearTimeout(this.startupTimer);
       this.startupTimer = null;
+    }
+    if (this.periodicTimer) {
+      clearInterval(this.periodicTimer);
+      this.periodicTimer = null;
     }
     if (this.activeDownloadReq) {
       try {
@@ -398,7 +628,13 @@ export class StudioUpdater {
   }
 
   public async checkForUpdates(): Promise<UpdateStatusState> {
+    await this.fetchUpdatePolicy().catch(() => null);
+
     if (!app.isPackaged) {
+      if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
+        this.reconcilePolicyIntoState(this.policy);
+        return this.getState();
+      }
       this.setState({
         status: "not-available",
         availableVersion: app.getVersion(),
@@ -409,9 +645,15 @@ export class StudioUpdater {
     }
 
     try {
-      this.setState({ status: "checking", error: null });
+      if (this.state.status !== "downloading" && this.state.status !== "downloaded") {
+        this.setState({ status: "checking", error: null });
+      }
       await autoUpdater.checkForUpdates();
     } catch (err) {
+      if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
+        this.reconcilePolicyIntoState(this.policy);
+        return this.getState();
+      }
       const msg = err instanceof Error ? err.message : String(err);
       const isOffline = /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|net::/i.test(msg);
       this.setState({
@@ -424,11 +666,14 @@ export class StudioUpdater {
   }
 
   public async downloadUpdate(): Promise<{ ok: boolean; state: UpdateStatusState }> {
+    const targetVer = this.state.availableVersion || this.policy?.latest_version || null;
     if (!app.isPackaged) {
+      if (this.state.downloadUrl) {
+        shell.openExternal(this.state.downloadUrl).catch(() => {});
+      }
       return { ok: false, state: this.getState() };
     }
 
-    const targetVer = this.state.availableVersion;
     if (process.platform === "win32" && targetVer) {
       const cleanVer = targetVer.replace(/^v/i, "").trim();
       const assetName = `CogniTara-Studio-Setup-${cleanVer}-x64.exe`;
@@ -477,6 +722,7 @@ export class StudioUpdater {
           const isOffline = /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(msg);
           this.setState({
             status: isOffline ? "offline" : "error",
+            autoUpdating: false,
             error: isOffline ? "Connection interrupted while downloading update. Please retry." : msg,
           });
           return { ok: false, state: this.getState() };
@@ -491,7 +737,7 @@ export class StudioUpdater {
       return { ok: true, state: this.getState() };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.setState({ status: "error", error: msg });
+      this.setState({ status: "error", autoUpdating: false, error: msg });
       return { ok: false, state: this.getState() };
     }
   }

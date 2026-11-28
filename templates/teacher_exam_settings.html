@@ -2,306 +2,621 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
-    <title>{% if exam %}{{ exam.name }} Settings{% else %}Create Exam{% endif %} | COGNITARA EXAM SYSTEM</title>
+    <meta charset="UTF-8">
+    <title>{% if exam %}{{ exam.name }} Settings{% else %}Create Exam{% endif %} | CogniTara</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
     <script src="{{ url_for('static', filename='vendor/sweetalert2/sweetalert2.all.min.js') }}"></script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-portal-unified.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+    {{ ct_boot_script() }}
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { background: linear-gradient(135deg, #f5f7fa 0%, #EAE9E6 100%); font-family: 'Segoe UI', 'Poppins', sans-serif; }
-        
-        .settings-container { max-width: 1400px; margin: 0 auto; padding: 40px 30px; position: relative; z-index: 10; }
-        
-        .edu-icon { position: absolute; color: rgba(23, 22, 20, 0.05); pointer-events: none; z-index: 0; animation: floatIcon 20s infinite ease-in-out; }
-        @keyframes floatIcon { 0% { transform: translate(0, 0) rotate(0deg); opacity: 0; } 10% { opacity: 0.08; } 90% { opacity: 0.08; } 100% { transform: translate(100px, -100px) rotate(360deg); opacity: 0; } }
-        
-        .page-header { text-align: center; margin-bottom: 30px; }
-        .logo-icon { width: 80px; height: 80px; background: var(--ct-brand-grad); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 20px; animation: pulse 2s infinite; box-shadow: 0 10px 25px rgba(23, 22, 20, 0.2); }
-        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-        .logo-icon i { font-size: 40px; color: white; }
-        .page-header h1 { font-size: 32px; font-weight: 800; background: var(--ct-brand-grad); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 8px; }
-        .page-header p { font-size: 15px; color: var(--ct-ink-3); }
-        
-        .card-custom { background: var(--ct-surface); border-radius: 24px; border: 1px solid var(--ct-line-2); margin-bottom: 30px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.03); transition: all 0.3s; }
-        .card-custom:hover { box-shadow: 0 10px 25px -10px rgba(0,0,0,0.1); }
-        .card-header-custom { padding: 20px 25px; border-bottom: 1px solid var(--ct-line-2); background: var(--ct-surface-2); display: flex; align-items: center; gap: 12px; }
-        .card-header-custom i { font-size: 24px; color: var(--ct-primary); }
-        .card-header-custom h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ct-ink); }
-        .card-body-custom { padding: 25px; }
-        
-        .form-group { margin-bottom: 20px; }
-        .form-label { font-weight: 600; color: var(--ct-ink); margin-bottom: 8px; display: block; font-size: 13px; }
-        .form-label i { margin-right: 6px; color: var(--ct-primary); }
-        .form-control-custom { width: 100%; padding: 12px 15px; border: 2px solid var(--ct-line-2); border-radius: 12px; font-size: 14px; transition: all 0.3s; background: var(--ct-surface); }
-        .form-control-custom:focus { outline: none; border-color: var(--ct-primary); background: var(--ct-surface); box-shadow: 0 0 0 3px rgba(23, 22, 20,0.1); }
-        
-        .btn-save { background: linear-gradient(135deg, #575551 0%, #2B2926 100%); color: white; border: none; padding: 12px 28px; border-radius: 14px; font-weight: 600; cursor: pointer; transition: all 0.3s; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
-        .btn-save:hover { transform: translateY(-2px); box-shadow: 0 8px 20px -5px rgba(23, 22, 20,0.4); }
-        .btn-add { background: var(--ct-brand-grad); color: white; border: none; padding: 10px 22px; border-radius: 12px; font-weight: 600; font-size: 14px; cursor: pointer; transition: all 0.3s; display: inline-flex; align-items: center; gap: 8px; }
-        .btn-add:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(23, 22, 20,0.3); }
-        .btn-add:disabled, .btn-save:disabled, .update-section-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
-        
-        /* Smart Override Info Box */
-        .smart-override-info {
-            background: var(--ct-surface-2);
-            border-radius: 16px;
-            padding: 16px 20px;
-            margin-bottom: 25px;
-            border-left: 4px solid #575551;
+        .es-wrap {
+            max-width: 1120px;
+            margin: 0 auto;
+            display: grid;
+            gap: 20px;
+            padding-bottom: 40px;
+        }
+
+        /* Quiet Architectural Header */
+        .es-head {
             display: flex;
             align-items: flex-start;
-            gap: 15px;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            padding-bottom: 18px;
+            border-bottom: 1px solid var(--ct-line);
         }
-        .smart-override-info i { font-size: 28px; color: #575551; }
-        .smart-override-info .info-content h5 { font-size: 15px; font-weight: 700; color: #171614; margin-bottom: 5px; }
-        .smart-override-info .info-content p { font-size: 13px; color: #2B2926; margin: 0; }
-        
-        /* Sections List */
-        .sections-list { display: flex; flex-direction: column; gap: 16px; }
-        .section-card { background: var(--ct-surface); border-radius: 18px; border: 1px solid var(--ct-line-2); overflow: hidden; transition: all 0.3s; }
-        .section-card:hover { border-color: var(--ct-primary); box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
-        .section-card.deactivated { opacity: 0.65; background: var(--ct-bad-soft); border-color: #F3F2F0; }
-        .section-card.deactivated .section-header { background: #F3F2F0; }
-        .section-header { padding: 16px 20px; background: var(--ct-surface); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; cursor: pointer; transition: all 0.2s; }
-        .section-header:hover { background: var(--ct-surface); }
-        .section-title { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
-        .section-title i { font-size: 20px; color: var(--ct-primary); }
-        .section-title h4 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ct-ink); }
-        .section-stats { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-        .stat-chip { background: var(--ct-surface); padding: 4px 12px; border-radius: 20px; font-size: 11px; color: var(--ct-ink-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-        .stat-chip i { font-size: 10px; color: var(--ct-primary); }
-        .stat-chip.deactivated-badge { background: var(--ct-bad-soft); color: #2B2926; }
-        .stat-chip.deactivated-badge i { color: #2B2926; }
-        .section-toggle i { color: #D6D4CF; transition: transform 0.3s; }
-        .section-card.expanded .section-toggle i { transform: rotate(180deg); }
-        
-        .section-body { padding: 0 20px 20px 20px; display: none; }
-        .section-card.expanded .section-body { display: block; animation: slideDown 0.3s ease; }
-        @keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
-        
-        .edit-section-form { background: var(--ct-surface); border-radius: 16px; padding: 20px; margin-bottom: 20px; border: 1px solid var(--ct-line-2); }
-        .edit-section-form .row { display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end; }
-        .edit-section-form .form-group-inline { flex: 1; min-width: 150px; }
-        .edit-section-form .form-group-inline label { font-size: 11px; font-weight: 600; color: var(--ct-ink-3); margin-bottom: 5px; display: block; }
-        .edit-section-form .form-control-sm { padding: 8px 12px; border: 2px solid var(--ct-line-2); border-radius: 10px; font-size: 13px; width: 100%; }
-        .edit-section-form .form-control-sm:focus { outline: none; border-color: var(--ct-primary); }
-        
-        .section-actions { display: flex; gap: 10px; margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--ct-line-2); justify-content: flex-end; flex-wrap: wrap; align-items: center; }
-        .btn-group-action { 
-            padding: 8px 16px; 
-            border-radius: 10px; 
-            font-size: 12px; 
-            font-weight: 600; 
-            cursor: pointer; 
-            transition: all 0.2s; 
-            display: inline-flex; 
-            align-items: center; 
-            gap: 8px; 
-            border: none;
-            text-decoration: none;
-        }
-        .btn-manage-questions { background: linear-gradient(135deg, #575551 0%, var(--ct-primary) 100%); color: white; }
-        .btn-manage-questions:hover { background: var(--ct-brand-grad); transform: translateY(-2px); box-shadow: 0 4px 10px rgba(23, 22, 20,0.3); color: white; }
-        .btn-manage-groups { background: linear-gradient(135deg, #D6D4CF 0%, #575551 100%); color: white; }
-        .btn-manage-groups:hover { background: linear-gradient(135deg, #575551 0%, #2B2926 100%); transform: translateY(-2px); box-shadow: 0 4px 10px rgba(23, 22, 20,0.3); color: white; }
-        .btn-delete-section { background: linear-gradient(135deg, #2B2926 0%, #2B2926 100%); color: white; border: none; }
-        .btn-delete-section:hover { background: linear-gradient(135deg, #2B2926 0%, #171614 100%); transform: translateY(-2px); box-shadow: 0 4px 10px rgba(23, 22, 20,0.3); color: white; }
-        
-        /* Toggle Active Button */
-        .btn-toggle-active {
-            padding: 8px 16px;
-            border-radius: 10px;
+        .es-head__copy { display: grid; gap: 4px; }
+        .es-head__eyebrow {
             font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s;
+            font-weight: 500;
+            color: var(--ct-ink-3);
+        }
+        .es-head h1 {
+            margin: 0;
+            font-size: clamp(1.45rem, 2.2vw, 1.85rem);
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            color: var(--ct-ink);
+        }
+        .es-head p {
+            margin: 0;
+            font-size: 13.5px;
+            color: var(--ct-ink-2);
+        }
+        .es-head__actions {
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            border: none;
-            margin-right: auto;
+            flex-wrap: wrap;
         }
-        .btn-deactivate {
-            background: linear-gradient(135deg, #D6D4CF 0%, #575551 100%);
-            color: white;
+
+        /* Clean Flat Monochrome Cards */
+        .es-card {
+            background: var(--ct-surface);
+            border: 1px solid var(--ct-line-2);
+            border-radius: 16px;
+            overflow: hidden;
         }
-        .btn-deactivate:hover {
-            background: linear-gradient(135deg, #575551 0%, #2B2926 100%);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 10px rgba(23, 22, 20,0.3);
+        .es-card__head {
+            padding: 16px 22px;
+            border-bottom: 1px solid var(--ct-line);
+            background: var(--ct-surface-2);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
         }
-        .btn-activate {
-            background: linear-gradient(135deg, #575551 0%, #2B2926 100%);
-            color: white;
+        .es-card__title {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
         }
-        .btn-activate:hover {
-            background: linear-gradient(135deg, #2B2926 0%, #2B2926 100%);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 10px rgba(23, 22, 20,0.3);
+        .es-card__title i {
+            font-size: 15px;
+            color: var(--ct-ink-2);
         }
-        
-        .btn-back { display: inline-flex; align-items: center; gap: 8px; background: var(--ct-surface); border: 2px solid var(--ct-line-2); padding: 10px 25px; border-radius: 12px; text-decoration: none; color: var(--ct-ink-3); font-weight: 600; transition: all 0.3s; }
-        .btn-back:hover { border-color: var(--ct-primary); color: var(--ct-primary); background: var(--ct-surface); transform: translateY(-2px); }
-        
-        .empty-sections { text-align: center; padding: 50px; background: var(--ct-surface); border-radius: 20px; border: 1px dashed var(--ct-line-2); }
-        .empty-sections i { font-size: 50px; color: var(--ct-line-2); margin-bottom: 15px; }
-        .empty-sections h4 { color: var(--ct-ink); font-size: 18px; margin-bottom: 8px; }
-        .empty-sections p { color: var(--ct-ink-3); margin-bottom: 20px; }
-        
-        /* Toast notification */
+        .es-card__title h2 {
+            margin: 0;
+            font-size: 15.5px;
+            font-weight: 660;
+            letter-spacing: -0.015em;
+            color: var(--ct-ink);
+        }
+        .es-card__meta {
+            font-family: var(--ct-mono);
+            font-size: 12px;
+            color: var(--ct-ink-3);
+            font-variant-numeric: tabular-nums;
+        }
+        .es-card__body {
+            padding: 22px;
+        }
+
+        /* Form Grid */
+        .es-grid-2 {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+        }
+        .es-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 16px;
+        }
+        .es-field {
+            display: grid;
+            gap: 6px;
+            align-content: start;
+        }
+        .es-label {
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--ct-ink-2);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin: 0;
+        }
+        .es-label i {
+            font-size: 12px;
+            color: var(--ct-ink-3);
+        }
+        .es-input {
+            width: 100%;
+            height: 40px;
+            padding: 0 12px;
+            border-radius: 9px;
+            border: 1px solid var(--ct-line-2);
+            background: var(--ct-surface);
+            color: var(--ct-ink);
+            font-size: 13.5px;
+            transition: border-color 150ms ease, box-shadow 150ms ease;
+        }
+        [data-theme="dark"] .es-input {
+            background: var(--ct-well);
+        }
+        .es-input:focus {
+            outline: none;
+            border-color: var(--ct-accent);
+            box-shadow: 0 0 0 3px var(--ct-accent-soft);
+        }
+        .es-readonly {
+            height: 40px;
+            padding: 0 12px;
+            border-radius: 9px;
+            border: 1px solid var(--ct-line);
+            background: var(--ct-surface-2);
+            color: var(--ct-ink-2);
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .es-readonly i { color: var(--ct-ink-3); font-size: 12.5px; }
+        .es-hint {
+            font-size: 11.5px;
+            color: var(--ct-ink-3);
+            line-height: 1.4;
+        }
+        .es-check-row {
+            height: 40px;
+            padding: 0 12px;
+            border-radius: 9px;
+            border: 1px solid var(--ct-line-2);
+            background: var(--ct-surface);
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            font-size: 13.5px;
+            color: var(--ct-ink);
+            user-select: none;
+        }
+        [data-theme="dark"] .es-check-row {
+            background: var(--ct-well);
+        }
+        .es-check-row input {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            accent-color: var(--ct-primary);
+            cursor: pointer;
+        }
+        .es-form-foot {
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid var(--ct-line);
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        /* Crisp Pure Monochrome Buttons (Zero Gradients, Guaranteed Contrast) */
+        .es-btn {
+            height: 36px;
+            padding: 0 14px;
+            border-radius: 9px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            white-space: nowrap;
+            text-decoration: none !important;
+            border: 1px solid transparent;
+            transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 140ms ease, transform 120ms ease;
+        }
+        .es-btn:active:not(:disabled) { transform: scale(0.985); }
+        .es-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+        .es-btn--primary {
+            background: var(--ct-primary) !important;
+            border-color: var(--ct-primary) !important;
+            color: var(--ct-primary-ink) !important;
+        }
+        .es-btn--primary:hover:not(:disabled) {
+            opacity: 0.88;
+            color: var(--ct-primary-ink) !important;
+        }
+        .es-btn--primary i { color: inherit !important; }
+        .es-btn--secondary {
+            background: var(--ct-surface) !important;
+            border-color: var(--ct-line-2) !important;
+            color: var(--ct-ink) !important;
+        }
+        .es-btn--secondary:hover:not(:disabled) {
+            background: var(--ct-surface-2) !important;
+            border-color: var(--ct-line-3) !important;
+            color: var(--ct-ink) !important;
+        }
+        .es-btn--subtle {
+            background: var(--ct-surface-2) !important;
+            border-color: var(--ct-line) !important;
+            color: var(--ct-ink-2) !important;
+        }
+        .es-btn--subtle:hover:not(:disabled) {
+            background: var(--ct-surface-3) !important;
+            border-color: var(--ct-line-2) !important;
+            color: var(--ct-ink) !important;
+        }
+        .es-btn--danger {
+            background: var(--ct-surface) !important;
+            border-color: var(--ct-line-2) !important;
+            color: var(--ct-ink) !important;
+        }
+        .es-btn--danger:hover:not(:disabled) {
+            background: var(--ct-primary) !important;
+            border-color: var(--ct-primary) !important;
+            color: var(--ct-primary-ink) !important;
+        }
+        .es-btn--danger:hover:not(:disabled) i { color: inherit !important; }
+
+        /* Add Section Composer Bar */
+        .es-add-bar {
+            padding: 16px;
+            background: var(--ct-surface-2);
+            border: 1px solid var(--ct-line);
+            border-radius: 12px;
+            margin-bottom: 18px;
+            display: grid;
+            grid-template-columns: minmax(200px, 2fr) minmax(130px, 1fr) minmax(150px, 1fr) auto;
+            gap: 12px;
+            align-items: end;
+        }
+        .es-add-bar .es-input { height: 38px; }
+        .es-add-bar .es-btn { height: 38px; }
+
+        /* Sections Accordion List */
+        .sections-list {
+            display: grid;
+            gap: 12px;
+        }
+        .section-card {
+            background: var(--ct-surface);
+            border: 1px solid var(--ct-line-2);
+            border-radius: 12px;
+            overflow: hidden;
+            transition: border-color 160ms ease, opacity 200ms ease, transform 200ms ease;
+        }
+        .section-card:hover {
+            border-color: var(--ct-line-3);
+        }
+        .section-card.deactivated {
+            opacity: 0.72;
+        }
+        .section-card.deactivated .section-header {
+            background: var(--ct-surface-2);
+        }
+        .section-card.is-removing {
+            opacity: 0;
+            transform: translateY(-6px);
+            pointer-events: none;
+        }
+        .section-header {
+            padding: 14px 18px;
+            background: var(--ct-surface);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            transition: background-color 140ms ease;
+        }
+        .section-header:hover {
+            background: var(--ct-surface-2);
+        }
+        .section-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            flex: 1;
+        }
+        .section-title i {
+            font-size: 14px;
+            color: var(--ct-ink-2);
+            flex: none;
+        }
+        .section-title h4 {
+            margin: 0;
+            font-size: 14.5px;
+            font-weight: 640;
+            color: var(--ct-ink);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .section-stats {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .stat-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            border-radius: 6px;
+            background: var(--ct-surface-2);
+            border: 1px solid var(--ct-line);
+            font-family: var(--ct-mono);
+            font-size: 11px;
+            color: var(--ct-ink-2);
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+        .stat-chip.deactivated-badge {
+            background: var(--ct-primary);
+            border-color: var(--ct-primary);
+            color: var(--ct-primary-ink);
+        }
+        .section-toggle {
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            display: inline-grid;
+            place-items: center;
+            color: var(--ct-ink-3);
+            flex: none;
+        }
+        .section-toggle i {
+            font-size: 11px;
+            transition: transform 200ms ease;
+        }
+        .section-card.expanded .section-toggle i {
+            transform: rotate(180deg);
+        }
+
+        .section-body {
+            display: none;
+            padding: 16px 18px 18px;
+            border-top: 1px solid var(--ct-line);
+            background: var(--ct-surface);
+        }
+        .section-card.expanded .section-body {
+            display: grid;
+            gap: 14px;
+        }
+
+        /* Uniform Inline Section Editor Row */
+        .edit-section-form {
+            background: var(--ct-surface-2);
+            border: 1px solid var(--ct-line);
+            border-radius: 10px;
+            padding: 14px;
+        }
+        .edit-section-grid {
+            display: grid;
+            grid-template-columns: minmax(180px, 2fr) minmax(120px, 1fr) minmax(140px, 1fr) auto;
+            gap: 12px;
+            align-items: end;
+        }
+        .edit-section-grid .es-input { height: 36px; font-size: 13px; }
+        .edit-section-grid .es-btn { height: 36px; }
+
+        .section-actions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding-top: 4px;
+        }
+        .section-actions__right {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .empty-sections {
+            text-align: center;
+            padding: 40px 20px;
+            background: var(--ct-surface-2);
+            border-radius: 12px;
+            border: 1px dashed var(--ct-line-2);
+        }
+        .empty-sections i {
+            font-size: 28px;
+            color: var(--ct-ink-3);
+            margin-bottom: 10px;
+            display: block;
+        }
+        .empty-sections h4 {
+            margin: 0 0 4px;
+            font-size: 15px;
+            font-weight: 640;
+            color: var(--ct-ink);
+        }
+        .empty-sections p {
+            margin: 0;
+            font-size: 13px;
+            color: var(--ct-ink-3);
+        }
+
+        /* Crisp Monochrome Toast */
         .toast-notification {
             position: fixed;
             bottom: 20px;
             right: 20px;
+            background: var(--ct-primary);
+            color: var(--ct-primary-ink);
+            border-radius: 10px;
+            padding: 11px 16px;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.28);
+            z-index: 10050;
+            font-size: 13px;
+            font-weight: 560;
+            animation: esToastIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .toast-notification i { color: inherit; font-size: 14px; }
+        @keyframes esToastIn {
+            from { transform: translateY(10px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        /* Clean Monochrome Delete Confirmation Modal */
+        .es-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: var(--ct-scrim, rgba(23, 22, 20, 0.48));
+            backdrop-filter: blur(4px);
+            z-index: 10000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .es-modal-overlay.show {
+            display: flex;
+            animation: esFadeIn 150ms ease both;
+        }
+        @keyframes esFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes esDialogIn {
+            from { opacity: 0; transform: translateY(8px) scale(0.985); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .es-modal {
+            width: min(440px, 100%);
             background: var(--ct-surface);
-            border-radius: 12px;
-            padding: 12px 20px;
+            border: 1px solid var(--ct-line-2);
+            border-radius: 16px;
+            box-shadow: var(--ct-shadow-pop);
+            overflow: hidden;
+            animation: esDialogIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .es-modal__head {
+            padding: 20px 22px 14px;
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 14px;
+        }
+        .es-modal__title-wrap {
             display: flex;
             align-items: center;
             gap: 12px;
-            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1);
-            z-index: 1000;
-            animation: slideInRight 0.3s ease;
-            border-left: 4px solid #575551;
         }
-        .toast-notification.error { border-left-color: #2B2926; }
-        .toast-notification.error i { color: #2B2926; }
-        @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
-        .toast-notification i { font-size: 18px; color: #575551; }
-        .toast-notification span { font-size: 13px; color: var(--ct-ink); }
-        
-        /* Premium Delete Modal */
-        .premium-modal-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.75);
-            backdrop-filter: blur(8px);
-            z-index: 10000;
-            display: none;
-            justify-content: center;
-            align-items: center;
-            animation: fadeIn 0.3s ease;
-        }
-        .premium-modal-overlay.show { display: flex; }
-        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes modalPopIn { from { transform: scale(0.95) translateY(-20px); opacity: 0; } to { transform: scale(1) translateY(0); opacity: 1; } }
-        .premium-modal-container {
-            background: var(--ct-surface);
-            border-radius: 24px;
-            width: 380px;
-            max-width: 92%;
-            overflow: hidden;
-            animation: modalPopIn 0.3s cubic-bezier(0.34, 1.2, 0.64, 1);
-            box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.4);
-        }
-        .premium-modal-header {
-            background: linear-gradient(135deg, #F8F8F8 0%, #F3F2F0 100%);
-            padding: 20px 24px 14px;
-            text-align: center;
-            position: relative;
-        }
-        .modal-icon-wrapper {
-            width: 60px;
-            height: 60px;
-            background: linear-gradient(135deg, #2B2926 0%, #2B2926 100%);
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 10px;
-            box-shadow: 0 6px 15px -3px rgba(23, 22, 20, 0.4);
-            animation: iconPulse 0.4s ease;
-        }
-        @keyframes iconPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-        .modal-icon-wrapper i { font-size: 28px; color: white; }
-        .premium-modal-header h3 { font-size: 20px; font-weight: 800; color: #171614; margin-bottom: 4px; }
-        .premium-modal-header p { font-size: 12px; color: #171614; opacity: 0.8; margin: 0; }
-        .premium-modal-body { padding: 16px 20px; }
-        .warning-card {
-            background: var(--ct-bad-soft);
-            border-radius: 16px;
-            padding: 12px 16px;
-            margin-bottom: 12px;
-            border-left: 4px solid #2B2926;
-        }
-        .warning-card .section-name {
-            font-size: 14px;
-            font-weight: 700;
-            color: #171614;
-            background: var(--ct-surface);
-            padding: 6px 12px;
+        .es-modal__ico {
+            width: 38px;
+            height: 38px;
             border-radius: 10px;
-            display: inline-block;
-            margin-top: 6px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            background: var(--ct-surface-2);
+            border: 1px solid var(--ct-line-2);
+            display: inline-grid;
+            place-items: center;
+            color: var(--ct-ink);
+            flex: none;
         }
-        .consequences-list { margin-top: 10px; }
-        .consequence-item {
+        .es-modal__title-wrap h3 {
+            margin: 0;
+            font-size: 16.5px;
+            font-weight: 680;
+            letter-spacing: -0.015em;
+            color: var(--ct-ink);
+        }
+        .es-modal__title-wrap p {
+            margin: 2px 0 0;
+            font-size: 12.5px;
+            color: var(--ct-ink-3);
+        }
+        .es-modal__close {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--ct-ink-3);
+            display: inline-grid;
+            place-items: center;
+            cursor: pointer;
+            transition: background-color 140ms ease, color 140ms ease;
+        }
+        .es-modal__close:hover {
+            background: var(--ct-surface-2);
+            color: var(--ct-ink);
+        }
+        .es-modal__body {
+            padding: 0 22px 20px;
+            display: grid;
+            gap: 14px;
+        }
+        .es-modal__target {
+            padding: 12px 14px;
+            border-radius: 10px;
+            background: var(--ct-surface-2);
+            border: 1px solid var(--ct-line-2);
             display: flex;
             align-items: center;
             gap: 10px;
-            padding: 8px 0;
-            border-bottom: 1px solid #F8F8F8;
+            font-size: 13.5px;
+            font-weight: 620;
+            color: var(--ct-ink);
         }
-        .consequence-item:last-child { border-bottom: none; }
-        .consequence-icon {
-            width: 28px;
-            height: 28px;
-            background: var(--ct-surface);
-            border-radius: 8px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .consequence-icon i { font-size: 12px; }
-        .consequence-icon.warning { color: #2B2926; }
-        .consequence-icon.info { color: #D6D4CF; }
-        .consequence-text { flex: 1; }
-        .consequence-text strong { font-size: 12px; color: var(--ct-ink); display: block; }
-        .consequence-text span { font-size: 10px; color: var(--ct-ink-3); }
-        .premium-modal-footer {
-            padding: 14px 20px 20px;
-            display: flex;
-            gap: 12px;
-            background: #fafafa;
-            border-top: 1px solid #f0f2f5;
-        }
-        .modal-btn {
-            flex: 1;
-            padding: 8px 16px;
-            border-radius: 12px;
-            font-weight: 600;
+        .es-modal__target i { color: var(--ct-ink-2); }
+        .es-modal__points {
+            margin: 0;
+            padding: 0;
+            list-style: none;
+            display: grid;
+            gap: 8px;
             font-size: 13px;
-            cursor: pointer;
-            transition: all 0.2s;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-            border: none;
+            color: var(--ct-ink-2);
         }
-        .modal-btn-cancel { background: var(--ct-surface); border: 1.5px solid var(--ct-line-2); color: var(--ct-ink-3); }
-        .modal-btn-cancel:hover { border-color: var(--ct-primary); color: var(--ct-primary); transform: translateY(-1px); }
-        .modal-btn-delete { background: linear-gradient(135deg, #2B2926 0%, #2B2926 100%); color: white; box-shadow: 0 3px 8px rgba(23, 22, 20, 0.3); }
-        .modal-btn-delete:hover { transform: translateY(-1px); box-shadow: 0 5px 12px rgba(23, 22, 20, 0.4); }
-        .modal-btn-delete:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+        .es-modal__points li {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+        }
+        .es-modal__points i {
+            width: 16px;
+            text-align: center;
+            color: var(--ct-ink-3);
+            font-size: 12px;
+        }
+        .es-modal__foot {
+            padding: 14px 22px;
+            background: var(--ct-surface-2);
+            border-top: 1px solid var(--ct-line);
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+        }
 
-        @media (max-width: 768px) {
-            .settings-container { padding: 20px 15px; }
-            .page-header h1 { font-size: 26px; }
-            .edit-section-form .row { flex-direction: column; }
-            .edit-section-form .form-group-inline { width: 100%; }
-            .section-header { flex-direction: column; text-align: center; }
-            .section-stats { justify-content: center; }
-            .section-actions { justify-content: center; }
+        @media (max-width: 900px) {
+            .es-grid-2, .es-grid-3, .es-add-bar, .edit-section-grid {
+                grid-template-columns: 1fr;
+            }
+            .section-header {
+                flex-wrap: wrap;
+            }
+            .section-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .section-actions__right {
+                width: 100%;
+                justify-content: flex-start;
+            }
         }
     </style>
-    <!-- CSRF Protection Shield -->
-    <meta name="csrf-token" content="{{ csrf_token() }}">
     <script>
     window.CSRF_TOKEN = "{{ csrf_token() }}";
     (function() {
@@ -326,32 +641,6 @@
                 return _origFetch(url, options);
             };
         }
-        if (window.$ && $.ajaxSetup) {
-            $.ajaxSetup({
-                beforeSend: function(xhr, settings) {
-                    if (!/^(GET|HEAD|OPTIONS|TRACE)$/i.test(settings.type)) {
-                        xhr.setRequestHeader("X-CSRFToken", window.CSRF_TOKEN);
-                    }
-                }
-            });
-        }
-        if (navigator.sendBeacon) {
-            const _origBeacon = navigator.sendBeacon.bind(navigator);
-            navigator.sendBeacon = function(url, data) {
-                if (data instanceof FormData) {
-                    if (!data.has('csrf_token')) data.append('csrf_token', window.CSRF_TOKEN);
-                } else if (typeof data === 'string') {
-                    try {
-                        const obj = JSON.parse(data);
-                        if (typeof obj === 'object' && obj !== null && !obj.csrf_token) {
-                            obj.csrf_token = window.CSRF_TOKEN;
-                            data = JSON.stringify(obj);
-                        }
-                    } catch(e) {}
-                }
-                return _origBeacon(url, data);
-            };
-        }
         document.addEventListener('DOMContentLoaded', function() {
             document.querySelectorAll('form[method="POST"], form[method="post"]').forEach(function(form) {
                 if (!form.querySelector('input[name="csrf_token"]')) {
@@ -365,178 +654,142 @@
         });
     })();
     </script>
-
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-portal-unified.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
-  {{ ct_boot_script() }}
 </head>
 <body class="ct-app ct-bs tc-studio">
 {{ portal_shell_start(active='dashboard', crumb='Exam Settings') }}
 
-    <div class="edu-icon"><i class="fas fa-cog"></i></div>
-    <div class="edu-icon"><i class="fas fa-sliders-h"></i></div>
-    <div class="edu-icon"><i class="fas fa-file-alt"></i></div>
-
-    <div class="settings-container">
-        <div class="page-header">
-            <div class="logo-icon"><i class="fas fa-file-alt"></i></div>
-            <h1>{% if exam %}{{ exam.name }}{% else %}Create New Exam{% endif %}</h1>
-            <p>Configure exam settings, sections, and question groups</p>
-        </div>
-
-        <!-- Smart Override Info Box -->
-        <div class="smart-override-info" id="smartOverrideHint">
-            <i class="fas fa-lightbulb"></i>
-            <div class="info-content">
-                <h5>Smart Override System Active</h5>
-                <p id="hintText">
-                    <strong>Class: {{ exam.class if exam else 'Not set' }} | Specialisation: {{ exam.specialisation_tag if exam else 'General' }}</strong><br>
-                    {% if exam and exam.specialisation_tag == 'General' %}
-                    <i class="fas fa-bullhorn"></i> <strong>General Mode:</strong> This exam will be visible to <strong>ALL students</strong> in {{ exam.class }} (Science, Art, and Commercial).
-                    {% elif exam %}
-                    <i class="fas fa-lock"></i> <strong>Restricted Mode:</strong> This exam is <strong>ONLY visible</strong> to {{ exam.specialisation_tag }} students in {{ exam.class }}.
-                    {% else %}
-                    "General" exams broadcast to all students in a class. Specific specialisations restrict visibility to that department only.
-                    {% endif %}
-                </p>
+    <div class="es-wrap">
+        <header class="es-head">
+            <div class="es-head__copy">
+                <span class="es-head__eyebrow">Exam Configuration</span>
+                <h1>{% if exam %}{{ exam.name }}{% else %}Create New Exam{% endif %}</h1>
+                <p>Manage paper settings, sections, randomization, and question groups</p>
             </div>
-        </div>
-
-        <!-- Exam Settings Form -->
-        <div class="card-custom">
-            <div class="card-header-custom">
-                <i class="fas fa-sliders-h"></i>
-                <h3>Exam Configuration</h3>
+            <div class="es-head__actions">
+                <a href="/teacher/exams-management" class="es-btn es-btn--secondary"><i class="fas fa-sliders-h"></i> Control Center</a>
+                <a href="/teacher" class="es-btn es-btn--secondary"><i class="fas fa-arrow-left"></i> Back to Dashboard</a>
             </div>
-            <div class="card-body-custom">
+        </header>
+
+        <!-- Exam Configuration Form -->
+        <section class="es-card">
+            <div class="es-card__head">
+                <div class="es-card__title">
+                    <i class="fas fa-sliders-h"></i>
+                    <h2>General Settings</h2>
+                </div>
+                {% if exam %}
+                <span class="es-card__meta">Exam #{{ exam.id }}</span>
+                {% endif %}
+            </div>
+            <div class="es-card__body">
                 <form id="examSettingsForm" method="POST" action="/teacher/exam/{{ exam.id }}/settings">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-tag"></i> Exam Name</label>
-                                <input type="text" name="name" class="form-control-custom" value="{{ exam.name if exam else '' }}" placeholder="e.g., Mathematics Final Exam" required>
-                            </div>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="es-grid-2">
+                        <div class="es-field">
+                            <label class="es-label" for="examNameInput"><i class="fas fa-tag"></i> Exam Name</label>
+                            <input type="text" id="examNameInput" name="name" class="es-input" value="{{ exam.name if exam else '' }}" placeholder="e.g., Mathematics Final Exam" required>
                         </div>
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-users"></i> Target Class</label>
-                                <select name="target_class" id="targetClass" class="form-control-custom" required onchange="updateSpecialisationOptions()">
-                                    <option value="">-- Select Class --</option>
-                                    {% for class_name in teaching_classes %}
-                                    <option value="{{ class_name }}" {% if exam and exam.class == class_name %}selected{% endif %}>{{ class_name }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-hourglass-half"></i> Duration (min)</label>
-                                <input type="number" name="duration" class="form-control-custom" value="{{ exam.duration if exam else 60 }}" min="1" required>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-    <div class="form-group">
-        <label class="form-label"><i class="fas fa-flask"></i> Specialisation</label>
-        <select name="specialisation_tag" id="specialisationTag" class="form-control-custom" required onchange="updateSmartOverrideHint()">
-            {% set current_class = exam.class if exam else '' %}
-            {% if current_class and specialisations_by_class.get(current_class) %}
-                {% for spec_name in specialisations_by_class[current_class] %}
-                    <option value="{{ spec_name }}" {% if exam and exam.specialisation_tag == spec_name %}selected{% endif %}>
-                        {{ spec_name }}
-                    </option>
-                {% endfor %}
-            {% else %}
-                {% for class_name in teaching_classes %}
-                    {% for spec_name in specialisations_by_class.get(class_name, []) %}
-                        <option value="{{ spec_name }}" {% if exam and exam.specialisation_tag == spec_name %}selected{% endif %}>
-                            {{ spec_name }}
-                        </option>
-                    {% endfor %}
-                {% endfor %}
-            {% endif %}
-        </select>
-        <small class="text-muted">Only specialisations you are assigned to</small>
-    </div>
-</div>
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-book"></i> Subject</label>
-                                <input type="text" name="subject_tag" id="subjectTag" class="form-control-custom" value="{{ exam.subject_tag if exam else 'General' }}" placeholder="e.g., Mathematics" oninput="formatSubject(this)" onblur="formatSubject(this)" style="text-transform:uppercase;">
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="row" style="margin-top: 15px;">
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-shield-alt"></i> Anti-Cheating & Warnings</label>
-                                <div class="form-control-custom" style="background: var(--ct-surface-2); color:#2B2926; display:flex; align-items:center; gap:8px;">
-                                    <i class="fas fa-lock text-primary"></i> Governed by School Settings
-                                </div>
-                                <small class="text-muted">Max violations & anti-cheating policy set in School Settings</small>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-calculator"></i> Calculator</label>
-                                <select name="calculator_type" class="form-control-custom">
-                                    <option value="none" {% if exam and exam.calculator_type == 'none' %}selected{% endif %}>None</option>
-                                    <option value="simple" {% if exam and exam.calculator_type == 'simple' %}selected{% endif %}>Simple Calculator</option>
-                                    <option value="advanced" {% if exam and exam.calculator_type == 'advanced' %}selected{% endif %}>Advanced Calculator</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label class="form-label"><i class="fas fa-power-off"></i> Exam Status</label>
-                                <div class="mt-2">
-                                    <label style="cursor: pointer;">
-                                        <input type="checkbox" name="active" {% if exam and exam.active %}checked{% endif %}> 
-                                        <span class="ms-2">Active (students can take this exam)</span>
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <button type="submit" class="btn-save" style="margin-top: 20px;"><i class="fas fa-save"></i> Save Settings</button>
-                </form>
-            </div>
-        </div>
-
-        {% if exam %}
-        <!-- Sections Management -->
-        <div class="card-custom">
-            <div class="card-header-custom">
-                <i class="fas fa-layer-group"></i>
-                <h3>Exam Sections</h3>
-            </div>
-            <div class="card-body-custom">
-                <div style="margin-bottom: 25px; padding: 20px; background: var(--ct-surface-2); border-radius: 20px;">
-                    <div class="row" style="display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end;">
-                        <div style="flex: 2; min-width: 180px;">
-                            <label class="form-label" style="margin-bottom: 5px;"><i class="fas fa-folder"></i> Section Name</label>
-                            <input type="text" id="newSectionName" class="form-control-custom" placeholder="e.g., Mathematics, English, Science" required>
-                        </div>
-                        <div style="flex: 1; min-width: 120px;">
-                            <label class="form-label" style="margin-bottom: 5px;"><i class="fas fa-list-ol"></i> Questions to Show</label>
-                            <input type="number" id="newQuestionsToShow" class="form-control-custom" placeholder="0 = All" value="0">
-                        </div>
-                        <div style="flex: 1; min-width: 140px;">
-                            <label class="form-label" style="margin-bottom: 5px;"><i class="fas fa-random"></i> Randomize Order</label>
-                            <select id="newRandomize" class="form-control-custom">
-                                <option value="1">Yes, Randomize</option>
-                                <option value="0">No, Keep Order</option>
+                        <div class="es-field">
+                            <label class="es-label" for="targetClass"><i class="fas fa-users"></i> Target Class</label>
+                            <select name="target_class" id="targetClass" class="es-input" required onchange="updateSpecialisationOptions()">
+                                <option value="">Select class</option>
+                                {% for class_name in teaching_classes %}
+                                <option value="{{ class_name }}" {% if exam and exam.class == class_name %}selected{% endif %}>{{ class_name }}</option>
+                                {% endfor %}
                             </select>
                         </div>
-                        <div>
-                            <button type="button" id="addSectionBtn" class="btn-add"><i class="fas fa-plus"></i> Add Section</button>
+                    </div>
+
+                    <div class="es-grid-3" style="margin-top: 16px;">
+                        <div class="es-field">
+                            <label class="es-label" for="durationInput"><i class="fas fa-hourglass-half"></i> Duration (min)</label>
+                            <input type="number" id="durationInput" name="duration" class="es-input" value="{{ exam.duration if exam else 60 }}" min="1" required>
+                        </div>
+                        <div class="es-field">
+                            <label class="es-label" for="specialisationTag"><i class="fas fa-flask"></i> Specialisation</label>
+                            <select name="specialisation_tag" id="specialisationTag" class="es-input" required>
+                                {% set current_class = exam.class if exam else '' %}
+                                {% if current_class and specialisations_by_class.get(current_class) %}
+                                    {% for spec_name in specialisations_by_class[current_class] %}
+                                        <option value="{{ spec_name }}" {% if exam and exam.specialisation_tag == spec_name %}selected{% endif %}>{{ spec_name }}</option>
+                                    {% endfor %}
+                                {% else %}
+                                    {% for class_name in teaching_classes %}
+                                        {% for spec_name in specialisations_by_class.get(class_name, []) %}
+                                            <option value="{{ spec_name }}" {% if exam and exam.specialisation_tag == spec_name %}selected{% endif %}>{{ spec_name }}</option>
+                                        {% endfor %}
+                                    {% endfor %}
+                                {% endif %}
+                            </select>
+                            <span class="es-hint">Only specialisations assigned to you</span>
+                        </div>
+                        <div class="es-field">
+                            <label class="es-label" for="subjectTag"><i class="fas fa-book"></i> Subject</label>
+                            <input type="text" name="subject_tag" id="subjectTag" class="es-input" value="{{ exam.subject_tag if exam else 'General' }}" placeholder="e.g., MATHEMATICS" oninput="formatSubject(this)" onblur="formatSubject(this)" style="text-transform:uppercase;">
                         </div>
                     </div>
+
+                    <div class="es-grid-3" style="margin-top: 16px;">
+                        <div class="es-field">
+                            <label class="es-label"><i class="fas fa-shield-alt"></i> Anti-Cheating &amp; Warnings</label>
+                            <div class="es-readonly"><i class="fas fa-lock"></i> Governed by School Settings</div>
+                            <span class="es-hint">Max violations are managed in School Settings</span>
+                        </div>
+                        <div class="es-field">
+                            <label class="es-label" for="calcTypeSelect"><i class="fas fa-calculator"></i> Calculator</label>
+                            <select id="calcTypeSelect" name="calculator_type" class="es-input">
+                                <option value="none" {% if exam and exam.calculator_type == 'none' %}selected{% endif %}>None</option>
+                                <option value="simple" {% if exam and exam.calculator_type == 'simple' %}selected{% endif %}>Simple Calculator</option>
+                                <option value="advanced" {% if exam and exam.calculator_type == 'advanced' %}selected{% endif %}>Advanced Calculator</option>
+                            </select>
+                        </div>
+                        <div class="es-field">
+                            <label class="es-label"><i class="fas fa-power-off"></i> Exam Status</label>
+                            <label class="es-check-row">
+                                <input type="checkbox" name="active" {% if exam and exam.active %}checked{% endif %}>
+                                <span>Active (visible to students)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="es-form-foot">
+                        <button type="submit" class="es-btn es-btn--primary"><i class="fas fa-save"></i> Save Settings</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        {% if exam %}
+        <!-- Exam Sections Management -->
+        <section class="es-card">
+            <div class="es-card__head">
+                <div class="es-card__title">
+                    <i class="fas fa-layer-group"></i>
+                    <h2>Exam Sections</h2>
                 </div>
-                
+                <span class="es-card__meta" id="sectionsCountBadge">{{ sections|length if sections else 0 }} sections</span>
+            </div>
+            <div class="es-card__body">
+                <div class="es-add-bar">
+                    <div class="es-field">
+                        <label class="es-label" for="newSectionName">Section Name</label>
+                        <input type="text" id="newSectionName" class="es-input" placeholder="e.g., Comprehension, Algebra" required>
+                    </div>
+                    <div class="es-field">
+                        <label class="es-label" for="newQuestionsToShow">Questions to Show</label>
+                        <input type="number" id="newQuestionsToShow" class="es-input" placeholder="0 = All" value="0" min="0">
+                    </div>
+                    <div class="es-field">
+                        <label class="es-label" for="newRandomize">Randomize Order</label>
+                        <select id="newRandomize" class="es-input">
+                            <option value="1">Yes, Randomize</option>
+                            <option value="0">No, Keep Order</option>
+                        </select>
+                    </div>
+                    <button type="button" id="addSectionBtn" class="es-btn es-btn--primary"><i class="fas fa-plus"></i> Add Section</button>
+                </div>
+
                 <div id="sectionsListContainer" class="sections-list">
                     {% if sections and sections|length > 0 %}
                         {% for section in sections %}
@@ -548,11 +801,11 @@
                                 </div>
                                 <div class="section-stats" id="section-stats-{{ section.id }}">
                                     {% if not section.active %}
-                                    <span class="stat-chip deactivated-badge"><i class="fas fa-ban"></i> Deactivated</span>
+                                    <span class="stat-chip deactivated-badge">Deactivated</span>
                                     {% endif %}
-                                    <span class="stat-chip"><i class="fas fa-question-circle"></i> {{ section.question_count }} Questions</span>
-                                    <span class="stat-chip"><i class="fas fa-eye"></i> Showing: {{ section.questions_to_show if section.questions_to_show > 0 else 'All' }}</span>
-                                    <span class="stat-chip"><i class="fas fa-shuffle"></i> Randomize: {{ 'Yes' if section.randomize else 'No' }}</span>
+                                    <span class="stat-chip" data-role="qcount">{{ section.question_count }} Questions</span>
+                                    <span class="stat-chip">Showing: {{ section.questions_to_show if section.questions_to_show > 0 else 'All' }}</span>
+                                    <span class="stat-chip">Randomize: {{ 'Yes' if section.randomize else 'No' }}</span>
                                 </div>
                                 <div class="section-toggle">
                                     <i class="fas fa-chevron-down"></i>
@@ -560,259 +813,251 @@
                             </div>
                             <div class="section-body" id="section-body-{{ section.id }}">
                                 <div class="edit-section-form">
-                                    <div class="row">
-                                        <div class="form-group-inline">
-                                            <label><i class="fas fa-folder"></i> Section Name</label>
-                                            <input type="text" id="edit-section-name-{{ section.id }}" class="form-control-sm" value="{{ section.section_name }}" required>
+                                    <div class="edit-section-grid">
+                                        <div class="es-field">
+                                            <label class="es-label" for="edit-section-name-{{ section.id }}">Section Name</label>
+                                            <input type="text" id="edit-section-name-{{ section.id }}" class="es-input" value="{{ section.section_name }}" required>
                                         </div>
-                                        <div class="form-group-inline">
-                                            <label><i class="fas fa-list-ol"></i> Questions to Show</label>
-                                            <input type="number" id="edit-questions-to-show-{{ section.id }}" class="form-control-sm" value="{{ section.questions_to_show }}" placeholder="0 = All">
+                                        <div class="es-field">
+                                            <label class="es-label" for="edit-questions-to-show-{{ section.id }}">Questions to Show</label>
+                                            <input type="number" id="edit-questions-to-show-{{ section.id }}" class="es-input" value="{{ section.questions_to_show }}" placeholder="0 = All" min="0">
                                         </div>
-                                        <div class="form-group-inline">
-                                            <label><i class="fas fa-random"></i> Randomize Order</label>
-                                            <select id="edit-randomize-{{ section.id }}" class="form-control-sm">
+                                        <div class="es-field">
+                                            <label class="es-label" for="edit-randomize-{{ section.id }}">Randomize Order</label>
+                                            <select id="edit-randomize-{{ section.id }}" class="es-input">
                                                 <option value="1" {% if section.randomize %}selected{% endif %}>Yes, Randomize</option>
                                                 <option value="0" {% if not section.randomize %}selected{% endif %}>No, Keep Order</option>
                                             </select>
                                         </div>
-                                        <div class="form-group-inline" style="flex: 0 0 auto;">
-                                            <button type="button" class="btn-save update-section-btn" data-section-id="{{ section.id }}" style="padding: 8px 20px; font-size: 13px;"><i class="fas fa-save"></i> Update</button>
-                                        </div>
+                                        <button type="button" class="es-btn es-btn--primary update-section-btn" data-section-id="{{ section.id }}"><i class="fas fa-save"></i> Update</button>
                                     </div>
                                 </div>
-                                
+
                                 <div class="section-actions">
-                                    <button class="btn-group-action btn-toggle-active {% if section.active %}btn-deactivate{% else %}btn-activate{% endif %}" 
+                                    <button type="button" class="es-btn es-btn--subtle btn-toggle-active"
                                             id="toggle-btn-{{ section.id }}"
-                                            data-section-id="{{ section.id }}" 
+                                            data-section-id="{{ section.id }}"
                                             data-active="{{ section.active }}"
                                             data-section-name="{{ section.section_name }}">
-                                        <i class="fas {% if section.active %}fa-ban{% else %}fa-check-circle{% endif %}"></i> 
+                                        <i class="fas {% if section.active %}fa-ban{% else %}fa-check-circle{% endif %}"></i>
                                         {% if section.active %}Deactivate Section{% else %}Activate Section{% endif %}
                                     </button>
-                                    <a href="/teacher/exam_section/{{ section.id }}/questions" class="btn-group-action btn-manage-questions">
-                                        <i class="fas fa-plus-circle"></i> Manage Questions
-                                    </a>
-                                    <a href="/teacher/exam_section/{{ section.id }}/groups" class="btn-group-action btn-manage-groups">
-                                        <i class="fas fa-layer-group"></i> Question Groups
-                                    </a>
-                                    <button class="btn-group-action btn-delete-section" data-section-id="{{ section.id }}" data-section-name="{{ section.section_name }}">
-                                        <i class="fas fa-trash"></i> Delete Section
-                                    </button>
+                                    <div class="section-actions__right">
+                                        <a href="/teacher/exam_section/{{ section.id }}/questions" class="es-btn es-btn--primary">
+                                            <i class="fas fa-plus-circle"></i> Manage Questions
+                                        </a>
+                                        <a href="/teacher/exam_section/{{ section.id }}/groups" class="es-btn es-btn--secondary">
+                                            <i class="fas fa-layer-group"></i> Question Groups
+                                        </a>
+                                        <button type="button" class="es-btn es-btn--danger btn-delete-section" data-section-id="{{ section.id }}" data-section-name="{{ section.section_name }}">
+                                            <i class="fas fa-trash"></i> Delete Section
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                         {% endfor %}
                     {% else %}
-                        <div id="emptySectionsPlaceholder">
-                            <div class="empty-sections">
-                                <i class="fas fa-layer-group"></i>
-                                <h4>No Sections Created Yet</h4>
-                                <p>Add your first section to start building your exam</p>
-                            </div>
+                        <div id="emptySectionsPlaceholder" class="empty-sections">
+                            <i class="fas fa-layer-group"></i>
+                            <h4>No Sections Created Yet</h4>
+                            <p>Add your first section above to start adding questions</p>
                         </div>
                     {% endif %}
                 </div>
             </div>
-        </div>
-        
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; flex-wrap: wrap; gap: 15px;">
-            <a href="/teacher" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Dashboard</a>
-        </div>
-        {% else %}
-        <div class="text-center" style="margin-top: 20px;">
-            <a href="/teacher" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Dashboard</a>
-        </div>
+        </section>
         {% endif %}
     </div>
 
-    <!-- Premium Delete Modal -->
-    <div id="deleteModal" class="premium-modal-overlay">
-        <div class="premium-modal-container">
-            <div class="premium-modal-header">
-                <div class="modal-icon-wrapper">
-                    <i class="fas fa-exclamation-triangle"></i>
+    <!-- Clean Monochrome Delete Confirmation Modal -->
+    <div id="deleteModal" class="es-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+        <div class="es-modal">
+            <div class="es-modal__head">
+                <div class="es-modal__title-wrap">
+                    <div class="es-modal__ico"><i class="fas fa-trash-alt"></i></div>
+                    <div>
+                        <h3 id="deleteModalTitle">Delete section</h3>
+                        <p>This permanently removes the section and its questions</p>
+                    </div>
                 </div>
-                <h3>Delete Section?</h3>
-                <p>This action cannot be undone</p>
+                <button type="button" class="es-modal__close" id="closeDeleteModalX" aria-label="Close"><i class="fas fa-times"></i></button>
             </div>
-            <div class="premium-modal-body">
-                <div class="warning-card">
-                    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
-                        <i class="fas fa-folder-open" style="color: #2B2926;"></i>
-                        <span style="font-weight: 600; color: #171614;">Section to be deleted:</span>
-                    </div>
-                    <div class="section-name" id="deleteSectionName">Loading...</div>
+            <div class="es-modal__body">
+                <div class="es-modal__target">
+                    <i class="fas fa-folder-open"></i>
+                    <span id="deleteSectionName">Section</span>
                 </div>
-                <div class="consequences-list">
-                    <div class="consequence-item">
-                        <div class="consequence-icon warning"><i class="fas fa-trash-alt"></i></div>
-                        <div class="consequence-text"><strong>All Questions Deleted</strong><span>Every question in this section will be permanently removed</span></div>
-                    </div>
-                    <div class="consequence-item">
-                        <div class="consequence-icon warning"><i class="fas fa-layer-group"></i></div>
-                        <div class="consequence-text"><strong>Question Groups Removed</strong><span>All groups and their questions will be deleted</span></div>
-                    </div>
-                    <div class="consequence-item">
-                        <div class="consequence-icon info"><i class="fas fa-history"></i></div>
-                        <div class="consequence-text"><strong>No Recovery</strong><span>Deleted data cannot be restored.</span></div>
-                    </div>
-                </div>
+                <ul class="es-modal__points">
+                    <li><i class="fas fa-file-alt"></i><span>All questions in this section will be deleted.</span></li>
+                    <li><i class="fas fa-layer-group"></i><span>All attached reading passage groups will be removed.</span></li>
+                    <li><i class="fas fa-exclamation-circle"></i><span>This action cannot be undone.</span></li>
+                </ul>
             </div>
-            <div class="premium-modal-footer">
-                <button class="modal-btn modal-btn-cancel" id="cancelDeleteBtn"><i class="fas fa-times"></i> Cancel</button>
-                <button class="modal-btn modal-btn-delete" id="confirmDeleteBtn"><i class="fas fa-trash-alt"></i> Yes, Delete Section</button>
+            <div class="es-modal__foot">
+                <button type="button" class="es-btn es-btn--secondary" id="cancelDeleteBtn">Cancel</button>
+                <button type="button" class="es-btn es-btn--primary" id="confirmDeleteBtn"><i class="fas fa-trash-alt"></i> Delete Section</button>
             </div>
         </div>
     </div>
 
     <script>
         const examId = {{ exam.id if exam else 'null' }};
+        const specialisationsByClass = {{ specialisations_by_class|tojson }};
         let pendingDeleteSectionId = null;
-        let pendingDeleteSectionName = null;
-        
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
         function showToast(message, type = 'success') {
-            const existingToast = document.querySelector('.toast-notification');
-            if (existingToast) existingToast.remove();
-            
+            const existing = document.querySelector('.toast-notification');
+            if (existing) existing.remove();
             const toast = document.createElement('div');
-            toast.className = `toast-notification ${type === 'error' ? 'error' : ''}`;
-            toast.innerHTML = `<i class="fas ${type === 'success' ? 'fa-check-circle' : 'fa-exclamation-triangle'}"></i><span>${message}</span>`;
+            toast.className = 'toast-notification';
+            toast.innerHTML = `<i class="fas ${type === 'success' ? 'fa-check-circle' : 'fa-exclamation-triangle'}"></i><span>${escapeHtml(message)}</span>`;
             document.body.appendChild(toast);
             setTimeout(() => toast.remove(), 3000);
         }
-        
-        // ============ TOGGLE SECTION ACTIVE/INACTIVE ============
-        async function toggleSectionActive(sectionId, currentActive, sectionName) {
+
+        function updateSectionsCountBadge() {
+            const badge = document.getElementById('sectionsCountBadge');
+            if (!badge) return;
+            const n = document.querySelectorAll('.section-card').length;
+            badge.textContent = `${n} ${n === 1 ? 'section' : 'sections'}`;
+        }
+
+        function toggleSection(sectionId) {
+            const card = document.getElementById(`section-card-${sectionId}`);
+            if (!card) return;
+            document.querySelectorAll('.section-card').forEach(c => {
+                if (c.id !== `section-card-${sectionId}`) c.classList.remove('expanded');
+            });
+            card.classList.toggle('expanded');
+        }
+
+        async function toggleSectionActive(sectionId) {
             const btn = document.getElementById(`toggle-btn-${sectionId}`);
             if (!btn) return;
-            
-            const originalText = btn.innerHTML;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
             btn.disabled = true;
-            
+
             try {
                 const response = await fetch(`/teacher/exam_section/${sectionId}/toggle_active`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });
-                
                 const data = await response.json();
-                
                 if (data.success) {
                     const card = document.getElementById(`section-card-${sectionId}`);
                     const statsSpan = document.getElementById(`section-stats-${sectionId}`);
-                    
                     if (data.active) {
-                        card.classList.remove('deactivated');
-                        btn.className = 'btn-group-action btn-toggle-active btn-deactivate';
+                        card?.classList.remove('deactivated');
                         btn.innerHTML = '<i class="fas fa-ban"></i> Deactivate Section';
-                        
-                        const badge = statsSpan.querySelector('.deactivated-badge');
-                        if (badge) badge.remove();
+                        statsSpan?.querySelector('.deactivated-badge')?.remove();
                     } else {
-                        card.classList.add('deactivated');
-                        btn.className = 'btn-group-action btn-toggle-active btn-activate';
+                        card?.classList.add('deactivated');
                         btn.innerHTML = '<i class="fas fa-check-circle"></i> Activate Section';
-                        
-                        if (!statsSpan.querySelector('.deactivated-badge')) {
+                        if (statsSpan && !statsSpan.querySelector('.deactivated-badge')) {
                             const badge = document.createElement('span');
                             badge.className = 'stat-chip deactivated-badge';
-                            badge.innerHTML = '<i class="fas fa-ban"></i> Deactivated';
+                            badge.textContent = 'Deactivated';
                             statsSpan.insertBefore(badge, statsSpan.firstChild);
                         }
                     }
-                    
                     btn.setAttribute('data-active', data.active ? '1' : '0');
-                    showToast(data.message, 'success');
+                    card?.setAttribute('data-active', data.active ? '1' : '0');
+                    showToast(data.message || 'Section updated', 'success');
                 } else {
-                    showToast(data.error || 'Failed to toggle section', 'error');
+                    btn.innerHTML = originalHtml;
+                    showToast(data.error || 'Failed to update section', 'error');
                 }
             } catch (error) {
+                btn.innerHTML = originalHtml;
                 showToast('Network error. Please try again.', 'error');
             } finally {
-                btn.innerHTML = originalText;
                 btn.disabled = false;
             }
         }
-        
+
         function showDeleteModal(sectionId, sectionName) {
             pendingDeleteSectionId = sectionId;
-            pendingDeleteSectionName = sectionName;
-            document.getElementById('deleteSectionName').innerHTML = `<i class="fas fa-folder-open me-2"></i>${escapeHtml(sectionName)}`;
+            document.getElementById('deleteSectionName').textContent = sectionName || 'Selected Section';
             document.getElementById('deleteModal').classList.add('show');
             document.body.style.overflow = 'hidden';
         }
-        
+
         function closeDeleteModal() {
             document.getElementById('deleteModal').classList.remove('show');
             document.body.style.overflow = '';
             pendingDeleteSectionId = null;
         }
-        
+
         async function confirmDeleteSection() {
-            if (!pendingDeleteSectionId) return;
-            
+            const targetId = pendingDeleteSectionId;
+            if (!targetId) return;
+
             const confirmBtn = document.getElementById('confirmDeleteBtn');
-            const originalText = confirmBtn.innerHTML;
+            const originalHtml = confirmBtn.innerHTML;
             confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
             confirmBtn.disabled = true;
-            
+
             try {
-                const response = await fetch(`/teacher/exam_section/${pendingDeleteSectionId}/delete`, {
+                const response = await fetch(`/teacher/exam_section/${targetId}/delete`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' }
                 });
                 const data = await response.json();
-                
+
                 if (data.success) {
                     closeDeleteModal();
-                    showToast(data.message, 'success');
-                    document.getElementById(`section-card-${pendingDeleteSectionId}`)?.remove();
-                    
-                    if (document.querySelectorAll('.section-card').length === 0) {
-                        document.getElementById('sectionsListContainer').innerHTML = `
-                            <div id="emptySectionsPlaceholder">
-                                <div class="empty-sections">
-                                    <i class="fas fa-layer-group"></i>
-                                    <h4>No Sections Created Yet</h4>
-                                    <p>Add your first section to start building your exam</p>
-                                </div>
-                            </div>
-                        `;
+                    const card = document.getElementById(`section-card-${targetId}`);
+                    if (card) {
+                        card.classList.add('is-removing');
+                        setTimeout(() => {
+                            card.remove();
+                            updateSectionsCountBadge();
+                            if (document.querySelectorAll('.section-card').length === 0) {
+                                document.getElementById('sectionsListContainer').innerHTML = `
+                                    <div id="emptySectionsPlaceholder" class="empty-sections">
+                                        <i class="fas fa-layer-group"></i>
+                                        <h4>No Sections Created Yet</h4>
+                                        <p>Add your first section above to start adding questions</p>
+                                    </div>`;
+                            }
+                        }, 180);
+                    } else {
+                        updateSectionsCountBadge();
                     }
+                    showToast(data.message || 'Section deleted', 'success');
                 } else {
-                    showToast(data.error || 'Failed to delete section', 'error');
                     closeDeleteModal();
+                    showToast(data.error || 'Failed to delete section', 'error');
                 }
             } catch (error) {
-                showToast('Network error. Please try again.', 'error');
                 closeDeleteModal();
+                showToast('Network error. Please try again.', 'error');
             } finally {
-                confirmBtn.innerHTML = originalText;
+                confirmBtn.innerHTML = originalHtml;
                 confirmBtn.disabled = false;
             }
         }
-        
-        function toggleSection(sectionId) {
-            const card = document.getElementById(`section-card-${sectionId}`);
-            document.querySelectorAll('.section-card').forEach(c => { if (c.id !== `section-card-${sectionId}`) c.classList.remove('expanded'); });
-            card.classList.toggle('expanded');
-        }
-        
+
         document.getElementById('addSectionBtn')?.addEventListener('click', async function() {
             const sectionName = document.getElementById('newSectionName').value.trim();
-            const questionsToShow = document.getElementById('newQuestionsToShow').value;
-            const randomize = document.getElementById('newRandomize').value;
-            
+            const questionsToShow = document.getElementById('newQuestionsToShow').value || '0';
+            const randomize = document.getElementById('newRandomize').value || '1';
             if (!sectionName) { showToast('Please enter a section name', 'error'); return; }
-            
+
             const btn = this;
-            const originalText = btn.innerHTML;
+            const originalHtml = btn.innerHTML;
             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Adding...';
             btn.disabled = true;
-            
+
             try {
                 const response = await fetch(`/teacher/exam/${examId}/sections`, {
                     method: 'POST',
@@ -820,88 +1065,86 @@
                     body: new URLSearchParams({ section_name: sectionName, questions_to_show: questionsToShow, randomize: randomize })
                 });
                 const data = await response.json();
-                
-                if (data.success) {
+                if (data.success && data.section) {
                     document.getElementById('newSectionName').value = '';
                     document.getElementById('newQuestionsToShow').value = '0';
                     document.getElementById('newRandomize').value = '1';
-                    
                     document.getElementById('emptySectionsPlaceholder')?.remove();
-                    
-                    const sectionsList = document.getElementById('sectionsListContainer');
+
+                    const s = data.section;
+                    const safeName = escapeHtml(s.section_name);
                     const newSectionHtml = `
-                        <div class="section-card" id="section-card-${data.section.id}" data-section-id="${data.section.id}" data-active="1">
-                            <div class="section-header" onclick="toggleSection(${data.section.id})">
-                                <div class="section-title"><i class="fas fa-folder-open"></i><h4>${escapeHtml(data.section.section_name)}</h4></div>
-                                <div class="section-stats" id="section-stats-${data.section.id}">
-                                    <span class="stat-chip"><i class="fas fa-question-circle"></i> 0 Questions</span>
-                                    <span class="stat-chip"><i class="fas fa-eye"></i> Showing: ${data.section.questions_to_show === 0 ? 'All' : data.section.questions_to_show}</span>
-                                    <span class="stat-chip"><i class="fas fa-shuffle"></i> Randomize: ${data.section.randomize === 1 ? 'Yes' : 'No'}</span>
+                        <div class="section-card expanded" id="section-card-${s.id}" data-section-id="${s.id}" data-section-name="${safeName}" data-active="1">
+                            <div class="section-header" onclick="toggleSection(${s.id})">
+                                <div class="section-title"><i class="fas fa-folder-open"></i><h4>${safeName}</h4></div>
+                                <div class="section-stats" id="section-stats-${s.id}">
+                                    <span class="stat-chip" data-role="qcount">0 Questions</span>
+                                    <span class="stat-chip">Showing: ${Number(s.questions_to_show) > 0 ? s.questions_to_show : 'All'}</span>
+                                    <span class="stat-chip">Randomize: ${Number(s.randomize) === 1 ? 'Yes' : 'No'}</span>
                                 </div>
                                 <div class="section-toggle"><i class="fas fa-chevron-down"></i></div>
                             </div>
-                            <div class="section-body" id="section-body-${data.section.id}">
+                            <div class="section-body" id="section-body-${s.id}">
                                 <div class="edit-section-form">
-                                    <div class="row">
-                                        <div class="form-group-inline"><label>Section Name</label><input type="text" id="edit-section-name-${data.section.id}" class="form-control-sm" value="${escapeHtml(data.section.section_name)}"></div>
-                                        <div class="form-group-inline"><label>Questions to Show</label><input type="number" id="edit-questions-to-show-${data.section.id}" class="form-control-sm" value="${data.section.questions_to_show}"></div>
-                                        <div class="form-group-inline"><label>Randomize</label><select id="edit-randomize-${data.section.id}" class="form-control-sm"><option value="1" ${data.section.randomize === 1 ? 'selected' : ''}>Yes</option><option value="0" ${data.section.randomize === 0 ? 'selected' : ''}>No</option></select></div>
-                                        <div class="form-group-inline"><button type="button" class="btn-save update-section-btn" data-section-id="${data.section.id}" style="padding:8px 20px;"><i class="fas fa-save"></i> Update</button></div>
+                                    <div class="edit-section-grid">
+                                        <div class="es-field">
+                                            <label class="es-label" for="edit-section-name-${s.id}">Section Name</label>
+                                            <input type="text" id="edit-section-name-${s.id}" class="es-input" value="${safeName}" required>
+                                        </div>
+                                        <div class="es-field">
+                                            <label class="es-label" for="edit-questions-to-show-${s.id}">Questions to Show</label>
+                                            <input type="number" id="edit-questions-to-show-${s.id}" class="es-input" value="${s.questions_to_show || 0}" placeholder="0 = All" min="0">
+                                        </div>
+                                        <div class="es-field">
+                                            <label class="es-label" for="edit-randomize-${s.id}">Randomize Order</label>
+                                            <select id="edit-randomize-${s.id}" class="es-input">
+                                                <option value="1" ${Number(s.randomize) === 1 ? 'selected' : ''}>Yes, Randomize</option>
+                                                <option value="0" ${Number(s.randomize) === 0 ? 'selected' : ''}>No, Keep Order</option>
+                                            </select>
+                                        </div>
+                                        <button type="button" class="es-btn es-btn--primary update-section-btn" data-section-id="${s.id}"><i class="fas fa-save"></i> Update</button>
                                     </div>
                                 </div>
                                 <div class="section-actions">
-                                    <button class="btn-group-action btn-toggle-active btn-deactivate" 
-                                            id="toggle-btn-${data.section.id}"
-                                            data-section-id="${data.section.id}" 
-                                            data-active="1"
-                                            data-section-name="${escapeHtml(data.section.section_name)}">
+                                    <button type="button" class="es-btn es-btn--subtle btn-toggle-active" id="toggle-btn-${s.id}" data-section-id="${s.id}" data-active="1" data-section-name="${safeName}">
                                         <i class="fas fa-ban"></i> Deactivate Section
                                     </button>
-                                    <a href="/teacher/exam_section/${data.section.id}/questions" class="btn-group-action btn-manage-questions"><i class="fas fa-plus-circle"></i> Manage Questions</a>
-                                    <a href="/teacher/exam_section/${data.section.id}/groups" class="btn-group-action btn-manage-groups"><i class="fas fa-layer-group"></i> Question Groups</a>
-                                    <button class="btn-group-action btn-delete-section" data-section-id="${data.section.id}" data-section-name="${escapeHtml(data.section.section_name)}"><i class="fas fa-trash"></i> Delete Section</button>
+                                    <div class="section-actions__right">
+                                        <a href="/teacher/exam_section/${s.id}/questions" class="es-btn es-btn--primary"><i class="fas fa-plus-circle"></i> Manage Questions</a>
+                                        <a href="/teacher/exam_section/${s.id}/groups" class="es-btn es-btn--secondary"><i class="fas fa-layer-group"></i> Question Groups</a>
+                                        <button type="button" class="es-btn es-btn--danger btn-delete-section" data-section-id="${s.id}" data-section-name="${safeName}"><i class="fas fa-trash"></i> Delete Section</button>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    `;
-                    sectionsList.insertAdjacentHTML('beforeend', newSectionHtml);
-                    const createdCard = document.getElementById(`section-card-${data.section.id}`);
-                    if (createdCard) createdCard.classList.add('expanded');
-                    attachUpdateEventListeners();
-                    attachDeleteEventListeners();
-                    attachToggleEventListeners();
-                    showToast(data.message, 'success');
+                        </div>`;
+                    document.querySelectorAll('.section-card').forEach(c => c.classList.remove('expanded'));
+                    document.getElementById('sectionsListContainer').insertAdjacentHTML('beforeend', newSectionHtml);
+                    attachSectionListeners();
+                    updateSectionsCountBadge();
+                    showToast(data.message || 'Section added', 'success');
                 } else {
                     showToast(data.error || 'Failed to add section', 'error');
                 }
             } catch (error) {
                 showToast('Network error', 'error');
             } finally {
-                btn.innerHTML = originalText;
+                btn.innerHTML = originalHtml;
                 btn.disabled = false;
             }
         });
-        
-        function attachUpdateEventListeners() {
-            document.querySelectorAll('.update-section-btn').forEach(btn => {
-                btn.removeEventListener('click', handleUpdateClick);
-                btn.addEventListener('click', handleUpdateClick);
-            });
-        }
-        
+
         async function handleUpdateClick(e) {
             const btn = e.currentTarget;
             const sectionId = btn.getAttribute('data-section-id');
-            const sectionName = document.getElementById(`edit-section-name-${sectionId}`).value;
-            const questionsToShow = document.getElementById(`edit-questions-to-show-${sectionId}`).value;
-            const randomize = document.getElementById(`edit-randomize-${sectionId}`).value;
-            
+            const sectionName = document.getElementById(`edit-section-name-${sectionId}`).value.trim();
+            const questionsToShow = document.getElementById(`edit-questions-to-show-${sectionId}`).value || '0';
+            const randomize = document.getElementById(`edit-randomize-${sectionId}`).value || '1';
             if (!sectionName) { showToast('Please enter a section name', 'error'); return; }
-            
-            const originalText = btn.innerHTML;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
+
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
             btn.disabled = true;
-            
+
             try {
                 const response = await fetch(`/teacher/exam_section/${sectionId}/update`, {
                     method: 'POST',
@@ -909,199 +1152,135 @@
                     body: new URLSearchParams({ section_name: sectionName, questions_to_show: questionsToShow, randomize: randomize })
                 });
                 const data = await response.json();
-                
                 if (data.success) {
                     const statsSpan = document.getElementById(`section-stats-${sectionId}`);
-                    const showText = questionsToShow === '0' ? 'All' : questionsToShow;
-                    const randomizeText = randomize === '1' ? 'Yes' : 'No';
-                    const questionCount = statsSpan.querySelector('.stat-chip:not(.deactivated-badge)')?.innerHTML.match(/\d+/)?.[0] || '0';
-                    
-                    const deactivatedBadge = statsSpan.querySelector('.deactivated-badge');
-                    statsSpan.innerHTML = `
-                        ${deactivatedBadge ? deactivatedBadge.outerHTML : ''}
-                        <span class="stat-chip"><i class="fas fa-question-circle"></i> ${questionCount} Questions</span>
-                        <span class="stat-chip"><i class="fas fa-eye"></i> Showing: ${showText}</span>
-                        <span class="stat-chip"><i class="fas fa-shuffle"></i> Randomize: ${randomizeText}</span>
-                    `;
-                    
-                    document.querySelector(`#section-card-${sectionId} .section-title h4`).textContent = sectionName;
-                    showToast(data.message, 'success');
+                    const qChip = statsSpan?.querySelector('[data-role="qcount"]');
+                    const qText = qChip ? qChip.textContent : '0 Questions';
+                    const deactivatedBadge = statsSpan?.querySelector('.deactivated-badge');
+                    if (statsSpan) {
+                        statsSpan.innerHTML = `
+                            ${deactivatedBadge ? deactivatedBadge.outerHTML : ''}
+                            <span class="stat-chip" data-role="qcount">${escapeHtml(qText)}</span>
+                            <span class="stat-chip">Showing: ${Number(questionsToShow) > 0 ? escapeHtml(questionsToShow) : 'All'}</span>
+                            <span class="stat-chip">Randomize: ${randomize === '1' ? 'Yes' : 'No'}</span>
+                        `;
+                    }
+                    const card = document.getElementById(`section-card-${sectionId}`);
+                    const titleEl = card?.querySelector('.section-title h4');
+                    if (titleEl) titleEl.textContent = sectionName;
+                    card?.setAttribute('data-section-name', sectionName);
+                    const delBtn = card?.querySelector('.btn-delete-section');
+                    if (delBtn) delBtn.setAttribute('data-section-name', sectionName);
+                    showToast(data.message || 'Section updated', 'success');
                 } else {
                     showToast(data.error || 'Failed to update section', 'error');
                 }
             } catch (error) {
                 showToast('Network error', 'error');
             } finally {
-                btn.innerHTML = originalText;
+                btn.innerHTML = originalHtml;
                 btn.disabled = false;
             }
         }
-        
-        function attachDeleteEventListeners() {
-            document.querySelectorAll('.btn-delete-section').forEach(btn => {
-                btn.removeEventListener('click', handleDeleteClick);
-                btn.addEventListener('click', handleDeleteClick);
-            });
-        }
-        
+
         function handleDeleteClick(e) {
             const btn = e.currentTarget;
             showDeleteModal(btn.getAttribute('data-section-id'), btn.getAttribute('data-section-name'));
         }
-        
-        function attachToggleEventListeners() {
+
+        function handleToggleClick(e) {
+            const btn = e.currentTarget;
+            toggleSectionActive(btn.getAttribute('data-section-id'));
+        }
+
+        function attachSectionListeners() {
+            document.querySelectorAll('.update-section-btn').forEach(btn => {
+                btn.removeEventListener('click', handleUpdateClick);
+                btn.addEventListener('click', handleUpdateClick);
+            });
+            document.querySelectorAll('.btn-delete-section').forEach(btn => {
+                btn.removeEventListener('click', handleDeleteClick);
+                btn.addEventListener('click', handleDeleteClick);
+            });
             document.querySelectorAll('.btn-toggle-active').forEach(btn => {
                 btn.removeEventListener('click', handleToggleClick);
                 btn.addEventListener('click', handleToggleClick);
             });
         }
-        
-        function handleToggleClick(e) {
-            const btn = e.currentTarget;
-            const sectionId = btn.getAttribute('data-section-id');
-            const currentActive = btn.getAttribute('data-active') === '1';
-            const sectionName = btn.getAttribute('data-section-name');
-            toggleSectionActive(sectionId, currentActive, sectionName);
+
+        function updateSpecialisationOptions() {
+            const classSelect = document.getElementById('targetClass');
+            const specSelect = document.getElementById('specialisationTag');
+            const selectedClass = classSelect.value;
+            const currentSpec = specSelect.value;
+            specSelect.innerHTML = '';
+
+            if (selectedClass && specialisationsByClass[selectedClass]) {
+                const specs = specialisationsByClass[selectedClass];
+                if (specs.length === 0) {
+                    specSelect.innerHTML = '<option value="">No specialisation assigned</option>';
+                } else {
+                    specs.forEach(spec => {
+                        const option = document.createElement('option');
+                        option.value = spec;
+                        option.textContent = spec;
+                        if (spec === currentSpec || specs.length === 1) option.selected = true;
+                        specSelect.appendChild(option);
+                    });
+                }
+            } else {
+                specSelect.innerHTML = '<option value="">Select class first</option>';
+            }
         }
-        
-        function escapeHtml(text) {
-            if (!text) return '';
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
+
+        function formatSubject(input) {
+            let value = input.value.toUpperCase();
+            value = value.replace(/\s+/g, '_').replace(/[^A-Z0-9_]/g, '').replace(/_+/g, '_').replace(/^_|_$/g, '');
+            input.value = value;
         }
-        
+
         document.getElementById('cancelDeleteBtn')?.addEventListener('click', closeDeleteModal);
+        document.getElementById('closeDeleteModalX')?.addEventListener('click', closeDeleteModal);
         document.getElementById('confirmDeleteBtn')?.addEventListener('click', confirmDeleteSection);
         document.getElementById('deleteModal')?.addEventListener('click', function(e) { if (e.target === this) closeDeleteModal(); });
         document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeDeleteModal(); });
-        
+
         document.getElementById('examSettingsForm')?.addEventListener('submit', async function(e) {
             e.preventDefault();
             const form = e.target;
             const formData = new FormData(form);
             const submitBtn = form.querySelector('button[type="submit"]');
-            const originalText = submitBtn.innerHTML;
-            
+            const originalHtml = submitBtn.innerHTML;
             submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
             submitBtn.disabled = true;
-            
+
             try {
                 const response = await fetch(form.action, { method: 'POST', body: formData });
                 const data = await response.json();
-                
                 if (data.success) {
-                    showToast(data.message, 'success');
-                    if (data.redirect) setTimeout(() => window.location.href = data.redirect, 1500);
+                    showToast(data.message || 'Exam settings saved', 'success');
+                    if (data.redirect) setTimeout(() => window.location.href = data.redirect, 1200);
                 } else {
                     showToast(data.error || 'Failed to save settings', 'error');
                 }
             } catch (error) {
                 showToast('Network error', 'error');
             } finally {
-                submitBtn.innerHTML = originalText;
+                submitBtn.innerHTML = originalHtml;
                 submitBtn.disabled = false;
             }
         });
-        
-        attachUpdateEventListeners();
-        attachDeleteEventListeners();
-        attachToggleEventListeners();
-        
+
+        attachSectionListeners();
         document.addEventListener('DOMContentLoaded', function() {
             const cards = document.querySelectorAll('.section-card');
             cards.forEach((card, idx) => {
                 if (idx === 0) card.classList.add('expanded');
                 else card.classList.remove('expanded');
             });
+            updateSectionsCountBadge();
         });
     </script>
-    <script>
-    const specialisationsByClass = {{ specialisations_by_class|tojson }};
-    
-    function updateSpecialisationOptions() {
-    const classSelect = document.getElementById('targetClass');
-    const specSelect = document.getElementById('specialisationTag');
-    const selectedClass = classSelect.value;
-    const currentSpec = specSelect.value;
-    
-    // Clear and only show assigned specialisations
-    specSelect.innerHTML = '';
-    
-    if (selectedClass && specialisationsByClass[selectedClass]) {
-        const specs = specialisationsByClass[selectedClass];
-        
-        if (specs.length === 0) {
-            // No specialisations assigned - should not happen but handle gracefully
-            specSelect.innerHTML = '<option value="">-- No specialisation assigned --</option>';
-        } else {
-            specs.forEach(spec => {
-                const option = document.createElement('option');
-                option.value = spec;
-                option.textContent = spec;
-                if (spec === currentSpec) option.selected = true;
-                // If there's only one option, select it
-                if (specs.length === 1) option.selected = true;
-                specSelect.appendChild(option);
-            });
-        }
-    } else {
-        // No class selected
-        specSelect.innerHTML = '<option value="">-- Select Class First --</option>';
-    }
-    
-    updateSmartOverrideHint();
-}
-
-
-    
-    function updateSmartOverrideHint() {
-    const classSelect = document.getElementById('targetClass');
-    const specSelect = document.getElementById('specialisationTag');
-    const hintBox = document.getElementById('smartOverrideHint');
-    const hintText = document.getElementById('hintText');
-    
-    if (!hintBox || !hintText) return;
-    
-    const selectedClass = classSelect.value;
-    const selectedSpec = specSelect.value;
-    
-    if (!selectedClass || !selectedSpec) {
-        hintBox.style.display = 'flex';
-        hintBox.style.background = 'linear-gradient(135deg, #F8F8F8 0%, #F3F2F0 100%)';
-        hintBox.style.borderLeftColor='#2B2926';
-        hintText.innerHTML = '<strong><i class="fas fa-exclamation-triangle"></i> Please select a class and specialisation.</strong>';
-        return;
-    }
-    
-    hintBox.style.display = 'flex';
-    
-    if (selectedSpec === 'General') {
-        hintBox.style.background = 'linear-gradient(135deg, #F8F8F8 0%, #F3F2F0 100%)';
-        hintBox.style.borderLeftColor='#575551';
-        hintText.innerHTML = `<strong><i class="fas fa-bullhorn"></i> General Mode:</strong> This exam will be visible to <strong>ALL students</strong> in ${selectedClass} (Science, Art, and Commercial).`;
-    } else {
-        hintBox.style.background = 'linear-gradient(135deg, #F8F8F8 0%, #F3F2F0 100%)';
-        hintBox.style.borderLeftColor='#2B2926';
-        hintText.innerHTML = `<strong><i class="fas fa-lock"></i> Restricted Mode:</strong> This exam will be <strong>ONLY visible</strong> to ${selectedSpec} students in ${selectedClass}.`;
-    }
-}
-    function formatSubject(input) {
-    // Convert to uppercase
-    let value = input.value.toUpperCase();
-    
-    // Replace spaces and special characters with underscores
-    value = value.replace(/\s+/g, '_');           // Spaces to underscore
-    value = value.replace(/[^A-Z0-9_]/g, '');     // Remove anything that's not A-Z, 0-9, or underscore
-    value = value.replace(/_+/g, '_');             // Collapse multiple underscores
-    value = value.replace(/^_|_$/g, '');           // Remove leading/trailing underscores
-    
-    input.value = value;
-}
-    document.addEventListener('DOMContentLoaded', function() {
-        updateSmartOverrideHint();
-    });
-</script>
 
 {{ portal_shell_end() }}
 </body>

@@ -224,7 +224,7 @@ body.ct-app.ct-bs {
 .ct-app.ct-bs p, .ct-app.ct-bs li, .ct-app.ct-bs dd {
   color: var(--ct-ink-2);
 }
-.ct-app.ct-bs a:not(.ct-btn):not(.btn):not(.ct-nav__link):not(.ct-menu__item) {
+.ct-app.ct-bs a:not(.ct-btn):not(.btn):not(.tc-btn):not(.ct-nav__link):not(.ct-menu__item):not([class*="btn-"]) {
   color: var(--ct-accent);
 }
 .ct-app.ct-bs .stat-value,
@@ -262,7 +262,8 @@ body.ct-app.ct-bs {
   transition: background-color var(--ct-d-2) var(--ct-ease), color var(--ct-d-2) var(--ct-ease) !important;
 }
 .ct-app.ct-bs .nav-tabs-custom .nav-link:hover,
-.ct-app.ct-bs .tab-btn:hover {
+.ct-app.ct-bs .tab-btn:hover,
+.ct-app.ct-bs .settings-tab:hover {
   background: var(--ct-hover) !important;
   color: var(--ct-ink) !important;
 }
@@ -270,8 +271,8 @@ body.ct-app.ct-bs {
 .ct-app.ct-bs .tab-btn.active,
 .ct-app.ct-bs .settings-tab.active {
   background: var(--ct-primary) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 6px 16px -8px rgba(23, 22, 20, 0.28);
+  color: var(--ct-primary-ink) !important;
+  box-shadow: none;
 }
 
 /* Action Buttons & Legacy Custom Button Classes */
@@ -290,6 +291,7 @@ body.ct-app.ct-bs {
 .ct-app.ct-bs .btn-dashboard:hover,
 .ct-app.ct-bs .btn-back:hover,
 .ct-app.ct-bs .back-btn:hover,
+.ct-app.ct-bs .nav-back:hover,
 .ct-app.ct-bs .refresh-btn:hover,
 .ct-app.ct-bs .btn-outline-light:hover {
   background: var(--ct-surface-3) !important;
@@ -306,23 +308,38 @@ body.ct-app.ct-bs {
 .ct-app.ct-bs .btn-action-primary {
   background: var(--ct-primary) !important;
   border: 1px solid var(--ct-primary) !important;
-  color: #FFFFFF !important;
+  color: var(--ct-primary-ink) !important;
   border-radius: var(--ct-r-sm) !important;
   font-weight: 620 !important;
-  box-shadow: 0 8px 20px -10px rgba(23, 22, 20, 0.28);
+  box-shadow: none;
 }
+.ct-app.ct-bs .btn-school-analytics:hover,
 .ct-app.ct-bs .btn-add:hover,
+.ct-app.ct-bs .add-btn:hover,
 .ct-app.ct-bs .btn-create:hover,
 .ct-app.ct-bs .btn-start:hover,
-.ct-app.ct-bs .btn-save:hover { filter: brightness(1.08); }
+.ct-app.ct-bs .btn-save:hover,
+.ct-app.ct-bs .btn-approve-all:hover,
+.ct-app.ct-bs .btn-action-primary:hover {
+  background: var(--ct-primary) !important;
+  color: var(--ct-primary-ink) !important;
+  opacity: 0.9;
+  filter: none;
+}
 
 .ct-app.ct-bs .btn-approve,
 .ct-app.ct-bs .btn-resume {
   background: var(--ct-ok-soft) !important;
   border: 1px solid var(--ct-ok-line) !important;
-  color: var(--ct-ok) !important;
+  color: var(--ct-ink) !important;
   border-radius: var(--ct-r-sm) !important;
   font-weight: 620 !important;
+}
+.ct-app.ct-bs .btn-approve:hover,
+.ct-app.ct-bs .btn-resume:hover {
+  background: var(--ct-primary) !important;
+  border-color: var(--ct-primary) !important;
+  color: var(--ct-primary-ink) !important;
 }
 .ct-app.ct-bs .btn-reject,
 .ct-app.ct-bs .btn-delete,
@@ -330,17 +347,31 @@ body.ct-app.ct-bs {
 .ct-app.ct-bs .btn-danger-soft {
   background: var(--ct-bad-soft) !important;
   border: 1px solid var(--ct-bad-line) !important;
-  color: var(--ct-bad) !important;
+  color: var(--ct-ink) !important;
   border-radius: var(--ct-r-sm) !important;
   font-weight: 620 !important;
+}
+.ct-app.ct-bs .btn-reject:hover,
+.ct-app.ct-bs .btn-delete:hover,
+.ct-app.ct-bs .clear-btn:hover,
+.ct-app.ct-bs .btn-danger-soft:hover {
+  background: var(--ct-primary) !important;
+  border-color: var(--ct-primary) !important;
+  color: var(--ct-primary-ink) !important;
 }
 .ct-app.ct-bs .btn-pause,
 .ct-app.ct-bs .btn-warn-soft {
   background: var(--ct-warn-soft) !important;
   border: 1px solid var(--ct-warn-line) !important;
-  color: var(--ct-warn) !important;
+  color: var(--ct-ink) !important;
   border-radius: var(--ct-r-sm) !important;
   font-weight: 620 !important;
+}
+.ct-app.ct-bs .btn-pause:hover,
+.ct-app.ct-bs .btn-warn-soft:hover {
+  background: var(--ct-surface-3) !important;
+  border-color: var(--ct-line-3) !important;
+  color: var(--ct-ink) !important;
 }
 
 /* Search fields & filter dropdowns inside subpages */

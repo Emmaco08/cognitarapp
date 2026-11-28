@@ -92,68 +92,60 @@
             text-decoration: none;
         }
         .btn-manage-questions { 
-            background: linear-gradient(135deg, #575551 0%, var(--ct-primary) 100%); 
-            color: white; 
+            background: var(--ct-primary) !important; 
+            color: var(--ct-primary-ink) !important; 
+            border: 1px solid var(--ct-primary) !important;
         }
         .btn-manage-questions:hover { 
-            background: var(--ct-brand-grad); 
-            transform: translateY(-2px); 
-            box-shadow: 0 4px 10px rgba(23, 22, 20,0.3);
-            color: white;
+            opacity: 0.9;
+            color: var(--ct-primary-ink) !important;
         }
         .btn-manage-groups { 
-            background: linear-gradient(135deg, #D6D4CF 0%, #575551 100%); 
-            color: white; 
+            background: var(--ct-surface) !important; 
+            color: var(--ct-ink) !important;
+            border: 1px solid var(--ct-line-2) !important;
         }
         .btn-manage-groups:hover { 
-            background: linear-gradient(135deg, #575551 0%, #2B2926 100%); 
-            transform: translateY(-2px); 
-            box-shadow: 0 4px 10px rgba(23, 22, 20,0.3);
-            color: white;
+            background: var(--ct-surface-2) !important;
+            border-color: var(--ct-line-3) !important;
+            color: var(--ct-ink) !important;
         }
         .btn-delete-section { 
-            background: linear-gradient(135deg, #2B2926 0%, #2B2926 100%); 
-            color: white; 
-            border: none;
+            background: var(--ct-surface) !important; 
+            color: var(--ct-ink) !important; 
+            border: 1px solid var(--ct-line-2) !important;
         }
         .btn-delete-section:hover { 
-            background: linear-gradient(135deg, #2B2926 0%, #171614 100%); 
-            transform: translateY(-2px); 
-            box-shadow: 0 4px 10px rgba(23, 22, 20,0.3);
-            color: white;
+            background: var(--ct-primary) !important;
+            border-color: var(--ct-primary) !important;
+            color: var(--ct-primary-ink) !important;
         }
         
         /* Toggle Active Button */
         .btn-toggle-active {
             padding: 8px 16px;
-            border-radius: 10px;
-            font-size: 12px;
+            border-radius: 9px;
+            font-size: 12.5px;
             font-weight: 600;
             cursor: pointer;
-            transition: all 0.2s;
+            transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            border: none;
+            border: 1px solid var(--ct-line-2);
             margin-right: auto;
         }
-        .btn-deactivate {
-            background: linear-gradient(135deg, #D6D4CF 0%, #575551 100%);
-            color: white;
-        }
-        .btn-deactivate:hover {
-            background: linear-gradient(135deg, #575551 0%, #2B2926 100%);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 10px rgba(23, 22, 20,0.3);
-        }
+        .btn-deactivate,
         .btn-activate {
-            background: linear-gradient(135deg, #575551 0%, #2B2926 100%);
-            color: white;
+            background: var(--ct-surface-2) !important;
+            color: var(--ct-ink) !important;
+            border-color: var(--ct-line-2) !important;
         }
+        .btn-deactivate:hover,
         .btn-activate:hover {
-            background: linear-gradient(135deg, #2B2926 0%, #2B2926 100%);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 10px rgba(23, 22, 20,0.3);
+            background: var(--ct-surface-3) !important;
+            border-color: var(--ct-line-3) !important;
+            color: var(--ct-ink) !important;
         }
         
         .btn-back { display: inline-flex; align-items: center; gap: 8px; background: var(--ct-surface); border: 2px solid var(--ct-line-2); padding: 10px 25px; border-radius: 12px; text-decoration: none; color: var(--ct-ink-3); font-weight: 600; transition: all 0.3s; }
@@ -813,7 +805,8 @@
         }
         
         async function confirmDeleteSection() {
-            if (!pendingDeleteSectionId) return;
+            const targetId = pendingDeleteSectionId;
+            if (!targetId) return;
             
             const confirmBtn = document.getElementById('confirmDeleteBtn');
             const originalText = confirmBtn.innerHTML;
@@ -821,7 +814,7 @@
             confirmBtn.disabled = true;
             
             try {
-                const response = await fetch(`/admin/ce_section/${pendingDeleteSectionId}/delete`, {
+                const response = await fetch(`/admin/ce_section/${targetId}/delete`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -834,8 +827,8 @@
                     closeDeleteModal();
                     showToast(data.message, 'success');
                     
-                    // Remove the section card from DOM
-                    const sectionCard = document.getElementById(`section-card-${pendingDeleteSectionId}`);
+                    // Remove the section card from DOM immediately
+                    const sectionCard = document.getElementById(`section-card-${targetId}`);
                     if (sectionCard) sectionCard.remove();
                     
                     // Show empty state if no sections left

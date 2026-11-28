@@ -780,13 +780,9 @@ def exam_page(exam_id):
             q_dict['question_id'] = q_dict['id']
             questions.append(q_dict)
         
-        import random
         random.shuffle(questions)
     
     # Generate shuffled options
-    import random
-    import json
-    
     for q in questions:
         original_options = [
             {'letter': 'A', 'text': q.get('option1', '')},
