@@ -3,21 +3,42 @@ import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
 import LenisGsapScope from "@/components/landing/LenisGsapScope";
 import FaqClient from "@/components/subpages/FaqClient";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getCmsSupportPage, getPublishedFaqs } from "@/lib/cms";
+import { breadcrumbJsonLd, buildMetadata, faqPageJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "FAQ | CogniTara",
+export const metadata: Metadata = buildMetadata({
+  title: "FAQ: Offline CBT Exams, Crash Recovery, Anti-Cheat & School Pricing",
   description:
-    "Plain answers about offline LAN exams, cross-device recovery, backups, anti-cheat rules, and school licensing.",
-};
+    "Direct answers on running offline LAN school exams without internet, cross-device crash recovery, NEPA power-cut pauses, WAEC/NECO Math & Chemistry equations, hybrid cloud sync, and flat school licensing.",
+  path: "/faq",
+  keywords: [
+    "CBT exam software FAQ",
+    "offline exam software questions",
+    "what happens when PC dies during CBT exam",
+    "school CBT software without per student fee",
+  ],
+});
 
 export default async function FaqPage() {
   const [groups, support] = await Promise.all([getPublishedFaqs(), getCmsSupportPage()]);
 
   return (
-    <LenisGsapScope>
+    <>
+
+      <JsonLd
+        data={[
+          faqPageJsonLd(groups),
+          breadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "FAQ", path: "/faq" },
+          ]),
+        ]}
+      />
+
+      <LenisGsapScope>
       <LandingNav activePath="/faq" />
 
       <main id="main-content" className="rs-subpage">
@@ -43,5 +64,6 @@ export default async function FaqPage() {
 
       <LandingFooter />
     </LenisGsapScope>
+    </>
   );
 }

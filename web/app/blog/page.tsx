@@ -3,21 +3,52 @@ import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
 import LenisGsapScope from "@/components/landing/LenisGsapScope";
 import BlogClient from "@/components/subpages/BlogClient";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getPublishedBlogPosts } from "@/lib/cms";
+import { breadcrumbJsonLd, buildMetadata, collectionPageJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Blog | CogniTara",
+export const metadata: Metadata = buildMetadata({
+  title: "Blog: CBT Exam Software Comparisons, Engineering & Exam-Hall Guides",
   description:
-    "Engineering notes, exam-hall reliability deep dives, migration guides, and release stories from CogniTara.",
-};
+    "Deep-dive comparisons (CogniTara vs Google Forms, Moodle, cloud CBT), WAEC/NECO offline exam blueprints, cross-device crash recovery engineering, and release stories.",
+  path: "/blog",
+  keywords: [
+    "CBT exam software blog",
+    "offline exam software comparisons",
+    "WAEC NECO CBT school guide",
+    "CogniTara vs Google Forms",
+  ],
+});
 
 export default async function BlogPage() {
   const posts = await getPublishedBlogPosts();
 
   return (
-    <LenisGsapScope>
+    <>
+
+      <JsonLd
+        data={[
+          collectionPageJsonLd({
+            name: "CogniTara Blog",
+            description:
+              "Comparisons, engineering deep dives, and school CBT examination playbooks from CogniTara.",
+            path: "/blog",
+            items: posts.map((p) => ({
+              name: p.title,
+              path: `/blog/${p.slug}`,
+              description: p.excerpt,
+            })),
+          }),
+          breadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Blog", path: "/blog" },
+          ]),
+        ]}
+      />
+
+      <LenisGsapScope>
       <LandingNav activePath="/blog" />
 
       <main id="main-content" className="rs-subpage">
@@ -45,5 +76,6 @@ export default async function BlogPage() {
 
       <LandingFooter />
     </LenisGsapScope>
+    </>
   );
 }

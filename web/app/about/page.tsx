@@ -3,21 +3,34 @@ import Link from "next/link";
 import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
 import LenisGsapScope from "@/components/landing/LenisGsapScope";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getCmsAboutPage, getCmsSupportPage } from "@/lib/cms";
+import { breadcrumbJsonLd, buildMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Story | CogniTara",
+export const metadata: Metadata = buildMetadata({
+  title: "Our Story: Why We Built Offline-First School CBT Exam Software",
   description:
-    "The idea behind CogniTara: a calm, local-first school examination server that runs reliably on one Windows PC.",
-};
+    "The story behind CogniTara: a calm, local-first school examination server that runs reliably on one Windows PC for up to 300 student devices with zero exam-day internet.",
+  path: "/about",
+  keywords: ["about CogniTara", "CogniTara founder", "offline school exam server story"],
+});
 
 export default async function AboutPage() {
   const [about, support] = await Promise.all([getCmsAboutPage(), getCmsSupportPage()]);
 
   return (
-    <LenisGsapScope>
+    <>
+
+      <JsonLd
+        data={breadcrumbJsonLd([
+          { name: "Home", path: "/" },
+          { name: "Story", path: "/about" },
+        ])}
+      />
+
+      <LenisGsapScope>
       <LandingNav activePath="/about" />
 
       <main id="main-content" className="rs-subpage rs-subpage--narrow">
@@ -70,5 +83,6 @@ export default async function AboutPage() {
 
       <LandingFooter />
     </LenisGsapScope>
+    </>
   );
 }

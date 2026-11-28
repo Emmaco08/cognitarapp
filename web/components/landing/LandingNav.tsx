@@ -29,6 +29,7 @@ const PRIMARY_NAV_ITEMS: { label: string; href: string }[] = [
 
 const RESOURCE_ITEMS: { label: string; sub: string; href: string }[] = [
   { label: "School Portal", sub: "Student, Teacher & Admin portal", href: "https://portal.cognitara.net" },
+  { label: "Compare CBT", sub: "CogniTara vs Cloud, Forms & Moodle", href: "/compare" },
   { label: "How-to guides", sub: "Install, LAN setup & recovery", href: "/guides" },
   { label: "FAQ", sub: "Offline exams, backups & pricing", href: "/faq" },
   { label: "Blog", sub: "Engineering & exam-day notes", href: "/blog" },

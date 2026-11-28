@@ -3,21 +3,37 @@ import Link from "next/link";
 import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
 import LenisGsapScope from "@/components/landing/LenisGsapScope";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getCmsSupportPage } from "@/lib/cms";
+import { breadcrumbJsonLd, buildMetadata, contactPageJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Support | CogniTara",
+export const metadata: Metadata = buildMetadata({
+  title: "Support & School Exam Lab Onboarding",
   description:
-    "Get direct help from the CogniTara team for Windows lab setup, offline Wi-Fi configuration, licence keys, and exam-day diagnostics.",
-};
+    "Get direct help from the CogniTara engineering team for Windows lab setup, offline Wi-Fi configuration, licence activation, legacy database migration, and exam-day diagnostics.",
+  path: "/support",
+  keywords: ["CogniTara support", "school CBT technical support", "offline exam lab setup help"],
+});
 
 export default async function SupportPage() {
   const support = await getCmsSupportPage();
 
   return (
-    <LenisGsapScope>
+    <>
+
+      <JsonLd
+        data={[
+          contactPageJsonLd(support.email, support.responseWindow),
+          breadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Support", path: "/support" },
+          ]),
+        ]}
+      />
+
+      <LenisGsapScope>
       <LandingNav activePath="/support" />
 
       <main id="main-content" className="rs-subpage">
@@ -147,5 +163,6 @@ export default async function SupportPage() {
 
       <LandingFooter />
     </LenisGsapScope>
+    </>
   );
 }

@@ -34,6 +34,7 @@ export default function LandingFooter() {
           <div className="rs-footer-col">
             <h3>Learn</h3>
             <ul>
+              <li><Link href="/compare">Compare CBT Software</Link></li>
               <li><Link href="/guides">How-to Guides</Link></li>
               <li><Link href="/faq">FAQ</Link></li>
               <li><Link href="/blog">Blog</Link></li>
@@ -58,7 +59,7 @@ export default function LandingFooter() {
               <li><a href="https://portal.cognitara.net">Sign in to Portal</a></li>
               <li><Link href="/signup">Create school account</Link></li>
               <li><a href="https://portal.cognitara.net/admin">Manage Licence &amp; Backups</a></li>
-              <li><Link href="/hq">Admin Console</Link></li>
+              <li><Link href="/hq" rel="nofollow">Admin Console</Link></li>
             </ul>
           </div>
         </nav>
@@ -67,6 +68,7 @@ export default function LandingFooter() {
       <div className="rs-divider" />
       <div className="rs-footer-bottom">
         <span>© 2026 CogniTara</span>
+        <Link href="/compare">Compare</Link>
         <Link href="/about">Story</Link>
         <Link href="/guides">Guides</Link>
         <Link href="/faq">FAQ</Link>

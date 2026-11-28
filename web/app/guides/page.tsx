@@ -3,21 +3,52 @@ import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
 import LenisGsapScope from "@/components/landing/LenisGsapScope";
 import GuidesClient from "@/components/subpages/GuidesClient";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getCmsSupportPage, getPublishedGuides } from "@/lib/cms";
+import { breadcrumbJsonLd, buildMetadata, collectionPageJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "How-to Guides | CogniTara",
+export const metadata: Metadata = buildMetadata({
+  title: "How-to Guides for Offline School CBT Exams",
   description:
-    "Step-by-step guides for installing CogniTara Studio, running 300-device Wi-Fi LAN exams, cross-device recovery, KaTeX formulas, and licensing.",
-};
+    "Step-by-step guides for installing CogniTara Studio on Windows, connecting 300 devices over school Wi-Fi without internet, cross-device crash recovery, KaTeX STEM formulas, and offline licensing.",
+  path: "/guides",
+  keywords: [
+    "offline CBT setup guide",
+    "how to run school CBT exam without internet",
+    "connect 300 student devices local Wi-Fi exam",
+    "KaTeX exam formula guide",
+  ],
+});
 
 export default async function GuidesPage() {
   const [guides, support] = await Promise.all([getPublishedGuides(), getCmsSupportPage()]);
 
   return (
-    <LenisGsapScope>
+    <>
+
+      <JsonLd
+        data={[
+          collectionPageJsonLd({
+            name: "CogniTara How-To Guides",
+            description:
+              "Step-by-step documentation for setting up and running offline and hybrid school CBT exams with CogniTara Studio.",
+            path: "/guides",
+            items: guides.map((g) => ({
+              name: g.title,
+              path: `/guides/${g.id}`,
+              description: g.summary,
+            })),
+          }),
+          breadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "How-to Guides", path: "/guides" },
+          ]),
+        ]}
+      />
+
+      <LenisGsapScope>
       <LandingNav activePath="/guides" />
 
       <main id="main-content" className="rs-subpage rs-subpage--wide">
@@ -42,5 +73,6 @@ export default async function GuidesPage() {
 
       <LandingFooter />
     </LenisGsapScope>
+    </>
   );
 }

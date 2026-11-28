@@ -4,7 +4,13 @@ import { notFound } from "next/navigation";
 import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
 import LenisGsapScope from "@/components/landing/LenisGsapScope";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getPublishedBlogPostBySlug, getPublishedBlogPosts } from "@/lib/cms";
+import {
+  blogPostingJsonLd,
+  breadcrumbJsonLd,
+  buildMetadata,
+} from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +21,28 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const post = await getPublishedBlogPostBySlug(slug);
-  if (!post) return { title: "Blog | CogniTara" };
-  return {
-    title: `${post.title} | CogniTara Blog`,
+  if (!post) {
+    return buildMetadata({
+      title: "Blog",
+      description: "CogniTara CBT exam software comparisons and engineering notes.",
+      path: "/blog",
+    });
+  }
+  const iso = Number.isNaN(Date.parse(post.date))
+    ? "2026-11-28T00:00:00.000Z"
+    : new Date(Date.parse(post.date)).toISOString();
+
+  return buildMetadata({
+    title: post.title,
     description: post.excerpt,
-  };
+    path: `/blog/${post.slug}`,
+    type: "article",
+    publishedTime: iso,
+    modifiedTime: iso,
+    authors: [post.author || "Emmanuel"],
+    ogImagePath: `/blog/${post.slug}/opengraph-image`,
+    keywords: [post.category, "offline CBT exam software", "school exam software", "CogniTara"],
+  });
 }
 
 export default async function BlogPostPage({
@@ -34,10 +57,23 @@ export default async function BlogPostPage({
   ]);
   if (!post) notFound();
 
-  const others = allPosts.filter((p) => p.slug !== post.slug).slice(0, 2);
+  const others = allPosts.filter((p) => p.slug !== post.slug).slice(0, 3);
 
   return (
-    <LenisGsapScope>
+    <>
+
+      <JsonLd
+        data={[
+          blogPostingJsonLd(post),
+          breadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Blog", path: "/blog" },
+            { name: post.title, path: `/blog/${post.slug}` },
+          ]),
+        ]}
+      />
+
+      <LenisGsapScope>
       <LandingNav activePath="/blog" />
 
       <main id="main-content" className="rs-subpage rs-subpage--narrow">
@@ -108,5 +144,6 @@ export default async function BlogPostPage({
 
       <LandingFooter />
     </LenisGsapScope>
+    </>
   );
 }

@@ -126,7 +126,7 @@ export async function seedCmsSectionIfEmpty(section: CmsSection, forceMissing = 
 
   try {
     const sql = getSql();
-    if (!forceMissing) {
+    if (!forceMissing && (section === "page" || section === "roadmap")) {
       const existing = await sql`SELECT COUNT(*)::int AS cnt FROM cms_entries WHERE section = ${section}`;
       if (Number(existing[0]?.cnt || 0) > 0) {
         seededSections.add(section);
@@ -328,6 +328,58 @@ export async function getPublishedGuides(): Promise<GuideItem[]> {
     });
   } catch {
     return GUIDES_LIST;
+  }
+}
+
+export async function getPublishedGuideBySlug(slug: string): Promise<GuideItem | null> {
+  if (!process.env.DATABASE_URL) {
+    return GUIDES_LIST.find((g) => g.id === slug) || null;
+  }
+  try {
+    await seedCmsSectionIfEmpty("guide");
+    const sql = getSql();
+    const rows = await sql`
+      SELECT slug, title, category, summary, body_json
+      FROM cms_entries
+      WHERE section = 'guide' AND slug = ${slug} AND published = TRUE
+      LIMIT 1
+    `;
+    if (rows[0]) {
+      const row = rows[0] as Record<string, any>;
+      const b = (row.body_json || {}) as Record<string, any>;
+      return {
+        id: String(row.slug),
+        category: String(row.category || "Get started"),
+        title: String(row.title),
+        readTime: String(b.readTime || "2 min"),
+        summary: String(row.summary || ""),
+        steps: Array.isArray(b.steps) ? b.steps.map(String).filter(Boolean) : [],
+        tip: b.tip ? String(b.tip) : undefined,
+      };
+    }
+    return GUIDES_LIST.find((g) => g.id === slug) || null;
+  } catch {
+    return GUIDES_LIST.find((g) => g.id === slug) || null;
+  }
+}
+
+export async function getPublicReviewStats(): Promise<{ averageRating: number; reviewCount: number } | null> {
+  if (!process.env.DATABASE_URL) return null;
+  try {
+    const sql = getSql();
+    const rows = await sql`
+      SELECT COUNT(*)::int AS cnt, COALESCE(AVG(rating), 0)::float AS avg_rating
+      FROM school_reviews
+      WHERE status = 'approved'
+    `;
+    const cnt = Number(rows[0]?.cnt || 0);
+    const avg = Number(rows[0]?.avg_rating || 0);
+    if (cnt > 0 && avg > 0) {
+      return { averageRating: avg, reviewCount: cnt };
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 

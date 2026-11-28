@@ -3,21 +3,46 @@ import Link from "next/link";
 import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
 import LenisGsapScope from "@/components/landing/LenisGsapScope";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { getPublishedChangelogs } from "@/lib/cms";
+import { breadcrumbJsonLd, buildMetadata, collectionPageJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Updates & Changelog | CogniTara",
+export const metadata: Metadata = buildMetadata({
+  title: "Updates & Release Changelog | CogniTara Studio",
   description:
-    "New features, reliability improvements, and fixes shipped to CogniTara Studio Desktop, Local CBT Portals, and CogniTara Cloud.",
-};
+    "Latest CogniTara Studio Desktop and Online Portal updates, including ~4 MB differential delta updates, exact offline-to-online teacher authoring, and school exam reliability upgrades.",
+  path: "/changelogs",
+  keywords: ["CogniTara changelog", "CogniTara Studio updates", "CogniTara v2.10.0"],
+});
 
 export default async function ChangelogsPage() {
   const releases = await getPublishedChangelogs();
 
   return (
-    <LenisGsapScope>
+    <>
+
+      <JsonLd
+        data={[
+          collectionPageJsonLd({
+            name: "CogniTara Release Changelog",
+            description: "Release history for CogniTara Studio Desktop, Local CBT Portals, and CogniTara Cloud.",
+            path: "/changelogs",
+            items: releases.map((r) => ({
+              name: `${r.version}: ${r.title}`,
+              path: `/changelogs#${r.version}`,
+              description: r.summary,
+            })),
+          }),
+          breadcrumbJsonLd([
+            { name: "Home", path: "/" },
+            { name: "Updates", path: "/changelogs" },
+          ]),
+        ]}
+      />
+
+      <LenisGsapScope>
       <LandingNav activePath="/changelogs" />
 
       <main id="main-content" className="rs-subpage">
@@ -105,5 +130,6 @@ export default async function ChangelogsPage() {
 
       <LandingFooter />
     </LenisGsapScope>
+    </>
   );
 }

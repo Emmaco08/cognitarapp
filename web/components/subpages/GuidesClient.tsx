@@ -98,7 +98,16 @@ export default function GuidesClient({
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Support ⌘K / Ctrl+K focus shortcut just like resurf.so/guides
+  // Hydrate initial ?q= query string for WebSite SearchAction deep links
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const initialQ = new URLSearchParams(window.location.search).get("q");
+    if (initialQ && initialQ.trim()) {
+      setQuery(initialQ.trim());
+    }
+  }, []);
+
+  // Support ⌘K / Ctrl+K focus shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -257,7 +266,14 @@ export default function GuidesClient({
                     <span className="rs-guide-cat">{guide.category}</span>
                     <span>{guide.readTime} read</span>
                   </div>
-                  <h2 className="rs-guide-title">{guide.title}</h2>
+                  <h2 className="rs-guide-title">
+                    <Link
+                      href={`/guides/${guide.id}`}
+                      style={{ color: "inherit", textDecoration: "none" }}
+                    >
+                      {guide.title}
+                    </Link>
+                  </h2>
                   <p className="rs-guide-summary">{guide.summary}</p>
                   <ol className="rs-guide-steps">
                     {guide.steps.map((step, i) => (
@@ -269,12 +285,60 @@ export default function GuidesClient({
                       <strong>Lab tip:</strong> {guide.tip}
                     </p>
                   ) : null}
+                  <div style={{ marginTop: 12 }}>
+                    <Link
+                      href={`/guides/${guide.id}`}
+                      style={{ fontSize: 13.5, fontWeight: 600, color: "var(--rs-ink)", textDecoration: "none" }}
+                    >
+                      Open full guide →
+                    </Link>
+                  </div>
                 </article>
               ))}
             </div>
           )}
         </div>
       )}
+
+      {/* Crawlable index of all guide links for search engines and direct navigation */}
+      {!showingList && guides.length > 0 ? (
+        <section
+          aria-label="All CogniTara guides"
+          className="rs-blur-in"
+          style={{ ["--d" as string]: "480ms", marginTop: 44 }}
+        >
+          <h2 className="rs-faq-group-title" style={{ marginBottom: 14 }}>
+            All step-by-step guides
+          </h2>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+              gap: 12,
+            }}
+          >
+            {guides.map((g) => (
+              <Link
+                key={g.id}
+                href={`/guides/${g.id}`}
+                className="rs-guide-card"
+                style={{ textDecoration: "none", padding: "16px 18px" }}
+              >
+                <div className="rs-guide-meta" style={{ marginBottom: 6 }}>
+                  <span className="rs-guide-cat">{g.category}</span>
+                  <span>{g.readTime}</span>
+                </div>
+                <h3 className="rs-guide-title" style={{ fontSize: 15, marginBottom: 4 }}>
+                  {g.title}
+                </h3>
+                <p className="rs-guide-summary" style={{ fontSize: 13, marginBottom: 0 }}>
+                  {g.summary}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <p className="rs-subpage-note rs-blur-in" style={{ ["--d" as string]: "520ms" }}>
         Can’t find it? Read the <Link href="/faq">FAQ</Link> or email{" "}

@@ -550,6 +550,10 @@ export const FAQ_GROUPS: FaqCategory[] = [
     category: "Offline & Exam Reliability",
     items: [
       {
+        q: "What is the best offline CBT exam software for schools without reliable internet?",
+        a: "CogniTara Studio is built specifically for schools that cannot risk internet failure on exam day. You install CogniTara Studio on one Windows 10 or 11 computer, connect it to your school Wi-Fi router or Ethernet switch, and serve timed computer-based exams to up to 300 laptops, Chromebooks, tablets, or phones over local LAN with zero internet required. Every answer saves immediately to SQLite WAL on your host PC, and teachers can optionally author questions online at portal.cognitara.net and pull them down before exam morning.",
+      },
+      {
         q: "Does CogniTara require internet access during exams?",
         a: "No. Once CogniTara Studio is installed and activated on one Windows PC, every exam runs 100% over your local school Wi-Fi or Ethernet LAN. Even if your school has zero internet connection for weeks, students can log in, write exams, use the scientific calculator, and receive graded score slips.",
       },
@@ -568,7 +572,7 @@ export const FAQ_GROUPS: FaqCategory[] = [
     ],
   },
   {
-    category: "Student Devices & Anti-Cheat",
+    category: "Student Devices, STEM & Hybrid Cloud",
     items: [
       {
         q: "Do we need to install software on every student computer or tablet?",
@@ -579,13 +583,21 @@ export const FAQ_GROUPS: FaqCategory[] = [
         a: "Three layers work together: (1) Per-student randomized question subsets and shuffled A/B/C/D options so adjacent seats never share the same paper order; (2) Real-time tab-switch & focus-loss warning tracking with automatic submission at your chosen threshold; (3) Single-Session Fence that prevents two devices from logging into the same student account simultaneously.",
       },
       {
-        q: "Does it support WAEC/NECO Math, Physics, and Chemistry equations?",
-        a: "Yes. CogniTara ships with an offline KaTeX + mhchem Formula Builder for teachers and renders crisp mathematical fractions, integrals, matrices, and chemical equations on student screens without internet. Teachers can also toggle a built-in Basic or Scientific Calculator per exam.",
+        q: "Does it support WAEC/NECO Math, Physics, Chemistry equations, and Common Entrance?",
+        a: "Yes. CogniTara ships with an offline KaTeX + mhchem Formula Builder for teachers, question and reading-passage diagram uploads, CSV AI exam import, and a built-in draggable Basic or Scientific Calculator. It supports regular JSS/SS classes, WAEC, NECO, BECE, and JAMB-style practice exams, plus a dedicated Common Entrance admissions portal with standalone candidate PINs.",
+      },
+      {
+        q: "Can teachers set exam questions from home online and run the exam offline in school?",
+        a: "Yes. CogniTara includes a hybrid online portal at portal.cognitara.net that mirrors the offline teacher authoring workspace identically. Teachers can create exams, write KaTeX equations, attach diagrams, and upload CSV papers from home, and your ICT coordinator pulls everything straight into the local Windows PC via Studio Cloud Pull before exam day.",
+      },
+      {
+        q: "How does CogniTara compare to Google Forms or Moodle for school exams?",
+        a: "Google Forms requires constant internet on every student device, cannot lock down tab switching, lacks a real server-enforced exam clock with power-cut pause, and does not generate WAEC/NECO class broadsheets. Moodle requires configuring PHP, Linux/Apache, and a separate database server. CogniTara installs on one Windows PC in 5 minutes, runs 100% offline over local Wi-Fi, handles mid-exam crashes automatically, and grades exams instantaneously.",
       },
     ],
   },
   {
-    category: "Data Ownership & Backups",
+    category: "Data Ownership, Updates & Backups",
     items: [
       {
         q: "Where do our school's student records, questions, and results live?",
@@ -594,6 +606,10 @@ export const FAQ_GROUPS: FaqCategory[] = [
       {
         q: "What if our host Windows PC breaks or gets formatted?",
         a: "CogniTara automatically saves timestamped local backups every 30 minutes (which you can also copy to a flash drive) and lets you upload encrypted snapshots to CogniTara Cloud whenever internet is connected. Restoring onto a new PC takes under two minutes.",
+      },
+      {
+        q: "How do desktop updates work without wasting school mobile data?",
+        a: "Starting in v2.10.0, CogniTara Studio downloads only a small ~4 to 7 MB SHA-256 verified differential delta patch instead of re-downloading the full ~112 MB installer. Updates apply silently in-place on restart with automatic rollback protection.",
       },
       {
         q: "Can we migrate our old CogniTara database without losing previous results?",
@@ -620,6 +636,93 @@ export const FAQ_GROUPS: FaqCategory[] = [
   },
 ];
 
+export interface ComparisonRow {
+  criterion: string;
+  cognitara: string;
+  cloudCbt: string;
+  googleForms: string;
+  moodle: string;
+}
+
+export const COMPARISON_ROWS: ComparisonRow[] = [
+  {
+    criterion: "Works 100% offline during exam day",
+    cognitara: "Yes. Runs on one Windows PC over local school Wi-Fi or LAN with zero internet.",
+    cloudCbt: "No. Every student requires continuous broadband internet.",
+    googleForms: "No. Drops responses if internet disconnects.",
+    moodle: "Only with custom Linux/LAMP/WAMP local server administration.",
+  },
+  {
+    criterion: "Concurrent students from one standard PC",
+    cognitara: "Up to 300 simultaneous devices via SQLite WAL + local static assets.",
+    cloudCbt: "Limited by school ISP bandwidth and shared 4G router bottlenecks.",
+    googleForms: "Limited by school internet uplink and Google rate limits.",
+    moodle: "Requires dedicated server hardware and PHP/MySQL tuning.",
+  },
+  {
+    criterion: "Mid-exam PC crash or NEPA power-cut recovery",
+    cognitara: "Instant write-through answer saves, 90s grace pause, one-click Pause All, and cross-device Resume Exam.",
+    cloudCbt: "Timer often continues draining; reconnect errors common.",
+    googleForms: "No authoritative exam timer; browser reload often clears progress.",
+    moodle: "Requires manual quiz attempt overrides by an IT admin.",
+  },
+  {
+    criterion: "Pricing model for a 500-student school",
+    cognitara: "Flat institutional licence (from ₦25,000/month or ₦220,000/year). Zero per-student fees.",
+    cloudCbt: "Often charges per student per term or per exam sitting.",
+    googleForms: "Free basic form tool, but lacks exam security and grading broadsheets.",
+    moodle: "Open-source software, high ongoing hosting and IT maintenance cost.",
+  },
+  {
+    criterion: "Math, Physics & Chemistry equations (offline)",
+    cognitara: "Built-in offline KaTeX + mhchem Visual Formula Builder, diagrams, and scientific calculator.",
+    cloudCbt: "Often depends on external CDNs or screenshot workarounds.",
+    googleForms: "Requires uploading manual images for fractions and chemistry formulas.",
+    moodle: "Requires installing and configuring MathJax/LaTeX plugins.",
+  },
+  {
+    criterion: "Hybrid online authoring + offline exam hall",
+    cognitara: "Yes. Teachers author from home on portal.cognitara.net and pull straight into local PC.",
+    cloudCbt: "Online-only; cannot run offline when internet fails.",
+    googleForms: "Online-only.",
+    moodle: "Separate cloud and local installs do not sync natively.",
+  },
+  {
+    criterion: "Setup time for a non-technical school",
+    cognitara: "5 minutes. Single Windows installer with automatic LAN IP & Firewall setup.",
+    cloudCbt: "Account setup fast, but requires stable school-wide internet infrastructure.",
+    googleForms: "Fast for surveys, manual spreadsheet work for every exam.",
+    moodle: "Days to weeks of server, database, and course configuration.",
+  },
+  {
+    criterion: "Anti-cheat & exam integrity controls",
+    cognitara: "Per-student question pools, shuffled A-D options, tab-switch warning limits, Single-Session Fence.",
+    cloudCbt: "Varies by vendor; often requires extra proctoring add-on fees.",
+    googleForms: "Minimal; easy to copy answers or open new tabs.",
+    moodle: "Requires Safe Exam Browser setup on every individual student machine.",
+  },
+];
+
+export const COMPARISON_FAQS: FaqCategory[] = [
+  {
+    category: "Choosing School Exam Software",
+    items: [
+      {
+        q: "What makes CogniTara different from cloud-only CBT exam software?",
+        a: "Cloud-only CBT platforms fail when 200+ students press Start simultaneously on a shared school internet connection. CogniTara runs locally on one Windows PC over your school Wi-Fi so exam traffic stays inside the building at LAN speed, while still giving teachers optional online exam authoring at portal.cognitara.net and encrypted cloud backups when internet is available.",
+      },
+      {
+        q: "Is CogniTara cheaper than per-student exam software for growing schools?",
+        a: "Yes. Per-student CBT platforms often charge ₦500 to ₦2,000 per student per term, costing a 500-student school ₦750,000 to ₦3,000,000 every year. CogniTara charges one flat institutional licence (₦75,000 per term or ₦220,000 per year) covering unlimited students, unlimited teachers, and unlimited exam sittings.",
+      },
+      {
+        q: "Can schools switch from Google Forms or paper exams to CogniTara quickly?",
+        a: "Yes. Teachers can download CogniTara's sample CSV template, paste existing papers into ChatGPT or Gemini using the built-in formatting prompt, and import an entire 60-question exam with answers and sections in seconds.",
+      },
+    ],
+  },
+];
+
 export interface BlogPost {
   slug: string;
   title: string;
@@ -633,6 +736,195 @@ export interface BlogPost {
 }
 
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: "best-offline-cbt-exam-software-for-schools-2026",
+    title: "Best Offline CBT Exam Software for Schools in 2026: What Actually Works on Exam Day",
+    excerpt:
+      "A practical buyer's guide comparing offline LAN exam servers, cloud CBT platforms, Google Forms, and Moodle across reliability, power-cut recovery, STEM formulas, and total annual school cost.",
+    date: "Nov 28, 2026",
+    category: "Comparisons",
+    author: "Emmanuel",
+    authorInitials: "EM",
+    readTime: "6 min read",
+    sections: [
+      {
+        paragraphs: [
+          "When school principals and ICT coordinators search for computer-based test (CBT) exam software, most product pages look identical until 250 students sit down in a real examination hall at 9:00 AM. Under exam-day pressure, only five engineering criteria separate reliable school examination software from tools that cause hall-wide chaos.",
+          "First: does it run 100% offline over local school Wi-Fi without depending on mobile data or an external ISP? Second: what happens when a student's desktop loses power or freezes twenty minutes into Mathematics? Third: can Science teachers create fractions, roots, chemical equations, and diagrams cleanly? Fourth: does the school pay a predictable flat fee or escalating per-student charges? Fifth: can teachers still prepare papers from home online without sacrificing offline exam-day reliability?",
+        ],
+      },
+      {
+        heading: "Why local-first LAN servers outperform cloud-only CBT websites",
+        paragraphs: [
+          "Cloud CBT websites work fine during a three-laptop sales demo, then buckle when hundreds of browsers simultaneously request images, equations, and timer ticks over one shared school router. Keeping the examination server inside the school building on one Windows 10 or 11 computer turns a fragile internet link into a fast gigabit local network with sub-50ms answer saves.",
+          "With CogniTara Studio, one Windows PC serves up to 300 laptops, Chromebooks, tablets, and phones with zero software installed on student devices. Students open Chrome, Edge, or Safari, enter the local LAN address or scan the QR code, and write their paper with zero internet bandwidth required.",
+        ],
+      },
+      {
+        heading: "Mid-exam crash recovery and NEPA power-cut resilience",
+        paragraphs: [
+          "Hardware glitches and generator switchovers are normal realities in busy school labs. Any serious school exam platform must persist every answer click immediately on the server rather than buffering choices in browser memory.",
+          "CogniTara writes every A/B/C/D answer directly into an ACID-safe SQLite WAL database on the host PC. If a student's workstation shuts down, they move to any spare computer on the same Wi-Fi, sign in, and click Resume Exam to continue on the exact question and remaining second. Administrators can also pause the entire exam hall in one click during a generator changeover.",
+        ],
+      },
+      {
+        heading: "Hybrid authoring without exam-day internet risk",
+        paragraphs: [
+          "Many schools want the convenience of letting teachers set questions from home on the weekend while still running Monday's examination 100% offline. CogniTara bridges both worlds: teachers author exams, KaTeX equations, reading passages, and diagrams on portal.cognitara.net using the exact same interface as the offline server, and the ICT coordinator pulls those updates into local exam.db with one click inside Studio Cloud Pull.",
+        ],
+      },
+      {
+        heading: "Flat school licensing vs per-student CBT pricing",
+        paragraphs: [
+          "For a 500-student secondary school running mid-term tests, terminal exams, mock WAEC/NECO sittings, and Common Entrance, per-student pricing quickly climbs past ₦1,000,000 per year. CogniTara uses flat institutional pricing starting at ₦25,000/month, ₦75,000/term, or ₦220,000/year covering unlimited students, unlimited teachers, and unlimited exam sittings.",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "cognitara-vs-google-forms-for-school-exams",
+    title: "CogniTara vs Google Forms for School Exams: Security, Offline Reliability & Automatic Grading",
+    excerpt:
+      "Google Forms is great for quick classroom surveys, but serious termly CBT examinations need offline LAN delivery, real timers, anti-cheat rules, and printable WAEC/NECO broadsheets.",
+    date: "Nov 28, 2026",
+    category: "Comparisons",
+    author: "Emmanuel",
+    authorInitials: "EM",
+    readTime: "5 min read",
+    sections: [
+      {
+        paragraphs: [
+          "Many schools experiment with Google Forms as their first digital testing tool because it is free and familiar. Within one exam term, teachers quickly hit hard limitations that make form builders risky for graded secondary school examinations.",
+        ],
+      },
+      {
+        heading: "1. Internet dependency vs zero-internet school Wi-Fi",
+        paragraphs: [
+          "Google Forms requires every student computer to maintain live internet access to Google's servers for the entire sitting. If school data runs out or Wi-Fi uplink saturates, students lose unsaved submissions. CogniTara runs entirely inside your school's local Wi-Fi from one Windows PC, serving 300 devices with zero internet traffic.",
+        ],
+      },
+      {
+        heading: "2. Authoritative countdown timers and power-cut recovery",
+        paragraphs: [
+          "Google Forms has no native server-enforced examination countdown timer, no hall-wide pause button for generator switchovers, and no cross-device resume when a desktop shuts off. CogniTara tracks every second authoritatively on the host PC, auto-saves every option click in under 30 milliseconds, and lets students resume seamlessly on another desk if hardware fails.",
+        ],
+      },
+      {
+        heading: "3. Anti-cheat integrity and STEM authoring",
+        paragraphs: [
+          "In Google Forms, students easily open search tabs, see identical question pools, and teachers must screenshot mathematical fractions and chemical equations one by one. CogniTara draws unique per-student randomized question subsets, shuffles A-D options, logs tab-switch warnings with auto-submit thresholds, renders offline KaTeX + mhchem formulas natively, and provides a draggable scientific calculator right inside the exam room.",
+        ],
+      },
+      {
+        heading: "4. Instant WAEC/NECO broadsheets instead of spreadsheet cleanup",
+        paragraphs: [
+          "Instead of spending hours cleaning raw spreadsheet columns after every test, CogniTara calculates A1-F9 letter grades, class analytics, question difficulty breakdowns, CSV broadsheets, and printable student score slips the second a student submits.",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "cognitara-vs-moodle-for-secondary-school-cbt",
+    title: "CogniTara vs Moodle for Secondary School CBT Labs: 5-Minute Windows Setup vs Server Administration",
+    excerpt:
+      "Comparing full-stack LMS administration in Moodle against CogniTara Studio's single-installer offline Windows exam server for secondary schools and colleges.",
+    date: "Nov 28, 2026",
+    category: "Comparisons",
+    author: "Emmanuel",
+    authorInitials: "EM",
+    readTime: "5 min read",
+    sections: [
+      {
+        paragraphs: [
+          "Moodle is a powerful university Learning Management System, which is also why many secondary schools struggle to maintain it purely for computer-based examinations. Running Moodle locally requires provisioning Linux or XAMPP, tuning PHP workers and MySQL/PostgreSQL, installing MathJax plugins, configuring Safe Exam Browser on every lab PC, and maintaining upgrades manually.",
+        ],
+      },
+      {
+        heading: "Single Windows installer vs full web server stack",
+        paragraphs: [
+          "CogniTara Studio ships as one signed Windows desktop application. You run the installer on a standard Windows 10 or 11 lab computer, enter your school name, and click Start Server. CogniTara automatically detects your real Wi-Fi/Ethernet LAN adapter, configures Windows Defender Firewall inbound rules, and displays a scannable QR code for student devices.",
+        ],
+      },
+      {
+        heading: "Built specifically for exam-hall invigilation",
+        paragraphs: [
+          "Unlike general-purpose LMS platforms where quiz controls are buried inside course menus, CogniTara gives administrators a dedicated Exam Control Center and Live Support & Pause screen: freeze the entire hall in one click, extend time by +5 or +10 minutes for a late candidate, inspect live student answers, or generate standalone Common Entrance admission PINs without polluting regular class lists.",
+        ],
+      },
+      {
+        heading: "4 MB silent delta updates and automated backups",
+        paragraphs: [
+          "Instead of risky manual PHP/database upgrades, CogniTara Studio updates itself via ~4 MB SHA-256 verified delta patches in seconds and takes automatic 30-minute SQLite backups plus encrypted cloud vault snapshots.",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "how-schools-run-waec-neco-jamb-cbt-exams-offline",
+    title: "How Schools Run WAEC, NECO & JAMB-Style CBT Practice Exams Offline on Local Wi-Fi",
+    excerpt:
+      "Step-by-step blueprint for preparing SS 1 to SS 3 students for national CBT examinations using one Windows server, CSV AI question import, reading passages, and instant grade analytics.",
+    date: "Nov 28, 2026",
+    category: "Exam Guides",
+    author: "Emmanuel",
+    authorInitials: "EM",
+    readTime: "5 min read",
+    sections: [
+      {
+        paragraphs: [
+          "With WAEC, NECO, BECE, and JAMB accelerating computer-based testing across Nigeria and West Africa, schools that train students inside realistic CBT interfaces every term see dramatically lower exam-day anxiety and higher accuracy.",
+        ],
+      },
+      {
+        heading: "Mirroring real national CBT ergonomics",
+        paragraphs: [
+          "CogniTara's exam room trains students on the exact ergonomics of national CBT exams: a clean responsive question canvas, auto-scrolling numbered question navigator palette, previous/next keyboard navigation, full reading comprehension passage modals with diagrams, an on-screen basic or scientific calculator, and an authoritative live countdown timer.",
+        ],
+      },
+      {
+        heading: "Importing past questions in minutes with CSV + AI formatting",
+        paragraphs: [
+          "Teachers no longer need to type hundreds of past questions manually. Both the offline server and portal.cognitara.net include a CSV-first Import Exam flow with a downloadable template and a ready-made prompt for Gemini or ChatGPT. Teachers paste raw question text, receive a clean structured CSV, and upload 100 questions into randomized exam sections in seconds.",
+        ],
+      },
+      {
+        heading: "Pinpointing weak topics before final exams",
+        paragraphs: [
+          "As soon as a mock CBT sitting finishes, CogniTara's Teacher and School Analytics show exact class pass rates, per-question accuracy percentages, and individual student progression across terms so subject teachers can target revision where students actually lose marks.",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "flat-school-cbt-pricing-vs-per-student-fees",
+    title: "Flat School Licensing vs Per-Student CBT Pricing: True Annual Cost for 500-Student Schools",
+    excerpt:
+      "How per-student and per-sitting exam software charges quietly multiply school budgets, and why CogniTara uses one transparent flat institutional licence.",
+    date: "Nov 28, 2026",
+    category: "Comparisons",
+    author: "Emmanuel",
+    authorInitials: "EM",
+    readTime: "4 min read",
+    sections: [
+      {
+        paragraphs: [
+          "Many CBT exam vendors advertise low headline rates like ₦500 per student per term. For a growing school with 500 students across three academic terms, plus weekly continuous assessment tests and Common Entrance candidates, that per-seat fee quietly reaches ₦750,000 to ₦1,500,000 every single year, penalizing schools for enrolling more students or practicing more often.",
+        ],
+      },
+      {
+        heading: "Predictable institutional budgeting",
+        paragraphs: [
+          "CogniTara is licensed per school server, never per student or per sitting. Whether your school runs exams for 120 students or 1,500 students across morning and afternoon shifts, one Monthly (₦25,000 / $19), Termly (₦75,000 / $59), Annual (₦220,000 / $179), or Lifetime (₦650,000 / $499) licence covers unlimited students, unlimited teachers, unlimited question banks, and unlimited mock and terminal exams.",
+        ],
+      },
+      {
+        heading: "Instant Paystack activation and signed PDF receipts",
+        paragraphs: [
+          "Bursars and principals can purchase or renew online at cognitara.net/license via Bank Transfer, Card, USSD, or OPay, immediately receiving a cryptographically signed Ed25519 licence key and an official downloadable PDF receipt for school accounting records.",
+        ],
+      },
+    ],
+  },
   {
     slug: "cross-device-exam-continuity-when-a-pc-dies",
     title: "What happens when a student's computer dies 20 minutes into a final exam?",
