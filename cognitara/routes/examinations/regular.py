@@ -728,7 +728,6 @@ def exam_page(exam_id):
         stored_questions = session.pop(f'exam_{exam_id}_questions', None)
     
     if stored_questions:
-        import json
         selected_data = json.loads(stored_questions)
         question_ids = [item['question_id'] for item in selected_data]
         

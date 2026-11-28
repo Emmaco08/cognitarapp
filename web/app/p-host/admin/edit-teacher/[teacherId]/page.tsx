@@ -85,7 +85,7 @@ export default function AdminEditTeacherPage() {
         return;
       }
       showCtToast("Teacher account updated.", "ok");
-      router.push("/admin#sec-teachers");
+      router.push("/admin/teachers");
     } finally {
       setSaving(false);
     }
@@ -102,7 +102,7 @@ export default function AdminEditTeacherPage() {
               <p>Update class assignments, Form Teacher designation, or reset password for @{username}.</p>
             </div>
             <div className="tc-head__actions">
-              <Link href="/admin#sec-teachers" className="tc-btn tc-btn--secondary">
+              <Link href="/admin/teachers" className="tc-btn tc-btn--secondary">
                 <CtIco name="i-arrow-left" className="ct-ico--sm" />
                 Back to Directory
               </Link>
@@ -213,7 +213,7 @@ export default function AdminEditTeacherPage() {
                 </div>
 
                 <div className="af-foot">
-                  <Link href="/admin#sec-teachers" className="tc-btn tc-btn--ghost">
+                  <Link href="/admin/teachers" className="tc-btn tc-btn--ghost">
                     Cancel
                   </Link>
                   <button type="submit" className="tc-btn tc-btn--primary" disabled={saving}>

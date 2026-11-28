@@ -1,0 +1,245 @@
+{%- from '_ct_shell.html' import ico, person_avatar, ct_boot_script, admin_shell_start, shell_end with context -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>Teachers - {{ school_branding.school_name }} | CogniTara</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/PlusJakartaSans-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/GeistMono-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-admin-studio.css') }}">
+  {{ ct_boot_script() }}
+</head>
+<body class="ct-app ad-studio">
+{{ admin_shell_start(active='teachers', crumb='Teachers') }}
+      <header class="tc-head ct-animate-rise">
+        <div class="tc-head__txt">
+          <span class="tc-eyebrow">People</span>
+          <h1>Teachers</h1>
+          <p>View every teacher account, assigned classes, academic tracks, form-teacher responsibilities, and authored exams.</p>
+        </div>
+        <div class="tc-head__actions">
+          <a class="tc-btn tc-btn--secondary" href="/admin">{{ ico('i-home', 'ct-ico--sm') }}Dashboard</a>
+          <a class="tc-btn tc-btn--primary" href="{{ url_for('add_teacher') }}">{{ ico('i-plus', 'ct-ico--sm') }}Add Teacher</a>
+        </div>
+      </header>
+
+      <section class="tc-kpi-strip" data-ct-stagger aria-label="Teachers overview numbers">
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Total Teachers</span>
+          <strong class="tc-kpi__val" id="totalTeachers" data-ct-count>{{ total_teachers }}</strong>
+          <span class="tc-kpi__meta">Active faculty accounts</span>
+        </div>
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Form Teachers</span>
+          <strong class="tc-kpi__val" id="totalFormTeachers" data-ct-count>{{ form_teachers_count }}</strong>
+          <span class="tc-kpi__meta">Assigned to a class arm</span>
+        </div>
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Classes Covered</span>
+          <strong class="tc-kpi__val" data-ct-count>{{ classes_covered }}</strong>
+          <span class="tc-kpi__meta">Across teaching assignments</span>
+        </div>
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Exams Authored</span>
+          <strong class="tc-kpi__val" data-ct-count>{{ total_authored_exams }}</strong>
+          <span class="tc-kpi__meta">
+            Papers linked to faculty
+            <a href="/admin/exams-management" style="margin-left:auto">Control {{ ico('i-arrow-right', 'ct-ico--xs') }}</a>
+          </span>
+        </div>
+      </section>
+
+      <section class="tc-card" data-ct-reveal>
+        <div class="tc-card__head">
+          <div class="tc-card__title">
+            <h2>Teachers Directory</h2>
+            <p>Search by name, username, class, or track. Select Edit to update credentials or class assignments.</p>
+          </div>
+          <div class="tc-card__tools">
+            <label class="tc-search">
+              {{ ico('i-search', 'ct-ico--sm') }}
+              <input type="search" id="dirTeacherSearch" placeholder="Search name, @username, class..." oninput="filterTeachersDir()" aria-label="Search teachers">
+            </label>
+            <select class="ad-filter-select" id="dirTeacherClass" onchange="filterTeachersDir()" aria-label="Filter teachers by class">
+              <option value="all">All Classes</option>
+              {% for cls in teacher_classes %}
+              <option value="{{ cls }}">{{ cls }}</option>
+              {% endfor %}
+            </select>
+            <select class="ad-filter-select" id="dirTeacherRole" onchange="filterTeachersDir()" aria-label="Filter teachers by role">
+              <option value="all">All Roles</option>
+              <option value="form">Form Teachers</option>
+              <option value="subject">Subject Teachers</option>
+            </select>
+            <a class="tc-btn tc-btn--primary tc-btn--sm" href="{{ url_for('add_teacher') }}">{{ ico('i-plus', 'ct-ico--xs') }}Add Teacher</a>
+          </div>
+        </div>
+
+        <div class="tc-table-wrap ct-table-wrap">
+          {% if teachers %}
+          <table class="tc-table ad-dash-table" id="teachersDirTable" data-ct-paginate="15" data-ct-paginate-sizes="15,30,50">
+            <thead>
+              <tr>
+                <th style="min-width:220px">Teacher</th>
+                <th style="min-width:200px">Assigned Classes</th>
+                <th style="min-width:150px">Tracks</th>
+                <th style="width:150px">Form Teacher</th>
+                <th class="is-center" style="width:95px">Exams</th>
+                <th style="width:160px;text-align:right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for teacher in teachers %}
+              {% set classes_joined = teacher.assigned_classes|join('|') %}
+              {% set specs_joined = teacher.assigned_specs|join(' ') %}
+              <tr
+                class="teacher-row"
+                id="teacher-row-{{ teacher.id }}"
+                data-classes="|{{ classes_joined }}|{{ teacher.class_teacher_of }}|"
+                data-form="{{ '1' if teacher.class_teacher_of else '0' }}"
+                data-search="{{ teacher.display_name|lower }} {{ (teacher.username or '')|lower }} {{ teacher.assigned_classes|join(' ')|lower }} {{ specs_joined|lower }} {{ (teacher.class_teacher_of or '')|lower }}"
+              >
+                <td>
+                  <div class="tc-user-cell">
+                    {{ person_avatar(teacher.photo, teacher.display_name, 'sm', '', 'uploads') }}
+                    <div>
+                      <strong class="row-title" style="display:block">{{ teacher.display_name }}</strong>
+                      <span class="tc-mono row-sub" style="font-size:11.5px;color:var(--tc-ink-3)">@{{ teacher.username }} · #{{ teacher.id }}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  {% if teacher.assigned_classes %}
+                  <div class="ad-class-stack">
+                    {% for cls in teacher.assigned_classes %}
+                    <span class="ad-class-tag">{{ cls }}</span>
+                    {% endfor %}
+                  </div>
+                  {% else %}
+                  <span style="color:var(--tc-ink-3);font-size:12.5px">Unassigned</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="ad-class-stack">
+                    {% for sp in teacher.assigned_specs %}
+                    <span class="ad-class-tag ad-class-tag--muted">{{ sp }}</span>
+                    {% endfor %}
+                  </div>
+                </td>
+                <td>
+                  {% if teacher.class_teacher_of %}
+                  <span class="ad-class-tag ad-class-tag--form">{{ teacher.class_teacher_of }}</span>
+                  {% else %}
+                  <span style="color:var(--tc-ink-3);font-size:12.5px">-</span>
+                  {% endif %}
+                </td>
+                <td class="tc-mono is-center" style="color:var(--tc-ink-2);white-space:nowrap">
+                  {{ teacher.exams_count }}
+                </td>
+                <td>
+                  <div class="tc-actions row-actions">
+                    <a class="tc-btn tc-btn--secondary tc-btn--sm" href="{{ url_for('edit_teacher', teacher_id=teacher.id) }}">Edit</a>
+                    <button
+                      type="button"
+                      class="tc-btn tc-btn--ghost tc-btn--icon"
+                      style="color:var(--tc-bad)"
+                      onclick="deleteDirTeacher({{ teacher.id }}, {{ teacher.display_name|tojson|forceescape }}, {{ 'true' if teacher.class_teacher_of else 'false' }})"
+                      title="Delete teacher"
+                      aria-label="Delete {{ teacher.display_name }}"
+                    >{{ ico('i-trash', 'ct-ico--sm') }}</button>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          <div class="tc-empty">
+            <span class="tc-empty__ico">{{ ico('i-teacher') }}</span>
+            <strong>No teachers added yet</strong>
+            <p>Create faculty accounts so teachers can author examinations, view class analytics, and supervise live sessions.</p>
+            <a class="tc-btn tc-btn--primary" href="{{ url_for('add_teacher') }}" style="margin-top:6px">{{ ico('i-plus', 'ct-ico--sm') }}Add First Teacher</a>
+          </div>
+          {% endif %}
+        </div>
+      </section>
+
+{{ shell_end(role='admin') }}
+<script>
+  function showLoading() {
+    var el = document.getElementById("loadingOverlay");
+    if (el) el.classList.add("is-open");
+  }
+  function hideLoading() {
+    var el = document.getElementById("loadingOverlay");
+    if (el) el.classList.remove("is-open");
+  }
+  function updateDirCount(id, delta) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = String(Math.max(0, (parseInt(el.textContent, 10) || 0) + delta));
+  }
+  function filterTeachersDir() {
+    var q = (document.getElementById("dirTeacherSearch").value || "").trim().toLowerCase();
+    var cls = document.getElementById("dirTeacherClass").value || "all";
+    var role = document.getElementById("dirTeacherRole").value || "all";
+    var tbl = document.getElementById("teachersDirTable");
+    if (!tbl) return;
+    tbl.querySelectorAll("tbody .teacher-row").forEach(function (row) {
+      var hay = row.getAttribute("data-search") || "";
+      var clsList = row.getAttribute("data-classes") || "";
+      var isForm = row.getAttribute("data-form") === "1";
+      var matchQ = !q || hay.indexOf(q) > -1;
+      var matchC = cls === "all" || clsList.indexOf("|" + cls + "|") > -1;
+      var matchR = role === "all" || (role === "form" && isForm) || (role === "subject" && !isForm);
+      row.dataset.ctFilteredOut = (matchQ && matchC && matchR) ? "0" : "1";
+    });
+    if (tbl._ctRepaginate) tbl._ctRepaginate(true);
+  }
+  async function deleteDirTeacher(teacherId, teacherName, wasFormTeacher) {
+    var ok = await CT.confirm({
+      title: "Remove teacher account",
+      message: "This teacher will lose portal access immediately. Their previously authored examinations remain intact.",
+      subject: { label: "Teacher", value: teacherName, meta: "#" + teacherId },
+      tone: "danger",
+      confirmText: "Remove teacher"
+    });
+    if (!ok) return;
+    showLoading();
+    try {
+      var res = await fetch("/admin/delete_teacher/" + teacherId, {
+        method: "POST",
+        headers: { "X-CSRFToken": window.CSRF_TOKEN, "Content-Type": "application/json" }
+      });
+      if (res.ok) {
+        var row = document.getElementById("teacher-row-" + teacherId);
+        if (row) {
+          row.classList.add("fade-out");
+          setTimeout(function () {
+            if (row.parentNode) row.remove();
+            var tbl = document.getElementById("teachersDirTable");
+            if (tbl && tbl._ctRepaginate) tbl._ctRepaginate(false);
+          }, CT.reducedMotion && CT.reducedMotion() ? 0 : 240);
+        }
+        updateDirCount("totalTeachers", -1);
+        if (wasFormTeacher) updateDirCount("totalFormTeachers", -1);
+        CT.toast(teacherName + " removed", "ok");
+      } else {
+        var err = await res.json().catch(function () { return {}; });
+        CT.toast(err.error || err.message || "Failed to delete teacher", "bad");
+      }
+    } catch (e) {
+      CT.toast("Network error occurred", "bad");
+    } finally {
+      hideLoading();
+    }
+  }
+</script>
+</body>
+</html>

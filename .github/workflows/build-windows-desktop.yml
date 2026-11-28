@@ -378,17 +378,17 @@ jobs:
           $latestYml = (Resolve-Path "desktop/release/latest.yml").Path
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $notes = @'
-          CogniTara Studio __VER__ - Pure Monochrome Studio, Online Exam Portal Sync, Minimalist Exam & Score Cards & Branded Error Screens
+          CogniTara Studio __VER__ - Multi-Device LAN & Hotspot Fix, Exam Palette Auto-Scroll, Dedicated Admin People Pages & Monochrome Installer
 
           ### Downloads
-          - **Recommended Direct Installer:** `CogniTara-Studio-Setup-__VER__-x64.exe` - Borderless custom portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
+          - **Recommended Direct Installer:** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
           - **In-App Auto-Updater Channel:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically by CogniTara Studio's built-in updater).
 
           ### What's New & Fixed in __VER__
-          - **Pure Monochrome Desktop Studio & Exam Engine:** Unified calm pure black & warm cream-white interface across CogniTara Studio Desktop, Admin Control Center, Teacher Studio, Student Dashboard, Live Exam Room, and minimalist score cards.
-          - **Cleaner Licence-Only Desktop Experience:** Removed in-app Plans & Billing menus from Desktop Studio; schools purchase or renew on cognitara.net and activate cleanly with their Ed25519 licence key under Licence or directly on the Lock Screen.
-          - **School ID & Online Exam Portal Sync:** Backed-up school databases now power the 1:1 Online Exam Portal at `portal.cognitara.net`, with instant Admin Online Server On/Off control for teachers and students.
-          - **Custom Branded Error Screens & Stability:** Added bespoke monochrome 403, 404, 413, and 500 error pages to the local Flask server, clean JSON 404 handling for asset routes, strict Admin read-only exam oversight, hold-to-confirm destructive modals, and full security hardening (`@electron/fuses`, Terser minification, pinned Ed25519 key).
+          - **Multi-Device LAN & Hotspot Fix (Windows Firewall + Smart Adapter Auto-Heal):** Automatically skips VirtualBox (`192.168.56.x`), VMware, WSL, Docker, and VPN virtual adapters in favor of your real Wi-Fi, Ethernet, or Mobile Hotspot (`192.168.137.1`) address, registers inbound Windows Defender Firewall rules during setup, and adds an inline adapter switcher + one-click Firewall Allow control on the Studio Home screen.
+          - **Auto-Scrolling Exam Question Palette & Centered Reading Passage Modal:** The Question Navigator now scrolls smoothly as students progress (keeping e.g. Q29, Q30, Q31 centered in view), paired with a cleaner monochrome palette and a centered Reading Passage modal close button.
+          - **Dedicated Admin Teachers & Students Directory Pages:** Clicking Teachers or Students under People now opens full dedicated pages (`/admin/teachers` and `/admin/students`) showing complete details, KPIs, filters, and Add buttons on both the offline LAN server and `portal.cognitara.net`.
+          - **Pure Black & White Desktop Icon & Custom Installer:** Updated the CogniTara Studio app icon and custom Tauri setup wizard colors strictly to pure monochrome while preserving the exact wizard UI and animations.
           '@.Replace("__VER__", $pkgVer)
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

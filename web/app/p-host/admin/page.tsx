@@ -400,9 +400,9 @@ export default function AdminDashboardPage() {
             <strong className="tc-kpi__val">{students.length}</strong>
             <span className="tc-kpi__meta">
               Enrolled this session
-              <a href="#sec-students" style={{ marginLeft: "auto" }}>
+              <Link href="/admin/students" style={{ marginLeft: "auto" }}>
                 Roster <CtIco name="i-arrow-right" className="ct-ico--xs" />
-              </a>
+              </Link>
             </span>
           </div>
           <div className="tc-kpi">
@@ -410,9 +410,9 @@ export default function AdminDashboardPage() {
             <strong className="tc-kpi__val">{teachers.length}</strong>
             <span className="tc-kpi__meta">
               Faculty accounts
-              <a href="#sec-teachers" style={{ marginLeft: "auto" }}>
+              <Link href="/admin/teachers" style={{ marginLeft: "auto" }}>
                 Manage <CtIco name="i-arrow-right" className="ct-ico--xs" />
-              </a>
+              </Link>
             </span>
           </div>
           <div className="tc-kpi">
@@ -564,6 +564,9 @@ export default function AdminDashboardPage() {
                   placeholder="Search teacher or class..."
                 />
               </label>
+              <Link className="tc-btn tc-btn--ghost tc-btn--sm" href="/admin/teachers">
+                All Teachers
+              </Link>
               <Link className="tc-btn tc-btn--primary tc-btn--sm" href="/admin/add-teacher">
                 <CtIco name="i-plus" className="ct-ico--xs" />
                 Add Teacher
@@ -658,6 +661,9 @@ export default function AdminDashboardPage() {
                   placeholder="Search student, class, username..."
                 />
               </label>
+              <Link className="tc-btn tc-btn--ghost tc-btn--sm" href="/admin/students">
+                All Students
+              </Link>
               <Link className="tc-btn tc-btn--primary tc-btn--sm" href="/admin/add-student">
                 <CtIco name="i-plus" className="ct-ico--xs" />
                 Add Student

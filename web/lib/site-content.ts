@@ -15,6 +15,27 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.7.0",
+    date: "November 28, 2026",
+    title: "Multi-Device LAN & Hotspot Auto-Heal, Windows Firewall Setup, Exam Palette Auto-Scroll & Dedicated Admin People Pages",
+    summary:
+      "Major networking, exam room, and administration upgrade for CogniTara Studio Desktop and Online Portal: automatic detection away from virtual adapters like VirtualBox (192.168.56.1), automatic Windows Defender Firewall setup, auto-scrolling exam question palette, centered reading passage modal, dedicated Teachers and Students admin pages, and pure black-and-white monochrome desktop icon & installer.",
+    newItems: [
+      "Automatic LAN & Mobile Hotspot adapter ranking with live auto-heal away from VirtualBox/WSL/Docker/VPN virtual interfaces, plus a network adapter picker and one-click Windows Firewall Allow button right on the Studio Home card.",
+      "Dedicated Admin Teachers (/admin/teachers) and Students (/admin/students) directory pages on both the offline LAN server and portal.cognitara.net with full details, KPI strips, class/track filters, attempt resets, and Add Teacher / Add Student workflows.",
+      "Pure black-and-white monochrome CogniTara Studio desktop application icon and monochrome custom Windows setup wizard (both Dark and Light themes).",
+    ],
+    improvedItems: [
+      "Live Exam Room Question Navigator palette now automatically scrolls smoothly to keep the active question (such as Q29, Q30, Q31) centered in view with a cleaner monochrome legend and scrollbar.",
+      "Full Reading Passage (Read More) modal redesigned with a pixel-centered close icon, comfortable editorial reading typography, and a centered Close Passage button.",
+      "Windows installer now automatically registers Windows Defender Firewall inbound rules for the CogniTara exam engine across Private, Domain, and Public hotspot profiles.",
+    ],
+    fixedItems: [
+      "Fixed other devices on the same Wi-Fi or mobile hotspot being unable to reach CogniTara Studio when VirtualBox (192.168.56.1) was saved as the LAN IP or Windows Firewall blocked TCP port 5000.",
+      "Fixed Start/Stop action button hover text contrast in light and dark modes across Admin and Teacher tables.",
+    ],
+  },
+  {
     version: "v2.6.0",
     date: "November 28, 2026",
     title: "CogniTara Studio 2.6.0, Offline-Exact Online Exam Portal & Custom Branded Error Screens",

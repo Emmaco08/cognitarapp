@@ -75,7 +75,7 @@ export default function AdminEditStudentPage() {
         return;
       }
       showCtToast("Student profile updated.", "ok");
-      router.push("/admin#sec-students");
+      router.push("/admin/students");
     } finally {
       setSaving(false);
     }
@@ -95,7 +95,7 @@ export default function AdminEditStudentPage() {
               <Link href={`/admin/student/${studentId}`} className="tc-btn tc-btn--secondary">
                 View Academic Profile
               </Link>
-              <Link href="/admin#sec-students" className="tc-btn tc-btn--secondary">
+              <Link href="/admin/students" className="tc-btn tc-btn--secondary">
                 <CtIco name="i-arrow-left" className="ct-ico--sm" />
                 Back
               </Link>
@@ -162,7 +162,7 @@ export default function AdminEditStudentPage() {
                   </div>
                 </div>
                 <div className="af-foot">
-                  <Link href="/admin#sec-students" className="tc-btn tc-btn--ghost">
+                  <Link href="/admin/students" className="tc-btn tc-btn--ghost">
                     Cancel
                   </Link>
                   <button type="submit" className="tc-btn tc-btn--primary" disabled={saving}>

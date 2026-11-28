@@ -1,0 +1,305 @@
+{%- from '_ct_shell.html' import ico, person_avatar, ct_boot_script, admin_shell_start, shell_end with context -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>Students - {{ school_branding.school_name }} | CogniTara</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/PlusJakartaSans-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/GeistMono-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-admin-studio.css') }}">
+  {{ ct_boot_script() }}
+</head>
+<body class="ct-app ad-studio">
+{{ admin_shell_start(active='students', crumb='Students') }}
+      <header class="tc-head ct-animate-rise">
+        <div class="tc-head__txt">
+          <span class="tc-eyebrow">People</span>
+          <h1>Students</h1>
+          <p>Browse all approved students, inspect class and track placement, review exam performance, and manage accounts.</p>
+        </div>
+        <div class="tc-head__actions">
+          <a class="tc-btn tc-btn--secondary" href="{{ url_for('pending_students') }}">
+            {{ ico('i-clock', 'ct-ico--sm') }}Pending Approvals{% if pending_count %} ({{ pending_count }}){% endif %}
+          </a>
+          <a class="tc-btn tc-btn--primary" href="{{ url_for('add_student') }}">{{ ico('i-plus', 'ct-ico--sm') }}Add Student</a>
+        </div>
+      </header>
+
+      <section class="tc-kpi-strip" data-ct-stagger aria-label="Students overview numbers">
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Approved Students</span>
+          <strong class="tc-kpi__val" id="totalStudents" data-ct-count>{{ total_students }}</strong>
+          <span class="tc-kpi__meta">Active student roster</span>
+        </div>
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Pending Approvals</span>
+          <strong class="tc-kpi__val" data-ct-count>{{ pending_count }}</strong>
+          <span class="tc-kpi__meta">
+            {% if pending_count > 0 %}<span class="tc-pill tc-pill--warn">Action needed</span>{% else %}All caught up{% endif %}
+            <a href="{{ url_for('pending_students') }}" style="margin-left:auto">Review {{ ico('i-arrow-right', 'ct-ico--xs') }}</a>
+          </span>
+        </div>
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Active Classes</span>
+          <strong class="tc-kpi__val" data-ct-count>{{ classes_count }}</strong>
+          <span class="tc-kpi__meta">Classes with enrolled students</span>
+        </div>
+        <div class="tc-kpi">
+          <span class="tc-kpi__label">Completed Attempts</span>
+          <strong class="tc-kpi__val" data-ct-count>{{ total_attempts_count }}</strong>
+          <span class="tc-kpi__meta">
+            Recorded submissions
+            <a href="/admin/exam_attempts" style="margin-left:auto">History {{ ico('i-arrow-right', 'ct-ico--xs') }}</a>
+          </span>
+        </div>
+      </section>
+
+      <section class="tc-card" data-ct-reveal>
+        <div class="tc-card__head">
+          <div class="tc-card__title">
+            <h2>Students Directory</h2>
+            <p>Filter by class or track, view complete student profiles, reset exam attempts, or edit details.</p>
+          </div>
+          <div class="tc-card__tools">
+            <label class="tc-search">
+              {{ ico('i-search', 'ct-ico--sm') }}
+              <input type="search" id="dirStudentSearch" placeholder="Search name, @username, class..." oninput="filterStudentsDir()" aria-label="Search students">
+            </label>
+            <select class="ad-filter-select" id="dirStudentClass" onchange="filterStudentsDir()" aria-label="Filter students by class">
+              <option value="all">All Classes</option>
+              {% for cls in student_classes %}
+              <option value="{{ cls }}">{{ cls }}</option>
+              {% endfor %}
+            </select>
+            {% if student_specs|length > 1 %}
+            <select class="ad-filter-select" id="dirStudentSpec" onchange="filterStudentsDir()" aria-label="Filter students by track">
+              <option value="all">All Tracks</option>
+              {% for sp in student_specs %}
+              <option value="{{ sp }}">{{ sp }}</option>
+              {% endfor %}
+            </select>
+            {% endif %}
+            <a class="tc-btn tc-btn--primary tc-btn--sm" href="{{ url_for('add_student') }}">{{ ico('i-plus', 'ct-ico--xs') }}Add Student</a>
+          </div>
+        </div>
+
+        <div class="tc-table-wrap ct-table-wrap">
+          {% if students %}
+          <table class="tc-table ad-dash-table" id="studentsDirTable" data-ct-paginate="15" data-ct-paginate-sizes="15,30,50">
+            <thead>
+              <tr>
+                <th style="min-width:220px">Student</th>
+                <th style="width:165px">Class &amp; Track</th>
+                <th style="min-width:240px">Exam Performance</th>
+                <th style="width:245px">Reset Attempt</th>
+                <th style="width:185px;text-align:right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for student in students %}
+              {% set st_name = student.full_name if student.full_name else student.username %}
+              {% set st_spec = (student.specialisation or 'General') if student.specialisation is defined else 'General' %}
+              {% set student_scores = get_scores(student.id) %}
+              {% set st_avg = get_student_average(student.id) %}
+              <tr
+                class="student-row"
+                id="student-row-{{ student.id }}"
+                data-class="{{ student.class or '' }}"
+                data-spec="{{ st_spec }}"
+                data-search="{{ st_name|lower }} {{ (student.username or '')|lower }} {{ (student.class or '')|lower }} {{ st_spec|lower }}"
+              >
+                <td class="student-username">
+                  <a class="tc-user-cell" href="/admin/student/{{ student.id }}">
+                    {{ person_avatar(student.photo, st_name, 'sm', '', 'uploads') }}
+                    <span>
+                      <strong class="row-title">{{ st_name }}</strong>
+                      <span class="tc-mono row-sub">@{{ student.username }} · #{{ student.id }}</span>
+                    </span>
+                  </a>
+                </td>
+                <td class="student-class">
+                  <div class="ad-class-stack">
+                    <span class="ad-class-tag">{{ student.class or 'Unassigned' }}</span>
+                    {% if st_spec and st_spec != 'General' %}
+                    <span class="ad-class-tag ad-class-tag--muted">{{ st_spec }}</span>
+                    {% endif %}
+                  </div>
+                </td>
+                <td id="exams-cell-{{ student.id }}">
+                  {% if student_scores %}
+                    <div class="ad-stu-perf">
+                      {% set avg_val = st_avg|float if st_avg is not none else 0 %}
+                      <span class="ad-stu-avg {% if avg_val >= 70 %}ad-stu-avg--ok{% elif avg_val >= 50 %}ad-stu-avg--warn{% else %}ad-stu-avg--bad{% endif %}">{{ "%.0f"|format(avg_val) }}% avg</span>
+                      <span class="tc-mono" style="font-size:12px;color:var(--tc-ink-3)">{{ student_scores|length }} exam{% if student_scores|length != 1 %}s{% endif %}</span>
+                      {% for score in student_scores[:2] %}
+                        {% set score_data = get_score_details(student.id, score.exam_id) %}
+                        <span class="ad-stu-chip" id="exam-tag-{{ student.id }}-{{ score.exam_id }}" title="{{ score.exam_name }}"><span class="ad-stu-chip__name">{{ score.exam_name }}</span><b>{% if score_data %}{{ score_data.score }}/{{ score_data.total }}{% else %}0/0{% endif %}</b></span>
+                      {% endfor %}
+                      {% if student_scores|length > 2 %}
+                      <a href="/admin/student/{{ student.id }}" class="tc-mono" style="font-size:11.5px;color:var(--ct-accent);font-weight:600">+{{ student_scores|length - 2 }} more</a>
+                      {% endif %}
+                    </div>
+                  {% else %}
+                    <span style="color:var(--tc-ink-3);font-size:12.5px">No exams completed</span>
+                  {% endif %}
+                </td>
+                <td class="reset-cell" id="reset-cell-{{ student.id }}">
+                  {% if student_scores %}
+                    <div class="ad-reset-wrap">
+                      <select class="ad-reset-select" id="reset-select-{{ student.id }}" aria-label="Select exam to reset for {{ st_name }}">
+                        {% for score in student_scores %}
+                        <option value="{{ score.exam_id }}">{{ score.exam_name }}</option>
+                        {% endfor %}
+                      </select>
+                      <button type="button" class="tc-btn tc-btn--secondary tc-btn--sm" onclick="resetDirStudentExam({{ student.id }}, {{ st_name|tojson|forceescape }})">
+                        {{ ico('i-undo', 'ct-ico--xs') }}Reset
+                      </button>
+                    </div>
+                  {% else %}
+                    <span style="color:var(--tc-ink-3)">-</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="tc-actions row-actions">
+                    <a class="tc-btn tc-btn--ghost tc-btn--sm" href="/admin/student/{{ student.id }}" title="View student profile">Profile</a>
+                    <a class="tc-btn tc-btn--secondary tc-btn--sm" href="{{ url_for('edit_student', student_id=student.id) }}">Edit</a>
+                    <button
+                      type="button"
+                      class="tc-btn tc-btn--ghost tc-btn--icon"
+                      style="color:var(--tc-bad)"
+                      onclick="deleteDirStudent({{ student.id }}, {{ st_name|tojson|forceescape }})"
+                      title="Delete student"
+                      aria-label="Delete {{ st_name }}"
+                    >{{ ico('i-trash', 'ct-ico--sm') }}</button>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          <div class="tc-empty">
+            <span class="tc-empty__ico">{{ ico('i-users') }}</span>
+            <strong>No students added yet</strong>
+            <p>Add approved student accounts directly or approve self-registrations from Pending Approvals.</p>
+            <a class="tc-btn tc-btn--primary" href="{{ url_for('add_student') }}" style="margin-top:6px">{{ ico('i-plus', 'ct-ico--sm') }}Add First Student</a>
+          </div>
+          {% endif %}
+        </div>
+      </section>
+
+{{ shell_end(role='admin') }}
+<script>
+  function showLoading() {
+    var el = document.getElementById("loadingOverlay");
+    if (el) el.classList.add("is-open");
+  }
+  function hideLoading() {
+    var el = document.getElementById("loadingOverlay");
+    if (el) el.classList.remove("is-open");
+  }
+  function updateDirCount(id, delta) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = String(Math.max(0, (parseInt(el.textContent, 10) || 0) + delta));
+  }
+  function filterStudentsDir() {
+    var q = (document.getElementById("dirStudentSearch").value || "").trim().toLowerCase();
+    var cls = document.getElementById("dirStudentClass").value || "all";
+    var specEl = document.getElementById("dirStudentSpec");
+    var spec = specEl ? (specEl.value || "all") : "all";
+    var tbl = document.getElementById("studentsDirTable");
+    if (!tbl) return;
+    tbl.querySelectorAll("tbody .student-row").forEach(function (row) {
+      var hay = row.getAttribute("data-search") || "";
+      var matchQ = !q || hay.indexOf(q) > -1;
+      var matchC = cls === "all" || (row.getAttribute("data-class") || "") === cls;
+      var matchS = spec === "all" || (row.getAttribute("data-spec") || "") === spec;
+      row.dataset.ctFilteredOut = (matchQ && matchC && matchS) ? "0" : "1";
+    });
+    if (tbl._ctRepaginate) tbl._ctRepaginate(true);
+  }
+  async function resetDirStudentExam(studentId, studentName) {
+    var sel = document.getElementById("reset-select-" + studentId);
+    if (!sel || !sel.value) return;
+    var examId = sel.value;
+    var examName = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : "this exam";
+    var ok = await CT.confirm({
+      title: "Reset exam attempt",
+      message: "Clears the existing submission so this student can sit the examination again from the beginning.",
+      subject: { label: studentName, value: examName },
+      tone: "warn",
+      confirmText: "Reset attempt"
+    });
+    if (!ok) return;
+    showLoading();
+    try {
+      var res = await fetch("/admin/reset_exam/" + studentId + "/" + examId, {
+        headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" }
+      });
+      if (res.ok) {
+        var opt = sel.querySelector('option[value="' + examId + '"]');
+        if (opt) opt.remove();
+        if (sel.options.length === 0) {
+          var rc = document.getElementById("reset-cell-" + studentId);
+          if (rc) rc.innerHTML = '<span style="color:var(--tc-ink-3)">-</span>';
+        }
+        var tag = document.getElementById("exam-tag-" + studentId + "-" + examId);
+        if (tag) tag.remove();
+        CT.toast("Reset " + examName + " for " + studentName, "ok");
+      } else {
+        var err = await res.json().catch(function () { return {}; });
+        CT.toast(err.error || err.message || "Failed to reset exam", "bad");
+      }
+    } catch (e) {
+      CT.toast("Network error occurred", "bad");
+    } finally {
+      hideLoading();
+    }
+  }
+  async function deleteDirStudent(studentId, studentName) {
+    var ok = await CT.confirm({
+      title: "Delete student record",
+      message: "This permanently deletes the student account and all of their recorded exam scores.",
+      subject: { label: "Student", value: studentName, meta: "#" + studentId },
+      tone: "danger",
+      confirmText: "Delete student"
+    });
+    if (!ok) return;
+    showLoading();
+    try {
+      var res = await fetch("/admin/delete_student/" + studentId, {
+        method: "POST",
+        headers: { "X-CSRFToken": window.CSRF_TOKEN, "Content-Type": "application/json" }
+      });
+      if (res.ok) {
+        var row = document.getElementById("student-row-" + studentId);
+        if (row) {
+          row.classList.add("fade-out");
+          setTimeout(function () {
+            if (row.parentNode) row.remove();
+            var tbl = document.getElementById("studentsDirTable");
+            if (tbl && tbl._ctRepaginate) tbl._ctRepaginate(false);
+          }, CT.reducedMotion && CT.reducedMotion() ? 0 : 240);
+        }
+        updateDirCount("totalStudents", -1);
+        CT.toast(studentName + " deleted", "ok");
+      } else {
+        var err = await res.json().catch(function () { return {}; });
+        CT.toast(err.error || err.message || "Failed to delete student", "bad");
+      }
+    } catch (e) {
+      CT.toast("Network error occurred", "bad");
+    } finally {
+      hideLoading();
+    }
+  }
+</script>
+</body>
+</html>

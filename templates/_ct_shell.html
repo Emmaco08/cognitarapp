@@ -147,8 +147,8 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
 
       <nav class="ct-nav" aria-label="People">
         <span class="ct-nav__label">People</span>
-        <a class="ct-nav__link{% if active == 'teachers' %} is-active{% endif %}" data-nav-key="teachers" href="/admin#sec-teachers">{{ ico('i-teacher') }}<span class="ct-nav__text">Teachers</span></a>
-        <a class="ct-nav__link{% if active == 'students' %} is-active{% endif %}" data-nav-key="students" href="/admin#sec-students">{{ ico('i-users') }}<span class="ct-nav__text">Students</span></a>
+        <a class="ct-nav__link{% if active == 'teachers' %} is-active{% endif %}" data-nav-key="teachers" href="/admin/teachers">{{ ico('i-teacher') }}<span class="ct-nav__text">Teachers</span></a>
+        <a class="ct-nav__link{% if active == 'students' %} is-active{% endif %}" data-nav-key="students" href="/admin/students">{{ ico('i-users') }}<span class="ct-nav__text">Students</span></a>
         <a class="ct-nav__link{% if active == 'approvals' %} is-active{% endif %}" data-nav-key="approvals" href="/admin/pending_students">{{ ico('i-clock') }}<span class="ct-nav__text">Approvals</span>{% if _counts.pending_count %}<span class="ct-nav__badge ct-nav__badge--warn">{{ _counts.pending_count }}</span>{% endif %}</a>
         <a class="ct-nav__link{% if active == 'add_admin' %} is-active{% endif %}" data-nav-key="add_admin" href="/admin/add_admin">{{ ico('i-shield') }}<span class="ct-nav__text">Administrators</span></a>
       </nav>
@@ -383,9 +383,9 @@ document.addEventListener("DOMContentLoaded", function () {
     { label: "Exam Control Center", hint: "Oversight & status", icon: "i-live", go: "/admin/exams-management" },
     { label: "Live Support & Pause", hint: "Invigilation", icon: "i-activity", go: "/admin/exam_technical_support" },
     { label: "Common Entrance", hint: "Admissions", icon: "i-door", go: "/admin/common-entrance" },
-    { label: "Teachers Directory", hint: "People", icon: "i-teacher", go: "/admin#sec-teachers" },
+    { label: "Teachers Directory", hint: "People", icon: "i-teacher", go: "/admin/teachers" },
     { label: "Add Teacher", hint: "Register faculty", icon: "i-plus", go: "/admin/add_teacher" },
-    { label: "Students Directory", hint: "People", icon: "i-users", go: "/admin#sec-students" },
+    { label: "Students Directory", hint: "People", icon: "i-users", go: "/admin/students" },
     { label: "Add Student", hint: "Register student", icon: "i-plus", go: "/admin/add_student" },
     { label: "Pending Student Approvals", hint: "People", icon: "i-clock", go: "/admin/pending_students" },
     { label: "Administrators", hint: "Manage admins", icon: "i-shield", go: "/admin/add_admin" },

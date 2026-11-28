@@ -433,13 +433,13 @@ body.tc-studio .ct-btn--primary:hover {
   border-color: transparent;
   color: var(--tc-ok) !important;
 }
-.tc-btn--ok:hover { background: var(--tc-ok); color: #151517 !important; border-color: transparent; }
+.tc-btn--ok:hover { background: var(--tc-ok); color: var(--tc-cta-ink) !important; border-color: transparent; }
 .tc-btn--danger-soft {
   background: var(--tc-bad-soft);
   border-color: transparent;
   color: var(--tc-bad) !important;
 }
-.tc-btn--danger-soft:hover { background: var(--tc-bad); color: #FFFFFF !important; border-color: transparent; }
+.tc-btn--danger-soft:hover { background: var(--tc-bad); color: var(--tc-cta-ink) !important; border-color: transparent; }
 .tc-btn--icon {
   width: 30px;
   height: 30px;

@@ -29,7 +29,7 @@ export default function AdminStudentProfilePage() {
   return (
     <div className="ct-app ad-studio">
       <AdminShell active="students" crumb="Student Profile" school={school}>
-        <StudentProfileView studentId={studentId} backHref="/admin#sec-students" backLabel="Students Directory" />
+        <StudentProfileView studentId={studentId} backHref="/admin/students" backLabel="Students Directory" />
       </AdminShell>
     </div>
   );

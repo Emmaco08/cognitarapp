@@ -41,6 +41,150 @@ from cognitara.extensions import limiter
 from flask_limiter.util import get_remote_address
 admin_users_bp = Blueprint('admin_users', __name__)
 
+
+@admin_users_bp.route("/admin/teachers")
+def admin_teachers():
+    if "admin_id" not in session:
+        return redirect("/")
+
+    conn = get_db_connection()
+    try:
+        rows = conn.execute("SELECT * FROM teachers ORDER BY id DESC").fetchall()
+
+        assignments_by_teacher = {}
+        try:
+            a_rows = conn.execute("""
+                SELECT teacher_id, class_name, specialisation
+                FROM teacher_class_assignments
+                ORDER BY class_name ASC, specialisation ASC
+            """).fetchall()
+            for ar in a_rows:
+                tid = ar["teacher_id"]
+                assignments_by_teacher.setdefault(tid, []).append({
+                    "class_name": (ar["class_name"] or "").strip(),
+                    "specialisation": (ar["specialisation"] or "General").strip() or "General",
+                })
+        except sqlite3.OperationalError:
+            pass
+
+        exams_by_teacher = {}
+        try:
+            e_rows = conn.execute("""
+                SELECT teacher_id, COUNT(*) AS cnt
+                FROM exams
+                WHERE teacher_id IS NOT NULL
+                GROUP BY teacher_id
+            """).fetchall()
+            for er in e_rows:
+                exams_by_teacher[er["teacher_id"]] = int(er["cnt"] or 0)
+        except sqlite3.OperationalError:
+            pass
+
+        teachers = []
+        all_classes = set()
+        form_teachers_count = 0
+        total_authored_exams = 0
+
+        for r in rows:
+            td = dict(r)
+            tid = td["id"]
+            if not td.get("photo"):
+                td["photo"] = "default.png"
+            t_assigns = assignments_by_teacher.get(tid, [])
+            cls_list = []
+            spec_list = []
+            for a in t_assigns:
+                if a["class_name"] and a["class_name"] not in cls_list:
+                    cls_list.append(a["class_name"])
+                if a["specialisation"] and a["specialisation"] not in spec_list:
+                    spec_list.append(a["specialisation"])
+            primary_cls = (td.get("class") or "").strip()
+            if not cls_list and primary_cls:
+                cls_list = [primary_cls]
+            if not spec_list:
+                spec_list = ["General"]
+
+            for c in cls_list:
+                all_classes.add(c)
+            form_cls = (td.get("class_teacher_of") or "").strip()
+            if form_cls:
+                form_teachers_count += 1
+                all_classes.add(form_cls)
+
+            authored = exams_by_teacher.get(tid, 0)
+            total_authored_exams += authored
+
+            td["display_name"] = (td.get("full_name") or "").strip() or td.get("username") or "Teacher"
+            td["assigned_classes"] = cls_list
+            td["assigned_specs"] = spec_list
+            td["class_teacher_of"] = form_cls
+            td["exams_count"] = authored
+            teachers.append(td)
+
+        teacher_classes = sorted(all_classes)
+        return render_template(
+            "admin_teachers.html",
+            teachers=teachers,
+            teacher_classes=teacher_classes,
+            total_teachers=len(teachers),
+            form_teachers_count=form_teachers_count,
+            classes_covered=len(teacher_classes),
+            total_authored_exams=total_authored_exams,
+        )
+    finally:
+        conn.close()
+
+
+@admin_users_bp.route("/admin/students")
+def admin_students():
+    if "admin_id" not in session:
+        return redirect("/")
+
+    conn = get_db_connection()
+    try:
+        students = conn.execute(
+            "SELECT * FROM students WHERE status='approved' ORDER BY id DESC"
+        ).fetchall()
+
+        pending_row = conn.execute(
+            "SELECT COUNT(*) AS count FROM pending_registrations WHERE status='pending'"
+        ).fetchone()
+        pending_count = int(pending_row["count"] or 0) if pending_row else 0
+
+        try:
+            attempts_row = conn.execute(
+                "SELECT COUNT(*) AS count FROM scores WHERE submitted = 1"
+            ).fetchone()
+            total_attempts_count = int(attempts_row["count"] or 0) if attempts_row else 0
+        except sqlite3.OperationalError:
+            attempts_row = conn.execute("SELECT COUNT(*) AS count FROM scores").fetchone()
+            total_attempts_count = int(attempts_row["count"] or 0) if attempts_row else 0
+
+        student_classes = sorted({
+            (s["class"] or "").strip()
+            for s in students
+            if s["class"] and str(s["class"]).strip()
+        })
+        student_specs = sorted({
+            (s["specialisation"] or "General").strip() or "General"
+            for s in students
+            if "specialisation" in s.keys()
+        })
+
+        return render_template(
+            "admin_students.html",
+            students=students,
+            student_classes=student_classes,
+            student_specs=student_specs,
+            total_students=len(students),
+            pending_count=pending_count,
+            classes_count=len(student_classes),
+            total_attempts_count=total_attempts_count,
+        )
+    finally:
+        conn.close()
+
+
 @admin_users_bp.route("/admin/pending_students")
 def pending_students():
     if "admin_id" not in session:
@@ -234,7 +378,7 @@ def edit_teacher(teacher_id):
             
             log_action("Admin", session["username"], f"Updated teacher '{full_name}' (@{teacher_dict['username']})", conn=conn)
             conn.commit()
-            return redirect("/admin#sec-teachers")
+            return redirect("/admin/teachers")
         
         return render_template("edit_teacher.html", 
                                teacher=teacher_dict, 
@@ -307,7 +451,7 @@ def edit_student(student_id):
             
             log_action("Admin", session.get("username", "admin"), f"Updated student '{username}'", conn=conn)
             conn.commit()
-            return redirect("/admin#sec-students")
+            return redirect("/admin/students")
         
         return render_template("edit_student.html", student=student_dict)
     finally:
@@ -351,7 +495,7 @@ def add_student():
         log_action("Admin", session.get("username", "admin"), f"Created student '{full_name}' (@{username}, {class_name})", conn=conn)
         conn.commit()
         conn.close()
-        return redirect("/admin#sec-students")
+        return redirect("/admin/students")
     return render_template("add_student.html", error=None)
 
 
@@ -440,7 +584,7 @@ def add_teacher():
         log_action("Admin", session.get("username", "admin"), f"Created teacher '{full_name}' (@{username})", conn=conn)
         conn.commit()
         conn.close()
-        return redirect("/admin#sec-teachers")
+        return redirect("/admin/teachers")
     
     return render_template("add_teacher.html", error=None)
 

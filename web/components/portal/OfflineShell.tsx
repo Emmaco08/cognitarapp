@@ -194,7 +194,9 @@ function OfflineShellBase({
       { label: "Exam Control Center", hint: "Oversight & status", icon: "i-live", href: "/admin/exams-management" },
       { label: "Add Examination", hint: "Create & build questions", icon: "i-file-plus", href: "/admin/add-exam" },
       { label: "Live Support & Pause", hint: "Invigilation", icon: "i-activity", href: "/admin/support" },
+      { label: "Teachers Directory", hint: "People", icon: "i-teacher", href: "/admin/teachers" },
       { label: "Add Teacher", hint: "Full-page registration", icon: "i-plus", href: "/admin/add-teacher" },
+      { label: "Students Directory", hint: "People", icon: "i-users", href: "/admin/students" },
       { label: "Add Student", hint: "Full-page registration", icon: "i-plus", href: "/admin/add-student" },
       { label: "Pending Student Approvals", hint: "People", icon: "i-clock", href: "/admin/pending-students" },
       { label: "Administrators", hint: "Manage admins", icon: "i-shield", href: "/admin/add-admin" },
@@ -395,10 +397,10 @@ function OfflineShellBase({
 
                 <nav className="ct-nav" aria-label="People">
                   <span className="ct-nav__label">People</span>
-                  <Link className={`ct-nav__link${active === "teachers" ? " is-active" : ""}`} href="/admin#sec-teachers" onClick={() => setDrawerOpen(false)}>
+                  <Link className={`ct-nav__link${active === "teachers" ? " is-active" : ""}`} href="/admin/teachers" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-teacher" /><span className="ct-nav__text">Teachers</span>
                   </Link>
-                  <Link className={`ct-nav__link${active === "students" ? " is-active" : ""}`} href="/admin#sec-students" onClick={() => setDrawerOpen(false)}>
+                  <Link className={`ct-nav__link${active === "students" ? " is-active" : ""}`} href="/admin/students" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-users" /><span className="ct-nav__text">Students</span>
                   </Link>
                   <Link className={`ct-nav__link${active === "approvals" ? " is-active" : ""}`} href="/admin/pending-students" onClick={() => setDrawerOpen(false)}>

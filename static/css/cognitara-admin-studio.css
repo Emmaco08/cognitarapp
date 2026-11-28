@@ -1116,6 +1116,151 @@ body.ad-studio.ad-ecc .mod-box {
   border-radius: 16px !important;
 }
 
+/* Shared Admin Directory Tables (Dashboard, Teachers, Students) */
+.ad-dash-table th {
+  text-align: left;
+  padding: 0 16px;
+  height: 42px;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--tc-ink-3);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.ad-dash-table td {
+  padding: 13px 16px;
+  vertical-align: middle;
+}
+.ad-dash-table th:first-child,
+.ad-dash-table td:first-child { padding-left: 22px; }
+.ad-dash-table th:last-child,
+.ad-dash-table td:last-child { padding-right: 22px; text-align: right; }
+.ad-dash-table th.is-center,
+.ad-dash-table td.is-center { text-align: center; }
+.ad-dash-table td:last-child .tc-actions { justify-content: flex-end; }
+.ad-filter-select {
+  height: 36px;
+  padding: 0 30px 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--tc-line-2);
+  background: var(--tc-surface-2);
+  color: var(--tc-ink);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.ad-filter-select:hover,
+.ad-filter-select:focus {
+  border-color: var(--ct-accent-line);
+  outline: none;
+}
+.ad-stu-perf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ad-stu-avg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-family: var(--ct-mono);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--tc-line-2);
+  background: var(--tc-surface-2);
+  color: var(--tc-ink);
+}
+.ad-stu-avg--ok { background: var(--tc-surface-2); border-color: var(--tc-line-3); color: var(--tc-ink); }
+.ad-stu-avg--warn { background: var(--tc-surface-2); border-color: var(--tc-line-2); color: var(--tc-ink-2); }
+.ad-stu-avg--bad { background: var(--tc-bad-soft); border-color: var(--tc-bad-line); color: var(--tc-bad); }
+.ad-stu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--tc-surface-2);
+  border: 1px solid var(--tc-line);
+  font-size: 11.5px;
+  color: var(--tc-ink-2);
+  max-width: 225px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ad-stu-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ad-stu-chip b {
+  font-family: var(--ct-mono);
+  color: var(--tc-ink);
+  font-weight: 650;
+  flex-shrink: 0;
+}
+.ad-reset-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 245px;
+}
+.ad-reset-select {
+  height: 30px;
+  max-width: 168px;
+  padding: 0 24px 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--tc-line-2);
+  background: var(--tc-surface-2);
+  color: var(--tc-ink);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.ad-reset-select:focus { outline: none; border-color: var(--ct-accent-line); }
+.ad-class-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.ad-class-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--tc-line-2);
+  background: var(--tc-surface-2);
+  color: var(--tc-ink);
+  font-family: var(--ct-mono);
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.ad-class-tag--muted {
+  color: var(--tc-ink-2);
+  border-color: var(--tc-line);
+  background: transparent;
+}
+.ad-class-tag--form {
+  background: var(--tc-cta-bg);
+  color: var(--tc-cta-ink);
+  border-color: transparent;
+  font-weight: 620;
+}
+.ad-dir-count {
+  font-family: var(--ct-mono);
+  font-size: 12px;
+  color: var(--tc-ink-3);
+  white-space: nowrap;
+}
+
 /* Mobile Flex & Grid Safety */
 body.ad-studio .tc-card__tools { max-width: 100%; flex-shrink: 1; }
 body.ad-studio .tc-search { max-width: 100%; }
@@ -1133,3 +1278,4 @@ body.ad-studio .tc-search input { max-width: 100%; }
   .ad-kpi-3 .tc-kpi:nth-child(3) { grid-column: 1 / -1; border-right: 0; border-top: 1px solid var(--tc-line); }
   body.ad-studio .ct-content { padding: 20px 16px 48px !important; }
 }
+

@@ -98,7 +98,7 @@ export default function AdminAddStudentPage() {
         return;
       }
       showCtToast(json.message || "Student registered.", "ok");
-      router.push("/admin#sec-students");
+      router.push("/admin/students");
     } finally {
       setSaving(false);
     }
@@ -117,7 +117,7 @@ export default function AdminAddStudentPage() {
               <p>Add an approved student directly to the examination roster.</p>
             </div>
             <div className="tc-head__actions">
-              <Link href="/admin#sec-students" className="tc-btn tc-btn--secondary">
+              <Link href="/admin/students" className="tc-btn tc-btn--secondary">
                 <CtIco name="i-arrow-left" className="ct-ico--sm" />
                 Students Directory
               </Link>
@@ -272,7 +272,7 @@ export default function AdminAddStudentPage() {
               </div>
 
               <div className="af-foot">
-                <Link href="/admin#sec-students" className="tc-btn tc-btn--ghost">
+                <Link href="/admin/students" className="tc-btn tc-btn--ghost">
                   Cancel
                 </Link>
                 <button

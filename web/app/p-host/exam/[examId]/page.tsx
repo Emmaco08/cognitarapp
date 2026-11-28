@@ -435,6 +435,32 @@ export default function PortalExamRoomPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [questions.length, currentQuestion, result, submitConfirmOpen, isPaused, calcOpen, passageModal, selectOption]);
 
+  // Close Reading Passage modal on Escape
+  useEffect(() => {
+    if (!passageModal) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPassageModal(null);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [passageModal]);
+
+  // Keep active question centered inside Question Navigator palette as student progresses
+  useEffect(() => {
+    if (!questions.length) return;
+    const raf = window.requestAnimationFrame(() => {
+      const palette = document.getElementById("questionPalette");
+      if (!palette) return;
+      const activeBtn = palette.querySelector<HTMLElement>(".palette-btn.current");
+      if (!activeBtn) return;
+      const targetTop = activeBtn.offsetTop - palette.clientHeight / 2 + activeBtn.offsetHeight / 2;
+      const maxScroll = Math.max(0, palette.scrollHeight - palette.clientHeight);
+      const clamped = Math.max(0, Math.min(maxScroll, targetTop));
+      palette.scrollTo({ top: clamped, behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [currentIdx, questions.length, activeSection]);
+
   const answeredCount = useMemo(
     () => questions.filter((q) => Boolean(answers[String(q.local_id)])).length,
     [questions, answers]
@@ -782,7 +808,7 @@ export default function PortalExamRoomPage() {
                     <button
                       key={q.local_id}
                       type="button"
-                      className={`palette-btn ${isCurr ? "current" : isAns ? "answered" : "unanswered"}`}
+                      className={`palette-btn ${isAns ? "answered" : "unanswered"}${isCurr ? " current" : ""}`}
                       onClick={() => setCurrentIdx(idx)}
                     >
                       {idx + 1}
@@ -1044,14 +1070,19 @@ export default function PortalExamRoomPage() {
         >
           <div className="passage-modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="passage-modal-header">
-              <h4 className="passage-modal-title">{passageModal.name}</h4>
+              <h4 className="passage-modal-title">
+                <CtIco name="i-book" className="ct-ico--sm" />
+                <span>{passageModal.name || "Full Reading Passage"}</span>
+              </h4>
               <button
                 type="button"
                 className="passage-modal-close"
                 onClick={() => setPassageModal(null)}
                 aria-label="Close Passage"
               >
-                &times;
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
               </button>
             </div>
             <div className="passage-modal-body">
@@ -1060,10 +1091,10 @@ export default function PortalExamRoomPage() {
             <div className="passage-modal-footer">
               <button
                 type="button"
-                className="ct-btn ct-btn--soft"
+                className="passage-modal-done-btn"
                 onClick={() => setPassageModal(null)}
               >
-                Close
+                Close Passage
               </button>
             </div>
           </div>

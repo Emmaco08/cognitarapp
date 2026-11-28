@@ -51,7 +51,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.6.0",
+    version: "2.7.0",
     activeView: "home",
     cloudAccount: null,
     updateState: null
@@ -323,6 +323,9 @@
     if (data.adapters && data.adapters.length) {
       state.adapters = data.adapters;
       state.ip = (data.network && data.network.selectedLanIp) || state.adapters[0].ip;
+    }
+    if (data.firewall) {
+      state.firewall = data.firewall;
     }
     if (data.network && data.network.hostname) {
       state.hostname = data.network.hostname;
@@ -1120,12 +1123,134 @@
       buildQr($("#onbQr"), addr());
     }, REDUCED ? 0 : 800 + adapters.length * 180);
   }
+  function renderHomeNetwork() {
+    var netRow = $("#homeNetRow");
+    var sel = $("#homeAdapterSelect");
+    var warn = $("#homeNetWarn");
+    var warnTxt = $("#homeNetWarnText");
+    var adapters = Array.isArray(state.adapters) ? state.adapters : [];
+    var realAdapters = adapters.filter(function (a) { return !a.muted; });
+    var currentAdapter = adapters.find(function (a) { return a.ip === state.ip; }) || null;
+
+    if (sel && netRow) {
+      if (adapters.length > 0) {
+        var sig = adapters.map(function (a) { return a.ip + "|" + a.name + "|" + (a.muted ? "1" : "0"); }).join(";");
+        if (sel.dataset.sig !== sig) {
+          sel.dataset.sig = sig;
+          sel.innerHTML = adapters.map(function (a) {
+            var label = a.name + " (" + a.ip + ")" + (a.muted ? " [Virtual]" : a.recommended ? " [Recommended]" : "");
+            return "<option value='" + esc(a.ip) + "'>" + esc(label) + "</option>";
+          }).join("");
+        }
+        sel.value = state.ip;
+        netRow.hidden = adapters.length <= 1 && realAdapters.length === 1;
+      } else {
+        netRow.hidden = true;
+      }
+    }
+
+    if (warn && warnTxt) {
+      if (realAdapters.length === 0) {
+        warn.hidden = false;
+        warnTxt.textContent = "No Wi-Fi or Hotspot network found (" + state.ip + " only works on this PC). Connect to Wi-Fi or a mobile hotspot, then click Refresh.";
+      } else if (currentAdapter && currentAdapter.muted) {
+        warn.hidden = false;
+        warnTxt.textContent = currentAdapter.ip + " is a virtual adapter that phones/laptops cannot reach. Switch to " + realAdapters[0].name + " (" + realAdapters[0].ip + ") above.";
+      } else {
+        warn.hidden = true;
+      }
+    }
+  }
+
+  function renderFirewallStatus(fw) {
+    var row = $("#homeFwRow");
+    var txt = $("#homeFwText");
+    var btn = $("#homeAllowFwBtn");
+    if (!row || !txt || !btn) return;
+    if (!fw || !fw.supported) {
+      row.hidden = true;
+      return;
+    }
+    row.hidden = false;
+    row.classList.toggle("is-blocked", !fw.allowed);
+    txt.textContent = fw.message || (fw.allowed ? "Windows Firewall open for Wi-Fi & Hotspot" : "Windows Firewall may block other devices");
+    btn.hidden = Boolean(fw.allowed);
+  }
+
   function syncAddr(draw) {
     $("#onbAddr").textContent = addr();
     $("#homeAddr").textContent = addr();
     $("#homeAltAddr").textContent = "http://" + state.hostname + ":" + state.port;
+    if (state.server === "running") {
+      setHeaderStatus("running", "Server running", state.ip + ":" + state.port);
+    }
     if (draw) { buildQr($("#onbQr"), addr()); flash($("#onbAddr")); }
     renderQr($("#homeQr"), addr(), false);
+    renderHomeNetwork();
+    renderFirewallStatus(state.firewall);
+  }
+
+  var homeAdapterSelectEl = $("#homeAdapterSelect");
+  if (homeAdapterSelectEl) {
+    homeAdapterSelectEl.addEventListener("change", async function () {
+      var nextIp = this.value;
+      if (!nextIp) return;
+      state.ip = nextIp;
+      syncAddr(false);
+      flash($("#homeAddr"));
+      if (bridge && bridge.selectLanIp) {
+        await bridge.selectLanIp(nextIp).catch(function () {});
+      } else if (bridge) {
+        await bridge.updateSettings({ selectedLanIp: nextIp }).catch(function () {});
+      }
+      toast("Student address updated to " + addr());
+    });
+  }
+
+  var homeNetRefreshBtn = $("#homeNetRefreshBtn");
+  if (homeNetRefreshBtn) {
+    homeNetRefreshBtn.addEventListener("click", async function () {
+      if (!bridge || !bridge.refreshNetwork) return;
+      homeNetRefreshBtn.disabled = true;
+      try {
+        var res = await bridge.refreshNetwork();
+        if (res && res.ok) {
+          if (Array.isArray(res.adapters) && res.adapters.length) state.adapters = res.adapters;
+          if (res.selectedLanIp) state.ip = res.selectedLanIp;
+          if (res.firewall) state.firewall = res.firewall;
+          syncAddr(false);
+          flash($("#homeAddr"));
+          toast(res.hasRealNetwork ? ("Connected network: " + addr()) : "No Wi-Fi or Hotspot found yet");
+        }
+      } catch (e) {
+        toast("Could not refresh network adapters");
+      } finally {
+        homeNetRefreshBtn.disabled = false;
+      }
+    });
+  }
+
+  var homeAllowFwBtn = $("#homeAllowFwBtn");
+  if (homeAllowFwBtn) {
+    homeAllowFwBtn.addEventListener("click", async function () {
+      if (!bridge || !bridge.allowWindowsFirewall) return;
+      homeAllowFwBtn.disabled = true;
+      var oldLabel = homeAllowFwBtn.textContent;
+      homeAllowFwBtn.textContent = "Opening...";
+      try {
+        var res = await bridge.allowWindowsFirewall();
+        if (res && res.status) {
+          state.firewall = res.status;
+          renderFirewallStatus(res.status);
+        }
+        toast((res && res.message) || (res && res.ok ? "Windows Firewall opened for student devices" : "Could not update Windows Firewall"));
+      } catch (e) {
+        toast("Could not update Windows Firewall");
+      } finally {
+        homeAllowFwBtn.disabled = false;
+        homeAllowFwBtn.textContent = oldLabel;
+      }
+    });
   }
 
   // Step 6: super admin & recovery codes
@@ -1569,6 +1694,17 @@
     }
     if (res.serverStartedAt) state.startedAt = res.serverStartedAt;
     if (res.telemetry) state.telemetry = res.telemetry;
+    if (Array.isArray(res.adapters) && res.adapters.length) {
+      var prevIp = state.ip;
+      var prevSig = (state.adapters || []).map(function (a) { return a.ip + ":" + a.muted; }).join(",");
+      var nextSig = res.adapters.map(function (a) { return a.ip + ":" + a.muted; }).join(",");
+      state.adapters = res.adapters;
+      var nextIp = (res.network && res.network.selectedLanIp) || state.ip;
+      if (nextIp !== prevIp || nextSig !== prevSig) {
+        state.ip = nextIp;
+        syncAddr(false);
+      }
+    }
     if (res.live) {
       state.liveExams = res.live.active_exams || [];
       state.attention = res.live.attention || [];
@@ -3702,7 +3838,7 @@
       renderUpdateState({
         status: "downloading",
         currentVersion: "2.2.3",
-        availableVersion: "2.6.0",
+        availableVersion: "2.7.0",
         percent: 68.4,
         bytesPerSecond: 4.2 * 1024 * 1024,
         transferred: 58.2 * 1024 * 1024,
@@ -3712,7 +3848,7 @@
       renderUpdateState({
         status: "downloaded",
         currentVersion: "2.2.3",
-        availableVersion: "2.6.0",
+        availableVersion: "2.7.0",
         percent: 100
       });
     }

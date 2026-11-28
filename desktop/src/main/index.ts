@@ -16,12 +16,18 @@ import { pathToFileURL } from "url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { CloudAuthManager } from "./cloud-auth";
 import { EngineManager } from "./engine";
+import { allowWindowsFirewall, checkWindowsFirewall } from "./firewall";
 import {
   isLockStateBlockingStart,
   mapLockStateToScreenKind,
   verifyEd25519LeaseInElectron,
 } from "./license-bridge";
-import { listNetworkAdapters, loadSettings, saveSettings } from "./settings";
+import {
+  listNetworkAdaptersLive,
+  loadSettings,
+  resolveBestLanIp,
+  saveSettings,
+} from "./settings";
 import { StudioTray } from "./tray";
 import { LicenseStatus, ServerLifecycleState, StudioSettings, UpdateStatusState } from "./types";
 import { StudioUpdater } from "./updater";
@@ -393,9 +399,13 @@ function registerIpcHandlers(): void {
       engine!.callInternal("GET", "/backups"),
     ]);
 
-    const adapters = listNetworkAdapters();
-    if (!adapters.some((a) => a.ip === settings.selectedLanIp) && adapters.length > 0) {
-      settings.selectedLanIp = adapters.find((a) => a.recommended)?.ip || adapters[0].ip;
+    const [adapters, firewall] = await Promise.all([
+      listNetworkAdaptersLive(true),
+      checkWindowsFirewall(settings.port),
+    ]);
+    const healedIp = resolveBestLanIp(settings.selectedLanIp, adapters);
+    if (healedIp && healedIp !== settings.selectedLanIp) {
+      settings.selectedLanIp = healedIp;
       saveSettings(settings);
     }
 
@@ -420,6 +430,7 @@ function registerIpcHandlers(): void {
       version: app.getVersion(),
       settings,
       adapters,
+      firewall,
       serverState: engine!.getLanState(),
       serverStartedAt: engine!.getLanStartedAt(),
       onboardingComplete,
@@ -433,6 +444,7 @@ function registerIpcHandlers(): void {
         hostname: telRes.data?.telemetry?.hostname || "cognitara",
         port: settings.port,
         selectedLanIp: settings.selectedLanIp,
+        hasRealNetwork: adapters.some((a) => !a.muted),
       },
       telemetry: telRes.data?.telemetry || {},
       live: telRes.data?.live || { active_exams: [], attention: [], total_writing: 0 },
@@ -446,16 +458,68 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("studio:telemetry", async () => {
-    const res = await engine!.callInternal("GET", "/telemetry");
+    const [res, adapters] = await Promise.all([
+      engine!.callInternal("GET", "/telemetry"),
+      listNetworkAdaptersLive(false),
+    ]);
+    const healedIp = resolveBestLanIp(settings.selectedLanIp, adapters);
+    if (healedIp && healedIp !== settings.selectedLanIp) {
+      settings.selectedLanIp = healedIp;
+      saveSettings(settings);
+    }
     return {
       ok: res.status === 200 && Boolean(res.data?.ok),
       serverState: engine!.getLanState(),
       serverStartedAt: engine!.getLanStartedAt(),
+      adapters,
+      network: {
+        selectedLanIp: settings.selectedLanIp,
+        hasRealNetwork: adapters.some((a) => !a.muted),
+      },
       telemetry: res.data?.telemetry || {},
       live: res.data?.live || { active_exams: [], attention: [], total_writing: 0 },
       license: res.data?.license || null,
       backupDir: res.data?.backup_dir || settings.backupDir,
     };
+  });
+
+  ipcMain.handle("network:refresh", async () => {
+    const [adapters, firewall] = await Promise.all([
+      listNetworkAdaptersLive(true),
+      checkWindowsFirewall(settings.port),
+    ]);
+    const healedIp = resolveBestLanIp(settings.selectedLanIp, adapters);
+    if (healedIp && healedIp !== settings.selectedLanIp) {
+      settings.selectedLanIp = healedIp;
+      saveSettings(settings);
+    }
+    return {
+      ok: true,
+      adapters,
+      selectedLanIp: settings.selectedLanIp,
+      hasRealNetwork: adapters.some((a) => !a.muted),
+      firewall,
+    };
+  });
+
+  ipcMain.handle("network:selectIp", async (_evt, ip: string) => {
+    const clean = String(ip || "").trim();
+    const adapters = await listNetworkAdaptersLive(false);
+    const match = adapters.find((a) => a.ip === clean);
+    if (match) {
+      settings.selectedLanIp = match.ip;
+      saveSettings(settings);
+    }
+    return {
+      ok: Boolean(match),
+      adapters,
+      selectedLanIp: settings.selectedLanIp,
+      hasRealNetwork: adapters.some((a) => !a.muted),
+    };
+  });
+
+  ipcMain.handle("network:allowFirewall", async () => {
+    return allowWindowsFirewall(settings.port);
   });
 
   ipcMain.handle("license:status", async () => {

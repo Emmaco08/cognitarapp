@@ -101,7 +101,7 @@ export default function AdminPendingStudentsPage() {
                 Approve All ({pending.length})
               </button>
             )}
-            <Link href="/admin#sec-students" className="tc-btn tc-btn--secondary">
+            <Link href="/admin/students" className="tc-btn tc-btn--secondary">
               <CtIco name="i-arrow-left" className="ct-ico--sm" />
               Students Directory
             </Link>

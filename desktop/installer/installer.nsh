@@ -32,9 +32,9 @@
   !define MUI_FINISHPAGE_TEXT "CogniTara Studio ${VERSION} has been installed on this computer.$\r$\n$\r$\nLaunch Studio to complete the 5-step school setup, or sign in with your CogniTara Cloud account."
   !define MUI_FINISHPAGE_RUN_TEXT "Launch CogniTara Studio"
 
-  ; Cobalt #0066FF / track #E6ECF5 as COLORREF (0x00BBGGRR)
-  !define CT_PROGRESS_BAR 0x00FF6600
-  !define CT_PROGRESS_BK 0x00F5ECE6
+  ; Pure monochrome Obsidian #171614 / track #E5E3DD as COLORREF (0x00BBGGRR)
+  !define CT_PROGRESS_BAR 0x00141617
+  !define CT_PROGRESS_BK 0x00DDE3E5
 
   ; ---------------------------------------------------------------------------
   ; Pages (hooks consumed by electron-builder's assistedInstaller.nsh)
@@ -152,6 +152,21 @@
     DetailPrint "Applying write permissions for exam logs and backups..."
     ; Grant local Users modify rights on ProgramData\CogniTara (best-effort; never blocks non-admin installs)
     nsExec::ExecToStack 'icacls "$R0\CogniTara" /grant *S-1-5-32-545:(OI)(CI)M /T /C /Q'
+    Pop $0
+    Pop $1
+
+    DetailPrint "Allowing CogniTara Exam Server through Windows Firewall (Wi-Fi & Hotspot)..."
+    ; Idempotently allow inbound TCP on port 5000 and for cognitara-engine.exe across Private, Domain, and Public hotspot profiles (best-effort for non-admin installs)
+    nsExec::ExecToStack 'netsh advfirewall firewall delete rule name="CogniTara Studio Exam Server"'
+    Pop $0
+    Pop $1
+    nsExec::ExecToStack 'netsh advfirewall firewall add rule name="CogniTara Studio Exam Server" dir=in action=allow program="$INSTDIR\resources\engine\cognitara-engine.exe" enable=yes profile=any protocol=TCP'
+    Pop $0
+    Pop $1
+    nsExec::ExecToStack 'netsh advfirewall firewall delete rule name="CogniTara Studio Port 5000"'
+    Pop $0
+    Pop $1
+    nsExec::ExecToStack 'netsh advfirewall firewall add rule name="CogniTara Studio Port 5000" dir=in action=allow protocol=TCP localport=5000 enable=yes profile=any'
     Pop $0
     Pop $1
   !macroend

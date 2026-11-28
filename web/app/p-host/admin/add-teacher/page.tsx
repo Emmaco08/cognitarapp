@@ -108,7 +108,7 @@ export default function AdminAddTeacherPage() {
         return;
       }
       showCtToast(json.message || "Teacher account created.", "ok");
-      router.push("/admin#sec-teachers");
+      router.push("/admin/teachers");
     } finally {
       setSaving(false);
     }
@@ -127,7 +127,7 @@ export default function AdminAddTeacherPage() {
               <p>Create a faculty login, assign teaching classes and tracks, and optionally set a Form Teacher arm.</p>
             </div>
             <div className="tc-head__actions">
-              <Link href="/admin#sec-teachers" className="tc-btn tc-btn--secondary">
+              <Link href="/admin/teachers" className="tc-btn tc-btn--secondary">
                 <CtIco name="i-arrow-left" className="ct-ico--sm" />
                 Teachers Directory
               </Link>
@@ -332,7 +332,7 @@ export default function AdminAddTeacherPage() {
               </div>
 
               <div className="af-foot">
-                <Link href="/admin#sec-teachers" className="tc-btn tc-btn--ghost">
+                <Link href="/admin/teachers" className="tc-btn tc-btn--ghost">
                   Cancel
                 </Link>
                 <button

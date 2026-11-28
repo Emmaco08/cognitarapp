@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [studentsRaw, teachers, admins, settingsRows, attemptRows] = await Promise.all([
+  const [studentsRaw, teachersRaw, admins, settingsRows, attemptRows, teacherExamRows] = await Promise.all([
     sql`
       SELECT local_id, username, full_name, email, student_class, specialisation, status, created_online, updated_at
       FROM portal_students
@@ -83,15 +83,36 @@ export async function GET(req: NextRequest) {
       LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
       WHERE a.school_id = ${session.schoolId}::uuid
     `,
+    sql`
+      SELECT teacher_local_id, COUNT(*)::int AS cnt
+      FROM portal_exams
+      WHERE school_id = ${session.schoolId}::uuid AND teacher_local_id IS NOT NULL
+      GROUP BY teacher_local_id
+    `,
   ]);
 
-  const attByStudent = new Map<number, Array<{ exam_local_id: number; exam_name: string; percentage: number; submitted: boolean }>>();
+  const examsByTeacher = new Map<number, number>();
+  for (const row of teacherExamRows as Record<string, any>[]) {
+    examsByTeacher.set(Number(row.teacher_local_id), Number(row.cnt || 0));
+  }
+
+  const teachers: Record<string, any>[] = (teachersRaw as Record<string, any>[]).map((t) => ({
+    ...t,
+    exams_authored: examsByTeacher.get(Number(t.local_id)) || 0,
+  }));
+
+  const attByStudent = new Map<
+    number,
+    Array<{ exam_local_id: number; exam_name: string; score: number; total: number; percentage: number; submitted: boolean }>
+  >();
   for (const a of attemptRows as Record<string, any>[]) {
     const sid = Number(a.student_local_id);
     const list = attByStudent.get(sid) || [];
     list.push({
       exam_local_id: Number(a.exam_local_id),
       exam_name: String(a.exam_name || `Exam #${a.exam_local_id}`),
+      score: Number(a.score || 0),
+      total: Number(a.total || 0),
       percentage: Number(a.percentage || 0),
       submitted: Boolean(a.submitted),
     });
@@ -101,7 +122,7 @@ export async function GET(req: NextRequest) {
   let teacherClasses: string[] = [];
   let classTeacherOf = "";
   if (session.role === "teacher") {
-    const me = (teachers as Record<string, any>[]).find((t) => Number(t.local_id) === session.localId);
+    const me = teachers.find((t) => Number(t.local_id) === session.localId);
     if (me) {
       teacherClasses = Array.isArray(me.classes_json) ? me.classes_json.map(String) : [];
       if (me.primary_class && !teacherClasses.includes(String(me.primary_class))) {

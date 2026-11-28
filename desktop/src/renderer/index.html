@@ -164,7 +164,7 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.6.0</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.7.0</p>
                 <h1 class="kinetic">Your exam hall, running from one computer</h1>
                 <p class="lede rv">This PC becomes your school's exam server. Students write on any laptop, desktop or tablet on the school Wi‑Fi or network cable. No internet needed during exams.</p>
                 <ul class="welcome__facts">
@@ -497,11 +497,27 @@
             <section class="connect card" id="connect">
               <div class="connect__qr qr" id="homeQr"></div>
               <div class="connect__body">
-                <span class="connect__label">Students connect at</span>
+                <div class="connect__head">
+                  <span class="connect__label">Students connect at</span>
+                  <button class="btn btn--ghost btn--xs" id="homeNetRefreshBtn" type="button" title="Refresh Wi-Fi and Hotspot IP">
+                    <svg><use href="#i-restore"/></svg><span>Refresh</span>
+                  </button>
+                </div>
                 <code class="connect__addr" id="homeAddr">http://127.0.0.1:5000</code>
                 <div class="connect__row">
                   <button class="btn btn--ghost btn--sm" data-copy="#homeAddr"><svg><use href="#i-copy"/></svg>Copy</button>
                   <span class="connect__alt">or <code id="homeAltAddr">http://localhost:5000</code></span>
+                </div>
+                <div class="connect__net" id="homeNetRow" hidden>
+                  <select class="connect__select" id="homeAdapterSelect" aria-label="Choose network adapter for student connections"></select>
+                </div>
+                <div class="connect__warn" id="homeNetWarn" hidden>
+                  <svg><use href="#i-alert"/></svg>
+                  <span id="homeNetWarnText">No Wi-Fi or Hotspot detected. Connect this PC to Wi-Fi or a hotspot, then click Refresh.</span>
+                </div>
+                <div class="connect__fw" id="homeFwRow" hidden>
+                  <span class="connect__fw-text" id="homeFwText">Checking Windows Firewall...</span>
+                  <button class="btn btn--primary btn--xs" id="homeAllowFwBtn" type="button" hidden>Allow access</button>
                 </div>
               </div>
             </section>
@@ -860,7 +876,7 @@
               <h2>Software Updates & About</h2>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.6.0</strong>
+                  <strong id="aboutVersion">CogniTara Studio 2.7.0</strong>
                   <em id="updSubtitle">5-layer licence vault active · Direct GitHub Releases auto-updater ready.</em>
                 </span>
                 <button class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>

@@ -495,12 +495,12 @@ body.ct-exam-studio .palette-container {
   display: flex !important;
   flex-direction: column !important;
   flex: 1 1 auto !important;
-  min-height: 150px !important;
-  max-height: calc(100vh - 368px) !important;
+  min-height: 224px !important;
+  max-height: clamp(232px, calc(100vh - 304px), 440px) !important;
   background: var(--ex-surface) !important;
   border: 1px solid var(--ex-line-2) !important;
   border-radius: 18px !important;
-  padding: 16px !important;
+  padding: 15px 16px 14px !important;
   margin: 0 !important;
   box-shadow: var(--ex-shadow) !important;
 }
@@ -511,11 +511,14 @@ body.ct-exam-studio .palette-legend {
   align-items: center !important;
   justify-content: space-between !important;
   gap: 8px !important;
-  padding-bottom: 10px !important;
+  padding: 6px 10px !important;
   margin-bottom: 10px !important;
-  border-bottom: 1px solid var(--ex-line) !important;
+  border-radius: 10px !important;
+  background: var(--ex-well) !important;
+  border: 1px solid var(--ex-line) !important;
   font-size: 11px !important;
-  color: var(--ex-ink-3) !important;
+  font-weight: 560 !important;
+  color: var(--ex-ink-2) !important;
 }
 body.ct-exam-studio .palette-legend-item {
   display: inline-flex !important;
@@ -902,13 +905,31 @@ body.ct-exam-studio #answeredCount {
   border: 0;
 }
 body.ct-exam-studio .palette-buttons {
+  position: relative !important;
   display: grid !important;
   grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-  gap: 7px !important;
+  align-content: start !important;
+  gap: 8px !important;
   overflow-y: auto !important;
   flex: 1 1 auto !important;
   min-height: 0 !important;
-  padding: 2px 2px 4px 2px !important;
+  padding: 5px 6px 8px 5px !important;
+  scroll-padding-block: 16px !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--ex-line-2) transparent !important;
+}
+body.ct-exam-studio .palette-buttons::-webkit-scrollbar {
+  width: 5px;
+}
+body.ct-exam-studio .palette-buttons::-webkit-scrollbar-track {
+  background: transparent;
+}
+body.ct-exam-studio .palette-buttons::-webkit-scrollbar-thumb {
+  background: var(--ex-line-2);
+  border-radius: 999px;
+}
+body.ct-exam-studio .palette-buttons::-webkit-scrollbar-thumb:hover {
+  background: var(--ex-ink-3);
 }
 body.ct-exam-studio .palette-btn {
   position: relative !important;
@@ -916,22 +937,33 @@ body.ct-exam-studio .palette-btn {
   min-width: 0 !important;
   min-height: 36px !important;
   height: 36px !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  padding: 0 !important;
   border-radius: 9px !important;
   font-family: var(--ct-mono) !important;
+  font-variant-numeric: tabular-nums !important;
   font-size: 12.5px !important;
   font-weight: 640 !important;
+  line-height: 1 !important;
   border: 1px solid var(--ex-line-2) !important;
   cursor: pointer;
-  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease !important;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease !important;
 }
-body.ct-exam-studio .palette-btn:hover { border-color: var(--ex-ink) !important; }
+body.ct-exam-studio .palette-btn:hover {
+  border-color: var(--ex-ink) !important;
+  color: var(--ex-ink) !important;
+}
+body.ct-exam-studio .palette-btn:active {
+  transform: scale(0.95) !important;
+}
 body.ct-exam-studio .palette-btn.unanswered {
   background: var(--ex-surface) !important;
   color: var(--ex-ink-3) !important;
 }
 body.ct-exam-studio .palette-btn.answered {
   background: var(--ex-elevated) !important;
-  border-color: var(--ex-ink) !important;
+  border: 1.5px solid var(--ex-ink) !important;
   color: var(--ex-ink) !important;
   font-weight: 740 !important;
 }
@@ -940,8 +972,8 @@ body.ct-exam-studio .palette-btn.answered::after {
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--ex-ink);
 }
@@ -950,8 +982,9 @@ body.ct-exam-studio .palette-btn.current {
   border-color: var(--ex-cta-bg) !important;
   color: var(--ex-cta-ink) !important;
   box-shadow: 0 0 0 2px var(--ex-surface), 0 0 0 3.5px var(--ex-cta-bg) !important;
-  font-weight: 760 !important;
+  font-weight: 780 !important;
   transform: none !important;
+  z-index: 2;
 }
 body.ct-exam-studio .palette-btn.current::after {
   background: var(--ex-cta-ink);
@@ -1555,8 +1588,7 @@ body.ct-exam-studio .submit-min-copy p {
   color: var(--ex-ink-2) !important;
   margin: 0 !important;
 }
-body.ct-exam-studio .submit-premium-footer,
-body.ct-exam-studio .passage-modal-footer {
+body.ct-exam-studio .submit-premium-footer {
   width: 100% !important;
   padding: 6px 0 0 !important;
   background: transparent !important;
@@ -1564,11 +1596,91 @@ body.ct-exam-studio .passage-modal-footer {
   display: flex !important;
   gap: 10px !important;
 }
+body.ct-exam-studio .passage-modal-dialog {
+  max-width: 720px !important;
+  width: min(720px, calc(100vw - 28px)) !important;
+}
+body.ct-exam-studio .passage-modal-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 14px !important;
+  padding: 18px 24px !important;
+  background: var(--ex-surface) !important;
+  border-bottom: 1px solid var(--ex-line) !important;
+}
+body.ct-exam-studio .passage-modal-close {
+  width: 34px !important;
+  height: 34px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--ex-line-2) !important;
+  background: var(--ex-well) !important;
+  color: var(--ex-ink) !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  line-height: 1 !important;
+  font-size: 18px !important;
+  flex: none !important;
+  cursor: pointer !important;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease !important;
+}
+body.ct-exam-studio .passage-modal-close svg {
+  width: 16px !important;
+  height: 16px !important;
+  display: block !important;
+}
+body.ct-exam-studio .passage-modal-close:hover {
+  background: var(--ex-cta-bg) !important;
+  border-color: var(--ex-cta-bg) !important;
+  color: var(--ex-cta-ink) !important;
+}
+body.ct-exam-studio .passage-modal-close:active {
+  transform: scale(0.94) !important;
+}
 body.ct-exam-studio .passage-modal-footer {
-  padding: 14px 22px 18px !important;
+  width: 100% !important;
+  padding: 16px 24px !important;
   border-top: 1px solid var(--ex-line) !important;
   background: var(--ex-well) !important;
-  justify-content: flex-end;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 10px !important;
+}
+body.ct-exam-studio .passage-modal-done-btn,
+body.ct-exam-studio .passage-modal-footer .btn,
+body.ct-exam-studio .passage-modal-footer .ct-btn {
+  min-width: 168px !important;
+  height: 40px !important;
+  padding: 0 24px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--ex-cta-bg) !important;
+  background: var(--ex-cta-bg) !important;
+  color: var(--ex-cta-ink) !important;
+  font-family: var(--ct-font) !important;
+  font-size: 13.5px !important;
+  font-weight: 660 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  transition: opacity 140ms ease, transform 120ms ease !important;
+}
+body.ct-exam-studio .passage-modal-done-btn:hover,
+body.ct-exam-studio .passage-modal-footer .btn:hover,
+body.ct-exam-studio .passage-modal-footer .ct-btn:hover {
+  opacity: 0.9 !important;
+  background: var(--ex-cta-bg) !important;
+  color: var(--ex-cta-ink) !important;
+}
+body.ct-exam-studio .passage-modal-done-btn:active,
+body.ct-exam-studio .passage-modal-footer .btn:active,
+body.ct-exam-studio .passage-modal-footer .ct-btn:active {
+  transform: scale(0.97) !important;
 }
 body.ct-exam-studio .submit-premium-footer .btn-cancel,
 body.ct-exam-studio .btn-cancel {
@@ -2052,15 +2164,32 @@ body.ct-exam-studio .modal-spinner {
   border-top-color: var(--ex-cta-bg) !important;
 }
 body.ct-exam-studio .passage-modal-title {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
   color: var(--ex-ink) !important;
-  font-size: 18px !important;
-  font-weight: 720 !important;
-  letter-spacing: -0.02em;
+  font-size: 16.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  margin: 0 !important;
+}
+body.ct-exam-studio .passage-modal-title i,
+body.ct-exam-studio .passage-modal-title svg {
+  width: 18px !important;
+  height: 18px !important;
+  color: var(--ex-ink) !important;
+  flex: none !important;
 }
 body.ct-exam-studio .passage-modal-body {
-  color: var(--ex-ink-2) !important;
-  font-size: 14px !important;
-  line-height: 1.65 !important;
+  padding: 26px 28px !important;
+  color: var(--ex-ink) !important;
+  font-size: 15.5px !important;
+  line-height: 1.85 !important;
+  max-height: 62vh !important;
+  overflow-y: auto !important;
+  background: var(--ex-surface) !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--ex-line-2) transparent !important;
 }
 
 /* Theme-native monochrome toast cards */
