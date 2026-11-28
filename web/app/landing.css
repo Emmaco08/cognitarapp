@@ -94,7 +94,11 @@ body:has(.rs-root) {
   box-sizing: border-box;
 }
 
-:where(.rs-root) a {
+.rs-root a,
+.rs-root a:hover,
+.rs-root a:focus,
+.rs-root a:active,
+.rs-root a:visited {
   color: inherit;
   text-decoration: none;
 }
@@ -584,8 +588,15 @@ body:has(.rs-root) {
   font-weight: 500;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  text-decoration: none !important;
   cursor: pointer;
   transition: background-color 160ms var(--rs-ease-out), transform 140ms var(--rs-ease-out), box-shadow 160ms var(--rs-ease-out);
+}
+
+.rs-btn:hover,
+.rs-btn:focus,
+.rs-btn:active {
+  text-decoration: none !important;
 }
 
 .rs-btn:active {
@@ -3181,12 +3192,13 @@ body:has(.rs-root) {
 .rs-support-band {
   width: 100%;
   max-width: 1080px;
-  margin: 0 auto;
+  margin: 64px auto 0;
   padding: 0 20px 80px;
 }
 
 @media (min-width: 768px) {
   .rs-support-band {
+    margin: 88px auto 0;
     padding: 0 32px 96px;
   }
 }

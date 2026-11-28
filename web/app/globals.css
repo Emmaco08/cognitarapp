@@ -105,6 +105,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--ink); }
 h1, h2, h3, h4 { text-wrap: balance; }
 a { color: var(--ink); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+a.btn:hover,
+a.btn:focus,
+a.btn:active,
+a[class*="rs-btn"]:hover,
+a[class*="rs-btn"]:focus,
+a[class*="rs-btn"]:active,
+.rs-root a:hover,
+.rs-root a:focus,
+.rs-root a:active {
+  text-decoration: none;
+}
 code, .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .tnum { font-variant-numeric: tabular-nums; }
 
