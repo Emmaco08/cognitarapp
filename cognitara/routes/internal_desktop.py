@@ -1036,6 +1036,8 @@ def api_internal_portal_merge_online():
     """
     Merges delta exported from CogniTara Online Exam Portal (portal.cognitara.net)
     into this PC's local SQLite exam.db without duplicating or clobbering offline rows.
+    Handles teachers, students, exams, sections, reading passages/groups, questions,
+    and submitted student attempts/responses.
     """
     payload = request.get_json(silent=True) or {}
     delta = payload.get("delta") if isinstance(payload.get("delta"), dict) else payload
@@ -1045,6 +1047,8 @@ def api_internal_portal_merge_online():
     teachers_in = delta.get("teachers") or []
     students_in = delta.get("students") or []
     exams_in = delta.get("exams") or []
+    sections_in = delta.get("sections") or []
+    groups_in = delta.get("groups") or []
     questions_in = delta.get("questions") or []
     attempts_in = delta.get("attempts") or []
 
@@ -1052,17 +1056,38 @@ def api_internal_portal_merge_online():
     merged_teachers = 0
     merged_students = 0
     merged_exams = 0
+    updated_exams = 0
+    merged_sections = 0
+    merged_groups = 0
     merged_questions = 0
+    updated_questions = 0
     merged_scores = 0
     ack_attempt_ids: List[str] = []
 
     teacher_map: Dict[int, int] = {}
     student_map: Dict[int, int] = {}
     exam_map: Dict[int, int] = {}
+    section_map: Dict[int, int] = {}
+    group_map: Dict[int, int] = {}
     question_map: Dict[int, int] = {}
 
+    def _table_cols(tbl: str) -> set:
+        try:
+            rows = conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+            return {str(r[1]) for r in rows}
+        except Exception:
+            return set()
+
     try:
-        # 1. Merge online-created teachers by username
+        exam_cols = _table_cols("exams")
+        question_cols = _table_cols("questions")
+        section_cols = _table_cols("exam_sections")
+        group_cols = _table_cols("exam_question_groups")
+        score_cols = _table_cols("scores")
+        teacher_cols = _table_cols("teachers")
+        student_cols = _table_cols("students")
+
+        # 1. Merge online-created or updated teachers by username
         for tc in teachers_in:
             if not isinstance(tc, dict):
                 continue
@@ -1070,35 +1095,62 @@ def api_internal_portal_merge_online():
             if not uname:
                 continue
             online_id = int(tc.get("local_id") or 0)
-            row = conn.execute("SELECT id FROM teachers WHERE LOWER(username) = LOWER(?)", (uname,)).fetchone()
-            if row:
-                if online_id:
-                    teacher_map[online_id] = int(row["id"])
-                continue
             classes_list = tc.get("classes_json") if isinstance(tc.get("classes_json"), list) else []
             classes_str = json.dumps(classes_list) if classes_list else ""
             specs_list = tc.get("specialisations_json") if isinstance(tc.get("specialisations_json"), list) else []
             specs_str = json.dumps(specs_list) if specs_list else ""
+            row = conn.execute("SELECT id FROM teachers WHERE LOWER(username) = LOWER(?)", (uname,)).fetchone()
+            if row:
+                local_tid = int(row["id"])
+                if online_id:
+                    teacher_map[online_id] = local_tid
+                upd_fields = []
+                upd_vals: List[Any] = []
+                if "full_name" in teacher_cols and tc.get("full_name"):
+                    upd_fields.append("full_name = ?")
+                    upd_vals.append(str(tc.get("full_name")))
+                if "class" in teacher_cols and tc.get("primary_class"):
+                    upd_fields.append("class = ?")
+                    upd_vals.append(str(tc.get("primary_class")))
+                if "classes" in teacher_cols and classes_str:
+                    upd_fields.append("classes = ?")
+                    upd_vals.append(classes_str)
+                if "specialisations" in teacher_cols and specs_str:
+                    upd_fields.append("specialisations = ?")
+                    upd_vals.append(specs_str)
+                if "class_teacher_of" in teacher_cols and tc.get("class_teacher_of") is not None:
+                    upd_fields.append("class_teacher_of = ?")
+                    upd_vals.append(str(tc.get("class_teacher_of") or ""))
+                if upd_fields:
+                    upd_vals.append(local_tid)
+                    conn.execute(f"UPDATE teachers SET {', '.join(upd_fields)} WHERE id = ?", tuple(upd_vals))
+                continue
+
+            ins_cols = ["username", "password", "class"]
+            ins_vals: List[Any] = [
+                uname,
+                str(tc.get("password_hash") or ""),
+                str(tc.get("primary_class") or ""),
+            ]
+            for col_name, val in [
+                ("classes", classes_str),
+                ("specialisations", specs_str),
+                ("class_teacher_of", str(tc.get("class_teacher_of") or "")),
+                ("full_name", str(tc.get("full_name") or uname)),
+            ]:
+                if col_name in teacher_cols:
+                    ins_cols.append(col_name)
+                    ins_vals.append(val)
+            placeholders = ", ".join(["?"] * len(ins_cols))
             cur = conn.execute(
-                """
-                INSERT INTO teachers (username, password, class, classes, specialisations, class_teacher_of, full_name)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    uname,
-                    str(tc.get("password_hash") or ""),
-                    str(tc.get("primary_class") or ""),
-                    classes_str,
-                    specs_str,
-                    str(tc.get("class_teacher_of") or ""),
-                    str(tc.get("full_name") or uname),
-                ),
+                f"INSERT INTO teachers ({', '.join(ins_cols)}) VALUES ({placeholders})",
+                tuple(ins_vals),
             )
             if online_id:
                 teacher_map[online_id] = int(cur.lastrowid)
             merged_teachers += 1
 
-        # 2. Merge online-created students by username
+        # 2. Merge online-created or updated students by username
         for st in students_in:
             if not isinstance(st, dict):
                 continue
@@ -1108,29 +1160,51 @@ def api_internal_portal_merge_online():
             online_id = int(st.get("local_id") or 0)
             row = conn.execute("SELECT id FROM students WHERE LOWER(username) = LOWER(?)", (uname,)).fetchone()
             if row:
+                local_sid = int(row["id"])
                 if online_id:
-                    student_map[online_id] = int(row["id"])
+                    student_map[online_id] = local_sid
+                upd_fields = []
+                upd_vals = []
+                for col_name, val in [
+                    ("class", str(st.get("student_class") or "")),
+                    ("status", str(st.get("status") or "approved")),
+                    ("email", str(st.get("email") or "")),
+                    ("full_name", str(st.get("full_name") or "")),
+                    ("specialisation", str(st.get("specialisation") or "")),
+                ]:
+                    if col_name in student_cols and val:
+                        upd_fields.append(f"{col_name} = ?")
+                        upd_vals.append(val)
+                if upd_fields:
+                    upd_vals.append(local_sid)
+                    conn.execute(f"UPDATE students SET {', '.join(upd_fields)} WHERE id = ?", tuple(upd_vals))
                 continue
+
+            ins_cols = ["username", "password", "class"]
+            ins_vals = [
+                uname,
+                str(st.get("password_hash") or ""),
+                str(st.get("student_class") or ""),
+            ]
+            for col_name, val in [
+                ("status", str(st.get("status") or "approved")),
+                ("email", str(st.get("email") or "")),
+                ("full_name", str(st.get("full_name") or uname)),
+                ("specialisation", str(st.get("specialisation") or "General")),
+            ]:
+                if col_name in student_cols:
+                    ins_cols.append(col_name)
+                    ins_vals.append(val)
+            placeholders = ", ".join(["?"] * len(ins_cols))
             cur = conn.execute(
-                """
-                INSERT INTO students (username, password, class, status, email, full_name, specialisation)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    uname,
-                    str(st.get("password_hash") or ""),
-                    str(st.get("student_class") or ""),
-                    str(st.get("status") or "approved"),
-                    str(st.get("email") or ""),
-                    str(st.get("full_name") or uname),
-                    str(st.get("specialisation") or ""),
-                ),
+                f"INSERT INTO students ({', '.join(ins_cols)}) VALUES ({placeholders})",
+                tuple(ins_vals),
             )
             if online_id:
                 student_map[online_id] = int(cur.lastrowid)
             merged_students += 1
 
-        # 3. Merge online-authored exams
+        # 3. Merge online-authored or modified exams
         for ex in exams_in:
             if not isinstance(ex, dict):
                 continue
@@ -1160,48 +1234,62 @@ def api_internal_portal_merge_online():
                 if not has_t:
                     mapped_tid = None
 
+            spec_val = str(ex.get("specialisation") or ex.get("specialisation_tag") or "General")
+            subj_val = str(ex.get("subject_tag") or "General")
+
             if local_ex_id is not None:
-                conn.execute(
-                    """
-                    UPDATE exams
-                    SET duration = ?, active = ?, calculator_type = ?, max_warnings = ?,
-                        result_release_policy = ?, results_released = ?
-                    WHERE id = ?
-                    """,
-                    (
-                        int(ex.get("duration") or 30),
-                        1 if ex.get("active") else 0,
-                        str(ex.get("calculator_type") or "none"),
-                        int(ex.get("max_warnings") or 5),
-                        str(ex.get("result_release_policy") or "immediate"),
-                        1 if ex.get("results_released", True) else 0,
-                        local_ex_id,
-                    ),
-                )
+                upd_pairs = [
+                    ("name", ex_name),
+                    ("class", ex_class),
+                    ("duration", int(ex.get("duration") or 30)),
+                    ("active", 1 if ex.get("active") else 0),
+                    ("calculator_type", str(ex.get("calculator_type") or "none")),
+                    ("max_warnings", int(ex.get("max_warnings") or 5)),
+                    ("deactivated", 1 if ex.get("deactivated") else 0),
+                    ("subject_tag", subj_val),
+                    ("specialisation_tag", spec_val),
+                    ("specialisation", spec_val),
+                    ("result_release_policy", str(ex.get("result_release_policy") or "immediate")),
+                    ("results_released", 1 if ex.get("results_released", True) else 0),
+                    ("anti_cheating_profile", str(ex.get("anti_cheating_profile") or "medium")),
+                ]
+                upd_fields = []
+                upd_vals = []
+                for col_name, val in upd_pairs:
+                    if col_name in exam_cols:
+                        upd_fields.append(f"{col_name} = ?")
+                        upd_vals.append(val)
+                if upd_fields:
+                    upd_vals.append(local_ex_id)
+                    conn.execute(f"UPDATE exams SET {', '.join(upd_fields)} WHERE id = ?", tuple(upd_vals))
+                updated_exams += 1
             else:
+                ins_pairs = [
+                    ("name", ex_name),
+                    ("class", ex_class),
+                    ("duration", int(ex.get("duration") or 30)),
+                    ("active", 1 if ex.get("active") else 0),
+                    ("teacher_id", mapped_tid),
+                    ("specialisation_tag", spec_val),
+                    ("specialisation", spec_val),
+                    ("subject_tag", subj_val),
+                    ("max_warnings", int(ex.get("max_warnings") or 5)),
+                    ("calculator_type", str(ex.get("calculator_type") or "none")),
+                    ("deactivated", 1 if ex.get("deactivated") else 0),
+                    ("result_release_policy", str(ex.get("result_release_policy") or "immediate")),
+                    ("results_released", 1 if ex.get("results_released", True) else 0),
+                    ("anti_cheating_profile", str(ex.get("anti_cheating_profile") or "medium")),
+                ]
+                ins_cols = []
+                ins_vals = []
+                for col_name, val in ins_pairs:
+                    if col_name in exam_cols:
+                        ins_cols.append(col_name)
+                        ins_vals.append(val)
+                placeholders = ", ".join(["?"] * len(ins_cols))
                 cur = conn.execute(
-                    """
-                    INSERT INTO exams (
-                        name, class, duration, active, teacher_id, specialisation, subject_tag,
-                        max_warnings, calculator_type, deactivated, result_release_policy,
-                        results_released, anti_cheating_profile
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        ex_name,
-                        ex_class,
-                        int(ex.get("duration") or 30),
-                        1 if ex.get("active") else 0,
-                        mapped_tid,
-                        str(ex.get("specialisation") or ""),
-                        str(ex.get("subject_tag") or ""),
-                        int(ex.get("max_warnings") or 5),
-                        str(ex.get("calculator_type") or "none"),
-                        1 if ex.get("deactivated") else 0,
-                        str(ex.get("result_release_policy") or "immediate"),
-                        1 if ex.get("results_released", True) else 0,
-                        str(ex.get("anti_cheating_profile") or "medium"),
-                    ),
+                    f"INSERT INTO exams ({', '.join(ins_cols)}) VALUES ({placeholders})",
+                    tuple(ins_vals),
                 )
                 local_ex_id = int(cur.lastrowid)
                 merged_exams += 1
@@ -1209,7 +1297,152 @@ def api_internal_portal_merge_online():
             if online_id:
                 exam_map[online_id] = local_ex_id
 
-        # 4. Merge online-authored questions
+        # 3b. Merge exam sections (exam_sections)
+        if section_cols:
+            for sec in sections_in:
+                if not isinstance(sec, dict):
+                    continue
+                online_sec_id = int(sec.get("local_id") or 0)
+                online_ex_id = int(sec.get("exam_local_id") or 0)
+                local_ex_id = exam_map.get(online_ex_id, online_ex_id)
+                if not conn.execute("SELECT id FROM exams WHERE id = ?", (local_ex_id,)).fetchone():
+                    continue
+                sec_name = str(sec.get("section_name") or "Section A").strip() or "Section A"
+                local_sec_id = None
+                if 0 < online_sec_id < 100000:
+                    existing_sec = conn.execute(
+                        "SELECT id FROM exam_sections WHERE id = ? AND exam_id = ?",
+                        (online_sec_id, local_ex_id),
+                    ).fetchone()
+                    if existing_sec:
+                        local_sec_id = int(existing_sec["id"])
+                if local_sec_id is None:
+                    existing_sec = conn.execute(
+                        "SELECT id FROM exam_sections WHERE exam_id = ? AND LOWER(section_name) = LOWER(?)",
+                        (local_ex_id, sec_name),
+                    ).fetchone()
+                    if existing_sec:
+                        local_sec_id = int(existing_sec["id"])
+
+                if local_sec_id is not None:
+                    conn.execute(
+                        """
+                        UPDATE exam_sections
+                        SET section_name = ?, questions_to_show = ?, randomize = ?, section_order = ?, active = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            sec_name,
+                            int(sec.get("questions_to_show") or 0),
+                            1 if sec.get("randomize") else 0,
+                            int(sec.get("section_order") or 1),
+                            1 if sec.get("active", True) else 0,
+                            local_sec_id,
+                        ),
+                    )
+                else:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO exam_sections (exam_id, section_name, questions_to_show, randomize, section_order, active)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            local_ex_id,
+                            sec_name,
+                            int(sec.get("questions_to_show") or 0),
+                            1 if sec.get("randomize") else 0,
+                            int(sec.get("section_order") or 1),
+                            1 if sec.get("active", True) else 0,
+                        ),
+                    )
+                    local_sec_id = int(cur.lastrowid)
+                    merged_sections += 1
+
+                if online_sec_id:
+                    section_map[online_sec_id] = local_sec_id
+
+        # 3c. Merge reading passages / comprehension groups (exam_question_groups)
+        if group_cols:
+            for grp in groups_in:
+                if not isinstance(grp, dict):
+                    continue
+                online_gid = int(grp.get("local_id") or 0)
+                online_ex_id = int(grp.get("exam_local_id") or 0)
+                local_ex_id = exam_map.get(online_ex_id, online_ex_id)
+                if not conn.execute("SELECT id FROM exams WHERE id = ?", (local_ex_id,)).fetchone():
+                    continue
+                raw_sec = grp.get("section_local_id")
+                local_sec_id = section_map.get(int(raw_sec)) if raw_sec is not None else None
+                if local_sec_id is None and raw_sec is not None:
+                    r_sec = conn.execute(
+                        "SELECT id FROM exam_sections WHERE id = ? AND exam_id = ?",
+                        (int(raw_sec), local_ex_id),
+                    ).fetchone()
+                    if r_sec:
+                        local_sec_id = int(r_sec["id"])
+                if local_sec_id is None:
+                    r_first = conn.execute(
+                        "SELECT id FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC LIMIT 1",
+                        (local_ex_id,),
+                    ).fetchone()
+                    if r_first:
+                        local_sec_id = int(r_first["id"])
+                    elif section_cols:
+                        cur_s = conn.execute(
+                            "INSERT INTO exam_sections (exam_id, section_name, questions_to_show, randomize, section_order, active) VALUES (?, 'Section A', 0, 0, 1, 1)",
+                            (local_ex_id,),
+                        )
+                        local_sec_id = int(cur_s.lastrowid)
+                        merged_sections += 1
+                    else:
+                        local_sec_id = 0
+
+                g_name = str(grp.get("group_name") or "Reading Passage").strip() or "Reading Passage"
+                g_type = str(grp.get("group_type") or "passage")
+                g_content = str(grp.get("group_content") or "")
+                g_instr = str(grp.get("instruction_text") or "")
+                g_ord = int(grp.get("display_order") or 0)
+
+                local_gid = None
+                if 0 < online_gid < 100000:
+                    existing_g = conn.execute(
+                        "SELECT id FROM exam_question_groups WHERE id = ? AND exam_id = ?",
+                        (online_gid, local_ex_id),
+                    ).fetchone()
+                    if existing_g:
+                        local_gid = int(existing_g["id"])
+                if local_gid is None:
+                    existing_g = conn.execute(
+                        "SELECT id FROM exam_question_groups WHERE exam_id = ? AND LOWER(group_name) = LOWER(?)",
+                        (local_ex_id, g_name),
+                    ).fetchone()
+                    if existing_g:
+                        local_gid = int(existing_g["id"])
+
+                if local_gid is not None:
+                    conn.execute(
+                        """
+                        UPDATE exam_question_groups
+                        SET section_id = ?, group_name = ?, group_type = ?, group_content = ?, instruction_text = ?, display_order = ?
+                        WHERE id = ?
+                        """,
+                        (local_sec_id, g_name, g_type, g_content, g_instr, g_ord, local_gid),
+                    )
+                else:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, instruction_text, display_order)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (local_ex_id, local_sec_id, g_name, g_type, g_content, g_instr, g_ord),
+                    )
+                    local_gid = int(cur.lastrowid)
+                    merged_groups += 1
+
+                if online_gid:
+                    group_map[online_gid] = local_gid
+
+        # 4. Merge online-authored or modified questions (into new OR existing offline exams)
         for q in questions_in:
             if not isinstance(q, dict):
                 continue
@@ -1224,48 +1457,89 @@ def api_internal_portal_merge_online():
             if not q_text:
                 continue
 
-            existing_q = conn.execute(
-                "SELECT id FROM questions WHERE exam_id = ? AND question = ?",
-                (local_ex_id, q_text),
-            ).fetchone()
+            raw_sec_id = q.get("section_local_id")
+            local_sec_id = section_map.get(int(raw_sec_id)) if raw_sec_id is not None else None
+            if local_sec_id is None and raw_sec_id is not None and section_cols:
+                r_s = conn.execute(
+                    "SELECT id FROM exam_sections WHERE id = ? AND exam_id = ?",
+                    (int(raw_sec_id), local_ex_id),
+                ).fetchone()
+                if r_s:
+                    local_sec_id = int(r_s["id"])
+
+            raw_grp_id = q.get("group_local_id")
+            local_grp_id = group_map.get(int(raw_grp_id)) if raw_grp_id is not None else None
+            if local_grp_id is None and raw_grp_id is not None and group_cols:
+                r_g = conn.execute(
+                    "SELECT id FROM exam_question_groups WHERE id = ? AND exam_id = ?",
+                    (int(raw_grp_id), local_ex_id),
+                ).fetchone()
+                if r_g:
+                    local_grp_id = int(r_g["id"])
+
+            existing_q = None
+            if 0 < online_qid < 100000:
+                existing_q = conn.execute(
+                    "SELECT id FROM questions WHERE id = ? AND exam_id = ?",
+                    (online_qid, local_ex_id),
+                ).fetchone()
+            if not existing_q:
+                existing_q = conn.execute(
+                    "SELECT id FROM questions WHERE exam_id = ? AND question = ?",
+                    (local_ex_id, q_text),
+                ).fetchone()
+
             if existing_q:
                 local_qid = int(existing_q["id"])
-                conn.execute(
-                    """
-                    UPDATE questions
-                    SET option1 = ?, option2 = ?, option3 = ?, option4 = ?, answer = ?, explanation = ?
-                    WHERE id = ?
-                    """,
-                    (
-                        str(q.get("option1") or ""),
-                        str(q.get("option2") or ""),
-                        str(q.get("option3") or ""),
-                        str(q.get("option4") or ""),
-                        str(q.get("answer") or ""),
-                        str(q.get("explanation") or ""),
-                        local_qid,
-                    ),
-                )
+                q_upd_pairs = [
+                    ("question", q_text),
+                    ("option1", str(q.get("option1") or "")),
+                    ("option2", str(q.get("option2") or "")),
+                    ("option3", str(q.get("option3") or "")),
+                    ("option4", str(q.get("option4") or "")),
+                    ("answer", str(q.get("answer") or "")),
+                    ("explanation", str(q.get("explanation") or "")),
+                    ("display_order", int(q.get("display_order") or 0)),
+                    ("mandatory", 1 if q.get("mandatory") else 0),
+                ]
+                if local_sec_id is not None:
+                    q_upd_pairs.append(("section_id", local_sec_id))
+                if local_grp_id is not None:
+                    q_upd_pairs.append(("group_id", local_grp_id))
+                u_cols = []
+                u_vals = []
+                for col_name, val in q_upd_pairs:
+                    if col_name in question_cols:
+                        u_cols.append(f"{col_name} = ?")
+                        u_vals.append(val)
+                u_vals.append(local_qid)
+                conn.execute(f"UPDATE questions SET {', '.join(u_cols)} WHERE id = ?", tuple(u_vals))
+                updated_questions += 1
             else:
+                q_ins_pairs = [
+                    ("exam_id", local_ex_id),
+                    ("question", q_text),
+                    ("option1", str(q.get("option1") or "")),
+                    ("option2", str(q.get("option2") or "")),
+                    ("option3", str(q.get("option3") or "")),
+                    ("option4", str(q.get("option4") or "")),
+                    ("answer", str(q.get("answer") or "")),
+                    ("section_id", local_sec_id),
+                    ("group_id", local_grp_id),
+                    ("display_order", int(q.get("display_order") or 0)),
+                    ("mandatory", 1 if q.get("mandatory") else 0),
+                    ("explanation", str(q.get("explanation") or "")),
+                ]
+                i_cols = []
+                i_vals = []
+                for col_name, val in q_ins_pairs:
+                    if col_name in question_cols:
+                        i_cols.append(col_name)
+                        i_vals.append(val)
+                placeholders = ", ".join(["?"] * len(i_cols))
                 cur = conn.execute(
-                    """
-                    INSERT INTO questions (
-                        exam_id, question, option1, option2, option3, option4,
-                        answer, display_order, mandatory, explanation
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        local_ex_id,
-                        q_text,
-                        str(q.get("option1") or ""),
-                        str(q.get("option2") or ""),
-                        str(q.get("option3") or ""),
-                        str(q.get("option4") or ""),
-                        str(q.get("answer") or ""),
-                        int(q.get("display_order") or 0),
-                        1 if q.get("mandatory") else 0,
-                        str(q.get("explanation") or ""),
-                    ),
+                    f"INSERT INTO questions ({', '.join(i_cols)}) VALUES ({placeholders})",
+                    tuple(i_vals),
                 )
                 local_qid = int(cur.lastrowid)
                 merged_questions += 1
@@ -1327,38 +1601,47 @@ def api_internal_portal_merge_online():
 
             if existing_score:
                 score_row_id = int(existing_score["id"])
-                conn.execute(
-                    """
-                    UPDATE scores
-                    SET score = ?, total = ?, percentage = ?, grade_label = ?, grade_remark = ?,
-                        submitted = 1, status = 'submitted', end_time = ?, warnings_count = ?,
-                        results_released = ?, updated_at = CURRENT_TIMESTAMP
-                    WHERE id = ?
-                    """,
-                    (score_val, total_val, pct_val, grade_lbl, grade_rmk, end_ts, warnings, released, score_row_id),
-                )
+                s_upd_pairs = [
+                    ("score", score_val),
+                    ("total", total_val),
+                    ("percentage", pct_val),
+                    ("grade_label", grade_lbl),
+                    ("grade_remark", grade_rmk),
+                    ("submitted", 1),
+                    ("status", "submitted"),
+                    ("end_time", end_ts),
+                    ("warnings_count", warnings),
+                    ("results_released", released),
+                ]
+                su_cols = [f"{col} = ?" for col, _ in s_upd_pairs if col in score_cols]
+                su_vals = [val for col, val in s_upd_pairs if col in score_cols]
+                if "updated_at" in score_cols:
+                    su_cols.append("updated_at = CURRENT_TIMESTAMP")
+                su_vals.append(score_row_id)
+                conn.execute(f"UPDATE scores SET {', '.join(su_cols)} WHERE id = ?", tuple(su_vals))
             else:
+                s_ins_pairs = [
+                    ("student_id", local_sid),
+                    ("exam_id", local_ex_id),
+                    ("score", score_val),
+                    ("total", total_val),
+                    ("submitted", 1),
+                    ("status", "submitted"),
+                    ("start_time", start_ts),
+                    ("end_time", end_ts),
+                    ("warnings_count", warnings),
+                    ("remaining_time", 0),
+                    ("percentage", pct_val),
+                    ("grade_label", grade_lbl),
+                    ("grade_remark", grade_rmk),
+                    ("results_released", released),
+                ]
+                si_cols = [col for col, _ in s_ins_pairs if col in score_cols]
+                si_vals = [val for col, val in s_ins_pairs if col in score_cols]
+                placeholders = ", ".join(["?"] * len(si_cols))
                 cur = conn.execute(
-                    """
-                    INSERT INTO scores (
-                        student_id, exam_id, score, total, submitted, status,
-                        start_time, end_time, warnings_count, remaining_time,
-                        percentage, grade_label, grade_remark, results_released
-                    ) VALUES (?, ?, ?, ?, 1, 'submitted', ?, ?, ?, 0, ?, ?, ?, ?)
-                    """,
-                    (
-                        local_sid,
-                        local_ex_id,
-                        score_val,
-                        total_val,
-                        start_ts,
-                        end_ts,
-                        warnings,
-                        pct_val,
-                        grade_lbl,
-                        grade_rmk,
-                        released,
-                    ),
+                    f"INSERT INTO scores ({', '.join(si_cols)}) VALUES ({placeholders})",
+                    tuple(si_vals),
                 )
                 score_row_id = int(cur.lastrowid)
 
@@ -1397,17 +1680,49 @@ def api_internal_portal_merge_online():
     finally:
         conn.close()
 
+    total_changes = (
+        merged_exams
+        + updated_exams
+        + merged_sections
+        + merged_groups
+        + merged_questions
+        + updated_questions
+        + merged_teachers
+        + merged_students
+        + merged_scores
+    )
+    parts: List[str] = []
+    if merged_exams or updated_exams:
+        parts.append(f"{merged_exams + updated_exams} exam(s)")
+    if merged_questions or updated_questions:
+        parts.append(f"{merged_questions + updated_questions} question(s)")
+    if merged_groups:
+        parts.append(f"{merged_groups} passage(s)")
+    if merged_scores:
+        parts.append(f"{merged_scores} result(s)")
+    if merged_teachers or merged_students:
+        parts.append(f"{merged_teachers + merged_students} account(s)")
+
+    summary_msg = (
+        f"Imported {', '.join(parts)} from CogniTara Cloud into this PC."
+        if parts
+        else "This PC is already up to date with CogniTara Cloud."
+    )
+
     return jsonify({
         "ok": True,
         "merged_teachers": merged_teachers,
         "merged_students": merged_students,
         "merged_exams": merged_exams,
+        "updated_exams": updated_exams,
+        "merged_sections": merged_sections,
+        "merged_groups": merged_groups,
         "merged_questions": merged_questions,
+        "updated_questions": updated_questions,
         "merged_scores": merged_scores,
+        "total_changes": total_changes,
         "acknowledged_attempt_ids": ack_attempt_ids,
-        "message": (
-            f"Pulled {merged_scores} score(s), {merged_exams} exam(s), "
-            f"{merged_questions} question(s), and {merged_students + merged_teachers} account(s) into this PC."
-        ),
+        "message": summary_msg,
     }), 200
+
 

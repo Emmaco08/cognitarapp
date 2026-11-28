@@ -643,34 +643,92 @@ export async function syncLatestCloudBackupToPortal(schoolId: string, backupId?:
 }
 
 /**
- * Exports all online-created teachers, students, exams, questions, and submitted online exam attempts
+ * Exports all online-created or online-modified teachers, students, exams, sections,
+ * comprehension groups/passages, questions, and submitted online exam attempts
  * so Desktop Studio can pull and merge them straight into local `exam.db`.
  */
 export async function exportOnlinePortalDelta(schoolId: string) {
   const sql = getSql();
+  const schoolRows = await sql`
+    SELECT online_synced_at
+    FROM schools
+    WHERE id = ${schoolId}::uuid
+    LIMIT 1
+  `;
+  const syncedAt: string | null = schoolRows[0]?.online_synced_at
+    ? new Date(schoolRows[0].online_synced_at).toISOString()
+    : null;
+
   const [teachers, students, exams, questions, attempts] = await Promise.all([
-    sql`
-      SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json, class_teacher_of
-      FROM portal_teachers
-      WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
-    `,
-    sql`
-      SELECT local_id, username, password_hash, full_name, email, student_class, specialisation, status
-      FROM portal_students
-      WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
-    `,
-    sql`
-      SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag,
-             max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile
-      FROM portal_exams
-      WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
-    `,
-    sql`
-      SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
-             option1, option2, option3, option4, answer, explanation, display_order, mandatory
-      FROM portal_questions
-      WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
-    `,
+    syncedAt
+      ? sql`
+          SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json, class_teacher_of
+          FROM portal_teachers
+          WHERE school_id = ${schoolId}::uuid
+            AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+        `
+      : sql`
+          SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json, class_teacher_of
+          FROM portal_teachers
+          WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+        `,
+    syncedAt
+      ? sql`
+          SELECT local_id, username, password_hash, full_name, email, student_class, specialisation, status
+          FROM portal_students
+          WHERE school_id = ${schoolId}::uuid
+            AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+        `
+      : sql`
+          SELECT local_id, username, password_hash, full_name, email, student_class, specialisation, status
+          FROM portal_students
+          WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+        `,
+    syncedAt
+      ? sql`
+          SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag,
+                 max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile
+          FROM portal_exams
+          WHERE school_id = ${schoolId}::uuid
+            AND (
+              created_online = TRUE
+              OR updated_at > ${syncedAt}::timestamptz
+              OR local_id IN (
+                SELECT DISTINCT exam_local_id FROM portal_questions
+                WHERE school_id = ${schoolId}::uuid
+                  AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+              )
+            )
+        `
+      : sql`
+          SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag,
+                 max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile
+          FROM portal_exams
+          WHERE school_id = ${schoolId}::uuid
+            AND (
+              created_online = TRUE
+              OR local_id IN (
+                SELECT DISTINCT exam_local_id FROM portal_questions
+                WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+              )
+            )
+        `,
+    syncedAt
+      ? sql`
+          SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
+                 option1, option2, option3, option4, answer, explanation, display_order, mandatory
+          FROM portal_questions
+          WHERE school_id = ${schoolId}::uuid
+            AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+          ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
+        `
+      : sql`
+          SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
+                 option1, option2, option3, option4, answer, explanation, display_order, mandatory
+          FROM portal_questions
+          WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+          ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
+        `,
     sql`
       SELECT a.id, a.student_local_id, s.username AS student_username, a.exam_local_id, e.name AS exam_name,
              a.score, a.total, a.percentage, a.grade_label, a.grade_remark, a.status,
@@ -684,11 +742,52 @@ export async function exportOnlinePortalDelta(schoolId: string) {
       ORDER BY a.completed_at DESC
     `,
   ]);
+
+  const affectedExamIds = Array.from(
+    new Set(
+      [
+        ...exams.map((e: any) => Number(e.local_id || 0)),
+        ...questions.map((q: any) => Number(q.exam_local_id || 0)),
+      ].filter((id) => id > 0)
+    )
+  );
+
+  const [sections, groups] = affectedExamIds.length
+    ? await Promise.all([
+        sql`
+          SELECT local_id, exam_local_id, section_name, questions_to_show, randomize, section_order, active
+          FROM portal_exam_sections
+          WHERE school_id = ${schoolId}::uuid
+            AND exam_local_id = ANY(${affectedExamIds}::int[])
+          ORDER BY exam_local_id ASC, section_order ASC, local_id ASC
+        `,
+        sql`
+          SELECT local_id, exam_local_id, section_local_id, group_name, group_type, group_content, instruction_text, display_order
+          FROM portal_exam_groups
+          WHERE school_id = ${schoolId}::uuid
+            AND exam_local_id = ANY(${affectedExamIds}::int[])
+          ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
+        `,
+      ])
+    : [[], []];
+
   return {
     teachers,
     students,
     exams,
+    sections,
+    groups,
     questions,
     attempts,
+    summary: {
+      teachers: teachers.length,
+      students: students.length,
+      exams: exams.length,
+      sections: sections.length,
+      groups: groups.length,
+      questions: questions.length,
+      attempts: attempts.length,
+    },
   };
 }
+

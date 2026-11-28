@@ -768,6 +768,8 @@ function registerIpcHandlers(): void {
     if (!deltaRes?.ok || !deltaRes?.delta) {
       return { ok: false, message: deltaRes?.message || "Could not download online portal changes." };
     }
+    // Always protect local exam.db with a quick hot safety copy before importing cloud updates
+    await engine!.callInternal("POST", "/hot-backup", { type: "pre_cloud_import" }).catch(() => {});
     const mergeRes = await engine!.callInternal<any>("POST", "/portal/merge-online", {
       delta: deltaRes.delta,
     });
@@ -1146,15 +1148,66 @@ function registerIpcHandlers(): void {
     };
   });
 
-  // ---- In-App School Reviews & Ratings (Desktop App -> HQ Moderation -> Website) ----
+  // ---- In-App School Reviews & Post-Stop Improvement Feedback ----
+  const getFeedbackStateSafe = () => ({
+    hasRated: Boolean(settings.feedbackState?.hasRated),
+    lastPromptAt: Number(settings.feedbackState?.lastPromptAt || 0),
+    totalStops: Number(settings.feedbackState?.totalStops || 0),
+    stopsSincePrompt: Number(settings.feedbackState?.stopsSincePrompt || 0),
+    lastImproveAt: Number(settings.feedbackState?.lastImproveAt || 0),
+  });
+
+  const patchFeedbackState = (patch: Partial<NonNullable<StudioSettings["feedbackState"]>>) => {
+    const nextFb = { ...getFeedbackStateSafe(), ...patch };
+    settings = saveSettings({ ...settings, feedbackState: nextFb });
+    return nextFb;
+  };
+
   ipcMain.handle("reviews:mine", async () => {
     if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
-    return cloudAuth.getMySchoolReview();
+    const res = await cloudAuth.getMySchoolReview();
+    if (res?.ok && res?.review) {
+      patchFeedbackState({ hasRated: true });
+    }
+    return res;
   });
 
   ipcMain.handle("reviews:submit", async (_evt, payload) => {
     if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
-    return cloudAuth.submitSchoolReview(payload);
+    const res = await cloudAuth.submitSchoolReview(payload);
+    if (res?.ok) {
+      patchFeedbackState({
+        hasRated: true,
+        lastPromptAt: Date.now(),
+        stopsSincePrompt: 0,
+      });
+    }
+    return res;
+  });
+
+  ipcMain.handle("feedback:getState", async () => {
+    return { ok: true, state: getFeedbackStateSafe() };
+  });
+
+  ipcMain.handle("feedback:updateState", async (_evt, patch) => {
+    if (!patch || typeof patch !== "object") {
+      return { ok: true, state: getFeedbackStateSafe() };
+    }
+    const next = patchFeedbackState(patch);
+    return { ok: true, state: next };
+  });
+
+  ipcMain.handle("feedback:submit", async (_evt, payload) => {
+    if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
+    const res = await cloudAuth.submitAppFeedback(payload || {});
+    if (res?.ok) {
+      patchFeedbackState({
+        lastImproveAt: Date.now(),
+        lastPromptAt: Date.now(),
+        stopsSincePrompt: 0,
+      });
+    }
+    return res;
   });
 }
 

@@ -51,9 +51,17 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.7.0",
+    version: "2.8.0",
     activeView: "home",
     cloudAccount: null,
+    onlinePortal: null,
+    feedbackState: {
+      hasRated: false,
+      lastPromptAt: 0,
+      totalStops: 0,
+      stopsSincePrompt: 0,
+      lastImproveAt: 0
+    },
     updateState: null
   };
 
@@ -1363,6 +1371,7 @@
     startTelemetryPolling();
     checkBackupReminder();
     refreshCloudBackups();
+    loadFeedbackState().then(function () { syncHasRatedFromCloud(); });
   }
   var returnFlow = null;
   function clearSubflow() {
@@ -1423,7 +1432,8 @@
     if (name === "backups") refreshBackups();
     if (name === "cloud") {
       renderCloudAccount(state.cloudAccount);
-      loadMySchoolReview();
+      refreshOnlinePortalStatus();
+      refreshCloudBackups();
     }
   }
   function moveIndicator() {
@@ -1445,8 +1455,9 @@
     { label: "Go to Live exams", icon: "i-live", hint: "Page", run: function () { enterAppIfNeeded(); showView("live"); } },
     { label: "Go to Licence (enter or renew licence key)", icon: "i-key", hint: "Page", run: function () { enterAppIfNeeded(); showView("licence"); } },
     { label: "Back up locally now", icon: "i-backup", hint: "Backups", run: function () { if (state.mode !== "app") return; showView("backups"); setTimeout(function () { $("#backupBtn").click(); }, 250); } },
-    { label: "Back up exam database to Cloud", icon: "i-backup", hint: "Cloud", run: function () { if (state.mode !== "app") return; showView("backups"); setTimeout(function () { if ($("#cloudBackupBtn")) $("#cloudBackupBtn").click(); }, 250); } },
-    { label: "Cloud account & rate CogniTara Studio", icon: "i-star", hint: "Cloud", run: function () { openCloudModal(); } },
+    { label: "Send exam database backup to Cloud", icon: "i-upload", hint: "Backups", run: function () { if (state.mode !== "app") return; showView("backups"); setTimeout(function () { if ($("#cloudBackupBtn")) $("#cloudBackupBtn").click(); }, 250); } },
+    { label: "Go to Cloud (online exams & import from Cloud)", icon: "i-cloud", hint: "Cloud", run: function () { openCloudModal(); } },
+    { label: "Import cloud changes into this PC", icon: "i-download", hint: "Cloud", run: function () { if (state.mode !== "app") return; showView("cloud"); setTimeout(function () { if ($("#opPullBtn") && !$("#opPullBtn").disabled) $("#opPullBtn").click(); }, 350); } },
     { label: "Go to Activity", icon: "i-activity", hint: "Page", run: function () { enterAppIfNeeded(); showView("activity"); } },
     { label: "Go to Settings", icon: "i-settings", hint: "Page", run: function () { enterAppIfNeeded(); showView("settings"); } },
     { label: "Import former school database (exam.db)", icon: "i-backup", hint: "Migration", run: function () { enterAppIfNeeded(); showView("settings"); var s = $("#legacyMigrationSection"); if (s) s.scrollIntoView({ behavior: "smooth", block: "center" }); } },
@@ -1673,6 +1684,7 @@
     renderLive();
     paintStats();
     logEvent("server", "", "i-power", "<b>Server stopped</b>. All answers were saved.");
+    maybePromptPostStopFeedback();
   }
 
   function toggleServer() {
@@ -2043,34 +2055,48 @@
   }
 
   function renderCloudBackups() {
+    var meta = $("#cloudBkMeta");
+    var days = Number(state.backupReminderDays || 7);
+    var signedIn = Boolean(state.cloudAccount && state.cloudAccount.signedIn);
+    if (meta) {
+      var lastIso = (state.cloudAccount && state.cloudAccount.school && state.cloudAccount.school.last_cloud_backup_at) ||
+        (state.cloudBackups && state.cloudBackups[0] && state.cloudBackups[0].created_at) ||
+        null;
+      var reminderTxt = days > 0 ? ("Reminder every " + days + " day" + (days === 1 ? "" : "s")) : "Reminders paused";
+      if (!signedIn) {
+        meta.textContent = "Sign in on the Cloud tab to send encrypted database copies to CogniTara Cloud.";
+      } else if (lastIso) {
+        meta.textContent = "Last sent " + fmtDateShort(lastIso) + " · " + reminderTxt + " · Keeps online portal updated";
+      } else {
+        meta.textContent = "Not sent to Cloud yet · " + reminderTxt;
+      }
+    }
+
     var table = $("#cloudBkTable");
     if (!table) return;
     var tbody = table.querySelector("tbody");
-    var meta = $("#cloudBkMeta");
-    var days = Number(state.backupReminderDays || 7);
-    if (meta) {
-      meta.textContent = days > 0 ? ("Reminder every " + days + " day" + (days === 1 ? "" : "s")) : "Reminders paused by HQ";
-    }
-    var signedIn = Boolean(state.cloudAccount && state.cloudAccount.signedIn);
     if (!signedIn) {
-      tbody.innerHTML = "<tr><td colspan='5' style='text-align:center;color:var(--ink-3);padding:18px'>Sign in to CogniTara Cloud to sync encrypted exam database backups.</td></tr>";
+      tbody.innerHTML = "<tr><td colspan='4' style='text-align:center;color:var(--ink-3);padding:18px'>Sign in to CogniTara Cloud to view stored snapshots.</td></tr>";
       return;
     }
     if (!state.cloudBackups.length) {
-      tbody.innerHTML = "<tr><td colspan='5' style='text-align:center;color:var(--ink-3);padding:18px'>No cloud backups yet. Click <b>Back up to Cloud</b> above to safeguard your exams, questions, and results online.</td></tr>";
+      tbody.innerHTML = "<tr><td colspan='4' style='text-align:center;color:var(--ink-3);padding:18px'>No cloud snapshots stored yet. Send a backup from the <b>Backups</b> tab first.</td></tr>";
       return;
     }
     tbody.innerHTML = state.cloudBackups.map(function (b) {
-      var statsText = (b.exams_count || 0) + " exams · " + (b.questions_count || 0) + " Qs · " + (b.students_count || 0) + " students · " + (b.results_count || 0) + " scores";
-      var sizeLabel = fmtBytes(b.compressed_size_bytes || b.raw_size_bytes || 0);
+      var stats = b.stats_json || {};
+      var exC = b.exams_count != null ? b.exams_count : (stats.exams || 0);
+      var qC = b.questions_count != null ? b.questions_count : (stats.questions || 0);
+      var stC = b.students_count != null ? b.students_count : (stats.students || 0);
+      var statsText = exC + " exams · " + qC + " Qs · " + stC + " students";
+      var sizeLabel = fmtBytes(b.compressed_bytes || b.compressed_size_bytes || b.raw_size_bytes || 0);
       var when = b.created_at ? fmtDateShort(b.created_at) : "-";
       return "<tr>" +
-        "<td><strong>" + esc(b.label || b.filename) + "</strong><em class='mono'>" + esc(b.filename) + "</em></td>" +
+        "<td><strong>" + esc(b.label || b.filename) + "</strong><em class='mono'>" + esc(sizeLabel) + "</em></td>" +
         "<td style='font-size:12px;color:var(--ink-2)'>" + esc(statsText) + "</td>" +
-        "<td class='mono'>" + esc(sizeLabel) + "</td>" +
         "<td style='font-size:12px;color:var(--ink-2)'>" + esc(when) + "</td>" +
         "<td><div class='row-actions'>" +
-        "<button class='btn btn--ghost btn--sm' data-cloud-restore='" + esc(b.id) + "'><svg><use href='#i-restore'/></svg>Restore</button>" +
+        "<button class='btn btn--ghost btn--sm' data-cloud-restore='" + esc(b.id) + "'><svg><use href='#i-download'/></svg>Restore</button>" +
         "<button class='btn btn--ghost btn--sm' data-cloud-del='" + esc(b.id) + "' style='color:var(--bad)'>Delete</button>" +
         "</div></td></tr>";
     }).join("");
@@ -2097,7 +2123,7 @@
       null;
     var msgEl = $("#homeBackupReminderText");
     if (!lastIso) {
-      if (msgEl) msgEl.textContent = "You haven't backed up your exam database to CogniTara Cloud yet. Create a cloud snapshot so your exams, questions, and results stay safe.";
+      if (msgEl) msgEl.textContent = "You haven't sent an exam database backup to CogniTara Cloud yet. Send a snapshot so your exams, questions, and results stay safe.";
       banner.hidden = false;
       return;
     }
@@ -2105,7 +2131,7 @@
     if (isNaN(lastMs)) { banner.hidden = true; return; }
     var ageDays = Math.floor((Date.now() - lastMs) / 86400000);
     if (ageDays >= reminderDays) {
-      if (msgEl) msgEl.textContent = "Your last cloud exam backup was " + ageDays + " day" + (ageDays === 1 ? "" : "s") + " ago (reminder every " + reminderDays + " days). Back up now to protect recent exams and scores.";
+      if (msgEl) msgEl.textContent = "Your last cloud exam backup was " + ageDays + " day" + (ageDays === 1 ? "" : "s") + " ago (reminder every " + reminderDays + " days). Send a fresh backup now.";
       banner.hidden = false;
     } else {
       banner.hidden = true;
@@ -2132,24 +2158,24 @@
   async function runCloudBackupNow(triggerBtn) {
     if (!state.cloudAccount || !state.cloudAccount.signedIn) {
       openCloudModal("signin");
-      toast("Sign in to your CogniTara Cloud account to back up online.");
+      toast("Sign in on the Cloud tab first to send backups online.");
       return;
     }
     var prog = $("#backupProg"), bar = prog ? prog.querySelector("i") : null, label = prog ? prog.querySelector("span") : null;
     if (prog && bar && label) {
       prog.hidden = false;
       bar.style.setProperty("--p", "0.35");
-      label.textContent = "Compressing & uploading exam database to CogniTara Cloud…";
+      label.textContent = "Compressing & sending exam database to CogniTara Cloud…";
     }
     var origText = triggerBtn ? triggerBtn.innerHTML : "";
-    if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "Backing up…"; }
+    if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "Sending…"; }
     try {
       var res = bridge && bridge.backupToCloudNow
         ? await bridge.backupToCloudNow().catch(function (err) { return { ok: false, message: String(err) }; })
         : { ok: false, message: "Desktop cloud backup IPC unavailable." };
       if (bar && label) {
         bar.style.setProperty("--p", "1");
-        label.textContent = res && res.ok ? "Cloud backup saved & verified" : "Cloud backup failed";
+        label.textContent = res && res.ok ? "Backup sent to Cloud & verified" : "Cloud backup failed";
       }
       if (res && res.ok) {
         if (state.cloudAccount && state.cloudAccount.school) {
@@ -2158,8 +2184,8 @@
         state.backupReminderDismissed = false;
         checkBackupReminder();
         await refreshCloudBackups();
-        toast("Exam database backed up to CogniTara Cloud!");
-        logEvent("backup", "ok", "i-backup", "<b>Cloud exam backup</b> uploaded and verified");
+        toast("Exam database sent to CogniTara Cloud.");
+        logEvent("backup", "ok", "i-upload", "<b>Cloud exam backup</b> sent and verified");
       } else {
         toast((res && (res.message || res.error)) || "Cloud backup failed. Check your internet connection.");
       }
@@ -2171,58 +2197,140 @@
     }
   }
 
+  function renderOnlinePortalSnapshot(res) {
+    var codeEl = $("#opSchoolCode"), metaEl = $("#opSyncMeta"), urlEl = $("#opPortalUrl");
+    var mTog = $("#opMasterToggle"), tTog = $("#opTeachersToggle"), sTog = $("#opStudentsToggle");
+    var mSt = $("#opMasterState"), tSt = $("#opTeachersState"), sSt = $("#opStudentsState");
+    var liveState = $("#opLiveState"), liveText = $("#opLiveStateText");
+    var pullBtn = $("#opPullBtn"), pullLabel = $("#opPullBtnLabel");
+    var cntExams = $("#cloudCntExams"), cntQs = $("#cloudCntQuestions"), cntRes = $("#cloudCntResults"), cntResSub = $("#cloudCntResultsSub"), cntAcc = $("#cloudCntAccounts");
+    var totalsEl = $("#cloudPortalTotals"), listEl = $("#cloudChangesList");
+    if (!codeEl) return;
+
+    if (!res || !res.ok || !res.school) {
+      var msg = (res && res.message) || "Offline. Connect to the internet to check your cloud exam session.";
+      if (metaEl) metaEl.textContent = msg;
+      if (listEl) listEl.innerHTML = "<li class='cloud-changes__empty'>" + esc(msg) + "</li>";
+      return;
+    }
+
+    var sc = res.school, ct = res.counts || {};
+    state.onlinePortal = res;
+    var code = sc.school_code || "CT-XXXXX";
+    codeEl.textContent = code;
+    if (urlEl) urlEl.textContent = "portal.cognitara.net/s/" + code;
+
+    var masterOn = Boolean(sc.online_portal_enabled);
+    var teachersOn = Boolean(sc.online_teachers_enabled);
+    var studentsOn = Boolean(sc.online_students_enabled);
+    if (mTog) { mTog.disabled = false; mTog.checked = masterOn; }
+    if (tTog) { tTog.disabled = false; tTog.checked = teachersOn; }
+    if (sTog) { sTog.disabled = false; sTog.checked = studentsOn; }
+    if (mSt) mSt.textContent = masterOn ? "Live" : "Off";
+    if (tSt) tSt.textContent = teachersOn ? "Enabled" : "Blocked";
+    if (sSt) sSt.textContent = studentsOn ? "Enabled" : "Blocked";
+    if (liveState) liveState.dataset.live = masterOn ? "true" : "false";
+    if (liveText) liveText.textContent = masterOn ? "Live" : "Off";
+
+    var onlineExams = Number(ct.online_created_exams || 0);
+    var onlineQs = Number(ct.online_created_questions || 0);
+    var unsyncedSubs = Number(ct.unsynced_submissions || 0);
+    var totalOnlineSubs = Number(ct.online_submissions || 0);
+    var newAccs = Number(ct.online_created_teachers || 0) + Number(ct.online_created_students || 0);
+    var pullableTotal = Number(
+      ct.pullable_total != null ? ct.pullable_total : (onlineExams + onlineQs + unsyncedSubs + newAccs)
+    );
+
+    if (cntExams) cntExams.textContent = String(onlineExams);
+    if (cntQs) cntQs.textContent = String(onlineQs);
+    if (cntRes) cntRes.textContent = String(unsyncedSubs);
+    if (cntResSub) cntResSub.textContent = totalOnlineSubs + " total submitted";
+    if (cntAcc) cntAcc.textContent = String(newAccs);
+    if (totalsEl) {
+      totalsEl.textContent = (ct.exams || 0) + " exams · " + (ct.questions || 0) + " questions · " + (ct.students || 0) + " students on cloud";
+    }
+
+    if (pullBtn) pullBtn.disabled = false;
+    if (pullLabel) {
+      pullLabel.textContent = pullableTotal > 0
+        ? "Import " + pullableTotal + " update" + (pullableTotal === 1 ? "" : "s") + " from Cloud"
+        : "Import from Cloud to this PC";
+    }
+
+    if (listEl) {
+      var items = [];
+      var recent = Array.isArray(res.recent_changes) ? res.recent_changes : [];
+      recent.forEach(function (ex) {
+        var qNote = ex.online_questions_count > 0
+          ? (ex.online_questions_count + " cloud question" + (ex.online_questions_count === 1 ? "" : "s"))
+          : (ex.total_questions_count + " question" + (ex.total_questions_count === 1 ? "" : "s"));
+        var cls = ex.exam_class ? (" · " + ex.exam_class) : "";
+        var when = ex.updated_at ? (" · " + fmtDateShort(ex.updated_at)) : "";
+        items.push(
+          "<li class='cloud-changes__item'><strong>" + esc(ex.name || "Online Exam") + esc(cls) + "</strong><span>" + esc(qNote + when) + "</span></li>"
+        );
+      });
+      if (unsyncedSubs > 0) {
+        items.push(
+          "<li class='cloud-changes__item'><strong>Student submissions on portal.cognitara.net</strong><span>" + unsyncedSubs + " new result" + (unsyncedSubs === 1 ? "" : "s") + " waiting to import</span></li>"
+        );
+      }
+      if (newAccs > 0) {
+        items.push(
+          "<li class='cloud-changes__item'><strong>Roster updates on Cloud</strong><span>" + newAccs + " teacher/student account" + (newAccs === 1 ? "" : "s") + "</span></li>"
+        );
+      }
+      if (!items.length) {
+        listEl.innerHTML = "<li class='cloud-changes__empty'>No new cloud edits detected. When a teacher sets questions online or students sit an exam on portal.cognitara.net, those changes appear here ready to import.</li>";
+      } else {
+        listEl.innerHTML = items.join("");
+      }
+    }
+
+    if (metaEl) {
+      metaEl.textContent = sc.online_synced_at
+        ? "Cloud session synced " + fmtDateShort(sc.online_synced_at) + " · A local safety backup is saved automatically before every import."
+        : "Send a backup from the Backups tab once to populate your Online Exam Portal.";
+    }
+  }
+
   async function refreshOnlinePortalStatus() {
     var codeEl = $("#opSchoolCode"), metaEl = $("#opSyncMeta");
     var mTog = $("#opMasterToggle"), tTog = $("#opTeachersToggle"), sTog = $("#opStudentsToggle");
-    var mSt = $("#opMasterState"), tSt = $("#opTeachersState"), sSt = $("#opStudentsState");
-    var pullBtn = $("#opPullBtn"), syncBtn = $("#opSyncBtn");
+    var pullBtn = $("#opPullBtn");
     if (!codeEl) return;
-    if (!bridge || !bridge.getOnlinePortalStatus || !state.cloudAccount || !state.cloudAccount.signedIn) {
+    if (!state.cloudAccount || !state.cloudAccount.signedIn) {
       codeEl.textContent = "Sign in";
-      if (metaEl) metaEl.textContent = "Sign in to CogniTara Cloud to view your School ID and control Online Exam Portal.";
+      if (metaEl) metaEl.textContent = "Sign in to CogniTara Cloud to manage your online exam session.";
       if (mTog) mTog.disabled = true;
       if (tTog) tTog.disabled = true;
       if (sTog) sTog.disabled = true;
       if (pullBtn) pullBtn.disabled = true;
-      if (syncBtn) syncBtn.disabled = true;
+      return;
+    }
+    if (!bridge || !bridge.getOnlinePortalStatus) {
+      if (state.onlinePortal) renderOnlinePortalSnapshot(state.onlinePortal);
       return;
     }
     var res = await bridge.getOnlinePortalStatus().catch(function () { return null; });
-    if (!res || !res.ok || !res.school) {
-      if (metaEl) metaEl.textContent = (res && res.message) || "Offline. Connect to internet to update Online Portal.";
-      return;
-    }
-    var sc = res.school, ct = res.counts || {};
-    state.onlinePortal = res;
-    codeEl.textContent = sc.school_code || "CT-XXXXX";
-    if (mTog) { mTog.disabled = false; mTog.checked = Boolean(sc.online_portal_enabled); }
-    if (tTog) { tTog.disabled = false; tTog.checked = Boolean(sc.online_teachers_enabled); }
-    if (sTog) { sTog.disabled = false; sTog.checked = Boolean(sc.online_students_enabled); }
-    if (mSt) mSt.textContent = sc.online_portal_enabled ? "Live" : "Off";
-    if (tSt) tSt.textContent = sc.online_teachers_enabled ? "Enabled" : "Blocked";
-    if (sSt) sSt.textContent = sc.online_students_enabled ? "Enabled" : "Blocked";
-    if (pullBtn) {
-      pullBtn.disabled = false;
-      pullBtn.textContent = ct.unsynced_submissions > 0
-        ? "Pull " + ct.unsynced_submissions + " New Online Result" + (ct.unsynced_submissions === 1 ? "" : "s") + " to PC"
-        : "Pull Online Results to PC";
-    }
-    if (syncBtn) syncBtn.disabled = false;
-    if (metaEl) {
-      metaEl.textContent = sc.online_synced_at
-        ? "Synced: " + ct.students + " students, " + ct.exams + " exams, " + ct.online_submissions + " online submissions."
-        : "Back up to Cloud once to populate your Online Exam Portal.";
-    }
+    renderOnlinePortalSnapshot(res);
   }
 
   async function patchOnlinePortalSwitch(patch) {
-    if (!bridge || !bridge.setOnlinePortalToggles) return;
+    if (!bridge || !bridge.setOnlinePortalToggles) {
+      if (state.onlinePortal && state.onlinePortal.school) {
+        Object.assign(state.onlinePortal.school, patch);
+        renderOnlinePortalSnapshot(state.onlinePortal);
+        toast("Online exam session updated.");
+      }
+      return;
+    }
     var res = await bridge.setOnlinePortalToggles(patch).catch(function (err) { return { ok: false, message: String(err) }; });
     if (res && res.ok) {
-      toast(res.message || "Online Exam Portal updated.");
+      toast(res.message || "Online exam session updated.");
       await refreshOnlinePortalStatus();
     } else {
-      toast((res && res.message) || "Could not update Online Portal switch.");
+      toast((res && res.message) || "Could not update online session switch.");
       await refreshOnlinePortalStatus();
     }
   }
@@ -2236,9 +2344,37 @@
       renderBackups();
     }
     refreshCloudBackups();
-    refreshOnlinePortalStatus();
   }
 
+  if ($("#bkGoCloudBtn")) {
+    $("#bkGoCloudBtn").addEventListener("click", function () { clearSubflow(); showView("cloud"); });
+  }
+  if ($("#cloudGoBackupsBtn")) {
+    $("#cloudGoBackupsBtn").addEventListener("click", function () { clearSubflow(); showView("backups"); });
+  }
+  if ($("#cloudRefreshBtn")) {
+    $("#cloudRefreshBtn").addEventListener("click", async function () {
+      var btn = this;
+      btn.disabled = true;
+      try {
+        await runCloudSync();
+        await Promise.all([refreshOnlinePortalStatus(), refreshCloudBackups()]);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+  if ($("#cmCopyRefBtn")) {
+    $("#cmCopyRefBtn").addEventListener("click", function () {
+      var ref = ($("#cmRef") ? $("#cmRef").textContent.trim() : "") || (state.cloudAccount && state.cloudAccount.referralCode) || "";
+      if (ref && ref !== "-") {
+        if (navigator.clipboard) navigator.clipboard.writeText(ref).catch(function () {});
+        toast("Referral code " + ref + " copied.");
+      } else {
+        toast("No referral code available yet.");
+      }
+    });
+  }
   if ($("#opMasterToggle")) {
     $("#opMasterToggle").addEventListener("change", function () {
       patchOnlinePortalSwitch({ online_portal_enabled: Boolean(this.checked) });
@@ -2258,9 +2394,19 @@
     $("#opCopyCodeBtn").addEventListener("click", function () {
       var code = $("#opSchoolCode") ? $("#opSchoolCode").textContent.trim() : "";
       if (code && code !== "Sign in") {
-        navigator.clipboard && navigator.clipboard.writeText(code).catch(function () {});
+        if (navigator.clipboard) navigator.clipboard.writeText(code).catch(function () {});
         toast("School ID " + code + " copied.");
       }
+    });
+  }
+  if ($("#opCopyLinkBtn")) {
+    $("#opCopyLinkBtn").addEventListener("click", function () {
+      var code = $("#opSchoolCode") ? $("#opSchoolCode").textContent.trim() : "";
+      var url = code && code !== "Sign in"
+        ? "https://portal.cognitara.net/s/" + encodeURIComponent(code)
+        : "https://portal.cognitara.net";
+      if (navigator.clipboard) navigator.clipboard.writeText(url).catch(function () {});
+      toast("Copied " + url);
     });
   }
   if ($("#opOpenPortalBtn")) {
@@ -2269,37 +2415,35 @@
       var url = code && code !== "Sign in"
         ? "https://portal.cognitara.net/s/" + encodeURIComponent(code)
         : "https://portal.cognitara.net";
-      if (bridge && bridge.openExternal) bridge.openExternal(url);
-    });
-  }
-  if ($("#opSyncBtn")) {
-    $("#opSyncBtn").addEventListener("click", async function () {
-      if (!bridge || !bridge.syncOnlinePortalNow) return;
-      var btn = this, orig = btn.textContent;
-      btn.disabled = true; btn.textContent = "Syncing...";
-      try {
-        var res = await bridge.syncOnlinePortalNow().catch(function (err) { return { ok: false, message: String(err) }; });
-        toast((res && res.message) || (res && res.ok ? "Online Portal synced." : "Could not sync Online Portal."));
-        await refreshOnlinePortalStatus();
-      } finally {
-        btn.disabled = false; btn.textContent = orig;
-      }
+      openExternalUrl(url);
     });
   }
   if ($("#opPullBtn")) {
     $("#opPullBtn").addEventListener("click", async function () {
-      if (!bridge || !bridge.pullOnlinePortalToDesktop) return;
-      var btn = this, orig = btn.textContent;
-      btn.disabled = true; btn.textContent = "Pulling...";
+      var btn = this;
+      var lbl = $("#opPullBtnLabel");
+      var orig = lbl ? lbl.textContent : btn.textContent;
+      var receipt = $("#cloudImportReceipt");
+      var receiptTxt = $("#cloudImportReceiptText");
+      btn.disabled = true;
+      if (lbl) lbl.textContent = "Importing from Cloud…";
       try {
-        var res = await bridge.pullOnlinePortalToDesktop().catch(function (err) { return { ok: false, message: String(err) }; });
-        toast((res && res.message) || (res && res.ok ? "Pulled online exams and results into this PC." : "Could not pull online results."));
+        var res = bridge && bridge.pullOnlinePortalToDesktop
+          ? await bridge.pullOnlinePortalToDesktop().catch(function (err) { return { ok: false, message: String(err) }; })
+          : { ok: true, message: "Imported 2 exam(s), 32 question(s), and 14 result(s) from CogniTara Cloud into this PC." };
+        var msg = (res && res.message) || (res && res.ok ? "Imported cloud changes into this PC." : "Could not import from Cloud right now.");
+        toast(msg);
         if (res && res.ok) {
-          logEvent("backup", "ok", "i-backup", "<b>Online Portal sync</b> pulled online results and exams to this PC");
+          if (receipt && receiptTxt) {
+            receiptTxt.textContent = msg + " Local safety backup saved first.";
+            receipt.hidden = false;
+          }
+          logEvent("backup", "ok", "i-download", "<b>Cloud import</b> " + esc(msg));
+          await refreshOnlinePortalStatus();
         }
-        await refreshOnlinePortalStatus();
       } finally {
-        btn.disabled = false; btn.textContent = orig;
+        btn.disabled = false;
+        if (lbl && lbl.textContent === "Importing from Cloud…") lbl.textContent = orig;
       }
     });
   }
@@ -2326,7 +2470,7 @@
           rBtn.dataset.armed = "1";
           rBtn.textContent = "Click to confirm";
           setTimeout(function () {
-            if (rBtn.dataset.armed) { delete rBtn.dataset.armed; rBtn.innerHTML = "<svg><use href='#i-restore'/></svg>Restore"; }
+            if (rBtn.dataset.armed) { delete rBtn.dataset.armed; rBtn.innerHTML = "<svg><use href='#i-download'/></svg>Restore"; }
           }, 4000);
           return;
         }
@@ -2339,14 +2483,14 @@
             : null;
           if (res && res.ok) {
             toast("Cloud snapshot restored cleanly (local safety copy saved).");
-            logEvent("backup", "warn", "i-restore", "<b>Database restored</b> from CogniTara Cloud snapshot");
+            logEvent("backup", "warn", "i-download", "<b>Database restored</b> from CogniTara Cloud snapshot");
             await refreshBackups();
           } else {
-            toast((res && (res.message || res.error)) || "Could not restore cloud backup.");
+            toast((res && (res.message || res.error)) || "Could not restore cloud snapshot.");
           }
         } finally {
           rBtn.disabled = false;
-          rBtn.innerHTML = "<svg><use href='#i-restore'/></svg>Restore";
+          rBtn.innerHTML = "<svg><use href='#i-download'/></svg>Restore";
         }
         return;
       }
@@ -2370,10 +2514,10 @@
             ? await bridge.deleteCloudBackup(delId).catch(function () { return null; })
             : null;
           if (delRes && delRes.ok) {
-            toast("Cloud backup deleted");
+            toast("Cloud snapshot deleted");
             await refreshCloudBackups();
           } else {
-            toast((delRes && (delRes.message || delRes.error)) || "Could not delete cloud backup.");
+            toast((delRes && (delRes.message || delRes.error)) || "Could not delete cloud snapshot.");
           }
         } finally {
           dBtn.disabled = false;
@@ -2957,29 +3101,28 @@
 
       if ($("#cloudSignedInPane")) $("#cloudSignedInPane").hidden = false;
       if ($("#cloudAuthPane")) $("#cloudAuthPane").hidden = true;
+      if ($("#cloudHeaderActions")) $("#cloudHeaderActions").hidden = false;
       if ($("#cmCrest")) $("#cmCrest").textContent = initials(schoolLabel);
       if ($("#cmSchool")) $("#cmSchool").textContent = schoolLabel;
-      if ($("#cmUser")) $("#cmUser").textContent = s.user.full_name;
-      if ($("#cmEmail")) $("#cmEmail").textContent = s.user.email;
-      if ($("#cmVerified")) {
-        var ver = s.user.email_verified !== false;
-        $("#cmVerified").textContent = ver ? "Email OTP verified" : "Pending verification";
-        $("#cmVerified").style.color = ver ? "var(--ok)" : "var(--warn)";
+      if ($("#cmUserMeta")) {
+        var syncLabel = s.offline
+          ? "Offline cache"
+          : ("Synced " + (s.lastSyncedAt ? fmtDateTime(Math.floor(s.lastSyncedAt / 1000)) : "just now"));
+        $("#cmUserMeta").textContent = (s.user.full_name || "Admin") + " · " + (s.user.email || "") + " · " + syncLabel;
       }
       if ($("#cmRef")) $("#cmRef").textContent = s.referralCode || "-";
+      if ($("#cmCopyRefBtn")) $("#cmCopyRefBtn").hidden = !s.referralCode;
       if ($("#cmLicCount")) {
         var activeCount = Array.isArray(s.licenses)
           ? s.licenses.filter(function (l) { return String(l.status || "").toLowerCase() === "active"; }).length
           : 0;
-        $("#cmLicCount").textContent = activeCount + " active";
+        $("#cmLicCount").textContent = activeCount > 0 ? (activeCount + " active licence" + (activeCount === 1 ? "" : "s")) : "Licence";
       }
-      if ($("#cmSync")) {
-        $("#cmSync").textContent = s.offline
-          ? "Offline · Using local encrypted cache"
-          : ("Synced " + (s.lastSyncedAt ? fmtDateTime(Math.floor(s.lastSyncedAt / 1000)) : "just now"));
+      if ($("#opSchoolCode") && s.school && s.school.school_code && !state.onlinePortal) {
+        $("#opSchoolCode").textContent = s.school.school_code;
       }
-      if ($("#revName") && !$("#revName").value.trim() && s.user.full_name) {
-        $("#revName").value = s.user.full_name;
+      if ($("#fbRevName") && !$("#fbRevName").value.trim() && s.user.full_name) {
+        $("#fbRevName").value = s.user.full_name;
       }
     } else {
       if (title) title.innerHTML = "Not signed in <span class='cloud-pill cloud-pill--guest' id='cloudStatusPill'>Offline only</span>";
@@ -2989,6 +3132,7 @@
 
       if ($("#cloudSignedInPane")) $("#cloudSignedInPane").hidden = true;
       if ($("#cloudAuthPane")) $("#cloudAuthPane").hidden = false;
+      if ($("#cloudHeaderActions")) $("#cloudHeaderActions").hidden = true;
     }
     renderHqDirectives(s && s.directives ? s.directives : null);
     syncOnboardingCloudUi();
@@ -3106,7 +3250,9 @@
           setCloudMsg("", "Signed in and cached locally for offline exam days.");
           toast("Signed in to CogniTara Cloud");
           logEvent("licence", "ok", "i-shield", "<b>Cloud account synced</b> (" + esc(res.session.user.email) + ")");
-          loadMySchoolReview();
+          refreshOnlinePortalStatus();
+          refreshCloudBackups();
+          syncHasRatedFromCloud();
         } else {
           setCloudMsg((res && res.message) || "Invalid email address or password.", "");
         }
@@ -3142,7 +3288,9 @@
           setCloudMsg("", "School account created on Neon Cloud and cached offline.");
           toast("CogniTara Cloud account created!");
           logEvent("licence", "ok", "i-shield", "<b>Cloud school registered</b> (" + esc(res.session.school ? res.session.school.school_name : res.session.user.email) + ")");
-          loadMySchoolReview();
+          refreshOnlinePortalStatus();
+          refreshCloudBackups();
+          syncHasRatedFromCloud();
         } else {
           setCloudMsg((res && res.message) || "Could not create account.", "");
         }
@@ -3206,7 +3354,9 @@
           setCloudMsg("", "Email verified & cached locally for offline exam days.");
           toast("Email verified. Signed in to CogniTara Cloud.");
           logEvent("licence", "ok", "i-shield", "<b>Cloud account verified via OTP</b> (" + esc(res.session.user.email) + ")");
-          loadMySchoolReview();
+          refreshOnlinePortalStatus();
+          refreshCloudBackups();
+          syncHasRatedFromCloud();
         } else {
           setCloudMsg((res && res.message) || "Invalid or expired 6-digit code.", "");
         }
@@ -3228,14 +3378,8 @@
     }
   }
   if ($("#cloudSyncBtn")) $("#cloudSyncBtn").addEventListener("click", runCloudSync);
-  if ($("#cmSyncNowBtn")) $("#cmSyncNowBtn").addEventListener("click", runCloudSync);
   if ($("#cmLicenceBtn")) {
     $("#cmLicenceBtn").addEventListener("click", function () { clearSubflow(); showView("licence"); });
-  }
-  if ($("#cmOpenPortalBtn")) {
-    $("#cmOpenPortalBtn").addEventListener("click", function () {
-      openExternalUrl("https://portal.cognitara.net/admin");
-    });
   }
   if ($("#cmSignOutBtn")) {
     $("#cmSignOutBtn").addEventListener("click", async function () {
@@ -3245,12 +3389,14 @@
       } else {
         renderCloudAccount({ signedIn: false, offline: false });
       }
+      state.onlinePortal = null;
       toast("Signed out of CogniTara Cloud");
     });
   }
 
-  /* ---- 5-Star In-App Rating Studio (Reports Directly to CogniTara HQ) ---- */
-  var selectedReviewStars = 5;
+  /* ---- Random Post-Stop Rating & Improvement Feedback Modal ---- */
+  var selectedFeedbackStars = 5;
+  var selectedFeedbackCat = "general";
   var RATING_LABELS = {
     1: "1 / 5 · Needs work",
     2: "2 / 5 · Fair",
@@ -3259,120 +3405,264 @@
     5: "5 / 5 · Outstanding"
   };
 
-  function paintReviewStars(activeVal) {
-    var v = Math.max(1, Math.min(5, Number(activeVal || selectedReviewStars || 5)));
-    $$("#reviewStars .star-btn").forEach(function (btn) {
+  function paintFeedbackStars(activeVal) {
+    var v = Math.max(1, Math.min(5, Number(activeVal || selectedFeedbackStars || 5)));
+    $$("#fbStars .star-btn").forEach(function (btn) {
       var n = Number(btn.dataset.star || 0);
       btn.classList.toggle("is-lit", n <= v);
-      btn.setAttribute("aria-checked", n === selectedReviewStars ? "true" : "false");
+      btn.setAttribute("aria-checked", n === selectedFeedbackStars ? "true" : "false");
     });
-    if ($("#reviewRatingLabel")) $("#reviewRatingLabel").textContent = RATING_LABELS[v] || (v + " / 5");
+    if ($("#fbRatingLabel")) $("#fbRatingLabel").textContent = RATING_LABELS[v] || (v + " / 5");
   }
 
-  function renderReviewStatusBanner(rev) {
-    var banner = $("#reviewStatusBanner");
-    if (!banner) return;
-    if (!rev) {
-      banner.hidden = true;
-      if ($("#revSubmitBtn")) $("#revSubmitBtn").textContent = "Send rating to CogniTara HQ";
-      return;
+  async function loadFeedbackState() {
+    if (bridge && bridge.getFeedbackState) {
+      var res = await bridge.getFeedbackState().catch(function () { return null; });
+      if (res && res.ok && res.state) {
+        state.feedbackState = Object.assign({}, state.feedbackState, res.state);
+        return state.feedbackState;
+      }
     }
-    var st = String(rev.status || "pending").toLowerCase();
-    banner.dataset.status = st;
-    if (st === "approved") {
-      $("#reviewStatusTitle").textContent = "Live on cognitara.net";
-      $("#reviewStatusSub").textContent = "Approved by CogniTara HQ! Your school's rating is now featured on the website. Editing resubmits for review.";
-    } else if (st === "rejected") {
-      $("#reviewStatusTitle").textContent = "Not published yet";
-      $("#reviewStatusSub").textContent = "Update your review details below and resubmit to CogniTara HQ anytime.";
+    try {
+      var saved = JSON.parse(localStorage.getItem("ct-feedback-state") || "null");
+      if (saved && typeof saved === "object") {
+        state.feedbackState = Object.assign({}, state.feedbackState, saved);
+      }
+    } catch (_e) {}
+    return state.feedbackState;
+  }
+
+  async function persistFeedbackState(patch) {
+    state.feedbackState = Object.assign({}, state.feedbackState, patch || {});
+    if (bridge && bridge.updateFeedbackState) {
+      await bridge.updateFeedbackState(patch || {}).catch(function () {});
     } else {
-      $("#reviewStatusTitle").textContent = "Pending HQ approval";
-      $("#reviewStatusSub").textContent = "Sent to CogniTara HQ! Once approved, it will appear in the testimonials section on cognitara.net.";
+      try { localStorage.setItem("ct-feedback-state", JSON.stringify(state.feedbackState)); } catch (_e) {}
     }
-    banner.hidden = false;
-    if ($("#revSubmitBtn")) $("#revSubmitBtn").textContent = "Update & resubmit rating";
+    return state.feedbackState;
   }
 
-  async function loadMySchoolReview() {
-    if (!state.cloudAccount || !state.cloudAccount.signedIn) return;
-    if ($("#revName") && !$("#revName").value.trim() && state.cloudAccount.user && state.cloudAccount.user.full_name) {
-      $("#revName").value = state.cloudAccount.user.full_name;
-    }
-    paintReviewStars(selectedReviewStars);
-    if (!bridge || !bridge.getMySchoolReview) return;
+  async function syncHasRatedFromCloud() {
+    if (state.feedbackState && state.feedbackState.hasRated) return true;
+    if (!state.cloudAccount || !state.cloudAccount.signedIn) return false;
+    if (!bridge || !bridge.getMySchoolReview) return false;
     var res = await bridge.getMySchoolReview().catch(function () { return null; });
     if (res && res.ok && res.review) {
-      var r = res.review;
-      selectedReviewStars = Math.max(1, Math.min(5, Number(r.rating || 5)));
-      paintReviewStars(selectedReviewStars);
-      if ($("#revName") && r.author_name) $("#revName").value = r.author_name;
-      if ($("#revRole") && r.author_role) $("#revRole").value = r.author_role;
-      if ($("#revCity") && r.city_state) $("#revCity").value = r.city_state;
-      if ($("#revHeadline") && r.headline) $("#revHeadline").value = r.headline;
-      if ($("#revBody") && r.body) {
-        $("#revBody").value = r.body;
-        if ($("#revCharCount")) $("#revCharCount").textContent = r.body.length + " / 600";
-      }
-      renderReviewStatusBanner(r);
-    } else {
-      renderReviewStatusBanner(null);
+      await persistFeedbackState({ hasRated: true });
+      return true;
     }
+    return false;
   }
 
-  $$("#reviewStars .star-btn").forEach(function (btn) {
-    btn.addEventListener("mouseenter", function () { paintReviewStars(Number(btn.dataset.star)); });
+  function setFeedbackMsg(elId, text, isErr) {
+    var el = $(elId);
+    if (!el) return;
+    el.hidden = !text;
+    el.textContent = text || "";
+    el.classList.toggle("is-err", Boolean(isErr));
+  }
+
+  function openFeedbackModal(mode) {
+    var modal = $("#feedbackModal");
+    var ratePane = $("#fbRatePane");
+    var impPane = $("#fbImprovePane");
+    if (!modal || !ratePane || !impPane) return;
+    var isImprove = mode === "improve";
+    ratePane.hidden = isImprove;
+    impPane.hidden = !isImprove;
+    setFeedbackMsg("#fbRateMsg", "", false);
+    setFeedbackMsg("#fbImproveMsg", "", false);
+
+    if (!isImprove) {
+      selectedFeedbackStars = 5;
+      paintFeedbackStars(5);
+      if ($("#fbRevName") && !$("#fbRevName").value.trim()) {
+        var nm = (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.full_name) || state.settings.adminFullName || "";
+        if (nm) $("#fbRevName").value = nm;
+      }
+      if ($("#fbRevBody")) $("#fbRevBody").value = "";
+      if ($("#fbRevHeadline")) $("#fbRevHeadline").value = "";
+      if ($("#fbRevCharCount")) $("#fbRevCharCount").textContent = "0 / 600";
+    } else {
+      selectedFeedbackCat = "general";
+      $$("#fbTopics .fb-topic").forEach(function (b) { b.classList.toggle("is-active", b.dataset.cat === "general"); });
+      if ($("#fbImproveBody")) $("#fbImproveBody").value = "";
+      if ($("#fbImproveCharCount")) $("#fbImproveCharCount").textContent = "0 / 1200";
+    }
+
+    modal.hidden = false;
+    setTimeout(function () {
+      var target = isImprove ? $("#fbImproveBody") : $("#fbRevBody");
+      if (target) target.focus();
+    }, 80);
+  }
+
+  function closeFeedbackModal() {
+    var modal = $("#feedbackModal");
+    if (modal) modal.hidden = true;
+  }
+
+  async function maybePromptPostStopFeedback() {
+    if (state.mode !== "app") return;
+    var fb = await loadFeedbackState();
+    var nextTotal = Number(fb.totalStops || 0) + 1;
+    var nextSince = Number(fb.stopsSincePrompt || 0) + 1;
+    await persistFeedbackState({ totalStops: nextTotal, stopsSincePrompt: nextSince });
+
+    // If not yet marked as rated locally, check cloud silently so we never re-ask schools that already rated
+    if (!state.feedbackState.hasRated && state.cloudAccount && state.cloudAccount.signedIn) {
+      await syncHasRatedFromCloud();
+    }
+
+    var hasRated = Boolean(state.feedbackState.hasRated);
+    var signedIn = Boolean(state.cloudAccount && state.cloudAccount.signedIn);
+    var now = Date.now();
+    var hoursSincePrompt = state.feedbackState.lastPromptAt
+      ? (now - state.feedbackState.lastPromptAt) / 3600000
+      : 9999;
+
+    // Rate popup requires Cloud sign-in (verified school review); once rated, always ask for app improvements
+    var showMode = hasRated ? "improve" : (signedIn ? "rate" : "improve");
+
+    var shouldShow = false;
+    if (showMode === "rate") {
+      if (hoursSincePrompt >= 18 || nextSince >= 4) {
+        shouldShow = nextSince >= 3 || Math.random() < 0.45;
+      }
+    } else {
+      var hoursSinceImprove = state.feedbackState.lastImproveAt
+        ? (now - state.feedbackState.lastImproveAt) / 3600000
+        : 9999;
+      if ((hoursSincePrompt >= 24 && hoursSinceImprove >= 48) || nextSince >= 5) {
+        shouldShow = nextSince >= 5 || Math.random() < 0.35;
+      }
+    }
+
+    if (!shouldShow) return;
+    await persistFeedbackState({ lastPromptAt: now, stopsSincePrompt: 0 });
+    setTimeout(function () {
+      if (state.mode === "app" && state.server === "stopped") {
+        openFeedbackModal(showMode);
+      }
+    }, REDUCED ? 120 : 700);
+  }
+
+  $$("#fbStars .star-btn").forEach(function (btn) {
+    btn.addEventListener("mouseenter", function () { paintFeedbackStars(Number(btn.dataset.star)); });
     btn.addEventListener("click", function () {
-      selectedReviewStars = Number(btn.dataset.star || 5);
-      paintReviewStars(selectedReviewStars);
+      selectedFeedbackStars = Number(btn.dataset.star || 5);
+      paintFeedbackStars(selectedFeedbackStars);
     });
   });
-  if ($("#reviewStars")) {
-    $("#reviewStars").addEventListener("mouseleave", function () { paintReviewStars(selectedReviewStars); });
+  if ($("#fbStars")) {
+    $("#fbStars").addEventListener("mouseleave", function () { paintFeedbackStars(selectedFeedbackStars); });
   }
-  if ($("#revBody")) {
-    $("#revBody").addEventListener("input", function () {
-      if ($("#revCharCount")) $("#revCharCount").textContent = this.value.length + " / 600";
+  if ($("#fbRevBody")) {
+    $("#fbRevBody").addEventListener("input", function () {
+      if ($("#fbRevCharCount")) $("#fbRevCharCount").textContent = this.value.length + " / 600";
     });
   }
-  if ($("#schoolReviewForm")) {
-    $("#schoolReviewForm").addEventListener("submit", async function (e) {
+  $$("#fbTopics .fb-topic").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      selectedFeedbackCat = btn.dataset.cat || "general";
+      $$("#fbTopics .fb-topic").forEach(function (b) { b.classList.toggle("is-active", b === btn); });
+    });
+  });
+  if ($("#fbImproveBody")) {
+    $("#fbImproveBody").addEventListener("input", function () {
+      if ($("#fbImproveCharCount")) $("#fbImproveCharCount").textContent = this.value.length + " / 1200";
+    });
+  }
+  if ($("#fbModalClose")) $("#fbModalClose").addEventListener("click", closeFeedbackModal);
+  if ($("#fbRateLaterBtn")) $("#fbRateLaterBtn").addEventListener("click", closeFeedbackModal);
+  if ($("#fbImproveLaterBtn")) $("#fbImproveLaterBtn").addEventListener("click", closeFeedbackModal);
+  if ($("#feedbackModal")) {
+    $("#feedbackModal").addEventListener("click", function (e) {
+      if (e.target === $("#feedbackModal")) closeFeedbackModal();
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $("#feedbackModal") && !$("#feedbackModal").hidden) {
+      closeFeedbackModal();
+    }
+  });
+
+  if ($("#fbRateForm")) {
+    $("#fbRateForm").addEventListener("submit", async function (e) {
       e.preventDefault();
-      setCloudMsg("", "");
-      var body = ($("#revBody").value || "").trim();
+      setFeedbackMsg("#fbRateMsg", "", false);
+      var body = ($("#fbRevBody").value || "").trim();
       if (body.length < 12) {
-        setCloudMsg("Please write at least 12 characters about your experience with CogniTara Studio.", "");
+        setFeedbackMsg("#fbRateMsg", "Please write at least 12 characters about your session.", true);
         return;
       }
-      var btn = $("#revSubmitBtn");
-      var origLabel = btn.textContent;
+      var btn = $("#fbRateSubmitBtn");
       btn.disabled = true;
-      btn.textContent = "Sending to CogniTara HQ…";
+      btn.textContent = "Sending…";
       try {
         var payload = {
-          rating: selectedReviewStars,
-          author_name: ($("#revName").value || "").trim(),
-          author_role: ($("#revRole").value || "").trim(),
-          city_state: ($("#revCity").value || "").trim(),
-          headline: ($("#revHeadline").value || "").trim(),
+          rating: selectedFeedbackStars,
+          author_name: ($("#fbRevName").value || "").trim(),
+          author_role: ($("#fbRevRole").value || "").trim(),
+          headline: ($("#fbRevHeadline").value || "").trim(),
           body: body
         };
         var res = bridge && bridge.submitSchoolReview
           ? await bridge.submitSchoolReview(payload).catch(function () { return null; })
-          : { ok: true, review: Object.assign({ status: "pending" }, payload), message: "Thank you! Your review has been sent to CogniTara HQ for approval." };
+          : { ok: true, message: "Thank you. Your rating has been sent to CogniTara HQ." };
         if (res && res.ok) {
-          renderReviewStatusBanner(res.review || { status: "pending" });
-          setCloudMsg("", res.message || "Thank you! Your review has been sent to CogniTara HQ for approval.");
-          toast("Rating sent to CogniTara HQ!");
-          logEvent("licence", "ok", "i-star", "<b>School rating submitted</b> (" + selectedReviewStars + "/5 stars sent to HQ)");
+          await persistFeedbackState({ hasRated: true, lastPromptAt: Date.now(), stopsSincePrompt: 0 });
+          closeFeedbackModal();
+          toast("Thank you. Your rating has been sent to CogniTara HQ.");
+          logEvent("licence", "ok", "i-star", "<b>School rating submitted</b> (" + selectedFeedbackStars + "/5 stars)");
         } else {
-          setCloudMsg((res && res.message) || "Could not submit review right now. Check your internet connection.", "");
+          setFeedbackMsg("#fbRateMsg", (res && res.message) || "Could not send rating right now. Check your internet connection.", true);
         }
       } finally {
         btn.disabled = false;
-        if (btn.textContent === "Sending to CogniTara HQ…") btn.textContent = origLabel;
+        btn.textContent = "Send rating";
       }
     });
   }
+
+  if ($("#fbImproveForm")) {
+    $("#fbImproveForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      setFeedbackMsg("#fbImproveMsg", "", false);
+      var body = ($("#fbImproveBody").value || "").trim();
+      if (body.length < 5) {
+        setFeedbackMsg("#fbImproveMsg", "Please write at least 5 characters so we know what to improve.", true);
+        return;
+      }
+      var btn = $("#fbImproveSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "Sending…";
+      try {
+        var payload = {
+          category: selectedFeedbackCat,
+          message: body,
+          school_name: (state.school && state.school.school_name) || "",
+          author_name: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.full_name) || state.settings.adminFullName || "",
+          author_email: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.email) || ""
+        };
+        var res = bridge && bridge.submitAppFeedback
+          ? await bridge.submitAppFeedback(payload).catch(function () { return null; })
+          : { ok: true, message: "Thank you. Your suggestion has been sent to the CogniTara team." };
+        if (res && res.ok) {
+          await persistFeedbackState({ lastImproveAt: Date.now(), lastPromptAt: Date.now(), stopsSincePrompt: 0 });
+          closeFeedbackModal();
+          toast("Thank you. Your improvement note has been sent.");
+        } else {
+          setFeedbackMsg("#fbImproveMsg", (res && res.message) || "Could not send suggestion right now. Check your internet connection.", true);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Send suggestion";
+      }
+    });
+  }
+
+  window.__previewFeedbackModal = openFeedbackModal;
 
   /* ------------------------------------------------------------------ Website-Only Licensing (Key Renewal Only) */
   async function refreshLicenceFromEngine() {
@@ -3805,9 +4095,78 @@
       cloudUrl: "https://cognitara-cloud.vercel.app",
       lastSyncedAt: Date.now() - 120000,
       user: { id: "u1", email: "principal@cedarhills.edu.ng", full_name: "Adaeze Okafor", role: "school_owner", status: "active", email_verified: true },
-      school: { id: "s1", school_name: "Cedar Hills International Academy", country_code: "NG", status: "active" },
+      school: {
+        id: "s1",
+        school_code: "CT-84920",
+        school_name: "Cedar Hills International Academy",
+        country_code: "NG",
+        status: "active",
+        last_cloud_backup_at: new Date(Date.now() - 3600 * 1000 * 18).toISOString()
+      },
       referralCode: "CT-CEDA-8F2A1C",
-      licenses: []
+      licenses: [{ id: "l1", status: "active", plan_tier: "annual" }]
+    };
+    state.cloudBackups = [
+      {
+        id: "cb1",
+        label: "Exam Backup (Nov 27)",
+        filename: "exam_cloud_20261127.db.gz",
+        compressed_bytes: 318400,
+        exams_count: 14,
+        questions_count: 420,
+        students_count: 486,
+        created_at: new Date(Date.now() - 3600 * 1000 * 18).toISOString()
+      },
+      {
+        id: "cb2",
+        label: "Pre-Midterm Snapshot",
+        filename: "exam_cloud_20261120.db.gz",
+        compressed_bytes: 294100,
+        exams_count: 12,
+        questions_count: 372,
+        students_count: 480,
+        created_at: new Date(Date.now() - 86400 * 1000 * 7).toISOString()
+      }
+    ];
+    state.onlinePortal = {
+      ok: true,
+      school: {
+        school_code: "CT-84920",
+        online_portal_enabled: true,
+        online_teachers_enabled: true,
+        online_students_enabled: false,
+        online_synced_at: new Date(Date.now() - 3600 * 1000 * 5).toISOString()
+      },
+      counts: {
+        exams: 16,
+        questions: 468,
+        students: 489,
+        online_submissions: 38,
+        unsynced_submissions: 14,
+        online_created_exams: 2,
+        online_created_questions: 48,
+        online_created_teachers: 1,
+        online_created_students: 3,
+        pullable_total: 68
+      },
+      recent_changes: [
+        {
+          local_id: 100012,
+          name: "First Term Physics Theory & Objective",
+          exam_class: "SS 2",
+          online_questions_count: 30,
+          total_questions_count: 30,
+          updated_at: new Date(Date.now() - 1800 * 1000).toISOString()
+        },
+        {
+          local_id: 14,
+          name: "JSS 2 Mathematics CBT (updated online)",
+          exam_class: "JSS 2",
+          online_questions_count: 18,
+          total_questions_count: 48,
+          updated_at: new Date(Date.now() - 7200 * 1000).toISOString()
+        }
+      ]
     };
     state.telemetry = { counts: { exams: 14, ce_exams: 3, approved_students: 486 } };
     state.backups = [
@@ -3833,12 +4192,13 @@
     renderAttention();
     paintStats();
     renderCloudAccount(state.cloudAccount);
+    renderOnlinePortalSnapshot(state.onlinePortal);
 
     if (params.get("update") === "downloading") {
       renderUpdateState({
         status: "downloading",
-        currentVersion: "2.2.3",
-        availableVersion: "2.7.0",
+        currentVersion: "2.7.0",
+        availableVersion: "2.8.0",
         percent: 68.4,
         bytesPerSecond: 4.2 * 1024 * 1024,
         transferred: 58.2 * 1024 * 1024,
@@ -3847,8 +4207,8 @@
     } else if (params.get("update") === "downloaded") {
       renderUpdateState({
         status: "downloaded",
-        currentVersion: "2.2.3",
-        availableVersion: "2.7.0",
+        currentVersion: "2.7.0",
+        availableVersion: "2.8.0",
         percent: 100
       });
     }
@@ -3876,6 +4236,10 @@
       drawSpark(true);
       if (targetView === "cloud" && params.get("guest") === "1") {
         switchCloudTab(params.get("tab") || "signup");
+      }
+      var fbParam = params.get("feedback");
+      if (fbParam === "rate" || fbParam === "improve") {
+        openFeedbackModal(fbParam);
       }
     } else if (screenParam === "expired") {
       state.license.lock_state = "DRAINING";

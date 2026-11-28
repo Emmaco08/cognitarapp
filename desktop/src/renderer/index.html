@@ -48,6 +48,8 @@
   <symbol id="i-card" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.7 12 17.6 6.2 20.7 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 </svg>
 
 <div class="desk" id="desk">
@@ -164,7 +166,7 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.7.0</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.8.0</p>
                 <h1 class="kinetic">Your exam hall, running from one computer</h1>
                 <p class="lede rv">This PC becomes your school's exam server. Students write on any laptop, desktop or tablet on the school Wi‑Fi or network cable. No internet needed during exams.</p>
                 <ul class="welcome__facts">
@@ -431,7 +433,7 @@
           <li><button data-view="live"><svg><use href="#i-live"/></svg>Live exams<b class="rail__badge" id="liveBadge" hidden>0</b></button></li>
           <li><button data-view="licence"><svg><use href="#i-key"/></svg>Licence</button></li>
           <li><button data-view="backups"><svg><use href="#i-backup"/></svg>Backups</button></li>
-          <li><button data-view="cloud"><svg><use href="#i-cloud"/></svg>Cloud &amp; rate</button></li>
+          <li><button data-view="cloud"><svg><use href="#i-cloud"/></svg>Cloud</button></li>
           <li><button data-view="activity"><svg><use href="#i-activity"/></svg>Activity</button></li>
           <li><button data-view="settings"><svg><use href="#i-settings"/></svg>Settings</button></li>
         </ul>
@@ -634,16 +636,29 @@
           </ul>
         </div>
 
-        <!-- ===== BACKUPS ===== -->
+        <!-- ===== BACKUPS (Local + Send UP to Cloud) ===== -->
         <div class="view" data-view="backups">
           <header class="vhead">
-            <div><h1>Backups</h1><p>Local and CogniTara Cloud copies of every exam, question, student and result.</p></div>
+            <div><h1>Backups</h1><p>Save local copies on this PC or send your exam database up to CogniTara Cloud.</p></div>
             <div class="vhead__actions" style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn--ghost" id="cloudBackupBtn"><svg><use href="#i-backup"/></svg>Back up to Cloud</button>
-              <button class="btn btn--primary" id="backupBtn"><svg><use href="#i-backup"/></svg>Local backup</button>
+              <button class="btn btn--ghost" id="backupBtn"><svg><use href="#i-backup"/></svg>Local backup</button>
+              <button class="btn btn--primary" id="cloudBackupBtn"><svg><use href="#i-upload"/></svg>Send backup to Cloud</button>
             </div>
           </header>
           <div class="backup-progress" id="backupProg" hidden><i></i><span>Copying exam records…</span></div>
+
+          <section class="bk-send-strip" aria-label="Send database to CogniTara Cloud">
+            <div class="bk-send-strip__main">
+              <span class="bk-send-strip__ico" aria-hidden="true"><svg><use href="#i-upload"/></svg></span>
+              <div class="bk-send-strip__copy">
+                <span class="bk-send-strip__kicker">This PC to Cloud</span>
+                <strong>Send encrypted database snapshot to CogniTara Cloud</strong>
+                <em id="cloudBkMeta">Reminder every 7 days · Keeps your online exam portal ready</em>
+              </div>
+            </div>
+            <button type="button" class="btn btn--ghost btn--sm" id="bkGoCloudBtn">Import or restore from Cloud</button>
+          </section>
+
           <div class="bk-settings">
             <label class="field"><span>Automatic local backups</span>
               <select id="bkSchedule">
@@ -656,52 +671,6 @@
             <label class="field"><span>Save local backups to</span>
               <div class="pathbox"><code id="bkDirPath">C:\ProgramData\CogniTara\Backups</code><button class="btn btn--ghost btn--sm" id="bkDirBtn">Change</button></div>
             </label>
-          </div>
-
-          <section id="onlinePortalCard" style="margin-top:18px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--surface)">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
-              <div>
-                <h2 class="subhead" style="margin:0 0 4px">Online Exam Portal (portal.cognitara.net)</h2>
-                <p style="margin:0;font-size:12.5px;color:var(--ink-3)">Let teachers set exams from home and students write exams online using your School ID and backed-up database.</p>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <code id="opSchoolCode" style="font-family:monospace;font-size:15px;font-weight:700;letter-spacing:.08em;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg)">CT-XXXXX</code>
-                <button type="button" class="btn btn--ghost btn--sm" id="opCopyCodeBtn">Copy ID</button>
-                <button type="button" class="btn btn--ghost btn--sm" id="opOpenPortalBtn">Open Portal</button>
-              </div>
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">
-              <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer">
-                <span style="font-size:13px;font-weight:600">Online Portal<em id="opMasterState" style="display:block;font-style:normal;font-size:11.5px;font-weight:400;color:var(--ink-3)">Off</em></span>
-                <input type="checkbox" id="opMasterToggle">
-              </label>
-              <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer">
-                <span style="font-size:13px;font-weight:600">Teachers Access<em id="opTeachersState" style="display:block;font-style:normal;font-size:11.5px;font-weight:400;color:var(--ink-3)">Off</em></span>
-                <input type="checkbox" id="opTeachersToggle">
-              </label>
-              <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer">
-                <span style="font-size:13px;font-weight:600">Students Access<em id="opStudentsState" style="display:block;font-style:normal;font-size:11.5px;font-weight:400;color:var(--ink-3)">Off</em></span>
-                <input type="checkbox" id="opStudentsToggle">
-              </label>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-              <span id="opSyncMeta" style="font-size:12px;color:var(--ink-3)">Sign in to CogniTara Cloud to activate Online Exam Portal.</span>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button type="button" class="btn btn--ghost btn--sm" id="opSyncBtn">Sync Backup to Portal</button>
-                <button type="button" class="btn btn--primary btn--sm" id="opPullBtn">Pull Online Results to PC</button>
-              </div>
-            </div>
-          </section>
-
-          <h2 class="subhead" style="margin-top:18px;display:flex;justify-content:space-between;align-items:center">
-            <span>CogniTara Cloud Backups</span>
-            <em id="cloudBkMeta" style="font-style:normal;font-size:12px;color:var(--ink-3);font-weight:500">Reminder every 7 days</em>
-          </h2>
-          <div class="table-wrap" style="margin-bottom:20px">
-            <table class="table" id="cloudBkTable">
-              <thead><tr><th>Cloud snapshot</th><th>Contents</th><th>Size</th><th>Uploaded</th><th></th></tr></thead>
-              <tbody><tr><td colspan="5" style="text-align:center;color:var(--ink-3);padding:18px">Sign in to CogniTara Cloud to sync encrypted exam backups.</td></tr></tbody>
-            </table>
           </div>
 
           <h2 class="subhead">Local Backups on This PC</h2>
@@ -876,7 +845,7 @@
               <h2>Software Updates & About</h2>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.7.0</strong>
+                  <strong id="aboutVersion">CogniTara Studio 2.8.0</strong>
                   <em id="updSubtitle">5-layer licence vault active · Direct GitHub Releases auto-updater ready.</em>
                 </span>
                 <button class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
@@ -897,7 +866,7 @@
           </div>
         </div>
 
-        <!-- ===== CLOUD ACCOUNT & RATE APP (Full-Screen Animated View, ZERO POPUPS) ===== -->
+        <!-- ===== CLOUD (Online Exam Session + Receive/Import DOWN from Cloud) ===== -->
         <div class="view view--full" data-view="cloud" id="cloudView">
           <header class="vhead vhead--flow">
             <div class="vhead__left">
@@ -905,99 +874,168 @@
                 <svg><use href="#i-back"/></svg><span id="cloudReturnLabel">Back</span>
               </button>
               <div>
-                <h1 id="cloudModalTitle">CogniTara Cloud &amp; rating</h1>
-                <p id="cloudModalSub">Manage your verified school identity, cloud backups, and rate CogniTara Studio for our website.</p>
+                <h1 id="cloudModalTitle">Cloud</h1>
+                <p id="cloudModalSub">Control your online exam session on portal.cognitara.net and import cloud changes into this computer.</p>
               </div>
+            </div>
+            <div class="vhead__actions cloud-head-actions" id="cloudHeaderActions" hidden>
+              <button type="button" class="btn btn--ghost btn--sm" id="cloudRefreshBtn"><svg><use href="#i-restore"/></svg>Refresh</button>
+              <button type="button" class="btn btn--primary btn--sm" id="opOpenPortalBtn"><svg><use href="#i-external"/></svg>Open portal</button>
             </div>
           </header>
 
           <div class="cloud-modal__err" id="cloudErr" hidden></div>
           <div class="cloud-modal__ok" id="cloudOk" hidden></div>
 
-          <!-- SIGNED-IN FULL-SCREEN 2-COLUMN WORKSPACE: IDENTITY + RATE APP -->
-          <div class="cloud-full-grid" id="cloudSignedInPane" hidden>
-            <section class="card cloud-id-card">
-              <div class="cloud-id-head">
-                <div class="cloud-id-crest" id="cmCrest">CT</div>
-                <div>
-                  <h2 id="cmSchool">-</h2>
-                  <p id="cmSync">Synced with CogniTara Cloud</p>
+          <!-- SIGNED-IN CLOUD SESSION WORKSPACE -->
+          <div class="cloud-workspace" id="cloudSignedInPane" hidden>
+
+            <!-- Compact Identity & School ID Bar -->
+            <section class="card cloud-id-bar" aria-label="Cloud school identity">
+              <div class="cloud-id-bar__school">
+                <div class="cloud-id-crest cloud-id-crest--sm" id="cmCrest">CT</div>
+                <div class="cloud-id-bar__text">
+                  <strong id="cmSchool">-</strong>
+                  <span id="cmUserMeta">Signed in · Synced with CogniTara Cloud</span>
                 </div>
               </div>
 
-              <div class="cloud-profile">
-                <div class="cloud-profile__row"><span>Account holder</span><strong id="cmUser">-</strong></div>
-                <div class="cloud-profile__row"><span>School email</span><code id="cmEmail">-</code></div>
-                <div class="cloud-profile__row"><span>Verification</span><strong id="cmVerified" style="color:var(--ok)">Email OTP verified</strong></div>
-                <div class="cloud-profile__row">
-                  <span>Referral code</span>
-                  <span style="display:flex;align-items:center;gap:8px">
-                    <code id="cmRef">-</code>
-                    <button type="button" class="btn btn--ghost btn--sm" data-copy="#cmRef">Copy</button>
-                  </span>
+              <div class="cloud-id-bar__code">
+                <span class="cloud-id-bar__label">School ID</span>
+                <div class="cloud-code-chip">
+                  <code id="opSchoolCode">CT-XXXXX</code>
+                  <button type="button" class="cloud-icon-btn" id="opCopyCodeBtn" title="Copy School ID" aria-label="Copy School ID">
+                    <svg><use href="#i-copy"/></svg>
+                  </button>
                 </div>
-                <div class="cloud-profile__row"><span>Cloud licences</span><strong id="cmLicCount">0 active</strong></div>
               </div>
 
-              <div class="cloud-id-actions">
-                <button type="button" class="btn btn--primary" id="cmLicenceBtn"><svg><use href="#i-key"/></svg>Manage licence</button>
-                <button type="button" class="btn btn--ghost" id="cmSyncNowBtn"><svg><use href="#i-restore"/></svg>Sync now</button>
-                <button type="button" class="btn btn--ghost" id="cmOpenPortalBtn"><svg><use href="#i-external"/></svg>Web portal</button>
-                <button type="button" class="btn btn--ghost" id="cmSignOutBtn">Sign out</button>
+              <div class="cloud-id-bar__actions">
+                <code id="cmRef" hidden>-</code>
+                <button type="button" class="btn btn--ghost btn--sm" id="cmCopyRefBtn" title="Copy school referral code">Copy referral</button>
+                <button type="button" class="btn btn--ghost btn--sm" id="cmLicenceBtn"><svg><use href="#i-key"/></svg><span id="cmLicCount">Licence</span></button>
+                <button type="button" class="btn btn--ghost btn--sm" id="cmSignOutBtn">Sign out</button>
               </div>
             </section>
 
-            <!-- RATE COGNITARA STUDIO CARD (Reports Directly to HQ Moderation -> Landing Page) -->
-            <section class="card review-card" id="reviewCard">
-              <div class="review-card__head">
+            <!-- Primary Hero Panel: Import Changes from Cloud into Local Session -->
+            <section class="card cloud-import-card" aria-label="Import changes from Cloud">
+              <div class="cloud-import-card__head">
                 <div>
-                  <h2>Rate CogniTara Studio</h2>
-                  <p>Share how CogniTara performs on exam day. Your review is sent to CogniTara HQ and published on cognitara.net once approved.</p>
+                  <span class="cloud-kicker">Cloud to this PC</span>
+                  <h2>Import cloud changes into your local session</h2>
+                  <p>When teachers set exams or questions from home, or students finish exams on portal.cognitara.net, pull those updates down into this PC.</p>
+                </div>
+                <button type="button" class="btn btn--primary" id="opPullBtn">
+                  <svg><use href="#i-download"/></svg>
+                  <span id="opPullBtnLabel">Import from Cloud to this PC</span>
+                </button>
+              </div>
+
+              <div class="cloud-delta-grid" aria-label="Incoming cloud updates">
+                <div class="cloud-delta-cell">
+                  <span class="cloud-delta-cell__lbl">Online exams</span>
+                  <strong class="mono" id="cloudCntExams">0</strong>
+                  <em>authored or updated</em>
+                </div>
+                <div class="cloud-delta-cell">
+                  <span class="cloud-delta-cell__lbl">Questions added</span>
+                  <strong class="mono" id="cloudCntQuestions">0</strong>
+                  <em>ready to merge</em>
+                </div>
+                <div class="cloud-delta-cell">
+                  <span class="cloud-delta-cell__lbl">Pending results</span>
+                  <strong class="mono" id="cloudCntResults">0</strong>
+                  <em id="cloudCntResultsSub">online submissions</em>
+                </div>
+                <div class="cloud-delta-cell">
+                  <span class="cloud-delta-cell__lbl">New accounts</span>
+                  <strong class="mono" id="cloudCntAccounts">0</strong>
+                  <em>teachers &amp; students</em>
                 </div>
               </div>
 
-              <div class="review-status" id="reviewStatusBanner" hidden>
-                <span class="review-status__dot"></span>
-                <div>
-                  <strong id="reviewStatusTitle">Pending HQ review</strong>
-                  <span id="reviewStatusSub">Sent to CogniTara HQ. You can update your rating anytime.</span>
+              <div class="cloud-changes" id="cloudChangesWrap">
+                <div class="cloud-changes__head">
+                  <span>Recent cloud activity</span>
+                  <span class="mono" id="cloudPortalTotals">0 exams · 0 questions · 0 students on cloud</span>
                 </div>
+                <ul class="cloud-changes__list" id="cloudChangesList">
+                  <li class="cloud-changes__empty">Checking CogniTara Cloud for recent exams, questions, and results…</li>
+                </ul>
               </div>
 
-              <form class="form" id="schoolReviewForm">
-                <div class="review-stars-wrap">
-                  <span class="review-stars-title">Your rating</span>
-                  <div class="review-stars" id="reviewStars" role="radiogroup" aria-label="Star rating">
-                    <button type="button" class="star-btn is-lit" data-star="1" aria-label="1 star"><svg><use href="#i-star"/></svg></button>
-                    <button type="button" class="star-btn is-lit" data-star="2" aria-label="2 stars"><svg><use href="#i-star"/></svg></button>
-                    <button type="button" class="star-btn is-lit" data-star="3" aria-label="3 stars"><svg><use href="#i-star"/></svg></button>
-                    <button type="button" class="star-btn is-lit" data-star="4" aria-label="4 stars"><svg><use href="#i-star"/></svg></button>
-                    <button type="button" class="star-btn is-lit" data-star="5" aria-label="5 stars"><svg><use href="#i-star"/></svg></button>
+              <div class="cloud-import-receipt" id="cloudImportReceipt" hidden>
+                <svg><use href="#i-check"/></svg>
+                <span id="cloudImportReceiptText">Imported cloud updates cleanly into this PC.</span>
+              </div>
+
+              <div class="cloud-import-card__foot">
+                <span id="opSyncMeta">A local safety backup is saved automatically before any cloud data is merged.</span>
+                <button type="button" class="cloud-link-btn" id="cloudGoBackupsBtn">Sending local data up? Open Backups</button>
+              </div>
+            </section>
+
+            <!-- Lower Two-Column Workspace: Online Exam Session Controls + Restore Full Snapshot -->
+            <div class="cloud-lower-grid">
+              <section class="card cloud-session-card" aria-label="Online exam session controls">
+                <div class="cloud-card-head">
+                  <div>
+                    <h3>Online exam session</h3>
+                    <p>Turn access on or off for teachers and students using your School ID.</p>
                   </div>
-                  <em class="review-rating-label" id="reviewRatingLabel">5 / 5 · Outstanding</em>
+                  <span class="cloud-live-state" id="opLiveState" data-live="false"><i></i><span id="opLiveStateText">Off</span></span>
                 </div>
 
-                <div class="field-row">
-                  <label class="field"><span>Your name</span><input id="revName" required placeholder="Adaeze Okafor"></label>
-                  <label class="field"><span>Role / title</span><input id="revRole" placeholder="Principal or ICT Coordinator"></label>
+                <div class="cloud-url-row">
+                  <code id="opPortalUrl">portal.cognitara.net/s/CT-XXXXX</code>
+                  <button type="button" class="btn btn--ghost btn--sm" id="opCopyLinkBtn"><svg><use href="#i-copy"/></svg>Copy link</button>
                 </div>
-                <div class="field-row">
-                  <label class="field"><span>City &amp; state <i>optional</i></span><input id="revCity" placeholder="Lagos, Nigeria"></label>
-                  <label class="field"><span>Headline <i>optional</i></span><input id="revHeadline" maxlength="100" placeholder="Zero dropouts across 250 students"></label>
-                </div>
-                <label class="field">
-                  <span style="display:flex;justify-content:space-between"><span>Your review</span><i id="revCharCount">0 / 600</i></span>
-                  <textarea id="revBody" rows="3" required minlength="12" maxlength="600" placeholder="Tell other schools what exam day feels like with CogniTara Studio…"></textarea>
-                </label>
 
-                <div class="cloud-modal__actions">
-                  <button type="submit" class="btn btn--primary" id="revSubmitBtn">Send rating to CogniTara HQ</button>
+                <div class="cloud-switches">
+                  <div class="set-row">
+                    <span>
+                      <strong>Online portal <em class="cloud-switch-val" id="opMasterState">Off</em></strong>
+                      <em>Master switch for portal.cognitara.net</em>
+                    </span>
+                    <label class="toggle"><input type="checkbox" id="opMasterToggle"><i></i></label>
+                  </div>
+                  <div class="set-row">
+                    <span>
+                      <strong>Teachers access <em class="cloud-switch-val" id="opTeachersState">Blocked</em></strong>
+                      <em>Let teachers author exams and add questions from home</em>
+                    </span>
+                    <label class="toggle"><input type="checkbox" id="opTeachersToggle"><i></i></label>
+                  </div>
+                  <div class="set-row">
+                    <span>
+                      <strong>Students access <em class="cloud-switch-val" id="opStudentsState">Blocked</em></strong>
+                      <em>Let students sign in and write active exams online</em>
+                    </span>
+                    <label class="toggle"><input type="checkbox" id="opStudentsToggle"><i></i></label>
+                  </div>
                 </div>
-              </form>
-            </section>
+              </section>
+
+              <section class="card cloud-snapshots-card" aria-label="Restore cloud snapshot">
+                <div class="cloud-card-head">
+                  <div>
+                    <h3>Restore a full cloud snapshot</h3>
+                    <p>Download and replace this PC's database from an encrypted backup stored on Cloud.</p>
+                  </div>
+                </div>
+
+                <div class="table-wrap cloud-snapshots-table">
+                  <table class="table" id="cloudBkTable">
+                    <thead><tr><th>Snapshot</th><th>Contents</th><th>Uploaded</th><th></th></tr></thead>
+                    <tbody><tr><td colspan="4" style="text-align:center;color:var(--ink-3);padding:18px">Loading cloud snapshots…</td></tr></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
           </div>
 
-          <!-- SIGNED-OUT FULL-SCREEN ANIMATED CLOUD AUTH + BREVO 6-DIGIT OTP -->
+          <!-- SIGNED-OUT CLOUD AUTH + BREVO 6-DIGIT OTP -->
           <div class="cloud-auth-stage" id="cloudAuthPane">
             <div class="card cloud-auth-box">
               <div class="seg seg--sm" id="cloudTabs" style="margin-bottom:4px">
@@ -1048,12 +1086,12 @@
             </div>
 
             <aside class="stage onb-stage-cloud">
-              <h3>Verified school identity, offline exam independence</h3>
-              <p>Sign in once with your 6-digit Brevo email code to sync licences, encrypt cloud database backups, and rate CogniTara Studio.</p>
+              <h3>Online exam session, offline independence</h3>
+              <p>Sign in once with your 6-digit email code to manage portal.cognitara.net, import teacher-authored cloud exams, and restore snapshots on any school PC.</p>
               <ul>
-                <li><svg><use href="#i-shield"/></svg><span><strong>Email OTP security.</strong> Only verified school admins can activate or move licences.</span></li>
-                <li><svg><use href="#i-backup"/></svg><span><strong>Encrypted cloud backups.</strong> Restore every exam, question, and score on a replacement PC.</span></li>
-                <li><svg><use href="#i-wifi"/></svg><span><strong>Zero internet required on exam day.</strong> Your session caches locally and stays offline-ready.</span></li>
+                <li><svg><use href="#i-download"/></svg><span><strong>Import cloud exams to this PC.</strong> Pull questions teachers prepared from home straight into your local server.</span></li>
+                <li><svg><use href="#i-cloud"/></svg><span><strong>Control online access anytime.</strong> Switch portal.cognitara.net on or off for teachers and students.</span></li>
+                <li><svg><use href="#i-wifi"/></svg><span><strong>Zero internet required on exam day.</strong> Your session caches locally and stays ready offline.</span></li>
               </ul>
             </aside>
           </div>
@@ -1101,6 +1139,82 @@
           <kbd>Esc</kbd>
         </div>
         <ul class="palette__list" id="palList" role="listbox"></ul>
+      </div>
+    </div>
+
+    <!-- Random Post-Stop Rating & Improvement Feedback Modal -->
+    <div class="fb-modal" id="feedbackModal" hidden>
+      <div class="fb-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="fbModalHeading">
+        <button type="button" class="fb-modal__close" id="fbModalClose" aria-label="Close">
+          <svg><use href="#i-x"/></svg>
+        </button>
+
+        <!-- MODE 1: Rate CogniTara Studio (shown randomly after server stop until rated once) -->
+        <div class="fb-pane" id="fbRatePane">
+          <span class="fb-kicker">Session complete</span>
+          <h2 id="fbModalHeading">Rate CogniTara Studio</h2>
+          <p class="fb-sub">How did today's exam session run? Share a quick rating for other schools. Once you rate, we will not ask for a rating again.</p>
+
+          <form class="form" id="fbRateForm">
+            <div class="review-stars-wrap">
+              <span class="review-stars-title">Your rating</span>
+              <div class="review-stars" id="fbStars" role="radiogroup" aria-label="Star rating">
+                <button type="button" class="star-btn is-lit" data-star="1" aria-label="1 star"><svg><use href="#i-star"/></svg></button>
+                <button type="button" class="star-btn is-lit" data-star="2" aria-label="2 stars"><svg><use href="#i-star"/></svg></button>
+                <button type="button" class="star-btn is-lit" data-star="3" aria-label="3 stars"><svg><use href="#i-star"/></svg></button>
+                <button type="button" class="star-btn is-lit" data-star="4" aria-label="4 stars"><svg><use href="#i-star"/></svg></button>
+                <button type="button" class="star-btn is-lit" data-star="5" aria-label="5 stars"><svg><use href="#i-star"/></svg></button>
+              </div>
+              <em class="review-rating-label" id="fbRatingLabel">5 / 5 · Outstanding</em>
+            </div>
+
+            <div class="field-row">
+              <label class="field"><span>Your name</span><input id="fbRevName" required placeholder="Adaeze Okafor"></label>
+              <label class="field"><span>Role / title</span><input id="fbRevRole" placeholder="Principal or ICT Officer"></label>
+            </div>
+            <label class="field"><span>Headline <i>optional</i></span><input id="fbRevHeadline" maxlength="100" placeholder="Smooth session across 200 students"></label>
+            <label class="field">
+              <span style="display:flex;justify-content:space-between"><span>Short review</span><i id="fbRevCharCount">0 / 600</i></span>
+              <textarea id="fbRevBody" rows="3" required minlength="12" maxlength="600" placeholder="Tell us what exam day feels like with CogniTara Studio…"></textarea>
+            </label>
+
+            <div class="fb-msg" id="fbRateMsg" hidden></div>
+
+            <div class="fb-actions">
+              <button type="button" class="btn btn--ghost btn--sm" id="fbRateLaterBtn">Maybe later</button>
+              <button type="submit" class="btn btn--primary" id="fbRateSubmitBtn">Send rating</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- MODE 2: Improvement Feedback (shown randomly after server stop ONCE school has rated) -->
+        <div class="fb-pane" id="fbImprovePane" hidden>
+          <span class="fb-kicker">Help us improve</span>
+          <h2 id="fbImproveHeading">What do you think we need to improve on our app?</h2>
+          <p class="fb-sub">Share any friction, missing tool, or idea from your exam session. Every note goes directly to the CogniTara engineering team.</p>
+
+          <form class="form" id="fbImproveForm">
+            <div class="fb-topics" id="fbTopics" role="radiogroup" aria-label="Area to improve">
+              <button type="button" class="fb-topic is-active" data-cat="general">General</button>
+              <button type="button" class="fb-topic" data-cat="exam_room">Exam room</button>
+              <button type="button" class="fb-topic" data-cat="lan_network">LAN &amp; speed</button>
+              <button type="button" class="fb-topic" data-cat="online_portal">Online portal</button>
+              <button type="button" class="fb-topic" data-cat="reports">Reports</button>
+            </div>
+
+            <label class="field">
+              <span style="display:flex;justify-content:space-between"><span>Your suggestion</span><i id="fbImproveCharCount">0 / 1200</i></span>
+              <textarea id="fbImproveBody" rows="4" required minlength="5" maxlength="1200" placeholder="What felt slow, confusing, or missing during today's session?"></textarea>
+            </label>
+
+            <div class="fb-msg" id="fbImproveMsg" hidden></div>
+
+            <div class="fb-actions">
+              <button type="button" class="btn btn--ghost btn--sm" id="fbImproveLaterBtn">Not now</button>
+              <button type="submit" class="btn btn--primary" id="fbImproveSubmitBtn">Send suggestion</button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
 

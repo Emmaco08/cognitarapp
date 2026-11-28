@@ -37,7 +37,8 @@ export async function GET(req: NextRequest) {
     }
 
     const sql = getSql();
-    const [countsRows, backupRows, settingsRows] = await Promise.all([
+    const syncedAtIso = school.online_synced_at ? new Date(school.online_synced_at).toISOString() : null;
+    const [countsRows, recentOnlineExams, backupRows, settingsRows] = await Promise.all([
       sql`
         SELECT
           (SELECT COUNT(*)::int FROM portal_admins WHERE school_id = ${schoolId}::uuid) AS admins,
@@ -49,7 +50,36 @@ export async function GET(req: NextRequest) {
           (SELECT COUNT(*)::int FROM portal_questions WHERE school_id = ${schoolId}::uuid) AS questions,
           (SELECT COUNT(*)::int FROM portal_attempts WHERE school_id = ${schoolId}::uuid AND origin = 'online' AND submitted = TRUE) AS online_submissions,
           (SELECT COUNT(*)::int FROM portal_attempts WHERE school_id = ${schoolId}::uuid AND origin = 'online' AND submitted = TRUE AND synced_to_desktop = FALSE) AS unsynced_submissions,
-          (SELECT COUNT(*)::int FROM portal_exams WHERE school_id = ${schoolId}::uuid AND created_online = TRUE) AS online_created_exams
+          (SELECT COUNT(*)::int FROM portal_exams WHERE school_id = ${schoolId}::uuid AND (created_online = TRUE OR (${syncedAtIso}::timestamptz IS NOT NULL AND updated_at > ${syncedAtIso}::timestamptz))) AS online_created_exams,
+          (SELECT COUNT(*)::int FROM portal_questions WHERE school_id = ${schoolId}::uuid AND (created_online = TRUE OR (${syncedAtIso}::timestamptz IS NOT NULL AND updated_at > ${syncedAtIso}::timestamptz))) AS online_created_questions,
+          (SELECT COUNT(*)::int FROM portal_teachers WHERE school_id = ${schoolId}::uuid AND (created_online = TRUE OR (${syncedAtIso}::timestamptz IS NOT NULL AND updated_at > ${syncedAtIso}::timestamptz))) AS online_created_teachers,
+          (SELECT COUNT(*)::int FROM portal_students WHERE school_id = ${schoolId}::uuid AND (created_online = TRUE OR (${syncedAtIso}::timestamptz IS NOT NULL AND updated_at > ${syncedAtIso}::timestamptz))) AS online_created_students
+      `,
+      sql`
+        SELECT
+          e.local_id,
+          e.name,
+          e.exam_class,
+          e.active,
+          e.updated_at,
+          (SELECT COUNT(*)::int FROM portal_questions q
+           WHERE q.school_id = e.school_id AND q.exam_local_id = e.local_id
+             AND (q.created_online = TRUE OR (${syncedAtIso}::timestamptz IS NOT NULL AND q.updated_at > ${syncedAtIso}::timestamptz))) AS online_questions_count,
+          (SELECT COUNT(*)::int FROM portal_questions q
+           WHERE q.school_id = e.school_id AND q.exam_local_id = e.local_id) AS total_questions_count
+        FROM portal_exams e
+        WHERE e.school_id = ${schoolId}::uuid
+          AND (
+            e.created_online = TRUE
+            OR (${syncedAtIso}::timestamptz IS NOT NULL AND e.updated_at > ${syncedAtIso}::timestamptz)
+            OR EXISTS (
+              SELECT 1 FROM portal_questions q
+              WHERE q.school_id = e.school_id AND q.exam_local_id = e.local_id
+                AND (q.created_online = TRUE OR (${syncedAtIso}::timestamptz IS NOT NULL AND q.updated_at > ${syncedAtIso}::timestamptz))
+            )
+          )
+        ORDER BY e.updated_at DESC
+        LIMIT 6
       `,
       sql`
         SELECT id, filename, label, raw_size_bytes, compressed_bytes, created_at
@@ -68,6 +98,11 @@ export async function GET(req: NextRequest) {
 
     const c = (countsRows[0] || {}) as Record<string, number>;
     const pset = (settingsRows[0] || null) as Record<string, any> | null;
+    const onlineExams = Number(c.online_created_exams || 0);
+    const onlineQuestions = Number(c.online_created_questions || 0);
+    const onlineTeachers = Number(c.online_created_teachers || 0);
+    const onlineStudents = Number(c.online_created_students || 0);
+    const unsyncedSubs = Number(c.unsynced_submissions || 0);
 
     return NextResponse.json({
       ok: true,
@@ -91,9 +126,22 @@ export async function GET(req: NextRequest) {
         active_exams: Number(c.active_exams || 0),
         questions: Number(c.questions || 0),
         online_submissions: Number(c.online_submissions || 0),
-        unsynced_submissions: Number(c.unsynced_submissions || 0),
-        online_created_exams: Number(c.online_created_exams || 0),
+        unsynced_submissions: unsyncedSubs,
+        online_created_exams: onlineExams,
+        online_created_questions: onlineQuestions,
+        online_created_teachers: onlineTeachers,
+        online_created_students: onlineStudents,
+        pullable_total: onlineExams + onlineQuestions + onlineTeachers + onlineStudents + unsyncedSubs,
       },
+      recent_changes: recentOnlineExams.map((row: Record<string, any>) => ({
+        local_id: Number(row.local_id || 0),
+        name: String(row.name || ""),
+        exam_class: String(row.exam_class || ""),
+        active: Boolean(row.active),
+        online_questions_count: Number(row.online_questions_count || 0),
+        total_questions_count: Number(row.total_questions_count || 0),
+        updated_at: row.updated_at || null,
+      })),
       backups: backupRows,
     });
   } catch (err) {

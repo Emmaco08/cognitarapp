@@ -1,6 +1,14 @@
 export type ThemeMode = "dark" | "light";
 export type ServerLifecycleState = "stopped" | "starting" | "running" | "stopping" | "locked";
 
+export interface FeedbackPromptState {
+  hasRated: boolean;
+  lastPromptAt: number;
+  totalStops: number;
+  stopsSincePrompt: number;
+  lastImproveAt: number;
+}
+
 export interface StudioSettings {
   theme: ThemeMode;
   startWithWindows: boolean;
@@ -13,6 +21,7 @@ export interface StudioSettings {
   onboardingComplete: boolean;
   adminFullName: string;
   adminUsername: string;
+  feedbackState?: FeedbackPromptState;
 }
 
 export interface LicenseStatus {

@@ -15,6 +15,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.8.0",
+    date: "November 28, 2026",
+    title: "Redesigned Cloud Session Workspace, Cloud-to-PC Exam Import, Clean Backups Separation & Smart Post-Session Feedback",
+    summary:
+      "Clean architectural separation across CogniTara Studio Desktop: Backups is now dedicated to local snapshots and sending data up to CogniTara Cloud, while the redesigned Cloud screen focuses entirely on your live online exam session and pulling teacher-authored exams, questions, reading passages, and student results down into your local PC. Static in-page rating has been replaced with a quiet post-session check-in.",
+    newItems: [
+      "Redesigned Cloud screen in CogniTara Studio focused on portal.cognitara.net session controls (School ID, Master/Teachers/Students switches) and importing cloud changes down into this PC.",
+      "Enhanced Cloud-to-PC delta import now pulls new and updated exams, questions added to existing offline exams, exam sections, reading passages, new teachers/students, and online student results while automatically saving a local safety backup first.",
+      "Random post-session rating popup after stopping the exam server; once a school submits a rating, it never asks for a rating again and instead occasionally asks what CogniTara should improve, routing suggestions directly to HQ.",
+    ],
+    improvedItems: [
+      "Backups screen streamlined to focus purely on local snapshots and sending encrypted database backups up to Cloud, removing all online portal toggles and inbound restore clutter.",
+      "Cloud snapshot restore moved into the Cloud screen so the directional model stays clear: Backups sends data up to Cloud, and Cloud receives data down to this PC.",
+    ],
+    fixedItems: [
+      "Fixed SQLite column mapping (specialisation_tag) when importing brand-new exams authored on portal.cognitara.net into local exam.db.",
+    ],
+  },
+  {
     version: "v2.7.0",
     date: "November 28, 2026",
     title: "Multi-Device LAN & Hotspot Auto-Heal, Windows Firewall Setup, Exam Palette Auto-Scroll & Dedicated Admin People Pages",

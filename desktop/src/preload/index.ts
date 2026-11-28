@@ -84,7 +84,7 @@ export interface CogniTaraDesktopBridge {
   cloudSignOut: () => Promise<any>;
   cloudVerifyOtp: (payload: { email: string; code: string; purpose?: string; challenge_token?: string }) => Promise<any>;
   cloudResendOtp: (payload: { email: string; purpose?: string; challenge_token?: string }) => Promise<any>;
-  // In-App School Reviews & Ratings (reports to CogniTara HQ)
+  // In-App School Reviews & Post-Stop Improvement Feedback
   getMySchoolReview: () => Promise<any>;
   submitSchoolReview: (payload: {
     rating: number;
@@ -93,6 +93,21 @@ export interface CogniTaraDesktopBridge {
     author_name?: string;
     author_role?: string;
     city_state?: string;
+  }) => Promise<any>;
+  getFeedbackState: () => Promise<any>;
+  updateFeedbackState: (patch: {
+    hasRated?: boolean;
+    lastPromptAt?: number;
+    totalStops?: number;
+    stopsSincePrompt?: number;
+    lastImproveAt?: number;
+  }) => Promise<any>;
+  submitAppFeedback: (payload: {
+    category?: string;
+    message: string;
+    school_name?: string;
+    author_name?: string;
+    author_email?: string;
   }) => Promise<any>;
   // Main-to-renderer push subscriptions
   onServerStateChanged: (cb: (state: string) => void) => () => void;
@@ -161,6 +176,9 @@ const api: CogniTaraDesktopBridge = {
   cloudSignOut: () => ipcRenderer.invoke("cloud:signOut"),
   getMySchoolReview: () => ipcRenderer.invoke("reviews:mine"),
   submitSchoolReview: (payload) => ipcRenderer.invoke("reviews:submit", payload),
+  getFeedbackState: () => ipcRenderer.invoke("feedback:getState"),
+  updateFeedbackState: (patch) => ipcRenderer.invoke("feedback:updateState", patch),
+  submitAppFeedback: (payload) => ipcRenderer.invoke("feedback:submit", payload),
   onServerStateChanged: (cb) => {
     const listener = (_evt: Electron.IpcRendererEvent, state: string) => cb(state);
     ipcRenderer.on("server:stateChanged", listener);

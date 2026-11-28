@@ -578,6 +578,28 @@ export class CloudAuthManager {
     return res.ok ? res.data : { ok: false, error: res.data?.error, message: res.data?.message || "Could not submit your review." };
   }
 
+  public async submitAppFeedback(payload: {
+    category?: string;
+    message: string;
+    school_name?: string;
+    author_name?: string;
+    author_email?: string;
+  }): Promise<any> {
+    const token = this.getAccessToken() || undefined;
+    const res = await this.requestJson(
+      "/api/v1/feedback",
+      "POST",
+      {
+        ...payload,
+        app_version: app.getVersion(),
+      },
+      token
+    );
+    return res.ok
+      ? res.data
+      : { ok: false, error: res.data?.error, message: res.data?.message || "Could not send improvement feedback right now." };
+  }
+
   // ---- Online Exam Portal (portal.cognitara.net) Control & Two-Way Sync ----
 
   public async getOnlinePortalStatus(): Promise<any> {

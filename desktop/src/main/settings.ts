@@ -275,6 +275,13 @@ export function defaultSettings(): StudioSettings {
     onboardingComplete: false,
     adminFullName: "",
     adminUsername: "superadmin",
+    feedbackState: {
+      hasRated: false,
+      lastPromptAt: 0,
+      totalStops: 0,
+      stopsSincePrompt: 0,
+      lastImproveAt: 0,
+    },
   };
 }
 
@@ -293,6 +300,10 @@ export function loadSettings(): StudioSettings {
       ...defaults,
       ...parsed,
       selectedLanIp: healedIp,
+      feedbackState: {
+        ...defaults.feedbackState!,
+        ...(parsed.feedbackState || {}),
+      },
       port:
         typeof parsed.port === "number" && parsed.port >= 1024 && parsed.port <= 65535
           ? Math.floor(parsed.port)

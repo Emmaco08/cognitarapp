@@ -738,4 +738,18 @@ CREATE TABLE IF NOT EXISTS portal_warning_logs (
 CREATE INDEX IF NOT EXISTS idx_portal_warnings_school_time ON portal_warning_logs(school_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_portal_warnings_school_student ON portal_warning_logs(school_id, student_local_id, exam_local_id);
 
-
+-- 27. v2.8.0: Post-Rating App Improvement Feedback from Desktop Studio
+CREATE TABLE IF NOT EXISTS app_feedback (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    school_id UUID REFERENCES schools(id) ON DELETE SET NULL,
+    user_id UUID REFERENCES users_hq(id) ON DELETE SET NULL,
+    school_name TEXT NOT NULL DEFAULT '',
+    author_name TEXT NOT NULL DEFAULT '',
+    author_email TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'general',
+    message TEXT NOT NULL,
+    app_version TEXT,
+    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewed', 'planned', 'done')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_app_feedback_created ON app_feedback(created_at DESC);

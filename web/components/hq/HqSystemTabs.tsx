@@ -515,7 +515,7 @@ export function HqBroadcastsTab({
                 <option value="warning">Warning</option>
                 <option value="critical">Critical</option>
               </select>
-              <input className="mono" value={minVer} onChange={(e) => setMinVer(e.target.value)} placeholder="2.7.0" />
+              <input className="mono" value={minVer} onChange={(e) => setMinVer(e.target.value)} placeholder="2.8.0" />
             </div>
           </div>
         </div>
@@ -911,6 +911,7 @@ export function HqReviewsTab({
 }) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [subTab, setSubTab] = useState<"reviews" | "feedback">("reviews");
   const [filter, setFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
   const [busyId, setBusyId] = useState("");
 
@@ -1035,259 +1036,346 @@ export function HqReviewsTab({
     if (onRefreshOverview) await onRefreshOverview();
   }
 
+  async function runFeedbackAction(id: string, action: "update_feedback_status" | "delete_feedback", status?: string) {
+    setBusyId(id);
+    const res = await fetch("/api/v1/hq/reviews", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, action, status }),
+    }).then((r) => r.json()).catch(() => null);
+    setBusyId("");
+    onToast(res?.message || (res?.ok ? "Updated." : "Action failed."));
+    await load();
+  }
+
   const allRows: any[] = data?.reviews || [];
+  const feedbackRows: any[] = data?.feedback || [];
   const filtered = filter === "all" ? allRows : allRows.filter((r) => r.status === filter);
   const sum = data?.summary || { total: 0, pending: 0, approved: 0, rejected: 0, average_rating: 0 };
+  const fbSum = data?.feedback_summary || { total: 0, unread: 0 };
 
   return (
     <div>
       <div className="hq-head">
         <div>
-          <h1>Reviews &amp; ratings</h1>
-          <p>Approve school ratings submitted from CogniTara Studio Desktop or record physical word-of-mouth testimonials from principals and ICT directors directly into the website.</p>
+          <h1>Reviews &amp; app feedback</h1>
+          <p>Approve school ratings submitted from CogniTara Studio Desktop, record physical testimonials, and read app improvement suggestions sent after exam sessions.</p>
         </div>
         <div className="hq-btn-row">
-          <button
-            type="button"
-            className="btn btn--primary btn--sm"
-            onClick={() => (composerOpen && !editingId ? setComposerOpen(false) : openNewComposer())}
-          >
-            {composerOpen && !editingId ? "Close form" : "+ Add review & rating"}
-          </button>
+          {subTab === "reviews" ? (
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              onClick={() => (composerOpen && !editingId ? setComposerOpen(false) : openNewComposer())}
+            >
+              {composerOpen && !editingId ? "Close form" : "+ Add review & rating"}
+            </button>
+          ) : null}
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => void load()}>Refresh</button>
         </div>
       </div>
 
-      {composerOpen ? (
-        <form className="card" onSubmit={submitComposer} style={{ display: "grid", gap: 14, marginBottom: 18 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 650, color: "var(--ink)" }}>
-                {editingId ? "Edit school review" : "Add physical / direct school review"}
-              </h2>
-              <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-3)" }}>
-                Record feedback shared with you in person, over WhatsApp, or by phone. It appears immediately in the landing page Reviews section.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn--ghost btn--xs"
-              onClick={() => {
-                resetComposer();
-                setComposerOpen(false);
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-
-          <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
-            <div className="field">
-              <label htmlFor="hqRevSchool">School / institution name</label>
-              <input
-                id="hqRevSchool"
-                required
-                value={schoolName}
-                onChange={(e) => setSchoolName(e.target.value)}
-                placeholder="e.g. Royal Crest International College"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="hqRevAuthor">Reviewer name</label>
-              <input
-                id="hqRevAuthor"
-                required
-                value={authorName}
-                onChange={(e) => setAuthorName(e.target.value)}
-                placeholder="e.g. Mr. Adebayo Ogunleye"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="hqRevRole">Role / title</label>
-              <input
-                id="hqRevRole"
-                value={authorRole}
-                onChange={(e) => setAuthorRole(e.target.value)}
-                placeholder="e.g. Principal, ICT Director, Exam Officer"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="hqRevCity">City / State (optional)</label>
-              <input
-                id="hqRevCity"
-                value={cityRegion}
-                onChange={(e) => setCityRegion(e.target.value)}
-                placeholder="e.g. Lagos, Nigeria"
-              />
-            </div>
-          </div>
-
-          <div className="form-grid" style={{ gridTemplateColumns: "auto 1fr", gap: 14, alignItems: "end" }}>
-            <div className="field">
-              <label>Star rating</label>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 42, padding: "0 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-label={`Rate ${n} star${n === 1 ? "" : "s"}`}
-                    onClick={() => setRating(n)}
-                    style={{
-                      border: 0,
-                      background: "transparent",
-                      cursor: "pointer",
-                      fontSize: 20,
-                      lineHeight: 1,
-                      padding: "2px 3px",
-                      color: "var(--ink)",
-                      opacity: n <= rating ? 1 : 0.22,
-                      transition: "opacity 140ms ease, transform 120ms ease",
-                    }}
-                  >
-                    ★
-                  </button>
-                ))}
-                <span className="tnum" style={{ marginLeft: 6, fontSize: 12.5, fontWeight: 600, color: "var(--ink-2)" }}>
-                  {rating}/5
-                </span>
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="hqRevHeadline">Short headline (optional)</label>
-              <input
-                id="hqRevHeadline"
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                placeholder="e.g. Zero stress during our 260-student terminal exams"
-              />
-            </div>
-          </div>
-
-          <div className="field">
-            <label htmlFor="hqRevBody">Review quote</label>
-            <textarea
-              id="hqRevBody"
-              required
-              rows={3}
-              value={reviewBody}
-              onChange={(e) => setReviewBody(e.target.value)}
-              placeholder="Write what the school administrator or teacher shared about CogniTara..."
-              style={{
-                width: "100%",
-                padding: "10px 12px",
-                borderRadius: 10,
-                border: "1px solid var(--border)",
-                background: "var(--surface)",
-                color: "var(--ink)",
-                fontFamily: "inherit",
-                fontSize: 14,
-                resize: "vertical",
-              }}
-            />
-          </div>
-
-          {!editingId ? (
-            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 13, color: "var(--ink-2)" }}>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
-                <span>Publish live on landing page immediately</span>
-              </label>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", opacity: publishNow ? 1 : 0.45 }}>
-                <input type="checkbox" checked={pinFeatured} disabled={!publishNow} onChange={(e) => setPinFeatured(e.target.checked)} />
-                <span>Pin as featured testimonial</span>
-              </label>
-            </div>
-          ) : null}
-
-          <div className="hq-btn-row" style={{ justifyContent: "flex-end" }}>
-            <button type="submit" className="btn btn--primary btn--sm" disabled={savingForm}>
-              {savingForm ? "Saving…" : editingId ? "Save changes" : publishNow ? "Publish review live" : "Save as pending"}
-            </button>
-          </div>
-        </form>
-      ) : null}
-
-      <div className="hq-kpi-strip">
-        <div className="hq-kpi"><span className="hq-kpi__lbl">Pending approval</span><span className="hq-kpi__val">{sum.pending}</span></div>
-        <div className="hq-kpi"><span className="hq-kpi__lbl">Live on website</span><span className="hq-kpi__val">{sum.approved}</span></div>
-        <div className="hq-kpi"><span className="hq-kpi__lbl">Average rating</span><span className="hq-kpi__val">{sum.average_rating ? `${sum.average_rating.toFixed(1)} / 5` : "-"}</span></div>
-        <div className="hq-kpi"><span className="hq-kpi__lbl">Total reviews</span><span className="hq-kpi__val">{sum.total}</span></div>
-      </div>
-
-      <div className="hq-toolbar">
+      <div className="hq-toolbar" style={{ marginBottom: 14 }}>
         <div className="hq-chips">
-          {(["all", "pending", "approved", "rejected"] as const).map((k) => (
-            <button key={k} type="button" className={`hq-chip ${filter === k ? "is-active" : ""}`} onClick={() => setFilter(k)}>
-              {k === "all" ? `All (${sum.total})` : k === "pending" ? `Pending (${sum.pending})` : k === "approved" ? `Live (${sum.approved})` : `Hidden (${sum.rejected})`}
-            </button>
-          ))}
+          <button type="button" className={`hq-chip ${subTab === "reviews" ? "is-active" : ""}`} onClick={() => setSubTab("reviews")}>
+            School Ratings ({sum.total})
+          </button>
+          <button type="button" className={`hq-chip ${subTab === "feedback" ? "is-active" : ""}`} onClick={() => setSubTab("feedback")}>
+            Improvement Suggestions ({fbSum.total}{fbSum.unread > 0 ? ` · ${fbSum.unread} new` : ""})
+          </button>
         </div>
       </div>
 
-      {loading ? (
-        <div className="card" style={{ textAlign: "center", padding: 36, color: "var(--ink-3)" }}>Loading school ratings…</div>
-      ) : filtered.length === 0 ? (
-        <div className="card" style={{ textAlign: "center", padding: 40, color: "var(--ink-3)" }}>
-          No school ratings in this view yet. Click <strong>+ Add review &amp; rating</strong> above to add physical school testimonials, or wait for schools to submit ratings from CogniTara Studio Desktop.
-        </div>
-      ) : (
-        <div style={{ display: "grid", gap: 12 }}>
-          {filtered.map((r) => (
-            <article key={r.id} className="card" style={{ display: "grid", gap: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-                <div style={{ display: "grid", gap: 3 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 15, color: "var(--ink)" }}>{r.school_name}</strong>
-                    <span className="tnum" style={{ color: "var(--ink)", fontWeight: 700, fontSize: 14, letterSpacing: "0.06em" }}>
-                      {"★".repeat(Math.max(1, Math.min(5, Number(r.rating || 5))))}
-                      <span style={{ opacity: 0.22 }}>{"★".repeat(Math.max(0, 5 - Number(r.rating || 5)))}</span>
-                    </span>
-                    <span className={`status-txt ${r.status === "approved" ? "status-txt--ok" : r.status === "rejected" ? "status-txt--bad" : "status-txt--warn"}`}>
-                      {r.status === "approved" ? (r.featured ? "Featured live" : "Live on website") : r.status === "pending" ? "Awaiting approval" : "Hidden"}
-                    </span>
-                    {r.source === "hq_manual" ? (
-                      <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 7px", borderRadius: 99, background: "var(--surface-2, rgba(23,22,20,0.06))", color: "var(--ink-2)" }}>
-                        Added in HQ
+      {subTab === "feedback" ? (
+        loading ? (
+          <div className="card" style={{ textAlign: "center", padding: 36, color: "var(--ink-3)" }}>Loading improvement feedback…</div>
+        ) : feedbackRows.length === 0 ? (
+          <div className="card" style={{ textAlign: "center", padding: 40, color: "var(--ink-3)" }}>
+            No improvement notes yet. Once a school rates CogniTara Studio, later post-session check-ins ask them what to improve and send notes here.
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: 12 }}>
+            {feedbackRows.map((fb) => (
+              <article key={fb.id} className="card" style={{ display: "grid", gap: 10 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                  <div style={{ display: "grid", gap: 2 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: 15, color: "var(--ink)" }}>{fb.school_name || "CogniTara School"}</strong>
+                      <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--ink-2)", textTransform: "capitalize" }}>
+                        {String(fb.category || "general").replace(/_/g, " ")}
                       </span>
-                    ) : null}
+                      <span className={`status-txt ${fb.status === "done" ? "status-txt--ok" : fb.status === "new" ? "status-txt--warn" : ""}`}>
+                        {fb.status === "new" ? "New" : fb.status === "planned" ? "Planned" : fb.status === "done" ? "Done" : "Reviewed"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "var(--ink-3)" }}>
+                      {fb.author_name || "School Admin"}{fb.author_email ? ` · ${fb.author_email}` : ""}{fb.app_version ? ` · Studio v${fb.app_version}` : ""}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 12.5, color: "var(--ink-3)" }}>
-                    {r.author_name} · {r.author_role}{r.city_region ? ` · ${r.city_region}` : ""}{r.app_version ? ` · Studio v${r.app_version}` : ""}
+                  <span className="tnum" style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                    {new Date(fb.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.58, color: "var(--ink)" }}>{fb.message}</p>
+                <div className="hq-btn-row" style={{ justifyContent: "flex-end", paddingTop: 6, borderTop: "1px solid var(--border)" }}>
+                  {fb.status !== "reviewed" ? (
+                    <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === fb.id} onClick={() => void runFeedbackAction(fb.id, "update_feedback_status", "reviewed")}>
+                      Mark reviewed
+                    </button>
+                  ) : null}
+                  {fb.status !== "planned" ? (
+                    <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === fb.id} onClick={() => void runFeedbackAction(fb.id, "update_feedback_status", "planned")}>
+                      Mark planned
+                    </button>
+                  ) : null}
+                  {fb.status !== "done" ? (
+                    <button type="button" className="btn btn--ok btn--xs" disabled={busyId === fb.id} onClick={() => void runFeedbackAction(fb.id, "update_feedback_status", "done")}>
+                      Mark done
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn btn--danger btn--xs" disabled={busyId === fb.id} onClick={() => void runFeedbackAction(fb.id, "delete_feedback")}>
+                    Delete
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      ) : (
+        <>
+          {composerOpen ? (
+            <form className="card" onSubmit={submitComposer} style={{ display: "grid", gap: 14, marginBottom: 18 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 16, fontWeight: 650, color: "var(--ink)" }}>
+                    {editingId ? "Edit school review" : "Add physical / direct school review"}
+                  </h2>
+                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--ink-3)" }}>
+                    Record feedback shared with you in person, over WhatsApp, or by phone. It appears immediately in the landing page Reviews section.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--xs"
+                  onClick={() => {
+                    resetComposer();
+                    setComposerOpen(false);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+
+              <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+                <div className="field">
+                  <label htmlFor="hqRevSchool">School / institution name</label>
+                  <input
+                    id="hqRevSchool"
+                    required
+                    value={schoolName}
+                    onChange={(e) => setSchoolName(e.target.value)}
+                    placeholder="e.g. Royal Crest International College"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="hqRevAuthor">Reviewer name</label>
+                  <input
+                    id="hqRevAuthor"
+                    required
+                    value={authorName}
+                    onChange={(e) => setAuthorName(e.target.value)}
+                    placeholder="e.g. Mr. Adebayo Ogunleye"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="hqRevRole">Role / title</label>
+                  <input
+                    id="hqRevRole"
+                    value={authorRole}
+                    onChange={(e) => setAuthorRole(e.target.value)}
+                    placeholder="e.g. Principal, ICT Director, Exam Officer"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="hqRevCity">City / State (optional)</label>
+                  <input
+                    id="hqRevCity"
+                    value={cityRegion}
+                    onChange={(e) => setCityRegion(e.target.value)}
+                    placeholder="e.g. Lagos, Nigeria"
+                  />
+                </div>
+              </div>
+
+              <div className="form-grid" style={{ gridTemplateColumns: "auto 1fr", gap: 14, alignItems: "end" }}>
+                <div className="field">
+                  <label>Star rating</label>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 42, padding: "0 10px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-label={`Rate ${n} star${n === 1 ? "" : "s"}`}
+                        onClick={() => setRating(n)}
+                        style={{
+                          border: 0,
+                          background: "transparent",
+                          cursor: "pointer",
+                          fontSize: 20,
+                          lineHeight: 1,
+                          padding: "2px 3px",
+                          color: "var(--ink)",
+                          opacity: n <= rating ? 1 : 0.22,
+                          transition: "opacity 140ms ease, transform 120ms ease",
+                        }}
+                      >
+                        ★
+                      </button>
+                    ))}
+                    <span className="tnum" style={{ marginLeft: 6, fontSize: 12.5, fontWeight: 600, color: "var(--ink-2)" }}>
+                      {rating}/5
+                    </span>
                   </div>
                 </div>
-                <span className="tnum" style={{ fontSize: 12, color: "var(--ink-3)" }}>
-                  {new Date(r.updated_at || r.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
-                </span>
+                <div className="field">
+                  <label htmlFor="hqRevHeadline">Short headline (optional)</label>
+                  <input
+                    id="hqRevHeadline"
+                    value={headline}
+                    onChange={(e) => setHeadline(e.target.value)}
+                    placeholder="e.g. Zero stress during our 260-student terminal exams"
+                  />
+                </div>
               </div>
 
-              {r.headline ? <div style={{ fontWeight: 650, fontSize: 14, color: "var(--ink)" }}>{r.headline}</div> : null}
-              <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.58, color: "var(--ink-2)" }}>&ldquo;{r.body}&rdquo;</p>
+              <div className="field">
+                <label htmlFor="hqRevBody">Review quote</label>
+                <textarea
+                  id="hqRevBody"
+                  required
+                  rows={3}
+                  value={reviewBody}
+                  onChange={(e) => setReviewBody(e.target.value)}
+                  placeholder="Write what the school administrator or teacher shared about CogniTara..."
+                  style={{
+                    width: "100%",
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    border: "1px solid var(--border)",
+                    background: "var(--surface)",
+                    color: "var(--ink)",
+                    fontFamily: "inherit",
+                    fontSize: 14,
+                    resize: "vertical",
+                  }}
+                />
+              </div>
 
-              <div className="hq-btn-row" style={{ justifyContent: "flex-end", paddingTop: 6, borderTop: "1px solid var(--border)" }}>
-                <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === r.id} onClick={() => openEditComposer(r)}>
-                  Edit
-                </button>
-                {r.status !== "approved" ? (
-                  <button type="button" className="btn btn--ok btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "approve")}>
-                    Approve to website
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "toggle_featured")}>
-                    {r.featured ? "Unpin featured" : "Pin as featured"}
-                  </button>
-                )}
-                {r.status !== "rejected" ? (
-                  <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "reject")}>
-                    Hide
-                  </button>
-                ) : null}
-                <button type="button" className="btn btn--danger btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "delete")}>
-                  Delete
+              {!editingId ? (
+                <div style={{ display: "flex", gap: 20, flexWrap: "wrap", fontSize: 13, color: "var(--ink-2)" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                    <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
+                    <span>Publish live on landing page immediately</span>
+                  </label>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", opacity: publishNow ? 1 : 0.45 }}>
+                    <input type="checkbox" checked={pinFeatured} disabled={!publishNow} onChange={(e) => setPinFeatured(e.target.checked)} />
+                    <span>Pin as featured testimonial</span>
+                  </label>
+                </div>
+              ) : null}
+
+              <div className="hq-btn-row" style={{ justifyContent: "flex-end" }}>
+                <button type="submit" className="btn btn--primary btn--sm" disabled={savingForm}>
+                  {savingForm ? "Saving…" : editingId ? "Save changes" : publishNow ? "Publish review live" : "Save as pending"}
                 </button>
               </div>
-            </article>
-          ))}
-        </div>
+            </form>
+          ) : null}
+
+          <div className="hq-kpi-strip">
+            <div className="hq-kpi"><span className="hq-kpi__lbl">Pending approval</span><span className="hq-kpi__val">{sum.pending}</span></div>
+            <div className="hq-kpi"><span className="hq-kpi__lbl">Live on website</span><span className="hq-kpi__val">{sum.approved}</span></div>
+            <div className="hq-kpi"><span className="hq-kpi__lbl">Average rating</span><span className="hq-kpi__val">{sum.average_rating ? `${sum.average_rating.toFixed(1)} / 5` : "-"}</span></div>
+            <div className="hq-kpi"><span className="hq-kpi__lbl">Suggestions</span><span className="hq-kpi__val">{fbSum.total}</span></div>
+          </div>
+
+          <div className="hq-toolbar">
+            <div className="hq-chips">
+              {(["all", "pending", "approved", "rejected"] as const).map((k) => (
+                <button key={k} type="button" className={`hq-chip ${filter === k ? "is-active" : ""}`} onClick={() => setFilter(k)}>
+                  {k === "all" ? `All (${sum.total})` : k === "pending" ? `Pending (${sum.pending})` : k === "approved" ? `Live (${sum.approved})` : `Hidden (${sum.rejected})`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="card" style={{ textAlign: "center", padding: 36, color: "var(--ink-3)" }}>Loading school ratings…</div>
+          ) : filtered.length === 0 ? (
+            <div className="card" style={{ textAlign: "center", padding: 40, color: "var(--ink-3)" }}>
+              No school ratings in this view yet. Click <strong>+ Add review &amp; rating</strong> above to add physical school testimonials, or wait for schools to submit ratings from CogniTara Studio Desktop.
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 12 }}>
+              {filtered.map((r) => (
+                <article key={r.id} className="card" style={{ display: "grid", gap: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                    <div style={{ display: "grid", gap: 3 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 15, color: "var(--ink)" }}>{r.school_name}</strong>
+                        <span className="tnum" style={{ color: "var(--ink)", fontWeight: 700, fontSize: 14, letterSpacing: "0.06em" }}>
+                          {"★".repeat(Math.max(1, Math.min(5, Number(r.rating || 5))))}
+                          <span style={{ opacity: 0.22 }}>{"★".repeat(Math.max(0, 5 - Number(r.rating || 5)))}</span>
+                        </span>
+                        <span className={`status-txt ${r.status === "approved" ? "status-txt--ok" : r.status === "rejected" ? "status-txt--bad" : "status-txt--warn"}`}>
+                          {r.status === "approved" ? (r.featured ? "Featured live" : "Live on website") : r.status === "pending" ? "Awaiting approval" : "Hidden"}
+                        </span>
+                        {r.source === "hq_manual" ? (
+                          <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 7px", borderRadius: 99, background: "var(--surface-2, rgba(23,22,20,0.06))", color: "var(--ink-2)" }}>
+                            Added in HQ
+                          </span>
+                        ) : null}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: "var(--ink-3)" }}>
+                        {r.author_name} · {r.author_role}{r.city_region ? ` · ${r.city_region}` : ""}{r.app_version ? ` · Studio v${r.app_version}` : ""}
+                      </div>
+                    </div>
+                    <span className="tnum" style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                      {new Date(r.updated_at || r.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                    </span>
+                  </div>
+
+                  {r.headline ? <div style={{ fontWeight: 650, fontSize: 14, color: "var(--ink)" }}>{r.headline}</div> : null}
+                  <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.58, color: "var(--ink-2)" }}>&ldquo;{r.body}&rdquo;</p>
+
+                  <div className="hq-btn-row" style={{ justifyContent: "flex-end", paddingTop: 6, borderTop: "1px solid var(--border)" }}>
+                    <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === r.id} onClick={() => openEditComposer(r)}>
+                      Edit
+                    </button>
+                    {r.status !== "approved" ? (
+                      <button type="button" className="btn btn--ok btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "approve")}>
+                        Approve to website
+                      </button>
+                    ) : (
+                      <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "toggle_featured")}>
+                        {r.featured ? "Unpin featured" : "Pin as featured"}
+                      </button>
+                    )}
+                    {r.status !== "rejected" ? (
+                      <button type="button" className="btn btn--ghost btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "reject")}>
+                        Hide
+                      </button>
+                    ) : null}
+                    <button type="button" className="btn btn--danger btn--xs" disabled={busyId === r.id} onClick={() => void runAction(r.id, "delete")}>
+                      Delete
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

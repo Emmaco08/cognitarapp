@@ -3,6 +3,7 @@ import { getSql } from "@/lib/db";
 import { requireHqAdmin } from "@/lib/auth";
 import { logDeveloperAudit } from "@/lib/platform";
 import { getClientIp } from "@/lib/rate-limit";
+import { ensureAppFeedbackTable } from "@/app/api/v1/feedback/route";
 
 export const dynamic = "force-dynamic";
 
@@ -27,23 +28,33 @@ export async function GET(req: NextRequest) {
     }
 
     const sql = getSql();
-    await ensureReviewColumns(sql);
+    await Promise.all([ensureReviewColumns(sql), ensureAppFeedbackTable(sql)]);
 
-    const reviews = await sql`
-      SELECT
-        r.id, r.school_id, r.school_name, r.author_name, r.author_role, r.city_region,
-        r.rating, r.headline, r.body, r.app_version, r.status, r.featured,
-        COALESCE(r.source, 'studio') AS source,
-        r.reviewed_at, r.created_at, r.updated_at,
-        u.email AS owner_email
-      FROM school_reviews r
-      LEFT JOIN users_hq u ON u.id = r.user_id
-      ORDER BY
-        CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
-        r.featured DESC,
-        r.updated_at DESC
-      LIMIT 200
-    `;
+    const [reviews, feedback] = await Promise.all([
+      sql`
+        SELECT
+          r.id, r.school_id, r.school_name, r.author_name, r.author_role, r.city_region,
+          r.rating, r.headline, r.body, r.app_version, r.status, r.featured,
+          COALESCE(r.source, 'studio') AS source,
+          r.reviewed_at, r.created_at, r.updated_at,
+          u.email AS owner_email
+        FROM school_reviews r
+        LEFT JOIN users_hq u ON u.id = r.user_id
+        ORDER BY
+          CASE r.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
+          r.featured DESC,
+          r.updated_at DESC
+        LIMIT 200
+      `,
+      sql`
+        SELECT id, school_id, school_name, author_name, author_email, category, message, app_version, status, created_at
+        FROM app_feedback
+        ORDER BY
+          CASE status WHEN 'new' THEN 0 WHEN 'planned' THEN 1 WHEN 'reviewed' THEN 2 ELSE 3 END,
+          created_at DESC
+        LIMIT 200
+      `,
+    ]);
 
     const pending = reviews.filter((r: Record<string, any>) => r.status === "pending").length;
     const approved = reviews.filter((r: Record<string, any>) => r.status === "approved").length;
@@ -57,6 +68,7 @@ export async function GET(req: NextRequest) {
           ).toFixed(1)
         )
       : 0;
+    const newFeedback = feedback.filter((f: Record<string, any>) => f.status === "new").length;
 
     return NextResponse.json({
       ok: true,
@@ -67,7 +79,12 @@ export async function GET(req: NextRequest) {
         rejected,
         average_rating: avg,
       },
+      feedback_summary: {
+        total: feedback.length,
+        unread: newFeedback,
+      },
       reviews,
+      feedback,
     });
   } catch (err) {
     console.error("HQ reviews GET error:", err);
@@ -288,6 +305,26 @@ export async function POST(req: NextRequest) {
         details: {},
       });
       return NextResponse.json({ ok: true, message: "Review deleted permanently." });
+    }
+
+    if (action === "update_feedback_status") {
+      await ensureAppFeedbackTable(sql);
+      const nextStatus = String(body?.status || "reviewed").trim().toLowerCase();
+      if (!["new", "reviewed", "planned", "done"].includes(nextStatus)) {
+        return NextResponse.json({ ok: false, message: "Invalid feedback status." }, { status: 400 });
+      }
+      await sql`
+        UPDATE app_feedback
+        SET status = ${nextStatus}
+        WHERE id = ${id}::uuid
+      `;
+      return NextResponse.json({ ok: true, message: `Feedback marked as ${nextStatus}.` });
+    }
+
+    if (action === "delete_feedback") {
+      await ensureAppFeedbackTable(sql);
+      await sql`DELETE FROM app_feedback WHERE id = ${id}::uuid`;
+      return NextResponse.json({ ok: true, message: "Feedback note deleted." });
     }
 
     return NextResponse.json({ ok: false, message: "Unknown review action." }, { status: 400 });
