@@ -6,10 +6,40 @@ Serves the Flask application via Waitress multi-threaded WSGI server on Windows
 
 import os
 import sys
+import zipimport
+
+
+class _ZipOverlayFinder:
+    """Loads patched app.py and cognitara/* bytecode from cognitara_app.zip ahead of PyInstaller's FrozenImporter."""
+
+    def __init__(self, zip_path: str, roots: tuple[str, ...] = ("cognitara", "app")):
+        self._importer = zipimport.zipimporter(zip_path)
+        self._roots = set(roots)
+
+    def find_spec(self, fullname: str, path=None, target=None):
+        top = fullname.split(".", 1)[0]
+        if top not in self._roots:
+            return None
+        return self._importer.find_spec(fullname, target)
+
+
+def _install_zip_overlay(engine_dir: str) -> str | None:
+    overlay_zip = os.path.join(engine_dir, "cognitara_app.zip")
+    if not os.path.isfile(overlay_zip):
+        return None
+    try:
+        finder = _ZipOverlayFinder(overlay_zip)
+        sys.meta_path.insert(0, finder)
+        return overlay_zip
+    except Exception as exc:
+        print(f"[wsgi] Warning: could not mount {overlay_zip}: {exc}", flush=True)
+        return None
+
 
 if getattr(sys, "frozen", False):
     PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
     BUNDLE_DIR = getattr(sys, "_MEIPASS", PROJECT_ROOT)
+    _install_zip_overlay(PROJECT_ROOT)
     if BUNDLE_DIR not in sys.path:
         sys.path.insert(0, BUNDLE_DIR)
 else:

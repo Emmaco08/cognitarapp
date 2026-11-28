@@ -30,7 +30,7 @@ import {
 } from "./settings";
 import { StudioTray } from "./tray";
 import { LicenseStatus, ServerLifecycleState, StudioSettings, UpdateStatusState } from "./types";
-import { StudioUpdater } from "./updater";
+import { getInstalledAppVersion, StudioUpdater } from "./updater";
 
 let mainWindow: BrowserWindow | null = null;
 let tray: StudioTray | null = null;
@@ -428,7 +428,7 @@ function registerIpcHandlers(): void {
 
     return {
       ok: engineReady,
-      version: app.getVersion(),
+      version: getInstalledAppVersion(),
       settings,
       adapters,
       firewall,
@@ -1313,7 +1313,7 @@ function registerIpcHandlers(): void {
       const diagnostics: Record<string, unknown> = payload?.include_diagnostics === false
         ? {}
         : {
-            app_version: app.getVersion(),
+            app_version: getInstalledAppVersion(),
             platform: process.platform,
             arch: process.arch,
             server_state: engine?.getLanState() || "stopped",

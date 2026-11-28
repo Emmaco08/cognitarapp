@@ -15,6 +15,26 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.10.0",
+    date: "November 28, 2026",
+    title: "Small Differential Desktop Updates (~5 MB) & Exact Offline-to-Online Teacher Exam Authoring Parity",
+    summary:
+      "CogniTara Studio desktop updates now download only a small ~4 to 7 MB SHA-256 verified delta patch instead of re-downloading the full ~116 MB installer, applying silently in-place on restart with rollback protection. Meanwhile, portal.cognitara.net now matches the offline LAN server teacher exam creation, settings, sections accordion, question bank, fast formula composer, reading passage groups, and student exam diagram rendering identically.",
+    newItems: [
+      "Small Differential Delta Updates (~4 to 7 MB): CogniTara Studio now patches only changed app bundles (app.asar, compiled cognitara_app.zip, templates, and static assets) silently in-place with automatic rollback and relaunch instead of re-downloading the full ~116 MB installer.",
+      "Exact Offline-to-Online Teacher Authoring on portal.cognitara.net: Rebuilt Create Exam, Exam Settings, Expandable Sections Accordion, Section Question Bank, Fast Composer Modal (Visual Formula Builder + live KaTeX preview, Math/Greek/Chemistry symbol tray, 2x2 Option A-D Mark Correct cards, Question Diagram upload, inline Section CSV import), and Reading Passage Groups.",
+      "Online Question & Passage Diagrams: Teachers can attach diagrams to both questions and reading passages online, students see them in the online exam room and full passage modal, and Desktop Cloud Pull syncs those diagrams cleanly into local SQLite uploads.",
+    ],
+    improvedItems: [
+      "Upgraded Desktop Updater fallback to silent blockmap differential install (zero installer wizard popup) whenever native Electron or Python runtime ABIs change.",
+      "Replaced browser confirm() popups across teacher dashboard, exam control center, exam settings, question bank, passage groups, and live support with pure monochrome confirmation modals and instant zero-reload updates.",
+    ],
+    fixedItems: [
+      "Fixed online-to-offline sync preserving per-class teacher specialisations, auto-provisioned default sections, and diagram images across Cloud Pull.",
+      "Aligned desktop updater policy parsing with both tag/type release highlight keys so What's New cards always render cleanly.",
+    ],
+  },
+  {
     version: "v2.9.1",
     date: "November 28, 2026",
     title: "Streamlined School-Only Onboarding, Auto-Filled School Profile & Clean Redeem/Discount Codes",

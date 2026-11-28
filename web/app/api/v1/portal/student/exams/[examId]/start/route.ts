@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { finalizePortalAttempt } from "@/lib/portal-grading";
+import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export async function POST(
   const { session } = gate;
 
   try {
+    await ensurePortalAuthoringSchema();
     const { examId } = await context.params;
     const examLocalId = Number(examId);
     if (!Number.isInteger(examLocalId) || examLocalId <= 0) {
@@ -46,7 +48,8 @@ export async function POST(
     // Load all questions, sections, and passage groups in one parallel round-trip
     const [allQuestions, sections, groups, existingAttempts] = await Promise.all([
       sql`
-        SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4, display_order, mandatory
+        SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
+               image_data, display_order, mandatory
         FROM portal_questions
         WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
         ORDER BY display_order ASC, local_id ASC
@@ -58,7 +61,7 @@ export async function POST(
         ORDER BY section_order ASC, local_id ASC
       `,
       sql`
-        SELECT local_id, section_local_id, group_name, group_type, group_content, instruction_text, display_order
+        SELECT local_id, section_local_id, group_name, group_type, group_content, instruction_text, group_image_data, display_order
         FROM portal_exam_groups
         WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
         ORDER BY display_order ASC, local_id ASC
@@ -247,9 +250,11 @@ export async function POST(
                 name: String(grp.group_name || ""),
                 content: String(grp.group_content || ""),
                 instruction: String(grp.instruction_text || ""),
+                image_data: String(grp.group_image_data || ""),
               }
             : null,
           question: String(q.question || ""),
+          image_data: String(q.image_data || ""),
           options: opts,
         };
       });

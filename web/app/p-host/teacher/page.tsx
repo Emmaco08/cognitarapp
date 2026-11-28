@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CtIco } from "@/components/portal/CtIco";
 import { OfflineSchoolMeta, showCtToast, TeacherShell } from "@/components/portal/OfflineShell";
 import { MonochromeBarChart } from "@/components/portal/OfflineCharts";
+import { PortalConfirmModal } from "@/components/portal/PortalConfirmModal";
 
 interface ExamRow {
   local_id: number;
@@ -50,6 +51,7 @@ export default function TeacherDashboardPage() {
   const [examSearch, setExamSearch] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [pendingDeleteExam, setPendingDeleteExam] = useState<ExamRow | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -106,8 +108,13 @@ export default function TeacherDashboardPage() {
     }
   };
 
-  const deleteExam = async (exam: ExamRow) => {
-    if (!window.confirm(`Delete "${exam.name}" and all its questions? This cannot be undone.`)) return;
+  const deleteExam = (exam: ExamRow) => {
+    setPendingDeleteExam(exam);
+  };
+
+  const confirmDeleteExam = async () => {
+    if (!pendingDeleteExam) return;
+    const exam = pendingDeleteExam;
     setBusyId(exam.local_id);
     try {
       const res = await fetch(`/api/v1/portal/exams?local_id=${exam.local_id}`, {
@@ -116,6 +123,7 @@ export default function TeacherDashboardPage() {
       });
       const json = await res.json();
       if (json.ok) {
+        setPendingDeleteExam(null);
         setExams((prev) => prev.filter((e) => e.local_id !== exam.local_id));
         showCtToast(`Deleted "${exam.name}".`, "ok");
       } else {
@@ -547,6 +555,20 @@ export default function TeacherDashboardPage() {
             </div>
           )}
         </section>
+        <PortalConfirmModal
+          open={Boolean(pendingDeleteExam)}
+          title="Delete examination?"
+          subtitle="This action cannot be undone."
+          targetLabel={pendingDeleteExam?.name || ""}
+          points={[
+            "Removes the exam and all its sections, reading passages, and questions.",
+            "Existing student scripts for this paper will also be removed.",
+          ]}
+          confirmLabel="Delete Exam"
+          busy={busyId !== null && pendingDeleteExam?.local_id === busyId}
+          onCancel={() => setPendingDeleteExam(null)}
+          onConfirm={() => void confirmDeleteExam()}
+        />
       </TeacherShell>
     </div>
   );

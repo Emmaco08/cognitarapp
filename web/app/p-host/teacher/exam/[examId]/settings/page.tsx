@@ -1,25 +1,36 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { CtIco } from "@/components/portal/CtIco";
 import { OfflineSchoolMeta, showCtToast, TeacherShell } from "@/components/portal/OfflineShell";
+import { PortalConfirmModal } from "@/components/portal/PortalConfirmModal";
 
 interface SectionRow {
   local_id: number;
   section_name: string;
   questions_to_show: number;
   randomize: boolean;
+  section_order: number;
+  active: boolean;
+  question_count: number;
+  group_count?: number;
 }
 
-interface GroupRow {
-  local_id: number;
-  section_local_id: number | null;
-  group_name: string;
-  group_type: string;
-  group_content: string;
-  instruction_text: string;
+interface SectionDraft {
+  section_name: string;
+  questions_to_show: number;
+  randomize: boolean;
+}
+
+function formatSubjectTag(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/\s+/g, "_")
+    .replace(/[^A-Z0-9_]/g, "")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
 }
 
 export default function TeacherExamSettingsPage() {
@@ -30,30 +41,48 @@ export default function TeacherExamSettingsPage() {
   const [school, setSchool] = useState<OfflineSchoolMeta | null>(null);
   const [teacherName, setTeacherName] = useState("Teacher");
   const [classes, setClasses] = useState<string[]>([]);
+  const [specByClass, setSpecByClass] = useState<Record<string, string[]>>({});
+  const [schoolPolicy, setSchoolPolicy] = useState({ max_warnings: 5, anti_cheating_profile: "medium" });
   const [loading, setLoading] = useState(true);
-
-  const [name, setName] = useState("");
-  const [examClass, setExamClass] = useState("");
-  const [specialisation, setSpecialisation] = useState("");
-  const [subjectTag, setSubjectTag] = useState("");
-  const [duration, setDuration] = useState(45);
-  const [calculatorType, setCalculatorType] = useState("none");
-  const [active, setActive] = useState(false);
-  const [resultsReleased, setResultsReleased] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // General Settings form fields (exact offline parity)
+  const [name, setName] = useState("");
+  const [examClass, setExamClass] = useState("");
+  const [specialisation, setSpecialisation] = useState("General");
+  const [subjectTag, setSubjectTag] = useState("GENERAL");
+  const [duration, setDuration] = useState(60);
+  const [calculatorType, setCalculatorType] = useState<"none" | "simple" | "advanced">("none");
+  const [active, setActive] = useState(false);
+  const [resultsReleased, setResultsReleased] = useState(true);
+
+  // Sections accordion state
   const [sections, setSections] = useState<SectionRow[]>([]);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [sectionDrafts, setSectionDrafts] = useState<Record<number, SectionDraft>>({});
+  const [busySectionId, setBusySectionId] = useState<number | null>(null);
+
+  // Add Section composer bar
   const [newSecName, setNewSecName] = useState("");
-  const [newSecLimit, setNewSecLimit] = useState(0);
-  const [newSecRand, setNewSecRand] = useState(true);
+  const [newSecShow, setNewSecShow] = useState(0);
+  const [newSecRand, setNewSecRand] = useState<"1" | "0">("1");
+  const [addingSection, setAddingSection] = useState(false);
+
+  // Monochrome Delete Confirmation Modal
   const [pendingDeleteSection, setPendingDeleteSection] = useState<SectionRow | null>(null);
   const [deletingSection, setDeletingSection] = useState(false);
 
-  const [groups, setGroups] = useState<GroupRow[]>([]);
-  const [newGrpName, setNewGrpName] = useState("");
-  const [newGrpSec, setNewGrpSec] = useState("");
-  const [newGrpInstr, setNewGrpInstr] = useState("");
-  const [newGrpBody, setNewGrpBody] = useState("");
+  const syncDraftsFromSections = (list: SectionRow[]) => {
+    const next: Record<number, SectionDraft> = {};
+    for (const s of list) {
+      next[s.local_id] = {
+        section_name: s.section_name,
+        questions_to_show: Number(s.questions_to_show || 0),
+        randomize: Boolean(s.randomize),
+      };
+    }
+    setSectionDrafts(next);
+  };
 
   const loadAll = useCallback(async () => {
     try {
@@ -71,19 +100,43 @@ export default function TeacherExamSettingsPage() {
         setSchool(meta.school);
         setTeacherName(meta.teacher?.full_name || meta.teacher?.username || "Teacher");
       }
-      if (detail.ok) {
+      if (detail.ok && detail.exam) {
         const ex = detail.exam;
         setName(ex.name || "");
         setExamClass(ex.exam_class || "");
-        setSpecialisation(ex.specialisation || "");
-        setSubjectTag(ex.subject_tag || "General");
-        setDuration(Number(ex.duration || 45));
-        setCalculatorType(ex.calculator_type || "none");
+        setSpecialisation(ex.specialisation || "General");
+        setSubjectTag(ex.subject_tag || "GENERAL");
+        setDuration(Number(ex.duration || 60));
+        const calc = String(ex.calculator_type || "none").toLowerCase();
+        setCalculatorType(
+          calc === "simple" || calc === "basic"
+            ? "simple"
+            : calc === "advanced" || calc === "scientific"
+            ? "advanced"
+            : "none"
+        );
         setActive(Boolean(ex.active));
-        setResultsReleased(Boolean(ex.results_released));
+        setResultsReleased(Boolean(ex.results_released ?? true));
         setClasses(detail.classes || []);
-        setSections(detail.sections || []);
-        setGroups(detail.groups || []);
+        setSpecByClass(detail.specialisations_by_class || {});
+        if (detail.school_policy) {
+          setSchoolPolicy({
+            max_warnings: Number(detail.school_policy.max_warnings || 5),
+            anti_cheating_profile: String(detail.school_policy.anti_cheating_profile || "medium"),
+          });
+        }
+        const secs: SectionRow[] = (detail.sections || []).map((s: SectionRow) => ({
+          ...s,
+          local_id: Number(s.local_id),
+          questions_to_show: Number(s.questions_to_show || 0),
+          randomize: Boolean(s.randomize),
+          active: s.active !== false,
+          question_count: Number(s.question_count || 0),
+          group_count: Number(s.group_count || 0),
+        }));
+        setSections(secs);
+        syncDraftsFromSections(secs);
+        setExpandedId((prev) => (prev && secs.some((s) => s.local_id === prev) ? prev : secs[0]?.local_id ?? null));
       }
     } finally {
       setLoading(false);
@@ -94,54 +147,169 @@ export default function TeacherExamSettingsPage() {
     if (examId) void loadAll();
   }, [examId, loadAll]);
 
-  const saveSettings = async (e: React.FormEvent) => {
+  const availableSpecs = useMemo(() => {
+    const list = examClass && specByClass[examClass] ? specByClass[examClass] : ["General"];
+    const set = new Set<string>(list.length ? list : ["General"]);
+    if (specialisation) set.add(specialisation);
+    return Array.from(set);
+  }, [examClass, specByClass, specialisation]);
+
+  const handleClassChange = (nextClass: string) => {
+    setExamClass(nextClass);
+    const list = specByClass[nextClass];
+    const nextSpecs = Array.isArray(list) && list.length ? list : ["General"];
+    if (!nextSpecs.includes(specialisation)) {
+      setSpecialisation(nextSpecs[0]);
+    }
+  };
+
+  const saveGeneralSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
+      const cleanSubj = formatSubjectTag(subjectTag) || "GENERAL";
+      setSubjectTag(cleanSubj);
       const res = await fetch(`/api/v1/portal/exams/${examId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          name,
+          action: "update_settings",
+          name: name.trim(),
           exam_class: examClass,
-          specialisation,
-          subject_tag: subjectTag,
-          duration: Number(duration || 45),
+          specialisation: specialisation || "General",
+          subject_tag: cleanSubj,
+          duration: Math.max(1, Number(duration || 60)),
           calculator_type: calculatorType,
           active,
           results_released: resultsReleased,
         }),
       });
       const json = await res.json();
-      if (json.ok) showCtToast("Exam settings saved.", "ok");
-      else showCtToast(json.message || "Save failed.", "bad");
+      if (json.ok) {
+        showCtToast(json.message || "Exam settings saved.", "ok");
+      } else {
+        showCtToast(json.message || "Could not save settings.", "bad");
+      }
     } finally {
       setSaving(false);
     }
   };
 
-  const addSection = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSecName.trim()) return;
-    const res = await fetch(`/api/v1/portal/exams/${examId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        action: "add_section",
-        section_name: newSecName.trim(),
-        questions_to_show: Number(newSecLimit || 0),
-        randomize: newSecRand,
-      }),
-    });
-    const json = await res.json();
-    if (json.ok) {
-      showCtToast(json.message || "Section added.", "ok");
-      setNewSecName("");
-      setNewSecLimit(0);
-      await loadAll();
-    } else showCtToast(json.message || "Could not add section.", "bad");
+  const handleAddSection = async () => {
+    if (!newSecName.trim()) {
+      showCtToast("Please enter a section name.", "bad");
+      return;
+    }
+    setAddingSection(true);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${examId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "add_section",
+          section_name: newSecName.trim(),
+          questions_to_show: Math.max(0, Number(newSecShow || 0)),
+          randomize: newSecRand === "1",
+        }),
+      });
+      const json = await res.json();
+      if (json.ok && json.section) {
+        const added: SectionRow = {
+          ...json.section,
+          local_id: Number(json.section.local_id),
+          questions_to_show: Number(json.section.questions_to_show || 0),
+          randomize: Boolean(json.section.randomize),
+          active: true,
+          question_count: 0,
+          group_count: 0,
+        };
+        setSections((prev) => [...prev, added]);
+        setSectionDrafts((prev) => ({
+          ...prev,
+          [added.local_id]: {
+            section_name: added.section_name,
+            questions_to_show: added.questions_to_show,
+            randomize: added.randomize,
+          },
+        }));
+        setExpandedId(added.local_id);
+        setNewSecName("");
+        setNewSecShow(0);
+        setNewSecRand("1");
+        showCtToast(json.message || "Section added.", "ok");
+      } else {
+        showCtToast(json.message || "Could not add section.", "bad");
+      }
+    } finally {
+      setAddingSection(false);
+    }
+  };
+
+  const handleUpdateSection = async (secId: number) => {
+    const draft = sectionDrafts[secId];
+    if (!draft || !draft.section_name.trim()) {
+      showCtToast("Please enter a section name.", "bad");
+      return;
+    }
+    setBusySectionId(secId);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${examId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "update_section",
+          section_local_id: secId,
+          section_name: draft.section_name.trim(),
+          questions_to_show: Math.max(0, Number(draft.questions_to_show || 0)),
+          randomize: draft.randomize,
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setSections((prev) =>
+          prev.map((s) =>
+            s.local_id === secId
+              ? {
+                  ...s,
+                  section_name: draft.section_name.trim(),
+                  questions_to_show: Math.max(0, Number(draft.questions_to_show || 0)),
+                  randomize: draft.randomize,
+                }
+              : s
+          )
+        );
+        showCtToast(json.message || "Section updated.", "ok");
+      } else {
+        showCtToast(json.message || "Could not update section.", "bad");
+      }
+    } finally {
+      setBusySectionId(null);
+    }
+  };
+
+  const handleToggleSectionActive = async (secId: number) => {
+    setBusySectionId(secId);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${examId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action: "toggle_section_active", section_local_id: secId }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        const nextActive = Boolean(json.active);
+        setSections((prev) => prev.map((s) => (s.local_id === secId ? { ...s, active: nextActive } : s)));
+        showCtToast(json.message || "Section status updated.", "ok");
+      } else {
+        showCtToast(json.message || "Could not update section.", "bad");
+      }
+    } finally {
+      setBusySectionId(null);
+    }
   };
 
   const confirmDeleteSection = async () => {
@@ -157,391 +325,430 @@ export default function TeacherExamSettingsPage() {
       });
       const json = await res.json();
       if (json.ok) {
-        setSections((prev) => prev.filter((item) => item.local_id !== targetId));
         setPendingDeleteSection(null);
-        showCtToast("Section removed.", "ok");
+        setSections((prev) => prev.filter((s) => s.local_id !== targetId));
+        if (expandedId === targetId) setExpandedId(null);
+        showCtToast(json.message || "Section deleted.", "ok");
       } else {
-        showCtToast(json.message || "Could not remove section.", "bad");
+        showCtToast(json.message || "Failed to delete section.", "bad");
       }
     } finally {
       setDeletingSection(false);
     }
   };
 
-  const addGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newGrpName.trim() || !newGrpBody.trim()) {
-      showCtToast("Enter a passage title and content.", "bad");
-      return;
-    }
-    const res = await fetch(`/api/v1/portal/exams/${examId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        action: "add_group",
-        group_name: newGrpName.trim(),
-        section_local_id: newGrpSec ? Number(newGrpSec) : null,
-        instruction_text: newGrpInstr.trim(),
-        group_content: newGrpBody.trim(),
-      }),
-    });
-    const json = await res.json();
-    if (json.ok) {
-      showCtToast("Reading passage group created.", "ok");
-      setNewGrpName("");
-      setNewGrpInstr("");
-      setNewGrpBody("");
-      await loadAll();
-    }
-  };
-
-  const deleteGroup = async (gid: number) => {
-    const res = await fetch(`/api/v1/portal/exams/${examId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ action: "delete_group", group_local_id: gid }),
-    });
-    const json = await res.json();
-    if (json.ok) {
-      showCtToast("Passage group deleted.", "ok");
-      await loadAll();
-    }
-  };
-
   return (
     <div className="ct-app tc-studio">
-      <TeacherShell active="control" crumb={`Settings · ${name || "Exam"}`} school={school} username={teacherName}>
-        <header className="tc-head">
-          <div className="tc-head__txt">
-            <span className="tc-eyebrow">Paper Configuration &amp; Structure</span>
-            <h1>{name || "Exam Settings"}</h1>
-            <p>Edit core exam rules, organize multi-section randomization, and attach shared reading passages.</p>
-          </div>
-          <div className="tc-head__actions">
-            <Link href={`/teacher/exam/${examId}/questions`} className="tc-btn tc-btn--primary">
-              <CtIco name="i-plus" className="ct-ico--sm" />
-              Manage Questions
-            </Link>
-            <Link href="/teacher/exams-management" className="tc-btn tc-btn--secondary">
-              <CtIco name="i-arrow-left" className="ct-ico--sm" />
-              Control Center
-            </Link>
-          </div>
-        </header>
+      <TeacherShell active="control" crumb="Exam Settings" school={school} username={teacherName}>
+        <div className="es-wrap">
+          <header className="es-head">
+            <div className="es-head__copy">
+              <span className="es-head__eyebrow">Exam Configuration</span>
+              <h1>{name || "Exam Settings"}</h1>
+              <p>Manage paper settings, sections, randomization, and question groups</p>
+            </div>
+            <div className="es-head__actions">
+              <Link href={`/teacher/exam/${examId}/analytics`} className="es-btn es-btn--secondary">
+                <CtIco name="i-chart" className="ct-ico--sm" />
+                Analytics
+              </Link>
+              <Link href="/teacher/exams-management" className="es-btn es-btn--secondary">
+                <CtIco name="i-sliders" className="ct-ico--sm" />
+                Control Center
+              </Link>
+              <Link href="/teacher" className="es-btn es-btn--secondary">
+                <CtIco name="i-arrow-left" className="ct-ico--sm" />
+                Back to Dashboard
+              </Link>
+            </div>
+          </header>
 
-        {loading ? (
-          <div className="tc-card" style={{ padding: 36, textAlign: "center", color: "var(--tc-ink-3)" }}>
-            Loading exam settings...
-          </div>
-        ) : (
-          <div style={{ display: "grid", gap: 20 }}>
-            {/* Core Settings Card */}
-            <section className="tc-card">
-              <div className="tc-card__head">
-                <div className="tc-card__title">
-                  <h2>General Settings &amp; Release Policy</h2>
-                  <p>Changes apply immediately to new and active sittings</p>
-                </div>
-              </div>
-              <div className="tc-card__body">
-                <form onSubmit={saveSettings} className="tc-form-grid">
-                  <div className="tc-form-row2">
-                    <div className="tc-field">
-                      <label className="tc-label">Exam Title</label>
-                      <input className="tc-input" value={name} onChange={(e) => setName(e.target.value)} required />
-                    </div>
-                    <div className="tc-field">
-                      <label className="tc-label">Target Class</label>
-                      <select className="tc-select" value={examClass} onChange={(e) => setExamClass(e.target.value)}>
-                        {classes.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div className="tc-form-row2">
-                    <div className="tc-field">
-                      <label className="tc-label">Subject Tag</label>
-                      <input className="tc-input" value={subjectTag} onChange={(e) => setSubjectTag(e.target.value)} />
-                    </div>
-                    <div className="tc-field">
-                      <label className="tc-label">Specialisation</label>
-                      <input
-                        className="tc-input"
-                        value={specialisation}
-                        onChange={(e) => setSpecialisation(e.target.value)}
-                        placeholder="Leave blank for all streams"
-                      />
-                    </div>
-                  </div>
-                  <div className="tc-form-row2">
-                    <div className="tc-field">
-                      <label className="tc-label">Duration (minutes)</label>
-                      <input
-                        type="number"
-                        className="tc-input tc-mono"
-                        min={1}
-                        max={360}
-                        value={duration}
-                        onChange={(e) => setDuration(Number(e.target.value))}
-                      />
-                    </div>
-                    <div className="tc-field">
-                      <label className="tc-label">Calculator Tool</label>
-                      <select className="tc-select" value={calculatorType} onChange={(e) => setCalculatorType(e.target.value)}>
-                        <option value="none">Disabled</option>
-                        <option value="basic">Simple Calculator</option>
-                        <option value="scientific">Scientific Calculator</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="tc-form-row2">
-                    <label className="tc-switch">
-                      <span className="tc-switch__txt">
-                        <strong>Exam Active</strong>
-                        <span>Visible to assigned students on their portal</span>
-                      </span>
-                      <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-                    </label>
-                    <label className="tc-switch">
-                      <span className="tc-switch__txt">
-                        <strong>Release Results Immediately</strong>
-                        <span>Students see their score right after submitting</span>
-                      </span>
-                      <input type="checkbox" checked={resultsReleased} onChange={(e) => setResultsReleased(e.target.checked)} />
-                    </label>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button type="submit" className="tc-btn tc-btn--primary" disabled={saving}>
-                      <CtIco name="i-save" className="ct-ico--sm" />
-                      {saving ? "Saving..." : "Save Settings"}
-                    </button>
-                  </div>
-                </form>
+          {loading ? (
+            <section className="es-card">
+              <div className="es-card__body" style={{ textAlign: "center", color: "var(--ct-ink-3)", padding: 40 }}>
+                Loading exam configuration...
               </div>
             </section>
-
-            {/* Sections & Question Groups Grid */}
-            <div className="tc-form-row2" style={{ alignItems: "start" }}>
-              <section className="tc-card">
-                <div className="tc-card__head">
-                  <div className="tc-card__title">
-                    <h2>Exam Sections ({sections.length})</h2>
-                    <p>Split paper into sections with optional randomization and question caps</p>
+          ) : (
+            <>
+              {/* Card 1: General Settings (Exact Clone of Offline teacher_exam_settings.html, zero Smart Override, zero gradients) */}
+              <section className="es-card">
+                <div className="es-card__head">
+                  <div className="es-card__title">
+                    <CtIco name="i-settings" className="ct-ico--sm" />
+                    <h2>General Settings</h2>
                   </div>
+                  <span className="es-card__meta">Exam #{examId}</span>
                 </div>
-                <div className="tc-card__body" style={{ display: "grid", gap: 14 }}>
-                  <form onSubmit={addSection} style={{ display: "grid", gap: 10 }}>
-                    <input
-                      className="tc-input"
-                      placeholder="Section name (e.g., Section A: Comprehension)"
-                      value={newSecName}
-                      onChange={(e) => setNewSecName(e.target.value)}
-                      required
-                    />
-                    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                      <input
-                        type="number"
-                        min={0}
-                        className="tc-input tc-mono"
-                        style={{ width: 130 }}
-                        value={newSecLimit}
-                        onChange={(e) => setNewSecLimit(Number(e.target.value))}
-                        placeholder="0 = show all"
-                        title="Questions to show (0 = all)"
-                      />
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-                        <input type="checkbox" checked={newSecRand} onChange={(e) => setNewSecRand(e.target.checked)} />
-                        Randomize
-                      </label>
-                      <button type="submit" className="tc-btn tc-btn--primary tc-btn--sm" style={{ marginLeft: "auto" }}>
-                        <CtIco name="i-plus" className="ct-ico--xs" />
-                        Add Section
-                      </button>
+                <div className="es-card__body">
+                  <form onSubmit={saveGeneralSettings}>
+                    <div className="es-grid-2">
+                      <div className="es-field">
+                        <label className="es-label" htmlFor="examNameInput">Exam Name</label>
+                        <input
+                          id="examNameInput"
+                          type="text"
+                          className="es-input"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="e.g., Mathematics Final Exam"
+                          required
+                        />
+                      </div>
+                      <div className="es-field">
+                        <label className="es-label" htmlFor="targetClass">Target Class</label>
+                        <select
+                          id="targetClass"
+                          className="es-input"
+                          value={examClass}
+                          onChange={(e) => handleClassChange(e.target.value)}
+                          required
+                        >
+                          <option value="">Select class</option>
+                          {classes.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                  </form>
 
-                  {sections.map((s) => (
-                    <div
-                      key={s.local_id}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        padding: "10px 12px",
-                        borderRadius: 10,
-                        border: "1px solid var(--tc-line)",
-                        background: "var(--tc-surface-2)",
-                      }}
-                    >
-                      <div>
-                        <strong style={{ display: "block", fontSize: 13.5 }}>{s.section_name}</strong>
-                        <span style={{ fontSize: 12, color: "var(--tc-ink-3)" }}>
-                          {s.questions_to_show > 0 ? `Show ${s.questions_to_show} Qs` : "Show all Qs"} ·{" "}
-                          {s.randomize ? "Randomized" : "Fixed order"}
+                    <div className="es-grid-3" style={{ marginTop: 16 }}>
+                      <div className="es-field">
+                        <label className="es-label" htmlFor="durationInput">Duration (min)</label>
+                        <input
+                          id="durationInput"
+                          type="number"
+                          className="es-input tc-mono"
+                          value={duration}
+                          min={1}
+                          max={360}
+                          onChange={(e) => setDuration(Number(e.target.value))}
+                          required
+                        />
+                      </div>
+                      <div className="es-field">
+                        <label className="es-label" htmlFor="specialisationTag">Specialisation</label>
+                        <select
+                          id="specialisationTag"
+                          className="es-input"
+                          value={specialisation}
+                          onChange={(e) => setSpecialisation(e.target.value)}
+                          required
+                        >
+                          {availableSpecs.map((sp) => (
+                            <option key={sp} value={sp}>
+                              {sp}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="es-hint">Only specialisations assigned to you</span>
+                      </div>
+                      <div className="es-field">
+                        <label className="es-label" htmlFor="subjectTag">Subject</label>
+                        <input
+                          id="subjectTag"
+                          type="text"
+                          className="es-input"
+                          style={{ textTransform: "uppercase" }}
+                          value={subjectTag}
+                          onChange={(e) => setSubjectTag(e.target.value)}
+                          onBlur={(e) => setSubjectTag(formatSubjectTag(e.target.value) || "GENERAL")}
+                          placeholder="e.g., MATHEMATICS"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="es-grid-3" style={{ marginTop: 16 }}>
+                      <div className="es-field">
+                        <label className="es-label">Anti-Cheating &amp; Warnings</label>
+                        <div className="es-readonly">
+                          <CtIco name="i-lock" className="ct-ico--xs" />
+                          <span>Governed by School Settings</span>
+                        </div>
+                        <span className="es-hint">
+                          Max {schoolPolicy.max_warnings} violations managed in School Settings
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        className="tc-btn tc-btn--ghost tc-btn--icon"
-                        style={{ color: "var(--tc-bad)" }}
-                        onClick={() => setPendingDeleteSection(s)}
-                      >
-                        <CtIco name="i-trash" className="ct-ico--sm" />
+                      <div className="es-field">
+                        <label className="es-label" htmlFor="calcTypeSelect">Calculator</label>
+                        <select
+                          id="calcTypeSelect"
+                          className="es-input"
+                          value={calculatorType}
+                          onChange={(e) => setCalculatorType(e.target.value as "none" | "simple" | "advanced")}
+                        >
+                          <option value="none">None</option>
+                          <option value="simple">Simple Calculator</option>
+                          <option value="advanced">Advanced Calculator</option>
+                        </select>
+                      </div>
+                      <div className="es-field">
+                        <label className="es-label">Exam Status</label>
+                        <label className="es-check-row">
+                          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+                          <span>Active (visible to students)</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 14 }}>
+                      <label className="es-check-row" style={{ maxWidth: 420 }}>
+                        <input
+                          type="checkbox"
+                          checked={resultsReleased}
+                          onChange={(e) => setResultsReleased(e.target.checked)}
+                        />
+                        <span>Release results immediately after submission</span>
+                      </label>
+                    </div>
+
+                    <div className="es-form-foot">
+                      <button type="submit" className="es-btn es-btn--primary" disabled={saving}>
+                        <CtIco name="i-save" className="ct-ico--sm" />
+                        {saving ? "Saving..." : "Save Settings"}
                       </button>
                     </div>
-                  ))}
+                  </form>
                 </div>
               </section>
 
-              <section className="tc-card">
-                <div className="tc-card__head">
-                  <div className="tc-card__title">
-                    <h2>Reading Passage Groups ({groups.length})</h2>
-                    <p>Attach shared comprehension passages or instructions to questions</p>
+              {/* Card 2: Exam Sections Accordion (Exact Clone of Offline teacher_exam_settings.html) */}
+              <section className="es-card">
+                <div className="es-card__head">
+                  <div className="es-card__title">
+                    <CtIco name="i-layers" className="ct-ico--sm" />
+                    <h2>Exam Sections</h2>
+                  </div>
+                  <span className="es-card__meta">
+                    {sections.length} {sections.length === 1 ? "section" : "sections"}
+                  </span>
+                </div>
+                <div className="es-card__body">
+                  {/* Inline Add Section Composer Bar (.es-add-bar) */}
+                  <div className="es-add-bar">
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="newSectionName">Section Name</label>
+                      <input
+                        id="newSectionName"
+                        type="text"
+                        className="es-input"
+                        placeholder="e.g., Comprehension, Algebra"
+                        value={newSecName}
+                        onChange={(e) => setNewSecName(e.target.value)}
+                      />
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="newQuestionsToShow">Questions to Show</label>
+                      <input
+                        id="newQuestionsToShow"
+                        type="number"
+                        className="es-input tc-mono"
+                        placeholder="0 = All"
+                        value={newSecShow}
+                        min={0}
+                        onChange={(e) => setNewSecShow(Number(e.target.value))}
+                      />
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="newRandomize">Randomize Order</label>
+                      <select
+                        id="newRandomize"
+                        className="es-input"
+                        value={newSecRand}
+                        onChange={(e) => setNewSecRand(e.target.value as "1" | "0")}
+                      >
+                        <option value="1">Yes, Randomize</option>
+                        <option value="0">No, Keep Order</option>
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      className="es-btn es-btn--primary"
+                      disabled={addingSection}
+                      onClick={() => void handleAddSection()}
+                    >
+                      <CtIco name="i-plus" className="ct-ico--xs" />
+                      {addingSection ? "Adding..." : "Add Section"}
+                    </button>
+                  </div>
+
+                  {/* Sections Accordion List */}
+                  <div className="sections-list">
+                    {sections.length === 0 ? (
+                      <div className="empty-sections">
+                        <CtIco name="i-layers" className="ct-ico--lg" />
+                        <h4>No Sections Created Yet</h4>
+                        <p>Add your first section above to start adding questions</p>
+                      </div>
+                    ) : (
+                      sections.map((section) => {
+                        const isExpanded = expandedId === section.local_id;
+                        const draft = sectionDrafts[section.local_id] || {
+                          section_name: section.section_name,
+                          questions_to_show: section.questions_to_show,
+                          randomize: section.randomize,
+                        };
+                        const isBusy = busySectionId === section.local_id;
+                        return (
+                          <div
+                            key={section.local_id}
+                            className={`section-card${!section.active ? " deactivated" : ""}${isExpanded ? " expanded" : ""}`}
+                          >
+                            <div
+                              className="section-header"
+                              onClick={() => setExpandedId((cur) => (cur === section.local_id ? null : section.local_id))}
+                            >
+                              <div className="section-title">
+                                <CtIco name="i-folder" className="ct-ico--sm" />
+                                <h4>{section.section_name}</h4>
+                              </div>
+                              <div className="section-stats">
+                                {!section.active && <span className="stat-chip deactivated-badge">Deactivated</span>}
+                                <span className="stat-chip">{section.question_count} Questions</span>
+                                <span className="stat-chip">
+                                  Showing: {section.questions_to_show > 0 ? section.questions_to_show : "All"}
+                                </span>
+                                <span className="stat-chip">Randomize: {section.randomize ? "Yes" : "No"}</span>
+                              </div>
+                              <div className="section-toggle" aria-hidden="true">
+                                <CtIco name="i-chev-down" className="ct-ico--xs" />
+                              </div>
+                            </div>
+
+                            {isExpanded && (
+                              <div className="section-body">
+                                <div className="edit-section-form">
+                                  <div className="edit-section-grid">
+                                    <div className="es-field">
+                                      <label className="es-label">Section Name</label>
+                                      <input
+                                        type="text"
+                                        className="es-input"
+                                        value={draft.section_name}
+                                        onChange={(e) =>
+                                          setSectionDrafts((prev) => ({
+                                            ...prev,
+                                            [section.local_id]: { ...draft, section_name: e.target.value },
+                                          }))
+                                        }
+                                      />
+                                    </div>
+                                    <div className="es-field">
+                                      <label className="es-label">Questions to Show</label>
+                                      <input
+                                        type="number"
+                                        className="es-input tc-mono"
+                                        min={0}
+                                        value={draft.questions_to_show}
+                                        onChange={(e) =>
+                                          setSectionDrafts((prev) => ({
+                                            ...prev,
+                                            [section.local_id]: {
+                                              ...draft,
+                                              questions_to_show: Number(e.target.value),
+                                            },
+                                          }))
+                                        }
+                                      />
+                                    </div>
+                                    <div className="es-field">
+                                      <label className="es-label">Randomize Order</label>
+                                      <select
+                                        className="es-input"
+                                        value={draft.randomize ? "1" : "0"}
+                                        onChange={(e) =>
+                                          setSectionDrafts((prev) => ({
+                                            ...prev,
+                                            [section.local_id]: {
+                                              ...draft,
+                                              randomize: e.target.value === "1",
+                                            },
+                                          }))
+                                        }
+                                      >
+                                        <option value="1">Yes, Randomize</option>
+                                        <option value="0">No, Keep Order</option>
+                                      </select>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="es-btn es-btn--primary"
+                                      disabled={isBusy}
+                                      onClick={() => void handleUpdateSection(section.local_id)}
+                                    >
+                                      <CtIco name="i-save" className="ct-ico--xs" />
+                                      {isBusy ? "Saving..." : "Update"}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="section-actions">
+                                  <button
+                                    type="button"
+                                    className="es-btn es-btn--subtle"
+                                    disabled={isBusy}
+                                    onClick={() => void handleToggleSectionActive(section.local_id)}
+                                  >
+                                    <CtIco name={section.active ? "i-pause" : "i-check-circle"} className="ct-ico--xs" />
+                                    {section.active ? "Deactivate Section" : "Activate Section"}
+                                  </button>
+                                  <div className="section-actions__right">
+                                    <Link
+                                      href={`/teacher/exam/${examId}/questions?section=${section.local_id}`}
+                                      className="es-btn es-btn--primary"
+                                    >
+                                      <CtIco name="i-plus" className="ct-ico--xs" />
+                                      Manage Questions
+                                    </Link>
+                                    <Link
+                                      href={`/teacher/exam/${examId}/groups?section=${section.local_id}`}
+                                      className="es-btn es-btn--secondary"
+                                    >
+                                      <CtIco name="i-layers" className="ct-ico--xs" />
+                                      Question Groups
+                                      {section.group_count ? ` (${section.group_count})` : ""}
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      className="es-btn es-btn--danger"
+                                      disabled={isBusy}
+                                      onClick={() => setPendingDeleteSection(section)}
+                                    >
+                                      <CtIco name="i-trash" className="ct-ico--xs" />
+                                      Delete Section
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
-                <div className="tc-card__body" style={{ display: "grid", gap: 14 }}>
-                  <form onSubmit={addGroup} style={{ display: "grid", gap: 10 }}>
-                    <input
-                      className="tc-input"
-                      placeholder="Passage title (e.g., Passage I: The Solar System)"
-                      value={newGrpName}
-                      onChange={(e) => setNewGrpName(e.target.value)}
-                      required
-                    />
-                    {sections.length > 0 && (
-                      <select className="tc-select" value={newGrpSec} onChange={(e) => setNewGrpSec(e.target.value)}>
-                        <option value="">Attach to any section</option>
-                        {sections.map((s) => (
-                          <option key={s.local_id} value={String(s.local_id)}>
-                            {s.section_name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    <input
-                      className="tc-input"
-                      placeholder="Short instruction (optional)"
-                      value={newGrpInstr}
-                      onChange={(e) => setNewGrpInstr(e.target.value)}
-                    />
-                    <textarea
-                      rows={3}
-                      className="tc-input"
-                      style={{ paddingTop: 10, minHeight: 80 }}
-                      placeholder="Paste full reading passage here..."
-                      value={newGrpBody}
-                      onChange={(e) => setNewGrpBody(e.target.value)}
-                      required
-                    />
-                    <button type="submit" className="tc-btn tc-btn--primary tc-btn--sm" style={{ justifySelf: "end" }}>
-                      <CtIco name="i-plus" className="ct-ico--xs" />
-                      Add Passage Group
-                    </button>
-                  </form>
-
-                  {groups.map((g) => (
-                    <div
-                      key={g.local_id}
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        padding: "10px 12px",
-                        borderRadius: 10,
-                        border: "1px solid var(--tc-line)",
-                        background: "var(--tc-surface-2)",
-                      }}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <strong style={{ display: "block", fontSize: 13.5 }}>{g.group_name}</strong>
-                        <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--tc-ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {g.group_content}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        className="tc-btn tc-btn--ghost tc-btn--icon"
-                        style={{ color: "var(--tc-bad)" }}
-                        onClick={() => void deleteGroup(g.local_id)}
-                      >
-                        <CtIco name="i-trash" className="ct-ico--sm" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
               </section>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </div>
 
-        {pendingDeleteSection && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-sec-title"
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 1200,
-              background: "rgba(17, 17, 18, 0.56)",
-              backdropFilter: "blur(3px)",
-              display: "grid",
-              placeItems: "center",
-              padding: 16,
-            }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget && !deletingSection) setPendingDeleteSection(null);
-            }}
-          >
-            <div
-              style={{
-                width: "100%",
-                maxWidth: 440,
-                background: "var(--tc-surface)",
-                border: "1px solid var(--tc-line-2)",
-                borderRadius: 14,
-                padding: 22,
-                boxShadow: "0 20px 50px rgba(0, 0, 0, 0.24)",
-                display: "grid",
-                gap: 14,
-              }}
-            >
-              <div style={{ display: "grid", gap: 6 }}>
-                <h3 id="delete-sec-title" style={{ margin: 0, fontSize: 17, fontWeight: 740, color: "var(--tc-ink)" }}>
-                  Delete section?
-                </h3>
-                <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--tc-ink-2)" }}>
-                  This permanently deletes <strong>{pendingDeleteSection.section_name}</strong> and every question inside it. This action cannot be undone.
-                </p>
-              </div>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-                <button
-                  type="button"
-                  className="tc-btn tc-btn--secondary"
-                  disabled={deletingSection}
-                  onClick={() => setPendingDeleteSection(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="tc-btn tc-btn--primary"
-                  disabled={deletingSection}
-                  onClick={() => void confirmDeleteSection()}
-                >
-                  {deletingSection ? "Deleting..." : "Delete Section"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <PortalConfirmModal
+          open={Boolean(pendingDeleteSection)}
+          title="Delete section"
+          subtitle="This permanently removes the section and its questions"
+          targetLabel={pendingDeleteSection?.section_name || "Section"}
+          points={[
+            "All questions in this section will be deleted.",
+            "All attached reading passage groups will be removed.",
+            "This action cannot be undone.",
+          ]}
+          confirmLabel="Delete Section"
+          busy={deletingSection}
+          onCancel={() => setPendingDeleteSection(null)}
+          onConfirm={() => void confirmDeleteSection()}
+        />
       </TeacherShell>
     </div>
   );

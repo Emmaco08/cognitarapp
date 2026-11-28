@@ -3416,15 +3416,17 @@
 
     if (upd.status === "downloading") {
       var pct = Math.max(0, Math.min(100, Number(upd.percent || 0)));
+      var gateSize = upd.total ? (" (" + fmtBytes(upd.transferred) + " / " + fmtBytes(upd.total) + ")") : "";
       if (progWrap) progWrap.hidden = false;
-      if (progLbl) progLbl.textContent = "Downloading CogniTara Studio v" + ver + "...";
+      if (progLbl) progLbl.textContent = (upd.updateMode === "delta" ? "Downloading small delta update v" : "Downloading update v") + ver + gateSize + "...";
       if (progPct) progPct.textContent = pct.toFixed(1) + "%";
       if (bar) bar.style.setProperty("--p", String(pct / 100));
       if (dlBtn) { dlBtn.hidden = false; dlBtn.disabled = true; }
       if (instBtn) instBtn.hidden = true;
     } else if (upd.status === "downloaded") {
+      var doneSize = upd.patchSizeBytes || upd.total;
       if (progWrap) progWrap.hidden = false;
-      if (progLbl) progLbl.textContent = "v" + ver + " downloaded and SHA-256 verified";
+      if (progLbl) progLbl.textContent = "v" + ver + (doneSize ? (" (" + fmtBytes(doneSize) + ") ") : " ") + "verified and ready for quick restart";
       if (progPct) progPct.textContent = "100%";
       if (bar) bar.style.setProperty("--p", "1");
       if (dlBtn) dlBtn.hidden = true;
@@ -3455,16 +3457,19 @@
     if (viewsEl) viewsEl.classList.add("has-auto-banner");
     var ver = upd.availableVersion || "";
     var pct = Math.max(0, Math.min(100, Number(upd.percent || 0)));
+    var modeTag = upd.updateMode === "delta" ? "Small delta patch" : "Differential update";
     if (upd.status === "downloaded") {
-      if ($("#autoUpdTitle")) $("#autoUpdTitle").textContent = "CogniTara Studio v" + ver + " is ready to install";
-      if ($("#autoUpdSub")) $("#autoUpdSub").textContent = "Update downloaded automatically and verified. Restart whenever exams are clear.";
+      var readySize = (upd.patchSizeBytes || upd.total) ? (" · " + fmtBytes(upd.patchSizeBytes || upd.total)) : "";
+      if ($("#autoUpdTitle")) $("#autoUpdTitle").textContent = "CogniTara Studio v" + ver + " is ready to restart";
+      if ($("#autoUpdSub")) $("#autoUpdSub").textContent = modeTag + readySize + " verified. Installs silently on restart without re-downloading the app.";
       if ($("#autoUpdBar")) $("#autoUpdBar").style.setProperty("--p", "1");
       if ($("#autoUpdPct")) $("#autoUpdPct").textContent = "Ready";
       if ($("#autoUpdInstallBtn")) { $("#autoUpdInstallBtn").hidden = false; $("#autoUpdInstallBtn").disabled = false; }
     } else {
       var speed = upd.bytesPerSecond ? (" · " + fmtBytes(upd.bytesPerSecond) + "/s") : "";
+      var totals = upd.total ? (" (" + fmtBytes(upd.transferred) + " / " + fmtBytes(upd.total) + ")") : "";
       if ($("#autoUpdTitle")) $("#autoUpdTitle").textContent = "Updating CogniTara Studio to v" + ver + "...";
-      if ($("#autoUpdSub")) $("#autoUpdSub").textContent = "Automatic update is downloading in the background" + speed + ". You can keep working.";
+      if ($("#autoUpdSub")) $("#autoUpdSub").textContent = modeTag + " downloading in background" + totals + speed + ". You can keep working.";
       if ($("#autoUpdBar")) $("#autoUpdBar").style.setProperty("--p", String(pct / 100));
       if ($("#autoUpdPct")) $("#autoUpdPct").textContent = Math.round(pct) + "%";
       if ($("#autoUpdInstallBtn")) $("#autoUpdInstallBtn").hidden = true;
@@ -3498,48 +3503,55 @@
       $("#updHighlightsTitle").textContent = "What's new in v" + upd.availableVersion;
     }
 
+    var deltaSizeLabel = upd.patchSizeBytes ? fmtBytes(upd.patchSizeBytes) : "";
+
     if (upd.status === "checking") {
       sub.textContent = "Checking GitHub Releases and CogniTara HQ for updates...";
       box.hidden = true;
       tbBtn.hidden = true;
     } else if (upd.status === "available") {
-      sub.textContent = "Version " + (upd.availableVersion || "") + " is ready to download directly inside Studio.";
+      sub.textContent =
+        "Version " + (upd.availableVersion || "") + " is ready for a fast in-app update" +
+        (deltaSizeLabel ? (" (" + deltaSizeLabel + " delta patch).") : ".");
       box.hidden = false;
       title.textContent = upd.releaseTitle || ("CogniTara Studio " + (upd.availableVersion || "") + " available");
-      meta.textContent = upd.forced ? "Required" : "Ready";
+      meta.textContent = upd.forced
+        ? (deltaSizeLabel ? ("Required · " + deltaSizeLabel) : "Required")
+        : (deltaSizeLabel ? (deltaSizeLabel + " · Fast delta") : "Ready");
       bar.style.setProperty("--p", "0");
       dlBtn.hidden = false;
       dlBtn.disabled = false;
       instBtn.hidden = true;
-      notes.textContent = hasHighlights ? "" : (upd.releaseNotes ? upd.releaseNotes.split("\n")[0].slice(0, 100) : "Includes latest Windows fixes & improvements.");
+      notes.textContent = hasHighlights ? "" : (upd.releaseNotes ? upd.releaseNotes.split("\n")[0].slice(0, 100) : "Downloads only changed app files and restarts silently.");
       tbBtn.hidden = false;
       tbBtn.dataset.ready = "0";
       tbLbl.textContent = upd.forced ? ("Required v" + (upd.availableVersion || "")) : ("Update v" + (upd.availableVersion || ""));
     } else if (upd.status === "downloading") {
       var pct = Math.max(0, Math.min(100, Number(upd.percent || 0)));
-      sub.textContent = "Downloading CogniTara Studio " + (upd.availableVersion || "") + "...";
+      sub.textContent = (upd.updateMode === "delta" ? "Downloading small delta patch for v" : "Downloading update for v") + (upd.availableVersion || "") + "...";
       box.hidden = false;
-      title.textContent = "Downloading v" + (upd.availableVersion || "");
+      title.textContent = (upd.updateMode === "delta" ? "Downloading delta v" : "Downloading v") + (upd.availableVersion || "");
       var speed = upd.bytesPerSecond ? (" · " + fmtBytes(upd.bytesPerSecond) + "/s") : "";
       var totals = upd.total ? (" (" + fmtBytes(upd.transferred) + " / " + fmtBytes(upd.total) + ")") : "";
       meta.textContent = pct.toFixed(1) + "%" + totals + speed;
       bar.style.setProperty("--p", String(pct / 100));
       dlBtn.hidden = true;
       instBtn.hidden = true;
-      notes.textContent = "You can keep using Studio while the update downloads.";
+      notes.textContent = "Only changed app files are downloaded. You can keep using Studio.";
       tbBtn.hidden = false;
       tbBtn.dataset.ready = "0";
       tbLbl.textContent = "Updating " + Math.round(pct) + "%";
     } else if (upd.status === "downloaded") {
-      sub.textContent = "Version " + (upd.availableVersion || "") + " downloaded and verified. Safe server-stop runs before restart.";
+      var finSize = (upd.patchSizeBytes || upd.total) ? (" (" + fmtBytes(upd.patchSizeBytes || upd.total) + ")") : "";
+      sub.textContent = "Version " + (upd.availableVersion || "") + finSize + " verified. Installs silently in-place on restart.";
       box.hidden = false;
-      title.textContent = "Ready to install v" + (upd.availableVersion || "");
-      meta.textContent = "100% · Verified";
+      title.textContent = "Ready to restart to v" + (upd.availableVersion || "");
+      meta.textContent = upd.updateMode === "delta" ? ("100% · Fast delta" + (finSize ? " " + finSize : "")) : "100% · Verified";
       bar.style.setProperty("--p", "1");
       dlBtn.hidden = true;
       instBtn.hidden = false;
       instBtn.disabled = false;
-      notes.textContent = "Safely stops LAN exam server first and restarts Studio.";
+      notes.textContent = "Safely stops LAN exam server, applies changed files silently, and relaunches Studio.";
       tbBtn.hidden = false;
       tbBtn.dataset.ready = "1";
       tbLbl.textContent = "Restart to update";
@@ -3575,11 +3587,13 @@
     if (!bridge) {
       renderUpdateState(Object.assign({}, state.updateState || {}, {
         status: "downloading",
+        updateMode: "delta",
+        patchSizeBytes: 4.8 * 1024 * 1024,
         autoUpdating: true,
-        percent: 42.5,
-        bytesPerSecond: 4.1 * 1024 * 1024,
-        transferred: 36 * 1024 * 1024,
-        total: 85 * 1024 * 1024
+        percent: 58.0,
+        bytesPerSecond: 2.6 * 1024 * 1024,
+        transferred: 2.8 * 1024 * 1024,
+        total: 4.8 * 1024 * 1024
       }));
       return;
     }
@@ -4950,84 +4964,99 @@
     renderTrialPolicyUi(state.trialPolicy);
 
     var sampleHighlights = [
-      { kind: "new", text: "Auto-Update toggle, HQ Force Update lock, and What's New release cards inside Desktop Studio" },
-      { kind: "new", text: "CSV-first exam import with AI prompt templates for Gemini and ChatGPT" },
-      { kind: "new", text: "Admin-controlled single-use trial, custom precision licence durations, and redeem codes in onboarding" },
-      { kind: "fixed", text: "Responsive student exam room keeping Previous/Next, Question Navigator, and Submit always visible" },
-      { kind: "fixed", text: "Instant delete without page reload and monochrome contrast fixes across Teacher & Student pages" }
+      { tag: "new", text: "Small differential in-app updates (~4.8 MB delta patch) installing silently on restart without re-downloading the full app" },
+      { tag: "new", text: "Exact offline-to-online teacher exam authoring parity on portal.cognitara.net (Create, Settings, Sections, Composer, Passage Groups)" },
+      { tag: "new", text: "Online question and passage diagrams render in student exam rooms and sync back into local desktop uploads" },
+      { tag: "improved", text: "Monochrome confirmation modals with instant zero-reload deletion across all teacher and live support pages" },
+      { tag: "fixed", text: "Aligned policy highlight tags and per-class teacher specialisations across bidirectional cloud sync" }
     ];
 
     var updParam = params.get("update");
     if (updParam === "downloading") {
       renderUpdateState({
         status: "downloading",
-        currentVersion: "2.8.0",
-        availableVersion: "2.9.0",
-        releaseTitle: "CogniTara Studio 2.9.0",
+        currentVersion: "2.9.1",
+        availableVersion: "2.10.0",
+        releaseTitle: "CogniTara Studio 2.10.0",
         releaseHighlights: sampleHighlights,
         autoUpdateEnabled: true,
+        updateMode: "delta",
+        patchSizeBytes: 4.8 * 1024 * 1024,
         percent: 68.4,
-        bytesPerSecond: 4.2 * 1024 * 1024,
-        transferred: 58.2 * 1024 * 1024,
-        total: 85.1 * 1024 * 1024
+        bytesPerSecond: 2.4 * 1024 * 1024,
+        transferred: 3.3 * 1024 * 1024,
+        total: 4.8 * 1024 * 1024
       });
     } else if (updParam === "autoupdating") {
       state.settings.autoUpdate = true;
       renderUpdateState({
         status: "downloading",
-        currentVersion: "2.8.0",
-        availableVersion: "2.9.0",
-        releaseTitle: "CogniTara Studio 2.9.0",
+        currentVersion: "2.9.1",
+        availableVersion: "2.10.0",
+        releaseTitle: "CogniTara Studio 2.10.0",
         releaseHighlights: sampleHighlights,
         autoUpdateEnabled: true,
         autoUpdating: true,
-        percent: 54.0,
-        bytesPerSecond: 3.8 * 1024 * 1024,
-        transferred: 45.9 * 1024 * 1024,
-        total: 85.1 * 1024 * 1024
+        updateMode: "delta",
+        patchSizeBytes: 4.8 * 1024 * 1024,
+        percent: 58.0,
+        bytesPerSecond: 2.2 * 1024 * 1024,
+        transferred: 2.8 * 1024 * 1024,
+        total: 4.8 * 1024 * 1024
       });
     } else if (updParam === "reminder") {
       state.settings.autoUpdate = false;
       renderUpdateState({
         status: "available",
-        currentVersion: "2.8.0",
-        availableVersion: "2.9.0",
-        releaseTitle: "CogniTara Studio 2.9.0",
+        currentVersion: "2.9.1",
+        availableVersion: "2.10.0",
+        releaseTitle: "CogniTara Studio 2.10.0",
         releaseHighlights: sampleHighlights,
         autoUpdateEnabled: false,
         autoUpdating: false,
+        updateMode: "delta",
+        patchSizeBytes: 4.8 * 1024 * 1024,
         forced: false
       });
     } else if (updParam === "forced") {
       renderUpdateState({
         status: "available",
-        currentVersion: "2.8.0",
-        availableVersion: "2.9.0",
-        minRequiredVersion: "2.9.0",
-        releaseTitle: "CogniTara Studio 2.9.0 Security & Exam Update",
+        currentVersion: "2.9.1",
+        availableVersion: "2.10.0",
+        minRequiredVersion: "2.10.0",
+        releaseTitle: "CogniTara Studio 2.10.0 Delta Update",
         releaseHighlights: sampleHighlights,
+        updateMode: "delta",
+        patchSizeBytes: 4.8 * 1024 * 1024,
         forced: true,
-        forceReason: "Mandatory v2.9.0 security and responsive exam room update required by CogniTara HQ before hosting exams."
+        forceReason: "Mandatory v2.10.0 update required by CogniTara HQ before hosting exams."
       });
     } else if (updParam === "available") {
       state.settings.autoUpdate = true;
       renderUpdateState({
         status: "available",
-        currentVersion: "2.8.0",
-        availableVersion: "2.9.0",
-        releaseTitle: "CogniTara Studio 2.9.0",
+        currentVersion: "2.9.1",
+        availableVersion: "2.10.0",
+        releaseTitle: "CogniTara Studio 2.10.0",
         releaseHighlights: sampleHighlights,
         autoUpdateEnabled: true,
+        updateMode: "delta",
+        patchSizeBytes: 4.8 * 1024 * 1024,
         forced: false
       });
     } else if (updParam === "downloaded") {
       renderUpdateState({
         status: "downloaded",
-        currentVersion: "2.8.0",
-        availableVersion: "2.9.0",
-        releaseTitle: "CogniTara Studio 2.9.0",
+        currentVersion: "2.9.1",
+        availableVersion: "2.10.0",
+        releaseTitle: "CogniTara Studio 2.10.0",
         releaseHighlights: sampleHighlights,
         autoUpdateEnabled: true,
+        autoUpdating: true,
+        updateMode: "delta",
+        patchSizeBytes: 4.8 * 1024 * 1024,
+        transferred: 4.8 * 1024 * 1024,
+        total: 4.8 * 1024 * 1024,
         percent: 100
       });
     }

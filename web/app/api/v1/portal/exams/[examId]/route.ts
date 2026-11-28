@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { logPortalAudit } from "@/lib/portal-audit";
+import {
+  buildSpecialisationsByClass,
+  ensurePortalAuthoringSchema,
+  normalizeCalculatorType,
+  sanitizePortalImageData,
+} from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +22,7 @@ async function loadOwnedExam(schoolId: string, examLocalId: number, role: string
   `;
   if (!rows.length) return { ok: false as const, status: 404, message: "Examination not found." };
   const exam = rows[0] as Record<string, any>;
-  if (role === "teacher" && Number(exam.teacher_local_id) !== localId) {
+  if (role === "teacher" && exam.teacher_local_id != null && Number(exam.teacher_local_id) !== localId) {
     return { ok: false as const, status: 403, message: "You can only manage your own examinations." };
   }
   return { ok: true as const, exam };
@@ -36,11 +42,12 @@ export async function GET(
     return NextResponse.json({ ok: false, message: "Invalid exam ID." }, { status: 400 });
   }
 
+  await ensurePortalAuthoringSchema();
   const check = await loadOwnedExam(session.schoolId, examLocalId, session.role, session.localId);
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
 
   const sql = getSql();
-  const [sections, groups, questions, attempts, settingsRows] = await Promise.all([
+  const [rawSections, groups, questions, attempts, settingsRows, teacherRows, studentSpecRows] = await Promise.all([
     sql`
       SELECT local_id, section_name, questions_to_show, randomize, section_order, active
       FROM portal_exam_sections
@@ -48,14 +55,14 @@ export async function GET(
       ORDER BY section_order ASC, local_id ASC
     `,
     sql`
-      SELECT local_id, section_local_id, group_name, group_type, group_content, instruction_text, display_order
+      SELECT local_id, section_local_id, group_name, group_type, group_content, instruction_text, group_image_data, display_order
       FROM portal_exam_groups
       WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
       ORDER BY display_order ASC, local_id ASC
     `,
     sql`
       SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-             answer, explanation, display_order, mandatory
+             answer, explanation, image_data, display_order, mandatory
       FROM portal_questions
       WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
       ORDER BY display_order ASC, local_id ASC
@@ -71,14 +78,91 @@ export async function GET(
       ORDER BY a.submitted DESC, a.percentage DESC, a.started_at DESC
     `,
     sql`SELECT classes_json, anti_cheating_profile, max_warnings FROM portal_school_settings WHERE school_id = ${session.schoolId}::uuid LIMIT 1`,
+    session.role === "teacher"
+      ? sql`
+          SELECT local_id, classes_json, specialisations_json, specialisations_by_class_json
+          FROM portal_teachers
+          WHERE school_id = ${session.schoolId}::uuid AND local_id = ${session.localId}
+          LIMIT 1
+        `
+      : Promise.resolve([]),
+    sql`
+      SELECT DISTINCT student_class, specialisation
+      FROM portal_students
+      WHERE school_id = ${session.schoolId}::uuid AND status = 'approved' AND specialisation <> ''
+    `,
   ]);
+
+  // Exact offline parity: if an older exam has 0 sections, auto-create its ready default section
+  let sections = rawSections as Record<string, any>[];
+  if (sections.length === 0) {
+    const maxSecRows = await sql`
+      SELECT GREATEST(300000, COALESCE(MAX(local_id), 300000))::int AS max_id
+      FROM portal_exam_sections WHERE school_id = ${session.schoolId}::uuid
+    `;
+    const newSecId = Number(maxSecRows[0]?.max_id || 300000) + 1;
+    const defaultSecName = `${String(check.exam.subject_tag || "General").trim() || "General"} Questions`;
+    await sql`
+      INSERT INTO portal_exam_sections (
+        school_id, local_id, exam_local_id, section_name, questions_to_show, randomize, section_order, active
+      ) VALUES (
+        ${session.schoolId}::uuid, ${newSecId}, ${examLocalId}, ${defaultSecName}, 0, TRUE, 1, TRUE
+      )
+    `;
+    if ((questions as Record<string, any>[]).some((q) => q.section_local_id == null)) {
+      await sql`
+        UPDATE portal_questions
+        SET section_local_id = ${newSecId}
+        WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND section_local_id IS NULL
+      `;
+      for (const q of questions as Record<string, any>[]) {
+        if (q.section_local_id == null) q.section_local_id = newSecId;
+      }
+    }
+    sections = [
+      {
+        local_id: newSecId,
+        section_name: defaultSecName,
+        questions_to_show: 0,
+        randomize: true,
+        section_order: 1,
+        active: true,
+      },
+    ];
+  }
+
+  // Enrich each section with live question_count and group_count (exact match to offline teacher_exam_settings)
+  const qCountBySec = new Map<number, number>();
+  for (const q of questions as Record<string, any>[]) {
+    if (q.section_local_id != null) {
+      const sid = Number(q.section_local_id);
+      qCountBySec.set(sid, (qCountBySec.get(sid) || 0) + 1);
+    }
+  }
+  const gCountBySec = new Map<number, number>();
+  for (const g of groups as Record<string, any>[]) {
+    if (g.section_local_id != null) {
+      const sid = Number(g.section_local_id);
+      gCountBySec.set(sid, (gCountBySec.get(sid) || 0) + 1);
+    }
+  }
+  const enrichedSections = (sections as Record<string, any>[]).map((s) => ({
+    ...s,
+    local_id: Number(s.local_id),
+    section_name: String(s.section_name || "Section"),
+    questions_to_show: Number(s.questions_to_show || 0),
+    randomize: Boolean(s.randomize),
+    active: s.active !== false,
+    question_count: qCountBySec.get(Number(s.local_id)) || 0,
+    group_count: gCountBySec.get(Number(s.local_id)) || 0,
+  }));
 
   const completed = (attempts as Record<string, any>[]).filter((a) => a.submitted);
   const activeNow = (attempts as Record<string, any>[]).filter((a) => !a.submitted);
 
   // Per-question difficulty & section accuracy
   const sectionMap = new Map<number, string>();
-  for (const s of sections as Record<string, any>[]) {
+  for (const s of enrichedSections) {
     sectionMap.set(Number(s.local_id), String(s.section_name || "Section"));
   }
 
@@ -140,18 +224,46 @@ export async function GET(
   const minScore = scores.length ? Math.min(...scores) : 0;
   const maxScore = scores.length ? Math.max(...scores) : 0;
 
+  const schoolClasses: string[] =
+    Array.isArray(settingsRows[0]?.classes_json) && settingsRows[0].classes_json.length
+      ? settingsRows[0].classes_json
+      : ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"];
+  const tc = (teacherRows[0] || null) as Record<string, any> | null;
+  const teacherClasses: string[] =
+    tc && Array.isArray(tc.classes_json) && tc.classes_json.length ? tc.classes_json : schoolClasses;
+  const effectiveClasses = session.role === "teacher" ? teacherClasses : schoolClasses;
+  if (check.exam.exam_class && !effectiveClasses.includes(String(check.exam.exam_class))) {
+    effectiveClasses.unshift(String(check.exam.exam_class));
+  }
+  const specialisationsByClass = buildSpecialisationsByClass({
+    classes: effectiveClasses,
+    teacherSpecByClass:
+      tc && tc.specialisations_by_class_json && typeof tc.specialisations_by_class_json === "object"
+        ? tc.specialisations_by_class_json
+        : null,
+    teacherSpecs: tc && Array.isArray(tc.specialisations_json) ? tc.specialisations_json : [],
+    studentSpecsByClass: studentSpecRows as Array<{ student_class?: string; specialisation?: string }>,
+  });
+  if (check.exam.exam_class && check.exam.specialisation) {
+    const clsKey = String(check.exam.exam_class);
+    const spVal = String(check.exam.specialisation);
+    if (!specialisationsByClass[clsKey]) specialisationsByClass[clsKey] = [spVal];
+    else if (!specialisationsByClass[clsKey].includes(spVal)) specialisationsByClass[clsKey].push(spVal);
+  }
+
   return NextResponse.json({
     ok: true,
-    exam: check.exam,
-    sections,
+    exam: {
+      ...check.exam,
+      calculator_type: normalizeCalculatorType(check.exam.calculator_type),
+    },
+    sections: enrichedSections,
     groups,
     questions,
     attempts,
     active_count: activeNow.length,
-    classes:
-      Array.isArray(settingsRows[0]?.classes_json) && settingsRows[0].classes_json.length
-        ? settingsRows[0].classes_json
-        : ["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"],
+    classes: effectiveClasses,
+    specialisations_by_class: specialisationsByClass,
     school_policy: {
       anti_cheating_profile: String(settingsRows[0]?.anti_cheating_profile || "medium"),
       max_warnings: Number(settingsRows[0]?.max_warnings || 5),
@@ -191,6 +303,7 @@ export async function PATCH(
   if (!gate.ok) return gate.response;
   const { session } = gate;
 
+  await ensurePortalAuthoringSchema();
   const { examId } = await context.params;
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ ok: false, message: "Invalid request." }, { status: 400 });
@@ -240,38 +353,82 @@ export async function PATCH(
   const check = await loadOwnedExam(session.schoolId, examLocalId, session.role, session.localId);
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
 
-  // Section management
+  const touchParentExam = () =>
+    sql`UPDATE portal_exams SET created_online = TRUE, updated_at = NOW() WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examLocalId}`;
+
+  // Section management (exact offline parity)
   if (action === "add_section") {
     const secName = String(body.section_name || "").trim().slice(0, 120);
     if (!secName) return NextResponse.json({ ok: false, message: "Section name required." }, { status: 400 });
     const qToShow = Math.max(0, Math.floor(Number(body.questions_to_show || 0)));
-    const randomize = Boolean(body.randomize);
+    const randomize = body.randomize !== undefined ? Boolean(body.randomize) : true;
     const maxRows = await sql`
-      SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id,
+      SELECT GREATEST(300000, COALESCE(MAX(local_id), 300000))::int AS max_id,
              COALESCE(MAX(section_order), 0)::int AS max_ord
       FROM portal_exam_sections WHERE school_id = ${session.schoolId}::uuid
     `;
-    const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
+    const nextId = Number(maxRows[0]?.max_id || 300000) + 1;
     const nextOrd = Number(maxRows[0]?.max_ord || 0) + 1;
     await sql`
       INSERT INTO portal_exam_sections (school_id, local_id, exam_local_id, section_name, questions_to_show, randomize, section_order, active)
       VALUES (${session.schoolId}::uuid, ${nextId}, ${examLocalId}, ${secName}, ${qToShow}, ${randomize}, ${nextOrd}, TRUE)
     `;
-    return NextResponse.json({ ok: true, section_local_id: nextId, message: `Section "${secName}" added.` });
+    await touchParentExam();
+    return NextResponse.json({
+      ok: true,
+      section_local_id: nextId,
+      section: {
+        local_id: nextId,
+        section_name: secName,
+        questions_to_show: qToShow,
+        randomize,
+        section_order: nextOrd,
+        active: true,
+        question_count: 0,
+        group_count: 0,
+      },
+      message: `Section "${secName}" added.`,
+    });
   }
 
   if (action === "update_section") {
     const secId = Number(body.section_local_id);
     if (!Number.isInteger(secId)) return NextResponse.json({ ok: false, message: "Invalid section ID." }, { status: 400 });
-    await sql`
+    const nextSecName = String(body.section_name || "").trim().slice(0, 120);
+    const nextQShow = Math.max(0, Math.floor(Number(body.questions_to_show ?? 0)));
+    const nextRand = Boolean(body.randomize);
+    const updatedRows = await sql`
       UPDATE portal_exam_sections
-      SET section_name = COALESCE(NULLIF(${String(body.section_name || "").trim().slice(0, 120)}, ''), section_name),
-          questions_to_show = ${Math.max(0, Math.floor(Number(body.questions_to_show ?? 0)))},
-          randomize = ${Boolean(body.randomize)},
+      SET section_name = COALESCE(NULLIF(${nextSecName}, ''), section_name),
+          questions_to_show = ${nextQShow},
+          randomize = ${nextRand},
           active = CASE WHEN ${body.active !== undefined} THEN ${Boolean(body.active)} ELSE active END
       WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${secId}
+      RETURNING local_id, section_name, questions_to_show, randomize, section_order, active
     `;
-    return NextResponse.json({ ok: true, message: "Section updated." });
+    await touchParentExam();
+    return NextResponse.json({ ok: true, section: updatedRows[0] || null, message: "Section updated." });
+  }
+
+  if (action === "toggle_section_active") {
+    const secId = Number(body.section_local_id);
+    if (!Number.isInteger(secId)) return NextResponse.json({ ok: false, message: "Invalid section ID." }, { status: 400 });
+    const rows = await sql`
+      UPDATE portal_exam_sections
+      SET active = NOT COALESCE(active, TRUE)
+      WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${secId}
+      RETURNING local_id, section_name, active
+    `;
+    if (!rows.length) return NextResponse.json({ ok: false, message: "Section not found." }, { status: 404 });
+    await touchParentExam();
+    const isNowActive = Boolean(rows[0].active);
+    return NextResponse.json({
+      ok: true,
+      active: isNowActive,
+      message: isNowActive
+        ? `Section "${rows[0].section_name}" activated.`
+        : `Section "${rows[0].section_name}" deactivated.`,
+    });
   }
 
   if (action === "delete_section") {
@@ -279,6 +436,7 @@ export async function PATCH(
     await sql`DELETE FROM portal_questions WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND section_local_id = ${secId}`;
     await sql`DELETE FROM portal_exam_groups WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND section_local_id = ${secId}`;
     await sql`DELETE FROM portal_exam_sections WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${secId}`;
+    await touchParentExam();
     return NextResponse.json({ ok: true, message: "Section deleted." });
   }
 
@@ -286,27 +444,79 @@ export async function PATCH(
     const groupName = String(body.group_name || "").trim().slice(0, 140);
     const sectionLocalId = body.section_local_id ? Number(body.section_local_id) : null;
     if (!groupName) return NextResponse.json({ ok: false, message: "Group title required." }, { status: 400 });
+    const groupType = ["normal", "comprehension", "sequence", "passage"].includes(String(body.group_type || "comprehension"))
+      ? String(body.group_type || "comprehension")
+      : "comprehension";
+    const groupImageData = sanitizePortalImageData(body.group_image_data);
     const maxRows = await sql`
-      SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
+      SELECT GREATEST(200000, COALESCE(MAX(local_id), 200000))::int AS max_id,
+             COALESCE(MAX(display_order), 0)::int AS max_ord
       FROM portal_exam_groups WHERE school_id = ${session.schoolId}::uuid
     `;
-    const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
-    await sql`
-      INSERT INTO portal_exam_groups (school_id, local_id, exam_local_id, section_local_id, group_name, group_type, group_content, instruction_text, display_order)
+    const nextId = Number(maxRows[0]?.max_id || 200000) + 1;
+    const nextOrd = Number(maxRows[0]?.max_ord || 0) + 1;
+    const insertedGroup = await sql`
+      INSERT INTO portal_exam_groups (
+        school_id, local_id, exam_local_id, section_local_id, group_name, group_type,
+        group_content, instruction_text, group_image_data, display_order
+      )
       VALUES (
         ${session.schoolId}::uuid, ${nextId}, ${examLocalId}, ${sectionLocalId},
-        ${groupName}, ${String(body.group_type || "passage").slice(0, 40)},
-        ${String(body.group_content || "")}, ${String(body.instruction_text || "")}, 1
+        ${groupName}, ${groupType},
+        ${String(body.group_content || "")}, ${String(body.instruction_text || "")},
+        ${groupImageData}, ${nextOrd}
       )
+      RETURNING local_id, section_local_id, group_name, group_type, group_content, instruction_text, group_image_data, display_order
     `;
-    return NextResponse.json({ ok: true, group_local_id: nextId, message: `Group "${groupName}" added.` });
+    await touchParentExam();
+    return NextResponse.json({
+      ok: true,
+      group_local_id: nextId,
+      group: insertedGroup[0] || null,
+      message: `Group "${groupName}" created.`,
+    });
+  }
+
+  if (action === "update_group") {
+    const gid = Number(body.group_local_id);
+    if (!Number.isInteger(gid)) return NextResponse.json({ ok: false, message: "Invalid group ID." }, { status: 400 });
+    const groupName = String(body.group_name || "").trim().slice(0, 140);
+    const groupType = ["normal", "comprehension", "sequence", "passage"].includes(String(body.group_type || "comprehension"))
+      ? String(body.group_type || "comprehension")
+      : "comprehension";
+    const removeImg = Boolean(body.remove_image);
+    const nextImg = body.group_image_data !== undefined ? sanitizePortalImageData(body.group_image_data) : null;
+    const updatedRows = await sql`
+      UPDATE portal_exam_groups
+      SET group_name = COALESCE(NULLIF(${groupName}, ''), group_name),
+          group_type = ${groupType},
+          instruction_text = ${String(body.instruction_text ?? "")},
+          group_content = ${String(body.group_content ?? "")},
+          group_image_data = CASE
+            WHEN ${removeImg} THEN ''
+            WHEN ${nextImg !== null} THEN ${nextImg || ""}
+            ELSE group_image_data
+          END
+      WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${gid}
+      RETURNING local_id, section_local_id, group_name, group_type, group_content, instruction_text, group_image_data, display_order
+    `;
+    await touchParentExam();
+    return NextResponse.json({ ok: true, group: updatedRows[0] || null, message: "Question group updated." });
   }
 
   if (action === "delete_group") {
     const gid = Number(body.group_local_id);
     await sql`UPDATE portal_questions SET group_local_id = NULL WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND group_local_id = ${gid}`;
     await sql`DELETE FROM portal_exam_groups WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${gid}`;
+    await touchParentExam();
     return NextResponse.json({ ok: true, message: "Question group removed." });
+  }
+
+  if (action === "remove_question_from_group") {
+    const qid = Number(body.question_local_id);
+    await sql`UPDATE portal_questions SET group_local_id = NULL, created_online = TRUE, updated_at = NOW() WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${qid}`;
+    await touchParentExam();
+    return NextResponse.json({ ok: true, message: "Question detached from group." });
   }
 
   if (action === "deactivate") {
@@ -332,11 +542,21 @@ export async function PATCH(
 
   // Default: Update full exam settings
   const name = body.name !== undefined ? String(body.name || "").trim().slice(0, 160) : null;
-  const examClass = body.exam_class !== undefined ? String(body.exam_class || "").trim().slice(0, 60) : null;
-  const specialisation = body.specialisation !== undefined ? String(body.specialisation || "").trim().slice(0, 60) : null;
+  const examClass =
+    body.exam_class !== undefined
+      ? String(body.exam_class || "").trim().slice(0, 60)
+      : body.target_class !== undefined
+      ? String(body.target_class || "").trim().slice(0, 60)
+      : null;
+  const specialisation =
+    body.specialisation !== undefined
+      ? String(body.specialisation || "").trim().slice(0, 60)
+      : body.specialisation_tag !== undefined
+      ? String(body.specialisation_tag || "").trim().slice(0, 60)
+      : null;
   const subjectTag = body.subject_tag !== undefined ? String(body.subject_tag || "").trim().slice(0, 80) : null;
-  const duration = body.duration !== undefined ? Math.max(1, Math.min(360, Math.floor(Number(body.duration || 30)))) : null;
-  const calcType = body.calculator_type !== undefined ? String(body.calculator_type || "none").trim().slice(0, 30) : null;
+  const duration = body.duration !== undefined ? Math.max(1, Math.min(360, Math.floor(Number(body.duration || 60)))) : null;
+  const calcType = body.calculator_type !== undefined ? normalizeCalculatorType(body.calculator_type) : null;
   const active = body.active !== undefined ? Boolean(body.active) : null;
   const resultsReleased = body.results_released !== undefined ? Boolean(body.results_released) : null;
 
@@ -346,10 +566,11 @@ export async function PATCH(
         exam_class = CASE WHEN ${examClass !== null} THEN ${examClass || ""} ELSE exam_class END,
         specialisation = CASE WHEN ${specialisation !== null} THEN ${specialisation || ""} ELSE specialisation END,
         subject_tag = CASE WHEN ${subjectTag !== null} THEN ${subjectTag || ""} ELSE subject_tag END,
-        duration = CASE WHEN ${duration !== null} THEN ${duration || 30} ELSE duration END,
+        duration = CASE WHEN ${duration !== null} THEN ${duration || 60} ELSE duration END,
         calculator_type = CASE WHEN ${calcType !== null} THEN ${calcType || "none"} ELSE calculator_type END,
         active = CASE WHEN ${active !== null} THEN ${Boolean(active)} ELSE active END,
         results_released = CASE WHEN ${resultsReleased !== null} THEN ${Boolean(resultsReleased)} ELSE results_released END,
+        created_online = TRUE,
         updated_at = NOW()
     WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examLocalId}
   `;

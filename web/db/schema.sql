@@ -795,3 +795,7 @@ CREATE TABLE IF NOT EXISTS error_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_error_reports_created ON error_reports(created_at DESC);
 
+-- 29. v2.10.0: Exact Offline-to-Online Teacher Authoring Parity (Question/Group Images & Class Specialisation Mapping)
+ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS image_data TEXT NOT NULL DEFAULT '';
+ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS group_image_data TEXT NOT NULL DEFAULT '';
+ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS specialisations_by_class_json JSONB NOT NULL DEFAULT '{}'::jsonb;

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CtIco } from "./CtIco";
 import { showCtToast } from "./OfflineShell";
+import { PortalConfirmModal } from "./PortalConfirmModal";
 
 export interface LiveSessionRow {
   id: string;
@@ -59,6 +60,13 @@ export function LiveSupportConsole({ role }: { role: "admin" | "teacher" }) {
   const [customMin, setCustomMin] = useState<Record<string, number>>({});
   const [busyKey, setBusyKey] = useState("");
   const [lastUpdated, setLastUpdated] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    payload: Record<string, unknown>;
+    key: string;
+    title: string;
+    message: string;
+    confirmLabel: string;
+  } | null>(null);
 
   const fetchSessions = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true);
@@ -92,12 +100,7 @@ export function LiveSupportConsole({ role }: { role: "admin" | "teacher" }) {
     return () => clearInterval(id);
   }, [fetchSessions]);
 
-  const sendAction = async (
-    payload: Record<string, unknown>,
-    key: string,
-    confirmMsg?: string
-  ) => {
-    if (confirmMsg && !window.confirm(confirmMsg)) return;
+  const executeAction = async (payload: Record<string, unknown>, key: string) => {
     setBusyKey(key);
     try {
       const res = await fetch("/api/v1/portal/support", {
@@ -116,6 +119,24 @@ export function LiveSupportConsole({ role }: { role: "admin" | "teacher" }) {
     } finally {
       setBusyKey("");
     }
+  };
+
+  const sendAction = async (
+    payload: Record<string, unknown>,
+    key: string,
+    confirmMsg?: string
+  ) => {
+    if (confirmMsg) {
+      setPendingConfirm({
+        payload,
+        key,
+        title: String(payload.action || "").includes("force") ? "Force submit exam?" : "Confirm live action",
+        message: confirmMsg,
+        confirmLabel: String(payload.action || "").includes("force") ? "Force Submit" : "Confirm",
+      });
+      return;
+    }
+    await executeAction(payload, key);
   };
 
   const uniqueExams = useMemo(() => {
@@ -506,6 +527,21 @@ export function LiveSupportConsole({ role }: { role: "admin" | "teacher" }) {
           })}
         </div>
       )}
+      <PortalConfirmModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title || "Confirm action"}
+        subtitle={pendingConfirm?.message}
+        targetIcon="i-alert"
+        confirmLabel={pendingConfirm?.confirmLabel || "Confirm"}
+        busy={Boolean(busyKey)}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          if (!pendingConfirm) return;
+          const p = pendingConfirm;
+          setPendingConfirm(null);
+          void executeAction(p.payload, p.key);
+        }}
+      />
     </>
   );
 }

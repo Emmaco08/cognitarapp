@@ -293,7 +293,7 @@ export default function TeacherImportExamPage() {
         return;
       }
       showCtToast(`Imported "${examName}" with ${json.added_questions} questions.`, "ok");
-      router.push(`/teacher/exam/${json.exam.local_id}/questions`);
+      router.push(json.redirect || `/teacher/exam/${json.exam.local_id}/settings`);
     } catch {
       showCtToast("Connection error during import.", "bad");
     } finally {

@@ -1,0 +1,121 @@
+import { getSql } from "./db";
+
+let _portalV210Ready: Promise<void> | null = null;
+
+/**
+ * Idempotently ensures the v2.10.0 online portal columns exist in Neon Postgres.
+ * Runs at most once per warm serverless runtime so subsequent API calls pay zero overhead.
+ */
+export async function ensurePortalAuthoringSchema(): Promise<void> {
+  if (!_portalV210Ready) {
+    _portalV210Ready = (async () => {
+      const sql = getSql();
+      await sql`ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS image_data TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS group_image_data TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS specialisations_by_class_json JSONB NOT NULL DEFAULT '{}'::jsonb`;
+    })().catch((err) => {
+      _portalV210Ready = null;
+      throw err;
+    });
+  }
+  return _portalV210Ready;
+}
+
+/**
+ * Normalizes calculator mode values between offline Flask (`none`/`simple`/`advanced`)
+ * and online portal (`none`/`basic`/`scientific`) while preserving exact offline names.
+ */
+export function normalizeCalculatorType(raw: unknown): "none" | "simple" | "advanced" {
+  const v = String(raw || "none").trim().toLowerCase();
+  if (v === "simple" || v === "basic") return "simple";
+  if (v === "advanced" || v === "scientific") return "advanced";
+  return "none";
+}
+
+/**
+ * Sanitizes an uploaded data-URI image for question diagrams or reading passage graphics.
+ * Caps payload size to keep Neon rows fast and offline-syncable.
+ */
+export function sanitizePortalImageData(raw: unknown, maxBytes = 480_000): string {
+  const str = String(raw || "").trim();
+  if (!str) return "";
+  if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(str)) {
+    return "";
+  }
+  if (str.length > maxBytes) {
+    return "";
+  }
+  return str;
+}
+
+/**
+ * Normalizes answer index/letter/value ("1".."4", "A".."D", or exact option text)
+ * into the canonical option text string, matching offline Flask grading 1-to-1.
+ */
+export function resolveCanonicalAnswer(
+  rawAnswer: unknown,
+  o1: string,
+  o2: string,
+  o3: string,
+  o4: string
+): string {
+  const trimmed = String(rawAnswer || "").trim();
+  const up = trimmed.toUpperCase().replace(/^OPTION\s+/, "").replace(/^OPT\s+/, "");
+  if ((up === "1" || up === "A") && o1) return o1;
+  if ((up === "2" || up === "B") && o2) return o2;
+  if ((up === "3" || up === "C") && o3) return o3;
+  if ((up === "4" || up === "D") && o4) return o4;
+  return trimmed || o1;
+}
+
+/**
+ * Builds the class -> specialisations dropdown map matching offline `teacher_create_exam`
+ * and `teacher_exam_settings` behavior.
+ */
+export function buildSpecialisationsByClass(params: {
+  classes: string[];
+  teacherSpecByClass?: Record<string, unknown> | null;
+  teacherSpecs?: unknown[];
+  studentSpecsByClass?: Array<{ student_class?: string; specialisation?: string }>;
+}): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const rawMap =
+    params.teacherSpecByClass && typeof params.teacherSpecByClass === "object"
+      ? params.teacherSpecByClass
+      : {};
+  const fallbackSpecs = Array.isArray(params.teacherSpecs)
+    ? params.teacherSpecs.map((s) => String(s || "").trim()).filter(Boolean)
+    : [];
+
+  const stuMap = new Map<string, Set<string>>();
+  for (const row of params.studentSpecsByClass || []) {
+    const cls = String(row.student_class || "").trim();
+    const sp = String(row.specialisation || "").trim();
+    if (!cls || !sp) continue;
+    if (!stuMap.has(cls)) stuMap.set(cls, new Set());
+    stuMap.get(cls)!.add(sp);
+  }
+
+  for (const cls of params.classes) {
+    const key = String(cls || "").trim();
+    if (!key) continue;
+    const set = new Set<string>();
+    const assigned = rawMap[key];
+    if (Array.isArray(assigned) && assigned.length) {
+      for (const s of assigned) {
+        const clean = String(s || "").trim();
+        if (clean) set.add(clean);
+      }
+    } else {
+      for (const s of fallbackSpecs) set.add(s);
+      const fromStudents = stuMap.get(key);
+      if (fromStudents) {
+        for (const s of fromStudents) set.add(s);
+      }
+      if (set.size === 0) set.add("General");
+      else set.add("General");
+    }
+    out[key] = Array.from(set);
+  }
+  return out;
+}

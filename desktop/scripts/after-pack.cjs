@@ -9,9 +9,44 @@
 
 const path = require("node:path");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const { flipFuses, FuseVersion, FuseV1Options } = require("@electron/fuses");
 
+// Bump ENGINE_RUNTIME_ABI only when Python major.minor version or native C-extension wheels change.
+const ENGINE_RUNTIME_ABI = "py311-v1";
+
+function writeRuntimeFingerprint(context) {
+  const resourcesDir = path.join(context.appOutDir, "resources");
+  fs.mkdirSync(resourcesDir, { recursive: true });
+
+  const desktopPkgPath = path.join(__dirname, "..", "package.json");
+  const desktopPkg = JSON.parse(fs.readFileSync(desktopPkgPath, "utf8"));
+  const electronVersion = String(
+    context.packager?.config?.electronVersion ||
+    (desktopPkg.devDependencies && desktopPkg.devDependencies.electron) ||
+    "unknown"
+  ).replace(/^[\^~]/, "");
+  const appVersion = String(context.packager?.appInfo?.version || desktopPkg.version || "0.0.0");
+
+  const rawFingerprint = `electron=${electronVersion}|engine_abi=${ENGINE_RUNTIME_ABI}|arch=x64`;
+  const runtimeFingerprint = crypto.createHash("sha256").update(rawFingerprint).digest("hex").slice(0, 24);
+
+  const payload = {
+    schema_version: 1,
+    runtime_fingerprint: runtimeFingerprint,
+    electron_version: electronVersion,
+    engine_runtime_abi: ENGINE_RUNTIME_ABI,
+    app_version: appVersion,
+  };
+
+  const dest = path.join(resourcesDir, "runtime-fingerprint.json");
+  fs.writeFileSync(dest, JSON.stringify(payload, null, 2) + "\n", "utf8");
+  console.log(`[afterPack] Wrote runtime-fingerprint.json (fingerprint=${runtimeFingerprint}, electron=${electronVersion}, abi=${ENGINE_RUNTIME_ABI}, app=${appVersion})`);
+}
+
 exports.default = async function afterPack(context) {
+  writeRuntimeFingerprint(context);
+
   const exeName = context.electronPlatformName === "win32"
     ? `${context.packager.appInfo.productFilename}.exe`
     : context.packager.appInfo.productFilename;

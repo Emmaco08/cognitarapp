@@ -307,7 +307,7 @@ export function HqBroadcastsTab({
   const [level, setLevel] = useState(settings.global_announcement_level || "info");
   const [minVer, setMinVer] = useState(settings.min_desktop_version || "2.0.0");
   const [forceUpdate, setForceUpdate] = useState(Boolean(settings.force_desktop_update));
-  const [latestVer, setLatestVer] = useState(settings.latest_desktop_version || "2.9.1");
+  const [latestVer, setLatestVer] = useState(settings.latest_desktop_version || "2.10.0");
   const [updateMsg, setUpdateMsg] = useState(settings.desktop_update_message || "");
   const [releaseNotesText, setReleaseNotesText] = useState(() =>
     (settings.desktop_release_notes || []).map((n) => `${n.type}: ${n.text}`).join("\n")
@@ -329,7 +329,7 @@ export function HqBroadcastsTab({
     setLevel(settings.global_announcement_level || "info");
     setMinVer(settings.min_desktop_version || "2.0.0");
     setForceUpdate(Boolean(settings.force_desktop_update));
-    setLatestVer(settings.latest_desktop_version || "2.9.1");
+    setLatestVer(settings.latest_desktop_version || "2.10.0");
     setUpdateMsg(settings.desktop_update_message || "");
     setReleaseNotesText((settings.desktop_release_notes || []).map((n) => `${n.type}: ${n.text}`).join("\n"));
     setMaintMode(Boolean(settings.maintenance_mode));
@@ -542,7 +542,7 @@ export function HqBroadcastsTab({
         <div className="hq-switch-row" style={{ paddingTop: 4 }}>
           <div>
             <strong>Force update on older desktop apps</strong>
-            <span>Blocks starting the exam server until the school installs version {latestVer || "2.9.1"} or newer.</span>
+            <span>Blocks starting the exam server until the school installs version {latestVer || "2.10.0"} or newer.</span>
           </div>
           <input
             type="checkbox"
@@ -560,7 +560,7 @@ export function HqBroadcastsTab({
               className="mono"
               value={latestVer}
               onChange={(e) => setLatestVer(e.target.value)}
-              placeholder="2.9.1"
+              placeholder="2.10.0"
             />
           </div>
           <div className="field">

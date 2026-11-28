@@ -48,8 +48,8 @@ export async function GET() {
   try {
     const s = await getPlatformSettings();
     const latestVersion = pickNewerSemver(
-      (s.latest_desktop_version || "2.9.1").replace(/^v/i, ""),
-      (LATEST_WINDOWS_RELEASE.version || "2.9.1").replace(/^v/i, "")
+      (s.latest_desktop_version || "2.10.0").replace(/^v/i, ""),
+      (LATEST_WINDOWS_RELEASE.version || "2.10.0").replace(/^v/i, "")
     );
     const fallback = buildFallbackNotes(latestVersion);
     const releaseNotes = s.desktop_release_notes.length > 0 ? s.desktop_release_notes : fallback.notes;

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
+import {
+  ensurePortalAuthoringSchema,
+  resolveCanonicalAnswer,
+  sanitizePortalImageData,
+} from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -34,17 +39,44 @@ export async function GET(
     return NextResponse.json({ ok: false, message: "Invalid exam ID." }, { status: 400 });
   }
 
+  await ensurePortalAuthoringSchema();
   const check = await verifyExamOwnership(session.schoolId, examLocalId, session.role, session.localId);
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
 
+  const sectionParam = req.nextUrl.searchParams.get("section_id");
+  const sectionFilter = sectionParam ? Number(sectionParam) : null;
+  const groupParam = req.nextUrl.searchParams.get("group_id");
+  const groupFilter = groupParam ? Number(groupParam) : null;
+
   const sql = getSql();
-  const questions = await sql`
-    SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-           answer, explanation, display_order, mandatory, created_online
-    FROM portal_questions
-    WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
-    ORDER BY display_order ASC, local_id ASC
-  `;
+  const questions =
+    sectionFilter && Number.isInteger(sectionFilter)
+      ? await sql`
+          SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
+                 answer, explanation, image_data, display_order, mandatory, created_online
+          FROM portal_questions
+          WHERE school_id = ${session.schoolId}::uuid
+            AND exam_local_id = ${examLocalId}
+            AND section_local_id = ${sectionFilter}
+          ORDER BY display_order ASC, local_id ASC
+        `
+      : groupFilter && Number.isInteger(groupFilter)
+      ? await sql`
+          SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
+                 answer, explanation, image_data, display_order, mandatory, created_online
+          FROM portal_questions
+          WHERE school_id = ${session.schoolId}::uuid
+            AND exam_local_id = ${examLocalId}
+            AND group_local_id = ${groupFilter}
+          ORDER BY display_order ASC, local_id ASC
+        `
+      : await sql`
+          SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
+                 answer, explanation, image_data, display_order, mandatory, created_online
+          FROM portal_questions
+          WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
+          ORDER BY display_order ASC, local_id ASC
+        `;
   return NextResponse.json({ ok: true, exam: check.exam, questions });
 }
 
@@ -62,13 +94,27 @@ export async function POST(
     return NextResponse.json({ ok: false, message: "Invalid exam ID." }, { status: 400 });
   }
 
+  await ensurePortalAuthoringSchema();
   const check = await verifyExamOwnership(session.schoolId, examLocalId, session.role, session.localId);
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
 
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ ok: false, message: "Invalid JSON body." }, { status: 400 });
 
-  // Support both single question creation AND bulk array import (for CSV upload!)
+  const sql = getSql();
+  const defaultSecIdFromBody = body.section_local_id ? Number(body.section_local_id) : null;
+  let fallbackSectionId = defaultSecIdFromBody;
+  if (!fallbackSectionId) {
+    const firstSec = await sql`
+      SELECT local_id FROM portal_exam_sections
+      WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
+      ORDER BY section_order ASC, local_id ASC
+      LIMIT 1
+    `;
+    fallbackSectionId = firstSec.length ? Number(firstSec[0].local_id) : null;
+  }
+
+  // Support both single question creation AND bulk array import (for section CSV upload!)
   const rawItems: Record<string, unknown>[] = Array.isArray(body.questions)
     ? (body.questions as Record<string, unknown>[])
     : [body];
@@ -80,22 +126,18 @@ export async function POST(
       const o2 = String(item.option2 || "").trim();
       const o3 = String(item.option3 || "").trim();
       const o4 = String(item.option4 || "").trim();
-      let ans = String(item.answer || "").trim();
-      // Normalize A/B/C/D shortcut to exact option text so offline & online grading match 100%
-      const up = ans.toUpperCase();
-      if (up === "A" && o1) ans = o1;
-      else if (up === "B" && o2) ans = o2;
-      else if (up === "C" && o3) ans = o3;
-      else if (up === "D" && o4) ans = o4;
+      const ans = resolveCanonicalAnswer(item.answer, o1, o2, o3, o4);
+      const imageData = sanitizePortalImageData(item.image_data);
       return {
         question: q,
         option1: o1,
         option2: o2,
         option3: o3,
         option4: o4,
-        answer: ans || o1,
+        answer: ans,
         explanation: String(item.explanation || "").trim(),
-        section_local_id: item.section_local_id ? Number(item.section_local_id) : null,
+        image_data: imageData,
+        section_local_id: item.section_local_id ? Number(item.section_local_id) : fallbackSectionId,
         group_local_id: item.group_local_id ? Number(item.group_local_id) : null,
         mandatory: Boolean(item.mandatory),
       };
@@ -109,7 +151,6 @@ export async function POST(
     );
   }
 
-  const sql = getSql();
   const maxRows = await sql`
     SELECT GREATEST(500000, COALESCE(MAX(local_id), 500000))::int AS max_id,
            COALESCE(MAX(display_order), 0)::int AS max_order
@@ -129,17 +170,17 @@ export async function POST(
     INSERT INTO portal_questions (
       school_id, local_id, exam_local_id, section_local_id, group_local_id,
       question, option1, option2, option3, option4,
-      answer, explanation, display_order, mandatory, created_online, updated_at
+      answer, explanation, image_data, display_order, mandatory, created_online, updated_at
     )
     SELECT
       ${session.schoolId}::uuid, x.local_id, ${examLocalId}, x.section_local_id, x.group_local_id,
       x.question, x.option1, x.option2,
-      x.option3, x.option4, x.answer, x.explanation, x.display_order, x.mandatory, TRUE, NOW()
+      x.option3, x.option4, x.answer, x.explanation, x.image_data, x.display_order, x.mandatory, TRUE, NOW()
     FROM jsonb_to_recordset(${JSON.stringify(prepared)}::jsonb)
       AS x(
         local_id int, section_local_id int, group_local_id int,
         question text, option1 text, option2 text, option3 text, option4 text,
-        answer text, explanation text, display_order int, mandatory boolean
+        answer text, explanation text, image_data text, display_order int, mandatory boolean
       )
   `;
 
@@ -153,6 +194,8 @@ export async function POST(
     {
       ok: true,
       added: prepared.length,
+      question: prepared.length === 1 ? prepared[0] : undefined,
+      questions: prepared,
       message: prepared.length === 1 ? "Question added." : `Imported ${prepared.length} questions.`,
     },
     { status: 201 }
@@ -167,6 +210,7 @@ export async function PATCH(
   if (!gate.ok) return gate.response;
   const { session } = gate;
 
+  await ensurePortalAuthoringSchema();
   const { examId } = await context.params;
   const examLocalId = Number(examId);
   const check = await verifyExamOwnership(session.schoolId, examLocalId, session.role, session.localId);
@@ -183,32 +227,43 @@ export async function PATCH(
   const o2 = String(body?.option2 || "").trim();
   const o3 = String(body?.option3 || "").trim();
   const o4 = String(body?.option4 || "").trim();
-  let ans = String(body?.answer || "").trim();
-  const up = ans.toUpperCase();
-  if (up === "A" && o1) ans = o1;
-  else if (up === "B" && o2) ans = o2;
-  else if (up === "C" && o3) ans = o3;
-  else if (up === "D" && o4) ans = o4;
+  const ans = resolveCanonicalAnswer(body?.answer, o1, o2, o3, o4);
   const explanation = String(body?.explanation || "").trim();
   const sectionLocalId = body?.section_local_id ? Number(body.section_local_id) : null;
   const groupLocalId = body?.group_local_id ? Number(body.group_local_id) : null;
   const mandatory = Boolean(body?.mandatory);
+  const removeImg = Boolean(body?.remove_image);
+  const hasNewImg = body?.image_data !== undefined;
+  const imageData = hasNewImg ? sanitizePortalImageData(body?.image_data) : "";
 
   if (!question || !o1 || !o2) {
     return NextResponse.json({ ok: false, message: "Question text and Options A & B are required." }, { status: 400 });
   }
 
   const sql = getSql();
-  await sql`
+  const updated = await sql`
     UPDATE portal_questions
     SET question = ${question}, option1 = ${o1}, option2 = ${o2}, option3 = ${o3}, option4 = ${o4},
-        answer = ${ans || o1}, explanation = ${explanation},
-        section_local_id = ${sectionLocalId}, group_local_id = ${groupLocalId},
+        answer = ${ans}, explanation = ${explanation},
+        image_data = CASE
+          WHEN ${removeImg} THEN ''
+          WHEN ${hasNewImg} THEN ${imageData}
+          ELSE image_data
+        END,
+        section_local_id = COALESCE(${sectionLocalId}, section_local_id),
+        group_local_id = ${groupLocalId},
         mandatory = ${mandatory}, created_online = TRUE, updated_at = NOW()
     WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${qLocalId}
+    RETURNING local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
+              answer, explanation, image_data, display_order, mandatory
   `;
 
-  return NextResponse.json({ ok: true, message: "Question updated." });
+  await sql`
+    UPDATE portal_exams SET created_online = TRUE, updated_at = NOW()
+    WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examLocalId}
+  `;
+
+  return NextResponse.json({ ok: true, question: updated[0] || null, message: "Question updated." });
 }
 
 export async function DELETE(
@@ -233,6 +288,10 @@ export async function DELETE(
   await sql`
     DELETE FROM portal_questions
     WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${qLocalId}
+  `;
+  await sql`
+    UPDATE portal_exams SET created_online = TRUE, updated_at = NOW()
+    WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examLocalId}
   `;
   return NextResponse.json({ ok: true, message: "Question removed." });
 }

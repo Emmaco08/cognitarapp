@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { logPortalAudit } from "@/lib/portal-audit";
+import {
+  buildSpecialisationsByClass,
+  ensurePortalAuthoringSchema,
+  normalizeCalculatorType,
+  resolveCanonicalAnswer,
+} from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +17,9 @@ export async function GET(req: NextRequest) {
   const { session, school } = gate;
 
   try {
+    await ensurePortalAuthoringSchema();
     const sql = getSql();
-    const [settingsRows, teacherRows, examRows, studentCountRows, pendingRows, liveRows, allTeachersRows] = await Promise.all([
+    const [settingsRows, teacherRows, examRows, studentCountRows, studentSpecRows, pendingRows, liveRows, allTeachersRows] = await Promise.all([
       sql`
         SELECT school_name, school_motto, academic_session, current_term, classes_json,
                default_result_visibility, allow_teacher_release, allow_student_review,
@@ -23,7 +30,8 @@ export async function GET(req: NextRequest) {
       `,
       session.role === "teacher"
         ? sql`
-            SELECT local_id, username, full_name, primary_class, classes_json, specialisations_json, class_teacher_of
+            SELECT local_id, username, full_name, primary_class, classes_json,
+                   specialisations_json, specialisations_by_class_json, class_teacher_of
             FROM portal_teachers
             WHERE school_id = ${session.schoolId}::uuid AND local_id = ${session.localId}
             LIMIT 1
@@ -64,6 +72,11 @@ export async function GET(req: NextRequest) {
         GROUP BY student_class
       `,
       sql`
+        SELECT DISTINCT student_class, specialisation
+        FROM portal_students
+        WHERE school_id = ${session.schoolId}::uuid AND status = 'approved' AND specialisation <> ''
+      `,
+      sql`
         SELECT COUNT(*)::int AS cnt
         FROM portal_students
         WHERE school_id = ${session.schoolId}::uuid AND status = 'pending'
@@ -90,6 +103,17 @@ export async function GET(req: NextRequest) {
       Array.isArray(pset.classes_json) && pset.classes_json.length ? pset.classes_json : defaultClasses;
     const teacherClasses: string[] =
       tc && Array.isArray(tc.classes_json) && tc.classes_json.length ? tc.classes_json : schoolClasses;
+
+    const effectiveClasses = session.role === "teacher" ? teacherClasses : schoolClasses;
+    const specialisationsByClass = buildSpecialisationsByClass({
+      classes: effectiveClasses,
+      teacherSpecByClass:
+        tc && tc.specialisations_by_class_json && typeof tc.specialisations_by_class_json === "object"
+          ? tc.specialisations_by_class_json
+          : null,
+      teacherSpecs: tc && Array.isArray(tc.specialisations_json) ? tc.specialisations_json : [],
+      studentSpecsByClass: studentSpecRows as Array<{ student_class?: string; specialisation?: string }>,
+    });
 
     const teacherClassSet = new Set(teacherClasses.map((c) => String(c || "").trim().toLowerCase()));
     let studentCount = 0;
@@ -126,13 +150,15 @@ export async function GET(req: NextRequest) {
             class_teacher_of: String(tc.class_teacher_of || ""),
             classes: teacherClasses,
             specialisations: Array.isArray(tc.specialisations_json) ? tc.specialisations_json : [],
+            specialisations_by_class: specialisationsByClass,
           }
         : null,
       student_count: studentCount,
       pending_students_count: Number(pendingRows[0]?.cnt || 0),
       live_sessions_count: Number(liveRows[0]?.cnt || 0),
-      classes: session.role === "teacher" ? teacherClasses : schoolClasses,
+      classes: effectiveClasses,
       all_classes: schoolClasses,
+      specialisations_by_class: specialisationsByClass,
       teachers: allTeachersRows,
       exams: examRows,
     });
@@ -148,25 +174,41 @@ export async function POST(req: NextRequest) {
   const { session } = gate;
 
   try {
+    await ensurePortalAuthoringSchema();
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) return NextResponse.json({ ok: false, message: "Invalid JSON body." }, { status: 400 });
 
+    const sql = getSql();
+    const psetRows = await sql`
+      SELECT default_result_visibility, anti_cheating_profile, max_warnings
+      FROM portal_school_settings
+      WHERE school_id = ${session.schoolId}::uuid
+      LIMIT 1
+    `;
+    const pset = (psetRows[0] || {}) as Record<string, any>;
+
     const name = String(body.name || "").trim().slice(0, 160);
-    const examClass = String(body.exam_class || "").trim().slice(0, 80);
-    const duration = Math.max(1, Math.min(360, Math.floor(Number(body.duration || 30))));
+    const examClass = String(body.exam_class || body.target_class || "").trim().slice(0, 80);
+    const duration = Math.max(1, Math.min(360, Math.floor(Number(body.duration || 60))));
     const active = Boolean(body.active);
-    const specialisation = String(body.specialisation || "").trim().slice(0, 80);
-    const subjectTag = String(body.subject_tag || "").trim().slice(0, 80);
-    const calculatorType = ["none", "basic", "scientific"].includes(String(body.calculator_type || "").toLowerCase())
-      ? String(body.calculator_type).toLowerCase()
-      : "none";
-    const maxWarnings = Math.max(1, Math.min(20, Math.floor(Number(body.max_warnings || 5))));
-    const resultPolicy = String(body.result_release_policy || "immediate") === "withheld" ? "withheld" : "immediate";
-    const antiCheatingProfile = ["none", "low", "medium", "strict"].includes(String(body.anti_cheating_profile || "").toLowerCase())
-      ? String(body.anti_cheating_profile).toLowerCase()
+    const specialisation = String(body.specialisation || body.specialisation_tag || "General").trim().slice(0, 80) || "General";
+    const subjectTag = String(body.subject_tag || "General").trim().slice(0, 80) || "General";
+    const calculatorType = normalizeCalculatorType(body.calculator_type);
+    const maxWarnings = Math.max(1, Math.min(20, Math.floor(Number(pset.max_warnings || body.max_warnings || 5))));
+    const defaultVisibility = String(pset.default_result_visibility || "immediate") === "withheld" ? "withheld" : "immediate";
+    const resultPolicy =
+      body.result_release_policy !== undefined
+        ? String(body.result_release_policy) === "withheld"
+          ? "withheld"
+          : "immediate"
+        : defaultVisibility;
+    const antiCheatingProfile = ["none", "low", "medium", "strict"].includes(
+      String(pset.anti_cheating_profile || body.anti_cheating_profile || "medium").toLowerCase()
+    )
+      ? String(pset.anti_cheating_profile || body.anti_cheating_profile || "medium").toLowerCase()
       : "medium";
     const randomizeQuestions = Boolean(body.randomize_questions);
-    const randomizeOptions = Boolean(body.randomize_options);
+    const randomizeOptions = body.randomize_options !== undefined ? Boolean(body.randomize_options) : true;
 
     if (name.length < 2) {
       return NextResponse.json({ ok: false, message: "Enter an exam title." }, { status: 400 });
@@ -175,7 +217,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Select or enter a target class." }, { status: 400 });
     }
 
-    const sql = getSql();
     // Allocate a clean high local_id (>= 100000 for online-authored exams so it never collides with offline SQLite AUTOINCREMENT IDs!)
     const maxRows = await sql`
       SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
@@ -220,43 +261,57 @@ export async function POST(req: NextRequest) {
       RETURNING *
     `;
 
-    // Optional inline sections (for JSON import or structured creation)
+    // Sections: create supplied sections OR auto-provision a ready default section (exact offline teacher.py parity!)
     const sectionNameToLocalId = new Map<string, number>();
     let addedSections = 0;
-    if (Array.isArray(body.sections) && body.sections.length > 0) {
-      const maxSecRows = await sql`
-        SELECT GREATEST(300000, COALESCE(MAX(local_id), 300000))::int AS max_id
-        FROM portal_exam_sections
-        WHERE school_id = ${session.schoolId}::uuid
-      `;
-      let nextSecId = Number(maxSecRows[0]?.max_id || 300000);
-      const secRows = (body.sections as Record<string, unknown>[])
-        .map((s, idx) => {
-          const secName = String(s.section_name || s.name || "").trim().slice(0, 120);
-          if (!secName) return null;
-          nextSecId += 1;
-          sectionNameToLocalId.set(secName.toLowerCase(), nextSecId);
-          return {
-            local_id: nextSecId,
-            section_name: secName,
-            questions_to_show: Math.max(0, Math.floor(Number(s.questions_to_show || 0))),
-            randomize: Boolean(s.randomize),
-            section_order: Number(s.section_order ?? idx + 1),
-          };
-        })
-        .filter(Boolean) as Array<Record<string, unknown>>;
+    let defaultSectionLocalId: number | null = null;
 
-      if (secRows.length) {
-        await sql`
-          INSERT INTO portal_exam_sections (
-            school_id, local_id, exam_local_id, section_name, questions_to_show, randomize, section_order, active
-          )
-          SELECT ${session.schoolId}::uuid, x.local_id, ${nextLocalId}, x.section_name, x.questions_to_show, x.randomize, x.section_order, TRUE
-          FROM jsonb_to_recordset(${JSON.stringify(secRows)}::jsonb)
-            AS x(local_id int, section_name text, questions_to_show int, randomize boolean, section_order int)
-        `;
-        addedSections = secRows.length;
-      }
+    const maxSecRows = await sql`
+      SELECT GREATEST(300000, COALESCE(MAX(local_id), 300000))::int AS max_id
+      FROM portal_exam_sections
+      WHERE school_id = ${session.schoolId}::uuid
+    `;
+    let nextSecId = Number(maxSecRows[0]?.max_id || 300000);
+
+    const rawSections =
+      Array.isArray(body.sections) && body.sections.length > 0
+        ? (body.sections as Record<string, unknown>[])
+        : [
+            {
+              section_name: `${subjectTag || "General"} Questions`,
+              questions_to_show: 0,
+              randomize: true,
+              section_order: 1,
+            },
+          ];
+
+    const secRows = rawSections
+      .map((s, idx) => {
+        const secName = String(s.section_name || s.name || "").trim().slice(0, 120);
+        if (!secName) return null;
+        nextSecId += 1;
+        if (defaultSectionLocalId === null) defaultSectionLocalId = nextSecId;
+        sectionNameToLocalId.set(secName.toLowerCase(), nextSecId);
+        return {
+          local_id: nextSecId,
+          section_name: secName,
+          questions_to_show: Math.max(0, Math.floor(Number(s.questions_to_show || 0))),
+          randomize: s.randomize !== undefined ? Boolean(s.randomize) : true,
+          section_order: Number(s.section_order ?? idx + 1),
+        };
+      })
+      .filter(Boolean) as Array<Record<string, unknown>>;
+
+    if (secRows.length) {
+      await sql`
+        INSERT INTO portal_exam_sections (
+          school_id, local_id, exam_local_id, section_name, questions_to_show, randomize, section_order, active
+        )
+        SELECT ${session.schoolId}::uuid, x.local_id, ${nextLocalId}, x.section_name, x.questions_to_show, x.randomize, x.section_order, TRUE
+        FROM jsonb_to_recordset(${JSON.stringify(secRows)}::jsonb)
+          AS x(local_id int, section_name text, questions_to_show int, randomize boolean, section_order int)
+      `;
+      addedSections = secRows.length;
     }
 
     // Optional inline questions (for import_exam JSON/CSV and admin add_exam multi-question builder)
@@ -276,14 +331,10 @@ export async function POST(req: NextRequest) {
           const o3 = String(item.option3 || "").trim();
           const o4 = String(item.option4 || "").trim();
           if (!qText || !o1 || !o2) return null;
-          let ans = String(item.answer || "").trim();
-          const up = ans.toUpperCase();
-          if (up === "A" && o1) ans = o1;
-          else if (up === "B" && o2) ans = o2;
-          else if (up === "C" && o3) ans = o3;
-          else if (up === "D" && o4) ans = o4;
+          const ans = resolveCanonicalAnswer(item.answer, o1, o2, o3, o4);
           const secKey = String(item.section_name || item.section || "").trim().toLowerCase();
-          const sectionLocalId = secKey ? (sectionNameToLocalId.get(secKey) ?? null) : null;
+          const sectionLocalId =
+            (secKey ? sectionNameToLocalId.get(secKey) : undefined) ?? defaultSectionLocalId ?? null;
           nextQId += 1;
           return {
             local_id: nextQId,
@@ -293,7 +344,7 @@ export async function POST(req: NextRequest) {
             option2: o2,
             option3: o3,
             option4: o4,
-            answer: ans || o1,
+            answer: ans,
             explanation: String(item.explanation || "").trim(),
             display_order: idx + 1,
             mandatory: Boolean(item.mandatory),
@@ -335,12 +386,14 @@ export async function POST(req: NextRequest) {
       {
         ok: true,
         exam: inserted[0],
+        default_section_local_id: defaultSectionLocalId,
+        redirect: `/teacher/exam/${nextLocalId}/settings`,
         added_sections: addedSections,
         added_questions: addedQuestions,
         message:
           addedQuestions > 0
             ? `Examination created with ${addedQuestions} questions.`
-            : "Examination created cleanly in your Online Portal.",
+            : `Exam "${name}" created successfully.`,
       },
       { status: 201 }
     );
@@ -385,9 +438,9 @@ export async function PATCH(req: NextRequest) {
       typeof body?.deactivation_note === "string" ? body.deactivation_note.trim().slice(0, 240) : String(cur.deactivation_note || "");
     const nextPausedAll = typeof body?.is_paused_all === "boolean" ? body.is_paused_all : Boolean(cur.is_paused_all);
     const nextCalc =
-      typeof body?.calculator_type === "string" && ["none", "basic", "scientific"].includes(body.calculator_type)
-        ? body.calculator_type
-        : String(cur.calculator_type || "none");
+      typeof body?.calculator_type === "string"
+        ? normalizeCalculatorType(body.calculator_type)
+        : normalizeCalculatorType(cur.calculator_type);
     const nextPolicy =
       typeof body?.result_release_policy === "string" && ["immediate", "withheld"].includes(body.result_release_policy)
         ? body.result_release_policy

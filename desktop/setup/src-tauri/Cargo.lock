@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "cognitara-setup"
-version = "2.9.1"
+version = "2.10.0"
 dependencies = [
  "rfd",
  "serde",

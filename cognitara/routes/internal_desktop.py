@@ -1364,6 +1364,35 @@ def api_internal_portal_merge_online():
                 if online_sec_id:
                     section_map[online_sec_id] = local_sec_id
 
+        def _save_online_image_data(raw_data, prefix):
+            if not raw_data or not isinstance(raw_data, str) or not raw_data.startswith("data:image/"):
+                return None
+            try:
+                import base64 as _b64
+                import hashlib as _hl
+                from cognitara.config import get_upload_path
+                header, b64_part = raw_data.split(",", 1)
+                ext = "jpg"
+                if "image/png" in header:
+                    ext = "png"
+                elif "image/webp" in header:
+                    ext = "webp"
+                elif "image/gif" in header:
+                    ext = "gif"
+                img_bytes = _b64.b64decode(b64_part)
+                if not img_bytes or len(img_bytes) > 1024 * 1024:
+                    return None
+                digest = _hl.sha256(img_bytes).hexdigest()[:14]
+                fname = f"online_{prefix}_{digest}.{ext}"
+                out_path = get_upload_path(fname)
+                os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                if not os.path.exists(out_path):
+                    with open(out_path, "wb") as fp:
+                        fp.write(img_bytes)
+                return fname
+            except Exception:
+                return None
+
         # 3c. Merge reading passages / comprehension groups (exam_question_groups)
         if group_cols:
             for grp in groups_in:
@@ -1405,6 +1434,7 @@ def api_internal_portal_merge_online():
                 g_content = str(grp.get("group_content") or "")
                 g_instr = str(grp.get("instruction_text") or "")
                 g_ord = int(grp.get("display_order") or 0)
+                g_img_file = _save_online_image_data(grp.get("group_image_data"), f"grp_{local_ex_id}")
 
                 local_gid = None
                 if 0 < online_gid < 100000:
@@ -1423,22 +1453,41 @@ def api_internal_portal_merge_online():
                         local_gid = int(existing_g["id"])
 
                 if local_gid is not None:
-                    conn.execute(
-                        """
-                        UPDATE exam_question_groups
-                        SET section_id = ?, group_name = ?, group_type = ?, group_content = ?, instruction_text = ?, display_order = ?
-                        WHERE id = ?
-                        """,
-                        (local_sec_id, g_name, g_type, g_content, g_instr, g_ord, local_gid),
-                    )
+                    if g_img_file and "group_image" in group_cols:
+                        conn.execute(
+                            """
+                            UPDATE exam_question_groups
+                            SET section_id = ?, group_name = ?, group_type = ?, group_content = ?, instruction_text = ?, group_image = ?, display_order = ?
+                            WHERE id = ?
+                            """,
+                            (local_sec_id, g_name, g_type, g_content, g_instr, g_img_file, g_ord, local_gid),
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            UPDATE exam_question_groups
+                            SET section_id = ?, group_name = ?, group_type = ?, group_content = ?, instruction_text = ?, display_order = ?
+                            WHERE id = ?
+                            """,
+                            (local_sec_id, g_name, g_type, g_content, g_instr, g_ord, local_gid),
+                        )
                 else:
-                    cur = conn.execute(
-                        """
-                        INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, instruction_text, display_order)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (local_ex_id, local_sec_id, g_name, g_type, g_content, g_instr, g_ord),
-                    )
+                    if g_img_file and "group_image" in group_cols:
+                        cur = conn.execute(
+                            """
+                            INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, instruction_text, group_image, display_order)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (local_ex_id, local_sec_id, g_name, g_type, g_content, g_instr, g_img_file, g_ord),
+                        )
+                    else:
+                        cur = conn.execute(
+                            """
+                            INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, instruction_text, display_order)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (local_ex_id, local_sec_id, g_name, g_type, g_content, g_instr, g_ord),
+                        )
                     local_gid = int(cur.lastrowid)
                     merged_groups += 1
 
@@ -1480,6 +1529,8 @@ def api_internal_portal_merge_online():
                 if r_g:
                     local_grp_id = int(r_g["id"])
 
+            q_img_file = _save_online_image_data(q.get("image_data"), f"q_{local_ex_id}")
+
             existing_q = None
             if 0 < online_qid < 100000:
                 existing_q = conn.execute(
@@ -1505,6 +1556,8 @@ def api_internal_portal_merge_online():
                     ("display_order", int(q.get("display_order") or 0)),
                     ("mandatory", 1 if q.get("mandatory") else 0),
                 ]
+                if q_img_file:
+                    q_upd_pairs.append(("image", q_img_file))
                 if local_sec_id is not None:
                     q_upd_pairs.append(("section_id", local_sec_id))
                 if local_grp_id is not None:
@@ -1533,6 +1586,8 @@ def api_internal_portal_merge_online():
                     ("mandatory", 1 if q.get("mandatory") else 0),
                     ("explanation", str(q.get("explanation") or "")),
                 ]
+                if q_img_file:
+                    q_ins_pairs.append(("image", q_img_file))
                 i_cols = []
                 i_vals = []
                 for col_name, val in q_ins_pairs:

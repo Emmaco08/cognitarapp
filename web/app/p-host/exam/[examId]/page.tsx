@@ -15,8 +15,10 @@ interface ExamQuestion {
     name: string;
     content: string;
     instruction: string;
+    image_data?: string;
   } | null;
   question: string;
+  image_data?: string;
   options: string[];
 }
 
@@ -81,7 +83,7 @@ export default function PortalExamRoomPage() {
   const [saveState, setSaveState] = useState<"ready" | "saving" | "saved" | "offline">("ready");
 
   const [calcOpen, setCalcOpen] = useState(false);
-  const [passageModal, setPassageModal] = useState<{ name: string; content: string } | null>(null);
+  const [passageModal, setPassageModal] = useState<{ name: string; content: string; image_data?: string } | null>(null);
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [endReason, setEndReason] = useState<"" | "time_up" | "max_warnings" | "force_submit">("");
@@ -668,6 +670,14 @@ export default function PortalExamRoomPage() {
                       <CtIco name="i-info" className="ct-ico--xs" /> {currentQuestion.passage.instruction}
                     </div>
                   )}
+                  {currentQuestion.passage.image_data && (
+                    <img
+                      src={currentQuestion.passage.image_data}
+                      alt="Passage diagram"
+                      className="question-image"
+                      style={{ marginBottom: 12 }}
+                    />
+                  )}
                   {Boolean(currentQuestion.passage.content?.trim()) && (
                     <>
                       <div
@@ -676,6 +686,7 @@ export default function PortalExamRoomPage() {
                           setPassageModal({
                             name: currentQuestion.passage!.name || "Reading Passage",
                             content: currentQuestion.passage!.content,
+                            image_data: currentQuestion.passage!.image_data,
                           })
                         }
                       >
@@ -690,6 +701,7 @@ export default function PortalExamRoomPage() {
                           setPassageModal({
                             name: currentQuestion.passage!.name || "Reading Passage",
                             content: currentQuestion.passage!.content,
+                            image_data: currentQuestion.passage!.image_data,
                           })
                         }
                       >
@@ -703,6 +715,14 @@ export default function PortalExamRoomPage() {
               <div className="question-text">
                 <MathText text={currentQuestion.question} />
               </div>
+
+              {currentQuestion.image_data && (
+                <img
+                  src={currentQuestion.image_data}
+                  alt="Question diagram"
+                  className="question-image"
+                />
+              )}
 
               <div className="options-container">
                 {currentQuestion.options.map((optText, oIdx) => {
@@ -1086,6 +1106,14 @@ export default function PortalExamRoomPage() {
               </button>
             </div>
             <div className="passage-modal-body">
+              {passageModal.image_data && (
+                <img
+                  src={passageModal.image_data}
+                  alt="Passage diagram"
+                  className="question-image"
+                  style={{ marginBottom: 14 }}
+                />
+              )}
               <MathText text={passageModal.content} />
             </div>
             <div className="passage-modal-footer">

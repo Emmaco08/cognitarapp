@@ -115,6 +115,7 @@ jobs:
             tests/test_disaster_recovery.py `
             tests/test_portal_merge_online.py `
             tests/test_v290_full_scale.py `
+            tests/test_v210_delta_and_portal_sync.py `
             -v
 
       - name: Run Rust unit tests for custom setup app
@@ -224,6 +225,17 @@ jobs:
           }
           & npx @argsList
 
+      - name: Build & verify small delta update patch (.zip + patch-manifest.json)
+        shell: pwsh
+        run: |
+          $pkgVer = (Get-Content "desktop/package.json" | ConvertFrom-Json).version
+          python desktop/scripts/build_delta_patch.py `
+            --unpacked-dir "desktop/release/win-unpacked" `
+            --out-dir "desktop/release" `
+            --version "$pkgVer" `
+            --max-mb 20 `
+            --verify-apply
+
       - name: Stage NSIS payload & build custom Tauri v2 portrait Setup (.exe)
         shell: pwsh
         run: |
@@ -285,6 +297,12 @@ jobs:
           if (-not (Test-Path "$defaultDir\resources\engine\cognitara-engine.exe")) {
             throw "CRITICAL: Missing $defaultDir\resources\engine\cognitara-engine.exe after silent install!"
           }
+          if (-not (Test-Path "$defaultDir\resources\engine\cognitara_app.zip")) {
+            throw "CRITICAL: Missing $defaultDir\resources\engine\cognitara_app.zip required for small delta updates!"
+          }
+          if (-not (Test-Path "$defaultDir\resources\runtime-fingerprint.json")) {
+            throw "CRITICAL: Missing $defaultDir\resources\runtime-fingerprint.json required for small delta updates!"
+          }
           if (Test-Path "C:\Program\CogniTara Studio.exe") {
             throw "CRITICAL REGRESSION: /D= truncated to C:\Program!"
           }
@@ -336,19 +354,29 @@ jobs:
           Start-Process -FilePath "$userDir\Uninstall CogniTara Studio.exe" -ArgumentList "/S /currentuser _?=$userDir" -Wait -PassThru | Out-Null
           Remove-Item $userDir -Recurse -Force -ErrorAction SilentlyContinue
 
-      - name: Verify release artifacts (Setup .exe + Update .exe + .blockmap + latest.yml) & generate SHA-256 checksums
+      - name: Verify release artifacts (Setup .exe + Update .exe + Delta Patch .zip + patch-manifest.json + .blockmap + latest.yml) & generate SHA-256 checksums
         working-directory: desktop/release
         shell: pwsh
         run: |
           Get-ChildItem -Name
           if (-not (Test-Path "latest.yml")) { throw "Missing latest.yml required by electron-updater!" }
+          if (-not (Test-Path "patch-manifest.json")) { throw "Missing patch-manifest.json required by small delta updater!" }
           $setupExe = Get-ChildItem -Filter "CogniTara-Studio-Setup-*.exe" | Select-Object -First 1
           if (-not $setupExe) { throw "Missing custom Tauri Setup .exe!" }
           $updateExe = Get-ChildItem -Filter "CogniTara-Studio-Update-*.exe" | Select-Object -First 1
           if (-not $updateExe) { throw "Missing NSIS Update .exe required by electron-updater!" }
+          $patchZip = Get-ChildItem -Filter "CogniTara-Studio-Patch-*.zip" | Select-Object -First 1
+          if (-not $patchZip) { throw "Missing small Delta Patch .zip!" }
           $blockmap = Get-ChildItem -Filter "*.blockmap" | Select-Object -First 1
           if (-not $blockmap) { throw "Missing .blockmap required by electron-updater!" }
-          Get-ChildItem -Filter "*.exe" | Sort-Object Name | ForEach-Object {
+          $patchMb = [Math]::Round($patchZip.Length / 1MB, 2)
+          $setupMb = [Math]::Round($setupExe.Length / 1MB, 2)
+          Write-Host "Artifact Sizes: Full Setup = $setupMb MB | Small Delta Patch = $patchMb MB"
+          @(
+            Get-ChildItem -Filter "*.exe"
+            Get-ChildItem -Filter "CogniTara-Studio-Patch-*.zip"
+            Get-Item "patch-manifest.json"
+          ) | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)"
           } | Out-File -FilePath "SHA256SUMS.txt" -Encoding utf8
@@ -361,13 +389,15 @@ jobs:
           path: |
             desktop/release/CogniTara-Studio-Setup-*.exe
             desktop/release/CogniTara-Studio-Update-*.exe
+            desktop/release/CogniTara-Studio-Patch-*.zip
+            desktop/release/patch-manifest.json
             desktop/release/*.blockmap
             desktop/release/latest.yml
             desktop/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish Direct-Download Windows Installer Release (+ electron-updater feed)
+      - name: Publish Direct-Download Windows Installer Release (+ Small Delta Patch & electron-updater feed)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -376,26 +406,29 @@ jobs:
           $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v$pkgVer" }
           $setupExe = (Get-ChildItem -Path "desktop/release" -Filter "CogniTara-Studio-Setup-$pkgVer-x64.exe" | Select-Object -First 1).FullName
           $updateExe = (Get-ChildItem -Path "desktop/release" -Filter "CogniTara-Studio-Update-$pkgVer-x64.exe" | Select-Object -First 1).FullName
+          $patchZip = (Get-ChildItem -Path "desktop/release" -Filter "CogniTara-Studio-Patch-$pkgVer-x64.zip" | Select-Object -First 1).FullName
+          $patchManifest = (Resolve-Path "desktop/release/patch-manifest.json").Path
           $blockmap = (Get-ChildItem -Path "desktop/release" -Filter "*.blockmap" | Select-Object -First 1).FullName
           $latestYml = (Resolve-Path "desktop/release/latest.yml").Path
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
+          $patchMb = [Math]::Round((Get-Item $patchZip).Length / 1MB, 2)
           $notes = @'
-          CogniTara Studio __VER__ - Streamlined School-Only Onboarding, Auto-Filled School Identity, Redeem & Discount Codes Only
+          CogniTara Studio __VER__ - Small Differential App Updates (~__PATCH_MB__ MB) & Exact Offline-to-Online Teacher Exam Authoring Parity
 
           ### Downloads
-          - **Recommended Direct Installer:** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
-          - **In-App Auto-Updater Channel:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically by CogniTara Studio's built-in updater).
+          - **Recommended Direct Installer (New Machines):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
+          - **Small Differential Update Channel (Existing Installations):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Downloaded automatically inside CogniTara Studio to apply only changed app files silently in-place without re-downloading the full installer.
+          - **Runtime Differential Fallback:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically when upgrading across native runtime ABI versions).
 
           ### What's New & Improved in __VER__
-          - **School-Only Onboarding (Zero Personal Name Prompts):** Removed personal Full Name inputs from Desktop Onboarding Step 2 (Cloud sign-up), Onboarding Step 6 (School Admin login), Desktop Cloud sign-up, and `cognitara.net/signup`. Every onboarding screen is focused cleanly on the school.
-          - **Zero School Name Repetition:** School name entered or loaded in Step 2 now auto-fills Step 3 into a compact verified strip (with an optional Edit button), carrying directly into student login previews, branding, and `exam.db` merge.
-          - **Redeem Codes & Discount Codes Only:** Removed referral code fields, copy-referral buttons, and school Referrals tabs across Desktop Studio, `cognitara.net/signup`, and `portal.cognitara.net`. Schools only use Redeem Codes and Discount Codes.
-          - **Includes All v2.9.0 Capabilities:** Responsive Student Exam Room, CSV-First AI Exam Import, Auto-Update ON/OFF & HQ Force Update lock screen, What's New & Bug Fixes cards, Report an Error to HQ, Single-Use HQ-Controlled Trials, Custom Precision Duration Licences/Redeem Codes (Years down to Seconds), and Returning School `exam.db` Merge in Onboarding.
-          '@.Replace("__VER__", $pkgVer)
+          - **Small Differential In-App Updates (~__PATCH_MB__ MB):** Existing installations now download only a tiny verified delta patch (`app.asar` + compiled `cognitara_app.zip` + templates + static assets) and apply updates silently in-place on restart with automatic rollback protection instead of re-downloading the entire ~116 MB setup wizard.
+          - **Exact Offline-to-Online Teacher Exam Authoring (`portal.cognitara.net`):** Online teacher Create Exam, Exam Settings, Expandable Sections Accordion, Section Question Bank, Fast Composer Modal (2x2 Option A-D Mark Correct cards, Visual Formula Builder with KaTeX preview, Math/Greek/Chemistry symbol tray, Question Diagram upload, inline CSV import), and Reading Passage Groups now match the offline server design and workflow identically.
+          - **Full Cloud Feature & Media Parity:** Question diagrams and passage diagrams now render in the online student exam room and sync cleanly back into local desktop SQLite uploads during Cloud Pull, and browser `window.confirm` popups have been replaced with crisp monochrome confirmation modals with instant zero-reload deletion.
+          '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $setupExe $updateExe $blockmap $latestYml $sums --clobber
+            gh release upload $tag $setupExe $updateExe $patchZip $patchManifest $blockmap $latestYml $sums --clobber
             gh release edit $tag --title "CogniTara Studio $pkgVer" --notes $notes --latest
           } else {
-            gh release create $tag $setupExe $updateExe $blockmap $latestYml $sums --title "CogniTara Studio $pkgVer" --notes $notes --latest
+            gh release create $tag $setupExe $updateExe $patchZip $patchManifest $blockmap $latestYml $sums --title "CogniTara Studio $pkgVer" --notes $notes --latest
           }

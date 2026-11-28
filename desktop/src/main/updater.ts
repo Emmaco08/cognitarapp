@@ -1,11 +1,22 @@
 /**
- * CogniTara Studio: Direct In-App Auto-Updater (Custom Portrait Setup Engine)
+ * CogniTara Studio: Small Differential In-App Auto-Updater
  *
- * Checks GitHub Releases (`latest.yml`) for newer versions, downloads the official
- * custom Tauri v2 portrait Setup (`CogniTara-Studio-Setup-X.Y.Z-x64.exe`) with
- * real-time progress and SHA-256 verification against `SHA256SUMS.txt`, safely stops
- * the local Flask engine, and launches our custom branded installer, never the
- * legacy gray NSIS dialog.
+ * Updates CogniTara Studio like a normal desktop app without re-downloading the
+ * entire ~116 MB Electron + Python native installer:
+ *
+ * 1. Primary Fast Path (Delta Patch, ~4 to 7 MB):
+ *    Fetches `patch-manifest.json` from GitHub Releases and verifies that the local
+ *    `resources/runtime-fingerprint.json` matches the release's Electron + Python ABI.
+ *    Downloads ONLY `CogniTara-Studio-Patch-<ver>-x64.zip` (app.asar + compiled
+ *    cognitara_app.zip + templates + static), verifies SHA-256 against both the
+ *    manifest and `SHA256SUMS.txt`, safely stops the local LAN exam server, swaps
+ *    files in-place with automatic rollback protection, and relaunches Studio silently.
+ *
+ * 2. Secondary Path (Silent Blockmap Differential via electron-updater):
+ *    Whenever the native Electron/Python runtime ABI changes (or when upgrading from
+ *    a legacy pre-delta build), uses `electron-updater` with `.blockmap` HTTP Range
+ *    differential downloading and runs `autoUpdater.quitAndInstall(true, true)` so the
+ *    update still applies silently in-place without launching a setup wizard.
  */
 
 import { app, shell } from "electron";
@@ -20,6 +31,47 @@ import { DesktopReleaseNoteItem, UpdatePolicyInfo, UpdateStatusState } from "./t
 
 const GITHUB_OWNER = "Emmaco08";
 const GITHUB_REPO = "cognitarapp";
+
+interface RuntimeFingerprintMeta {
+  runtime_fingerprint: string;
+  electron_version?: string;
+  engine_runtime_abi?: string;
+  app_version?: string;
+}
+
+interface DeltaPatchManifest {
+  schema_version: number;
+  version: string;
+  runtime_fingerprint: string;
+  electron_version?: string;
+  engine_runtime_abi?: string;
+  patch_filename: string;
+  patch_size_bytes: number;
+  patch_sha256: string;
+  raw_total_bytes?: number;
+  file_count?: number;
+  managed_dirs: string[];
+  files: Array<{
+    path: string;
+    sha256: string;
+    size: number;
+  }>;
+}
+
+export function getInstalledAppVersion(): string {
+  try {
+    const pkgPath = path.join(app.getAppPath(), "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+      if (parsed && typeof parsed.version === "string" && parsed.version.trim()) {
+        return parsed.version.trim().replace(/^v/i, "");
+      }
+    }
+  } catch {
+    // Fall back to Electron's app.getVersion()
+  }
+  return String(app.getVersion() || "0.0.0").replace(/^v/i, "");
+}
 
 function parseSemver(v: string | null | undefined): [number, number, number] {
   const clean = String(v || "")
@@ -55,6 +107,10 @@ function parseNotesToHighlights(rawText: string | null): DesktopReleaseNoteItem[
   return out;
 }
 
+function psSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
 export interface UpdaterCallbacks {
   onStatusChanged: (state: UpdateStatusState) => void;
   onBeforeQuitAndInstall: () => Promise<boolean>;
@@ -69,15 +125,19 @@ export class StudioUpdater {
   private initialized = false;
   private startupTimer: NodeJS.Timeout | null = null;
   private periodicTimer: NodeJS.Timeout | null = null;
-  private downloadedSetupPath: string | null = null;
+  private stagedDeltaZipPath: string | null = null;
+  private stagedDeltaManifestPath: string | null = null;
+  private stagedDeltaVersion: string | null = null;
+  private cachedManifestByVersion = new Map<string, DeltaPatchManifest | null>();
   private activeDownloadReq: http.ClientRequest | null = null;
   private autoDownloadTriggeredForVersion: string | null = null;
+  private autoUpdaterUpdateAvailable = false;
 
   constructor(callbacks: UpdaterCallbacks) {
     this.callbacks = callbacks;
     this.state = {
       status: "idle",
-      currentVersion: app.getVersion(),
+      currentVersion: getInstalledAppVersion(),
       availableVersion: null,
       releaseNotes: null,
       releaseTitle: null,
@@ -87,6 +147,8 @@ export class StudioUpdater {
       minRequiredVersion: null,
       autoUpdateEnabled: callbacks.getAutoUpdateEnabled(),
       autoUpdating: false,
+      updateMode: null,
+      patchSizeBytes: null,
       downloadUrl: null,
       percent: 0,
       bytesPerSecond: 0,
@@ -162,14 +224,34 @@ export class StudioUpdater {
     return dir;
   }
 
-  private cleanupStaleInstallers(keepPath?: string): void {
+  private readLocalRuntimeFingerprint(): RuntimeFingerprintMeta | null {
+    try {
+      const fpPath = path.join(process.resourcesPath, "runtime-fingerprint.json");
+      if (!fs.existsSync(fpPath)) return null;
+      const parsed = JSON.parse(fs.readFileSync(fpPath, "utf8"));
+      if (parsed && typeof parsed.runtime_fingerprint === "string" && parsed.runtime_fingerprint.trim()) {
+        return parsed as RuntimeFingerprintMeta;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private cleanupStaleUpdates(keepPaths: string[] = []): void {
     try {
       const dir = this.getUpdatesDir();
+      const keepSet = new Set(keepPaths.filter(Boolean).map((p) => path.resolve(p).toLowerCase()));
       for (const entry of fs.readdirSync(dir)) {
         const full = path.join(dir, entry);
-        if (keepPath && path.resolve(full) === path.resolve(keepPath)) continue;
+        if (keepSet.has(path.resolve(full).toLowerCase())) continue;
         try {
-          fs.unlinkSync(full);
+          const stat = fs.lstatSync(full);
+          if (stat.isDirectory()) {
+            fs.rmSync(full, { recursive: true, force: true });
+          } else {
+            fs.unlinkSync(full);
+          }
         } catch {
           // Ignore locked files
         }
@@ -179,7 +261,7 @@ export class StudioUpdater {
     }
   }
 
-  private fetchTextWithRedirects(urlStr: string, maxHops = 6): Promise<string | null> {
+  private fetchTextWithRedirects(urlStr: string, maxHops = 6, maxBytes = 1_500_000): Promise<string | null> {
     return new Promise((resolve) => {
       const visit = (currentUrl: string, hops: number) => {
         if (hops <= 0) return resolve(null);
@@ -194,7 +276,7 @@ export class StudioUpdater {
           parsed,
           {
             headers: {
-              "User-Agent": `CogniTara-Studio-Updater/${app.getVersion()}`,
+              "User-Agent": `CogniTara-Studio-Updater/${this.state.currentVersion}`,
               Accept: "application/json, text/plain, */*",
             },
             timeout: 15_000,
@@ -214,7 +296,7 @@ export class StudioUpdater {
             res.setEncoding("utf8");
             res.on("data", (chunk) => {
               body += chunk;
-              if (body.length > 256_000) {
+              if (body.length > maxBytes) {
                 req.destroy();
                 resolve(null);
               }
@@ -233,6 +315,51 @@ export class StudioUpdater {
     });
   }
 
+  private async fetchDeltaManifest(version: string): Promise<DeltaPatchManifest | null> {
+    const cleanVer = version.replace(/^v/i, "").trim();
+    if (!cleanVer) return null;
+    if (this.cachedManifestByVersion.has(cleanVer)) {
+      return this.cachedManifestByVersion.get(cleanVer) || null;
+    }
+    const url = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${cleanVer}/patch-manifest.json`;
+    const raw = await this.fetchTextWithRedirects(url, 6, 2_000_000);
+    if (!raw) {
+      this.cachedManifestByVersion.set(cleanVer, null);
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(raw) as DeltaPatchManifest;
+      if (
+        !parsed ||
+        typeof parsed.runtime_fingerprint !== "string" ||
+        typeof parsed.patch_filename !== "string" ||
+        typeof parsed.patch_sha256 !== "string" ||
+        !Array.isArray(parsed.files) ||
+        parsed.files.length === 0
+      ) {
+        this.cachedManifestByVersion.set(cleanVer, null);
+        return null;
+      }
+      this.cachedManifestByVersion.set(cleanVer, parsed);
+      return parsed;
+    } catch {
+      this.cachedManifestByVersion.set(cleanVer, null);
+      return null;
+    }
+  }
+
+  private async probeDeltaCompatibility(version: string): Promise<DeltaPatchManifest | null> {
+    if (process.platform !== "win32" || !app.isPackaged) return null;
+    const localFp = this.readLocalRuntimeFingerprint();
+    if (!localFp) return null;
+    const manifest = await this.fetchDeltaManifest(version);
+    if (!manifest) return null;
+    if (manifest.runtime_fingerprint !== localFp.runtime_fingerprint) {
+      return null;
+    }
+    return manifest;
+  }
+
   public async fetchUpdatePolicy(): Promise<UpdatePolicyInfo | null> {
     const cloudBase = this.callbacks.getCloudUrl().replace(/\/+$/, "");
     const raw = await this.fetchTextWithRedirects(`${cloudBase}/api/v1/updates/policy`);
@@ -243,24 +370,26 @@ export class StudioUpdater {
       const highlights: DesktopReleaseNoteItem[] = Array.isArray(parsed.release_notes)
         ? parsed.release_notes
             .filter((x: any) => x && typeof x.text === "string" && x.text.trim())
-            .map((x: any) => ({
-              tag: (x.tag === "new" || x.tag === "fixed" || x.tag === "improved" ? x.tag : "improved") as
-                | "new"
-                | "improved"
-                | "fixed",
-              text: String(x.text).trim(),
-            }))
+            .map((x: any) => {
+              const rawTag = String(x.tag || x.type || "improved").toLowerCase();
+              const tag: "new" | "improved" | "fixed" =
+                rawTag === "new" || rawTag === "fixed" || rawTag === "improved" ? rawTag : "improved";
+              return {
+                tag,
+                text: String(x.text).trim(),
+              };
+            })
         : [];
       const info: UpdatePolicyInfo = {
-        latest_version: String(parsed.latest_version || app.getVersion()).replace(/^v/i, ""),
+        latest_version: String(parsed.latest_version || this.state.currentVersion).replace(/^v/i, ""),
         min_desktop_version: String(parsed.min_desktop_version || "2.0.0").replace(/^v/i, ""),
         force_update: Boolean(parsed.force_update),
-        update_message: String(parsed.update_message || ""),
+        update_message: String(parsed.update_message || parsed.force_message || ""),
         release_title: String(parsed.release_title || `CogniTara Studio ${parsed.latest_version || ""}`),
         release_date: String(parsed.release_date || ""),
         release_notes: highlights,
         download_url: String(parsed.download_url || ""),
-        release_page_url: String(parsed.release_page_url || ""),
+        release_page_url: String(parsed.release_page_url || parsed.release_url || ""),
         allow_trial_activation: parsed.allow_trial_activation !== false,
         free_trial_days: Math.max(0, Number(parsed.free_trial_days ?? 14)),
       };
@@ -318,6 +447,18 @@ export class StudioUpdater {
         checkedAt: Date.now(),
       });
 
+      // Best-effort probe of delta patch size so UI displays the small download size immediately
+      this.probeDeltaCompatibility(targetVer)
+        .then((manifest) => {
+          if (manifest && this.state.availableVersion === targetVer && this.state.status !== "downloaded") {
+            this.setState({
+              updateMode: "delta",
+              patchSizeBytes: manifest.patch_size_bytes,
+            });
+          }
+        })
+        .catch(() => {});
+
       const autoOn = this.callbacks.getAutoUpdateEnabled();
       if (
         !alreadyActive &&
@@ -356,18 +497,17 @@ export class StudioUpdater {
     return null;
   }
 
-  private downloadCustomSetup(version: string): Promise<{ path: string; sha256: string }> {
-    const cleanVer = version.replace(/^v/i, "").trim();
-    const assetName = `CogniTara-Studio-Setup-${cleanVer}-x64.exe`;
-    const downloadUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${cleanVer}/${assetName}`;
-    const updatesDir = this.getUpdatesDir();
-    const destPath = path.join(updatesDir, assetName);
+  private downloadFileAsset(
+    downloadUrl: string,
+    destPath: string,
+    minBytes = 64 * 1024
+  ): Promise<{ path: string; sha256: string; size: number }> {
     const partPath = `${destPath}.part`;
 
     return new Promise((resolve, reject) => {
       const visit = (currentUrl: string, hops: number) => {
         if (hops <= 0) {
-          return reject(new Error("Too many redirects while downloading custom installer."));
+          return reject(new Error("Too many redirects while downloading update package."));
         }
         let parsed: URL;
         try {
@@ -381,7 +521,7 @@ export class StudioUpdater {
           parsed,
           {
             headers: {
-              "User-Agent": `CogniTara-Studio-Updater/${app.getVersion()}`,
+              "User-Agent": `CogniTara-Studio-Updater/${this.state.currentVersion}`,
               Accept: "application/octet-stream, */*",
             },
           },
@@ -394,12 +534,11 @@ export class StudioUpdater {
             }
             if (status === 404) {
               res.resume();
-              const notFoundErr = new Error("CUSTOM_SETUP_NOT_FOUND");
-              return reject(notFoundErr);
+              return reject(new Error("ASSET_NOT_FOUND"));
             }
             if (status < 200 || status >= 300) {
               res.resume();
-              return reject(new Error(`Installer download failed with HTTP ${status}.`));
+              return reject(new Error(`Update download failed with HTTP ${status}.`));
             }
 
             const total = parseInt(String(res.headers["content-length"] || "0"), 10) || 0;
@@ -429,7 +568,7 @@ export class StudioUpdater {
               transferred += chunk.length;
               hash.update(chunk);
               const now = Date.now();
-              if (now - lastEmit >= 160 || (total > 0 && transferred >= total)) {
+              if (now - lastEmit >= 140 || (total > 0 && transferred >= total)) {
                 const elapsedSec = Math.max(0.05, (now - lastTick) / 1000);
                 const bytesPerSecond = Math.round((transferred - lastBytes) / elapsedSec);
                 const percent =
@@ -456,16 +595,16 @@ export class StudioUpdater {
               out.close(() => {
                 try {
                   const stat = fs.statSync(partPath);
-                  if (stat.size < 1024 * 512) {
+                  if (stat.size < minBytes) {
                     fs.unlinkSync(partPath);
-                    return reject(new Error("Downloaded installer is incomplete."));
+                    return reject(new Error("Downloaded update package is incomplete."));
                   }
                   const sha256 = hash.digest("hex").toLowerCase();
                   if (fs.existsSync(destPath)) {
                     fs.unlinkSync(destPath);
                   }
                   fs.renameSync(partPath, destPath);
-                  resolve({ path: destPath, sha256 });
+                  resolve({ path: destPath, sha256, size: stat.size });
                 } catch (err) {
                   failAndClean(err instanceof Error ? err : new Error(String(err)));
                 }
@@ -490,6 +629,165 @@ export class StudioUpdater {
     });
   }
 
+  private canWriteToInstallDir(installDir: string): boolean {
+    const probeDir = path.join(installDir, "resources");
+    const probeFile = path.join(probeDir, `.ct-write-probe-${process.pid}-${Date.now()}`);
+    try {
+      fs.writeFileSync(probeFile, "ok", "utf8");
+      fs.unlinkSync(probeFile);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private writeDeltaApplyScript(scriptPath: string): void {
+    const psScript = [
+      "param(",
+      "  [Parameter(Mandatory=$true)][int]$ParentPid,",
+      "  [Parameter(Mandatory=$true)][string]$InstallDir,",
+      "  [Parameter(Mandatory=$true)][string]$ZipPath,",
+      "  [Parameter(Mandatory=$true)][string]$ManifestPath,",
+      "  [Parameter(Mandatory=$true)][string]$AppExe,",
+      "  [Parameter(Mandatory=$true)][string]$TargetVersion,",
+      "  [Parameter(Mandatory=$true)][string]$LogPath",
+      ")",
+      "$ErrorActionPreference = 'Stop'",
+      "Add-Type -AssemblyName System.IO.Compression.FileSystem",
+      "function Write-Log([string]$msg) {",
+      "  $ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')",
+      "  Add-Content -Path $LogPath -Value \"[$ts] $msg\" -ErrorAction SilentlyContinue",
+      "}",
+      "function Relaunch-App {",
+      "  try {",
+      "    if (Test-Path $AppExe) {",
+      "      Start-Process -FilePath $AppExe -ArgumentList '--updated' -WorkingDirectory $InstallDir | Out-Null",
+      "    }",
+      "  } catch {",
+      "    Write-Log \"Relaunch error: $($_.Exception.Message)\"",
+      "  }",
+      "}",
+      "Write-Log \"Starting delta update to v$TargetVersion in $InstallDir\"",
+      "# 1. Wait for Electron main process to exit cleanly",
+      "$deadline = (Get-Date).AddSeconds(20)",
+      "while ((Get-Date) -lt $deadline) {",
+      "  if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }",
+      "  Start-Sleep -Milliseconds 200",
+      "}",
+      "Start-Sleep -Milliseconds 300",
+      "# Stop any stray cognitara-engine.exe inside $InstallDir so files are never locked",
+      "$normInstall = $InstallDir.TrimEnd('\\').ToLowerInvariant()",
+      "Get-Process -Name 'cognitara-engine' -ErrorAction SilentlyContinue | ForEach-Object {",
+      "  try {",
+      "    $p = $_.Path",
+      "    if ($p -and $p.ToLowerInvariant().StartsWith($normInstall)) {",
+      "      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue",
+      "    }",
+      "  } catch {}",
+      "}",
+      "Start-Sleep -Milliseconds 250",
+      "$manifest = Get-Content -Path $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json",
+      "$stageDir = Join-Path ([System.IO.Path]::GetTempPath()) (\"ct-delta-stage-\" + [Guid]::NewGuid().ToString('N'))",
+      "$backupDir = Join-Path ([System.IO.Path]::GetTempPath()) (\"ct-delta-backup-\" + [Guid]::NewGuid().ToString('N'))",
+      "try {",
+      "  New-Item -ItemType Directory -Path $stageDir -Force | Out-Null",
+      "  New-Item -ItemType Directory -Path $backupDir -Force | Out-Null",
+      "  [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $stageDir)",
+      "  # 2. Verify SHA-256 of EVERY staged file before modifying $InstallDir",
+      "  $expectedRel = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)",
+      "  foreach ($f in $manifest.files) {",
+      "    $relWin = ($f.path -replace '/', '\\')",
+      "    [void]$expectedRel.Add($relWin)",
+      "    $stagedFile = Join-Path $stageDir $relWin",
+      "    if (-not (Test-Path $stagedFile)) { throw \"Missing staged file: $($f.path)\" }",
+      "    $actual = (Get-FileHash -Path $stagedFile -Algorithm SHA256).Hash.ToLowerInvariant()",
+      "    if ($actual -ne $f.sha256.ToLowerInvariant()) {",
+      "      throw \"Checksum mismatch for $($f.path)\"",
+      "    }",
+      "  }",
+      "  Write-Log \"Verified $($manifest.files.Count) delta files cleanly.\"",
+      "  # 3. Backup existing targets for atomic rollback on failure",
+      "  $backupTargets = @('resources\\app.asar', 'resources\\runtime-fingerprint.json', 'resources\\engine\\cognitara_app.zip')",
+      "  foreach ($md in $manifest.managed_dirs) { $backupTargets += ($md -replace '/', '\\') }",
+      "  foreach ($rel in $backupTargets) {",
+      "    $src = Join-Path $InstallDir $rel",
+      "    if (Test-Path $src) {",
+      "      $dst = Join-Path $backupDir $rel",
+      "      $dstParent = Split-Path -Parent $dst",
+      "      if (-not (Test-Path $dstParent)) { New-Item -ItemType Directory -Path $dstParent -Force | Out-Null }",
+      "      Copy-Item -Path $src -Destination $dst -Recurse -Force",
+      "    }",
+      "  }",
+      "  # 4. Copy verified delta files into $InstallDir with retry for AV locks",
+      "  foreach ($f in $manifest.files) {",
+      "    $relWin = ($f.path -replace '/', '\\')",
+      "    $src = Join-Path $stageDir $relWin",
+      "    $dst = Join-Path $InstallDir $relWin",
+      "    $dstParent = Split-Path -Parent $dst",
+      "    if (-not (Test-Path $dstParent)) { New-Item -ItemType Directory -Path $dstParent -Force | Out-Null }",
+      "    $copied = $false",
+      "    for ($attempt = 1; $attempt -le 6; $attempt++) {",
+      "      try {",
+      "        Copy-Item -Path $src -Destination $dst -Force",
+      "        $copied = $true",
+      "        break",
+      "      } catch {",
+      "        if ($attempt -eq 6) { throw }",
+      "        Start-Sleep -Milliseconds 350",
+      "      }",
+      "    }",
+      "  }",
+      "  # 5. Remove stale files inside managed_dirs (templates, static)",
+      "  foreach ($md in $manifest.managed_dirs) {",
+      "    $mdWin = ($md -replace '/', '\\')",
+      "    $absDir = Join-Path $InstallDir $mdWin",
+      "    if (Test-Path $absDir) {",
+      "      Get-ChildItem -Path $absDir -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {",
+      "        $relItem = $_.FullName.Substring($InstallDir.TrimEnd('\\').Length + 1)",
+      "        if (-not $expectedRel.Contains($relItem)) {",
+      "          Remove-Item -Path $_.FullName -Force -ErrorAction SilentlyContinue",
+      "        }",
+      "      }",
+      "    }",
+      "  }",
+      "  # 6. Best-effort sync of Windows Uninstall DisplayVersion",
+      "  foreach ($regRoot in @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall')) {",
+      "    try {",
+      "      Get-ChildItem $regRoot -ErrorAction SilentlyContinue | ForEach-Object {",
+      "        $props = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue",
+      "        if ($props.DisplayName -and $props.DisplayName.StartsWith('CogniTara Studio')) {",
+      "          Set-ItemProperty -Path $_.PSPath -Name 'DisplayVersion' -Value $TargetVersion -ErrorAction SilentlyContinue",
+      "        }",
+      "      }",
+      "    } catch {}",
+      "  }",
+      "  Write-Log \"Delta update v$TargetVersion applied cleanly. Relaunching Studio.\"",
+      "  Remove-Item -Path $ZipPath -Force -ErrorAction SilentlyContinue",
+      "  Remove-Item -Path $ManifestPath -Force -ErrorAction SilentlyContinue",
+      "} catch {",
+      "  Write-Log \"ERROR applying delta update: $($_.Exception.Message). Rolling back.\"",
+      "  try {",
+      "    if (Test-Path $backupDir) {",
+      "      Get-ChildItem -Path $backupDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {",
+      "        $relBack = $_.FullName.Substring($backupDir.TrimEnd('\\').Length + 1)",
+      "        $restoreDst = Join-Path $InstallDir $relBack",
+      "        $rp = Split-Path -Parent $restoreDst",
+      "        if (-not (Test-Path $rp)) { New-Item -ItemType Directory -Path $rp -Force | Out-Null }",
+      "        Copy-Item -Path $_.FullName -Destination $restoreDst -Force -ErrorAction SilentlyContinue",
+      "      }",
+      "    }",
+      "  } catch {}",
+      "} finally {",
+      "  Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue",
+      "  Remove-Item -Path $backupDir -Recurse -Force -ErrorAction SilentlyContinue",
+      "  Relaunch-App",
+      "}",
+      "",
+    ].join("\r\n");
+
+    fs.writeFileSync(scriptPath, psScript, "utf8");
+  }
+
   public init(): void {
     if (this.initialized) return;
     this.initialized = true;
@@ -510,7 +808,10 @@ export class StudioUpdater {
     });
 
     autoUpdater.on("update-available", (info: UpdateInfo) => {
-      this.downloadedSetupPath = null;
+      this.autoUpdaterUpdateAvailable = true;
+      this.stagedDeltaZipPath = null;
+      this.stagedDeltaManifestPath = null;
+      this.stagedDeltaVersion = null;
       const notesStr = this.normalizeReleaseNotes(info);
       const parsedHighlights =
         this.policy && this.policy.release_notes.length > 0
@@ -537,6 +838,19 @@ export class StudioUpdater {
         checkedAt: Date.now(),
       });
 
+      this.probeDeltaCompatibility(info.version)
+        .then((manifest) => {
+          if (manifest && this.state.availableVersion === info.version && this.state.status !== "downloaded") {
+            this.setState({
+              updateMode: "delta",
+              patchSizeBytes: manifest.patch_size_bytes,
+            });
+          } else if (this.state.availableVersion === info.version && !this.state.updateMode) {
+            this.setState({ updateMode: "differential" });
+          }
+        })
+        .catch(() => {});
+
       const autoOn = this.callbacks.getAutoUpdateEnabled();
       if (app.isPackaged && autoOn && !forced && this.autoDownloadTriggeredForVersion !== info.version) {
         this.autoDownloadTriggeredForVersion = info.version;
@@ -546,6 +860,7 @@ export class StudioUpdater {
     });
 
     autoUpdater.on("update-not-available", (info: UpdateInfo) => {
+      this.autoUpdaterUpdateAvailable = false;
       if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
         this.reconcilePolicyIntoState(this.policy);
         return;
@@ -564,6 +879,7 @@ export class StudioUpdater {
     autoUpdater.on("download-progress", (prog: ProgressInfo) => {
       this.setState({
         status: "downloading",
+        updateMode: this.state.updateMode || "differential",
         percent: Math.max(0, Math.min(100, Math.round(prog.percent * 10) / 10)),
         bytesPerSecond: Math.round(prog.bytesPerSecond || 0),
         transferred: Math.round(prog.transferred || 0),
@@ -577,6 +893,7 @@ export class StudioUpdater {
         status: "downloaded",
         availableVersion: info.version,
         releaseNotes: this.normalizeReleaseNotes(info) || this.state.releaseNotes,
+        updateMode: this.state.updateMode || "differential",
         percent: 100,
         error: null,
       });
@@ -637,7 +954,7 @@ export class StudioUpdater {
       }
       this.setState({
         status: "not-available",
-        availableVersion: app.getVersion(),
+        availableVersion: this.state.currentVersion,
         error: null,
         checkedAt: Date.now(),
       });
@@ -674,70 +991,118 @@ export class StudioUpdater {
       return { ok: false, state: this.getState() };
     }
 
+    // Tier 1 (Primary Fast Path): Small ~4-7 MB Delta Patch ZIP when runtime ABI matches
     if (process.platform === "win32" && targetVer) {
       const cleanVer = targetVer.replace(/^v/i, "").trim();
-      const assetName = `CogniTara-Studio-Setup-${cleanVer}-x64.exe`;
-      const sumsUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${cleanVer}/SHA256SUMS.txt`;
+      const manifest = await this.probeDeltaCompatibility(cleanVer).catch(() => null);
+      if (manifest) {
+        const assetName = path.basename(manifest.patch_filename);
+        const patchUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${cleanVer}/${assetName}`;
+        const sumsUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${cleanVer}/SHA256SUMS.txt`;
+        const updatesDir = this.getUpdatesDir();
+        const destZip = path.join(updatesDir, assetName);
+        const destManifest = path.join(updatesDir, `patch-manifest-${cleanVer}.json`);
 
-      try {
-        this.downloadedSetupPath = null;
-        this.setState({
-          status: "downloading",
-          percent: 0,
-          bytesPerSecond: 0,
-          transferred: 0,
-          total: 0,
-          error: null,
-        });
-
-        const [downloaded, sumsText] = await Promise.all([
-          this.downloadCustomSetup(cleanVer),
-          this.fetchTextWithRedirects(sumsUrl),
-        ]);
-
-        const expectedHash = this.parseExpectedSha256(sumsText, assetName);
-        if (expectedHash && expectedHash !== downloaded.sha256) {
-          try {
-            fs.unlinkSync(downloaded.path);
-          } catch {
-            // ignore
-          }
-          throw new Error("Installer SHA-256 verification failed. Please retry the download.");
-        }
-
-        this.downloadedSetupPath = downloaded.path;
-        this.cleanupStaleInstallers(downloaded.path);
-
-        this.setState({
-          status: "downloaded",
-          availableVersion: cleanVer,
-          percent: 100,
-          bytesPerSecond: 0,
-          error: null,
-        });
-        return { ok: true, state: this.getState() };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg !== "CUSTOM_SETUP_NOT_FOUND") {
-          const isOffline = /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(msg);
+        try {
+          this.stagedDeltaZipPath = null;
+          this.stagedDeltaManifestPath = null;
+          this.stagedDeltaVersion = null;
           this.setState({
-            status: isOffline ? "offline" : "error",
-            autoUpdating: false,
-            error: isOffline ? "Connection interrupted while downloading update. Please retry." : msg,
+            status: "downloading",
+            updateMode: "delta",
+            patchSizeBytes: manifest.patch_size_bytes,
+            percent: 0,
+            bytesPerSecond: 0,
+            transferred: 0,
+            total: manifest.patch_size_bytes,
+            error: null,
           });
-          return { ok: false, state: this.getState() };
+
+          const [downloaded, sumsText] = await Promise.all([
+            this.downloadFileAsset(patchUrl, destZip, 64 * 1024),
+            this.fetchTextWithRedirects(sumsUrl),
+          ]);
+
+          if (downloaded.sha256 !== manifest.patch_sha256.toLowerCase()) {
+            try {
+              fs.unlinkSync(downloaded.path);
+            } catch {
+              // ignore
+            }
+            throw new Error("Delta patch checksum verification failed against manifest. Please retry.");
+          }
+
+          const expectedFromSums = this.parseExpectedSha256(sumsText, assetName);
+          if (expectedFromSums && expectedFromSums !== downloaded.sha256) {
+            try {
+              fs.unlinkSync(downloaded.path);
+            } catch {
+              // ignore
+            }
+            throw new Error("Delta patch checksum verification failed against SHA256SUMS. Please retry.");
+          }
+
+          fs.writeFileSync(destManifest, JSON.stringify(manifest, null, 2), "utf8");
+          this.stagedDeltaZipPath = downloaded.path;
+          this.stagedDeltaManifestPath = destManifest;
+          this.stagedDeltaVersion = cleanVer;
+          this.cleanupStaleUpdates([downloaded.path, destManifest]);
+
+          this.setState({
+            status: "downloaded",
+            availableVersion: cleanVer,
+            updateMode: "delta",
+            patchSizeBytes: downloaded.size,
+            transferred: downloaded.size,
+            total: downloaded.size,
+            percent: 100,
+            bytesPerSecond: 0,
+            error: null,
+          });
+          return { ok: true, state: this.getState() };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg !== "ASSET_NOT_FOUND") {
+            const isOffline = /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(msg);
+            this.setState({
+              status: isOffline ? "offline" : "error",
+              autoUpdating: false,
+              error: isOffline ? "Connection interrupted while downloading delta update. Please retry." : msg,
+            });
+            return { ok: false, state: this.getState() };
+          }
+          // Fall through cleanly to Tier 2 blockmap differential if patch asset is absent
         }
-        // Fallback to standard electron-updater only if custom Setup asset does not exist on the release
       }
     }
 
+    // Tier 2 (Secondary Path): Silent blockmap differential via electron-updater (zero setup wizard)
     try {
-      this.setState({ status: "downloading", percent: 0, error: null });
+      this.stagedDeltaZipPath = null;
+      this.stagedDeltaManifestPath = null;
+      this.stagedDeltaVersion = null;
+      this.setState({
+        status: "downloading",
+        updateMode: "differential",
+        percent: 0,
+        bytesPerSecond: 0,
+        transferred: 0,
+        total: 0,
+        error: null,
+      });
+      if (!this.autoUpdaterUpdateAvailable) {
+        await autoUpdater.checkForUpdates();
+      }
       await autoUpdater.downloadUpdate();
       return { ok: true, state: this.getState() };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.setState({ status: "error", autoUpdating: false, error: msg });
+      const isOffline = /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|net::/i.test(msg);
+      this.setState({
+        status: isOffline ? "offline" : "error",
+        autoUpdating: false,
+        error: isOffline ? "Connection interrupted while downloading update. Please retry." : msg,
+      });
       return { ok: false, state: this.getState() };
     }
   }
@@ -751,40 +1116,112 @@ export class StudioUpdater {
       return { ok: false, canceled: true };
     }
 
-    const customSetup = this.downloadedSetupPath;
-    if (customSetup && fs.existsSync(customSetup)) {
-      setTimeout(async () => {
+    // Tier 1: Apply small delta patch silently in-place and relaunch Studio immediately
+    if (
+      process.platform === "win32" &&
+      this.stagedDeltaZipPath &&
+      this.stagedDeltaManifestPath &&
+      fs.existsSync(this.stagedDeltaZipPath) &&
+      fs.existsSync(this.stagedDeltaManifestPath)
+    ) {
+      const updatesDir = this.getUpdatesDir();
+      const scriptPath = path.join(updatesDir, "apply_delta_patch.ps1");
+      const logPath = path.join(updatesDir, "delta_update.log");
+      const installDir = path.dirname(process.execPath);
+      const appExe = process.execPath;
+      const targetVer = this.stagedDeltaVersion || this.state.availableVersion || this.state.currentVersion;
+      const zipPath = this.stagedDeltaZipPath;
+      const manifestPath = this.stagedDeltaManifestPath;
+
+      this.writeDeltaApplyScript(scriptPath);
+      const directWrite = this.canWriteToInstallDir(installDir);
+
+      setTimeout(() => {
         try {
-          // ShellExecute handles both standard and UAC-elevated custom Tauri v2 Setup cleanly on Windows
-          const openErr = await shell.openPath(customSetup);
-          if (openErr) {
-            const child = spawn(customSetup, [], {
-              detached: true,
-              stdio: "ignore",
-              windowsHide: false,
-            });
+          if (directWrite) {
+            const child = spawn(
+              "powershell.exe",
+              [
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+                scriptPath,
+                "-ParentPid",
+                String(process.pid),
+                "-InstallDir",
+                installDir,
+                "-ZipPath",
+                zipPath,
+                "-ManifestPath",
+                manifestPath,
+                "-AppExe",
+                appExe,
+                "-TargetVersion",
+                targetVer,
+                "-LogPath",
+                logPath,
+              ],
+              {
+                detached: true,
+                stdio: "ignore",
+                windowsHide: true,
+              }
+            );
+            child.unref();
+          } else {
+            // Program Files install: request one clean UAC elevation using UTF-16LE -EncodedCommand
+            const argListExpr = [
+              "'-NoProfile'",
+              "'-NonInteractive'",
+              "'-ExecutionPolicy'",
+              "'Bypass'",
+              "'-WindowStyle'",
+              "'Hidden'",
+              "'-File'",
+              psSingleQuote(scriptPath),
+              "'-ParentPid'",
+              psSingleQuote(String(process.pid)),
+              "'-InstallDir'",
+              psSingleQuote(installDir),
+              "'-ZipPath'",
+              psSingleQuote(zipPath),
+              "'-ManifestPath'",
+              psSingleQuote(manifestPath),
+              "'-AppExe'",
+              psSingleQuote(appExe),
+              "'-TargetVersion'",
+              psSingleQuote(targetVer),
+              "'-LogPath'",
+              psSingleQuote(logPath),
+            ].join(", ");
+            const elevateCmd = `Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @(${argListExpr})`;
+            const encoded = Buffer.from(elevateCmd, "utf16le").toString("base64");
+            const child = spawn(
+              "powershell.exe",
+              ["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+              {
+                detached: true,
+                stdio: "ignore",
+                windowsHide: true,
+              }
+            );
             child.unref();
           }
         } catch {
-          try {
-            const child = spawn(customSetup, [], {
-              detached: true,
-              stdio: "ignore",
-              windowsHide: false,
-            });
-            child.unref();
-          } catch {
-            // Best effort
-          }
+          // Best effort
         }
         setTimeout(() => {
           app.exit(0);
-        }, 300);
+        }, 280);
       }, 220);
       return { ok: true };
     }
 
-    // Fallback: silent install + auto-relaunch so the legacy gray NSIS dialog is never shown
+    // Tier 2: Silent in-place install + automatic relaunch via electron-updater (zero installer wizard)
     setTimeout(() => {
       autoUpdater.quitAndInstall(true, true);
     }, 250);

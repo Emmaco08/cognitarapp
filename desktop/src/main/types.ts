@@ -138,6 +138,8 @@ export interface UpdateStatusState {
   minRequiredVersion?: string | null;
   autoUpdateEnabled?: boolean;
   autoUpdating?: boolean;
+  updateMode?: "delta" | "differential" | "full" | null;
+  patchSizeBytes?: number | null;
   downloadUrl?: string | null;
   percent: number;
   bytesPerSecond: number;

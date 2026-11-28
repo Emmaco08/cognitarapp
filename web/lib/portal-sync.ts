@@ -1,5 +1,6 @@
 import zlib from "node:zlib";
 import { getSql } from "./db";
+import { ensurePortalAuthoringSchema } from "./portal-schema";
 
 export interface GradingRule {
   grade_label: string;
@@ -131,6 +132,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
     throw new Error("The backup file is not a valid SQLite exam.db database.");
   }
 
+  await ensurePortalAuthoringSchema();
   const SQL = await loadSqlJs();
   const db = new SQL.Database(new Uint8Array(sqliteBuf));
   const sql = getSql();
@@ -233,12 +235,19 @@ export async function syncSqliteBufferToOnlinePortal(params: {
     // 3. Teachers + class assignments
     const teacherRows = querySqliteTable(db, "SELECT * FROM teachers");
     const tcaRows = querySqliteTable(db, "SELECT teacher_id, class_name, specialisation FROM teacher_class_assignments");
-    const tcaMap = new Map<number, { classes: Set<string>; specs: Set<string> }>();
+    const tcaMap = new Map<number, { classes: Set<string>; specs: Set<string>; byClass: Record<string, Set<string>> }>();
     for (const row of tcaRows) {
       const tid = Number(row.teacher_id);
-      if (!tcaMap.has(tid)) tcaMap.set(tid, { classes: new Set(), specs: new Set() });
-      if (row.class_name) tcaMap.get(tid)!.classes.add(String(row.class_name).trim());
-      if (row.specialisation) tcaMap.get(tid)!.specs.add(String(row.specialisation).trim());
+      if (!tcaMap.has(tid)) tcaMap.set(tid, { classes: new Set(), specs: new Set(), byClass: {} });
+      const entry = tcaMap.get(tid)!;
+      const cName = row.class_name ? String(row.class_name).trim() : "";
+      const sName = row.specialisation ? String(row.specialisation).trim() : "";
+      if (cName) {
+        entry.classes.add(cName);
+        if (!entry.byClass[cName]) entry.byClass[cName] = new Set();
+        entry.byClass[cName].add(sName || "General");
+      }
+      if (sName) entry.specs.add(sName);
     }
 
     const cleanTeachers = teacherRows
@@ -255,6 +264,11 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           ...parseJsonOrCsvList(t.specialisations),
           ...(tcaMap.get(tid)?.specs || []),
         ]);
+        const byClassObj: Record<string, string[]> = {};
+        const rawByClass = tcaMap.get(tid)?.byClass || {};
+        for (const [k, v] of Object.entries(rawByClass)) {
+          byClassObj[k] = Array.from(v);
+        }
         return {
           local_id: tid,
           username: String(t.username).trim(),
@@ -263,6 +277,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           primary_class: String(t.class || "").trim(),
           classes_json: Array.from(clsSet),
           specialisations_json: Array.from(specSet),
+          specialisations_by_class_json: byClassObj,
           class_teacher_of: String(t.class_teacher_of || "").trim(),
         };
       });
@@ -271,15 +286,18 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       await sql`
         INSERT INTO portal_teachers (
           school_id, local_id, username, password_hash, full_name,
-          primary_class, classes_json, specialisations_json, class_teacher_of, created_online, updated_at
+          primary_class, classes_json, specialisations_json, specialisations_by_class_json,
+          class_teacher_of, created_online, updated_at
         )
         SELECT
           ${schoolId}::uuid, x.local_id, x.username, x.password_hash, x.full_name,
-          x.primary_class, x.classes_json, x.specialisations_json, x.class_teacher_of, FALSE, NOW()
+          x.primary_class, x.classes_json, x.specialisations_json, x.specialisations_by_class_json,
+          x.class_teacher_of, FALSE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
           AS x(
             local_id int, username text, password_hash text, full_name text,
-            primary_class text, classes_json jsonb, specialisations_json jsonb, class_teacher_of text
+            primary_class text, classes_json jsonb, specialisations_json jsonb,
+            specialisations_by_class_json jsonb, class_teacher_of text
           )
         ON CONFLICT (school_id, local_id) DO UPDATE SET
           username = EXCLUDED.username,
@@ -288,6 +306,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           primary_class = EXCLUDED.primary_class,
           classes_json = EXCLUDED.classes_json,
           specialisations_json = EXCLUDED.specialisations_json,
+          specialisations_by_class_json = EXCLUDED.specialisations_by_class_json,
           class_teacher_of = EXCLUDED.class_teacher_of,
           updated_at = NOW()
       `;
@@ -648,6 +667,7 @@ export async function syncLatestCloudBackupToPortal(schoolId: string, backupId?:
  * so Desktop Studio can pull and merge them straight into local `exam.db`.
  */
 export async function exportOnlinePortalDelta(schoolId: string) {
+  await ensurePortalAuthoringSchema();
   const sql = getSql();
   const schoolRows = await sql`
     SELECT online_synced_at
@@ -716,7 +736,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     syncedAt
       ? sql`
           SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
-                 option1, option2, option3, option4, answer, explanation, display_order, mandatory
+                 option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory
           FROM portal_questions
           WHERE school_id = ${schoolId}::uuid
             AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
@@ -724,7 +744,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
         `
       : sql`
           SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
-                 option1, option2, option3, option4, answer, explanation, display_order, mandatory
+                 option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory
           FROM portal_questions
           WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
           ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
@@ -762,7 +782,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
           ORDER BY exam_local_id ASC, section_order ASC, local_id ASC
         `,
         sql`
-          SELECT local_id, exam_local_id, section_local_id, group_name, group_type, group_content, instruction_text, display_order
+          SELECT local_id, exam_local_id, section_local_id, group_name, group_type, group_content, instruction_text, group_image_data, display_order
           FROM portal_exam_groups
           WHERE school_id = ${schoolId}::uuid
             AND exam_local_id = ANY(${affectedExamIds}::int[])

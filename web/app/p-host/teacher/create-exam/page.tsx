@@ -1,26 +1,39 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CtIco } from "@/components/portal/CtIco";
 import { OfflineSchoolMeta, showCtToast, TeacherShell } from "@/components/portal/OfflineShell";
+
+function formatSubjectTag(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/\s+/g, "_")
+    .replace(/[^A-Z0-9_]/g, "")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+}
 
 export default function TeacherCreateExamPage() {
   const router = useRouter();
   const [school, setSchool] = useState<OfflineSchoolMeta | null>(null);
   const [teacherName, setTeacherName] = useState("Teacher");
   const [classes, setClasses] = useState<string[]>(["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"]);
+  const [specByClass, setSpecByClass] = useState<Record<string, string[]>>({});
+  const [schoolPolicy, setSchoolPolicy] = useState<{ max_warnings: number; anti_cheating_profile: string }>({
+    max_warnings: 5,
+    anti_cheating_profile: "medium",
+  });
 
   const [name, setName] = useState("");
   const [targetClass, setTargetClass] = useState("");
   const [specialisation, setSpecialisation] = useState("General");
-  const [subjectTag, setSubjectTag] = useState("General");
+  const [subjectTag, setSubjectTag] = useState("GENERAL");
   const [duration, setDuration] = useState(60);
-  const [calculatorType, setCalculatorType] = useState<"none" | "basic" | "scientific">("none");
-  const [resultPolicy, setResultPolicy] = useState<"immediate" | "withheld">("immediate");
-  const [active, setActive] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [calculatorType, setCalculatorType] = useState<"none" | "simple" | "advanced">("none");
+  const [active, setActive] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     fetch("/api/v1/portal/exams", { credentials: "include" })
@@ -35,34 +48,63 @@ export default function TeacherCreateExamPage() {
         if (!json?.ok) return;
         setSchool(json.school);
         setTeacherName(json.teacher?.full_name || json.teacher?.username || "Teacher");
-        if (Array.isArray(json.classes) && json.classes.length) setClasses(json.classes);
-        if (json.school_policy?.default_result_visibility === "withheld") {
-          setResultPolicy("withheld");
+        if (json.school_policy) {
+          setSchoolPolicy({
+            max_warnings: Number(json.school_policy.max_warnings || 5),
+            anti_cheating_profile: String(json.school_policy.anti_cheating_profile || "medium"),
+          });
         }
+        const clsList: string[] = Array.isArray(json.classes) && json.classes.length ? json.classes : classes;
+        setClasses(clsList);
+        const map: Record<string, string[]> =
+          json.specialisations_by_class && typeof json.specialisations_by_class === "object"
+            ? json.specialisations_by_class
+            : {};
+        setSpecByClass(map);
+        const firstCls = clsList[0] || "";
+        setTargetClass(firstCls);
+        const firstSpecs = map[firstCls] && map[firstCls].length ? map[firstCls] : ["General"];
+        setSpecialisation(firstSpecs[0]);
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const availableSpecs = useMemo(() => {
+    if (!targetClass) return ["General"];
+    const list = specByClass[targetClass];
+    return Array.isArray(list) && list.length ? list : ["General"];
+  }, [targetClass, specByClass]);
+
+  const handleClassChange = (nextClass: string) => {
+    setTargetClass(nextClass);
+    const list = specByClass[nextClass];
+    const nextSpecs = Array.isArray(list) && list.length ? list : ["General"];
+    setSpecialisation(nextSpecs[0]);
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !targetClass) {
-      showCtToast("Enter an exam title and select a target class.", "bad");
+      showCtToast("Enter exam name and target class.", "bad");
       return;
     }
-    setBusy(true);
+    setSubmitting(true);
     try {
+      const cleanSubject = formatSubjectTag(subjectTag) || "GENERAL";
       const res = await fetch("/api/v1/portal/exams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
           name: name.trim(),
+          target_class: targetClass,
           exam_class: targetClass,
-          specialisation: specialisation === "General" ? "" : specialisation,
-          subject_tag: subjectTag.trim() || "General",
-          duration: Number(duration || 60),
+          specialisation_tag: specialisation || "General",
+          specialisation: specialisation || "General",
+          subject_tag: cleanSubject,
+          duration: Math.max(1, Number(duration || 60)),
           calculator_type: calculatorType,
-          result_release_policy: resultPolicy,
           active,
         }),
       });
@@ -71,247 +113,231 @@ export default function TeacherCreateExamPage() {
         showCtToast(json.message || "Could not create exam.", "bad");
         return;
       }
-      showCtToast("Exam created. Add your questions next.", "ok");
-      router.push(`/teacher/exam/${json.exam.local_id}/questions`);
+      showCtToast(json.message || `Exam "${name.trim()}" created.`, "ok");
+      router.push(json.redirect || `/teacher/exam/${json.exam.local_id}/settings`);
     } catch {
       showCtToast("Connection error while creating exam.", "bad");
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
 
+  const calcLabel =
+    calculatorType === "simple"
+      ? "Simple Calculator"
+      : calculatorType === "advanced"
+      ? "Advanced Calculator"
+      : "Disabled";
+
   return (
     <div className="ct-app tc-studio">
-      <TeacherShell active="add_exam" crumb="Create Exam" school={school} username={teacherName}>
-        <header className="tc-head">
-          <div className="tc-head__txt">
-            <span className="tc-eyebrow">Assessment Authoring</span>
-            <h1>Create New Exam</h1>
-            <p>Configure audience visibility, timing, and tools. You will add sections and questions right after saving.</p>
-          </div>
-          <div className="tc-head__actions">
-            <Link href="/teacher" className="tc-btn tc-btn--secondary">
-              <CtIco name="i-arrow-left" className="ct-ico--sm" />
-              Back to Dashboard
-            </Link>
-          </div>
-        </header>
-
-        <div className="tc-grid-form">
-          <section className="tc-card">
-            <div className="tc-card__head">
-              <div className="tc-card__title">
-                <h2>Exam Configuration</h2>
-                <p>Core metadata, class targeting, and student tool permissions</p>
-              </div>
-              <span className="tc-pill">Step 1 of 3</span>
+      <TeacherShell active="create" crumb="Create Exam" school={school} username={teacherName}>
+        <div className="es-wrap">
+          <header className="es-head">
+            <div className="es-head__copy">
+              <span className="es-head__eyebrow">New Assessment</span>
+              <h1>Create New Examination</h1>
+              <p>Configure class scope, timing, calculator policy, and initial section setup.</p>
             </div>
-            <div className="tc-card__body">
-              <form onSubmit={handleSubmit} className="tc-form-grid">
-                <div className="tc-field">
-                  <label className="tc-label" htmlFor="examNameInput">Examination Title</label>
-                  <input
-                    id="examNameInput"
-                    type="text"
-                    className="tc-input tc-input--lg"
-                    placeholder="e.g., Mathematics Mid-Term Assessment"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="tc-form-row2">
-                  <div className="tc-field">
-                    <label className="tc-label" htmlFor="targetClass">Target Class</label>
-                    <select
-                      id="targetClass"
-                      className="tc-select tc-select--lg"
-                      value={targetClass}
-                      onChange={(e) => setTargetClass(e.target.value)}
-                      required
-                    >
-                      <option value="">Select class...</option>
-                      {classes.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="tc-field">
-                    <label className="tc-label" htmlFor="specialisationTag">Specialisation Scope</label>
-                    <select
-                      id="specialisationTag"
-                      className="tc-select tc-select--lg"
-                      value={specialisation}
-                      onChange={(e) => setSpecialisation(e.target.value)}
-                    >
-                      <option value="General">General (All students in class)</option>
-                      <option value="Science">Science</option>
-                      <option value="Art">Arts / Humanities</option>
-                      <option value="Commercial">Commercial / Business</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="tc-form-row2">
-                  <div className="tc-field">
-                    <label className="tc-label" htmlFor="subjectTagInput">Subject Tag</label>
-                    <input
-                      id="subjectTagInput"
-                      type="text"
-                      className="tc-input tc-input--lg"
-                      placeholder="e.g., Mathematics, Physics, English"
-                      value={subjectTag}
-                      onChange={(e) => setSubjectTag(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="tc-field">
-                    <label className="tc-label" htmlFor="durationInput">Duration (minutes)</label>
-                    <input
-                      id="durationInput"
-                      type="number"
-                      className="tc-input tc-input--lg tc-mono"
-                      min={1}
-                      max={360}
-                      value={duration}
-                      onChange={(e) => setDuration(Number(e.target.value))}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="tc-form-row2">
-                  <div className="tc-field">
-                    <label className="tc-label" htmlFor="calculatorTypeSelect">On-Screen Calculator</label>
-                    <select
-                      id="calculatorTypeSelect"
-                      className="tc-select tc-select--lg"
-                      value={calculatorType}
-                      onChange={(e) => setCalculatorType(e.target.value as "none" | "basic" | "scientific")}
-                    >
-                      <option value="none">Disabled (No calculator)</option>
-                      <option value="basic">Simple Calculator</option>
-                      <option value="scientific">Scientific Calculator</option>
-                    </select>
-                  </div>
-                  <div className="tc-field">
-                    <label className="tc-label" htmlFor="resultPolicySelect">Result Visibility</label>
-                    <select
-                      id="resultPolicySelect"
-                      className="tc-select tc-select--lg"
-                      value={resultPolicy}
-                      onChange={(e) => setResultPolicy(e.target.value as "immediate" | "withheld")}
-                    >
-                      <option value="immediate">Immediate score on submission</option>
-                      <option value="withheld">Withheld until released</option>
-                    </select>
-                  </div>
-                </div>
-
-                <label className="tc-switch">
-                  <span className="tc-switch__txt">
-                    <strong>Publish as Active Immediately</strong>
-                    <span>Allow eligible students to see and begin this exam right away.</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={active}
-                    onChange={(e) => setActive(e.target.checked)}
-                  />
-                </label>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    flexWrap: "wrap",
-                    paddingTop: 6,
-                    borderTop: "1px solid var(--tc-line)",
-                  }}
-                >
-                  <Link href="/teacher" className="tc-btn tc-btn--ghost">
-                    Cancel
-                  </Link>
-                  <button type="submit" className="tc-btn tc-btn--primary tc-btn--lg" disabled={busy}>
-                    {busy ? "Creating..." : "Create Exam & Continue"}
-                    <CtIco name="i-arrow-right" className="ct-ico--sm" />
-                  </button>
-                </div>
-              </form>
+            <div className="es-head__actions">
+              <Link href="/teacher/import-exam" className="es-btn es-btn--secondary">
+                <CtIco name="i-upload" className="ct-ico--sm" />
+                Import CSV
+              </Link>
+              <Link href="/teacher" className="es-btn es-btn--secondary">
+                <CtIco name="i-arrow-left" className="ct-ico--sm" />
+                Back to Dashboard
+              </Link>
             </div>
-          </section>
+          </header>
 
-          <aside style={{ display: "grid", gap: 20 }}>
-            <section className="tc-card">
-              <div className="tc-card__head">
-                <div className="tc-card__title">
-                  <h3>Audience Visibility</h3>
-                  <p>Class and stream visibility preview</p>
+          <div className="tc-grid-form">
+            <section className="es-card">
+              <div className="es-card__head">
+                <div className="es-card__title">
+                  <CtIco name="i-file-plus" className="ct-ico--sm" />
+                  <h2>Exam Configuration</h2>
                 </div>
-                <span className={`tc-pill ${!targetClass ? "" : specialisation === "General" ? "tc-pill--ok" : "tc-pill--accent"}`}>
-                  {!targetClass ? "Pending" : specialisation === "General" ? "General" : "Restricted"}
-                </span>
+                <span className="es-card__meta">Step 1 of 3</span>
               </div>
-              <div className="tc-card__body" style={{ display: "grid", gap: 14 }}>
-                <div className={`tc-callout${specialisation !== "General" ? " tc-callout--accent" : ""}`}>
-                  <strong>
-                    {!targetClass
-                      ? "Select a Target Class"
-                      : specialisation === "General"
-                        ? `Visible to All ${targetClass} Students`
-                        : `Restricted to ${specialisation} Stream`}
-                  </strong>
-                  <p>
-                    {!targetClass
-                      ? "Choose a class to preview student visibility rules for this examination."
-                      : specialisation === "General"
-                        ? `Every approved student in ${targetClass} across all streams will see this exam on their portal.`
-                        : `Only ${specialisation} students in ${targetClass} will be able to access this exam.`}
+              <div className="es-card__body">
+                <form onSubmit={handleCreate}>
+                  <div className="es-grid-2">
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="createExamName">Exam Name</label>
+                      <input
+                        id="createExamName"
+                        type="text"
+                        className="es-input"
+                        placeholder="e.g., Mathematics Mid-Term Assessment"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="createTargetClass">Target Class</label>
+                      <select
+                        id="createTargetClass"
+                        className="es-input"
+                        value={targetClass}
+                        onChange={(e) => handleClassChange(e.target.value)}
+                        required
+                      >
+                        <option value="">Select class</option>
+                        {classes.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="es-grid-3" style={{ marginTop: 16 }}>
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="createDuration">Duration (min)</label>
+                      <input
+                        id="createDuration"
+                        type="number"
+                        className="es-input tc-mono"
+                        min={1}
+                        max={360}
+                        value={duration}
+                        onChange={(e) => setDuration(Number(e.target.value))}
+                        required
+                      />
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="createSpec">Specialisation</label>
+                      <select
+                        id="createSpec"
+                        className="es-input"
+                        value={specialisation}
+                        onChange={(e) => setSpecialisation(e.target.value)}
+                        required
+                      >
+                        {availableSpecs.map((sp) => (
+                          <option key={sp} value={sp}>
+                            {sp}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="es-hint">Only specialisations assigned to this class</span>
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="createSubject">Subject</label>
+                      <input
+                        id="createSubject"
+                        type="text"
+                        className="es-input"
+                        style={{ textTransform: "uppercase" }}
+                        placeholder="e.g., MATHEMATICS"
+                        value={subjectTag}
+                        onChange={(e) => setSubjectTag(e.target.value)}
+                        onBlur={(e) => setSubjectTag(formatSubjectTag(e.target.value) || "GENERAL")}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="es-grid-3" style={{ marginTop: 16 }}>
+                    <div className="es-field">
+                      <label className="es-label">Anti-Cheating &amp; Warnings</label>
+                      <div className="es-readonly">
+                        <CtIco name="i-lock" className="ct-ico--xs" />
+                        <span>Governed by School Settings</span>
+                      </div>
+                      <span className="es-hint">
+                        Max {schoolPolicy.max_warnings} warnings · {schoolPolicy.anti_cheating_profile} profile
+                      </span>
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label" htmlFor="createCalc">Calculator</label>
+                      <select
+                        id="createCalc"
+                        className="es-input"
+                        value={calculatorType}
+                        onChange={(e) => setCalculatorType(e.target.value as "none" | "simple" | "advanced")}
+                      >
+                        <option value="none">None</option>
+                        <option value="simple">Simple Calculator</option>
+                        <option value="advanced">Advanced Calculator</option>
+                      </select>
+                    </div>
+                    <div className="es-field">
+                      <label className="es-label">Exam Status</label>
+                      <label className="es-check-row">
+                        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+                        <span>Active (visible to students)</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="es-form-foot" style={{ justifyContent: "space-between" }}>
+                    <Link href="/teacher" className="es-btn es-btn--secondary">
+                      Cancel
+                    </Link>
+                    <button type="submit" className="es-btn es-btn--primary" disabled={submitting}>
+                      <CtIco name="i-plus" className="ct-ico--sm" />
+                      {submitting ? "Creating Exam..." : "Create Exam & Configure Sections"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </section>
+
+            {/* Right Rail: Live Audience Visibility Preview & 3-Step Workflow (Exact Offline Parity) */}
+            <aside style={{ display: "grid", gap: 16, alignContent: "start" }}>
+              <section className="es-card">
+                <div className="es-card__head">
+                  <div className="es-card__title">
+                    <CtIco name="i-eye" className="ct-ico--sm" />
+                    <h2>Audience Preview</h2>
+                  </div>
+                  <span className="stat-chip">{active ? "Live" : "Draft"}</span>
+                </div>
+                <div className="es-card__body" style={{ display: "grid", gap: 10 }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ct-ink)" }}>
+                    {name.trim() || "Untitled Examination"}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    <span className="stat-chip">{targetClass || "No class"}</span>
+                    <span className="stat-chip">{specialisation || "General"}</span>
+                    <span className="stat-chip">{formatSubjectTag(subjectTag) || "GENERAL"}</span>
+                    <span className="stat-chip">{duration || 60} min</span>
+                    <span className="stat-chip">Calc: {calcLabel}</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--ct-ink-2)", lineHeight: 1.55 }}>
+                    {active
+                      ? "Students in the selected class and specialisation will see this paper immediately."
+                      : "Saved as draft until you finish adding sections and questions, then activate."}
                   </p>
                 </div>
-                <p style={{ margin: 0, fontSize: 12, lineHeight: 1.55, color: "var(--tc-ink-3)" }}>
-                  <strong>General</strong> papers appear for every approved student in the chosen class. Picking a department specialisation limits visibility strictly to that stream.
-                </p>
-              </div>
-            </section>
+              </section>
 
-            <section className="tc-card">
-              <div className="tc-card__head">
-                <div className="tc-card__title">
-                  <h3>Authoring Workflow</h3>
-                  <p>What happens next</p>
-                </div>
-              </div>
-              <div className="tc-steps">
-                <div className="tc-step">
-                  <span className="tc-step__num">01</span>
-                  <div>
-                    <strong>Configure Paper</strong>
-                    <span>Set class scope, subject tag, timing, and calculator availability.</span>
+              <section className="es-card">
+                <div className="es-card__head">
+                  <div className="es-card__title">
+                    <CtIco name="i-layers" className="ct-ico--sm" />
+                    <h2>Authoring Workflow</h2>
                   </div>
                 </div>
-                <div className="tc-step">
-                  <span className="tc-step__num">02</span>
-                  <div>
-                    <strong>Add Sections &amp; Questions</strong>
-                    <span>Author MCQ items, passages, LaTeX math, or import JSON/CSV banks.</span>
-                  </div>
+                <div className="es-card__body">
+                  <ol style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 9, fontSize: 13, color: "var(--ct-ink-2)" }}>
+                    <li>
+                      <strong style={{ color: "var(--ct-ink)" }}>Configure exam metadata</strong> and auto-provision your first ready section.
+                    </li>
+                    <li>
+                      <strong style={{ color: "var(--ct-ink)" }}>Manage sections &amp; passages</strong> with per-section randomization and question caps.
+                    </li>
+                    <li>
+                      <strong style={{ color: "var(--ct-ink)" }}>Author or CSV-import questions</strong> with KaTeX math, chemistry, and diagrams.
+                    </li>
+                  </ol>
                 </div>
-                <div className="tc-step">
-                  <span className="tc-step__num">03</span>
-                  <div>
-                    <strong>Monitor &amp; Analyze</strong>
-                    <span>Track live attempts, grade distribution rings, and item error rates.</span>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </aside>
+              </section>
+            </aside>
+          </div>
         </div>
       </TeacherShell>
     </div>
