@@ -146,11 +146,11 @@
           <span class="onb__hl" id="onbHl" aria-hidden="true"></span>
           <ol class="onb__steps" id="onbSteps">
             <li data-step="0"><b><span>1</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Welcome</strong><em>What CogniTara does</em></span></li>
-            <li data-step="1"><b><span>2</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Cloud account</strong><em>Verify email via OTP</em></span></li>
-            <li data-step="2"><b><span>3</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Your school</strong><em>Name, logo and term</em></span></li>
+            <li data-step="1"><b><span>2</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>School account</strong><em>Register &amp; verify email</em></span></li>
+            <li data-step="2"><b><span>3</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Branding &amp; term</strong><em>Logo, session &amp; exam.db</em></span></li>
             <li data-step="3"><b><span>4</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Licence</strong><em>Activate this computer</em></span></li>
             <li data-step="4"><b><span>5</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>School network</strong><em>How students connect</em></span></li>
-            <li data-step="5"><b><span>6</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Super admin</strong><em>Your account and recovery</em></span></li>
+            <li data-step="5"><b><span>6</span><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></b><span><strong>Admin login</strong><em>Portal username &amp; recovery</em></span></li>
           </ol>
         </div>
         <div class="onb__eta"><span class="onb__eta-ring"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle class="onb__eta-val" id="onbEta" cx="18" cy="18" r="15" pathLength="100"/></svg></span><span><strong id="onbEtaText">About 3 minutes left</strong><em>Your progress is saved as you go</em></span></div>
@@ -165,9 +165,9 @@
           <article class="pane" data-pane="0">
             <div class="welcome">
               <div class="welcome__copy">
-                <p class="onb-version-note rv">CogniTara Studio 2.9.0</p>
+                <p class="onb-version-note rv">CogniTara Studio 2.9.1</p>
                 <h1 class="kinetic">Your exam hall, running from one computer</h1>
-                <p class="lede rv">This PC becomes your school's exam server. Students write on any laptop, desktop or tablet on the school Wi‑Fi or network cable. No internet needed during exams.</p>
+                <p class="lede rv">This PC becomes your school's exam server. Students write on any laptop, desktop or tablet on the school Wi-Fi or network cable. No internet needed during exams.</p>
                 <ul class="welcome__facts">
                   <li class="rv"><svg><use href="#i-wifi"/></svg><span><strong>Works offline.</strong> If the internet drops mid-exam, nothing stops.</span></li>
                   <li class="rv"><svg><use href="#i-shield"/></svg><span><strong>Saved on every click.</strong> A power cut doesn't wipe a student's work.</span></li>
@@ -193,8 +193,8 @@
 
           <!-- Step 2: Real Cloud Account Sign-Up / Sign-In + Brevo 6-Digit Email OTP -->
           <article class="pane" data-pane="1">
-            <h1 class="kinetic">Verify your CogniTara Cloud account</h1>
-            <p class="lede rv">Create your school account or sign in. We'll send a real 6-digit verification code to your email to confirm ownership before linking this PC.</p>
+            <h1 class="kinetic">Verify your school Cloud account</h1>
+            <p class="lede rv">Register your school once or sign in. We send a 6-digit verification code to your school email and auto-fill your school name across setup.</p>
             <div class="split2">
               <div class="onb-auth-card rv">
                 <div class="cloud-modal__err" id="onbCloudErr" hidden></div>
@@ -210,12 +210,11 @@
                     </div>
                   </div>
                   <div class="cloud-profile">
-                    <div class="cloud-profile__row"><span>Account holder</span><strong id="onbCvName">-</strong></div>
-                    <div class="cloud-profile__row"><span>Referral code</span><code id="onbCvRef">-</code></div>
+                    <div class="cloud-profile__row"><span>School ID</span><code id="onbCvCode">-</code></div>
                     <div class="cloud-profile__row"><span>Cloud database</span><strong style="color:var(--ok)">Verified &amp; cached offline</strong></div>
                   </div>
                   <div style="display:flex;gap:8px;justify-content:flex-end">
-                    <button type="button" class="btn btn--ghost btn--sm" id="onbCloudSwitchBtn">Use another account</button>
+                    <button type="button" class="btn btn--ghost btn--sm" id="onbCloudSwitchBtn">Use another school account</button>
                   </div>
                 </div>
 
@@ -227,20 +226,14 @@
                   </div>
 
                   <form class="form" id="onbSignUpForm">
-                    <div class="field-row">
-                      <label class="field"><span>Full name</span><input id="ocuName" required placeholder="Adaeze Okafor" autocomplete="name"></label>
-                      <label class="field"><span>School name</span><input id="ocuSchool" required placeholder="Cedar Hills Academy" autocomplete="organization"></label>
-                    </div>
+                    <label class="field"><span>School name</span><input id="ocuSchool" required placeholder="Cedar Hills International Academy" autocomplete="organization"></label>
                     <div class="field-row">
                       <label class="field"><span>School email</span><input id="ocuEmail" type="email" required placeholder="principal@school.edu.ng" autocomplete="email"></label>
                       <label class="field"><span>Phone <i>optional</i></span><input id="ocuPhone" type="tel" placeholder="+234 800 000 0000" autocomplete="tel"></label>
                     </div>
-                    <div class="field-row">
-                      <label class="field"><span>Password</span><input id="ocuPass" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="new-password"></label>
-                      <label class="field"><span>Referral code <i>optional</i></span><input id="ocuRef" class="mono" placeholder="CT-XXXX-XXXXXX" autocomplete="off"></label>
-                    </div>
+                    <label class="field"><span>Password</span><input id="ocuPass" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="new-password"></label>
                     <div style="display:flex;justify-content:flex-end;margin-top:4px">
-                      <button type="submit" class="btn btn--primary" id="ocuSubmitBtn">Create account &amp; send OTP</button>
+                      <button type="submit" class="btn btn--primary" id="ocuSubmitBtn">Create school account &amp; send OTP</button>
                     </div>
                   </form>
 
@@ -282,21 +275,28 @@
             </div>
           </article>
 
-          <!-- Step 3: School profile + Optional Merge Existing exam.db -->
+          <!-- Step 3: School branding + Optional Merge Existing exam.db -->
           <article class="pane" data-pane="2">
-            <h1 class="kinetic">Tell us about your school</h1>
-            <p class="lede rv">This appears on every student login screen and on printed results. Returning schools can also merge an existing exam.db file below.</p>
+            <h1 class="kinetic">Customize your school branding</h1>
+            <p class="lede rv">Your school name carries over automatically from Step 2. Set your academic session, optional motto or crest, or merge an existing exam.db file.</p>
             <div class="split2">
               <div class="onb-school-col rv">
                 <form class="form" id="schoolForm">
-                  <label class="field"><span>School name</span><input id="fSchool" value="CogniTara School" autocomplete="off"></label>
-                  <label class="field"><span>Motto <i>optional</i></span><input id="fMotto" value="Knowledge, Discipline, Excellence" autocomplete="off"></label>
+                  <div class="onb-school-synced" id="onbSchoolSyncedRow" hidden>
+                    <div class="onb-school-synced__meta">
+                      <span>School name · Auto-filled</span>
+                      <strong id="onbSchoolSyncedName">CogniTara School</strong>
+                    </div>
+                    <button type="button" class="btn btn--ghost btn--sm" id="onbSchoolEditBtn">Edit</button>
+                  </div>
+                  <label class="field" id="fSchoolField"><span>School name</span><input id="fSchool" value="CogniTara School" autocomplete="off"></label>
                   <div class="field-row">
                     <label class="field"><span>Session</span><input id="fSession" value="2026/2027"></label>
                     <label class="field"><span>Term</span>
                       <select id="fTerm"><option>First Term</option><option>Second Term</option><option>Third Term</option></select>
                     </label>
                   </div>
+                  <label class="field"><span>Motto <i>optional</i></span><input id="fMotto" value="Knowledge, Discipline, Excellence" autocomplete="off"></label>
                   <label class="drop" id="logoDrop"><svg><use href="#i-upload"/></svg><span><strong>Upload school logo</strong><em>PNG or SVG, square works best</em></span><input type="file" accept="image/*" id="fLogo" hidden></label>
                 </form>
 
@@ -453,12 +453,11 @@
 
           <!-- Step 6: Super admin -->
           <article class="pane" data-pane="5">
-            <h1 class="kinetic">Create the super admin account</h1>
-            <p class="lede rv">This account controls the server, licence and every other admin. Keep the recovery codes safe; they're the only way back in if the password is lost.</p>
+            <h1 class="kinetic">Set up school super admin</h1>
+            <p class="lede rv">Create the school administrator login for your Admin Portal. Keep the recovery codes safe; they are the only way back in if the password is lost.</p>
             <div class="split2">
               <form class="form rv" id="adminForm">
-                <label class="field"><span>Full name</span><input id="fName" value="" placeholder="e.g. Adaeze Okafor" autocomplete="off"></label>
-                <label class="field"><span>Username</span><input id="fUser" value="superadmin" autocomplete="off"></label>
+                <label class="field"><span>Admin username</span><input id="fUser" value="superadmin" autocomplete="off"><em class="field-sub">Used to sign in to the school Admin Portal</em></label>
                 <label class="field"><span>Password</span><input id="fPass" type="password" placeholder="At least 10 characters" autocomplete="new-password"></label>
                 <div class="meter" id="meter" data-score="0"><i></i><i></i><i></i><i></i><span id="meterText">Enter a password</span></div>
               </form>
@@ -469,7 +468,7 @@
                   <button class="btn btn--ghost btn--sm" id="recDownload"><svg><use href="#i-upload"/></svg>Save as file</button>
                   <button class="btn btn--ghost btn--sm" data-copy="#recCodes"><svg><use href="#i-copy"/></svg>Copy</button>
                 </div>
-                <label class="check"><input type="checkbox" id="recSaved"><span>I've saved my recovery codes</span></label>
+                <label class="check"><input type="checkbox" id="recSaved"><span>I've saved the recovery codes</span></label>
               </div>
             </div>
           </article>
@@ -950,7 +949,7 @@
               <h2>Software Updates &amp; About</h2>
               <div class="set-row">
                 <span>
-                  <strong id="aboutVersion">CogniTara Studio 2.9.0</strong>
+                  <strong id="aboutVersion">CogniTara Studio 2.9.1</strong>
                   <em id="updSubtitle">5-layer licence vault active · Direct GitHub Releases updater ready.</em>
                 </span>
                 <button type="button" class="btn btn--ghost btn--sm" id="setCheckUpdateBtn">Check for updates</button>
@@ -1066,8 +1065,6 @@
               </div>
 
               <div class="cloud-id-bar__actions">
-                <code id="cmRef" hidden>-</code>
-                <button type="button" class="btn btn--ghost btn--sm" id="cmCopyRefBtn" title="Copy school referral code">Copy referral</button>
                 <button type="button" class="btn btn--ghost btn--sm" id="cmLicenceBtn"><svg><use href="#i-key"/></svg><span id="cmLicCount">Licence</span></button>
                 <button type="button" class="btn btn--ghost btn--sm" id="cmSignOutBtn">Sign out</button>
               </div>
@@ -1207,20 +1204,14 @@
               </form>
 
               <form class="form" id="cloudSignUpForm" hidden>
+                <label class="field"><span>School name</span><input id="cuSchool" required placeholder="Cedar Hills International Academy" autocomplete="organization"></label>
                 <div class="field-row">
-                  <label class="field"><span>Full name</span><input id="cuName" required placeholder="Adaeze Okafor"></label>
-                  <label class="field"><span>School name</span><input id="cuSchool" required placeholder="Cedar Hills Academy"></label>
+                  <label class="field"><span>School email</span><input id="cuEmail" type="email" required placeholder="principal@school.edu.ng" autocomplete="email"></label>
+                  <label class="field"><span>Phone <i>optional</i></span><input id="cuPhone" type="tel" placeholder="+234 800 000 0000" autocomplete="tel"></label>
                 </div>
-                <div class="field-row">
-                  <label class="field"><span>School email</span><input id="cuEmail" type="email" required placeholder="principal@school.edu.ng"></label>
-                  <label class="field"><span>Phone <i>optional</i></span><input id="cuPhone" type="tel" placeholder="+234 800 000 0000"></label>
-                </div>
-                <div class="field-row">
-                  <label class="field"><span>Password</span><input id="cuPass" type="password" required minlength="8" placeholder="At least 8 characters"></label>
-                  <label class="field"><span>Referral code <i>optional</i></span><input id="cuRef" class="mono" placeholder="CT-XXXX-XXXXXX"></label>
-                </div>
+                <label class="field"><span>Password</span><input id="cuPass" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="new-password"></label>
                 <div class="cloud-modal__actions">
-                  <button type="submit" class="btn btn--primary btn--lg" id="cuSubmitBtn">Create account &amp; send OTP</button>
+                  <button type="submit" class="btn btn--primary btn--lg" id="cuSubmitBtn">Create school account &amp; send OTP</button>
                 </div>
               </form>
 
@@ -1324,8 +1315,8 @@
             </div>
 
             <div class="field-row">
-              <label class="field"><span>Your name</span><input id="fbRevName" required placeholder="Adaeze Okafor"></label>
-              <label class="field"><span>Role / title</span><input id="fbRevRole" placeholder="Principal or ICT Officer"></label>
+              <label class="field"><span>School name</span><input id="fbRevName" required placeholder="Cedar Hills International Academy"></label>
+              <label class="field"><span>Office / department</span><input id="fbRevRole" placeholder="Exam Office or ICT Unit"></label>
             </div>
             <label class="field"><span>Headline <i>optional</i></span><input id="fbRevHeadline" maxlength="100" placeholder="Smooth session across 200 students"></label>
             <label class="field">
@@ -1400,8 +1391,8 @@
         <h1 id="updGateHeading">Update required to continue</h1>
         <p class="upd-gate__reason" id="updGateReason">CogniTara HQ requires updating to the latest version of CogniTara Studio before running exams.</p>
         <div class="upd-gate__versions">
-          <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.9.0</strong></div>
-          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.9.0</strong></div>
+          <div><span>Installed version</span><strong class="mono" id="updGateCurVer">2.9.1</strong></div>
+          <div><span>Required version</span><strong class="mono" id="updGateReqVer">2.9.1</strong></div>
         </div>
         <div class="upd-notes-wrap" id="updGateHighlightsWrap" hidden>
           <span class="upd-notes-title">What's new &amp; bug fixes</span>

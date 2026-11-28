@@ -444,9 +444,6 @@ function OfflineShellBase({
                   <Link className={`ct-nav__link${active === "cloud_backups" ? " is-active" : ""}`} href="/admin/cloud?tab=backups" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-server" /><span className="ct-nav__text">Cloud Backups</span>
                   </Link>
-                  <Link className={`ct-nav__link${active === "cloud_referrals" ? " is-active" : ""}`} href="/admin/cloud?tab=referrals" onClick={() => setDrawerOpen(false)}>
-                    <CtIco name="i-star" /><span className="ct-nav__text">Referrals</span>
-                  </Link>
                 </nav>
               </>
             ) : (

@@ -39,22 +39,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "invalid_json", message: "Invalid JSON body." }, { status: 400 });
     }
 
-    const fullName = String(body.full_name || "").trim().slice(0, 120);
     const schoolName = String(body.school_name || "").trim().slice(0, 160);
+    const fullName = String(body.full_name || "").trim().slice(0, 120) || schoolName;
     const email = normalizeEmail(String(body.email || ""));
     const password = String(body.password || "");
     const phone = String(body.phone || "").trim().slice(0, 40);
     const countryCode = String(body.country_code || "NG").trim().toUpperCase().slice(0, 2) || "NG";
     const stateRegion = String(body.state_region || "").trim().slice(0, 80);
-    const referralCodeInput = String(body.referral_code || "").trim().toUpperCase().slice(0, 32) || null;
     const clientType = body.client_type === "desktop" ? "desktop" : "web";
     const displayHwid = body.display_hwid ? String(body.display_hwid).trim().slice(0, 64) : null;
     const deviceLabel = body.device_label ? String(body.device_label).trim().slice(0, 120) : null;
     const appVersion = body.app_version ? String(body.app_version).trim().slice(0, 32) : null;
 
-    if (fullName.length < 2) {
-      return NextResponse.json({ ok: false, error: "invalid_full_name", message: "Please enter your full name." }, { status: 400 });
-    }
     if (schoolName.length < 2) {
       return NextResponse.json({ ok: false, error: "invalid_school_name", message: "Please enter your school name." }, { status: 400 });
     }
@@ -66,31 +62,7 @@ export async function POST(req: NextRequest) {
     }
 
     const sql = getSql();
-
-    // Validate referral code if supplied (prevent invalid codes or self-referrals)
-    let referralCodeUsed: string | null = null;
-    if (referralCodeInput) {
-      const refRows = await sql`
-        SELECT r.referral_code, u.email AS owner_email
-        FROM referrals r
-        JOIN users_hq u ON u.id = r.owner_user_id
-        WHERE UPPER(r.referral_code) = ${referralCodeInput} AND r.is_active = TRUE
-        LIMIT 1
-      `;
-      if (!refRows.length) {
-        return NextResponse.json(
-          { ok: false, error: "invalid_referral_code", message: "That referral code was not found. Clear it or check the spelling." },
-          { status: 400 }
-        );
-      }
-      if (String(refRows[0].owner_email || "").toLowerCase() === email) {
-        return NextResponse.json(
-          { ok: false, error: "self_referral_not_allowed", message: "You cannot apply your own referral code." },
-          { status: 400 }
-        );
-      }
-      referralCodeUsed = String(refRows[0].referral_code);
-    }
+    const referralCodeUsed: string | null = null;
 
     const otpActive = Boolean(settings.require_email_otp && settings.brevo_configured);
     const clientMeta = {

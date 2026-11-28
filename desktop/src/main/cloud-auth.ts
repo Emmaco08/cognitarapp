@@ -189,12 +189,11 @@ export class CloudAuthManager {
   }
 
   public async signUp(payload: {
-    full_name: string;
+    full_name?: string;
     school_name: string;
     email: string;
     password: string;
     phone?: string;
-    referral_code?: string;
     display_hwid?: string;
   }): Promise<{
     ok: boolean;
@@ -206,8 +205,14 @@ export class CloudAuthManager {
     message?: string;
     error?: string;
   }> {
+    const cleanSchool = String(payload.school_name || "").trim();
     const res = await this.requestJson("/api/v1/auth/signup", "POST", {
-      ...payload,
+      school_name: cleanSchool,
+      full_name: String(payload.full_name || "").trim() || cleanSchool,
+      email: payload.email,
+      password: payload.password,
+      phone: payload.phone,
+      display_hwid: payload.display_hwid,
       client_type: "desktop",
       device_label: os.hostname(),
       app_version: app.getVersion(),

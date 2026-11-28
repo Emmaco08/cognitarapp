@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { PIconCloud, PIconCopy, PIconDownload, PIconGift, PIconKey, PIconTrash } from "./PortalIcons";
+import { PIconCloud, PIconCopy, PIconDownload, PIconKey, PIconTrash } from "./PortalIcons";
 
 export interface CloudAccountPayload {
   user: { id: string; email: string; full_name: string; phone: string; role: string; status: string };
@@ -117,11 +117,10 @@ function fmtDate(iso?: string | null) {
 }
 
 interface AdminCloudViewsProps {
-  section: "licence" | "backups" | "referrals";
+  section: "licence" | "backups";
   account: CloudAccountPayload | null;
   payments: CloudPaymentRecord[];
   backups: CloudBackupPayload | null;
-  referrals: CloudReferralPayload | null;
   loadingCloud: boolean;
   onRefreshAll: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -132,7 +131,6 @@ export function AdminCloudViews({
   account,
   payments,
   backups,
-  referrals,
   loadingCloud,
   onRefreshAll,
   onNotify,
@@ -141,11 +139,6 @@ export function AdminCloudViews({
   const [redeemCode, setRedeemCode] = useState("");
   const [redeemBusy, setRedeemBusy] = useState(false);
   const [backupBusyId, setBackupBusyId] = useState("");
-
-  const [payoutAmt, setPayoutAmt] = useState("");
-  const [payoutBank, setPayoutBank] = useState("");
-  const [payoutAcct, setPayoutAcct] = useState("");
-  const [payoutBusy, setPayoutBusy] = useState(false);
 
   function copyVal(text: string, id: string) {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -233,35 +226,6 @@ export function AdminCloudViews({
       }
     } finally {
       setBackupBusyId("");
-    }
-  }
-
-  async function submitPayout(e: React.FormEvent) {
-    e.preventDefault();
-    setPayoutBusy(true);
-    try {
-      const res = await fetch("/api/v1/referrals/me", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount_ngn: Number(payoutAmt),
-          bank_code: payoutBank.trim(),
-          account_number: payoutAcct.trim(),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setPayoutAmt("");
-        setPayoutBank("");
-        setPayoutAcct("");
-        onNotify(data.message || "Payout request submitted");
-        await onRefreshAll();
-      } else {
-        onNotify(data.message || "Could not submit payout request");
-      }
-    } finally {
-      setPayoutBusy(false);
     }
   }
 
@@ -632,142 +596,5 @@ export function AdminCloudViews({
     );
   }
 
-  // Referrals & Rewards
-  const stats = referrals?.stats;
-  const ref = referrals?.referral;
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div className="pt-kpi-rail">
-        <div className="pt-kpi-cell">
-          <span className="pt-kpi-cell__label">Schools referred</span>
-          <strong className="pt-kpi-cell__val">{stats?.schools_signed_up ?? 0}</strong>
-          <span className="pt-kpi-cell__meta">Total signups</span>
-        </div>
-        <div className="pt-kpi-cell">
-          <span className="pt-kpi-cell__label">Paid conversions</span>
-          <strong className="pt-kpi-cell__val">{stats?.paid_conversions ?? 0}</strong>
-          <span className="pt-kpi-cell__meta">Verified orders</span>
-        </div>
-        <div className="pt-kpi-cell">
-          <span className="pt-kpi-cell__label">Wallet balance</span>
-          <strong className="pt-kpi-cell__val">{fmtMoney(stats?.wallet_balance_minor ?? 0, "NGN")}</strong>
-          <span className="pt-kpi-cell__meta">Available for payout</span>
-        </div>
-        <div className="pt-kpi-cell">
-          <span className="pt-kpi-cell__label">Bonus licence days</span>
-          <strong className="pt-kpi-cell__val">{stats?.total_bonus_days ?? 0}d</strong>
-          <span className="pt-kpi-cell__meta">Earned from referrals</span>
-        </div>
-      </div>
-
-      <div className="pt-grid-2">
-        <section className="pt-card">
-          <div className="pt-card__head">
-            <div className="pt-card__title">
-              <h2>Your Referral Link</h2>
-              <p>
-                Earn {ref?.commission_pct ?? 15}% commission and {ref?.bonus_days ?? 14} bonus days per paid school
-              </p>
-            </div>
-          </div>
-          <div className="pt-card__body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div className="pt-kv-list">
-              <div className="pt-kv-row">
-                <span>Referral code</span>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <strong className="pt-mono">{ref?.referral_code || account?.referral_code || "-"}</strong>
-                  {ref?.referral_code ? (
-                    <button
-                      type="button"
-                      className="pt-btn pt-btn--sm"
-                      onClick={() => copyVal(ref.referral_code, "refcode")}
-                    >
-                      {copiedId === "refcode" ? "Copied" : "Copy"}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-              <div className="pt-kv-row">
-                <span>Share URL</span>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span className="pt-mono" style={{ fontSize: 12, color: "var(--pt-ink-2)" }}>
-                    {ref?.share_url || "https://cognitara.net/signup"}
-                  </span>
-                  {ref?.share_url ? (
-                    <button
-                      type="button"
-                      className="pt-btn pt-btn--sm"
-                      onClick={() => copyVal(ref.share_url, "refurl")}
-                    >
-                      {copiedId === "refurl" ? "Copied" : "Copy"}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="pt-card">
-          <div className="pt-card__head">
-            <div className="pt-card__title">
-              <h2>Request Payout</h2>
-              <p>Minimum withdrawal is ₦2,000 to any Nigerian bank account</p>
-            </div>
-          </div>
-          <div className="pt-card__body">
-            <form className="pt-form" onSubmit={submitPayout}>
-              <div className="pt-form-grid-2">
-                <div className="pt-field">
-                  <label htmlFor="poAmt">Amount (NGN)</label>
-                  <input
-                    id="poAmt"
-                    type="number"
-                    min={2000}
-                    className="pt-input"
-                    placeholder="5000"
-                    value={payoutAmt}
-                    onChange={(e) => setPayoutAmt(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="pt-field">
-                  <label htmlFor="poBank">Bank name</label>
-                  <input
-                    id="poBank"
-                    type="text"
-                    className="pt-input"
-                    placeholder="GTBank, Zenith, Access"
-                    value={payoutBank}
-                    onChange={(e) => setPayoutBank(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-              <div className="pt-field">
-                <label htmlFor="poAcct">Account number</label>
-                <input
-                  id="poAcct"
-                  type="text"
-                  className="pt-input pt-mono"
-                  placeholder="0123456789"
-                  value={payoutAcct}
-                  onChange={(e) => setPayoutAcct(e.target.value)}
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                className="pt-btn pt-btn--primary"
-                disabled={payoutBusy || (stats?.wallet_balance_minor ?? 0) < 200000}
-              >
-                <PIconGift size={14} />
-                <span>{payoutBusy ? "Submitting..." : "Request payout"}</span>
-              </button>
-            </form>
-          </div>
-        </section>
-      </div>
-    </div>
-  );
+  return null;
 }

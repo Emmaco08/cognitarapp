@@ -32,10 +32,25 @@ function buildFallbackNotes(targetVersion: string): { title: string; notes: Desk
  * - Whether HQ Admin has activated Force Update or raised min_desktop_version
  * - Whether HQ Admin currently permits Free Trial activation and for how many days
  */
+function pickNewerSemver(a: string, b: string): string {
+  const pa = a.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return a.replace(/^v/i, "");
+    if (db > da) return b.replace(/^v/i, "");
+  }
+  return a.replace(/^v/i, "");
+}
+
 export async function GET() {
   try {
     const s = await getPlatformSettings();
-    const latestVersion = (s.latest_desktop_version || LATEST_WINDOWS_RELEASE.version || "2.9.0").replace(/^v/i, "");
+    const latestVersion = pickNewerSemver(
+      (s.latest_desktop_version || "2.9.1").replace(/^v/i, ""),
+      (LATEST_WINDOWS_RELEASE.version || "2.9.1").replace(/^v/i, "")
+    );
     const fallback = buildFallbackNotes(latestVersion);
     const releaseNotes = s.desktop_release_notes.length > 0 ? s.desktop_release_notes : fallback.notes;
 

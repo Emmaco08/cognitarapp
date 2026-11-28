@@ -15,6 +15,18 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.9.1",
+    date: "November 28, 2026",
+    title: "Streamlined School-Only Onboarding, Auto-Filled School Profile & Clean Redeem/Discount Codes",
+    summary:
+      "Refined CogniTara Studio onboarding and Cloud sign-up so every form belongs cleanly to the school instead of an individual person, eliminated repeated school name prompts across onboarding steps via automatic carry-over, and removed school referral codes everywhere in favor of redeem codes and discount codes only.",
+    improvedItems: [
+      "Removed personal full name fields from Desktop Onboarding (Cloud sign-up and Admin login), Desktop Cloud sign-up, and cognitara.net/signup so schools only enter their school name once.",
+      "Eliminated school name repetition in Onboarding Step 3 by auto-filling the school name from Step 2 into a compact verified strip with an optional inline Edit button.",
+      "Removed school referral code inputs, referral copy buttons, and the school Referrals tab across Desktop Studio, cognitara.net/signup, and portal.cognitara.net so schools only use Redeem Codes and Discount Codes.",
+    ],
+  },
+  {
     version: "v2.9.0",
     date: "November 28, 2026",
     title: "Responsive Exam Room, CSV AI Exam Import, Auto-Update & HQ Force-Update Controls, Single-Use HQ Trials & Onboarding Merge",

@@ -380,18 +380,17 @@ jobs:
           $latestYml = (Resolve-Path "desktop/release/latest.yml").Path
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $notes = @'
-          CogniTara Studio __VER__ - Responsive Exam Room, CSV AI Exam Import, Auto-Update & HQ Force-Update, Single-Use Trials & Onboarding Merge
+          CogniTara Studio __VER__ - Streamlined School-Only Onboarding, Auto-Filled School Identity, Redeem & Discount Codes Only
 
           ### Downloads
           - **Recommended Direct Installer:** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
           - **In-App Auto-Updater Channel:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically by CogniTara Studio's built-in updater).
 
-          ### What's New & Fixed in __VER__
-          - **Auto-Update Toggle, HQ Force Update & What's New Cards:** Schools can turn automatic updates on or off in Settings. When enabled, updates download automatically with an informing progress banner; when disabled, an Update Reminder modal shows What's New & Bug Fixes. HQ can enforce mandatory updates via a non-dismissible Update Gate.
-          - **Report an Error to HQ:** Added an in-app Report an Error form in Desktop Settings that attaches app version, hardware ID, and OS context and routes reports directly to the CogniTara HQ Error Reports console.
-          - **Admin-Controlled Single-Use Trial, Custom Precision Durations & Onboarding Merge:** Removed the hardcoded 14-day trial. Free trials are controlled from CogniTara HQ and locked permanently per computer and Cloud account (surviving uninstalls/reinstalls). HQ can issue licences and redeem codes down to exact Years, Months, Days, Hours, Minutes, and Seconds. Onboarding now supports Redeem Codes alongside Licence Keys and includes a Returning School `exam.db` Merge step.
-          - **CSV-First AI Exam Import:** Teachers on both the offline LAN server and `portal.cognitara.net` can download a sample CSV or copy a ready-made AI prompt for Gemini/ChatGPT, then upload or paste the CSV to build multi-section exams in seconds.
-          - **Responsive Student Exam Room & Clean Monochrome Teacher UI:** Exam navigation, question palette (with answered indicator dot removed), and Submit Exam dynamically scale to remain 100% visible simultaneously on every desktop viewport. Removed the Smart Override card, fixed Option D alignment, fixed instant section/question delete without reload, fixed black-on-black contrast bugs globally, removed the personal profile badge from Desktop Studio, and redesigned Teacher Live Technical Support.
+          ### What's New & Improved in __VER__
+          - **School-Only Onboarding (Zero Personal Name Prompts):** Removed personal Full Name inputs from Desktop Onboarding Step 2 (Cloud sign-up), Onboarding Step 6 (School Admin login), Desktop Cloud sign-up, and `cognitara.net/signup`. Every onboarding screen is focused cleanly on the school.
+          - **Zero School Name Repetition:** School name entered or loaded in Step 2 now auto-fills Step 3 into a compact verified strip (with an optional Edit button), carrying directly into student login previews, branding, and `exam.db` merge.
+          - **Redeem Codes & Discount Codes Only:** Removed referral code fields, copy-referral buttons, and school Referrals tabs across Desktop Studio, `cognitara.net/signup`, and `portal.cognitara.net`. Schools only use Redeem Codes and Discount Codes.
+          - **Includes All v2.9.0 Capabilities:** Responsive Student Exam Room, CSV-First AI Exam Import, Auto-Update ON/OFF & HQ Force Update lock screen, What's New & Bug Fixes cards, Report an Error to HQ, Single-Use HQ-Controlled Trials, Custom Precision Duration Licences/Redeem Codes (Years down to Seconds), and Returning School `exam.db` Merge in Onboarding.
           '@.Replace("__VER__", $pkgVer)
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

@@ -83,12 +83,11 @@ export interface CogniTaraDesktopBridge {
   // CogniTara Cloud Auth (Neon + Vercel + Offline Cache)
   getCloudSession: () => Promise<any>;
   cloudSignUp: (payload: {
-    full_name: string;
+    full_name?: string;
     school_name: string;
     email: string;
     password: string;
     phone?: string;
-    referral_code?: string;
   }) => Promise<any>;
   cloudSignIn: (payload: { email: string; password: string }) => Promise<any>;
   cloudSync: () => Promise<any>;

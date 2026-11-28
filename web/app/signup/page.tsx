@@ -16,17 +16,11 @@ function passwordScore(pw: string): number {
 
 export default function SignUpPage() {
   const router = useRouter();
-  const [fullName, setFullName] = useState("");
   const [schoolName, setSchoolName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
-  const [referralCode, setReferralCode] = useState("");
-  const [refStatus, setRefStatus] = useState<{ state: "idle" | "valid" | "invalid"; message: string }>({
-    state: "idle",
-    message: "",
-  });
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -38,37 +32,10 @@ export default function SignUpPage() {
   const [resendCooldown, setResendCooldown] = useState(0);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const refParam = (params.get("ref") || "").trim().toUpperCase();
-    if (refParam) {
-      setReferralCode(refParam);
-      void checkReferralCode(refParam);
-    }
-  }, []);
-
-  useEffect(() => {
     if (resendCooldown <= 0) return;
     const t = setInterval(() => setResendCooldown((v) => Math.max(0, v - 1)), 1000);
     return () => clearInterval(t);
   }, [resendCooldown]);
-
-  async function checkReferralCode(code: string) {
-    const clean = code.trim().toUpperCase();
-    if (!clean) {
-      setRefStatus({ state: "idle", message: "" });
-      return;
-    }
-    try {
-      const res = await fetch(`/api/v1/referrals/validate?code=${encodeURIComponent(clean)}`).then((r) => r.json());
-      if (res?.valid) {
-        setRefStatus({ state: "valid", message: res.message || "Valid referral code!" });
-      } else {
-        setRefStatus({ state: "invalid", message: res?.message || "Referral code not found." });
-      }
-    } catch {
-      setRefStatus({ state: "idle", message: "" });
-    }
-  }
 
   const score = passwordScore(password);
 
@@ -78,22 +45,22 @@ export default function SignUpPage() {
     setNotice("");
     setSubmitting(true);
     try {
+      const cleanSchool = schoolName.trim();
       const res = await fetch("/api/v1/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          full_name: fullName,
-          school_name: schoolName,
+          full_name: cleanSchool,
+          school_name: cleanSchool,
           email,
           phone,
           password,
-          referral_code: referralCode.trim() || undefined,
           client_type: "web",
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        setError(data.message || "Could not create your account. Check your details and try again.");
+        setError(data.message || "Could not create your school account. Check your details and try again.");
         setSubmitting(false);
         return;
       }
@@ -184,7 +151,7 @@ export default function SignUpPage() {
           {otpStep ? (
             <>
               <div className="auth-head">
-                <h1>Verify your email</h1>
+                <h1>Verify your school email</h1>
                 <p>Enter the 6-digit verification code sent to <strong>{otpStep.email}</strong>.</p>
               </div>
 
@@ -208,7 +175,7 @@ export default function SignUpPage() {
                   />
                 </div>
                 <button type="submit" className="btn btn--primary btn--lg" disabled={submitting || otpCode.length < 6}>
-                  {submitting ? "Verifying…" : "Verify & continue"}
+                  {submitting ? "Verifying..." : "Verify & continue"}
                 </button>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <button
@@ -238,35 +205,22 @@ export default function SignUpPage() {
             <>
               <div className="auth-head">
                 <h1>Create your school account</h1>
-                <p>One account connects your Windows exam server, licences, and cloud exam backups.</p>
+                <p>One school account connects your Windows exam server, licences, and cloud exam backups.</p>
               </div>
 
               {error ? <div className="alert alert--bad" role="alert">{error}</div> : null}
 
               <form className="form-grid" onSubmit={onSubmit}>
-                <div className="form-row">
-                  <div className="field">
-                    <label htmlFor="fullName">Your full name</label>
-                    <input
-                      id="fullName"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Adaeze Okafor"
-                      autoComplete="name"
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="schoolName">School name</label>
-                    <input
-                      id="schoolName"
-                      required
-                      value={schoolName}
-                      onChange={(e) => setSchoolName(e.target.value)}
-                      placeholder="Cedar Hills Academy"
-                      autoComplete="organization"
-                    />
-                  </div>
+                <div className="field">
+                  <label htmlFor="schoolName">School name</label>
+                  <input
+                    id="schoolName"
+                    required
+                    value={schoolName}
+                    onChange={(e) => setSchoolName(e.target.value)}
+                    placeholder="Cedar Hills International Academy"
+                    autoComplete="organization"
+                  />
                 </div>
 
                 <div className="form-row">
@@ -322,30 +276,8 @@ export default function SignUpPage() {
                   </span>
                 </div>
 
-                <div className="field">
-                  <label htmlFor="referralCode">Referral code (optional)</label>
-                  <input
-                    id="referralCode"
-                    className="mono"
-                    value={referralCode}
-                    onChange={(e) => {
-                      const val = e.target.value.toUpperCase();
-                      setReferralCode(val);
-                      if (!val.trim()) setRefStatus({ state: "idle", message: "" });
-                    }}
-                    onBlur={() => void checkReferralCode(referralCode)}
-                    placeholder="CT-XXXX-XXXXXX"
-                    autoComplete="off"
-                  />
-                  {refStatus.state === "valid" ? (
-                    <span className="field-hint" style={{ color: "var(--ok)" }}>{refStatus.message}</span>
-                  ) : refStatus.state === "invalid" ? (
-                    <span className="field-hint" style={{ color: "var(--bad)" }}>{refStatus.message}</span>
-                  ) : null}
-                </div>
-
                 <button type="submit" className="btn btn--primary btn--lg" disabled={submitting}>
-                  {submitting ? "Creating account…" : "Create school account"}
+                  {submitting ? "Creating school account..." : "Create school account"}
                 </button>
               </form>
 

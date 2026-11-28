@@ -480,26 +480,57 @@
     startOtpCountdown($("#onbOtpResendBtn"), 45, function (id) { onbResendTimer = id; });
   }
 
+  var onbSchoolEditing = false;
+
+  function syncOnboardingSchoolNameRow(forceEdit) {
+    var row = $("#onbSchoolSyncedRow");
+    var nameEl = $("#onbSchoolSyncedName");
+    var fieldEl = $("#fSchoolField");
+    var inputEl = $("#fSchool");
+    if (!row || !fieldEl || !inputEl) return;
+    if (forceEdit) onbSchoolEditing = true;
+    var cur = inputEl.value.trim();
+    var hasAutoName = Boolean(cur && cur !== "CogniTara School");
+    var showStrip = hasAutoName && !onbSchoolEditing;
+    row.hidden = !showStrip;
+    fieldEl.hidden = showStrip;
+    if (nameEl) nameEl.textContent = cur || "CogniTara School";
+  }
+
+  if ($("#onbSchoolEditBtn")) {
+    $("#onbSchoolEditBtn").addEventListener("click", function () {
+      syncOnboardingSchoolNameRow(true);
+      if ($("#fSchool")) {
+        $("#fSchool").focus();
+        $("#fSchool").select();
+      }
+    });
+  }
+
   function syncOnboardingCloudUi() {
     var s = state.cloudAccount;
     var isSignedIn = Boolean(s && s.signedIn && s.user);
     if ($("#onbCloudVerified")) $("#onbCloudVerified").hidden = !isSignedIn;
     if ($("#onbCloudForms")) $("#onbCloudForms").hidden = isSignedIn;
     if (isSignedIn) {
+      var okEl = $("#onbCloudOk");
+      if (okEl && /6-digit/i.test(okEl.textContent || "")) {
+        okEl.hidden = true;
+        okEl.textContent = "";
+      }
       var schoolName = (s.school && s.school.school_name) || state.school.school_name || "CogniTara School";
       if ($("#onbCvSchool")) $("#onbCvSchool").textContent = schoolName;
       if ($("#onbCvEmail")) $("#onbCvEmail").textContent = (s.user.email || "") + " · Email OTP verified";
-      if ($("#onbCvName")) $("#onbCvName").textContent = s.user.full_name || "School Admin";
-      if ($("#onbCvRef")) $("#onbCvRef").textContent = s.referralCode || "-";
+      if ($("#onbCvCode")) $("#onbCvCode").textContent = (s.school && s.school.school_code) || "Assigned on sync";
 
-      // Auto-populate Step 3 (school name) and Step 6 (admin full name) if still default/empty
-      if ($("#fSchool") && schoolName && (!$("#fSchool").value.trim() || $("#fSchool").value.trim() === "CogniTara School")) {
+      // Auto-populate Step 3 school name from Cloud account so the school never has to re-type it
+      if ($("#fSchool") && schoolName && !onbSchoolEditing) {
         $("#fSchool").value = schoolName;
         syncSchool();
       }
-      if ($("#fName") && s.user.full_name && !$("#fName").value.trim()) {
-        $("#fName").value = s.user.full_name;
-      }
+      syncOnboardingSchoolNameRow(false);
+    } else {
+      syncOnboardingSchoolNameRow(false);
     }
     // Show 1-click "Use my Cloud licence" button in Step 4 if account already has an active cloud licence
     var cloudBtn = $("#licCloudBtn");
@@ -529,22 +560,31 @@
       e.preventDefault();
       setOnbCloudMsg("", "");
       var btn = $("#ocuSubmitBtn");
+      var schoolVal = ($("#ocuSchool") ? $("#ocuSchool").value : "").trim();
+      var emailVal = ($("#ocuEmail") ? $("#ocuEmail").value : "").trim();
+      var phoneVal = ($("#ocuPhone") ? $("#ocuPhone").value : "").trim();
+      var passVal = $("#ocuPass") ? $("#ocuPass").value : "";
+      if (schoolVal && $("#fSchool")) {
+        onbSchoolEditing = false;
+        $("#fSchool").value = schoolVal;
+        syncSchool();
+        syncOnboardingSchoolNameRow(false);
+      }
       btn.disabled = true;
-      btn.textContent = "Creating account & sending OTP…";
+      btn.textContent = "Creating school account & sending OTP…";
       try {
         var res = bridge
           ? await bridge.cloudSignUp({
-              full_name: $("#ocuName").value.trim(),
-              school_name: $("#ocuSchool").value.trim(),
-              email: $("#ocuEmail").value.trim(),
-              phone: $("#ocuPhone").value.trim(),
-              password: $("#ocuPass").value,
-              referral_code: $("#ocuRef").value.trim() || undefined
+              full_name: schoolVal,
+              school_name: schoolVal,
+              email: emailVal,
+              phone: phoneVal,
+              password: passVal
             })
           : { ok: false, message: "Cloud IPC requires CogniTara Studio desktop." };
 
         if (res && res.ok && res.otp_required) {
-          showOnbOtpStep(res.email || $("#ocuEmail").value.trim(), res.purpose || "signup_verify", res.message, res.challenge_token);
+          showOnbOtpStep(res.email || emailVal, res.purpose || "signup_verify", res.message, res.challenge_token);
         } else if (res && res.ok && res.session) {
           renderCloudAccount(res.session);
           setOnbCloudMsg("", "Cloud school account created and cached offline.");
@@ -554,7 +594,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Create account & send OTP";
+        btn.textContent = "Create school account & send OTP";
       }
     });
   }
@@ -703,6 +743,7 @@
     if (n < TOTAL_ONB_STEPS) $("#onbNextLabel").textContent = nextLabels[n];
     if (n === 0) runHallCount();
     if (n === 1) syncOnboardingCloudUi();
+    if (n === 2) syncOnboardingSchoolNameRow(false);
     if (n === 3) {
       syncOnboardingCloudUi();
       refreshOnboardingTrialEligibility();
@@ -720,7 +761,7 @@
     if (step === 1) ok = ok && Boolean(state.cloudAccount && state.cloudAccount.signedIn && state.cloudAccount.user);
     if (step === 2) ok = ok && $("#fSchool").value.trim().length > 1;
     if (step === 3) ok = ok && activated;
-    if (step === 5) ok = ok && $("#fName").value.trim().length > 1 && $("#fUser").value.trim().length >= 3 && scorePass($("#fPass").value) >= 3 && $("#recSaved").checked;
+    if (step === 5) ok = ok && $("#fUser").value.trim().length >= 3 && scorePass($("#fPass").value) >= 3 && $("#recSaved").checked;
     var btn = $("#onbNext");
     if (!btn) return;
     btn.disabled = !ok;
@@ -759,8 +800,9 @@
       savingStep = true;
       updateNext();
       try {
+        var schoolAdminLabel = $("#fSchool").value.trim() || state.school.school_name || "School Super Admin";
         var adminRes = await bridge.saveSuperAdmin({
-          full_name: $("#fName").value.trim(),
+          full_name: schoolAdminLabel,
           username: $("#fUser").value.trim(),
           password: $("#fPass").value,
           recovery_codes: recCodes
@@ -769,7 +811,7 @@
           toast((adminRes && adminRes.error) ? "Could not create super admin: " + adminRes.error : "Could not create super admin");
           return;
         }
-        state.settings.adminFullName = $("#fName").value.trim();
+        state.settings.adminFullName = schoolAdminLabel;
         state.settings.adminUsername = $("#fUser").value.trim();
       } finally {
         savingStep = false;
@@ -1031,6 +1073,7 @@
           $("#fSession").value = res.academic_session;
         }
         syncSchool();
+        syncOnboardingSchoolNameRow(false);
         var c = res.counts || {};
         if ($("#onbLegacyDoneText")) {
           $("#onbLegacyDoneText").textContent =
@@ -1601,9 +1644,6 @@
     $("#meterText").textContent = !this.value ? "Enter a password" : ["Too weak", "Too weak", "Could be stronger", "Strong", "Very strong"][s];
     updateNext();
   });
-  $("#fName").addEventListener("input", function () {
-    updateNext();
-  });
   $("#fUser").addEventListener("input", updateNext);
   $("#recSaved").addEventListener("change", updateNext);
 
@@ -1652,11 +1692,11 @@
     var tier = (state.license && state.license.plan_tier) || "annual";
     var cloudEmail = (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.email) || "Verified";
     var rows = [
-      ["i-check", "Cloud account verified", cloudEmail],
-      ["i-home", "School profile", $("#fSchool").value.trim()],
+      ["i-home", "School", $("#fSchool").value.trim()],
+      ["i-check", "Cloud email", cloudEmail],
       ["i-key", "Licence active", planDisplayName(tier) + " plan"],
       ["i-wifi", "Students connect at", addr()],
-      ["i-shield", "Super admin", ($("#fName").value.trim() || "Super admin") + " (" + ($("#fUser").value.trim() || "superadmin") + ")"]
+      ["i-shield", "Admin login", $("#fUser").value.trim() || "superadmin"]
     ];
     var list = $("#finishList");
     list.innerHTML = rows.map(function (r) {
@@ -2710,17 +2750,6 @@
       }
     });
   }
-  if ($("#cmCopyRefBtn")) {
-    $("#cmCopyRefBtn").addEventListener("click", function () {
-      var ref = ($("#cmRef") ? $("#cmRef").textContent.trim() : "") || (state.cloudAccount && state.cloudAccount.referralCode) || "";
-      if (ref && ref !== "-") {
-        if (navigator.clipboard) navigator.clipboard.writeText(ref).catch(function () {});
-        toast("Referral code " + ref + " copied.");
-      } else {
-        toast("No referral code available yet.");
-      }
-    });
-  }
   if ($("#opMasterToggle")) {
     $("#opMasterToggle").addEventListener("change", function () {
       patchOnlinePortalSwitch({ online_portal_enabled: Boolean(this.checked) });
@@ -3710,7 +3739,7 @@
       var pillText = s.offline ? "Offline · Cached" : "Online · Synced";
       var schoolLabel = (s.school && s.school.school_name) || state.school.school_name;
       if (title) title.innerHTML = esc(schoolLabel) + " <span class='" + pillClass + "' id='cloudStatusPill'>" + pillText + "</span>";
-      if (sub) sub.textContent = s.user.full_name + " (" + s.user.email + ")" + (s.referralCode ? " · Ref " + s.referralCode : "");
+      if (sub) sub.textContent = (s.user.email || "") + " · Synced with CogniTara Cloud";
       if (openBtn) { openBtn.textContent = "Manage account"; openBtn.className = "btn btn--ghost btn--sm"; }
       if (syncBtn) syncBtn.hidden = false;
 
@@ -3723,10 +3752,8 @@
         var syncLabel = s.offline
           ? "Offline cache"
           : ("Synced " + (s.lastSyncedAt ? fmtDateTime(Math.floor(s.lastSyncedAt / 1000)) : "just now"));
-        $("#cmUserMeta").textContent = (s.user.full_name || "Admin") + " · " + (s.user.email || "") + " · " + syncLabel;
+        $("#cmUserMeta").textContent = (s.user.email || "") + " · " + syncLabel;
       }
-      if ($("#cmRef")) $("#cmRef").textContent = s.referralCode || "-";
-      if ($("#cmCopyRefBtn")) $("#cmCopyRefBtn").hidden = !s.referralCode;
       if ($("#cmLicCount")) {
         var activeCount = Array.isArray(s.licenses)
           ? s.licenses.filter(function (l) { return String(l.status || "").toLowerCase() === "active"; }).length
@@ -3736,8 +3763,8 @@
       if ($("#opSchoolCode") && s.school && s.school.school_code && !state.onlinePortal) {
         $("#opSchoolCode").textContent = s.school.school_code;
       }
-      if ($("#fbRevName") && !$("#fbRevName").value.trim() && s.user.full_name) {
-        $("#fbRevName").value = s.user.full_name;
+      if ($("#fbRevName") && !$("#fbRevName").value.trim() && schoolLabel) {
+        $("#fbRevName").value = schoolLabel;
       }
     } else {
       if (title) title.innerHTML = "Not signed in <span class='cloud-pill cloud-pill--guest' id='cloudStatusPill'>Offline only</span>";
@@ -3883,17 +3910,17 @@
       e.preventDefault();
       setCloudMsg("", "");
       var btn = $("#cuSubmitBtn");
+      var schoolVal = ($("#cuSchool") ? $("#cuSchool").value : "").trim();
       btn.disabled = true;
-      btn.textContent = "Creating account…";
+      btn.textContent = "Creating school account…";
       try {
         var res = bridge
           ? await bridge.cloudSignUp({
-              full_name: $("#cuName").value.trim(),
-              school_name: $("#cuSchool").value.trim(),
+              full_name: schoolVal,
+              school_name: schoolVal,
               email: $("#cuEmail").value.trim(),
               phone: $("#cuPhone").value.trim(),
-              password: $("#cuPass").value,
-              referral_code: $("#cuRef").value.trim() || undefined
+              password: $("#cuPass").value
             })
           : { ok: false, message: "Cloud IPC requires CogniTara Studio desktop." };
         if (res && res.ok && res.otp_required) {
@@ -3911,7 +3938,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Create account & send OTP";
+        btn.textContent = "Create school account & send OTP";
       }
     });
   }
@@ -4092,8 +4119,8 @@
       selectedFeedbackStars = 5;
       paintFeedbackStars(5);
       if ($("#fbRevName") && !$("#fbRevName").value.trim()) {
-        var nm = (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.full_name) || state.settings.adminFullName || "";
-        if (nm) $("#fbRevName").value = nm;
+        var nm = (state.school && state.school.school_name) || "";
+        if (nm && nm !== "CogniTara School") $("#fbRevName").value = nm;
       }
       if ($("#fbRevBody")) $("#fbRevBody").value = "";
       if ($("#fbRevHeadline")) $("#fbRevHeadline").value = "";
@@ -4257,7 +4284,7 @@
           category: selectedFeedbackCat,
           message: body,
           school_name: (state.school && state.school.school_name) || "",
-          author_name: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.full_name) || state.settings.adminFullName || "",
+          author_name: (state.school && state.school.school_name) || "",
           author_email: (state.cloudAccount && state.cloudAccount.user && state.cloudAccount.user.email) || ""
         };
         var res = bridge && bridge.submitAppFeedback
@@ -4778,7 +4805,7 @@
       offline: false,
       cloudUrl: "https://cognitara-cloud.vercel.app",
       lastSyncedAt: Date.now() - 120000,
-      user: { id: "u1", email: "principal@cedarhills.edu.ng", full_name: "Adaeze Okafor", role: "school_owner", status: "active", email_verified: true },
+      user: { id: "u1", email: "principal@cedarhills.edu.ng", full_name: "Cedar Hills International Academy", role: "school_owner", status: "active", email_verified: true },
       school: {
         id: "s1",
         school_code: "CT-84920",
@@ -4787,7 +4814,6 @@
         status: "active",
         last_cloud_backup_at: new Date(Date.now() - 3600 * 1000 * 18).toISOString()
       },
-      referralCode: "CT-CEDA-8F2A1C",
       licenses: [{ id: "l1", status: "active", plan_tier: "annual" }]
     };
     state.cloudBackups = [
@@ -5011,6 +5037,7 @@
       switchOnbLicTab: switchOnbLicTab,
       renderTrialPolicyUi: renderTrialPolicyUi,
       renderUpdateState: renderUpdateState,
+      renderCloudAccount: renderCloudAccount,
       showView: showView,
       showOnbOtpStep: showOnbOtpStep,
       setTheme: function (t) { applyTheme(t, false, false); }
