@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CtIco } from "@/components/portal/CtIco";
+import { MathText } from "@/components/portal/MathText";
 import { OfflineSchoolMeta, showCtToast, TeacherShell } from "@/components/portal/OfflineShell";
 
 interface ParsedQuestion {
@@ -534,24 +535,111 @@ export default function TeacherImportExamPage() {
               <div className="tc-card__head">
                 <div className="tc-card__title">
                   <h3>Parsed Preview</h3>
-                  <p>First 8 questions detected in your CSV</p>
+                  <p>
+                    {questions.length
+                      ? `${sections.length} section${sections.length === 1 ? "" : "s"} detected (showing first ${Math.min(questions.length, 10)})`
+                      : "Upload or paste CSV to inspect rendered math & options before saving"}
+                  </p>
                 </div>
-                <span className="tc-pill">{sections.length} section{sections.length === 1 ? "" : "s"}</span>
+                <span className="tc-pill">
+                  {questions.length} question{questions.length === 1 ? "" : "s"}
+                </span>
               </div>
-              <div className="tc-card__body" style={{ display: "grid", gap: 10 }}>
+              <div className="tc-card__body" style={{ display: "grid", gap: 10, maxHeight: 640, overflowY: "auto" }}>
                 {questions.length === 0 ? (
                   <p style={{ margin: 0, fontSize: 13, color: "var(--tc-ink-3)" }}>
                     Upload a CSV file or paste CSV rows from Gemini or ChatGPT to inspect parsed questions before saving.
                   </p>
                 ) : (
-                  questions.slice(0, 8).map((q, idx) => (
-                    <div key={idx} style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--tc-line)", background: "var(--tc-surface-2)" }}>
-                      <div style={{ fontSize: 11, fontFamily: "var(--ct-mono)", color: "var(--tc-ink-3)", marginBottom: 4 }}>
-                        Q{idx + 1}{q.section_name ? ` · ${q.section_name}` : ""} · Ans: {q.answer}
+                  questions.slice(0, 10).map((q, idx) => {
+                    const ansUpper = String(q.answer || "A").trim().toUpperCase();
+                    const opts = [
+                      { k: "A", v: q.option1 },
+                      { k: "B", v: q.option2 },
+                      { k: "C", v: q.option3 },
+                      { k: "D", v: q.option4 },
+                    ].filter((o) => o.v);
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: 11,
+                          border: "1px solid var(--tc-line)",
+                          background: "var(--tc-surface-2)",
+                          display: "grid",
+                          gap: 8,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            fontSize: 11,
+                            fontFamily: "var(--ct-mono)",
+                            color: "var(--tc-ink-3)",
+                          }}
+                        >
+                          <span>
+                            Q{idx + 1}
+                            {q.section_name ? ` · ${q.section_name}` : ""}
+                          </span>
+                          <span>Answer: {ansUpper}</span>
+                        </div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--tc-ink)", lineHeight: 1.55, overflowX: "auto" }}>
+                          <MathText text={q.question} />
+                        </div>
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+                            gap: 6,
+                          }}
+                        >
+                          {opts.map((o) => {
+                            const isCorrect =
+                              ansUpper === o.k ||
+                              String(q.answer || "").trim().toLowerCase() === o.v.trim().toLowerCase();
+                            return (
+                              <div
+                                key={o.k}
+                                style={{
+                                  padding: "6px 9px",
+                                  borderRadius: 8,
+                                  border: isCorrect ? "1.5px solid var(--tc-ink)" : "1px solid var(--tc-line)",
+                                  background: isCorrect ? "var(--tc-surface)" : "transparent",
+                                  color: isCorrect ? "var(--tc-ink)" : "var(--tc-ink-2)",
+                                  fontWeight: isCorrect ? 640 : 450,
+                                  fontSize: 12.5,
+                                  lineHeight: 1.45,
+                                  overflowX: "auto",
+                                }}
+                              >
+                                <strong style={{ marginRight: 5 }}>{o.k}.</strong>
+                                <MathText text={o.v} />
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {q.explanation ? (
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: "var(--tc-ink-3)",
+                              paddingTop: 4,
+                              borderTop: "1px solid var(--tc-line)",
+                              lineHeight: 1.5,
+                            }}
+                          >
+                            <strong style={{ color: "var(--tc-ink-2)", marginRight: 4 }}>Note:</strong>
+                            <MathText text={q.explanation} />
+                          </div>
+                        ) : null}
                       </div>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--tc-ink)" }}>{q.question}</div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </section>

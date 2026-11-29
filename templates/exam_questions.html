@@ -1200,14 +1200,19 @@
                 if (hasHdr) {
                     hdr.forEach((h, idx) => {
                         if (h.includes('question') || h === 'q') colMap.question = idx;
-                        else if (h.includes('option1') || h.includes('opt1') || h === 'a') colMap.option1 = idx;
-                        else if (h.includes('option2') || h.includes('opt2') || h === 'b') colMap.option2 = idx;
-                        else if (h.includes('option3') || h.includes('opt3') || h === 'c') colMap.option3 = idx;
-                        else if (h.includes('option4') || h.includes('opt4') || h === 'd') colMap.option4 = idx;
+                        else if (h.includes('option1') || h.includes('option_1') || h.includes('option_a') || h.includes('opt1') || h.includes('opt_a') || h === 'a') colMap.option1 = idx;
+                        else if (h.includes('option2') || h.includes('option_2') || h.includes('option_b') || h.includes('opt2') || h.includes('opt_b') || h === 'b') colMap.option2 = idx;
+                        else if (h.includes('option3') || h.includes('option_3') || h.includes('option_c') || h.includes('opt3') || h.includes('opt_c') || h === 'c') colMap.option3 = idx;
+                        else if (h.includes('option4') || h.includes('option_4') || h.includes('option_d') || h.includes('opt4') || h.includes('opt_d') || h === 'd') colMap.option4 = idx;
                         else if (h.includes('answer') || h.includes('ans') || h.includes('correct')) colMap.answer = idx;
                         else if (h.includes('explanation') || h.includes('exp')) colMap.explanation = idx;
                     });
                 }
+
+                const normMath = (val) => escapeHtml(String(val || '').replace(
+                    /\\\\(frac|dfrac|tfrac|sqrt|ce|times|div|pm|mp|cdot|sum|int|lim|sin|cos|tan|sec|csc|cot|log|ln|pi|theta|alpha|beta|gamma|delta|lambda|mu|sigma|omega|infty|le|leq|ge|geq|ne|neq|approx|equiv|rightarrow|leftarrow|leftrightarrow|to|left|right|text|mathbf|mathrm|vec|hat|bar|overline|underline|binom|begin|end|matrix|pmatrix|bmatrix|vmatrix|cases|quad|qquad|circ|angle|triangle|perp|parallel)/g,
+                    '\\$1'
+                ));
 
                 const previewList = document.getElementById('csvPreviewList');
                 previewList.innerHTML = '';
@@ -1226,14 +1231,14 @@
                     const item = document.createElement('div');
                     item.className = 'csv-preview-item';
                     item.innerHTML = `
-                        <div class="fw-bold mb-1" style="color:var(--ct-accent);">#${validCount}: ${escapeHtml(qText)}</div>
+                        <div class="fw-bold mb-1" style="color:var(--ct-accent);">#${validCount}: ${normMath(qText)}</div>
                         <div style="font-size:11.5px; color:var(--ct-ink-2);">
-                            <strong>A:</strong> ${escapeHtml(gv('option1'))} | 
-                            <strong>B:</strong> ${escapeHtml(gv('option2'))} | 
-                            <strong>C:</strong> ${escapeHtml(gv('option3'))} | 
-                            <strong>D:</strong> ${escapeHtml(gv('option4'))}
+                            <strong>A:</strong> ${normMath(gv('option1'))} | 
+                            <strong>B:</strong> ${normMath(gv('option2'))} | 
+                            <strong>C:</strong> ${normMath(gv('option3'))} | 
+                            <strong>D:</strong> ${normMath(gv('option4'))}
                         </div>
-                        <div class="mt-1" style="font-size:11.5px; color:var(--ct-ok);"><strong>Answer:</strong> ${escapeHtml(gv('answer'))}</div>
+                        <div class="mt-1" style="font-size:11.5px; color:var(--ct-ok);"><strong>Answer:</strong> ${normMath(gv('answer'))}</div>
                     `;
                     previewList.appendChild(item);
                 });
@@ -1250,7 +1255,8 @@
                             {left: '\\(', right: '\\)', display: false},
                             {left: '\\[', right: '\\]', display: true}
                         ],
-                        throwOnError: false
+                        throwOnError: false,
+                        strict: false
                     });
                 }
             };

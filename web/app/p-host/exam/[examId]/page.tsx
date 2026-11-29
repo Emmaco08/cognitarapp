@@ -107,7 +107,7 @@ export default function PortalExamRoomPage() {
       if (!hdr) return;
       const h = Math.ceil(hdr.getBoundingClientRect().height || hdr.offsetHeight || 0);
       if (h > 40) {
-        const gap = window.innerWidth <= 600 ? 22 : window.innerHeight <= 680 ? 20 : 28;
+        const gap = window.innerWidth <= 640 ? 20 : window.innerHeight <= 680 ? 20 : 28;
         document.body.style.setProperty("--ex-top-offset", `${h + gap}px`);
       }
     };
@@ -127,6 +127,15 @@ export default function PortalExamRoomPage() {
       document.body.style.removeProperty("--ex-top-offset");
     };
   }, [loading, attempt?.exam_name, questions.length]);
+
+  useEffect(() => {
+    const tabs = document.getElementById("sectionTabs");
+    const activeTab = tabs?.querySelector(".section-tab.active") as HTMLElement | null;
+    if (tabs && activeTab) {
+      const targetLeft = Math.max(0, activeTab.offsetLeft - 12);
+      tabs.scrollTo({ left: targetLeft, behavior: "smooth" });
+    }
+  }, [activeSection, currentIdx]);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -638,7 +647,23 @@ export default function PortalExamRoomPage() {
             )}
           </div>
 
-          <div className="mini-progress">
+          <div
+            className="mini-progress"
+            role="button"
+            tabIndex={0}
+            title="Jump to Question Navigator"
+            onClick={() => {
+              const pal = document.querySelector(".palette-container");
+              if (pal) pal.scrollIntoView({ behavior: "smooth", block: "center" });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                const pal = document.querySelector(".palette-container");
+                if (pal) pal.scrollIntoView({ behavior: "smooth", block: "center" });
+              }
+            }}
+          >
             <div className="mini-progress-bar">
               <div className="mini-progress-fill" id="miniProgressFill" style={{ width: `${progressPct}%` }} />
             </div>

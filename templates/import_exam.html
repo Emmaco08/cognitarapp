@@ -451,6 +451,14 @@
     return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
+  function escMath(s) {
+    var normalized = String(s || "").replace(
+      /\\\\(frac|dfrac|tfrac|sqrt|ce|times|div|pm|mp|cdot|sum|int|lim|sin|cos|tan|sec|csc|cot|log|ln|pi|theta|alpha|beta|gamma|delta|lambda|mu|sigma|omega|infty|le|leq|ge|geq|ne|neq|approx|equiv|rightarrow|leftarrow|leftrightarrow|to|left|right|text|mathbf|mathrm|vec|hat|bar|overline|underline|binom|begin|end|matrix|pmatrix|bmatrix|vmatrix|cases|quad|qquad|circ|angle|triangle|perp|parallel)/g,
+      "\\$1"
+    );
+    return esc(normalized);
+  }
+
   function renderPreview(items) {
     parsedCount = items.length;
     var secCounts = {};
@@ -475,9 +483,9 @@
       ];
       return '<div class="imp-preview-q">' +
         '<div class="imp-preview-meta"><span>Q' + (idx + 1) + ' · ' + esc(q.section) + '</span><span>Answer: ' + ["A", "B", "C", "D"][q.ansIdx - 1] + '</span></div>' +
-        '<div style="font-size:13px;font-weight:600;color:var(--tc-ink)">' + esc(q.question) + '</div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--tc-ink);overflow-x:auto">' + escMath(q.question) + '</div>' +
         '<div class="imp-preview-opts">' + opts.map(function (o) {
-          return '<div class="imp-preview-opt' + (o.ok ? ' is-ans' : '') + '"><strong>' + o.k + '.</strong> ' + esc(o.v) + '</div>';
+          return '<div class="imp-preview-opt' + (o.ok ? ' is-ans' : '') + '"><strong>' + o.k + '.</strong> ' + escMath(o.v) + '</div>';
         }).join("") + '</div>' +
       '</div>';
     }).join("");
@@ -490,7 +498,8 @@
           { left: "\\(", right: "\\)", display: false },
           { left: "\\[", right: "\\]", display: true }
         ],
-        throwOnError: false
+        throwOnError: false,
+        strict: false
       });
     }
 

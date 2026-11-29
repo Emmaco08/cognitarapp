@@ -2167,73 +2167,9 @@
   .sc-min-card__facts--3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; }
   .sc-min-card__fact { padding: 10px 6px !important; }
   .sc-min-card__fact strong { font-size: 13px !important; word-break: break-word; }
-  .sc-min-card__actions { flex-direction: column !important; width: 100%; }
-  .sc-min-card__actions .st-btn { width: 100%; justify-content: center; }
-
-  /* Mobile Live Exam Room (390px) */
-  .ct-exam-studio .header-top {
-    padding: 8px 12px !important;
-    gap: 8px !important;
-    flex-wrap: nowrap !important;
-  }
-  .ct-exam-studio .exam-title {
-    font-size: 13.5px !important;
-    min-width: 0;
-    flex: 1;
-  }
-  .ct-exam-studio .exam-title span:last-child {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ct-exam-studio .student-name-badge { display: none !important; }
-  .ct-exam-studio .calculator-btn span { display: none !important; }
-  .ct-exam-studio .calculator-btn { padding: 0 10px !important; min-width: 36px; justify-content: center; }
-  .ct-exam-studio .timer-box { padding: 4px 10px !important; min-width: auto !important; }
-  .ct-exam-studio .timer-label { display: none !important; }
-  .ct-exam-studio .timer-value { font-size: 14px !important; }
-  .ct-exam-studio .nav-row { padding: 6px 12px !important; gap: 8px !important; }
-  .ct-exam-studio .main-content {
-    grid-template-columns: 1fr !important;
-    padding: 12px 12px 92px !important;
-    gap: 14px !important;
-    margin-top: 104px !important;
-  }
-  .ct-exam-studio .question-card { padding: 16px !important; }
-  .ct-exam-studio .question-text { font-size: 15.5px !important; line-height: 1.55 !important; }
-  .ct-exam-studio .radio-option { min-height: 50px; padding: 12px 14px !important; }
-  .ct-exam-studio .exam-rail {
-    position: static !important;
-    width: 100% !important;
-    max-height: none !important;
-  }
-  .ct-exam-studio .nav-rail-hint { display: none !important; }
-  .ct-exam-studio .palette-buttons {
-    grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)) !important;
-    gap: 6px !important;
-  }
-  .ct-exam-studio .palette-btn { min-width: 40px !important; min-height: 40px !important; width: 40px !important; height: 40px !important; }
-  .ct-exam-studio .warning-badge {
-    bottom: 10px !important;
-    left: 10px !important;
-    font-size: 11px !important;
-    padding: 5px 10px !important;
-  }
-  .ct-exam-studio #saveStatusIndicator {
-    bottom: 10px !important;
-    right: 10px !important;
-    font-size: 11px !important;
-    padding: 5px 10px !important;
-  }
-  .ct-exam-studio .calculator-modal {
-    left: 8px !important;
-    right: 8px !important;
-    bottom: 54px !important;
-    top: auto !important;
-    width: calc(100vw - 16px) !important;
-    max-width: 374px !important;
-    transform: none !important;
-  }
+  .sc-min-card__actions { flex-direction: column !important; width: 100%; gap: 10px !important; }
+  .sc-min-card__actions > * { flex: none !important; width: 100% !important; height: 46px !important; min-height: 46px !important; justify-content: center; }
+  .sc-min-card__actions .st-btn { flex: none !important; width: 100% !important; height: 46px !important; min-height: 46px !important; justify-content: center; }
 }
 
 /* Admin Full-Page Form Cards (.af-card / .af-head) matching offline add_teacher.html */

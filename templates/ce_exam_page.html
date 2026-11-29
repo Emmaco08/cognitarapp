@@ -2457,6 +2457,36 @@ document.addEventListener('keydown', function(event) {
 
     // ============ SINGLE INITIALIZATION ============
     window.addEventListener('load', async function() {
+        function updateHeaderSpacing() {
+            var header = document.querySelector('.fixed-header');
+            if (header) {
+                var h = Math.ceil(header.getBoundingClientRect().height || header.offsetHeight || 0);
+                if (h > 40) {
+                    var gap = window.innerWidth <= 640 ? 20 : (window.innerHeight <= 680 ? 20 : 28);
+                    document.body.style.setProperty('--ex-top-offset', (h + gap) + 'px');
+                }
+            }
+        }
+        var miniProgEl = document.querySelector('.mini-progress');
+        if (miniProgEl) {
+            miniProgEl.setAttribute('title', 'Jump to Question Navigator');
+            miniProgEl.addEventListener('click', function () {
+                var pal = document.querySelector('.palette-container');
+                if (pal) pal.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        }
+        window.addEventListener('resize', updateHeaderSpacing);
+        if (typeof ResizeObserver !== 'undefined') {
+            var hdrEl = document.querySelector('.fixed-header');
+            if (hdrEl) {
+                new ResizeObserver(updateHeaderSpacing).observe(hdrEl);
+            }
+        }
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(updateHeaderSpacing);
+        }
+        updateHeaderSpacing();
+
         // Detect page reload and show toast warning to student
         const perfEntries = performance.getEntriesByType && performance.getEntriesByType('navigation');
         const isReload = (perfEntries && perfEntries.length > 0 && perfEntries[0].type === 'reload') ||
@@ -2564,28 +2594,6 @@ document.addEventListener('keydown', function(event) {
         setInterval(() => {
             if (!isSubmitting && !autoSubmitTriggered && !examLocked && !isPaused) saveExamState();
         }, 10000);
-
-        function updateHeaderSpacing() {
-            var header = document.querySelector('.fixed-header');
-            if (header) {
-                var h = Math.ceil(header.getBoundingClientRect().height || header.offsetHeight || 0);
-                if (h > 40) {
-                    var gap = window.innerWidth <= 600 ? 22 : (window.innerHeight <= 680 ? 20 : 28);
-                    document.body.style.setProperty('--ex-top-offset', (h + gap) + 'px');
-                }
-            }
-        }
-        window.addEventListener('resize', updateHeaderSpacing);
-        if (typeof ResizeObserver !== 'undefined') {
-            var hdrEl = document.querySelector('.fixed-header');
-            if (hdrEl) {
-                new ResizeObserver(updateHeaderSpacing).observe(hdrEl);
-            }
-        }
-        if (document.fonts && document.fonts.ready) {
-            document.fonts.ready.then(updateHeaderSpacing);
-        }
-        updateHeaderSpacing();
     });
 
     // ============ CALCULATOR (unchanged) ============

@@ -701,7 +701,7 @@ function TeacherExamQuestionsInner() {
                             <strong>C:</strong> <MathText text={item.option3} /> | <strong>D:</strong> <MathText text={item.option4} />
                           </div>
                           <div style={{ marginTop: 4, fontSize: 11.5, fontFamily: "var(--ct-mono)" }}>
-                            Answer: {item.answer}
+                            Answer: <MathText text={item.answer} />
                           </div>
                         </div>
                       ))}
