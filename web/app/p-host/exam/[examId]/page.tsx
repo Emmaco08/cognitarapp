@@ -98,6 +98,35 @@ export default function PortalExamRoomPage() {
   const attemptRef = useRef<ExamAttempt | null>(null);
   const submittedRef = useRef(false);
   const lastWarnAtRef = useRef(0);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    document.body.classList.add("ct-app", "ct-exam-studio");
+    const updateOffset = () => {
+      const hdr = headerRef.current;
+      if (!hdr) return;
+      const h = Math.ceil(hdr.getBoundingClientRect().height || hdr.offsetHeight || 0);
+      if (h > 40) {
+        const gap = window.innerWidth <= 600 ? 22 : window.innerHeight <= 680 ? 20 : 28;
+        document.body.style.setProperty("--ex-top-offset", `${h + gap}px`);
+      }
+    };
+    updateOffset();
+    window.addEventListener("resize", updateOffset);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && headerRef.current) {
+      ro = new ResizeObserver(updateOffset);
+      ro.observe(headerRef.current);
+    }
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(updateOffset).catch(() => {});
+    }
+    return () => {
+      window.removeEventListener("resize", updateOffset);
+      ro?.disconnect();
+      document.body.style.removeProperty("--ex-top-offset");
+    };
+  }, [loading, attempt?.exam_name, questions.length]);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -531,7 +560,7 @@ export default function PortalExamRoomPage() {
   return (
     <div className="ct-app ct-exam-studio" style={{ minHeight: "100vh" }}>
       {/* Exact Offline Fixed Header */}
-      <div className="fixed-header">
+      <div className="fixed-header" ref={headerRef}>
         <div className="header-top">
           <div className="exam-title">
             <span className="ct-appicon" style={{ width: 28, height: 28, borderRadius: 8, flex: "none" }}>

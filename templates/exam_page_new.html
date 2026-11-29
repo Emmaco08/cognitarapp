@@ -2723,13 +2723,24 @@ document.addEventListener('keydown', function(event) {
 
         function updateHeaderSpacing() {
             var header = document.querySelector('.fixed-header');
-            var main = document.querySelector('.main-content');
-            if (header && main) {
-                var h = header.offsetHeight;
-                main.style.marginTop = (h + 16) + 'px';
+            if (header) {
+                var h = Math.ceil(header.getBoundingClientRect().height || header.offsetHeight || 0);
+                if (h > 40) {
+                    var gap = window.innerWidth <= 600 ? 22 : (window.innerHeight <= 680 ? 20 : 28);
+                    document.body.style.setProperty('--ex-top-offset', (h + gap) + 'px');
+                }
             }
         }
         window.addEventListener('resize', updateHeaderSpacing);
+        if (typeof ResizeObserver !== 'undefined') {
+            var hdrEl = document.querySelector('.fixed-header');
+            if (hdrEl) {
+                new ResizeObserver(updateHeaderSpacing).observe(hdrEl);
+            }
+        }
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(updateHeaderSpacing);
+        }
         updateHeaderSpacing();
     });
 
