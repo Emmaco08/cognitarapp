@@ -240,9 +240,10 @@ export async function seedAllCmsDefaults(forceMissing = false): Promise<void> {
 
 function mapBlogRow(row: Record<string, any>): BlogPost {
   const b = (row.body_json || {}) as Record<string, any>;
-  const author = String(b.author || "Emmanuel").trim() || "Emmanuel";
+  const fallback = BLOG_POSTS.find((p) => p.slug === String(row.slug));
+  const author = String(b.author || fallback?.author || "Emmanuel").trim() || "Emmanuel";
   const initials =
-    String(b.authorInitials || "").trim() ||
+    String(b.authorInitials || fallback?.authorInitials || "").trim() ||
     author
       .split(/\s+/)
       .slice(0, 2)
@@ -261,7 +262,28 @@ function mapBlogRow(row: Record<string, any>): BlogPost {
     author,
     authorInitials: initials,
     readTime: String(b.readTime || "3 min read"),
+    heroImage: b.heroImage ? String(b.heroImage) : fallback?.heroImage,
+    heroCaption: b.heroCaption ? String(b.heroCaption) : fallback?.heroCaption,
     sections,
+  };
+}
+
+function mapGuideRow(row: Record<string, any>): GuideItem {
+  const b = (row.body_json || {}) as Record<string, any>;
+  const slug = String(row.slug);
+  const fallback = GUIDES_LIST.find((g) => g.id === slug);
+  return {
+    id: slug,
+    category: String(row.category || fallback?.category || "Get started"),
+    title: String(row.title || fallback?.title || slug),
+    readTime: String(b.readTime || fallback?.readTime || "2 min"),
+    summary: String(row.summary || fallback?.summary || ""),
+    updatedAt: b.updatedAt ? String(b.updatedAt) : fallback?.updatedAt || "November 28, 2026",
+    specs: Array.isArray(b.specs) && b.specs.length > 0 ? b.specs : fallback?.specs,
+    sections: Array.isArray(b.sections) && b.sections.length > 0 ? b.sections : fallback?.sections,
+    faqs: Array.isArray(b.faqs) && b.faqs.length > 0 ? b.faqs : fallback?.faqs,
+    steps: Array.isArray(b.steps) && b.steps.length > 0 ? b.steps.map(String).filter(Boolean) : fallback?.steps || [],
+    tip: b.tip ? String(b.tip) : fallback?.tip,
   };
 }
 
@@ -314,18 +336,7 @@ export async function getPublishedGuides(): Promise<GuideItem[]> {
       ORDER BY sort_order ASC, created_at DESC
     `;
     if (!rows.length) return GUIDES_LIST;
-    return rows.map((row: Record<string, any>) => {
-      const b = (row.body_json || {}) as Record<string, any>;
-      return {
-        id: String(row.slug),
-        category: String(row.category || "Get started"),
-        title: String(row.title),
-        readTime: String(b.readTime || "2 min"),
-        summary: String(row.summary || ""),
-        steps: Array.isArray(b.steps) ? b.steps.map(String).filter(Boolean) : [],
-        tip: b.tip ? String(b.tip) : undefined,
-      };
-    });
+    return rows.map((row: Record<string, any>) => mapGuideRow(row));
   } catch {
     return GUIDES_LIST;
   }
@@ -345,17 +356,7 @@ export async function getPublishedGuideBySlug(slug: string): Promise<GuideItem |
       LIMIT 1
     `;
     if (rows[0]) {
-      const row = rows[0] as Record<string, any>;
-      const b = (row.body_json || {}) as Record<string, any>;
-      return {
-        id: String(row.slug),
-        category: String(row.category || "Get started"),
-        title: String(row.title),
-        readTime: String(b.readTime || "2 min"),
-        summary: String(row.summary || ""),
-        steps: Array.isArray(b.steps) ? b.steps.map(String).filter(Boolean) : [],
-        tip: b.tip ? String(b.tip) : undefined,
-      };
+      return mapGuideRow(rows[0] as Record<string, any>);
     }
     return GUIDES_LIST.find((g) => g.id === slug) || null;
   } catch {

@@ -17,12 +17,44 @@ export const metadata: Metadata = buildMetadata({
   keywords: ["CogniTara changelog", "CogniTara Studio updates", "CogniTara v2.10.0"],
 });
 
+function NewIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M9.5 3.5c.25 2.7 1.3 3.75 4 4-2.7.25-3.75 1.3-4 4-.25-2.7-1.3-3.75-4-4 2.7-.25 3.75-1.3 4-4Z" />
+      <path d="M16.5 11.5c.2 1.85.9 2.55 2.75 2.75-1.85.2-2.55.9-2.75 2.75-.2-1.85-.9-2.55-2.75-2.75 1.85-.2 2.55-.9 2.75-2.75Z" />
+    </svg>
+  );
+}
+
+function ImprovedIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm.64 5.36a.9.9 0 0 0-1.28 0l-3.25 3.25a.9.9 0 1 0 1.28 1.28l1.71-1.72V16a.9.9 0 1 0 1.8 0v-5.33l1.71 1.72a.9.9 0 1 0 1.28-1.28l-3.25-3.25Z"
+      />
+    </svg>
+  );
+}
+
+function FixedIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm4.17 7.1a.9.9 0 0 0-1.34-1.2l-3.9 4.33-1.77-1.77a.9.9 0 0 0-1.27 1.28l2.45 2.45a.9.9 0 0 0 1.31-.04l4.52-5.05Z"
+      />
+    </svg>
+  );
+}
+
 export default async function ChangelogsPage() {
   const releases = await getPublishedChangelogs();
 
   return (
     <>
-
       <JsonLd
         data={[
           collectionPageJsonLd({
@@ -43,51 +75,42 @@ export default async function ChangelogsPage() {
       />
 
       <LenisGsapScope>
-      <LandingNav activePath="/changelogs" />
+        <LandingNav activePath="/changelogs" />
 
-      <main id="main-content" className="rs-subpage">
-        <header className="rs-sub-hero">
-          <div className="rs-sub-pill rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 2v4" />
-              <path d="m16.2 7.8 2.9-2.9" />
-              <path d="M18 12h4" />
-              <path d="m16.2 16.2 2.9 2.9" />
-              <path d="M12 18v4" />
-              <path d="m4.9 19.1 2.9-2.9" />
-              <path d="M2 12h4" />
-              <path d="m4.9 4.9 2.9 2.9" />
-            </svg>
-            <span>Updates</span>
-          </div>
-          <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "80ms" }}>
-            What’s new in CogniTara
-          </h1>
-          <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "150ms" }}>
-            New features, exam-hall reliability upgrades, and polish across CogniTara Studio Desktop and Cloud.
-          </p>
-        </header>
+        <main id="main-content" className="rs-subpage rs-subpage--editorial">
+          <header className="rs-sub-hero rs-sub-hero--minimal">
+            <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
+              Updates
+            </h1>
+            <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "70ms" }}>
+              New features and improvements to CogniTara.
+            </p>
+          </header>
 
-        <div className="rs-changelog-list">
-          {releases.map((rel, idx) => (
-            <article
-              key={rel.version + idx}
-              className="rs-release-entry rs-blur-in"
-              style={{ ["--d" as string]: `${210 + idx * 60}ms` }}
-            >
-              <aside className="rs-release-aside">
-                <span className="rs-release-ver">{rel.version}</span>
-                <time className="rs-release-date">{rel.date}</time>
-              </aside>
+          <div className="rs-cl-feed">
+            {releases.map((rel, idx) => (
+              <article
+                key={rel.version + idx}
+                id={rel.version}
+                className="rs-cl-entry rs-blur-in"
+                style={{ ["--d" as string]: `${130 + idx * 45}ms` }}
+              >
+                <div className="rs-cl-meta">
+                  <span className="rs-cl-ver">{rel.version}</span>
+                  <time className="rs-cl-date">{rel.date}</time>
+                </div>
 
-              <div className="rs-release-body">
-                <h2 className="rs-release-title">{rel.title}</h2>
-                <p className="rs-release-summary">{rel.summary}</p>
+                <h2 className="rs-cl-title">{rel.title}</h2>
+                <p className="rs-cl-summary">{rel.summary}</p>
 
                 {rel.newItems && rel.newItems.length > 0 ? (
-                  <div className="rs-release-group">
-                    <span className="rs-release-label">New</span>
-                    <ul className="rs-release-ul">
+                  <div className="rs-cl-group">
+                    <div className="rs-cl-group-hdr rs-cl-group-hdr--new">
+                      <NewIcon />
+                      <span>New</span>
+                      <span className="rs-cl-rule" aria-hidden="true" />
+                    </div>
+                    <ul className="rs-cl-ul">
                       {rel.newItems.map((line, i) => (
                         <li key={i}>{line}</li>
                       ))}
@@ -96,9 +119,13 @@ export default async function ChangelogsPage() {
                 ) : null}
 
                 {rel.improvedItems && rel.improvedItems.length > 0 ? (
-                  <div className="rs-release-group">
-                    <span className="rs-release-label">Improved</span>
-                    <ul className="rs-release-ul">
+                  <div className="rs-cl-group">
+                    <div className="rs-cl-group-hdr rs-cl-group-hdr--improved">
+                      <ImprovedIcon />
+                      <span>Improved</span>
+                      <span className="rs-cl-rule" aria-hidden="true" />
+                    </div>
+                    <ul className="rs-cl-ul">
                       {rel.improvedItems.map((line, i) => (
                         <li key={i}>{line}</li>
                       ))}
@@ -107,29 +134,32 @@ export default async function ChangelogsPage() {
                 ) : null}
 
                 {rel.fixedItems && rel.fixedItems.length > 0 ? (
-                  <div className="rs-release-group">
-                    <span className="rs-release-label">Fixed</span>
-                    <ul className="rs-release-ul">
+                  <div className="rs-cl-group">
+                    <div className="rs-cl-group-hdr rs-cl-group-hdr--fixed">
+                      <FixedIcon />
+                      <span>Fixed</span>
+                      <span className="rs-cl-rule" aria-hidden="true" />
+                    </div>
+                    <ul className="rs-cl-ul">
                       {rel.fixedItems.map((line, i) => (
                         <li key={i}>{line}</li>
                       ))}
                     </ul>
                   </div>
                 ) : null}
-              </div>
-            </article>
-          ))}
-        </div>
+              </article>
+            ))}
+          </div>
 
-        <p className="rs-subpage-note rs-blur-in" style={{ ["--d" as string]: "480ms" }}>
-          Want release emails when new Windows builds ship?{" "}
-          <Link href="/download">Request the latest installer on /download</Link>. Looking ahead? See what we’re building next on the{" "}
-          <Link href="/roadmap">roadmap</Link>.
-        </p>
-      </main>
+          <p className="rs-subpage-note rs-subpage-note--plain rs-blur-in" style={{ ["--d" as string]: "420ms" }}>
+            Looking ahead? See what we&rsquo;re building next on the{" "}
+            <Link href="/roadmap">roadmap</Link>, or{" "}
+            <Link href="/download">download CogniTara Studio</Link>.
+          </p>
+        </main>
 
-      <LandingFooter />
-    </LenisGsapScope>
+        <LandingFooter />
+      </LenisGsapScope>
     </>
   );
 }

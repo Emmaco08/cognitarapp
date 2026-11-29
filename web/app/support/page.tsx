@@ -22,7 +22,6 @@ export default async function SupportPage() {
 
   return (
     <>
-
       <JsonLd
         data={[
           contactPageJsonLd(support.email, support.responseWindow),
@@ -34,135 +33,164 @@ export default async function SupportPage() {
       />
 
       <LenisGsapScope>
-      <LandingNav activePath="/support" />
+        <LandingNav activePath="/support" />
 
-      <main id="main-content" className="rs-subpage">
-        <header className="rs-sub-hero">
-          <div className="rs-sub-pill rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="10" />
-              <circle cx="12" cy="12" r="4" />
-              <line x1="4.93" y1="4.93" x2="9.17" y2="9.17" />
-              <line x1="14.83" y1="14.83" x2="19.07" y2="19.07" />
-              <line x1="14.83" y1="9.17" x2="19.07" y2="4.93" />
-              <line x1="4.93" y1="19.07" x2="9.17" y2="14.83" />
-            </svg>
-            <span>{support.badge}</span>
-          </div>
-          <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "80ms" }}>
-            {support.title}
-          </h1>
-          <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "150ms" }}>
-            {support.lead}
-          </p>
-        </header>
+        <main id="main-content" className="rs-subpage rs-subpage--editorial">
+          <header className="rs-sub-hero">
+            <div className="rs-sub-pill rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
+              <span className="rs-sub-pill-ico" style={{ color: "#10B981" }} aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path
+                    fillRule="evenodd"
+                    clipRule="evenodd"
+                    d="M5 4a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2.25v2.7a.75.75 0 0 0 1.24.57L12.1 18H19a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H5Zm3.25 5.25a.75.75 0 0 1 .75-.75h6a.75.75 0 0 1 0 1.5H9a.75.75 0 0 1-.75-.75Zm0 3.5a.75.75 0 0 1 .75-.75h4a.75.75 0 0 1 0 1.5H9a.75.75 0 0 1-.75-.75Z"
+                  />
+                </svg>
+              </span>
+              <span>{support.badge}</span>
+            </div>
+            <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "70ms" }}>
+              {support.title}
+            </h1>
+            <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "130ms" }}>
+              {support.lead}
+            </p>
+          </header>
 
-        <div className="rs-support-hub">
-          <div className="rs-support-grid">
+          <nav aria-label="Support channels" className="rs-guide-list-hairline">
             <a
               href={`mailto:${support.email}?subject=CogniTara%20Support%20Request`}
-              className="rs-support-card rs-blur-in"
-              style={{ ["--d" as string]: "220ms" }}
+              className="rs-guide-cat-row rs-blur-in"
+              style={{ ["--d" as string]: "180ms" }}
             >
-              <div>
-                <span className="rs-support-card-ico" aria-hidden="true">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-                    <rect width="20" height="16" x="2" y="4" rx="2" />
-                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                  </svg>
-                </span>
-                <p className="rs-support-card-kicker">Email support</p>
-                <h2 className="rs-support-card-title">{support.email}</h2>
-                <p className="rs-support-card-desc">
-                  Bug reports, billing questions, licence keys, hardware transfers, or anything else.
+              <span className="rs-guide-cat-row-ico" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <rect width="20" height="16" x="2" y="4" rx="2.5" />
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                </svg>
+              </span>
+              <div className="rs-guide-cat-row-body">
+                <div className="rs-guide-cat-row-top">
+                  <span className="rs-guide-cat-row-name">{support.email}</span>
+                  <span className="rs-guide-cat-row-cnt">Email →</span>
+                </div>
+                <p className="rs-guide-cat-row-desc">
+                  Bug reports, billing receipts, licence key transfers, exam-day diagnostics, or anything else.
                 </p>
               </div>
-              <span className="rs-support-card-link">Write an email →</span>
             </a>
 
             <Link
               href="/guides"
-              className="rs-support-card rs-blur-in"
-              style={{ ["--d" as string]: "275ms" }}
+              className="rs-guide-cat-row rs-blur-in"
+              style={{ ["--d" as string]: "220ms" }}
             >
-              <div>
-                <span className="rs-support-card-ico" aria-hidden="true">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-                  </svg>
-                </span>
-                <p className="rs-support-card-kicker">Step-by-step</p>
-                <h2 className="rs-support-card-title">How-to Guides</h2>
-                <p className="rs-support-card-desc">
+              <span className="rs-guide-cat-row-ico" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" />
+                  <path d="M8 9h8" />
+                  <path d="M8 13h5" />
+                </svg>
+              </span>
+              <div className="rs-guide-cat-row-body">
+                <div className="rs-guide-cat-row-top">
+                  <span className="rs-guide-cat-row-name">How-to guides</span>
+                  <span className="rs-guide-cat-row-cnt">Walkthroughs →</span>
+                </div>
+                <p className="rs-guide-cat-row-desc">
                   5-minute Windows install, 300-device Wi-Fi LAN setup, KaTeX formulas, and cross-device recovery.
                 </p>
               </div>
-              <span className="rs-support-card-link">Browse guides →</span>
             </Link>
 
             <Link
               href="/faq"
-              className="rs-support-card rs-blur-in"
-              style={{ ["--d" as string]: "330ms" }}
+              className="rs-guide-cat-row rs-blur-in"
+              style={{ ["--d" as string]: "260ms" }}
             >
-              <div>
-                <span className="rs-support-card-ico" aria-hidden="true">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="10" />
-                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                    <path d="M12 17h.01" />
-                  </svg>
-                </span>
-                <p className="rs-support-card-kicker">Plain answers</p>
-                <h2 className="rs-support-card-title">Institutional FAQ</h2>
-                <p className="rs-support-card-desc">
-                  How offline leases, NEPA power-cut pauses, backups, and flat school licensing work.
+              <span className="rs-guide-cat-row-ico" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9.5" />
+                  <path d="M9.2 9.2a3 3 0 0 1 5.6 1.2c0 1.8-2.8 2.6-2.8 2.6" />
+                  <circle cx="12" cy="17" r="0.7" fill="currentColor" />
+                </svg>
+              </span>
+              <div className="rs-guide-cat-row-body">
+                <div className="rs-guide-cat-row-top">
+                  <span className="rs-guide-cat-row-name">Frequently asked questions</span>
+                  <span className="rs-guide-cat-row-cnt">Read FAQ →</span>
+                </div>
+                <p className="rs-guide-cat-row-desc">
+                  Plain answers on offline leases, NEPA power-cut pauses, backups, and flat school licensing.
                 </p>
               </div>
-              <span className="rs-support-card-link">Read FAQ →</span>
             </Link>
 
             <Link
               href="/roadmap"
-              className="rs-support-card rs-blur-in"
-              style={{ ["--d" as string]: "385ms" }}
+              className="rs-guide-cat-row rs-blur-in"
+              style={{ ["--d" as string]: "300ms" }}
             >
-              <div>
-                <span className="rs-support-card-ico" aria-hidden="true">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="9" />
-                    <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-                  </svg>
-                </span>
-                <p className="rs-support-card-kicker">Feature requests</p>
-                <h2 className="rs-support-card-title">Feedback &amp; Roadmap</h2>
-                <p className="rs-support-card-desc">
-                  Have an idea or exam-hall workflow you’d love to see in CogniTara? Let us know.
+              <span className="rs-guide-cat-row-ico" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+                </svg>
+              </span>
+              <div className="rs-guide-cat-row-body">
+                <div className="rs-guide-cat-row-top">
+                  <span className="rs-guide-cat-row-name">Feedback &amp; Roadmap</span>
+                  <span className="rs-guide-cat-row-cnt">What&rsquo;s next →</span>
+                </div>
+                <p className="rs-guide-cat-row-desc">
+                  See what we&rsquo;re building next or request a workflow your examination hall needs.
                 </p>
               </div>
-              <span className="rs-support-card-link">View roadmap →</span>
             </Link>
-          </div>
 
-          <section className="rs-checklist-card rs-blur-in" style={{ ["--d" as string]: "440ms" }}>
+            <Link
+              href="/license"
+              className="rs-guide-cat-row rs-blur-in"
+              style={{ ["--d" as string]: "340ms" }}
+            >
+              <span className="rs-guide-cat-row-ico" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="8" cy="15" r="4.5" />
+                  <path d="m11.5 11.5 8-8" />
+                  <path d="m16.5 6.5 2.5 2.5" />
+                  <path d="m18.5 4.5 2 2" />
+                </svg>
+              </span>
+              <div className="rs-guide-cat-row-body">
+                <div className="rs-guide-cat-row-top">
+                  <span className="rs-guide-cat-row-name">Manage licence &amp; billing</span>
+                  <span className="rs-guide-cat-row-cnt">Plans →</span>
+                </div>
+                <p className="rs-guide-cat-row-desc">
+                  Purchase or renew via Paystack, apply a school redeem voucher, or download PDF receipts.
+                </p>
+              </div>
+            </Link>
+          </nav>
+
+          <section className="rs-support-callout rs-blur-in" style={{ ["--d" as string]: "390ms" }}>
             <h2>When reporting a bug, include:</h2>
-            <ul>
+            <ul className="rs-cl-ul">
               {support.bugChecklist.map((item, idx) => (
                 <li key={idx}>{item}</li>
               ))}
             </ul>
           </section>
-        </div>
 
-        <p className="rs-subpage-note rs-blur-in" style={{ ["--d" as string]: "500ms" }}>
-          {support.responseWindow} For how-tos, see the <Link href="/guides">guides</Link>; for offline leases and backups, the{" "}
-          <Link href="/faq">FAQ</Link>.
-        </p>
-      </main>
+          <p className="rs-subpage-note rs-subpage-note--plain rs-blur-in" style={{ ["--d" as string]: "440ms" }}>
+            {support.responseWindow} For step-by-step setup, see the{" "}
+            <Link href="/guides">guides</Link>; for offline leases and backups, the{" "}
+            <Link href="/faq">FAQ</Link>.
+          </p>
+        </main>
 
-      <LandingFooter />
-    </LenisGsapScope>
+        <LandingFooter />
+      </LenisGsapScope>
     </>
   );
 }

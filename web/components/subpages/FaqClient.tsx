@@ -11,7 +11,11 @@ export default function FaqClient({
   groups: FaqCategory[];
   supportEmail: string;
 }) {
-  const [openKey, setOpenKey] = useState<string>("");
+  const [openKeys, setOpenKeys] = useState<Record<string, boolean>>({});
+
+  const toggle = (key: string) => {
+    setOpenKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   return (
     <>
@@ -20,20 +24,20 @@ export default function FaqClient({
           <section
             key={group.category}
             className="rs-blur-in"
-            style={{ ["--d" as string]: `${210 + gi * 70}ms` }}
+            style={{ ["--d" as string]: `${190 + gi * 55}ms` }}
           >
             <h2 className="rs-faq-group-title">{group.category}</h2>
             <div className="rs-faq-list">
               {group.items.map((item, ii) => {
                 const key = `${gi}-${ii}`;
-                const isOpen = openKey === key;
+                const isOpen = Boolean(openKeys[key]);
                 return (
                   <div key={item.q} className="rs-faq-item" data-open={isOpen ? "true" : "false"}>
                     <button
                       type="button"
                       className="rs-faq-trigger"
                       aria-expanded={isOpen}
-                      onClick={() => setOpenKey(isOpen ? "" : key)}
+                      onClick={() => toggle(key)}
                     >
                       <span>{item.q}</span>
                       <svg
@@ -41,7 +45,7 @@ export default function FaqClient({
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth="1.9"
+                        strokeWidth="1.65"
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
@@ -58,10 +62,10 @@ export default function FaqClient({
         ))}
       </div>
 
-      <p className="rs-subpage-note rs-blur-in" style={{ ["--d" as string]: "480ms" }}>
-        Didn’t find it? Email <a href={`mailto:${supportEmail}`}>{supportEmail}</a> and a real person will reply. How-tos are in the{" "}
-        <Link href="/guides">guides</Link>; licences and pricing live on the{" "}
-        <Link href="/license">license page</Link>.
+      <p className="rs-subpage-note rs-subpage-note--plain rs-blur-in" style={{ ["--d" as string]: "440ms" }}>
+        Didn&rsquo;t find it? Email <a href={`mailto:${supportEmail}`}>{supportEmail}</a> and a real
+        person will reply. How-tos are in the <Link href="/guides">guides</Link>; licences and
+        pricing have <Link href="/license">their own FAQ</Link>.
       </p>
     </>
   );

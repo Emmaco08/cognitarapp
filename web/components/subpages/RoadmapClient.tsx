@@ -1,102 +1,97 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { RoadmapItem, RoadmapStatus } from "@/lib/site-content";
 
-const STATUS_LABELS: Record<RoadmapStatus, string> = {
-  in_progress: "In progress",
-  planned: "Planned",
-  shipped: "Shipped",
-  exploring: "Exploring",
+type DisplayGroupKey = "in_progress" | "planned" | "exploring";
+
+const GROUP_META: Record<
+  DisplayGroupKey,
+  { label: string; color: string }
+> = {
+  in_progress: { label: "In progress", color: "#D97706" },
+  planned: { label: "Planned", color: "#7C3AED" },
+  exploring: { label: "To do", color: "#8C8A85" },
 };
 
-const GROUP_ORDER: RoadmapStatus[] = ["in_progress", "planned", "shipped", "exploring"];
-const TAB_ORDER: Array<"all" | RoadmapStatus> = ["all", "in_progress", "planned", "shipped", "exploring"];
+const DISPLAY_ORDER: DisplayGroupKey[] = ["in_progress", "planned", "exploring"];
+
+function StatusIcon({ status }: { status: DisplayGroupKey }) {
+  if (status === "in_progress") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.9" />
+        <path d="M12 3.5a8.5 8.5 0 0 1 0 17V3.5Z" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (status === "planned") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.9" />
+        <path d="M12 12V3.5A8.5 8.5 0 0 1 20.5 12H12Z" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r="8.5"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeDasharray="3.6 3.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export default function RoadmapClient({
   items,
-  supportEmail,
 }: {
   items: RoadmapItem[];
   supportEmail: string;
 }) {
-  const [filter, setFilter] = useState<"all" | RoadmapStatus>("all");
-
-  const counts = useMemo(() => {
-    const map: Record<string, number> = { all: items.length };
-    for (const item of items) {
-      map[item.status] = (map[item.status] || 0) + 1;
-    }
-    return map;
-  }, [items]);
-
   const sections = useMemo(() => {
-    const order = filter === "all" ? GROUP_ORDER : [filter];
-    return order
-      .map((st) => ({
-        status: st,
-        label: STATUS_LABELS[st],
-        rows: items.filter((i) => i.status === st),
-      }))
-      .filter((sec) => sec.rows.length > 0);
-  }, [filter, items]);
+    const byStatus: Record<RoadmapStatus, RoadmapItem[]> = {
+      in_progress: [],
+      planned: [],
+      exploring: [],
+      shipped: [],
+    };
+    for (const it of items) {
+      if (byStatus[it.status]) byStatus[it.status].push(it);
+    }
+    return DISPLAY_ORDER.map((key) => ({
+      key,
+      label: GROUP_META[key].label,
+      color: GROUP_META[key].color,
+      rows: byStatus[key],
+    })).filter((sec) => sec.rows.length > 0);
+  }, [items]);
 
   return (
     <>
-      <div className="rs-seg-wrap rs-blur-in" style={{ ["--d" as string]: "220ms" }}>
-        <div role="tablist" aria-label="Filter roadmap" className="rs-seg-tabs">
-          {TAB_ORDER.map((key) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={filter === key}
-              className="rs-seg-tab"
-              onClick={() => setFilter(key)}
-            >
-              <span>{key === "all" ? "All" : STATUS_LABELS[key]}</span>
-              <span className="rs-seg-count">{counts[key] || 0}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="rs-roadmap-groups">
+      <div className="rs-rm-board">
         {sections.map((sec, sIdx) => (
           <section
-            key={sec.status}
-            className="rs-blur-in"
-            style={{ ["--d" as string]: `${280 + sIdx * 70}ms` }}
+            key={sec.key}
+            className="rs-rm-section rs-blur-in"
+            style={{ ["--d" as string]: `${140 + sIdx * 60}ms` }}
             aria-label={sec.label}
           >
-            <div className="rs-roadmap-group-head">
-              <h2 className="rs-roadmap-group-title">
-                <span
-                  className={`rs-roadmap-dot${
-                    sec.status === "shipped"
-                      ? " rs-roadmap-dot--solid"
-                      : sec.status === "in_progress"
-                        ? " rs-roadmap-dot--ring"
-                        : ""
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{sec.label}</span>
-              </h2>
-              <span className="rs-roadmap-group-cnt">{sec.rows.length}</span>
-            </div>
+            <h2 className="rs-rm-status-heading" style={{ color: sec.color }}>
+              <StatusIcon status={sec.key} />
+              <span>{sec.label}</span>
+            </h2>
 
-            <div className="rs-roadmap-stack">
+            <div className="rs-rm-items">
               {sec.rows.map((item) => (
-                <article key={item.id} className="rs-roadmap-row">
-                  <div className="rs-roadmap-row-top">
-                    <h3>{item.title}</h3>
-                    <div className="rs-roadmap-row-meta">
-                      <span className="rs-roadmap-pill">{item.category}</span>
-                      <span className="rs-roadmap-pill rs-roadmap-pill--mono">{item.target}</span>
-                    </div>
-                  </div>
+                <article key={item.id} id={item.id} className="rs-rm-item">
+                  <h3>{item.title}</h3>
                   <p>{item.description}</p>
                 </article>
               ))}
@@ -105,11 +100,15 @@ export default function RoadmapClient({
         ))}
       </div>
 
-      <p className="rs-subpage-note rs-blur-in" style={{ ["--d" as string]: "460ms" }}>
-        Have an idea or workflow your exam hall needs? Email{" "}
-        <a href={`mailto:${supportEmail}?subject=CogniTara%20Feature%20Request`}>{supportEmail}</a>. Want to see what already shipped? Read{" "}
-        <Link href="/changelogs">Updates</Link>.
-      </p>
+      <div className="rs-rm-disclaimer rs-blur-in" style={{ ["--d" as string]: "360ms" }}>
+        <p>
+          This is a high-level feature roadmap, not a complete backlog. Smaller improvements, school
+          requests, and bug fixes may not appear here, and priorities may change.
+        </p>
+        <p className="rs-rm-disclaimer-sub">
+          Shipped work appears in <Link href="/changelogs">Updates</Link>.
+        </p>
+      </div>
     </>
   );
 }

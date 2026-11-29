@@ -27,7 +27,6 @@ export default async function GuidesPage() {
 
   return (
     <>
-
       <JsonLd
         data={[
           collectionPageJsonLd({
@@ -49,30 +48,32 @@ export default async function GuidesPage() {
       />
 
       <LenisGsapScope>
-      <LandingNav activePath="/guides" />
+        <LandingNav activePath="/guides" />
 
-      <main id="main-content" className="rs-subpage rs-subpage--wide">
-        <header className="rs-sub-hero">
-          <div className="rs-sub-pill rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-            </svg>
-            <span>How-to guides</span>
-          </div>
-          <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "80ms" }}>
-            How can we help?
-          </h1>
-          <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "140ms" }}>
-            Guides for every part of CogniTara, from 5-minute Windows setup to 300-student exam halls.
-          </p>
-        </header>
+        <main id="main-content" className="rs-subpage rs-subpage--editorial">
+          <header className="rs-sub-hero">
+            <div className="rs-sub-pill rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
+              <span className="rs-sub-pill-ico" style={{ color: "#EA7E15" }} aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v17.5a2 2 0 0 0-2-2H4.5A1.5 1.5 0 0 1 3 17V5.5Z" />
+                  <path d="M21 5.5A2.5 2.5 0 0 0 18.5 3H13v17.5a2 2 0 0 1 2-2h4.5A1.5 1.5 0 0 0 21 17V5.5Z" />
+                </svg>
+              </span>
+              <span>How-to guides</span>
+            </div>
+            <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "70ms" }}>
+              How can we help?
+            </h1>
+            <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "130ms" }}>
+              Guides for every part of CogniTara, on Windows Studio, school LAN, and Online Portal.
+            </p>
+          </header>
 
-        <GuidesClient guides={guides} supportEmail={support.email} />
-      </main>
+          <GuidesClient guides={guides} supportEmail={support.email} />
+        </main>
 
-      <LandingFooter />
-    </LenisGsapScope>
+        <LandingFooter />
+      </LenisGsapScope>
     </>
   );
 }

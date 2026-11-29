@@ -363,12 +363,53 @@ export const ROADMAP_ITEMS: RoadmapItem[] = [
   },
 ];
 
+export interface GuideSpec {
+  label: string;
+  value: string;
+  kbd?: string;
+}
+
+export interface GuideMedia {
+  type: "video" | "image";
+  src: string;
+  poster?: string;
+  alt: string;
+  caption?: string;
+}
+
+export interface GuideTabVariant {
+  label: string;
+  intro?: string;
+  steps?: string[];
+  bullets?: { lead?: string; text: string }[];
+  note?: string;
+}
+
+export interface GuideSection {
+  heading: string;
+  intro?: string;
+  steps?: string[];
+  bullets?: { lead?: string; text: string }[];
+  tabs?: GuideTabVariant[];
+  note?: string;
+  media?: GuideMedia;
+}
+
+export interface GuideFaq {
+  q: string;
+  a: string;
+}
+
 export interface GuideItem {
   id: string;
   category: string;
   title: string;
   readTime: string;
   summary: string;
+  updatedAt?: string;
+  specs?: GuideSpec[];
+  sections?: GuideSection[];
+  faqs?: GuideFaq[];
   steps: string[];
   tip?: string;
 }
@@ -386,36 +427,179 @@ export const GUIDES_LIST: GuideItem[] = [
   {
     id: "install-first-server",
     category: "Get started",
-    title: "Install CogniTara Studio on one Windows PC in 5 minutes",
+    title: "Install and first run",
     readTime: "3 min",
-    summary: "Go from download to a live school exam network with zero technical server setup.",
+    updatedAt: "November 28, 2026",
+    summary: "Install CogniTara Studio on one Windows PC, complete the short school setup, and start your offline LAN exam server in five minutes.",
+    specs: [
+      { label: "Host PC", value: "Windows 10 or 11 (64-bit)" },
+      { label: "Student devices", value: "Any browser on Wi-Fi or LAN" },
+      { label: "On", value: "Offline LAN, Online Portal" },
+    ],
     steps: [
       "Visit cognitara.net/download, enter your school email, and click the instant Windows installer link delivered to your inbox.",
       "Run CogniTara Studio Setup on one Windows 10 or 11 (64-bit) lab computer, with no Python, XAMPP, or database installation required.",
-      "Complete the quick 3-step onboarding: set your school name, crest initials, term/session, and create your local Admin username and password.",
+      "Complete the quick school onboarding: set your school name, optional Cloud account sync, and create your local Admin login.",
       "Click Start Server on the Server home screen. CogniTara automatically detects your school router LAN address (for example http://192.168.10.24:5000) and generates a scannable QR code.",
     ],
     tip: "Connect the host PC to your school Wi-Fi router via an Ethernet cable when hosting 100+ students for rock-solid local throughput.",
+    sections: [
+      {
+        heading: "Install",
+        intro:
+          "Download the Windows installer from cognitara.net/download. Run it on the single lab desktop or laptop that will act as your school exam server. Student laptops, Chromebooks, tablets, and phones never need anything installed.",
+        media: {
+          type: "video",
+          src: "/guides/guide-onboarding-setup.mp4",
+          poster: "/guides/guide-onboarding-setup.webp",
+          alt: "CogniTara Studio first-run school onboarding walkthrough",
+          caption: "Walkthrough: completing school-only onboarding, auto-filled school profile, and launching your local server.",
+        },
+      },
+      {
+        heading: "First-run setup",
+        intro: "Setup opens automatically the first time you launch CogniTara Studio. Connecting a Cloud account is optional and can be done later.",
+        tabs: [
+          {
+            label: "New school",
+            steps: [
+              "Open CogniTara Studio. On the welcome screen, click Get Started to begin your school setup.",
+              "Create or sign in to a CogniTara Cloud school account using your school name and email, or choose Continue Offline Only.",
+              "Verify your auto-filled school profile and set your local Administrator username and password for the exam hall.",
+              "Activate a licence key, enter a redeem voucher, or start your free school trial, then click Start Server to go live on local Wi-Fi.",
+            ],
+            note: "If you close Studio part way through onboarding, setup resumes cleanly from your last completed step the next time you open the app.",
+          },
+          {
+            label: "Returning school",
+            steps: [
+              "Open CogniTara Studio and choose Returning School (Import exam.db) during onboarding.",
+              "Pick your previous exam.db file from a backup folder or flash drive to inspect student, teacher, and exam counts in read-only preview.",
+              "Click Merge & Continue. CogniTara automatically archives a safety copy and brings across every historical student, exam, and score.",
+              "Confirm your licence key and click Start Server to resume serving your school immediately.",
+            ],
+            note: "Your existing question banks, reading passages, and historical WAEC/NECO scores stay 100% intact across upgrades.",
+          },
+        ],
+      },
+      {
+        heading: "Firewall & LAN network check",
+        intro: "When you click Start Server for the first time, CogniTara checks two things automatically:",
+        bullets: [
+          {
+            lead: "Real Wi-Fi / Ethernet adapter",
+            text: "CogniTara ranks your active network interfaces and skips virtual adapters like VirtualBox (192.168.56.1) or WSL so students always get a reachable school LAN IP.",
+          },
+          {
+            lead: "Windows Defender Firewall",
+            text: "The Windows installer registers inbound port 5000 automatically. If Windows ever blocks a new hotspot, click Allow Firewall right on the Studio Home card.",
+          },
+        ],
+        media: {
+          type: "video",
+          src: "/tour/cognitara-studio-demo.mp4",
+          poster: "/tour/01-studio-server.webp",
+          alt: "Starting CogniTara Studio local exam server and viewing live LAN URL and QR code",
+          caption: "Starting the local LAN exam engine in CogniTara Studio Desktop.",
+        },
+      },
+    ],
+    faqs: [
+      {
+        q: "Do we need internet to install and run exams?",
+        a: "You only need internet briefly to download the Windows installer and activate your licence key or trial. Once activated, every examination runs 100% offline over your local school Wi-Fi or Ethernet switch.",
+      },
+      {
+        q: "Do we need to install CogniTara on student laptops or tablets?",
+        a: "No. Students simply open Chrome, Edge, Safari, or Firefox and enter your host PC's LAN address or scan the QR code.",
+      },
+      {
+        q: "Can we switch the host PC later?",
+        a: "Yes. Copy your latest automatic backup from C:\\CogniTara\\Backups (or restore from Cloud Vault) onto the new Windows computer and contact support@cognitara.net to move your licence slot.",
+      },
+    ],
   },
   {
     id: "onboard-teachers-students",
     category: "Get started",
-    title: "Add teachers, approve student registrations, and assign classes",
+    title: "Add teachers, students, and classes",
     readTime: "3 min",
-    summary: "Prepare your academic classes, subjects, teacher accounts, and candidate rosters ahead of exam week.",
+    updatedAt: "November 28, 2026",
+    summary: "Prepare your academic classes, teacher accounts, student rosters, and Common Entrance PIN slips ahead of exam week.",
+    specs: [
+      { label: "Where", value: "Admin Control Center" },
+      { label: "Shortcuts", value: "Command Palette", kbd: "Ctrl+K" },
+      { label: "On", value: "Offline LAN, Online Portal" },
+    ],
     steps: [
       "Sign in to the Admin Control Center from your host PC browser and open School Settings to verify classes (JSS 1 to SS 3) and grading scales.",
-      "Create teacher accounts with full names and assigned subjects, or import your entire student roster via CSV.",
+      "Create teacher accounts with full names and assigned subjects in Admin → Teachers, or import your entire student roster via CSV.",
       "Enable self-registration during onboarding week so students create accounts on lab PCs, then bulk-approve them in Pending Approvals.",
       "For external admission tests, open Common Entrance to generate standalone candidate PIN slips without mixing applicants into regular classes.",
+    ],
+    sections: [
+      {
+        heading: "Admin workspace overview",
+        intro:
+          "Click Open Admin Portal inside CogniTara Studio (or sign in at portal.cognitara.net) using the Administrator account created during setup.",
+        media: {
+          type: "video",
+          src: "/tour/cognitara-admin-demo.mp4",
+          poster: "/tour/02-admin-dashboard.webp",
+          alt: "CogniTara Admin Control Center walkthrough showing classes, teachers, and students",
+          caption: "Navigating Admin Control Center, People directories, and Exam Control.",
+        },
+      },
+      {
+        heading: "Adding teachers and students",
+        tabs: [
+          {
+            label: "Admin directory",
+            steps: [
+              "Open Teachers from the Admin navigation bar and click Add Teacher. Enter their full name, username, password, classes, and subject specialisations.",
+              "Open Students and click Add Student for individual accounts, or upload a class CSV roster to register an entire arm in seconds.",
+              "Use Pending Approvals to bulk-approve students who self-registered from lab PCs before exam week.",
+            ],
+          },
+          {
+            label: "Common Entrance",
+            steps: [
+              "Open Common Entrance from the Admin sidebar to manage external admission applicants separately from enrolled classes.",
+              "Generate batch candidate PIN cards with automatic applicant IDs and printable login slips.",
+              "Activate your entrance paper once candidates are seated; results export cleanly as a ranked admissions sheet.",
+            ],
+          },
+        ],
+        note: "Admins supervise, preview, activate, pause, and audit exams while teachers retain exclusive question authoring ownership.",
+      },
+    ],
+    faqs: [
+      {
+        q: "Can one teacher handle multiple classes and arms?",
+        a: "Yes. When creating or editing a teacher, tick every class they teach (such as SS 1, SS 2, SS 3) and set their subject specialisation so they can author exams across all assigned arms.",
+      },
+      {
+        q: "Will Common Entrance applicants clutter our regular JSS/SS class lists?",
+        a: "No. Common Entrance uses an isolated candidate table, standalone PIN login screen, and dedicated admissions result export.",
+      },
+      {
+        q: "Can we sync teachers and students between offline PC and portal.cognitara.net?",
+        a: "Yes. Push your school roster up from Studio → Backups, or pull newly added online teachers and students down via Studio → Cloud.",
+      },
     ],
   },
   {
     id: "cross-device-recovery",
     category: "Exam day & recovery",
-    title: "Continue an exam on another computer when a PC dies mid-test",
+    title: "Continue an exam on another computer",
     readTime: "2 min",
-    summary: "How CogniTara's authoritative server state saves every student answer so hardware failures never ruin a sitting.",
+    updatedAt: "November 28, 2026",
+    summary: "When a student's desktop dies, freezes, or loses power mid-test, CogniTara lets them walk to a spare device and pick up on the exact question and second.",
+    specs: [
+      { label: "Write speed", value: "< 30 ms SQLite WAL per click" },
+      { label: "Clock grace", value: "90-second disconnect protection" },
+      { label: "On", value: "Offline LAN, Online Portal" },
+    ],
     steps: [
       "Every time a student selects option A, B, C, or D, the answer writes immediately to the host PC's SQLite WAL database. Nothing important lives only in browser memory.",
       "If a student's desktop loses power, freezes, or runs out of battery, the server's heartbeat monitor detects the drop and protects their remaining exam clock cleanly.",
@@ -423,26 +607,253 @@ export const GUIDES_LIST: GuideItem[] = [
       "Have the student sign in with their exact username and password. Their Student Dashboard displays a prominent Resume Exam button, and clicking it returns them to their saved answers and remaining seconds.",
     ],
     tip: "If the previous PC is still awake on the network, CogniTara's Single-Session Fence automatically blocks duplicate active logins so only one machine writes to the script.",
+    sections: [
+      {
+        heading: "How live answer persistence works",
+        intro:
+          "In CogniTara, the student browser never holds the only copy of an exam script. Every option click commits straight to your host server's SQLite WAL database immediately, while the authoritative server clock tracks remaining time via heartbeats.",
+        media: {
+          type: "video",
+          src: "/guides/guide-student-exam-recovery.mp4",
+          poster: "/guides/guide-student-exam-recovery.webp",
+          alt: "Student answering questions, using the calculator, and resuming an active exam with every answer preserved",
+          caption: "Walkthrough: answering KaTeX questions, using the scientific calculator, and resuming seamlessly with all saved answers intact.",
+        },
+      },
+      {
+        heading: "Moving a student to a spare computer",
+        steps: [
+          "Seat the student at any spare desktop, laptop, Chromebook, or tablet connected to the same school Wi-Fi.",
+          "Open the local exam URL in Chrome, Edge, or Safari and have the student sign in with their exact username and password.",
+          "On the Student Dashboard, click Resume Exam beside the in-progress subject.",
+          "If the old PC is still running in the background, CogniTara's Single-Session Fence prompts for quick invigilator handoff or cleanly supersedes the dead browser so only the new seat writes answers.",
+        ],
+        note: "Every previously selected option, active section, and remaining second comes back immediately. Zero manual admin repair is needed for normal power-off handoffs.",
+      },
+    ],
+    faqs: [
+      {
+        q: "Will the student's timer keep running down while they walk to another PC?",
+        a: "CogniTara protects disconnected sessions with a 90-second heartbeat grace window. For longer hardware swaps, an invigilator can also add +5 or +10 minutes directly in Admin → Live Support.",
+      },
+      {
+        q: "Can a student log in on two laptops at once to cheat?",
+        a: "No. CogniTara enforces a strict Single-Session Fence: only one authenticated browser token can hold an active attempt at any moment.",
+      },
+      {
+        q: "Does cross-device resume also work if we lose internet?",
+        a: "Yes. Over local LAN, everything happens between the student browser and your Windows host PC with zero internet required.",
+      },
+    ],
   },
   {
     id: "live-hall-pause",
     category: "Exam day & recovery",
-    title: "Pause the entire hall during a generator switchover or add extra time",
+    title: "Pause the entire hall or add extra time",
     readTime: "2 min",
-    summary: "Use Admin Live Support & Pause to control timers across 300 active students in real time.",
+    updatedAt: "November 28, 2026",
+    summary: "Use Admin Live Support & Pause to freeze countdowns across 300 active students during a NEPA generator switchover, or extend time for individual seats.",
+    specs: [
+      { label: "Where", value: "Admin → Live Support & Pause" },
+      { label: "Quick jump", value: "Command Palette", kbd: "Ctrl+K" },
+      { label: "Controls", value: "Pause All, +5m / +10m, Reset Warnings" },
+    ],
     steps: [
       "Open Admin → Live Support & Pause (or press Ctrl+K and type Live Support).",
       "To freeze every active countdown across the examination hall during an announcement or generator switchover, click Pause All Exams.",
       "When power or order is restored, click Resume All so every student's countdown resumes smoothly from the exact second it paused.",
       "For an individual student who arrived late or experienced a workstation swap, click +5 min / +10 min or Reset Warnings right beside their name.",
     ],
+    sections: [
+      {
+        heading: "Hall-wide pause during generator switchovers",
+        intro:
+          "When NEPA cuts power and your host laptop stays on battery (or your desktop host sits on a small UPS), you can freeze every student clock in one click while the generator starts.",
+        steps: [
+          "Open Admin → Live Support & Pause from the host PC or an invigilator tablet.",
+          "Click Pause All Exams. Every connected student screen immediately displays a calm Paused overlay with their clock frozen.",
+          "Once power and seating settle, click Resume All. Every student continues from the exact second they stopped.",
+        ],
+        media: {
+          type: "image",
+          src: "/tour/03-exam-control.webp",
+          alt: "CogniTara Admin Exam Control Center with live status and pause switches",
+          caption: "Admin Exam Control Center and live exam status management.",
+        },
+      },
+      {
+        heading: "Individual seat accommodations",
+        bullets: [
+          {
+            lead: "Add extra minutes",
+            text: "Click +5 min or +10 min beside any active student to compensate for a late arrival or hardware swap without disturbing the rest of the hall.",
+          },
+          {
+            lead: "Reset integrity warnings",
+            text: "If an accidental OS notification triggered a focus-loss warning on a student's screen, click Reset Warnings to clear their counter cleanly.",
+          },
+          {
+            lead: "Force submit finished seats",
+            text: "If a student walks out forgetting to click Submit, invigilators can finalize and grade their saved script straight from Live Support.",
+          },
+        ],
+        note: "Pair your Windows host desktop with a compact 650VA UPS (or host on a charged school laptop) so the server stays online effortlessly across brief power changeovers.",
+      },
+    ],
+    faqs: [
+      {
+        q: "Does pausing an exam reveal questions while students wait?",
+        a: "No. Clicking Pause All displays a full-screen calm monochrome lock overlay hiding the active question until you click Resume All.",
+      },
+      {
+        q: "Can a teacher pause their own exam without Admin access?",
+        a: "Yes. Teachers have their own Live Technical Support screen scoped strictly to their assigned classes and active exams.",
+      },
+      {
+        q: "Are all pause and time-extension actions audited?",
+        a: "Yes. Every hall pause, time adjustment, warning reset, and force-submit logs timestamp and actor inside Admin → Audit Logs.",
+      },
+    ],
+  },
+  {
+    id: "katex-formulas-csv",
+    category: "Authoring & STEM",
+    title: "Author STEM formulas and import CSV papers",
+    readTime: "3 min",
+    updatedAt: "November 28, 2026",
+    summary: "Build crisp fractions, integrals, chemical equations, reading passages, and diagrams offline or online, or upload 100 questions at once via CSV.",
+    specs: [
+      { label: "Math & Chem", value: "Bundled offline KaTeX + mhchem" },
+      { label: "Bulk import", value: "CSV upload, paste-in & AI prompt" },
+      { label: "On", value: "Offline LAN, portal.cognitara.net" },
+    ],
+    steps: [
+      "Sign in to the Teacher Studio (offline or on portal.cognitara.net), open an exam's Question Manager, and click Add Question.",
+      "Click Formula Builder above the editor, pick a template tab (Fraction, Root, Power, Subscript, Chem H₂O, or Custom TeX), and verify the instant Live Preview.",
+      "Attach optional question diagrams or link questions to a shared Reading Passage Group for English Comprehension and Data Interpretation.",
+      "To upload 50+ questions at once, click Import CSV, download the sample template or copy the built-in ChatGPT/Gemini formatting prompt, and import the entire paper in one click.",
+    ],
+    sections: [
+      {
+        heading: "Visual Formula Builder & Fast Composer",
+        intro:
+          "Teachers do not need to memorize raw LaTeX syntax. Both the offline LAN server and portal.cognitara.net share the exact same Fast Composer with live KaTeX preview, Greek/Math/Chemistry symbol tray, 2x2 Option A-D cards, and diagram upload.",
+        media: {
+          type: "video",
+          src: "/guides/guide-teacher-authoring.mp4",
+          poster: "/guides/guide-teacher-authoring.webp",
+          alt: "Teacher Studio exam settings, section question bank, and Visual Formula Builder walkthrough",
+          caption: "Walkthrough: configuring exam sections, opening Fast Composer, and inserting offline KaTeX equations.",
+        },
+      },
+      {
+        heading: "Two fast ways to add questions",
+        tabs: [
+          {
+            label: "Formula Composer",
+            steps: [
+              "Open any exam section and click Add Question to launch the Fast Composer modal.",
+              "Click Formula Builder to insert fractions, square roots, exponents, or chemical reactions like H₂SO₄ with instant live preview.",
+              "Upload an optional diagram image (graphs, circuits, biology specimens), fill Options A to D, click Mark Correct, and save.",
+            ],
+          },
+          {
+            label: "CSV & AI Import",
+            steps: [
+              "Inside Create Exam or any Section Question Bank, click Import CSV.",
+              "Click Copy AI Formatting Prompt and paste your existing raw exam text into Gemini or ChatGPT to generate a clean CogniTara CSV instantly.",
+              "Upload the .csv file (or paste CSV rows directly) and click Import to populate 50 to 200 questions with sections and correct answers in seconds.",
+            ],
+            note: "Teachers authoring papers from home on portal.cognitara.net can pull all exams, KaTeX equations, reading passages, and uploaded diagrams directly into the school PC via Studio → Cloud Pull.",
+          },
+        ],
+      },
+    ],
+    faqs: [
+      {
+        q: "Do Math and Chemistry formulas work with zero internet?",
+        a: "Yes. KaTeX, mhchem, and every math font ship bundled inside CogniTara Studio so equations render identically offline on every student screen.",
+      },
+      {
+        q: "Can we share one comprehension passage across 5 or 10 questions?",
+        a: "Yes. Open Reading Passages / Groups inside any exam section, create the passage (with optional diagram), and assign questions to that group. Students get a clean split view plus a Read More modal.",
+      },
+      {
+        q: "Do diagrams uploaded on portal.cognitara.net work offline in the exam hall?",
+        a: "Yes. Since v2.10.0, Desktop Cloud Pull automatically downloads question and passage diagrams into your local uploads folder so everything renders offline.",
+      },
+    ],
+  },
+  {
+    id: "shuffled-anti-cheat",
+    category: "Authoring & STEM",
+    title: "Randomize questions, shuffle options, and set integrity limits",
+    readTime: "2 min",
+    updatedAt: "November 28, 2026",
+    summary: "Prevent side-by-side copying by giving every desk a unique question sequence, shuffled A-D options, tab-switch warning thresholds, and an on-screen calculator.",
+    specs: [
+      { label: "Where", value: "Teacher Studio → Exam Settings" },
+      { label: "Default limit", value: "5 tab-switch warnings" },
+      { label: "Calculators", value: "None, Basic, or Scientific" },
+    ],
+    steps: [
+      "Open Exam Settings for any paper in Teacher Studio and enable Randomize Questions and Shuffle Answer Options.",
+      "Add 80 questions to a section and set 'Questions to Show = 50' so each student draws a unique 50-question paper from the pool.",
+      "Configure the warning limit (default: 5 tab-switch or focus-loss warnings before automatic submission) and toggle the built-in Basic or Scientific Calculator.",
+    ],
+    sections: [
+      {
+        heading: "Three-layer exam integrity",
+        bullets: [
+          {
+            lead: "Randomized section pools",
+            text: "Upload 80 questions into Section A and set Questions to Show = 50. Every student receives a unique randomized draw while keeping total score weighting identical.",
+          },
+          {
+            lead: "Shuffled A-D options",
+            text: "Option order shuffles per seat while grading tracks the exact underlying answer text, eliminating '1B, 2C, 3A' whispering across desks.",
+          },
+          {
+            lead: "Tab-switch & focus warnings",
+            text: "Leaving full-screen or switching browser tabs triggers an audible warning toast and logs to Admin Live Support. Reaching your configured warning cap submits the attempt automatically.",
+          },
+        ],
+        media: {
+          type: "image",
+          src: "/tour/08-live-exam-room.webp",
+          alt: "CogniTara distraction-free Live Exam Room with auto-scrolling question palette",
+          caption: "The monochrome Live Exam Room with numbered palette, live clock, and built-in scientific calculator.",
+        },
+        note: "Set Result Release Policy to Withheld until Manual Release if morning and afternoon exam shifts are writing the same subject paper.",
+      },
+    ],
+    faqs: [
+      {
+        q: "Does shuffling options break questions like 'All of the above'?",
+        a: "You can disable Shuffle Options on specific sections or avoid position-dependent phrasing like 'Both A and B' when option shuffling is enabled.",
+      },
+      {
+        q: "Can students use the calculator during Mathematics without leaving the exam tab?",
+        a: "Yes. Enable Basic or Scientific Calculator in Exam Settings so a draggable monochrome calculator opens directly inside the exam room.",
+      },
+      {
+        q: "Can we hide scores immediately after submission?",
+        a: "Yes. Choose Withhold Results in Exam Settings; students see a clean confirmation card instead of their score until Admin or Teacher clicks Release Results.",
+      },
+    ],
   },
   {
     id: "wifi-300-devices",
     category: "Networking & Wi-Fi",
-    title: "Connect up to 300 student devices over school Wi-Fi with zero internet",
+    title: "Connect up to 300 student devices over school Wi-Fi",
     readTime: "4 min",
-    summary: "Set up a reliable offline LAN exam hall using a standard dual-band router or access points.",
+    updatedAt: "November 28, 2026",
+    summary: "Run a rock-solid zero-internet exam hall using a standard dual-band router or wired access points with zero student app installs.",
+    specs: [
+      { label: "Host link", value: "Gigabit Ethernet cable (recommended)" },
+      { label: "Internet needed", value: "Zero during exams" },
+      { label: "Scale", value: "Up to 300 concurrent browsers" },
+    ],
     steps: [
       "Plug your Windows host PC into your school router or switch using a standard LAN (Ethernet) cable. No SIM card or active ISP subscription is needed.",
       "Have student laptops, Chromebooks, iPads, or tablets join the school Wi-Fi SSID (even if the device says 'Connected, no internet', which is expected and ideal).",
@@ -450,92 +861,272 @@ export const GUIDES_LIST: GuideItem[] = [
       "Students open Chrome, Edge, or Safari and enter that address directly in the address bar, with no student app install needed.",
     ],
     tip: "For 100+ simultaneous students, use two or three access points wired to the same LAN switch on different Wi-Fi channels (1, 6, 11) so wireless airtime stays fast.",
+    sections: [
+      {
+        heading: "Recommended lab hardware layout",
+        tabs: [
+          {
+            label: "Up to 60 seats",
+            steps: [
+              "Connect your Windows 10/11 host PC to one dual-band Wi-Fi router via Ethernet cable (or use Windows Mobile Hotspot for small 15-device tests).",
+              "Connect all student laptops or tablets to that router's 5 GHz SSID.",
+              "Start CogniTara Studio and share the displayed LAN URL or QR code.",
+            ],
+          },
+          {
+            label: "100 to 300 seats",
+            steps: [
+              "Plug your Windows host PC (8+ GB RAM, SSD) into a gigabit Ethernet switch connected to your main DHCP router.",
+              "Wire 2 to 4 ceiling/wall access points (or dedicated routers in Access Point mode) to the same switch on non-overlapping channels (1, 6, 11 for 2.4 GHz or separate 5 GHz channels).",
+              "Disable AP/Client Isolation on your router settings so student Wi-Fi clients can reach the wired host PC cleanly.",
+            ],
+            note: "A 'Connected, no internet' banner on student Chromebooks, tablets, or Windows laptops is completely normal and actually guarantees zero background updates steal Wi-Fi airtime.",
+          },
+        ],
+      },
+    ],
+    faqs: [
+      {
+        q: "Why does Chrome say 'Not secure' next to http://192.168.x.x:5000?",
+        a: "Private local IP addresses do not use public internet SSL certificates. Traffic stays 100% inside your school building's private Wi-Fi/LAN router and never crosses the public internet.",
+      },
+      {
+        q: "My router has no SIM card or fiber line plugged in. Will CogniTara still work?",
+        a: "Yes. Any standard Wi-Fi router still assigns local 192.168.x.x LAN addresses and routes traffic between your host PC and student devices with zero internet service.",
+      },
+      {
+        q: "What if student devices connect to Wi-Fi but cannot open the server URL?",
+        a: "Check two quick items: (1) On Studio Home, confirm the selected Network Adapter matches your router subnet (not VirtualBox 192.168.56.1); (2) Click Allow Firewall on Studio Home so Windows Defender permits TCP port 5000.",
+      },
+    ],
   },
   {
     id: "static-ip-firewall",
     category: "Networking & Wi-Fi",
-    title: "Keep one permanent LAN URL and allow Windows Firewall cleanly",
+    title: "Keep one permanent LAN URL and configure Windows Firewall",
     readTime: "2 min",
-    summary: "Avoid typing a new IP address every morning by reserving your host PC IP on the school router.",
+    updatedAt: "November 28, 2026",
+    summary: "Reserve your host PC's local IP address on your school router so lab bookmarks never break across morning reboots.",
+    specs: [
+      { label: "Default port", value: "TCP 5000" },
+      { label: "Firewall", value: "Auto-configured by Studio installer" },
+      { label: "Adapter", value: "One-click picker on Studio Home" },
+    ],
     steps: [
       "Open your school router admin panel (usually 192.168.0.1 or 192.168.1.1) and open DHCP Address Reservation.",
       "Bind your Windows host PC's MAC address to a fixed local IP such as 192.168.1.50 so the exam URL never changes across reboots.",
-      "When Windows Firewall prompts on first launch of CogniTara Studio, allow Private Networks access on port 5000.",
+      "When Windows Firewall prompts on first launch of CogniTara Studio, allow Private Networks access on port 5000 (or click Allow Firewall inside Studio).",
       "Bookmark http://192.168.1.50:5000 on every lab desktop so students open the exam portal in one click.",
     ],
-  },
-  {
-    id: "katex-formulas-csv",
-    category: "Authoring & STEM",
-    title: "Author Mathematics & Chemistry formulas offline (or bulk import CSV)",
-    readTime: "3 min",
-    summary: "Create publication-grade fractions, roots, integrals, and chemical equations without memorizing LaTeX.",
-    steps: [
-      "Sign in to the Teacher Studio, open an exam's Question Manager, and click Formula Builder above the question editor.",
-      "Choose a template tab (Fraction, Root, Power, Subscript, Chem H₂O, or Custom TeX), fill in the boxes, and verify the instant Live Preview.",
-      "Click Insert into Question. CogniTara bundles KaTeX and mhchem locally so formulas render crisply offline on every student screen.",
-      "To upload 50+ questions at once, click Download CSV Formula Template, fill your spreadsheet, and import the entire paper in one click.",
+    sections: [
+      {
+        heading: "Switching adapters & healing VirtualBox IPs",
+        intro:
+          "Since CogniTara Studio v2.7.0, the desktop app automatically detects and ignores virtual interfaces like VirtualBox Host-Only (192.168.56.1), Docker, WSL, and VPN tunnels.",
+        steps: [
+          "On the Studio Home screen, inspect the active Network Adapter pill directly under the LAN address.",
+          "If your PC is connected to both wired Ethernet and a phone hotspot, click the adapter switcher to pick the exact interface students are connected to.",
+          "Click Allow Firewall if Windows switched your school Wi-Fi profile to Public Network.",
+        ],
+        note: "Once you reserve a static DHCP IP on your router, pin http://192.168.1.50:5000 to the desktop taskbar or browser bookmarks bar on every lab PC.",
+      },
     ],
-  },
-  {
-    id: "shuffled-anti-cheat",
-    category: "Authoring & STEM",
-    title: "Randomize question order, shuffle A-D options, and set integrity limits",
-    readTime: "2 min",
-    summary: "Prevent side-by-side copying by giving every seat a unique question sequence and option layout.",
-    steps: [
-      "Open Exam Settings for any paper in Teacher Studio and enable Randomize Questions and Shuffle Answer Options.",
-      "Add 80 questions to a section and set 'Questions to Show = 50' so each student draws a unique 50-question paper from the pool.",
-      "Configure the warning limit (default: 5 tab-switch or focus-loss warnings before automatic submission) and toggle the built-in Basic or Scientific Calculator.",
+    faqs: [
+      {
+        q: "Can we run CogniTara on a different port if port 5000 is busy?",
+        a: "Yes. Open CogniTara Studio → Settings to change the local HTTP port cleanly, then restart the server.",
+      },
+      {
+        q: "Does CogniTara work over a Windows 10/11 Mobile Hotspot?",
+        a: "Yes. Turn on Windows Mobile Hotspot, select the Local Area Connection* hotspot adapter on Studio Home, and ensure Firewall is allowed for Public profiles.",
+      },
     ],
   },
   {
     id: "backups-and-migration",
     category: "Data & backups",
-    title: "Automatic 30-minute backups, Cloud Vault snapshots & legacy exam.db migration",
+    title: "Automatic backups, Cloud Vault, and legacy migration",
     readTime: "3 min",
-    summary: "Keep years of student transcripts safe against disk failure or PC replacement.",
+    updatedAt: "November 28, 2026",
+    summary: "Keep years of student transcripts, question banks, and diagrams safe against disk failure with 30-minute snapshots and encrypted Cloud backups.",
+    specs: [
+      { label: "Auto-backup", value: "Every 30 minutes (SQLite WAL safe)" },
+      { label: "Location", value: "C:\\CogniTara\\Backups" },
+      { label: "Sync flow", value: "Backups sends UP, Cloud pulls DOWN" },
+    ],
     steps: [
       "CogniTara Studio automatically creates dated SQLite WAL backups every 30 minutes in your configured local backup folder (default: C:\\CogniTara\\Backups).",
-      "Sign in to your school Cloud account inside Studio → Cloud & Rate to upload encrypted snapshots to CogniTara Cloud whenever internet is available.",
-      "Upgrading from an older CogniTara version? Open Studio Settings → Legacy Database Migration, pick your old exam.db, preview the student/exam counts, and import with automatic pre-migration safety backup.",
+      "Open Studio → Backups to create a manual instant snapshot or upload an encrypted backup archive up to CogniTara Cloud whenever internet is available.",
+      "To pull teacher-authored online exams, diagrams, or restore a cloud snapshot down onto this PC, open Studio → Cloud.",
+      "Upgrading from an older CogniTara version? Open Studio Settings → Legacy Database Migration, pick your old exam.db, preview counts, and import safely.",
+    ],
+    sections: [
+      {
+        heading: "Clear directional data flow",
+        intro: "CogniTara separates outbound backups from inbound online sync so ICT coordinators never overwrite exam results by mistake:",
+        bullets: [
+          {
+            lead: "Backups screen (PC → Cloud / Disk)",
+            text: "Create instant local snapshots, inspect your 30-minute automatic backups, and send encrypted school archives up to CogniTara Cloud.",
+          },
+          {
+            lead: "Cloud screen (Cloud → PC)",
+            text: "Control your portal.cognitara.net online session toggles (Master, Teachers, Students), pull newly authored online exams and diagrams down into exam.db, or restore a cloud snapshot onto a replacement PC.",
+          },
+          {
+            lead: "Pre-sync safety snapshots",
+            text: "Before any Cloud Pull or Legacy Migration writes a single row, Studio automatically saves a timestamped local safety backup first.",
+          },
+        ],
+        note: "Copy your C:\\CogniTara\\Backups folder to an external USB flash drive at the end of every exam week for a zero-cost off-machine safety copy.",
+      },
+    ],
+    faqs: [
+      {
+        q: "Where does our live school database live?",
+        a: "Everything lives on your own Windows computer inside a standard SQLite file (exam.db) paired with your local uploads directory. You own your data completely.",
+      },
+      {
+        q: "Will pulling online exams overwrite offline student results already recorded today?",
+        a: "No. Studio Cloud Pull merges new and updated exams, sections, questions, reading passages, diagrams, and new online results non-destructively while keeping your local attempts intact.",
+      },
+      {
+        q: "How small are CogniTara Studio software updates?",
+        a: "Since v2.10.0, CogniTara downloads only a small ~4 to 7 MB SHA-256 verified differential delta patch instead of re-downloading the full ~112 MB installer.",
+      },
     ],
   },
   {
     id: "export-score-broadsheets",
     category: "Data & backups",
-    title: "Export WAEC/NECO grade broadsheets and printable official score slips",
+    title: "Export WAEC/NECO broadsheets and printable score slips",
     readTime: "2 min",
-    summary: "Download class spreadsheets and institutional result sheets the second students submit.",
+    updatedAt: "November 28, 2026",
+    summary: "Download class CSV broadsheets, question-by-question difficulty analytics, and clean printable score slips the second exams finish.",
+    specs: [
+      { label: "Grading", value: "WAEC / NECO A1 to F9 + custom scales" },
+      { label: "Exports", value: "CSV Broadsheets, Printable PDF Slips" },
+      { label: "Where", value: "Admin → Results, School Analytics" },
+    ],
     steps: [
       "Open Admin → Results & Exports or Teacher → Results for any completed examination.",
       "Filter by class, term, or subject to review individual answers, accuracy breakdowns, and A1-F9 letter grades.",
       "Click Export CSV Broadsheet for Excel/report-card import, or open any candidate row to print a clean official result slip.",
     ],
+    sections: [
+      {
+        heading: "Instant grading & class analytics",
+        intro:
+          "The moment a student clicks Submit Exam, CogniTara computes exact raw marks, percentages, letter grades, and per-question accuracy across the entire class.",
+        media: {
+          type: "image",
+          src: "/tour/04-school-analytics.webp",
+          alt: "CogniTara monochrome School Analytics and grade distribution breakdown",
+          caption: "School-wide analytics, pass rates, and subject performance breakdown.",
+        },
+        note: "You can customize your school's grade boundaries (for example A1 = 75%+, B2 = 70%+, C4 = 60%+) under Admin → School Settings → Grading Scale.",
+      },
+    ],
+    faqs: [
+      {
+        q: "Can teachers export results only for their own subjects?",
+        a: "Yes. Teachers can review analytics and export CSV broadsheets for exams they created or classes assigned to them, while Admins see school-wide results.",
+      },
+      {
+        q: "Can we inspect which exact questions most students got wrong?",
+        a: "Yes. Open Exam Analytics on any finished paper to view item-by-item accuracy percentages and identify curriculum gaps immediately.",
+      },
+    ],
   },
   {
     id: "activate-offline-license",
     category: "Licensing",
-    title: "Buy a school licence via Paystack and activate offline Ed25519 keys",
+    title: "Buy a school licence and activate offline keys",
     readTime: "2 min",
-    summary: "One institutional licence covers unlimited students, teachers, and exams with zero per-student charges.",
+    updatedAt: "November 28, 2026",
+    summary: "One flat institutional licence covers unlimited students, teachers, and exam sittings with instant Paystack checkout and signed Ed25519 keys.",
+    specs: [
+      { label: "Pricing", value: "Flat per school (zero per-student fees)" },
+      { label: "Checkout", value: "Paystack (Transfer, Card, USSD, OPay)" },
+      { label: "Offline lease", value: "7 to 90 days between check-ins" },
+    ],
     steps: [
       "Visit cognitara.net/license and pick Monthly, Termly, Annual, or Lifetime to open our dedicated secure checkout page.",
-      "Enter your school name and email address (plus any discount code or 100% free redeem voucher) and complete payment via Paystack (Card, Bank Transfer, USSD, or OPay).",
+      "Enter your school name and email address (plus any discount code or 100% free redeem voucher) and complete payment via Paystack.",
       "As soon as payment confirms, your cryptographically signed Ed25519 licence key and downloadable PDF payment receipt appear immediately on screen and arrive in your school email.",
-      "Open CogniTara Studio Desktop → Licence, paste your licence key (or import the .cgnlic file), and click Activate. Your server then runs completely offline for the full lease window (7 to 90 days per check-in).",
+      "Open CogniTara Studio Desktop → Licence, paste your licence key (or import the .cgnlic file), and click Activate.",
+    ],
+    sections: [
+      {
+        heading: "Activating your key in CogniTara Studio",
+        intro:
+          "All purchases and renewals happen cleanly on cognitara.net/license so your bursar gets an official downloadable PDF payment receipt immediately.",
+        media: {
+          type: "image",
+          src: "/tour/10-licence-activation.webp",
+          alt: "CogniTara Studio Desktop inline Ed25519 licence key activation screen",
+          caption: "Pasting an Ed25519 school licence key or redeem code inside CogniTara Studio.",
+        },
+        steps: [
+          "Copy your CGN-... licence key from the post-payment confirmation card or your school email.",
+          "Open CogniTara Studio Desktop → Licence (or the Lock Screen if your trial has ended).",
+          "Paste your key or load the .cgnlic file and click Activate Licence. Studio verifies the cryptographic signature and activates immediately.",
+        ],
+        note: "Once activated, your server runs completely offline for your plan's full offline lease window (7 to 90 days) without needing internet on exam morning.",
+      },
+    ],
+    faqs: [
+      {
+        q: "Do we pay extra if our enrollment grows from 200 to 1,000 students?",
+        a: "Never. Every CogniTara plan is licensed flat per school server with unlimited students, unlimited teachers, and unlimited exam sittings.",
+      },
+      {
+        q: "Where can we apply a discount code or free redeem code?",
+        a: "Enter your discount code or 100% free redeem voucher directly on cognitara.net/pay/checkout, or enter a redeem code inside CogniTara Studio onboarding and Licence settings.",
+      },
+      {
+        q: "Can our school bursar download an official receipt?",
+        a: "Yes. Every verified Paystack payment generates a signed downloadable PDF payment receipt right on the confirmation page and sends a copy to your school email.",
+      },
     ],
   },
   {
     id: "transfer-host-pc-license",
     category: "Licensing",
-    title: "Start a free school trial or move your licence to a replacement host PC",
+    title: "Start a free school trial or move your licence to a new PC",
     readTime: "2 min",
-    summary: "How hardware-bound licences work when you upgrade or replace your main exam server computer.",
+    updatedAt: "November 28, 2026",
+    summary: "How single-use school free trials work, and how to transfer your hardware-bound Ed25519 licence cleanly if your school replaces its server computer.",
+    specs: [
+      { label: "Free trial", value: "Full-featured evaluation on one PC" },
+      { label: "Binding", value: "Hardware-bound Ed25519 offline vault" },
+      { label: "Transfer help", value: "support@cognitara.net" },
+    ],
     steps: [
-      "New schools can activate a free trial directly on cognitara.net/license or inside CogniTara Studio whenever trial activation is enabled.",
-      "Each licence binds securely to your host Windows PC hardware fingerprint so offline leases cannot be tampered with.",
-      "If your school replaces its main server PC, email support@cognitara.net with your school email and licence key (or open your Cloud Dashboard) to reset the hardware slot and reactivate on the new PC in minutes.",
+      "New schools can activate a free trial directly on cognitara.net/license or inside CogniTara Studio onboarding whenever trial activation is enabled.",
+      "Each licence binds securely to your host Windows PC hardware fingerprint so offline leases stay tamper-resistant.",
+      "If your school upgrades or replaces its main server computer, email support@cognitara.net with your school email and licence key (or open your Cloud Dashboard) to reset the hardware slot and reactivate on the new PC in minutes.",
+    ],
+    sections: [
+      {
+        heading: "Moving to a replacement server computer",
+        steps: [
+          "Copy your most recent exam.db backup from C:\\CogniTara\\Backups (or confirm your latest Cloud Vault snapshot is uploaded).",
+          "Install CogniTara Studio on the new Windows 10/11 host computer and choose Returning School during onboarding to restore your database.",
+          "Email support@cognitara.net from your registered school email with your licence key to release the old PC slot, then paste your key on the new machine.",
+        ],
+        note: "Reinstalling Windows on the same computer does not erase your subscription; your licence key remains valid in your school email and Cloud Dashboard.",
+      },
+    ],
+    faqs: [
+      {
+        q: "What happens to our school's exam data if a trial or licence expires?",
+        a: "Your exam.db and backups on disk are never deleted. Renewing your licence immediately unlocks full exam hosting with every historical record intact.",
+      },
+      {
+        q: "I lost my licence key email. How do I recover it?",
+        a: "Sign in at cognitara.net/signin with your school email to view your active key in the School Cloud Dashboard, or email support@cognitara.net.",
+      },
     ],
   },
 ];
@@ -732,6 +1323,8 @@ export interface BlogPost {
   author: string;
   authorInitials: string;
   readTime: string;
+  heroImage?: string;
+  heroCaption?: string;
   sections: { heading?: string; paragraphs: string[] }[];
 }
 
@@ -746,6 +1339,8 @@ export const BLOG_POSTS: BlogPost[] = [
     author: "Emmanuel",
     authorInitials: "EM",
     readTime: "6 min read",
+    heroImage: "/tour/01-studio-server.webp",
+    heroCaption: "CogniTara Studio running an offline school exam server over local Wi-Fi.",
     sections: [
       {
         paragraphs: [
@@ -935,6 +1530,8 @@ export const BLOG_POSTS: BlogPost[] = [
     author: "Emmanuel",
     authorInitials: "EM",
     readTime: "4 min read",
+    heroImage: "/tour/08-live-exam-room.webp",
+    heroCaption: "CogniTara's distraction-free Live Exam Room persists every answer directly to SQLite WAL on your host PC.",
     sections: [
       {
         paragraphs: [

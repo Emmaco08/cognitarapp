@@ -22,7 +22,6 @@ export default async function RoadmapPage() {
 
   return (
     <>
-
       <JsonLd
         data={[
           collectionPageJsonLd({
@@ -43,30 +42,23 @@ export default async function RoadmapPage() {
       />
 
       <LenisGsapScope>
-      <LandingNav activePath="/roadmap" />
+        <LandingNav activePath="/roadmap" />
 
-      <main id="main-content" className="rs-subpage">
-        <header className="rs-sub-hero">
-          <div className="rs-sub-pill rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-            </svg>
-            <span>Roadmap</span>
-          </div>
-          <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "80ms" }}>
-            What we’re building next
-          </h1>
-          <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "150ms" }}>
-            Every milestone comes directly from principals, teachers, and ICT coordinators running real school exams.
-          </p>
-        </header>
+        <main id="main-content" className="rs-subpage rs-subpage--editorial">
+          <header className="rs-sub-hero rs-sub-hero--minimal">
+            <h1 className="rs-page-title rs-blur-in" style={{ ["--d" as string]: "0ms" }}>
+              What&rsquo;s next
+            </h1>
+            <p className="rs-page-lead rs-blur-in" style={{ ["--d" as string]: "70ms" }}>
+              What we&rsquo;re building to make CogniTara more resilient, effortless, and useful in every exam hall.
+            </p>
+          </header>
 
-        <RoadmapClient items={items} supportEmail={support.email} />
-      </main>
+          <RoadmapClient items={items} supportEmail={support.email} />
+        </main>
 
-      <LandingFooter />
-    </LenisGsapScope>
+        <LandingFooter />
+      </LenisGsapScope>
     </>
   );
 }
