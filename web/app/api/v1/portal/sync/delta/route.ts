@@ -27,16 +27,33 @@ export async function GET(req: NextRequest) {
     if (!schoolId) {
       return NextResponse.json({ ok: false, message: "School admin sign-in required." }, { status: 401 });
     }
-    const delta = await exportOnlinePortalDelta(schoolId);
+    const sql = getSql();
+    const [clockRows, delta] = await Promise.all([
+      sql`SELECT NOW() AS server_now`,
+      exportOnlinePortalDelta(schoolId),
+    ]);
+    const exportedAt = clockRows[0]?.server_now
+      ? new Date(clockRows[0].server_now).toISOString()
+      : new Date().toISOString();
     return NextResponse.json({
       ok: true,
-      exported_at: new Date().toISOString(),
+      exported_at: exportedAt,
       delta,
     });
   } catch (err) {
     console.error("Portal delta export error:", err);
     return NextResponse.json({ ok: false, message: "Could not export online portal changes." }, { status: 500 });
   }
+}
+
+function parseLocalIds(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const out: number[] = [];
+  for (const item of raw) {
+    const n = Number(item);
+    if (Number.isInteger(n) && n > 0) out.push(n);
+  }
+  return Array.from(new Set(out));
 }
 
 export async function POST(req: NextRequest) {
@@ -46,24 +63,145 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "School admin sign-in required." }, { status: 401 });
     }
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-    const ids = Array.isArray(body?.attempt_ids)
+    const attemptIds = Array.isArray(body?.attempt_ids)
       ? body.attempt_ids.map((x) => String(x || "").trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
       : [];
+    const examIds = parseLocalIds(body?.exam_local_ids);
+    const questionIds = parseLocalIds(body?.question_local_ids);
+    const teacherIds = parseLocalIds(body?.teacher_local_ids);
+    const studentIds = parseLocalIds(body?.student_local_ids);
+    const markAllDelta = body?.mark_all_delta === true || body?.mark_all === true;
+
     const sql = getSql();
-    if (ids.length) {
+    let cutoffIso: string | null = null;
+    if (typeof body?.exported_at === "string" && body.exported_at.trim()) {
+      const parsedDate = new Date(body.exported_at.trim());
+      if (!Number.isNaN(parsedDate.getTime())) {
+        cutoffIso = parsedDate.toISOString();
+      }
+    }
+    if (!cutoffIso) {
+      const nowRows = await sql`SELECT NOW() AS server_now`;
+      cutoffIso = nowRows[0]?.server_now
+        ? new Date(nowRows[0].server_now).toISOString()
+        : new Date().toISOString();
+    }
+
+    // 1. Acknowledge synced student exam attempts
+    if (attemptIds.length > 0) {
       await sql`
         UPDATE portal_attempts
         SET synced_to_desktop = TRUE, updated_at = NOW()
-        WHERE school_id = ${schoolId}::uuid AND id = ANY(${ids}::uuid[])
+        WHERE school_id = ${schoolId}::uuid AND id = ANY(${attemptIds}::uuid[])
       `;
-    } else if (body?.mark_all === true) {
+    } else if (markAllDelta) {
       await sql`
         UPDATE portal_attempts
         SET synced_to_desktop = TRUE, updated_at = NOW()
-        WHERE school_id = ${schoolId}::uuid AND origin = 'online' AND submitted = TRUE
+        WHERE school_id = ${schoolId}::uuid
+          AND origin = 'online'
+          AND submitted = TRUE
+          AND synced_to_desktop = FALSE
+          AND COALESCE(completed_at, updated_at) <= ${cutoffIso}::timestamptz
       `;
     }
-    return NextResponse.json({ ok: true, marked: ids.length || "all" });
+
+    // 2. Clear created_online flags on acknowledged exams, questions, teachers, and students
+    //    WITHOUT bumping updated_at (so rows stay <= schools.online_synced_at while preserving
+    //    any brand-new online edits made AFTER exported_at).
+    if (examIds.length > 0) {
+      await sql`
+        UPDATE portal_exams
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${examIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
+    if (questionIds.length > 0) {
+      await sql`
+        UPDATE portal_questions
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${questionIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
+    if (teacherIds.length > 0) {
+      await sql`
+        UPDATE portal_teachers
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${teacherIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
+    if (studentIds.length > 0) {
+      await sql`
+        UPDATE portal_students
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${studentIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
+
+    if (markAllDelta) {
+      await Promise.all([
+        sql`
+          UPDATE portal_exams
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+        sql`
+          UPDATE portal_questions
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+        sql`
+          UPDATE portal_teachers
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+        sql`
+          UPDATE portal_students
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+      ]);
+    }
+
+    // 3. Advance schools.online_synced_at watermark to cutoffIso so edited online rows
+    //    counted via `updated_at > online_synced_at` also clear cleanly to 0.
+    await sql`
+      UPDATE schools
+      SET online_synced_at = GREATEST(
+        COALESCE(online_synced_at, '1970-01-01T00:00:00Z'::timestamptz),
+        ${cutoffIso}::timestamptz
+      )
+      WHERE id = ${schoolId}::uuid
+    `;
+
+    return NextResponse.json({
+      ok: true,
+      synced_at: cutoffIso,
+      marked: {
+        attempts: attemptIds.length,
+        exams: examIds.length,
+        questions: questionIds.length,
+        teachers: teacherIds.length,
+        students: studentIds.length,
+        mark_all_delta: markAllDelta,
+      },
+    });
   } catch (err) {
     console.error("Portal delta mark synced error:", err);
     return NextResponse.json({ ok: false, message: "Could not acknowledge desktop sync." }, { status: 500 });

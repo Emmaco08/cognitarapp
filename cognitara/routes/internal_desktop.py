@@ -1780,6 +1780,10 @@ def api_internal_portal_merge_online():
         "merged_scores": merged_scores,
         "total_changes": total_changes,
         "acknowledged_attempt_ids": ack_attempt_ids,
+        "acknowledged_exam_ids": sorted(exam_map.keys()),
+        "acknowledged_question_ids": sorted(question_map.keys()),
+        "acknowledged_teacher_ids": sorted(teacher_map.keys()),
+        "acknowledged_student_ids": sorted(student_map.keys()),
         "message": summary_msg,
     }), 200
 

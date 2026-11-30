@@ -672,15 +672,35 @@ export class CloudAuthManager {
     return res.ok ? res.data : { ok: false, error: res.data?.error, message: res.data?.message || "Could not fetch online results." };
   }
 
-  public async acknowledgeOnlinePortalDelta(attemptIds: string[]): Promise<any> {
+  public async acknowledgeOnlinePortalDelta(
+    payload:
+      | string[]
+      | {
+          attempt_ids?: string[];
+          exam_local_ids?: number[];
+          question_local_ids?: number[];
+          teacher_local_ids?: number[];
+          student_local_ids?: number[];
+          exported_at?: string | null;
+          mark_all_delta?: boolean;
+        }
+  ): Promise<any> {
     const token = this.getAccessToken();
     if (!token) return { ok: false };
-    const res = await this.requestJson(
-      "/api/v1/portal/sync/delta",
-      "POST",
-      attemptIds.length ? { attempt_ids: attemptIds } : { mark_all: true },
-      token
-    );
+    const body = Array.isArray(payload)
+      ? payload.length
+        ? { attempt_ids: payload, mark_all_delta: true }
+        : { mark_all: true, mark_all_delta: true }
+      : {
+          attempt_ids: Array.isArray(payload.attempt_ids) ? payload.attempt_ids : [],
+          exam_local_ids: Array.isArray(payload.exam_local_ids) ? payload.exam_local_ids : [],
+          question_local_ids: Array.isArray(payload.question_local_ids) ? payload.question_local_ids : [],
+          teacher_local_ids: Array.isArray(payload.teacher_local_ids) ? payload.teacher_local_ids : [],
+          student_local_ids: Array.isArray(payload.student_local_ids) ? payload.student_local_ids : [],
+          exported_at: payload.exported_at || undefined,
+          mark_all_delta: payload.mark_all_delta !== false,
+        };
+    const res = await this.requestJson("/api/v1/portal/sync/delta", "POST", body, token);
     return res.ok ? res.data : { ok: false };
   }
 

@@ -198,6 +198,23 @@ export class EngineManager {
     };
   }
 
+  private attachChildOutputDrain(child: ChildProcess, _label: string): void {
+    const drain = (stream: NodeJS.ReadableStream | null | undefined) => {
+      if (!stream) return;
+      stream.on("data", () => {
+        // Actively drain pipe chunks so Windows 4 KB anonymous pipes never block or close on write()
+      });
+      stream.on("error", () => {
+        // Ignore pipe teardown errors during shutdown
+      });
+    };
+    drain(child.stdout);
+    drain(child.stderr);
+    child.on("error", () => {
+      // Prevent uncaught EventEmitter errors if engine binary exits abnormally
+    });
+  }
+
   public async ensureControlEngine(): Promise<boolean> {
     if (this.controlProc && !this.controlProc.killed && this.controlPort > 0) {
       const alive = await waitForHealth(this.controlPort, 1500);
@@ -214,6 +231,7 @@ export class EngineManager {
     });
 
     this.controlProc = child;
+    this.attachChildOutputDrain(child, "control");
     child.on("exit", () => {
       if (this.controlProc === child) {
         this.controlProc = null;
@@ -275,6 +293,7 @@ export class EngineManager {
     });
 
     this.lanProc = child;
+    this.attachChildOutputDrain(child, "lan");
     child.on("exit", () => {
       if (this.lanProc === child) {
         this.lanProc = null;

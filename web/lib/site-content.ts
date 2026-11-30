@@ -15,6 +15,27 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.10.2",
+    date: "November 30, 2026",
+    title: "Windows Startup & Updater Reliability, Clean Cloud Import Acknowledgement, Mobile Exam UI & AI Section CSV Import",
+    summary:
+      "Eliminates the Windows File Name Warning (C:\\Program) and PyInstaller console-less wsgi Errno 22 popup, ensures Cloud-to-PC imports clear pending update counts cleanly to zero, upgrades per-section CSV import to full AI-ready parity with Import Exam, and ships the polished mobile exam experience plus KaTeX import previews across both offline and online servers.",
+    newItems: [
+      "AI-Ready Section CSV Import: Upgraded the section question bank CSV importer (both offline and online) with Copy AI Prompt for Gemini and ChatGPT, Download Sample CSV, Upload/Paste mode tabs, drag-and-drop dropzone, fenced code-block stripping, mandatory flag support, and 2x2 live KaTeX preview cards.",
+      "Direct GitHub Release Discovery in Desktop Updater: Studio now reconciles HQ update policy, electron-updater feeds, and GitHub Releases directly so new versions appear immediately when checking for updates.",
+    ],
+    improvedItems: [
+      "Upgraded the mobile student exam room across both the offline LAN server and portal.cognitara.net with a compact sticky header, generous question-card spacing, bottom-sheet Question Navigator, and pinned Previous/Next navigation bar.",
+      "Hardened elevated Program Files delta patching with UTF-16LE Base64 -EncodedCommand invocation so paths with spaces never truncate, plus automatic self-healing cleanup of legacy stray C:\\Program delta artifacts.",
+    ],
+    fixedItems: [
+      "Fixed Windows File Name Warning caused by PowerShell Start-Process splitting C:\\Program Files\\CogniTara Studio into C:\\Program during elevated delta updates.",
+      "Fixed PyInstaller unhandled exception popup (wsgi.py OSError [Errno 22] Invalid argument) by guarding console-less stdout/stderr streams, disabling windowed traceback popups, and actively draining engine pipes in Electron.",
+      "Fixed Cloud-to-PC Import leaving pending exam, question, and account counts stuck after importing by acknowledging all imported delta entities and advancing the school's online sync watermark with Postgres server time.",
+      "Fixed raw LaTeX/KaTeX code appearing in teacher Import Exam previews by normalizing double-escaped formulas and running KaTeX + mhchem auto-render cleanly.",
+    ],
+  },
+  {
     version: "v2.10.0",
     date: "November 28, 2026",
     title: "Small Differential Desktop Updates (~5 MB) & Exact Offline-to-Online Teacher Exam Authoring Parity",

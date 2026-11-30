@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPlatformSettings, type DesktopReleaseNoteItem } from "@/lib/platform";
 import { CHANGELOG_RELEASES } from "@/lib/site-content";
-import { LATEST_WINDOWS_RELEASE } from "@/lib/releases";
+import { LATEST_WINDOWS_RELEASE, resolveLatestWindowsInstaller } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +46,17 @@ function pickNewerSemver(a: string, b: string): string {
 
 export async function GET() {
   try {
-    const s = await getPlatformSettings();
+    const [s, ghRelease] = await Promise.all([
+      getPlatformSettings(),
+      resolveLatestWindowsInstaller().catch(() => ({ url: "", version: LATEST_WINDOWS_RELEASE.version })),
+    ]);
+    const latestFromConfig = pickNewerSemver(
+      (s.latest_desktop_version || LATEST_WINDOWS_RELEASE.version).replace(/^v/i, ""),
+      (LATEST_WINDOWS_RELEASE.version || "2.10.2").replace(/^v/i, "")
+    );
     const latestVersion = pickNewerSemver(
-      (s.latest_desktop_version || "2.10.0").replace(/^v/i, ""),
-      (LATEST_WINDOWS_RELEASE.version || "2.10.0").replace(/^v/i, "")
+      latestFromConfig,
+      (ghRelease?.version || LATEST_WINDOWS_RELEASE.version).replace(/^v/i, "")
     );
     const fallback = buildFallbackNotes(latestVersion);
     const releaseNotes = s.desktop_release_notes.length > 0 ? s.desktop_release_notes : fallback.notes;

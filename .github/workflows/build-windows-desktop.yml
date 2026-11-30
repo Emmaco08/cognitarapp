@@ -413,17 +413,18 @@ jobs:
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $patchMb = [Math]::Round((Get-Item $patchZip).Length / 1MB, 2)
           $notes = @'
-          CogniTara Studio __VER__ - Small Differential App Updates (~__PATCH_MB__ MB) & Exact Offline-to-Online Teacher Exam Authoring Parity
+          CogniTara Studio __VER__ - Windows Startup & Updater Reliability, Clean Cloud Import Sync, Mobile Exam UI & AI Section CSV Import
 
           ### Downloads
           - **Recommended Direct Installer (New Machines):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
           - **Small Differential Update Channel (Existing Installations):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Downloaded automatically inside CogniTara Studio to apply only changed app files silently in-place without re-downloading the full installer.
           - **Runtime Differential Fallback:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically when upgrading across native runtime ABI versions).
 
-          ### What's New & Improved in __VER__
-          - **Small Differential In-App Updates (~__PATCH_MB__ MB):** Existing installations now download only a tiny verified delta patch (`app.asar` + compiled `cognitara_app.zip` + templates + static assets) and apply updates silently in-place on restart with automatic rollback protection instead of re-downloading the entire ~116 MB setup wizard.
-          - **Exact Offline-to-Online Teacher Exam Authoring (`portal.cognitara.net`):** Online teacher Create Exam, Exam Settings, Expandable Sections Accordion, Section Question Bank, Fast Composer Modal (2x2 Option A-D Mark Correct cards, Visual Formula Builder with KaTeX preview, Math/Greek/Chemistry symbol tray, Question Diagram upload, inline CSV import), and Reading Passage Groups now match the offline server design and workflow identically.
-          - **Full Cloud Feature & Media Parity:** Question diagrams and passage diagrams now render in the online student exam room and sync cleanly back into local desktop SQLite uploads during Cloud Pull, and browser `window.confirm` popups have been replaced with crisp monochrome confirmation modals with instant zero-reload deletion.
+          ### What's New & Fixed in __VER__
+          - **Fixed Windows Warnings & Startup Crash:** Resolved the `C:\Program` File Name Warning (PowerShell `Start-Process` space-splitting during elevated `Program Files` updates, with automatic self-healing cleanup on upgrade) and eliminated the `wsgi.py` `[Errno 22] Invalid argument` PyInstaller popup via safe stdio guards, pipe draining, and `disable_windowed_traceback=True`.
+          - **Clean Cloud-to-PC Import Sync:** Importing online exams, questions, accounts, and scores now acknowledges all delta entities and advances the cloud sync watermark using Postgres server time so pending counts reset cleanly to 0.
+          - **AI-Ready Section CSV Import & KaTeX Previews:** Upgraded per-section CSV import (offline and online) to full `/teacher/import_exam` parity with Copy AI Prompt (Gemini / ChatGPT), drag-and-drop + Paste CSV tabs, and live KaTeX 2x2 rendered previews.
+          - **Mobile Exam Room Overhaul & Reliable Auto-Updater:** Compact sticky mobile exam header with bottom-sheet Question Navigator, plus hardened in-app update discovery and Program Files delta patching (~__PATCH_MB__ MB for future releases).
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

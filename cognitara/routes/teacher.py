@@ -944,17 +944,31 @@ def add_exam_question(section_id):
     return redirect(f"/teacher/exam_section/{section_id}/questions")
 
 
+_LATEX_CMD_DOUBLE_BS_RE = re.compile(
+    r"\\\\(frac|dfrac|tfrac|sqrt|ce|times|div|pm|mp|cdot|sum|int|lim|sin|cos|tan|sec|csc|cot|log|ln|pi|theta|alpha|beta|gamma|delta|lambda|mu|sigma|omega|infty|le|leq|ge|geq|ne|neq|approx|equiv|implies|Rightarrow|Leftarrow|rightarrow|leftarrow|leftrightarrow|to|left|right|text|mathbf|mathrm|vec|hat|bar|overline|underline|binom|begin|end|matrix|pmatrix|bmatrix|vmatrix|cases|quad|qquad|circ|angle|triangle|perp|parallel)"
+)
+
+
+def _normalize_csv_latex(val: str) -> str:
+    if not val:
+        return ""
+    return _LATEX_CMD_DOUBLE_BS_RE.sub(r"\\\1", str(val))
+
+
 @teacher_bp.route("/teacher/exam_section/<int:section_id>/import_csv", methods=["POST"])
 def import_section_csv(section_id):
-    """Import questions from CSV into an exam section (supports KaTeX formulas)"""
+    """Import questions from AI-ready or standard CSV into an exam section (supports KaTeX formulas, code fences, and mandatory flags)."""
     if "teacher_id" not in session:
         return jsonify({"success": False, "error": "Unauthorized"}), 401
-    
+
     if not validate_csrf():
         return jsonify({"success": False, "error": "Invalid CSRF token"}), 403
 
     conn = get_db_connection()
-    section = conn.execute("SELECT s.*, e.teacher_id, e.name as exam_name FROM exam_sections s JOIN exams e ON s.exam_id = e.id WHERE s.id=?", (section_id,)).fetchone()
+    section = conn.execute(
+        "SELECT s.*, e.teacher_id, e.name as exam_name FROM exam_sections s JOIN exams e ON s.exam_id = e.id WHERE s.id=?",
+        (section_id,),
+    ).fetchone()
     if not section:
         conn.close()
         return jsonify({"success": False, "error": "Section not found"}), 404
@@ -965,100 +979,76 @@ def import_section_csv(section_id):
         return jsonify({"success": False, "error": "Unauthorized to modify this exam"}), 403
 
     exam_id = section["exam_id"]
-    csv_file = request.files.get("csv_file")
-    csv_text = request.form.get("csv_text", "").strip()
+    csv_file = request.files.get("csv_file") or request.files.get("file")
+    csv_text = (request.form.get("csv_text") or "").strip()
 
     raw_data = ""
-    if csv_file and csv_file.filename != "":
+    if csv_text:
+        raw_data = csv_text
+    elif csv_file and csv_file.filename != "":
         try:
-            raw_data = csv_file.read().decode('utf-8-sig', errors='replace')
+            raw_data = csv_file.read().decode("utf-8-sig", errors="replace")
         except Exception as e:
             conn.close()
             return jsonify({"success": False, "error": f"Failed to read CSV file: {str(e)}"}), 400
-    elif csv_text:
-        raw_data = csv_text
     else:
         conn.close()
-        return jsonify({"success": False, "error": "No CSV file or text provided"}), 400
+        return jsonify({"success": False, "error": "Please upload a CSV file or paste CSV rows."}), 400
 
-    import csv
-    import io
-    reader = csv.reader(io.StringIO(raw_data))
-    rows = list(reader)
-    if not rows:
+    parsed_sections = _parse_exam_csv_to_sections(raw_data)
+    parsed_questions = [q for sec in parsed_sections for q in sec.get("questions", [])]
+    if not parsed_questions:
         conn.close()
-        return jsonify({"success": False, "error": "CSV file is empty"}), 400
+        return jsonify({
+            "success": False,
+            "error": "No valid questions detected. Ensure each row has question, option_a, option_b, option_c, option_d, and correct_answer.",
+        }), 400
 
-    header = [h.strip().lower() for h in rows[0]]
-    has_header = any("question" in h for h in header)
-    data_rows = rows[1:] if has_header else rows
-
-    col_map = {
-        "question": 0, "option1": 1, "option2": 2, "option3": 3, "option4": 4,
-        "answer": 5, "explanation": 6
-    }
-    if has_header:
-        for idx, h in enumerate(header):
-            if "question" in h or h == "q": col_map["question"] = idx
-            elif "option1" in h or "opt1" in h or h == "a": col_map["option1"] = idx
-            elif "option2" in h or "opt2" in h or h == "b": col_map["option2"] = idx
-            elif "option3" in h or "opt3" in h or h == "c": col_map["option3"] = idx
-            elif "option4" in h or "opt4" in h or h == "d": col_map["option4"] = idx
-            elif "answer" in h or "ans" in h or "correct" in h: col_map["answer"] = idx
-            elif "explanation" in h or "exp" in h: col_map["explanation"] = idx
-
-    max_order_res = conn.execute("SELECT COALESCE(MAX(display_order), 0) as max FROM questions WHERE section_id=?", (section_id,)).fetchone()
+    max_order_res = conn.execute(
+        "SELECT COALESCE(MAX(display_order), 0) as max FROM questions WHERE section_id=?",
+        (section_id,),
+    ).fetchone()
     current_order = max_order_res["max"] if max_order_res else 0
 
     inserted_count = 0
-    for r in data_rows:
-        if not r or all(not str(cell).strip() for cell in r):
-            continue
-        def get_val(key, default=""):
-            idx = col_map.get(key)
-            if idx is not None and idx < len(r):
-                return r[idx].strip()
-            return default
-
-        q_text = get_val("question")
+    for q in parsed_questions:
+        q_text = _normalize_csv_latex(q.get("text", "")).strip()
         if not q_text:
             continue
-        opt1 = get_val("option1")
-        opt2 = get_val("option2")
-        opt3 = get_val("option3")
-        opt4 = get_val("option4")
-        ans_raw = get_val("answer")
-        explanation = get_val("explanation")
+        opt1 = _normalize_csv_latex(q.get("opt1", "")).strip()
+        opt2 = _normalize_csv_latex(q.get("opt2", "")).strip()
+        opt3 = _normalize_csv_latex(q.get("opt3", "")).strip()
+        opt4 = _normalize_csv_latex(q.get("opt4", "")).strip()
+        explanation = _normalize_csv_latex(q.get("explanation", "")).strip()
+        mandatory_flag = 1 if q.get("mandatory") else 0
 
-        ans_clean = ans_raw.strip().upper()
-        if ans_clean in ("1", "A"):
-            answer = opt1
-        elif ans_clean in ("2", "B"):
-            answer = opt2
-        elif ans_clean in ("3", "C"):
-            answer = opt3
-        elif ans_clean in ("4", "D"):
-            answer = opt4
-        elif ans_raw.strip():
-            answer = ans_raw.strip()
-        else:
-            answer = opt1
+        ans_num = int(q.get("answer") or 1)
+        opts_by_num = {1: opt1, 2: opt2, 3: opt3, 4: opt4}
+        answer = opts_by_num.get(ans_num) or opt1
 
         current_order += 1
-        conn.execute("""
+        conn.execute(
+            """
             INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, mandatory, display_order, explanation)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-        """, (exam_id, section_id, q_text, opt1, opt2, opt3, opt4, answer, current_order, explanation))
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (exam_id, section_id, q_text, opt1, opt2, opt3, opt4, answer, mandatory_flag, current_order, explanation),
+        )
         inserted_count += 1
 
-    log_action("Teacher", session["username"], f"Imported {inserted_count} questions via CSV into '{section['exam_name']}' - '{section['section_name']}'", conn=conn)
+    log_action(
+        "Teacher",
+        session["username"],
+        f"Imported {inserted_count} questions via CSV into '{section['exam_name']}' - '{section['section_name']}'",
+        conn=conn,
+    )
     conn.commit()
     conn.close()
 
     return jsonify({
         "success": True,
         "count": inserted_count,
-        "message": f"Successfully imported {inserted_count} questions into {section['section_name']}."
+        "message": f"Successfully imported {inserted_count} question{'s' if inserted_count != 1 else ''} into {section['section_name']}.",
     })
 
 
@@ -2655,13 +2645,16 @@ def _parse_exam_csv_to_sections(raw_csv: str):
         return row[idx].strip() if idx is not None and idx < len(row) else default
 
     for r in data_rows:
-        q_text = gv(r, "question")
+        q_text = _normalize_csv_latex(gv(r, "question"))
         if not q_text:
             continue
-        o1, o2, o3, o4 = gv(r, "option1"), gv(r, "option2"), gv(r, "option3"), gv(r, "option4")
+        o1 = _normalize_csv_latex(gv(r, "option1"))
+        o2 = _normalize_csv_latex(gv(r, "option2"))
+        o3 = _normalize_csv_latex(gv(r, "option3"))
+        o4 = _normalize_csv_latex(gv(r, "option4"))
         if not o1 and not o2:
             continue
-        ans_raw = gv(r, "answer")
+        ans_raw = _normalize_csv_latex(gv(r, "answer"))
         ans_clean = ans_raw.strip().upper().replace("OPTION ", "").replace("OPT ", "").strip()
         ans_num = 1
         if ans_clean in ("2", "B") or (o2 and ans_raw.strip().lower() == o2.strip().lower()):
@@ -2686,7 +2679,7 @@ def _parse_exam_csv_to_sections(raw_csv: str):
             "opt3": o3,
             "opt4": o4,
             "answer": ans_num,
-            "explanation": gv(r, "explanation"),
+            "explanation": _normalize_csv_latex(gv(r, "explanation")),
             "mandatory": mandatory,
         })
 

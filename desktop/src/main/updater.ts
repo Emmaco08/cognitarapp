@@ -318,13 +318,13 @@ export class StudioUpdater {
   private async fetchDeltaManifest(version: string): Promise<DeltaPatchManifest | null> {
     const cleanVer = version.replace(/^v/i, "").trim();
     if (!cleanVer) return null;
-    if (this.cachedManifestByVersion.has(cleanVer)) {
-      return this.cachedManifestByVersion.get(cleanVer) || null;
+    const cached = this.cachedManifestByVersion.get(cleanVer);
+    if (cached) {
+      return cached;
     }
     const url = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${cleanVer}/patch-manifest.json`;
     const raw = await this.fetchTextWithRedirects(url, 6, 2_000_000);
     if (!raw) {
-      this.cachedManifestByVersion.set(cleanVer, null);
       return null;
     }
     try {
@@ -337,13 +337,35 @@ export class StudioUpdater {
         !Array.isArray(parsed.files) ||
         parsed.files.length === 0
       ) {
-        this.cachedManifestByVersion.set(cleanVer, null);
         return null;
       }
       this.cachedManifestByVersion.set(cleanVer, parsed);
       return parsed;
     } catch {
-      this.cachedManifestByVersion.set(cleanVer, null);
+      return null;
+    }
+  }
+
+  private async fetchLatestGithubRelease(): Promise<{
+    version: string;
+    title: string;
+    notes: string | null;
+    htmlUrl: string;
+  } | null> {
+    const apiUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+    const raw = await this.fetchTextWithRedirects(apiUrl, 4, 1_500_000);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      const tag = String(parsed?.tag_name || "").replace(/^v/i, "").trim();
+      if (!tag || !/^\d+\.\d+\.\d+/.test(tag)) return null;
+      return {
+        version: tag,
+        title: String(parsed?.name || `CogniTara Studio v${tag}`),
+        notes: typeof parsed?.body === "string" ? parsed.body.slice(0, 900) : null,
+        htmlUrl: String(parsed?.html_url || `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/v${tag}`),
+      };
+    } catch {
       return null;
     }
   }
@@ -668,6 +690,13 @@ export class StudioUpdater {
       "  }",
       "}",
       "Write-Log \"Starting delta update to v$TargetVersion in $InstallDir\"",
+      "# Safety guard: refuse to run if $InstallDir was truncated to C:\\Program or lacks CogniTara Studio.exe",
+      "$trimmedInstall = $InstallDir.TrimEnd('\\')",
+      "if ($trimmedInstall -match '^[A-Za-z]:\\\\Program$' -or -not (Test-Path (Join-Path $trimmedInstall 'CogniTara Studio.exe'))) {",
+      "  Write-Log \"ABORT: Refusing unsafe InstallDir '$InstallDir' (missing CogniTara Studio.exe).\"",
+      "  Relaunch-App",
+      "  exit 1",
+      "}",
       "# 1. Wait for Electron main process to exit cleanly",
       "$deadline = (Get-Date).AddSeconds(20)",
       "while ((Get-Date) -lt $deadline) {",
@@ -761,6 +790,19 @@ export class StudioUpdater {
       "      }",
       "    } catch {}",
       "  }",
+      "  # 7. Self-heal stray C:\\Program created by v2.10.0 space-splitting bug (strictly CogniTara-only)",
+      "  try {",
+      "    $strayProg = 'C:\\Program'",
+      "    if ((Test-Path $strayProg -PathType Container) -and ((Test-Path 'C:\\Program\\resources\\runtime-fingerprint.json') -or (Test-Path 'C:\\Program\\resources\\engine\\cognitara_app.zip'))) {",
+      "      Remove-Item -Path 'C:\\Program\\resources\\app.asar','C:\\Program\\resources\\runtime-fingerprint.json','C:\\Program\\resources\\engine\\cognitara_app.zip' -Force -ErrorAction SilentlyContinue",
+      "      Remove-Item -Path 'C:\\Program\\resources\\engine\\_internal\\templates','C:\\Program\\resources\\engine\\_internal\\static' -Recurse -Force -ErrorAction SilentlyContinue",
+      "      foreach ($d in @('C:\\Program\\resources\\engine\\_internal','C:\\Program\\resources\\engine','C:\\Program\\resources','C:\\Program')) {",
+      "        if ((Test-Path $d -PathType Container) -and (@(Get-ChildItem -Path $d -Force -ErrorAction SilentlyContinue).Count -eq 0)) {",
+      "          Remove-Item -Path $d -Force -ErrorAction SilentlyContinue",
+      "        }",
+      "      }",
+      "    }",
+      "  } catch {}",
       "  Write-Log \"Delta update v$TargetVersion applied cleanly. Relaunching Studio.\"",
       "  Remove-Item -Path $ZipPath -Force -ErrorAction SilentlyContinue",
       "  Remove-Item -Path $ManifestPath -Force -ErrorAction SilentlyContinue",
@@ -808,6 +850,26 @@ export class StudioUpdater {
     });
 
     autoUpdater.on("update-available", (info: UpdateInfo) => {
+      const targetVer = String(info?.version || "").replace(/^v/i, "").trim();
+      if (!targetVer || !semverLt(this.state.currentVersion, targetVer)) {
+        // Already running this version (e.g. after a Tier 1 delta patch updated app.asar without rebuilding the .exe)
+        this.autoUpdaterUpdateAvailable = false;
+        if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
+          this.reconcilePolicyIntoState(this.policy);
+          return;
+        }
+        this.setState({
+          status: "not-available",
+          availableVersion: this.state.currentVersion,
+          forced: false,
+          autoUpdating: false,
+          percent: 0,
+          error: null,
+          checkedAt: Date.now(),
+        });
+        return;
+      }
+
       this.autoUpdaterUpdateAvailable = true;
       this.stagedDeltaZipPath = null;
       this.stagedDeltaManifestPath = null;
@@ -819,17 +881,17 @@ export class StudioUpdater {
           : parseNotesToHighlights(notesStr);
       const forced = Boolean(
         this.policy &&
-          ((this.policy.force_update && semverLt(this.state.currentVersion, info.version)) ||
+          ((this.policy.force_update && semverLt(this.state.currentVersion, targetVer)) ||
             (this.policy.min_desktop_version && semverLt(this.state.currentVersion, this.policy.min_desktop_version)))
       );
       this.setState({
         status: "available",
-        availableVersion: info.version,
+        availableVersion: targetVer,
         releaseNotes: notesStr,
-        releaseTitle: this.policy?.release_title || `CogniTara Studio v${info.version}`,
+        releaseTitle: this.policy?.release_title || `CogniTara Studio v${targetVer}`,
         releaseHighlights: parsedHighlights,
         forced,
-        forceReason: forced ? this.policy?.update_message || `CogniTara HQ requires updating to v${info.version}.` : null,
+        forceReason: forced ? this.policy?.update_message || `CogniTara HQ requires updating to v${targetVer}.` : null,
         percent: 0,
         bytesPerSecond: 0,
         transferred: 0,
@@ -838,22 +900,22 @@ export class StudioUpdater {
         checkedAt: Date.now(),
       });
 
-      this.probeDeltaCompatibility(info.version)
+      this.probeDeltaCompatibility(targetVer)
         .then((manifest) => {
-          if (manifest && this.state.availableVersion === info.version && this.state.status !== "downloaded") {
+          if (manifest && this.state.availableVersion === targetVer && this.state.status !== "downloaded") {
             this.setState({
               updateMode: "delta",
               patchSizeBytes: manifest.patch_size_bytes,
             });
-          } else if (this.state.availableVersion === info.version && !this.state.updateMode) {
+          } else if (this.state.availableVersion === targetVer && !this.state.updateMode) {
             this.setState({ updateMode: "differential" });
           }
         })
         .catch(() => {});
 
       const autoOn = this.callbacks.getAutoUpdateEnabled();
-      if (app.isPackaged && autoOn && !forced && this.autoDownloadTriggeredForVersion !== info.version) {
-        this.autoDownloadTriggeredForVersion = info.version;
+      if (app.isPackaged && autoOn && !forced && this.autoDownloadTriggeredForVersion !== targetVer) {
+        this.autoDownloadTriggeredForVersion = targetVer;
         this.setState({ autoUpdating: true });
         this.downloadUpdate().catch(() => {});
       }
@@ -944,12 +1006,51 @@ export class StudioUpdater {
     }
   }
 
+  private applyGithubFallbackIfNewer(gh: { version: string; title: string; notes: string | null; htmlUrl: string } | null): boolean {
+    if (!gh || !semverLt(this.state.currentVersion, gh.version)) {
+      return false;
+    }
+    const alreadyActive = this.state.status === "downloading" || this.state.status === "downloaded";
+    const highlights =
+      this.policy && this.policy.release_notes.length > 0
+        ? this.policy.release_notes
+        : parseNotesToHighlights(gh.notes);
+    this.setState({
+      status: alreadyActive ? this.state.status : "available",
+      availableVersion: gh.version,
+      releaseTitle: gh.title || `CogniTara Studio v${gh.version}`,
+      releaseNotes: gh.notes || this.state.releaseNotes,
+      releaseHighlights: highlights,
+      downloadUrl: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${gh.version}/CogniTara-Studio-Setup-${gh.version}-x64.exe`,
+      error: null,
+      checkedAt: Date.now(),
+    });
+    this.probeDeltaCompatibility(gh.version)
+      .then((manifest) => {
+        if (manifest && this.state.availableVersion === gh.version && this.state.status !== "downloaded") {
+          this.setState({
+            updateMode: "delta",
+            patchSizeBytes: manifest.patch_size_bytes,
+          });
+        } else if (this.state.availableVersion === gh.version && !this.state.updateMode) {
+          this.setState({ updateMode: "differential" });
+        }
+      })
+      .catch(() => {});
+    return true;
+  }
+
   public async checkForUpdates(): Promise<UpdateStatusState> {
+    this.cachedManifestByVersion.clear();
     await this.fetchUpdatePolicy().catch(() => null);
 
     if (!app.isPackaged) {
       if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
         this.reconcilePolicyIntoState(this.policy);
+        return this.getState();
+      }
+      const gh = await this.fetchLatestGithubRelease().catch(() => null);
+      if (this.applyGithubFallbackIfNewer(gh)) {
         return this.getState();
       }
       this.setState({
@@ -966,9 +1067,18 @@ export class StudioUpdater {
         this.setState({ status: "checking", error: null });
       }
       await autoUpdater.checkForUpdates();
+      // If electron-updater returned not-available, verify directly against GitHub Releases latest API
+      if (this.state.status === "not-available") {
+        const gh = await this.fetchLatestGithubRelease().catch(() => null);
+        this.applyGithubFallbackIfNewer(gh);
+      }
     } catch (err) {
       if (this.policy && semverLt(this.state.currentVersion, this.policy.latest_version)) {
         this.reconcilePolicyIntoState(this.policy);
+        return this.getState();
+      }
+      const gh = await this.fetchLatestGithubRelease().catch(() => null);
+      if (this.applyGithubFallbackIfNewer(gh)) {
         return this.getState();
       }
       const msg = err instanceof Error ? err.message : String(err);
@@ -1173,36 +1283,33 @@ export class StudioUpdater {
             );
             child.unref();
           } else {
-            // Program Files install: request one clean UAC elevation using UTF-16LE -EncodedCommand
-            const argListExpr = [
-              "'-NoProfile'",
-              "'-NonInteractive'",
-              "'-ExecutionPolicy'",
-              "'Bypass'",
-              "'-WindowStyle'",
-              "'Hidden'",
-              "'-File'",
+            // Program Files install: encode the inner script invocation as Base64 UTF-16LE so
+            // PowerShell 5.1 Start-Process -ArgumentList receives zero spaced tokens and never
+            // splits "C:\Program Files\CogniTara Studio" into "C:\Program".
+            const innerCommand = [
+              "&",
               psSingleQuote(scriptPath),
-              "'-ParentPid'",
-              psSingleQuote(String(process.pid)),
-              "'-InstallDir'",
+              "-ParentPid",
+              String(process.pid),
+              "-InstallDir",
               psSingleQuote(installDir),
-              "'-ZipPath'",
+              "-ZipPath",
               psSingleQuote(zipPath),
-              "'-ManifestPath'",
+              "-ManifestPath",
               psSingleQuote(manifestPath),
-              "'-AppExe'",
+              "-AppExe",
               psSingleQuote(appExe),
-              "'-TargetVersion'",
+              "-TargetVersion",
               psSingleQuote(targetVer),
-              "'-LogPath'",
+              "-LogPath",
               psSingleQuote(logPath),
-            ].join(", ");
-            const elevateCmd = `Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @(${argListExpr})`;
-            const encoded = Buffer.from(elevateCmd, "utf16le").toString("base64");
+            ].join(" ");
+            const innerEncoded = Buffer.from(innerCommand, "utf16le").toString("base64");
+            const elevateCmd = `Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-EncodedCommand','${innerEncoded}'`;
+            const outerEncoded = Buffer.from(elevateCmd, "utf16le").toString("base64");
             const child = spawn(
               "powershell.exe",
-              ["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+              ["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", outerEncoded],
               {
                 detached: true,
                 stdio: "ignore",

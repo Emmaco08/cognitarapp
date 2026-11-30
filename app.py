@@ -4,6 +4,18 @@ Backward-compatible application entry point and launcher.
 The monolithic codebase has been fully refactored into the modular `cognitara` package.
 """
 
+import os
+import sys
+
+if getattr(sys, "frozen", False) or os.name == "nt" or sys.stdout is None or sys.stderr is None:
+    try:
+        from cognitara.config import resolve_data_dir
+        from cognitara.utils.safe_stdio import install_safe_stdio
+
+        install_safe_stdio(os.path.join(resolve_data_dir(), "logs", "engine_runtime.log"))
+    except Exception:
+        pass
+
 from cognitara import create_app
 from cognitara.config import Config
 from cognitara.extensions import csrf, limiter

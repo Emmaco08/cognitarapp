@@ -860,13 +860,36 @@ function registerIpcHandlers(): void {
     if (!mergeRes.data?.ok) {
       return { ok: false, message: mergeRes.data?.message || "Could not merge online data into this PC's exam database." };
     }
-    const ackIds: string[] = Array.isArray(mergeRes.data.acknowledged_attempt_ids)
+    const ackAttemptIds: string[] = Array.isArray(mergeRes.data.acknowledged_attempt_ids)
       ? mergeRes.data.acknowledged_attempt_ids
       : [];
-    if (ackIds.length > 0) {
-      await cloudAuth.acknowledgeOnlinePortalDelta(ackIds).catch(() => {});
-    }
-    return mergeRes.data;
+    const ackExamIds: number[] = Array.isArray(mergeRes.data.acknowledged_exam_ids)
+      ? mergeRes.data.acknowledged_exam_ids
+      : [];
+    const ackQuestionIds: number[] = Array.isArray(mergeRes.data.acknowledged_question_ids)
+      ? mergeRes.data.acknowledged_question_ids
+      : [];
+    const ackTeacherIds: number[] = Array.isArray(mergeRes.data.acknowledged_teacher_ids)
+      ? mergeRes.data.acknowledged_teacher_ids
+      : [];
+    const ackStudentIds: number[] = Array.isArray(mergeRes.data.acknowledged_student_ids)
+      ? mergeRes.data.acknowledged_student_ids
+      : [];
+    const ackRes = await cloudAuth
+      .acknowledgeOnlinePortalDelta({
+        attempt_ids: ackAttemptIds,
+        exam_local_ids: ackExamIds,
+        question_local_ids: ackQuestionIds,
+        teacher_local_ids: ackTeacherIds,
+        student_local_ids: ackStudentIds,
+        exported_at: deltaRes.exported_at || null,
+        mark_all_delta: true,
+      })
+      .catch(() => ({ ok: false }));
+    return {
+      ...mergeRes.data,
+      cloud_acknowledged: Boolean(ackRes?.ok),
+    };
   });
 
   // ---- Legacy School Database (exam.db) Inspection & Atomic Migration ----

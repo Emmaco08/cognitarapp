@@ -759,6 +759,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
       WHERE a.school_id = ${schoolId}::uuid
         AND a.origin = 'online'
         AND a.submitted = TRUE
+        AND a.synced_to_desktop = FALSE
       ORDER BY a.completed_at DESC
     `,
   ]);

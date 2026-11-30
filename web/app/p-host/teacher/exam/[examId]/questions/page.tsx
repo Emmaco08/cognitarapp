@@ -46,16 +46,42 @@ interface ParsedCsvQuestion {
   option3: string;
   option4: string;
   answer: string;
+  ansIdx: number;
   explanation: string;
   mandatory: boolean;
 }
 
 const SECTION_CSV_TEMPLATE = [
-  "question,option1,option2,option3,option4,answer,explanation,mandatory",
+  "question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
   `"Solve for $x$: $\\frac{x}{2} + 5 = 11$","10","12","14","16","B","Subtract 5: $\\frac{x}{2} = 6 \\implies x = 12$","no"`,
   `"What is the derivative of $f(x) = \\sqrt{x}$?","$\\frac{1}{2\\sqrt{x}}$","$\\frac{1}{\\sqrt{x}}$","$2\\sqrt{x}$","$\\frac{1}{2x}$","A","Using power rule: $\\frac{d}{dx} x^{1/2} = \\frac{1}{2\\sqrt{x}}$","yes"`,
   `"Balance chemical reaction: $\\ce{H2 + O2 -> H2O}$","2, 1, 2","1, 1, 1","2, 2, 1","1, 2, 2","A","2 molecules of hydrogen react with 1 molecule of oxygen","no"`,
 ].join("\n");
+
+const SECTION_AI_PROMPT = [
+  "Generate multiple-choice exam questions in valid CSV format for CogniTara CBT.",
+  "Return ONLY raw CSV inside a single code block with this exact header row:",
+  "question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
+  "",
+  "Rules:",
+  '1. Wrap every field containing commas or math in double quotes ("...").',
+  "2. Set correct_answer to A, B, C, or D.",
+  '3. Use LaTeX inside $...$ for math formulas (e.g. "$\\frac{3}{4}$") and $\\ce{...}$ for chemistry (e.g. "$\\ce{H2O}$").',
+  "4. Set mandatory to yes or no.",
+  "",
+  "Sample row:",
+  "question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
+  '"Solve for $x$: $2x + 6 = 14$","3","4","5","6","B","Subtract 6 to get $2x = 8$, then divide by 2.","no"',
+  "",
+  "Now generate [NUMBER] questions on [SUBJECT / TOPIC] for [CLASS LEVEL]:",
+].join("\n");
+
+function normalizeCsvLatex(val: string): string {
+  return String(val || "").replace(
+    /\\\\(frac|dfrac|tfrac|sqrt|ce|times|div|pm|mp|cdot|sum|int|lim|sin|cos|tan|sec|csc|cot|log|ln|pi|theta|alpha|beta|gamma|delta|lambda|mu|sigma|omega|infty|le|leq|ge|geq|ne|neq|approx|equiv|implies|Rightarrow|Leftarrow|rightarrow|leftarrow|leftrightarrow|to|left|right|text|mathbf|mathrm|vec|hat|bar|overline|underline|binom|begin|end|matrix|pmatrix|bmatrix|vmatrix|cases|quad|qquad|circ|angle|triangle|perp|parallel)/g,
+    "\\$1"
+  );
+}
 
 function parseCsvText(raw: string): string[][] {
   let text = raw.trim();
@@ -98,35 +124,49 @@ function parseCsvIntoQuestions(text: string): ParsedCsvQuestion[] {
   const hdr = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, "_"));
   const hasHdr = hdr.some((h) => h.includes("question") || h === "q");
   const dataRows = hasHdr ? rows.slice(1) : rows;
-  const findCol = (...keys: string[]) => hdr.findIndex((h) => keys.some((k) => h === k || h.includes(k)));
-  const qIdx = hasHdr ? Math.max(0, findCol("question", "q")) : 0;
-  const aIdx = hasHdr ? findCol("option1", "option_a", "opt1", "opt_a") : 1;
-  const bIdx = hasHdr ? findCol("option2", "option_b", "opt2", "opt_b") : 2;
-  const cIdx = hasHdr ? findCol("option3", "option_c", "opt3", "opt_c") : 3;
-  const dIdx = hasHdr ? findCol("option4", "option_d", "opt4", "opt_d") : 4;
-  const ansIdx = hasHdr ? findCol("correct_answer", "answer", "correct", "ans") : 5;
-  const expIdx = hasHdr ? findCol("explanation", "exp", "hint") : 6;
-  const mandIdx = hasHdr ? findCol("mandatory", "required") : 7;
+  const col = { q: 0, a: 1, b: 2, c: 3, d: 4, ans: 5, exp: 6, mand: -1 };
+  if (hasHdr) {
+    hdr.forEach((h, idx) => {
+      if (h.includes("question") || h === "q") col.q = idx;
+      else if (["option_a", "option1", "opt_a", "opt1", "a"].includes(h) || h.includes("option_1")) col.a = idx;
+      else if (["option_b", "option2", "opt_b", "opt2", "b"].includes(h) || h.includes("option_2")) col.b = idx;
+      else if (["option_c", "option3", "opt_c", "opt3", "c"].includes(h) || h.includes("option_3")) col.c = idx;
+      else if (["option_d", "option4", "opt_d", "opt4", "d"].includes(h) || h.includes("option_4")) col.d = idx;
+      else if (h.includes("answer") || h.includes("correct") || h.includes("ans")) col.ans = idx;
+      else if (h.includes("explanation") || h.includes("exp") || h.includes("hint")) col.exp = idx;
+      else if (h.includes("mandatory") || h.includes("required")) col.mand = idx;
+    });
+  }
 
   return dataRows
     .map((r) => {
-      const get = (idx: number, fallback: number) => {
-        const k = idx >= 0 ? idx : fallback;
-        return k >= 0 && k < r.length ? r[k].trim() : "";
-      };
-      const mandRaw = mandIdx >= 0 && mandIdx < r.length ? r[mandIdx].trim().toLowerCase() : "";
+      const get = (idx: number) => (idx >= 0 && idx < r.length ? normalizeCsvLatex(r[idx].trim()) : "");
+      const question = get(col.q);
+      const option1 = get(col.a);
+      const option2 = get(col.b);
+      const option3 = get(col.c);
+      const option4 = get(col.d);
+      const ansRaw = get(col.ans);
+      const clean = ansRaw.toUpperCase().replace("OPTION ", "").replace("OPT ", "").trim();
+      let ansIdx = 1;
+      if (clean === "2" || clean === "B" || (option2 && ansRaw.toLowerCase() === option2.toLowerCase())) ansIdx = 2;
+      else if (clean === "3" || clean === "C" || (option3 && ansRaw.toLowerCase() === option3.toLowerCase())) ansIdx = 3;
+      else if (clean === "4" || clean === "D" || (option4 && ansRaw.toLowerCase() === option4.toLowerCase())) ansIdx = 4;
+      const opts = [option1, option2, option3, option4];
+      const mandRaw = col.mand >= 0 && col.mand < r.length ? r[col.mand].trim().toLowerCase() : "";
       return {
-        question: get(qIdx, 0),
-        option1: get(aIdx, 1),
-        option2: get(bIdx, 2),
-        option3: get(cIdx, 3),
-        option4: get(dIdx, 4),
-        answer: get(ansIdx, 5) || "A",
-        explanation: expIdx >= 0 && expIdx < r.length ? r[expIdx].trim() : "",
-        mandatory: mandRaw === "yes" || mandRaw === "true" || mandRaw === "1",
+        question,
+        option1,
+        option2,
+        option3,
+        option4,
+        answer: opts[ansIdx - 1] || option1,
+        ansIdx,
+        explanation: get(col.exp),
+        mandatory: mandRaw === "yes" || mandRaw === "true" || mandRaw === "1" || mandRaw === "y",
       };
     })
-    .filter((item) => item.question && item.option1 && item.option2);
+    .filter((item) => item.question && (item.option1 || item.option2));
 }
 
 function TeacherExamQuestionsInner() {
@@ -151,9 +191,13 @@ function TeacherExamQuestionsInner() {
   const [editingQuestion, setEditingQuestion] = useState<QuestionRow | null>(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
 
-  // CSV Import Modal state (exact offline parity)
+  // CSV Import Modal state (exact parity with /teacher/import_exam)
   const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [csvMode, setCsvMode] = useState<"file" | "paste">("file");
+  const [csvFileName, setCsvFileName] = useState("");
+  const [csvDragOver, setCsvDragOver] = useState(false);
   const [csvText, setCsvText] = useState("");
+  const [csvError, setCsvError] = useState("");
   const [csvParsed, setCsvParsed] = useState<ParsedCsvQuestion[]>([]);
   const [csvImporting, setCsvImporting] = useState(false);
 
@@ -290,26 +334,63 @@ function TeacherExamQuestionsInner() {
     }
   };
 
+  const copySectionAiPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(SECTION_AI_PROMPT);
+      showCtToast("AI prompt copied. Paste it into Gemini or ChatGPT.", "ok");
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = SECTION_AI_PROMPT;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      showCtToast("AI prompt copied.", "ok");
+    }
+  };
+
   const downloadSectionCsvTemplate = () => {
     const blob = new Blob([SECTION_CSV_TEMPLATE], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "section_questions_template.csv";
+    a.download = "cognitara_section_questions_template.csv";
     a.click();
     URL.revokeObjectURL(url);
   };
 
+  const parseCsvAndSet = (raw: string) => {
+    setCsvText(raw);
+    if (!raw.trim()) {
+      setCsvParsed([]);
+      setCsvError("");
+      return;
+    }
+    const items = parseCsvIntoQuestions(raw);
+    setCsvParsed(items);
+    if (!items.length) {
+      setCsvError(
+        "No valid questions detected. Ensure each row has question, option_a, option_b, option_c, option_d, and correct_answer."
+      );
+    } else {
+      setCsvError("");
+    }
+  };
+
   const handleCsvFilePick = async (file?: File) => {
     if (!file) return;
+    setCsvFileName(file.name);
     const text = await file.text();
-    setCsvText(text);
-    setCsvParsed(parseCsvIntoQuestions(text));
+    parseCsvAndSet(text);
   };
 
   const submitCsvImport = async () => {
-    if (!csvParsed.length) return;
+    if (!csvParsed.length) {
+      setCsvError("Please load or paste valid CSV questions first.");
+      return;
+    }
     setCsvImporting(true);
+    setCsvError("");
     try {
       const res = await fetch(`/api/v1/portal/exams/${examId}/questions`, {
         method: "POST",
@@ -318,7 +399,14 @@ function TeacherExamQuestionsInner() {
         body: JSON.stringify({
           section_local_id: activeSection ? Number(activeSection.local_id) : null,
           questions: csvParsed.map((item) => ({
-            ...item,
+            question: item.question,
+            option1: item.option1,
+            option2: item.option2,
+            option3: item.option3,
+            option4: item.option4,
+            answer: item.answer,
+            explanation: item.explanation,
+            mandatory: item.mandatory,
             section_local_id: activeSection ? Number(activeSection.local_id) : null,
           })),
         }),
@@ -332,9 +420,12 @@ function TeacherExamQuestionsInner() {
         }
         setCsvModalOpen(false);
         setCsvText("");
+        setCsvFileName("");
+        setCsvError("");
         setCsvParsed([]);
         showCtToast(json.message || `Imported ${csvParsed.length} questions.`, "ok");
       } else {
+        setCsvError(json.message || "CSV import failed.");
         showCtToast(json.message || "CSV import failed.", "bad");
       }
     } finally {
@@ -585,7 +676,7 @@ function TeacherExamQuestionsInner() {
           onSubmit={handleSaveQuestion}
         />
 
-        {/* Inline Section CSV Import Modal (Exact Clone of Offline exam_questions.html CSV Modal) */}
+        {/* AI-Ready Inline Section CSV Import Modal (1:1 parity with /teacher/import_exam) */}
         {csvModalOpen && (
           <div
             className="es-modal-overlay"
@@ -596,15 +687,15 @@ function TeacherExamQuestionsInner() {
               if (e.target === e.currentTarget && !csvImporting) setCsvModalOpen(false);
             }}
           >
-            <div className="es-modal es-modal--wide">
+            <div className="es-modal es-modal--wide" style={{ maxWidth: 1020 }}>
               <div className="es-modal__head">
                 <div className="es-modal__title-wrap">
                   <div className="es-modal__ico">
                     <CtIco name="i-upload" className="ct-ico--sm" />
                   </div>
                   <div>
-                    <h3 id="sectionCsvModalTitle">Import Questions from CSV</h3>
-                    <p>Add multiple questions directly into {activeSection?.section_name || "this section"}</p>
+                    <h3 id="sectionCsvModalTitle">Import Questions into {activeSection?.section_name || "this section"}</h3>
+                    <p>AI-ready CSV import with Gemini / ChatGPT prompt, drag-and-drop, and live KaTeX preview</p>
                   </div>
                 </div>
                 <button
@@ -617,97 +708,358 @@ function TeacherExamQuestionsInner() {
                   <CtIco name="i-close" className="ct-ico--sm" />
                 </button>
               </div>
-              <div className="es-modal__body">
+              <div className="es-modal__body" style={{ display: "grid", gap: 16 }}>
                 <div
                   style={{
-                    padding: 14,
+                    padding: "14px 16px",
                     borderRadius: 12,
                     border: "1px solid var(--ct-line-2)",
                     background: "var(--ct-surface-2)",
                     display: "grid",
-                    gap: 8,
+                    gap: 10,
                   }}
                 >
-                  <strong style={{ fontSize: 13.5, color: "var(--ct-ink)" }}>KaTeX Formula &amp; Math Support</strong>
-                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--ct-ink-2)" }}>
-                    Formulas enclosed in <code>$...$</code> or <code>$$...$$</code> (for example <code>$\frac&#123;a&#125;&#123;b&#125;$</code>, <code>$\sqrt&#123;x&#125;$</code>, <code>$\ce&#123;H2O&#125;$</code>) are parsed and rendered automatically.
-                  </p>
-                  <div>
-                    <button type="button" className="es-btn es-btn--secondary" onClick={downloadSectionCsvTemplate}>
-                      <CtIco name="i-download" className="ct-ico--xs" />
-                      Download CSV Template with Formulas
-                    </button>
-                  </div>
-                </div>
-
-                <div className="es-grid-2">
-                  <div className="es-field">
-                    <label className="es-label">Select CSV File</label>
-                    <input
-                      type="file"
-                      accept=".csv,text/csv"
-                      className="es-input"
-                      style={{ paddingTop: 7 }}
-                      onChange={(e) => void handleCsvFilePick(e.target.files?.[0])}
-                    />
-                  </div>
-                  <div className="es-field">
-                    <label className="es-label">Or Paste CSV Rows</label>
-                    <textarea
-                      rows={2}
-                      className="eq-textarea tc-mono"
-                      style={{ fontSize: 12 }}
-                      placeholder="question,option1,option2,option3,option4,answer,explanation"
-                      value={csvText}
-                      onChange={(e) => {
-                        setCsvText(e.target.value);
-                        setCsvParsed(parseCsvIntoQuestions(e.target.value));
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {csvParsed.length > 0 && (
-                  <div className="es-field">
-                    <span className="es-label">Parsed Questions Preview ({csvParsed.length} questions)</span>
-                    <div
-                      style={{
-                        maxHeight: 240,
-                        overflowY: "auto",
-                        border: "1px solid var(--ct-line-2)",
-                        borderRadius: 10,
-                        padding: 10,
-                        background: "var(--ct-surface-2)",
-                        display: "grid",
-                        gap: 8,
-                      }}
-                    >
-                      {csvParsed.map((item, i) => (
-                        <div
-                          key={i}
-                          style={{
-                            padding: "10px 12px",
-                            borderRadius: 9,
-                            background: "var(--ct-surface)",
-                            border: "1px solid var(--ct-line)",
-                            fontSize: 12.5,
-                          }}
-                        >
-                          <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                            #{i + 1}: <MathText text={item.question} />
-                          </div>
-                          <div style={{ color: "var(--ct-ink-2)", fontSize: 12 }}>
-                            <strong>A:</strong> <MathText text={item.option1} /> | <strong>B:</strong> <MathText text={item.option2} /> |{" "}
-                            <strong>C:</strong> <MathText text={item.option3} /> | <strong>D:</strong> <MathText text={item.option4} />
-                          </div>
-                          <div style={{ marginTop: 4, fontSize: 11.5, fontFamily: "var(--ct-mono)" }}>
-                            Answer: <MathText text={item.answer} />
-                          </div>
-                        </div>
-                      ))}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: 14, color: "var(--ct-ink)", display: "block", marginBottom: 3 }}>
+                        How to generate questions with Gemini or ChatGPT
+                      </strong>
+                      <p style={{ margin: 0, fontSize: 12.5, color: "var(--ct-ink-2)", maxWidth: 540, lineHeight: 1.5 }}>
+                        1. Click <strong>Copy AI Prompt</strong> (or download the sample CSV). 2. Paste into Gemini or ChatGPT and specify your topic and question count. 3. Upload or paste the CSV below.
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button type="button" className="es-btn es-btn--secondary" onClick={() => void copySectionAiPrompt()}>
+                        <CtIco name="i-copy" className="ct-ico--xs" />
+                        Copy AI Prompt (Gemini / ChatGPT)
+                      </button>
+                      <button type="button" className="es-btn es-btn--primary" onClick={downloadSectionCsvTemplate}>
+                        <CtIco name="i-download" className="ct-ico--xs" />
+                        Download Sample CSV
+                      </button>
                     </div>
                   </div>
-                )}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div
+                      className="tc-mono"
+                      style={{
+                        flex: "1 1 340px",
+                        fontSize: 11.5,
+                        padding: "8px 11px",
+                        borderRadius: 8,
+                        background: "var(--ct-surface)",
+                        border: "1px solid var(--ct-line)",
+                        color: "var(--ct-ink-2)",
+                        overflowX: "auto",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <span className="eq-count-pill">LaTeX Math ($...$)</span>
+                      <span className="eq-count-pill">Chemistry ($\ce&#123;...&#125;$)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+                    gap: 16,
+                    alignItems: "start",
+                  }}
+                >
+                  <div
+                    style={{
+                      background: "var(--ct-surface)",
+                      border: "1px solid var(--ct-line)",
+                      borderRadius: 12,
+                      padding: 14,
+                      display: "grid",
+                      gap: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <strong style={{ fontSize: 13.5, color: "var(--ct-ink)", display: "block" }}>
+                          Upload or Paste CSV
+                        </strong>
+                        <span style={{ fontSize: 12, color: "var(--ct-ink-3)" }}>
+                          Supports code-fenced AI output, Excel, and Google Sheets
+                        </span>
+                      </div>
+                      <div
+                        role="tablist"
+                        style={{
+                          display: "inline-flex",
+                          padding: 3,
+                          borderRadius: 9,
+                          background: "var(--ct-surface-2)",
+                          border: "1px solid var(--ct-line)",
+                          gap: 4,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setCsvMode("file")}
+                          style={{
+                            border: "none",
+                            borderRadius: 6,
+                            padding: "5px 10px",
+                            fontSize: 12,
+                            fontWeight: 620,
+                            cursor: "pointer",
+                            background: csvMode === "file" ? "var(--ct-primary)" : "transparent",
+                            color: csvMode === "file" ? "var(--ct-primary-ink)" : "var(--ct-ink-2)",
+                          }}
+                        >
+                          Upload CSV File
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCsvMode("paste")}
+                          style={{
+                            border: "none",
+                            borderRadius: 6,
+                            padding: "5px 10px",
+                            fontSize: 12,
+                            fontWeight: 620,
+                            cursor: "pointer",
+                            background: csvMode === "paste" ? "var(--ct-primary)" : "transparent",
+                            color: csvMode === "paste" ? "var(--ct-primary-ink)" : "var(--ct-ink-2)",
+                          }}
+                        >
+                          Paste CSV Text
+                        </button>
+                      </div>
+                    </div>
+
+                    {csvMode === "file" ? (
+                      <label
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setCsvDragOver(true);
+                        }}
+                        onDragLeave={() => setCsvDragOver(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setCsvDragOver(false);
+                          const f = e.dataTransfer.files?.[0];
+                          if (f) void handleCsvFilePick(f);
+                        }}
+                        style={{
+                          border: `1.5px dashed ${csvDragOver ? "var(--ct-primary)" : "var(--ct-line-2)"}`,
+                          borderRadius: 11,
+                          padding: "26px 16px",
+                          textAlign: "center",
+                          cursor: "pointer",
+                          background: csvDragOver ? "var(--ct-surface)" : "var(--ct-surface-2)",
+                          display: "grid",
+                          gap: 7,
+                          justifyItems: "center",
+                        }}
+                      >
+                        <input
+                          type="file"
+                          accept=".csv,text/csv"
+                          style={{ display: "none" }}
+                          onChange={(e) => void handleCsvFilePick(e.target.files?.[0])}
+                        />
+                        <CtIco name="i-upload" className="ct-ico--lg" />
+                        <strong style={{ fontSize: 13.5, color: "var(--ct-ink)" }}>
+                          {csvFileName ? `Selected: ${csvFileName}` : "Click or drag your .csv file here"}
+                        </strong>
+                        <span style={{ fontSize: 11.8, color: "var(--ct-ink-3)" }}>
+                          Columns: question, option_a, option_b, option_c, option_d, correct_answer, explanation, mandatory
+                        </span>
+                      </label>
+                    ) : (
+                      <div className="es-field">
+                        <label className="es-label">Paste CSV output from Gemini, ChatGPT, Excel, or Google Sheets</label>
+                        <textarea
+                          rows={8}
+                          className="eq-textarea tc-mono"
+                          style={{ fontSize: 11.8, minHeight: 185 }}
+                          placeholder={`question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory\n"Solve for $x$: $2x + 4 = 10$","2","3","4","5","B","$2x = 6$ so $x = 3$","no"`}
+                          value={csvText}
+                          onChange={(e) => parseCsvAndSet(e.target.value)}
+                        />
+                      </div>
+                    )}
+
+                    {csvError && (
+                      <div
+                        role="alert"
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: 9,
+                          border: "1px solid var(--ct-primary)",
+                          background: "var(--ct-surface-2)",
+                          color: "var(--ct-ink)",
+                          fontSize: 12.5,
+                        }}
+                      >
+                        {csvError}
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      background: "var(--ct-surface)",
+                      border: "1px solid var(--ct-line)",
+                      borderRadius: 12,
+                      padding: 14,
+                      display: "grid",
+                      gap: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <strong style={{ fontSize: 13.5, color: "var(--ct-ink)", display: "block" }}>
+                          Live Parsed Preview
+                        </strong>
+                        <span style={{ fontSize: 12, color: "var(--ct-ink-3)" }}>
+                          {csvParsed.length > 0
+                            ? `Showing first ${Math.min(csvParsed.length, 15)} of ${csvParsed.length} parsed question${csvParsed.length === 1 ? "" : "s"}`
+                            : "Upload or paste CSV to inspect rendered math before saving"}
+                        </span>
+                      </div>
+                      <span className="eq-count-pill">
+                        {csvParsed.length} {csvParsed.length === 1 ? "question" : "questions"}
+                      </span>
+                    </div>
+
+                    {csvParsed.length === 0 ? (
+                      <p style={{ margin: 0, fontSize: 12.5, color: "var(--ct-ink-3)", padding: "8px 2px" }}>
+                        No CSV loaded yet. Copy the AI Prompt for Gemini or ChatGPT, download the sample CSV, or paste CSV rows to inspect live KaTeX previews here.
+                      </p>
+                    ) : (
+                      <div
+                        style={{
+                          maxHeight: 340,
+                          overflowY: "auto",
+                          display: "grid",
+                          gap: 9,
+                          paddingRight: 2,
+                        }}
+                      >
+                        {csvParsed.slice(0, 15).map((item, i) => {
+                          const opts = [
+                            { k: "A", v: item.option1, ok: item.ansIdx === 1 },
+                            { k: "B", v: item.option2, ok: item.ansIdx === 2 },
+                            { k: "C", v: item.option3, ok: item.ansIdx === 3 },
+                            { k: "D", v: item.option4, ok: item.ansIdx === 4 },
+                          ];
+                          return (
+                            <div
+                              key={i}
+                              style={{
+                                padding: "11px 12px",
+                                borderRadius: 10,
+                                background: "var(--ct-surface-2)",
+                                border: "1px solid var(--ct-line)",
+                                display: "grid",
+                                gap: 6,
+                              }}
+                            >
+                              <div
+                                className="tc-mono"
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  fontSize: 11,
+                                  color: "var(--ct-ink-3)",
+                                }}
+                              >
+                                <span>
+                                  Q{i + 1}
+                                  {item.mandatory ? " · Mandatory" : ""}
+                                </span>
+                                <span>Answer: {["A", "B", "C", "D"][item.ansIdx - 1]}</span>
+                              </div>
+                              <div style={{ fontWeight: 620, fontSize: 13, color: "var(--ct-ink)", overflowX: "auto" }}>
+                                <MathText text={item.question} />
+                              </div>
+                              <div
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                                  gap: 6,
+                                  fontSize: 12,
+                                }}
+                              >
+                                {opts.map((o) => (
+                                  <div
+                                    key={o.k}
+                                    style={{
+                                      padding: "5px 8px",
+                                      borderRadius: 6,
+                                      border: o.ok ? "1px solid var(--ct-primary)" : "1px solid var(--ct-line)",
+                                      background: "var(--ct-surface)",
+                                      color: o.ok ? "var(--ct-ink)" : "var(--ct-ink-2)",
+                                      fontWeight: o.ok ? 660 : 400,
+                                      overflowX: "auto",
+                                    }}
+                                  >
+                                    <strong>{o.k}.</strong> <MathText text={o.v} />
+                                  </div>
+                                ))}
+                              </div>
+                              {item.explanation && (
+                                <div
+                                  style={{
+                                    fontSize: 11.5,
+                                    color: "var(--ct-ink-2)",
+                                    paddingTop: 4,
+                                    borderTop: "1px dashed var(--ct-line)",
+                                  }}
+                                >
+                                  <strong>Explanation:</strong> <MathText text={item.explanation} />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
               <div className="es-modal__foot">
                 <button
@@ -725,7 +1077,11 @@ function TeacherExamQuestionsInner() {
                   onClick={() => void submitCsvImport()}
                 >
                   <CtIco name="i-check" className="ct-ico--xs" />
-                  {csvImporting ? "Importing..." : `Import ${csvParsed.length || ""} Questions`}
+                  {csvImporting
+                    ? "Importing..."
+                    : csvParsed.length > 0
+                    ? `Import ${csvParsed.length} Question${csvParsed.length === 1 ? "" : "s"}`
+                    : "Import Questions"}
                 </button>
               </div>
             </div>

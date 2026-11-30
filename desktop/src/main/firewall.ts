@@ -112,22 +112,46 @@ export async function allowWindowsFirewall(
   const rulePort = portRuleName(safePort);
   const enginePath = getPackagedEnginePath();
 
-  // Build idempotent netsh commands (delete stale rules, then add inbound rules for ALL profiles: Domain, Private, Public/Hotspot)
-  const commands: string[] = [
-    `netsh advfirewall firewall delete rule name="${rulePort}" >nul 2>&1`,
-    `netsh advfirewall firewall add rule name="${rulePort}" dir=in action=allow protocol=TCP localport=${safePort} enable=yes profile=any`,
-  ];
+  // First attempt silently without UAC using direct netsh calls (no cmd.exe quoting issues)
+  await runCommand("netsh", ["advfirewall", "firewall", "delete", "rule", `name=${rulePort}`], 6000);
+  const addPortDirect = await runCommand(
+    "netsh",
+    [
+      "advfirewall",
+      "firewall",
+      "add",
+      "rule",
+      `name=${rulePort}`,
+      "dir=in",
+      "action=allow",
+      "protocol=TCP",
+      `localport=${safePort}`,
+      "enable=yes",
+      "profile=any",
+    ],
+    6000
+  );
   if (enginePath) {
-    commands.push(
-      `netsh advfirewall firewall delete rule name="${PROGRAM_RULE_NAME}" >nul 2>&1`,
-      `netsh advfirewall firewall add rule name="${PROGRAM_RULE_NAME}" dir=in action=allow program="${enginePath}" enable=yes profile=any protocol=TCP`
+    await runCommand("netsh", ["advfirewall", "firewall", "delete", "rule", `name=${PROGRAM_RULE_NAME}`], 6000);
+    await runCommand(
+      "netsh",
+      [
+        "advfirewall",
+        "firewall",
+        "add",
+        "rule",
+        `name=${PROGRAM_RULE_NAME}`,
+        "dir=in",
+        "action=allow",
+        `program=${enginePath}`,
+        "enable=yes",
+        "profile=any",
+        "protocol=TCP",
+      ],
+      6000
     );
   }
-
-  // First attempt silently without UAC (succeeds immediately if Studio is running elevated)
-  const directCmd = commands.join(" & ");
-  const direct = await runCommand("cmd.exe", ["/d", "/s", "/c", directCmd], 8000);
-  if (direct.ok) {
+  if (addPortDirect.ok) {
     const status = await checkWindowsFirewall(safePort);
     if (status.allowed) {
       return {

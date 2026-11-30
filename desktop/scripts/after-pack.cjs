@@ -12,8 +12,8 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { flipFuses, FuseVersion, FuseV1Options } = require("@electron/fuses");
 
-// Bump ENGINE_RUNTIME_ABI only when Python major.minor version or native C-extension wheels change.
-const ENGINE_RUNTIME_ABI = "py311-v1";
+// Bump ENGINE_RUNTIME_ABI when Python runtime/entrypoint binaries change (v2.10.2 hardens cognitara-engine.exe stdio & traceback handling).
+const ENGINE_RUNTIME_ABI = "py311-v2";
 
 function writeRuntimeFingerprint(context) {
   const resourcesDir = path.join(context.appOutDir, "resources");

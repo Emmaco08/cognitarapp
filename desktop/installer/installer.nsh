@@ -169,6 +169,24 @@
     nsExec::ExecToStack 'netsh advfirewall firewall add rule name="CogniTara Studio Port 5000" dir=in action=allow protocol=TCP localport=5000 enable=yes profile=any'
     Pop $0
     Pop $1
+
+    ; Self-heal stray C:\Program folder created by v2.10.0 PowerShell Start-Process space-splitting bug.
+    ; Strictly verifies CogniTara delta signature files before removing only CogniTara artifacts and empty parent dirs.
+    ${If} $INSTDIR != "C:\Program"
+      ${If} ${FileExists} "C:\Program\resources\runtime-fingerprint.json"
+      ${OrIf} ${FileExists} "C:\Program\resources\engine\cognitara_app.zip"
+        DetailPrint "Cleaning up legacy C:\Program delta artifact..."
+        Delete "C:\Program\resources\app.asar"
+        Delete "C:\Program\resources\runtime-fingerprint.json"
+        Delete "C:\Program\resources\engine\cognitara_app.zip"
+        RMDir /r "C:\Program\resources\engine\_internal\templates"
+        RMDir /r "C:\Program\resources\engine\_internal\static"
+        RMDir "C:\Program\resources\engine\_internal"
+        RMDir "C:\Program\resources\engine"
+        RMDir "C:\Program\resources"
+        RMDir "C:\Program"
+      ${EndIf}
+    ${EndIf}
   !macroend
 
 !endif
