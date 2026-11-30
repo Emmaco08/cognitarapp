@@ -123,8 +123,19 @@ export type UpdateLifecycleStatus =
   | "not-available"
   | "downloading"
   | "downloaded"
+  | "installing"
   | "offline"
   | "error";
+
+export interface RecentUpdateCompletionInfo {
+  fromVersion: string;
+  toVersion: string;
+  installDir: string;
+  dataDir: string;
+  updateMode: "delta" | "full";
+  patchSizeBytes: number | null;
+  completedAt: number;
+}
 
 export interface UpdateStatusState {
   status: UpdateLifecycleStatus;
@@ -145,6 +156,13 @@ export interface UpdateStatusState {
   bytesPerSecond: number;
   transferred: number;
   total: number;
+  installPercent?: number;
+  installStage?: string | null;
+  installDetail?: string | null;
+  installError?: string | null;
+  installDir?: string | null;
+  dataDir?: string | null;
+  requiresElevation?: boolean;
   error: string | null;
   checkedAt: number | null;
 }

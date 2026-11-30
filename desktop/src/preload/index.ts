@@ -64,11 +64,12 @@ export interface CogniTaraDesktopBridge {
   openExternal: (url: string) => Promise<void>;
   openWindowsDateSettings: () => Promise<void>;
   exportDataBackup: () => Promise<any>;
-  // Direct In-App Auto-Updates (electron-updater + HQ Policy)
+  // Direct In-App Auto-Updates (Delta Patch + HQ Policy)
   getUpdateState: () => Promise<any>;
   getUpdatePolicy: () => Promise<any>;
   checkForUpdates: () => Promise<any>;
   downloadUpdate: () => Promise<any>;
+  cancelUpdateDownload: () => Promise<any>;
   installUpdateNow: () => Promise<any>;
   // v2.9.0 Redeem Codes, Admin-Controlled Single-Use Trial & HQ Error Reports
   redeemLicenseCode: (payload: { code: string; school_name?: string; email?: string }) => Promise<any>;
@@ -177,6 +178,7 @@ const api: CogniTaraDesktopBridge = {
   getUpdatePolicy: () => ipcRenderer.invoke("updater:getPolicy"),
   checkForUpdates: () => ipcRenderer.invoke("updater:check"),
   downloadUpdate: () => ipcRenderer.invoke("updater:download"),
+  cancelUpdateDownload: () => ipcRenderer.invoke("updater:cancel"),
   installUpdateNow: () => ipcRenderer.invoke("updater:install"),
   redeemLicenseCode: (payload) => ipcRenderer.invoke("cloud:redeemCode", payload),
   checkTrialEligibility: () => ipcRenderer.invoke("cloud:checkTrial"),

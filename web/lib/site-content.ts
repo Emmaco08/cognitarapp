@@ -15,6 +15,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.10.3",
+    date: "November 30, 2026",
+    title: "True Single-Download Delta Updater, Redesigned Update UI, Portrait Installation Card & Reliable Window Controls",
+    summary:
+      "Eliminates the double-download bug where Studio re-downloaded the full installer after a small delta patch, ships a completely redesigned monochrome Update UI (unified Update Pop-up Sheet, floating bottom-right Auto-Update Dock, titlebar circular progress ring, and Settings Software Updates card), brings back the beloved Portrait Installation Card UI with live circular progress ring and Finish celebration screen during in-app updates, and fixes Minimise and Maximise titlebar buttons across Windows 10 and Windows 11.",
+    newItems: [
+      "Portrait Installation Card UI for In-App Updates: Clicking Install & restart now launches the centered circular progress ring card with live SHA-256 verification milestones, rotating While-You-Wait tips, and the Finish celebration summary screen when Studio relaunches.",
+      "Floating Bottom-Right Auto-Update Dock & Unified Update Sheet: Non-intrusive bottom-right progress dock with 38px circular ring, Cancel, Hide to titlebar, and inline download progress directly inside the Update Pop-up Sheet without pulling you away to Settings.",
+    ],
+    improvedItems: [
+      "Upgraded the titlebar Update Pill with an inline circular download progress ring and high-contrast Ready checkmark badge, plus smart view deduplication so the floating dock automatically hides while viewing Settings or the Update Sheet.",
+      "Added single-flight download locking, SHA-256 local delta cache reuse, and live Cancel support so interrupted or repeated checks never waste bandwidth.",
+    ],
+    fixedItems: [
+      "Fixed double-downloading where completing a small ~4.3 MB delta patch still triggered electron-updater to download the full ~113 MB installer.",
+      "Fixed Minimise and Maximise titlebar buttons not responding on Windows 10 and Windows 11 by removing conflicting Mica frameless DWM attributes, fixing CSS contain/drag-region hit-testing, clamping workArea bounds on scaled laptops, and eliminating double-click maximize collisions.",
+    ],
+  },
+  {
     version: "v2.10.2",
     date: "November 30, 2026",
     title: "Windows Startup & Updater Reliability, Clean Cloud Import Acknowledgement, Mobile Exam UI & AI Section CSV Import",

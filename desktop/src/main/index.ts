@@ -13,7 +13,7 @@
 import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell } from "electron";
 import { CloudAuthManager } from "./cloud-auth";
 import { EngineManager } from "./engine";
 import { allowWindowsFirewall, checkWindowsFirewall } from "./firewall";
@@ -29,7 +29,13 @@ import {
   saveSettings,
 } from "./settings";
 import { StudioTray } from "./tray";
-import { LicenseStatus, ServerLifecycleState, StudioSettings, UpdateStatusState } from "./types";
+import {
+  LicenseStatus,
+  RecentUpdateCompletionInfo,
+  ServerLifecycleState,
+  StudioSettings,
+  UpdateStatusState,
+} from "./types";
 import { getInstalledAppVersion, StudioUpdater } from "./updater";
 
 let mainWindow: BrowserWindow | null = null;
@@ -43,6 +49,7 @@ let currentWindowMode: "boot" | "studio" = "boot";
 let licenseWatchdogTimer: NodeJS.Timeout | null = null;
 let autoBackupTimer: NodeJS.Timeout | null = null;
 let lastNotifiedLockState: string | null = null;
+let recentUpdateSuccess: RecentUpdateCompletionInfo | null = null;
 
 // Enforce single instance across Windows
 const gotLock = app.requestSingleInstanceLock();
@@ -203,6 +210,9 @@ let closeDialogOpen = false;
 
 async function handleWindowCloseRequest(): Promise<void> {
   if (isQuitting || closeDialogOpen) return;
+  if (updater?.isInstalling()) {
+    return;
+  }
 
   // When the LAN exam server is NOT running, close cleanly and exit the app
   if (!engine || engine.getLanState() !== "running") {
@@ -266,17 +276,20 @@ function createWindow(): void {
       ? getAssetPath("cognitara-favicon.ico")
       : getAssetPath("cognitara-app-icon.png");
 
-  // Always construct frameless Windows 11 windows with native resizable/minimizable/maximizable flags
-  // so Windows DWM assigns proper WS_THICKFRAME, WS_MINIMIZEBOX, and WS_MAXIMIZEBOX styles.
+  // Standard opaque frameless window with thickFrame so Windows DWM assigns native
+  // WS_THICKFRAME, WS_MINIMIZEBOX, and WS_MAXIMIZEBOX without Mica thin-frame maximize bugs.
   const winOptions: Electron.BrowserWindowConstructorOptions = {
     width: 640,
     height: 400,
     minWidth: 640,
     minHeight: 400,
     frame: false,
+    thickFrame: true,
+    transparent: false,
     resizable: true,
     minimizable: true,
     maximizable: true,
+    fullscreenable: true,
     closable: true,
     center: true,
     show: false,
@@ -293,10 +306,6 @@ function createWindow(): void {
       spellcheck: false,
     },
   };
-
-  if (process.platform === "win32") {
-    winOptions.backgroundMaterial = "mica";
-  }
 
   if (app.isPackaged) {
     Menu.setApplicationMenu(null);
@@ -349,6 +358,7 @@ function createWindow(): void {
   mainWindow.on("maximize", broadcastMaximizedState);
   mainWindow.on("unmaximize", broadcastMaximizedState);
   mainWindow.on("restore", broadcastMaximizedState);
+  mainWindow.on("resized", broadcastMaximizedState);
 
   mainWindow.on("close", (event) => {
     if (!isQuitting) {
@@ -378,12 +388,19 @@ function setWindowMode(mode: "boot" | "studio"): void {
     mainWindow.setSize(640, 400, false);
     mainWindow.center();
   } else {
-    mainWindow.setResizable(true);
-    mainWindow.setMinimizable(true);
-    mainWindow.setMaximizable(true);
-    mainWindow.setMinimumSize(1024, 680);
+    const display = screen.getDisplayMatching(mainWindow.getBounds());
+    const workArea = display?.workAreaSize || { width: 1366, height: 768 };
+    const safeMinW = Math.min(960, Math.max(640, workArea.width - 48));
+    const safeMinH = Math.min(600, Math.max(400, workArea.height - 48));
+    const targetW = Math.min(1280, Math.max(safeMinW, workArea.width - 48));
+    const targetH = Math.min(800, Math.max(safeMinH, workArea.height - 48));
+
+    if (!mainWindow.isResizable()) mainWindow.setResizable(true);
+    if (!mainWindow.isMinimizable()) mainWindow.setMinimizable(true);
+    if (!mainWindow.isMaximizable()) mainWindow.setMaximizable(true);
+    mainWindow.setMinimumSize(safeMinW, safeMinH);
     if (!mainWindow.isMaximized()) {
-      mainWindow.setSize(1280, 800, false);
+      mainWindow.setSize(targetW, targetH, false);
       mainWindow.center();
     }
     broadcastMaximizedState();
@@ -455,6 +472,11 @@ function registerIpcHandlers(): void {
       cloudAccount: cloudAuth ? cloudAuth.getSession() : null,
       updateState: updater ? updater.getState() : null,
       updatePolicy: updater ? updater.getPolicy() : null,
+      recentUpdateSuccess: (() => {
+        const consumed = recentUpdateSuccess;
+        recentUpdateSuccess = null;
+        return consumed;
+      })(),
       isMaximized: mainWindow && !mainWindow.isDestroyed() ? mainWindow.isMaximized() : false,
     };
   });
@@ -1095,15 +1117,28 @@ function registerIpcHandlers(): void {
   ipcMain.handle("window:action", async (_evt, action: "minimize" | "maximize" | "close") => {
     if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
     if (action === "minimize") {
+      if (!mainWindow.isMinimizable()) mainWindow.setMinimizable(true);
       mainWindow.minimize();
       return { ok: true };
     }
     if (action === "maximize") {
-      if (currentWindowMode === "boot") return { ok: false, maximized: false };
-      if (mainWindow.isMaximized()) mainWindow.unmaximize();
-      else mainWindow.maximize();
+      if (currentWindowMode === "boot") {
+        setWindowMode("studio");
+      }
+      if (!mainWindow.isResizable()) mainWindow.setResizable(true);
+      if (!mainWindow.isMaximizable()) mainWindow.setMaximizable(true);
+      const wasMaximized = mainWindow.isMaximized();
+      if (wasMaximized) {
+        mainWindow.unmaximize();
+        if (mainWindow.isMaximized()) {
+          mainWindow.restore();
+        }
+      } else {
+        mainWindow.maximize();
+      }
       broadcastMaximizedState();
-      return { ok: true, maximized: mainWindow.isMaximized() };
+      setTimeout(broadcastMaximizedState, 60);
+      return { ok: true, maximized: !wasMaximized };
     }
     if (action === "close") {
       await handleWindowCloseRequest();
@@ -1130,7 +1165,7 @@ function registerIpcHandlers(): void {
     return Promise.resolve();
   });
 
-  // ---- Direct In-App Auto-Updater (electron-updater + HQ Update Policy) ----
+  // ---- Direct In-App Auto-Updater (Delta Patch + HQ Update Policy) ----
   ipcMain.handle("updater:getState", () => {
     return updater ? updater.getState() : null;
   });
@@ -1146,6 +1181,10 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("updater:download", async () => {
     return updater ? updater.downloadUpdate() : { ok: false };
+  });
+
+  ipcMain.handle("updater:cancel", () => {
+    return updater ? updater.cancelDownload() : { ok: false };
   });
 
   ipcMain.handle("updater:install", async () => {
@@ -1430,7 +1469,7 @@ function broadcastUpdateState(nextState: UpdateStatusState): void {
   }
 }
 
-async function prepareSafeRestartForUpdate(): Promise<boolean> {
+async function confirmBeforeUpdateInstall(): Promise<boolean> {
   if (engine && engine.getLanState() === "running") {
     try {
       const tel = await engine.callInternal<{ ok: boolean; live?: { total_writing?: number } }>(
@@ -1455,7 +1494,10 @@ async function prepareSafeRestartForUpdate(): Promise<boolean> {
       // Proceed cleanly
     }
   }
+  return true;
+}
 
+async function shutdownServicesForUpdate(): Promise<void> {
   isQuitting = true;
   if (licenseWatchdogTimer) clearInterval(licenseWatchdogTimer);
   if (autoBackupTimer) clearInterval(autoBackupTimer);
@@ -1464,7 +1506,6 @@ async function prepareSafeRestartForUpdate(): Promise<boolean> {
     await engine.shutdownAll();
   }
   tray?.destroy();
-  return true;
 }
 
 app.whenReady().then(async () => {
@@ -1477,10 +1518,16 @@ app.whenReady().then(async () => {
   });
   updater = new StudioUpdater({
     onStatusChanged: (st) => broadcastUpdateState(st),
-    onBeforeQuitAndInstall: () => prepareSafeRestartForUpdate(),
+    onConfirmBeforeInstall: () => confirmBeforeUpdateInstall(),
+    onShutdownServicesForInstall: () => shutdownServicesForUpdate(),
     getAutoUpdateEnabled: () => settings.autoUpdate !== false,
     getCloudUrl: () => cloudAuth?.getCloudUrl() || "https://cognitara-cloud.vercel.app",
+    getDataDir: () =>
+      process.platform === "win32"
+        ? path.join(process.env.PROGRAMDATA || "C:\\ProgramData", "CogniTara")
+        : app.getPath("userData"),
   });
+  recentUpdateSuccess = updater.consumeRecentUpdateCompletion();
 
   registerIpcHandlers();
   createWindow();
