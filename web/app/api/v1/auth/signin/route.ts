@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
 
     const email = normalizeEmail(String(body.email || ""));
     const password = String(body.password || "");
+    const hqOnly = body.hq_only === true;
     const clientType = body.client_type === "desktop" ? "desktop" : "web";
     const displayHwid = body.display_hwid ? String(body.display_hwid).trim().slice(0, 64) : null;
     const deviceLabel = body.device_label ? String(body.device_label).trim().slice(0, 120) : null;
@@ -110,6 +111,19 @@ export async function POST(req: NextRequest) {
     }
 
     await clearDbAuthLockout(lockKey);
+
+    if (hqOnly && !isHqAdmin) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "hq_admin_required",
+          is_hq_admin: false,
+          message:
+            "This account does not have HQ Administrator privileges. Sign in with your HQ admin email, or use cognitara.net/signin for your school dashboard.",
+        },
+        { status: 403 }
+      );
+    }
 
     const schools = await sql`
       SELECT id, school_name, country_code, state_region, contact_email, contact_phone, status,
@@ -234,6 +248,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         otp_required: true,
+        is_hq_admin: false,
         purpose,
         email,
         challenge_token: challengeToken,

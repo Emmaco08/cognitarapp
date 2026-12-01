@@ -90,6 +90,20 @@ export async function POST(req: NextRequest) {
     }
     const user = users[0] as Record<string, any>;
     const isHqAdmin = user.role === "hq_super_admin" || user.role === "hq_admin";
+    const hqOnly = body.hq_only === true;
+
+    if (hqOnly && !isHqAdmin) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "hq_admin_required",
+          is_hq_admin: false,
+          message:
+            "This account does not have HQ Administrator privileges. Sign in with your HQ admin email, or use cognitara.net/signin for your school dashboard.",
+        },
+        { status: 403 }
+      );
+    }
 
     // Verify 2nd factor according to method (TOTP, recovery code, or Brevo email OTP)
     if (method === "totp") {

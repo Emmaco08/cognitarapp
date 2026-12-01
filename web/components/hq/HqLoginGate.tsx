@@ -57,7 +57,7 @@ export function HqLoginGate({ onAuthenticated }: HqLoginGateProps) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password, client_type: "web" }),
+        body: JSON.stringify({ email: email.trim(), password, client_type: "web", hq_only: true }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
@@ -67,8 +67,10 @@ export function HqLoginGate({ onAuthenticated }: HqLoginGateProps) {
       }
 
       if (data.otp_required) {
-        if (data.is_hq_admin === false) {
-          setError("This account does not have HQ Admin privileges.");
+        if (data.is_hq_admin !== true) {
+          setError(
+            "This account does not have HQ Administrator privileges. Sign in with your HQ admin email, or use cognitara.net/signin for your school dashboard."
+          );
           setBusy(false);
           return;
         }
@@ -113,6 +115,7 @@ export function HqLoginGate({ onAuthenticated }: HqLoginGateProps) {
           method,
           code: code.trim(),
           client_type: "web",
+          hq_only: true,
         }),
       });
       const data = await res.json().catch(() => ({}));
