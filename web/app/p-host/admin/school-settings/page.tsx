@@ -62,6 +62,14 @@ export default function AdminSchoolSettingsPage() {
   const [exams, setExams] = useState<any[]>([]);
   const [selectedExams, setSelectedExams] = useState<number[]>([]);
 
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiProvider, setAiProvider] = useState("");
+  const [aiKeySet, setAiKeySet] = useState(false);
+  const [aiKeyMasked, setAiKeyMasked] = useState("");
+  const [aiApiKey, setAiApiKey] = useState("");
+  const [aiModelOverride, setAiModelOverride] = useState("");
+  const [aiTesting, setAiTesting] = useState(false);
+
   const loadSettings = useCallback(async () => {
     try {
       const res = await fetch("/api/v1/portal/settings", { credentials: "include" });
@@ -88,6 +96,10 @@ export default function AdminSchoolSettingsPage() {
         setSchemeName(s.grading_scheme_name || "WAEC 9-Point");
         setSchemeDesc(s.grading_scheme_desc || "");
         setRules(Array.isArray(s.grading_rules) && s.grading_rules.length ? s.grading_rules : WAEC_PRESET);
+        setAiProvider(String(s.ai_provider || ""));
+        setAiKeySet(Boolean(s.ai_key_set));
+        setAiKeyMasked(String(s.ai_key_masked || ""));
+        setAiModelOverride(String(s.ai_model_override || ""));
         setExams(json.exams || []);
       }
     } finally {
@@ -190,6 +202,7 @@ export default function AdminSchoolSettingsPage() {
             Loading school settings...
           </div>
         ) : tab === "identity" ? (
+          <div style={{ display: "grid", gap: 18 }}>
           <section className="tc-card">
             <div className="tc-card__head">
               <div className="tc-card__title">
@@ -334,6 +347,133 @@ export default function AdminSchoolSettingsPage() {
               </form>
             </div>
           </section>
+
+          <section className="tc-card">
+            <div className="tc-card__head" style={{ cursor: "pointer" }} onClick={() => setAiOpen((v) => !v)}>
+              <div className="tc-card__title">
+                <h2>AI Document Importer (Optional Free School Key)</h2>
+                <p>
+                  {aiKeySet && aiProvider
+                    ? `Custom ${aiProvider.toUpperCase()} key configured (${aiKeyMasked || "encrypted"})`
+                    : "Optional: connect your school's own free Gemini, Groq, NVIDIA NIM, or OpenRouter key for higher scanned-PDF & photo quota"}
+                </p>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span className="tc-pill">{aiKeySet && aiProvider ? "Custom Key Active" : "Using Shared Free Pool"}</span>
+                <button type="button" className="tc-btn tc-btn--secondary tc-btn--sm">
+                  {aiOpen ? "Hide" : "Configure"}
+                </button>
+              </div>
+            </div>
+            {aiOpen && (
+              <div className="tc-card__body">
+                <form
+                  className="tc-form-grid"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const res = await postSettings({
+                      action: "update_ai",
+                      ai_provider: aiProvider,
+                      ai_api_key: aiApiKey,
+                      ai_model_override: aiModelOverride,
+                    });
+                    if (res?.ok) {
+                      setAiApiKey("");
+                      await loadSettings();
+                    }
+                  }}
+                >
+                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--tc-ink-2)", lineHeight: 1.55 }}>
+                    Typed Word (.docx), digital PDF, Excel, and CSV documents always parse locally at $0 without needing any API key.
+                    Adding a free school key here unlocks dedicated rate limits (120 scans/hour) for scanned PDFs, phone photos, and AI answer clean-up.
+                  </p>
+                  <div className="tc-form-row2">
+                    <div className="tc-field">
+                      <label className="tc-label">AI Provider</label>
+                      <select
+                        className="tc-select"
+                        value={aiProvider}
+                        onChange={(e) => setAiProvider(e.target.value)}
+                      >
+                        <option value="">Use CogniTara Shared Free Pool</option>
+                        <option value="gemini">Google Gemini (Free AI Studio)</option>
+                        <option value="groq">Groq (Free Fast Tier)</option>
+                        <option value="nvidia">NVIDIA NIM (build.nvidia.com)</option>
+                        <option value="openrouter">OpenRouter (Free Router)</option>
+                      </select>
+                    </div>
+                    <div className="tc-field">
+                      <label className="tc-label">Optional Model Override</label>
+                      <input
+                        className="tc-input tc-mono"
+                        value={aiModelOverride}
+                        onChange={(e) => setAiModelOverride(e.target.value)}
+                        placeholder="Leave blank for recommended default"
+                      />
+                    </div>
+                  </div>
+                  <div className="tc-field">
+                    <label className="tc-label">
+                      API Key {aiKeySet ? `(Saved: ${aiKeyMasked})` : ""}
+                    </label>
+                    <input
+                      type="password"
+                      className="tc-input tc-mono"
+                      value={aiApiKey}
+                      onChange={(e) => setAiApiKey(e.target.value)}
+                      placeholder={aiKeySet ? "Leave blank to keep existing encrypted key" : "Paste your free API key (encrypted at rest)"}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button
+                        type="button"
+                        className="tc-btn tc-btn--secondary"
+                        disabled={aiTesting || !aiProvider}
+                        onClick={async () => {
+                          setAiTesting(true);
+                          try {
+                            await postSettings({
+                              action: "test_ai",
+                              ai_provider: aiProvider,
+                              ai_api_key: aiApiKey,
+                              ai_model_override: aiModelOverride,
+                            });
+                          } finally {
+                            setAiTesting(false);
+                          }
+                        }}
+                      >
+                        {aiTesting ? "Testing..." : "Test Connection"}
+                      </button>
+                      {aiKeySet && (
+                        <button
+                          type="button"
+                          className="tc-btn tc-btn--ghost"
+                          disabled={saving}
+                          onClick={async () => {
+                            const res = await postSettings({ action: "update_ai", ai_clear_key: true });
+                            if (res?.ok) {
+                              setAiApiKey("");
+                              await loadSettings();
+                            }
+                          }}
+                        >
+                          Clear Key
+                        </button>
+                      )}
+                    </div>
+                    <button type="submit" className="tc-btn tc-btn--primary" disabled={saving}>
+                      <CtIco name="i-save" className="ct-ico--sm" />
+                      {saving ? "Saving..." : "Save AI Key"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </section>
+          </div>
         ) : tab === "classes" ? (
           <section className="tc-card">
             <div className="tc-card__head">

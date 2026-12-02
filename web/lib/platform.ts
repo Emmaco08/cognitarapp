@@ -69,12 +69,32 @@ export interface PlatformSettingsRow {
   promo_banner_event: string;
   promo_banner_text: string;
   promo_banner_code: string;
+  // Free-tier AI Document Importer keys (Gemini, Groq, NVIDIA NIM, OpenRouter)
+  ai_provider_order: string;
+  ai_gemini_key: string;
+  ai_gemini_key_masked: string;
+  ai_gemini_configured: boolean;
+  ai_gemini_model: string;
+  ai_groq_key: string;
+  ai_groq_key_masked: string;
+  ai_groq_configured: boolean;
+  ai_groq_model: string;
+  ai_nvidia_key: string;
+  ai_nvidia_key_masked: string;
+  ai_nvidia_configured: boolean;
+  ai_nvidia_text_model: string;
+  ai_nvidia_vision_model: string;
+  ai_openrouter_key: string;
+  ai_openrouter_key_masked: string;
+  ai_openrouter_configured: boolean;
+  ai_openrouter_model: string;
+
   updated_at: string | null;
 }
 
 let v290SchemaPromise: Promise<void> | null = null;
 
-/** Idempotent runtime auto-migration for v2.9.0 Neon tables and columns. */
+/** Idempotent runtime auto-migration for Neon tables and columns. */
 export async function ensureV290Schema(): Promise<void> {
   if (!v290SchemaPromise) {
     v290SchemaPromise = (async () => {
@@ -83,6 +103,19 @@ export async function ensureV290Schema(): Promise<void> {
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS latest_desktop_version TEXT NOT NULL DEFAULT '2.9.0'`;
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS desktop_update_message TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS desktop_release_notes_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_provider_order TEXT NOT NULL DEFAULT 'gemini,groq,nvidia,openrouter'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_gemini_key_enc TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_gemini_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_groq_key_enc TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_groq_model TEXT NOT NULL DEFAULT 'meta-llama/llama-4-scout-17b-16e-instruct'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_key_enc TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_text_model TEXT NOT NULL DEFAULT 'meta/llama-3.3-70b-instruct'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_vision_model TEXT NOT NULL DEFAULT 'nvidia/nemotron-nano-12b-v2-vl'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_openrouter_key_enc TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_openrouter_model TEXT NOT NULL DEFAULT 'openrouter/free'`;
+      await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS ai_provider TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS ai_api_key_enc TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS ai_model_override TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS grant_duration_seconds BIGINT DEFAULT NULL`;
       await sql`
         CREATE TABLE IF NOT EXISTS trial_claims (
@@ -211,6 +244,11 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRow> {
   const brevoSenderEmail = String(r.brevo_sender_email || process.env.BREVO_SENDER_EMAIL || "noreply@cognitara.net").trim();
   const brevoSenderName = String(r.brevo_sender_name || process.env.BREVO_SENDER_NAME || "CogniTara Cloud").trim();
 
+  const decryptedGemini = decryptSecret(r.ai_gemini_key_enc) || (process.env.GEMINI_API_KEY || "").trim();
+  const decryptedGroq = decryptSecret(r.ai_groq_key_enc) || (process.env.GROQ_API_KEY || "").trim();
+  const decryptedNvidia = decryptSecret(r.ai_nvidia_key_enc) || (process.env.NVIDIA_API_KEY || "").trim();
+  const decryptedOpenRouter = decryptSecret(r.ai_openrouter_key_enc) || (process.env.OPENROUTER_API_KEY || "").trim();
+
   const rawFeeMode = String(r.paystack_fee_mode || "merchant");
   const paystackFeeMode: PaystackFeeMode =
     rawFeeMode === "customer_added" || rawFeeMode === "paystack_checkout" ? rawFeeMode : "merchant";
@@ -283,6 +321,26 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRow> {
     promo_banner_event: String(r.promo_banner_event || "").trim(),
     promo_banner_text: String(r.promo_banner_text || "").trim(),
     promo_banner_code: String(r.promo_banner_code || "").trim().toUpperCase(),
+
+    ai_provider_order: String(r.ai_provider_order || "gemini,groq,nvidia,openrouter").trim(),
+    ai_gemini_key: decryptedGemini,
+    ai_gemini_key_masked: maskSecretKey(decryptedGemini),
+    ai_gemini_configured: Boolean(decryptedGemini),
+    ai_gemini_model: String(r.ai_gemini_model || "gemini-2.5-flash").trim(),
+    ai_groq_key: decryptedGroq,
+    ai_groq_key_masked: maskSecretKey(decryptedGroq),
+    ai_groq_configured: Boolean(decryptedGroq),
+    ai_groq_model: String(r.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct").trim(),
+    ai_nvidia_key: decryptedNvidia,
+    ai_nvidia_key_masked: maskSecretKey(decryptedNvidia),
+    ai_nvidia_configured: Boolean(decryptedNvidia),
+    ai_nvidia_text_model: String(r.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct").trim(),
+    ai_nvidia_vision_model: String(r.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl").trim(),
+    ai_openrouter_key: decryptedOpenRouter,
+    ai_openrouter_key_masked: maskSecretKey(decryptedOpenRouter),
+    ai_openrouter_configured: Boolean(decryptedOpenRouter),
+    ai_openrouter_model: String(r.ai_openrouter_model || "openrouter/free").trim(),
+
     updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : null,
   };
 }

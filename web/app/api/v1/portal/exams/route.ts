@@ -7,6 +7,7 @@ import {
   ensurePortalAuthoringSchema,
   normalizeCalculatorType,
   resolveCanonicalAnswer,
+  sanitizePortalImageData,
 } from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
@@ -346,6 +347,7 @@ export async function POST(req: NextRequest) {
             option4: o4,
             answer: ans,
             explanation: String(item.explanation || "").trim(),
+            image_data: sanitizePortalImageData(item.image_data),
             display_order: idx + 1,
             mandatory: Boolean(item.mandatory),
           };
@@ -356,18 +358,18 @@ export async function POST(req: NextRequest) {
         await sql`
           INSERT INTO portal_questions (
             school_id, local_id, exam_local_id, section_local_id, question,
-            option1, option2, option3, option4, answer, explanation,
+            option1, option2, option3, option4, answer, explanation, image_data,
             display_order, mandatory, created_online, updated_at
           )
           SELECT
             ${session.schoolId}::uuid, x.local_id, ${nextLocalId}, x.section_local_id, x.question,
-            x.option1, x.option2, x.option3, x.option4, x.answer, x.explanation,
+            x.option1, x.option2, x.option3, x.option4, x.answer, x.explanation, x.image_data,
             x.display_order, x.mandatory, TRUE, NOW()
           FROM jsonb_to_recordset(${JSON.stringify(preparedQs)}::jsonb)
             AS x(
               local_id int, section_local_id int, question text,
               option1 text, option2 text, option3 text, option4 text,
-              answer text, explanation text, display_order int, mandatory boolean
+              answer text, explanation text, image_data text, display_order int, mandatory boolean
             )
         `;
         addedQuestions = preparedQs.length;

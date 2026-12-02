@@ -103,9 +103,20 @@ def admin_school_settings():
 
     conn.close()
 
+    from flask import current_app
+    from cognitara.services.document_parser import decrypt_local_api_key, mask_api_key
+
+    school_dict = dict(school_set) if school_set else {}
+    raw_enc_key = str(school_dict.pop("ai_api_key_enc", "") or "")
+    plain_ai_key = decrypt_local_api_key(raw_enc_key, str(current_app.secret_key or ""))
+    school_dict["ai_provider"] = str(school_dict.get("ai_provider") or "")
+    school_dict["ai_model_override"] = str(school_dict.get("ai_model_override") or "")
+    school_dict["ai_key_configured"] = bool(plain_ai_key)
+    school_dict["ai_key_masked"] = mask_api_key(plain_ai_key)
+
     return render_template(
         "admin_school_settings.html",
-        school_settings=dict(school_set) if school_set else {},
+        school_settings=school_dict,
         classes=[dict(c) for c in classes],
         schemes=schemes_data,
         exams=[dict(e) for e in exams],
@@ -239,19 +250,58 @@ def admin_update_school_settings():
         if cur_row:
             active_scheme_id = cur_row["active_grading_scheme_id"]
 
-    conn.execute("""
-        UPDATE school_settings SET
-            school_name=?, school_motto=?, school_address=?, school_phone=?, school_email=?,
-            academic_session=?, current_term=?, default_result_visibility=?,
-            allow_teacher_release=?, allow_student_review=?, active_grading_scheme_id=?,
-            anti_cheating_profile=?, max_warnings=?, updated_at=CURRENT_TIMESTAMP
-        WHERE id=1
-    """, (
-        school_name, school_motto, school_address, school_phone, school_email,
-        academic_session, current_term, default_result_visibility,
-        allow_teacher_release, allow_student_review, active_scheme_id,
-        anti_cheating_profile, max_warnings
-    ))
+    from flask import current_app
+    from cognitara.services.document_parser import (
+        AI_PROVIDER_DEFAULTS,
+        call_byok_provider_directly,
+        decrypt_local_api_key,
+        encrypt_local_api_key,
+        mask_api_key,
+    )
+
+    ai_provider = _pick_str("ai_provider", "").lower()
+    if ai_provider and ai_provider not in AI_PROVIDER_DEFAULTS:
+        ai_provider = ""
+    ai_model_override = _pick_str("ai_model_override", "")
+    ai_api_key_enc = str(cur.get("ai_api_key_enc") or "")
+    if str(data.get("ai_clear_key") or "").lower() in ("1", "true", "yes"):
+        ai_api_key_enc = ""
+        ai_provider = ""
+        ai_model_override = ""
+    elif "ai_api_key" in data and str(data.get("ai_api_key") or "").strip():
+        ai_api_key_enc = encrypt_local_api_key(str(data.get("ai_api_key") or "").strip(), str(current_app.secret_key or ""))
+
+    try:
+        conn.execute("""
+            UPDATE school_settings SET
+                school_name=?, school_motto=?, school_address=?, school_phone=?, school_email=?,
+                academic_session=?, current_term=?, default_result_visibility=?,
+                allow_teacher_release=?, allow_student_review=?, active_grading_scheme_id=?,
+                anti_cheating_profile=?, max_warnings=?,
+                ai_provider=?, ai_api_key_enc=?, ai_model_override=?,
+                updated_at=CURRENT_TIMESTAMP
+            WHERE id=1
+        """, (
+            school_name, school_motto, school_address, school_phone, school_email,
+            academic_session, current_term, default_result_visibility,
+            allow_teacher_release, allow_student_review, active_scheme_id,
+            anti_cheating_profile, max_warnings,
+            ai_provider, ai_api_key_enc, ai_model_override
+        ))
+    except Exception:
+        conn.execute("""
+            UPDATE school_settings SET
+                school_name=?, school_motto=?, school_address=?, school_phone=?, school_email=?,
+                academic_session=?, current_term=?, default_result_visibility=?,
+                allow_teacher_release=?, allow_student_review=?, active_grading_scheme_id=?,
+                anti_cheating_profile=?, max_warnings=?, updated_at=CURRENT_TIMESTAMP
+            WHERE id=1
+        """, (
+            school_name, school_motto, school_address, school_phone, school_email,
+            academic_session, current_term, default_result_visibility,
+            allow_teacher_release, allow_student_review, active_scheme_id,
+            anti_cheating_profile, max_warnings
+        ))
 
     # Propagate default result release mode to inheriting exams so change takes immediate live effect
     try:
@@ -274,9 +324,12 @@ def admin_update_school_settings():
     conn.commit()
     conn.close()
 
+    plain_ai_key = decrypt_local_api_key(ai_api_key_enc, str(current_app.secret_key or ""))
     return {
         "ok": True,
         "success": True,
+        "ai_key_configured": bool(plain_ai_key),
+        "ai_key_masked": mask_api_key(plain_ai_key),
         "message": "School settings saved and applied across the portal.",
         "branding": {
             "school_name": school_name,
@@ -288,6 +341,59 @@ def admin_update_school_settings():
             "default_result_visibility": default_result_visibility,
         },
     }
+
+
+@admin_settings_bp.route("/admin/school-settings/test-ai", methods=["POST"])
+def admin_test_school_ai():
+    """Verify the school's optional BYOK free AI API key with a quick 1-question check."""
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "message": "Unauthorized"}), 401
+
+    from flask import current_app
+    from cognitara.services.document_parser import (
+        AI_PROVIDER_DEFAULTS,
+        call_byok_provider_directly,
+        decrypt_local_api_key,
+    )
+
+    body = request.get_json(silent=True) or {}
+    provider = str(body.get("ai_provider") or "").strip().lower()
+    api_key = str(body.get("ai_api_key") or "").strip()
+    model_override = str(body.get("ai_model_override") or "").strip()
+
+    if not api_key or not provider:
+        conn = get_db_connection()
+        row = conn.execute("SELECT * FROM school_settings WHERE id = 1").fetchone()
+        conn.close()
+        cur = dict(row) if row else {}
+        if not provider:
+            provider = str(cur.get("ai_provider") or "").strip().lower()
+        if not api_key:
+            api_key = decrypt_local_api_key(str(cur.get("ai_api_key_enc") or ""), str(current_app.secret_key or ""))
+        if not model_override:
+            model_override = str(cur.get("ai_model_override") or "").strip()
+
+    if provider not in AI_PROVIDER_DEFAULTS:
+        return jsonify({"ok": False, "message": "Select an AI provider (Gemini, Groq, NVIDIA NIM, or OpenRouter)."}), 400
+    if not api_key:
+        return jsonify({"ok": False, "message": "Enter an API key first to run a live connection test."}), 400
+
+    try:
+        res = call_byok_provider_directly(
+            provider=provider,
+            api_key=api_key,
+            raw_text="1. What is 2 + 2?\nA. 3\nB. 4\nC. 5\nD. 6\nAnswer: B",
+            model_override=model_override,
+        )
+        return jsonify({
+            "ok": True,
+            "provider": res.get("provider"),
+            "model": res.get("model"),
+            "parsed_count": len(res.get("questions") or []),
+            "message": f"Connected to {AI_PROVIDER_DEFAULTS[provider]['label']} ({res.get('model')}).",
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "message": f"Connection failed: {str(exc)}"}), 400
 
 @admin_settings_bp.route("/admin/school-settings/classes/preset", methods=["POST"])
 def admin_apply_class_preset():

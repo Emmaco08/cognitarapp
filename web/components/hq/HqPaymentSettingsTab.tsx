@@ -59,12 +59,26 @@ export interface HqSettingsData {
   promo_banner_event: string;
   promo_banner_text: string;
   promo_banner_code: string;
+  ai_provider_order?: string;
+  ai_gemini_key_masked?: string;
+  ai_gemini_configured?: boolean;
+  ai_gemini_model?: string;
+  ai_groq_key_masked?: string;
+  ai_groq_configured?: boolean;
+  ai_groq_model?: string;
+  ai_nvidia_key_masked?: string;
+  ai_nvidia_configured?: boolean;
+  ai_nvidia_text_model?: string;
+  ai_nvidia_vision_model?: string;
+  ai_openrouter_key_masked?: string;
+  ai_openrouter_configured?: boolean;
+  ai_openrouter_model?: string;
 }
 
 interface HqPaymentSettingsTabProps {
   settings: HqSettingsData;
   onSaveSettings: (patch: Record<string, unknown>) => Promise<void>;
-  onTestProvider: (provider: "paystack" | "brevo", extra?: Record<string, unknown>) => Promise<void>;
+  onTestProvider: (provider: "paystack" | "brevo" | "ai", extra?: Record<string, unknown>) => Promise<void>;
   onToast: (msg: string) => void;
 }
 

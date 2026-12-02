@@ -1052,6 +1052,333 @@ def import_section_csv(section_id):
     })
 
 
+def _save_data_url_question_image(data_url: str, prefix: str) -> str | None:
+    if not data_url or not isinstance(data_url, str) or not data_url.startswith("data:image/"):
+        return None
+    try:
+        import base64
+        import io
+        from PIL import Image
+
+        header, _, b64_part = data_url.partition(",")
+        if not b64_part:
+            return None
+        raw = base64.b64decode(b64_part)
+        if len(raw) < 32 or len(raw) > 8 * 1024 * 1024:
+            return None
+        ext = "png" if "image/png" in header.lower() else "jpg"
+        filename = f"{prefix}_{int(datetime.now().timestamp())}_{os.urandom(3).hex()}.{ext}"
+        save_path = get_upload_path(filename)
+        with Image.open(io.BytesIO(raw)) as img:
+            if max(img.size) > 1280:
+                img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+            if ext == "png":
+                img.convert("RGBA").save(save_path, format="PNG", optimize=True)
+            else:
+                img.convert("RGB").save(save_path, format="JPEG", quality=85, optimize=True)
+        return filename
+    except Exception:
+        return None
+
+
+def _get_offline_ai_context(conn):
+    """Load optional School BYOK key and local Ed25519 license lease envelope."""
+    from flask import current_app
+    from cognitara.services.document_parser import decrypt_local_api_key
+
+    byok_provider = ""
+    byok_key = ""
+    byok_model = ""
+    try:
+        row = conn.execute("SELECT * FROM school_settings WHERE id = 1").fetchone()
+        if row:
+            d = dict(row)
+            byok_provider = str(d.get("ai_provider") or "").strip().lower()
+            byok_key = decrypt_local_api_key(str(d.get("ai_api_key_enc") or ""), str(current_app.secret_key or ""))
+            byok_model = str(d.get("ai_model_override") or "").strip()
+    except Exception:
+        pass
+
+    lease_b64 = ""
+    try:
+        import base64
+        from cognitara.security.license_guard import get_license_guard
+
+        guard = get_license_guard()
+        fp = guard.get_hardware_fingerprint()
+        res = guard.vault.load_best_state(fp["hwid_hash"])
+        st = res.get("state") if isinstance(res, dict) else None
+        signed_lease = st.get("signed_lease") if isinstance(st, dict) else None
+        if isinstance(signed_lease, dict) and signed_lease.get("payload") and signed_lease.get("ed25519_sig"):
+            lease_b64 = base64.urlsafe_b64encode(json.dumps(signed_lease, separators=(",", ":")).encode("utf-8")).decode("ascii")
+    except Exception:
+        pass
+
+    cloud_base = (os.environ.get("COGNITARA_CLOUD_URL") or "https://cognitara.net").strip().rstrip("/")
+    return {
+        "byok_provider": byok_provider,
+        "byok_key": byok_key,
+        "byok_model": byok_model,
+        "lease_b64": lease_b64,
+        "cloud_base": cloud_base,
+    }
+
+
+@teacher_bp.route("/teacher/api/parse_document", methods=["POST"])
+def api_parse_document():
+    """
+    Parse any teacher exam document (Word .docx, Excel .xlsx, CSV, TXT, RTF, PDF text/images,
+    or phone photo) into structured CogniTara MCQ questions.
+    Layer 1 runs 100% locally offline at $0; Layer 2 triggers free AI rescue only for
+    scanned PDFs, photos, messy layouts, or explicit AI Clean-Up requests.
+    """
+    if "teacher_id" not in session and "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+
+    from cognitara.services.document_parser import (
+        call_byok_provider_directly,
+        call_cloud_ai_rescue_proxy,
+        parse_exam_text,
+        parse_uploaded_file_locally,
+    )
+
+    use_ai_requested = False
+    instruction_hint = ""
+    default_section = "Section A"
+    local_res = None
+    images_for_ai = []
+    raw_text_for_ai = ""
+    filename = ""
+
+    if request.is_json:
+        body = request.get_json(silent=True) or {}
+        raw_text = str(body.get("text") or "")
+        images_for_ai = [img for img in (body.get("images") or []) if isinstance(img, str) and img.startswith("data:image/")][:6]
+        filename = str(body.get("filename") or "document.txt")
+        default_section = str(body.get("default_section") or "Section A").strip() or "Section A"
+        use_ai_requested = bool(body.get("use_ai"))
+        instruction_hint = str(body.get("instruction_hint") or "").strip()[:300]
+
+        if raw_text.strip():
+            # Check CSV format first if user pasted CSV
+            local_res = parse_uploaded_file_locally(
+                filename if filename.lower().endswith(".csv") else "pasted.txt",
+                raw_text.encode("utf-8"),
+                default_section=default_section,
+            )
+            if filename.lower().endswith(".pdf"):
+                local_res["source_mode"] = "local_pdf"
+            raw_text_for_ai = raw_text[:24000]
+        elif images_for_ai:
+            local_res = {
+                "questions": [],
+                "sections": [default_section],
+                "confidence": 0,
+                "needs_ai_rescue": True,
+                "missing_answers_count": 0,
+                "raw_text": "",
+                "source_mode": "scan_needs_ai",
+            }
+        else:
+            return jsonify({"ok": False, "message": "Upload a document or paste question text first."}), 400
+    else:
+        up_file = request.files.get("file") or request.files.get("document")
+        use_ai_requested = str(request.form.get("use_ai") or "").lower() in ("1", "true", "yes")
+        instruction_hint = str(request.form.get("instruction_hint") or "").strip()[:300]
+        default_section = str(request.form.get("default_section") or "Section A").strip() or "Section A"
+        if not up_file or not up_file.filename:
+            return jsonify({"ok": False, "message": "Please select a file to upload."}), 400
+        filename = up_file.filename
+        file_bytes = up_file.read()
+        if not file_bytes:
+            return jsonify({"ok": False, "message": "Uploaded file is empty."}), 400
+        if len(file_bytes) > 25 * 1024 * 1024:
+            return jsonify({"ok": False, "message": "File is too large (max 25 MB)."}), 400
+        try:
+            local_res = parse_uploaded_file_locally(filename, file_bytes, default_section=default_section)
+        except ValueError as ve:
+            return jsonify({"ok": False, "message": str(ve)}), 400
+        except Exception as exc:
+            return jsonify({"ok": False, "message": f"Could not read document: {str(exc)}"}), 400
+        raw_text_for_ai = str(local_res.get("raw_text") or "")[:24000]
+        images_for_ai = list(local_res.get("images") or [])[:6]
+
+    questions = list(local_res.get("questions") or [])
+    confidence = int(local_res.get("confidence") or 0)
+    needs_ai = bool(local_res.get("needs_ai_rescue"))
+    source_mode = str(local_res.get("source_mode") or "local_text")
+    ai_used = False
+    ai_provider = ""
+    ai_model = ""
+    ai_error = ""
+
+    should_run_ai = use_ai_requested or (needs_ai and (bool(raw_text_for_ai.strip()) or bool(images_for_ai)))
+    if should_run_ai:
+        conn = get_db_connection()
+        ai_ctx = _get_offline_ai_context(conn)
+        conn.close()
+
+        ai_questions = []
+        try:
+            if ai_ctx["byok_provider"] and ai_ctx["byok_key"]:
+                ai_res = call_byok_provider_directly(
+                    provider=ai_ctx["byok_provider"],
+                    api_key=ai_ctx["byok_key"],
+                    raw_text=raw_text_for_ai,
+                    images=images_for_ai,
+                    model_override=ai_ctx["byok_model"],
+                    instruction_hint=instruction_hint,
+                )
+                ai_questions = list(ai_res.get("questions") or [])
+                ai_provider = str(ai_res.get("provider") or ai_ctx["byok_provider"]) + " (School Key)"
+                ai_model = str(ai_res.get("model") or "")
+            elif ai_ctx["lease_b64"]:
+                ai_res = call_cloud_ai_rescue_proxy(
+                    cloud_base_url=ai_ctx["cloud_base"],
+                    lease_token=ai_ctx["lease_b64"],
+                    raw_text=raw_text_for_ai,
+                    images=images_for_ai,
+                    instruction_hint=instruction_hint,
+                )
+                ai_questions = list(ai_res.get("questions") or [])
+                ai_provider = str(ai_res.get("provider") or "cloud_ai")
+                ai_model = str(ai_res.get("model") or "")
+            else:
+                ai_error = (
+                    "Offline mode: connect to the internet with an active licence, or add a free School AI key "
+                    "(Gemini, Groq, or NVIDIA) in Admin -> School Settings to scan photos and unstructured PDFs."
+                )
+        except Exception as exc:
+            ai_error = str(exc)
+
+        if ai_questions:
+            # Preserve any locally extracted diagrams from .docx if question counts match
+            if questions and any(q.get("image_data") for q in questions):
+                for i, aq in enumerate(ai_questions):
+                    if i < len(questions) and questions[i].get("image_data") and not aq.get("image_data"):
+                        aq["image_data"] = questions[i]["image_data"]
+            questions = ai_questions
+            confidence = 95
+            ai_used = True
+            source_mode = "ai_rescue"
+
+    sections_out = []
+    for q in questions:
+        sec = str(q.get("section") or default_section).strip() or default_section
+        q["section"] = sec
+        if sec not in sections_out:
+            sections_out.append(sec)
+
+    return jsonify({
+        "ok": True,
+        "filename": filename,
+        "questions": questions,
+        "sections": sections_out or [default_section],
+        "confidence": confidence,
+        "source_mode": source_mode,
+        "ai_used": ai_used,
+        "ai_provider": ai_provider,
+        "ai_model": ai_model,
+        "ai_error": ai_error,
+        "missing_answers_count": sum(1 for q in questions if not q.get("answer_detected", True)),
+        "diagrams_count": sum(1 for q in questions if q.get("image_data")),
+        "raw_text": raw_text_for_ai,
+    })
+
+
+@teacher_bp.route("/teacher/exam_section/<int:section_id>/import_questions_json", methods=["POST"])
+def import_section_questions_json(section_id):
+    """Bulk-import reviewed & edited questions (including extracted diagrams) directly into a section."""
+    if "teacher_id" not in session:
+        return jsonify({"success": False, "error": "Unauthorized"}), 401
+
+    conn = get_db_connection()
+    section = conn.execute(
+        """
+        SELECT s.*, e.teacher_id, e.name as exam_name
+        FROM exam_sections s
+        JOIN exams e ON s.exam_id = e.id
+        WHERE s.id = ?
+        """,
+        (section_id,),
+    ).fetchone()
+    if not section:
+        conn.close()
+        return jsonify({"success": False, "error": "Section not found"}), 404
+
+    teacher_id = session["teacher_id"]
+    if section["teacher_id"] and section["teacher_id"] != teacher_id:
+        conn.close()
+        return jsonify({"success": False, "error": "Unauthorized to modify this exam"}), 403
+
+    body = request.get_json(silent=True) or {}
+    items = body.get("questions") if isinstance(body, dict) else None
+    if not isinstance(items, list) or not items:
+        conn.close()
+        return jsonify({"success": False, "error": "No questions provided to import."}), 400
+
+    from cognitara.services.document_parser import resolve_answer_letter
+
+    exam_id = section["exam_id"]
+    max_order_res = conn.execute(
+        "SELECT COALESCE(MAX(display_order), 0) as max FROM questions WHERE section_id=?",
+        (section_id,),
+    ).fetchone()
+    current_order = max_order_res["max"] if max_order_res else 0
+
+    inserted_count = 0
+    for q in items:
+        if not isinstance(q, dict):
+            continue
+        q_text = _normalize_csv_latex(str(q.get("question") or q.get("text") or "")).strip()
+        opt1 = _normalize_csv_latex(str(q.get("option1") or q.get("opt1") or "")).strip()
+        opt2 = _normalize_csv_latex(str(q.get("option2") or q.get("opt2") or "")).strip()
+        opt3 = _normalize_csv_latex(str(q.get("option3") or q.get("opt3") or "")).strip()
+        opt4 = _normalize_csv_latex(str(q.get("option4") or q.get("opt4") or "")).strip()
+        explanation = _normalize_csv_latex(str(q.get("explanation") or "")).strip()
+        mandatory_flag = 1 if q.get("mandatory") else 0
+        if not q_text or (not opt1 and not opt2):
+            continue
+
+        ans_letter = resolve_answer_letter(str(q.get("answer") or "A"), opt1, opt2, opt3, opt4) or "A"
+        ans_map = {"A": opt1, "B": opt2, "C": opt3, "D": opt4}
+        answer_text = ans_map.get(ans_letter) or opt1
+
+        image_filename = _save_data_url_question_image(
+            str(q.get("image_data") or ""),
+            f"exam_{exam_id}_{section_id}_doc",
+        )
+
+        current_order += 1
+        conn.execute(
+            """
+            INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (exam_id, section_id, q_text, opt1, opt2, opt3, opt4, answer_text, image_filename, mandatory_flag, current_order, explanation),
+        )
+        inserted_count += 1
+
+    if inserted_count == 0:
+        conn.close()
+        return jsonify({"success": False, "error": "No valid questions with options found to import."}), 400
+
+    log_action(
+        "Teacher",
+        session["username"],
+        f"Imported {inserted_count} questions via Smart Document Importer into '{section['exam_name']}' - '{section['section_name']}'",
+        conn=conn,
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "success": True,
+        "count": inserted_count,
+        "message": f"Successfully added {inserted_count} question{'s' if inserted_count != 1 else ''} into {section['section_name']}.",
+    })
+
+
 @teacher_bp.route("/teacher/exam_question/<int:question_id>/edit", methods=["GET", "POST"])
 def edit_exam_question(question_id):
     """Edit a regular exam question"""
@@ -2704,14 +3031,74 @@ def import_exam():
     if request.method == "POST":
         file = request.files.get('csv_file') or request.files.get('file') or request.files.get('json_file')
         pasted_csv = (request.form.get('csv_text') or '').strip()
+        questions_json_raw = (request.form.get('questions_json') or '').strip()
+        json_body = request.get_json(silent=True) if request.is_json else None
 
-        if (not file or file.filename == '') and not pasted_csv:
-            return Response(json.dumps({"success": False, "error": "Please upload a CSV file or paste CSV rows."}), status=400, mimetype="application/json")
+        if json_body and isinstance(json_body.get("questions"), list):
+            questions_json_raw = json.dumps(json_body.get("questions"))
+
+        if (not file or file.filename == '') and not pasted_csv and not questions_json_raw:
+            return Response(json.dumps({"success": False, "error": "Please upload a document or CSV file, or paste questions first."}), status=400, mimetype="application/json")
 
         fname = (file.filename or "").lower() if file else ""
         exam_data = None
 
-        if pasted_csv or fname.endswith('.csv') or (file and not fname.endswith('.json')):
+        if questions_json_raw:
+            try:
+                from cognitara.services.document_parser import resolve_answer_letter
+                raw_qs = json.loads(questions_json_raw)
+                if not isinstance(raw_qs, list) or not raw_qs:
+                    return Response(json.dumps({"success": False, "error": "No valid questions found to import."}), status=400, mimetype="application/json")
+                sec_buckets = {}
+                sec_order_keys = []
+                for q in raw_qs:
+                    if not isinstance(q, dict):
+                        continue
+                    q_text = _normalize_csv_latex(str(q.get("question") or q.get("text") or "")).strip()
+                    opt1 = _normalize_csv_latex(str(q.get("option1") or q.get("opt1") or "")).strip()
+                    opt2 = _normalize_csv_latex(str(q.get("option2") or q.get("opt2") or "")).strip()
+                    opt3 = _normalize_csv_latex(str(q.get("option3") or q.get("opt3") or "")).strip()
+                    opt4 = _normalize_csv_latex(str(q.get("option4") or q.get("opt4") or "")).strip()
+                    if not q_text or (not opt1 and not opt2):
+                        continue
+                    sec_name = str(q.get("section") or q.get("section_name") or "Section A").strip() or "Section A"
+                    if sec_name not in sec_buckets:
+                        sec_buckets[sec_name] = []
+                        sec_order_keys.append(sec_name)
+                    ans_letter = resolve_answer_letter(str(q.get("answer") or "A"), opt1, opt2, opt3, opt4) or "A"
+                    ans_num = {"A": 1, "B": 2, "C": 3, "D": 4}.get(ans_letter, 1)
+                    sec_buckets[sec_name].append({
+                        "text": q_text,
+                        "opt1": opt1,
+                        "opt2": opt2,
+                        "opt3": opt3,
+                        "opt4": opt4,
+                        "answer": ans_num,
+                        "explanation": _normalize_csv_latex(str(q.get("explanation") or "")).strip(),
+                        "mandatory": bool(q.get("mandatory")),
+                        "img": str(q.get("image_data") or q.get("img") or "") or None,
+                    })
+                parsed_sections = [
+                    {"name": sn, "questionsToShow": 0, "randomize": 1, "questions": sec_buckets[sn], "groups": []}
+                    for sn in sec_order_keys if sec_buckets[sn]
+                ]
+                if not parsed_sections:
+                    return Response(json.dumps({"success": False, "error": "No valid questions with options were provided."}), status=400, mimetype="application/json")
+                src = json_body if isinstance(json_body, dict) else request.form
+                exam_title = str(src.get("name") or "").strip() or "Imported Exam"
+                exam_data = {
+                    "name": exam_title,
+                    "class": str(src.get("class") or "").strip() or session.get("class", ""),
+                    "subject": str(src.get("subject") or "").strip() or "General",
+                    "specialisation": str(src.get("specialisation") or "").strip() or "General",
+                    "duration": max(1, int(src.get("duration") or 60)),
+                    "maxWarnings": max(1, int(src.get("maxWarnings") or 5)),
+                    "calculator": str(src.get("calculator") or "none").strip(),
+                    "sections": parsed_sections,
+                }
+            except Exception as e:
+                return Response(json.dumps({"success": False, "error": f"Invalid questions payload: {str(e)}"}), status=400, mimetype="application/json")
+        elif pasted_csv or fname.endswith('.csv') or (file and not fname.endswith('.json')):
             try:
                 raw_csv = pasted_csv if pasted_csv else file.read().decode('utf-8-sig', errors='replace')
                 parsed_sections = _parse_exam_csv_to_sections(raw_csv)

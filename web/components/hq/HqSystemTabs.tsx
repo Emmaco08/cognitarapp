@@ -651,7 +651,7 @@ export function HqEmailsTab({
 }: {
   settings: HqSettingsData;
   onSaveSettings: (patch: Record<string, unknown>) => Promise<void>;
-  onTestProvider: (provider: "paystack" | "brevo", extra?: Record<string, unknown>) => Promise<void>;
+  onTestProvider: (provider: "paystack" | "brevo" | "ai", extra?: Record<string, unknown>) => Promise<void>;
 }) {
   const [brevoKey, setBrevoKey] = useState("");
   const [senderEmail, setSenderEmail] = useState(settings.brevo_sender_email || "hello@cognitara.net");
@@ -683,7 +683,7 @@ export function HqEmailsTab({
           <h1>Emails &amp; OTP</h1>
           <p>Transactional delivery for signup verification codes, HQ 2FA security codes, password resets, and payment receipts.</p>
         </div>
-        <button type="submit" className="btn btn--primary" disabled={saving}>{saving ? "Saving…" : "Save email settings"}</button>
+        <button type="submit" className="btn btn--primary" disabled={saving}>{saving ? "Saving..." : "Save email settings"}</button>
       </div>
 
       <section className="card" style={{ display: "grid", gap: 14 }}>
@@ -694,7 +694,7 @@ export function HqEmailsTab({
               {settings.brevo_api_key_masked || "Not configured"}
             </span>
           </label>
-          <input type="password" className="mono" value={brevoKey} onChange={(e) => setBrevoKey(e.target.value)} placeholder="Replace: xkeysib-…" autoComplete="off" />
+          <input type="password" className="mono" value={brevoKey} onChange={(e) => setBrevoKey(e.target.value)} placeholder="Replace: xkeysib-..." autoComplete="off" />
         </div>
 
         <div className="form-row">
@@ -726,7 +726,7 @@ export function HqEmailsTab({
               type="email"
               value={testEmail}
               onChange={(e) => setTestEmail(e.target.value)}
-              placeholder="Send test code to email…"
+              placeholder="Send test code to email..."
               className="hq-search"
               style={{ maxWidth: 260 }}
             />
@@ -738,6 +738,250 @@ export function HqEmailsTab({
             >
               Send test email
             </button>
+          </div>
+        </div>
+      </section>
+    </form>
+  );
+}
+
+/* ==========================================================================
+   4B. AI DOCUMENT IMPORTER TAB (FREE MULTI-PROVIDER WATERFALL: GEMINI, GROQ, NVIDIA NIM, OPENROUTER)
+   ========================================================================== */
+export function HqAiImporterTab({
+  settings,
+  onSaveSettings,
+  onTestProvider,
+}: {
+  settings: HqSettingsData;
+  onSaveSettings: (patch: Record<string, unknown>) => Promise<void>;
+  onTestProvider: (provider: "paystack" | "brevo" | "ai", extra?: Record<string, unknown>) => Promise<void>;
+}) {
+  const [providerOrder, setProviderOrder] = useState(settings.ai_provider_order || "gemini,groq,nvidia,openrouter");
+  const [nvidiaKey, setNvidiaKey] = useState("");
+  const [nvidiaTextModel, setNvidiaTextModel] = useState(settings.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct");
+  const [nvidiaVisionModel, setNvidiaVisionModel] = useState(settings.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl");
+  const [geminiKey, setGeminiKey] = useState("");
+  const [geminiModel, setGeminiModel] = useState(settings.ai_gemini_model || "gemini-2.5-flash");
+  const [groqKey, setGroqKey] = useState("");
+  const [groqModel, setGroqModel] = useState(settings.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct");
+  const [openRouterKey, setOpenRouterKey] = useState("");
+  const [openRouterModel, setOpenRouterModel] = useState(settings.ai_openrouter_model || "openrouter/free");
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState("");
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSaveSettings({
+        ai_provider_order: providerOrder.trim() || "gemini,groq,nvidia,openrouter",
+        ai_nvidia_key: nvidiaKey.trim() || undefined,
+        ai_nvidia_text_model: nvidiaTextModel.trim() || "meta/llama-3.3-70b-instruct",
+        ai_nvidia_vision_model: nvidiaVisionModel.trim() || "nvidia/nemotron-nano-12b-v2-vl",
+        ai_gemini_key: geminiKey.trim() || undefined,
+        ai_gemini_model: geminiModel.trim() || "gemini-2.5-flash",
+        ai_groq_key: groqKey.trim() || undefined,
+        ai_groq_model: groqModel.trim() || "meta-llama/llama-4-scout-17b-16e-instruct",
+        ai_openrouter_key: openRouterKey.trim() || undefined,
+        ai_openrouter_model: openRouterModel.trim() || "openrouter/free",
+      });
+      setNvidiaKey("");
+      setGeminiKey("");
+      setGroqKey("");
+      setOpenRouterKey("");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runTest(aiProv: "gemini" | "groq" | "nvidia" | "openrouter") {
+    setTesting(aiProv);
+    try {
+      await onTestProvider("ai", { ai_provider: aiProv });
+    } finally {
+      setTesting("");
+    }
+  }
+
+  return (
+    <form onSubmit={save} style={{ display: "grid", gap: 18 }}>
+      <div className="hq-head" style={{ marginBottom: 0 }}>
+        <div>
+          <h1>AI Document Importer</h1>
+          <p>
+            Zero-cost multi-provider rescue for scanned PDFs, phone photos, and unstructured question papers.
+            Typed Word (.docx), digital PDF, Excel, and CSV exams parse locally offline first with zero API usage.
+          </p>
+        </div>
+        <button type="submit" className="btn btn--primary" disabled={saving}>
+          {saving ? "Saving..." : "Save AI settings"}
+        </button>
+      </div>
+
+      <section className="card" style={{ display: "grid", gap: 16 }}>
+        <div className="field">
+          <label>
+            <span>Provider failover priority order</span>
+            <span style={{ fontSize: 11.5, color: "var(--ink-3)" }}>Comma-separated (first configured runs first; auto-fails over on rate limits)</span>
+          </label>
+          <input
+            className="mono"
+            value={providerOrder}
+            onChange={(e) => setProviderOrder(e.target.value)}
+            placeholder="gemini,groq,nvidia,openrouter"
+          />
+        </div>
+
+        {/* Google Gemini */}
+        <div className="hq-section-block" style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>Google Gemini (Free Tier, native PDF &amp; Vision)</h3>
+            <span className="mono" style={{ fontSize: 11.5, color: settings.ai_gemini_configured ? "var(--ok)" : "var(--ink-3)" }}>
+              {settings.ai_gemini_key_masked || "Not configured"}
+            </span>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>Gemini API key (from aistudio.google.com)</label>
+              <input
+                type="password"
+                className="mono"
+                value={geminiKey}
+                onChange={(e) => setGeminiKey(e.target.value)}
+                placeholder={settings.ai_gemini_configured ? "Paste to replace saved key..." : "AIza..."}
+                autoComplete="off"
+              />
+            </div>
+            <div className="field">
+              <label>Model ID</label>
+              <input className="mono" value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)} />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "gemini"} onClick={() => void runTest("gemini")}>
+              {testing === "gemini" ? "Testing..." : "Test Gemini key"}
+            </button>
+            {settings.ai_gemini_configured ? (
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_gemini: true })}>
+                Remove key
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Groq */}
+        <div className="hq-section-block" style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>Groq (Free Tier, ultra-fast Llama 4 Vision &amp; Text)</h3>
+            <span className="mono" style={{ fontSize: 11.5, color: settings.ai_groq_configured ? "var(--ok)" : "var(--ink-3)" }}>
+              {settings.ai_groq_key_masked || "Not configured"}
+            </span>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>Groq API key (from console.groq.com)</label>
+              <input
+                type="password"
+                className="mono"
+                value={groqKey}
+                onChange={(e) => setGroqKey(e.target.value)}
+                placeholder={settings.ai_groq_configured ? "Paste to replace saved key..." : "gsk_..."}
+                autoComplete="off"
+              />
+            </div>
+            <div className="field">
+              <label>Model ID</label>
+              <input className="mono" value={groqModel} onChange={(e) => setGroqModel(e.target.value)} />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "groq"} onClick={() => void runTest("groq")}>
+              {testing === "groq" ? "Testing..." : "Test Groq key"}
+            </button>
+            {settings.ai_groq_configured ? (
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_groq: true })}>
+                Remove key
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* NVIDIA NIM */}
+        <div className="hq-section-block" style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>NVIDIA NIM (build.nvidia.com, Text &amp; Nemotron VL)</h3>
+            <span className="mono" style={{ fontSize: 11.5, color: settings.ai_nvidia_configured ? "var(--ok)" : "var(--ink-3)" }}>
+              {settings.ai_nvidia_key_masked || "Not configured"}
+            </span>
+          </div>
+          <div className="field">
+            <label>NVIDIA API key (from build.nvidia.com/settings/api-keys)</label>
+            <input
+              type="password"
+              className="mono"
+              value={nvidiaKey}
+              onChange={(e) => setNvidiaKey(e.target.value)}
+              placeholder={settings.ai_nvidia_configured ? "Paste to replace saved key..." : "nvapi-..."}
+              autoComplete="off"
+            />
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>Text structuring model</label>
+              <input className="mono" value={nvidiaTextModel} onChange={(e) => setNvidiaTextModel(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Vision / OCR model (scans &amp; photos)</label>
+              <input className="mono" value={nvidiaVisionModel} onChange={(e) => setNvidiaVisionModel(e.target.value)} />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "nvidia"} onClick={() => void runTest("nvidia")}>
+              {testing === "nvidia" ? "Testing..." : "Test NVIDIA key"}
+            </button>
+            {settings.ai_nvidia_configured ? (
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_nvidia: true })}>
+                Remove key
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* OpenRouter */}
+        <div className="hq-section-block" style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>OpenRouter (Free Models Auto-Router fallback)</h3>
+            <span className="mono" style={{ fontSize: 11.5, color: settings.ai_openrouter_configured ? "var(--ok)" : "var(--ink-3)" }}>
+              {settings.ai_openrouter_key_masked || "Not configured"}
+            </span>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>OpenRouter API key (from openrouter.ai/keys)</label>
+              <input
+                type="password"
+                className="mono"
+                value={openRouterKey}
+                onChange={(e) => setOpenRouterKey(e.target.value)}
+                placeholder={settings.ai_openrouter_configured ? "Paste to replace saved key..." : "sk-or-v1-..."}
+                autoComplete="off"
+              />
+            </div>
+            <div className="field">
+              <label>Model ID</label>
+              <input className="mono" value={openRouterModel} onChange={(e) => setOpenRouterModel(e.target.value)} />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "openrouter"} onClick={() => void runTest("openrouter")}>
+              {testing === "openrouter" ? "Testing..." : "Test OpenRouter key"}
+            </button>
+            {settings.ai_openrouter_configured ? (
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_openrouter: true })}>
+                Remove key
+              </button>
+            ) : null}
           </div>
         </div>
       </section>

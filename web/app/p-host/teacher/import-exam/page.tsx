@@ -6,17 +6,13 @@ import { useRouter } from "next/navigation";
 import { CtIco } from "@/components/portal/CtIco";
 import { MathText } from "@/components/portal/MathText";
 import { OfflineSchoolMeta, showCtToast, TeacherShell } from "@/components/portal/OfflineShell";
-
-interface ParsedQuestion {
-  question: string;
-  option1: string;
-  option2: string;
-  option3: string;
-  option4: string;
-  answer: string;
-  explanation?: string;
-  section_name?: string;
-}
+import {
+  LocalDocParseResult,
+  ParsedDocQuestion,
+  parsePastedExamTextInBrowser,
+  parseTeacherDocumentInBrowser,
+  runCloudAiRescueOnResult,
+} from "@/lib/document-parser";
 
 const SAMPLE_CSV = [
   "section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
@@ -32,10 +28,10 @@ const AI_PROMPT = [
   "section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory",
   "",
   "Rules:",
-  "1. Wrap every field containing commas or math in double quotes (\"...\").",
+  '1. Wrap every field containing commas or math in double quotes ("...").',
   "2. Set correct_answer to A, B, C, or D.",
-  "3. Use LaTeX inside $...$ for math formulas (e.g. \"$\\frac{3}{4}$\") and $\\ce{...}$ for chemistry (e.g. \"$\\ce{H2O}$\").",
-  "4. Group questions by section name in the first column (e.g. \"Section A: Algebra\").",
+  '3. Use LaTeX inside $...$ for math formulas (e.g. "$\\frac{3}{4}$") and $\\ce{...}$ for chemistry (e.g. "$\\ce{H2O}$").',
+  '4. Group questions by section name in the first column (e.g. "Section A: Algebra").',
   "5. Set mandatory to yes or no.",
   "",
   "Sample rows:",
@@ -45,60 +41,22 @@ const AI_PROMPT = [
   "Now generate [NUMBER] questions on [SUBJECT / TOPIC] for [CLASS LEVEL]:",
 ].join("\n");
 
-function stripCodeFence(raw: string): string {
-  const t = raw.trim();
-  if (!t.startsWith("```")) return t;
-  const lines = t.split(/\r?\n/);
-  if (lines.length && lines[0].trim().startsWith("```")) lines.shift();
-  if (lines.length && lines[lines.length - 1].trim().startsWith("```")) lines.pop();
-  return lines.join("\n").trim();
-}
-
-function parseCsvRows(raw: string): string[][] {
-  const text = stripCodeFence(raw);
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        cell += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(cell.trim());
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell.trim());
-      if (row.some((c) => c !== "")) rows.push(row);
-      row = [];
-      cell = "";
-    } else {
-      cell += ch;
-    }
+function sourceBadgeLabel(result: LocalDocParseResult | null): string {
+  if (!result) return "";
+  if (result.aiUsed) {
+    return `AI Rescue (${result.aiProvider || "Free Pool"})`;
   }
-  if (cell.trim() || row.length) {
-    row.push(cell.trim());
-    if (row.some((c) => c !== "")) rows.push(row);
-  }
-  return rows;
-}
-
-function resolveAnswerLetter(raw: string, o1: string, o2: string, o3: string, o4: string): string {
-  const clean = raw.trim().toUpperCase().replace(/^OPTION\s+/, "").replace(/^OPT\s+/, "");
-  if (clean === "2" || clean === "B" || (o2 && raw.trim().toLowerCase() === o2.trim().toLowerCase())) return "B";
-  if (clean === "3" || clean === "C" || (o3 && raw.trim().toLowerCase() === o3.trim().toLowerCase())) return "C";
-  if (clean === "4" || clean === "D" || (o4 && raw.trim().toLowerCase() === o4.trim().toLowerCase())) return "D";
-  return "A";
+  const map: Record<string, string> = {
+    local_pdf: "Instant Local PDF",
+    local_docx: "Instant Local Word",
+    local_xlsx: "Instant Local Excel",
+    local_csv: "Instant CSV",
+    local_text: "Instant Smart Text",
+    local_rtf: "Instant RTF",
+    scan_needs_ai: "Scanned Document",
+    ai_rescue: "AI Rescue",
+  };
+  return map[result.sourceMode] || "Local Extract";
 }
 
 export default function TeacherImportExamPage() {
@@ -115,11 +73,17 @@ export default function TeacherImportExamPage() {
   const [active, setActive] = useState(false);
 
   const [inputMode, setInputMode] = useState<"file" | "paste">("file");
-  const [csvPasteText, setCsvPasteText] = useState("");
+  const [pasteText, setPasteText] = useState("");
   const [fileName, setFileName] = useState("");
-  const [sections, setSections] = useState<Array<{ section_name: string; questions_to_show?: number; randomize?: boolean }>>([]);
-  const [questions, setQuestions] = useState<ParsedQuestion[]>([]);
+  const [parseResult, setParseResult] = useState<LocalDocParseResult | null>(null);
+  const [questions, setQuestions] = useState<ParsedDocQuestion[]>([]);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [showAllPreview, setShowAllPreview] = useState(false);
+
+  const [parsing, setParsing] = useState(false);
+  const [aiWorking, setAiWorking] = useState(false);
   const [parseErr, setParseErr] = useState("");
+  const [parseNotice, setParseNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [importing, setImporting] = useState(false);
 
@@ -144,68 +108,44 @@ export default function TeacherImportExamPage() {
       .catch(() => {});
   }, [router]);
 
-  const parseCsvString = (text: string, fallbackTitle?: string) => {
-    setParseErr("");
-    if (!text.trim()) {
-      setQuestions([]);
-      setSections([]);
-      return;
+  const sections = Array.from(
+    new Set(questions.map((q) => (q.section || "Section A").trim() || "Section A"))
+  ).map((section_name) => ({ section_name, randomize: true }));
+
+  const applyParsedResult = (res: LocalDocParseResult, fallbackTitle?: string) => {
+    setParseResult(res);
+    setQuestions(res.questions);
+    setEditingIdx(null);
+    if (!examName && fallbackTitle) {
+      setExamName(fallbackTitle);
     }
-    try {
-      const rows = parseCsvRows(text);
-      if (rows.length < 1) throw new Error("CSV appears to be empty.");
-      const header = rows[0].map((h) => h.toLowerCase().replace(/\s+/g, "_"));
-      const hasHdr = header.some((h) => h.includes("question") || h === "q");
-      const dataRows = hasHdr ? rows.slice(1) : rows;
-      const idxOf = (...keys: string[]) => header.findIndex((h) => keys.some((k) => h === k || h.includes(k)));
-      const secIdx = hasHdr ? idxOf("section", "part", "topic") : -1;
-      const qIdx = hasHdr ? Math.max(0, idxOf("question")) : 0;
-      const aIdx = hasHdr ? idxOf("option_a", "option1", "opt_a", "opt1") : 1;
-      const bIdx = hasHdr ? idxOf("option_b", "option2", "opt_b", "opt2") : 2;
-      const cIdx = hasHdr ? idxOf("option_c", "option3", "opt_c", "opt3") : 3;
-      const dIdx = hasHdr ? idxOf("option_d", "option4", "opt_d", "opt4") : 4;
-      const ansIdx = hasHdr ? idxOf("correct_answer", "answer", "correct", "ans") : 5;
-      const expIdx = hasHdr ? idxOf("explanation", "exp", "hint") : 6;
-
-      const parsed: ParsedQuestion[] = dataRows
-        .map((r) => {
-          const o1 = r[aIdx >= 0 ? aIdx : 1] || "";
-          const o2 = r[bIdx >= 0 ? bIdx : 2] || "";
-          const o3 = r[cIdx >= 0 ? cIdx : 3] || "";
-          const o4 = r[dIdx >= 0 ? dIdx : 4] || "";
-          const ansRaw = r[ansIdx >= 0 ? ansIdx : 5] || "A";
-          return {
-            question: r[qIdx] || "",
-            option1: o1,
-            option2: o2,
-            option3: o3,
-            option4: o4,
-            answer: resolveAnswerLetter(ansRaw, o1, o2, o3, o4),
-            explanation: expIdx >= 0 ? r[expIdx] || "" : "",
-            section_name: secIdx >= 0 && r[secIdx] ? r[secIdx] : "Section A",
-          };
-        })
-        .filter((q) => q.question && q.option1 && q.option2);
-
-      if (!parsed.length) throw new Error("No valid question rows parsed from CSV.");
-      if (!examName && fallbackTitle) setExamName(fallbackTitle);
-      const secNames = Array.from(new Set(parsed.map((p) => p.section_name || "Section A")));
-      setSections(secNames.map((section_name) => ({ section_name, randomize: true })));
-      setQuestions(parsed);
-    } catch (e: unknown) {
-      setQuestions([]);
-      setSections([]);
-      setParseErr(e instanceof Error ? e.message : "Could not parse CSV content.");
+    if (res.aiError) {
+      setParseNotice(res.aiError);
+    } else if (res.missingAnswersCount > 0 && res.questions.length > 0) {
+      setParseNotice(
+        `${res.missingAnswersCount} question(s) did not have a marked answer in the document. Click any option A-D to set it, or click "AI Clean-Up / Solve Answers".`
+      );
+    } else if (res.questions.length === 0) {
+      setParseErr(
+        res.aiError ||
+          "No multiple-choice questions were detected yet. Try clicking AI Clean-Up or check that options are labeled A, B, C, D."
+      );
+    } else {
+      setParseNotice("");
+      setParseErr("");
     }
   };
 
   const handleFile = async (file: File) => {
     setParseErr("");
+    setParseNotice("");
     setFileName(file.name);
-    const text = await file.text();
-    const cleanTitle = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+    const cleanTitle = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+
     if (file.name.toLowerCase().endsWith(".json")) {
+      setParsing(true);
       try {
+        const text = await file.text();
         const obj = JSON.parse(text);
         const rawQs: Record<string, unknown>[] = Array.isArray(obj)
           ? obj
@@ -217,29 +157,143 @@ export default function TeacherImportExamPage() {
           if (obj.exam_class || obj.class) setExamClass(String(obj.exam_class || obj.class));
           if (obj.duration) setDuration(Number(obj.duration) || 45);
           if (obj.subject_tag) setSubjectTag(String(obj.subject_tag));
-          if (Array.isArray(obj.sections)) setSections(obj.sections);
         }
-        const parsed: ParsedQuestion[] = rawQs
-          .map((q) => ({
-            question: String(q.question || q.text || "").trim(),
-            option1: String(q.option1 || q.a || q.A || "").trim(),
-            option2: String(q.option2 || q.b || q.B || "").trim(),
-            option3: String(q.option3 || q.c || q.C || "").trim(),
-            option4: String(q.option4 || q.d || q.D || "").trim(),
-            answer: String(q.answer || q.correct || "A").trim(),
-            explanation: String(q.explanation || "").trim(),
-            section_name: String(q.section_name || q.section || "Section A").trim(),
-          }))
+        const parsed: ParsedDocQuestion[] = rawQs
+          .map((q) => {
+            const ansRaw = String(q.answer || q.correct || "A").trim().toUpperCase();
+            const ans: "A" | "B" | "C" | "D" =
+              ansRaw === "B" || ansRaw === "2"
+                ? "B"
+                : ansRaw === "C" || ansRaw === "3"
+                  ? "C"
+                  : ansRaw === "D" || ansRaw === "4"
+                    ? "D"
+                    : "A";
+            return {
+              section: String(q.section_name || q.section || "Section A").trim() || "Section A",
+              question: String(q.question || q.text || "").trim(),
+              option1: String(q.option1 || q.a || q.A || "").trim(),
+              option2: String(q.option2 || q.b || q.B || "").trim(),
+              option3: String(q.option3 || q.c || q.C || "").trim(),
+              option4: String(q.option4 || q.d || q.D || "").trim(),
+              answer: ans,
+              answer_detected: true,
+              explanation: String(q.explanation || "").trim(),
+              mandatory: Boolean(q.mandatory),
+              image_data: typeof q.image_data === "string" ? q.image_data : null,
+            };
+          })
           .filter((q) => q.question && q.option1 && q.option2);
+
         if (!parsed.length) throw new Error("No valid questions found in JSON file.");
-        setQuestions(parsed);
+        applyParsedResult(
+          {
+            filename: file.name,
+            questions: parsed,
+            sections: Array.from(new Set(parsed.map((p) => p.section))),
+            confidence: 100,
+            needsAiRescue: false,
+            missingAnswersCount: 0,
+            diagramsCount: parsed.filter((p) => Boolean(p.image_data)).length,
+            sourceMode: "local_csv",
+            rawText: "",
+            imagesForAi: [],
+          },
+          cleanTitle
+        );
       } catch (e: unknown) {
         setQuestions([]);
+        setParseResult(null);
         setParseErr(e instanceof Error ? e.message : "Could not parse uploaded JSON file.");
+      } finally {
+        setParsing(false);
       }
-    } else {
-      parseCsvString(text, cleanTitle);
+      return;
     }
+
+    setParsing(true);
+    try {
+      const res = await parseTeacherDocumentInBrowser(file, { defaultSection: "Section A" });
+      applyParsedResult(res, cleanTitle);
+    } catch (e: unknown) {
+      setQuestions([]);
+      setParseResult(null);
+      setParseErr(e instanceof Error ? e.message : "Could not extract questions from this file.");
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const handlePasteChange = (value: string) => {
+    setPasteText(value);
+    setParseErr("");
+    setParseNotice("");
+    if (!value.trim()) {
+      setQuestions([]);
+      setParseResult(null);
+      return;
+    }
+    const res = parsePastedExamTextInBrowser(value, "Section A");
+    setParseResult(res);
+    setQuestions(res.questions);
+    if (res.missingAnswersCount > 0 && res.questions.length > 0) {
+      setParseNotice(
+        `${res.missingAnswersCount} question(s) have no marked answer yet. Click A/B/C/D or use AI Clean-Up.`
+      );
+    }
+  };
+
+  const handleAiRescue = async () => {
+    if (!parseResult) {
+      if (pasteText.trim()) {
+        const seed = parsePastedExamTextInBrowser(pasteText, "Section A");
+        setParseResult(seed);
+        setAiWorking(true);
+        setParseErr("");
+        setParseNotice("");
+        try {
+          const upgraded = await runCloudAiRescueOnResult(
+            seed,
+            "Clean up questions, preserve LaTeX formulas, and determine correct answers."
+          );
+          applyParsedResult(upgraded);
+          if (upgraded.aiUsed) {
+            showCtToast(`AI Clean-Up extracted ${upgraded.questions.length} questions.`, "ok");
+          }
+        } finally {
+          setAiWorking(false);
+        }
+      }
+      return;
+    }
+    setAiWorking(true);
+    setParseErr("");
+    setParseNotice("");
+    try {
+      const upgraded = await runCloudAiRescueOnResult(
+        parseResult,
+        "Clean up all exam questions, format math with $...$ LaTeX, preserve sections, and identify correct answers."
+      );
+      applyParsedResult(upgraded);
+      if (upgraded.aiUsed) {
+        showCtToast(`AI Clean-Up ready (${upgraded.questions.length} questions).`, "ok");
+      } else if (upgraded.aiError) {
+        showCtToast(upgraded.aiError, "bad");
+      }
+    } finally {
+      setAiWorking(false);
+    }
+  };
+
+  const updateQuestion = (idx: number, patch: Partial<ParsedDocQuestion>) => {
+    setQuestions((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+    );
+  };
+
+  const removeQuestion = (idx: number) => {
+    setQuestions((prev) => prev.filter((_, i) => i !== idx));
+    if (editingIdx === idx) setEditingIdx(null);
   };
 
   const downloadSampleCsv = () => {
@@ -268,11 +322,24 @@ export default function TeacherImportExamPage() {
       return;
     }
     if (!questions.length) {
-      showCtToast("Upload or paste a CSV containing questions first.", "bad");
+      showCtToast("Upload a document or paste questions first.", "bad");
       return;
     }
     setImporting(true);
     try {
+      const payloadQuestions = questions.map((q) => ({
+        question: q.question,
+        option1: q.option1,
+        option2: q.option2,
+        option3: q.option3,
+        option4: q.option4,
+        answer: q.answer,
+        explanation: q.explanation || "",
+        section_name: (q.section || "Section A").trim() || "Section A",
+        mandatory: Boolean(q.mandatory),
+        image_data: q.image_data || "",
+      }));
+
       const res = await fetch("/api/v1/portal/exams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -285,7 +352,7 @@ export default function TeacherImportExamPage() {
           calculator_type: calculatorType,
           active,
           sections,
-          questions,
+          questions: payloadQuestions,
         }),
       });
       const json = await res.json();
@@ -302,59 +369,52 @@ export default function TeacherImportExamPage() {
     }
   };
 
+  const missingAnswers = questions.filter((q) => !q.answer_detected).length;
+  const diagramCount = questions.filter((q) => Boolean(q.image_data)).length;
+  const previewList = showAllPreview ? questions : questions.slice(0, 15);
+
   return (
     <div className="ct-app tc-studio">
-      <TeacherShell active="import" crumb="Import Exam (CSV)" school={school} username={teacherName}>
+      <TeacherShell active="import" crumb="Smart Document Import" school={school} username={teacherName}>
         <header className="tc-head">
           <div className="tc-head__txt">
-            <span className="tc-eyebrow">AI-Ready CSV Exam Import</span>
-            <h1>Import Exam from CSV</h1>
-            <p>Give our sample CSV to Gemini or ChatGPT to generate questions, then upload or paste the CSV to create a complete exam instantly.</p>
+            <span className="tc-eyebrow">Smart Document &amp; CSV Exam Importer</span>
+            <h1>Import Exam from Any Document</h1>
+            <p>
+              Upload PDF, Word (.docx), Excel (.xlsx), CSV, TXT, RTF, or phone photos of question papers.
+              Typed documents extract instantly in your browser, with optional AI Clean-Up for scanned sheets.
+            </p>
           </div>
           <div className="tc-head__actions">
             <button type="button" className="tc-btn tc-btn--secondary" onClick={() => void copyAiPrompt()}>
               <CtIco name="i-copy" className="ct-ico--sm" />
-              Copy AI Prompt (Gemini / ChatGPT)
+              Copy AI Prompt
             </button>
             <button type="button" className="tc-btn tc-btn--primary" onClick={downloadSampleCsv}>
               <CtIco name="i-download" className="ct-ico--sm" />
-              Download Sample CSV
+              Sample CSV
             </button>
           </div>
         </header>
 
         <section
           className="tc-card"
-          style={{ marginBottom: 20, padding: "16px 20px", display: "grid", gap: 10 }}
+          style={{ marginBottom: 20, padding: "14px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-            <div>
-              <strong style={{ display: "block", fontSize: 14.5, color: "var(--tc-ink)" }}>
-                How to generate questions with Gemini or ChatGPT
-              </strong>
-              <span style={{ fontSize: 13, color: "var(--tc-ink-2)" }}>
-                Copy the AI Prompt or download the sample CSV, ask Gemini or ChatGPT to fill your subject questions, then upload or paste the CSV below.
-              </span>
-            </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <span className="tc-pill">Supports LaTeX Math ($...$)</span>
-              <span className="tc-pill">Multi-Section CSV</span>
-            </div>
+          <div>
+            <strong style={{ display: "block", fontSize: 14, color: "var(--tc-ink)" }}>
+              Supported Formats (Zero Formatting Required)
+            </strong>
+            <span style={{ fontSize: 12.5, color: "var(--tc-ink-2)" }}>
+              Word equations convert automatically to KaTeX math, bold/highlighted answers are detected, and embedded diagrams attach directly to questions.
+            </span>
           </div>
-          <div
-            style={{
-              fontFamily: "var(--ct-mono)",
-              fontSize: 12,
-              padding: "9px 12px",
-              borderRadius: 8,
-              border: "1px solid var(--tc-line)",
-              background: "var(--tc-surface-2)",
-              color: "var(--tc-ink-2)",
-              overflowX: "auto",
-              whiteSpace: "nowrap",
-            }}
-          >
-            section,question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <span className="tc-pill">.pdf</span>
+            <span className="tc-pill">.docx</span>
+            <span className="tc-pill">.xlsx / .csv</span>
+            <span className="tc-pill">.txt / .rtf</span>
+            <span className="tc-pill">JPG / PNG Scan</span>
           </div>
         </section>
 
@@ -362,8 +422,8 @@ export default function TeacherImportExamPage() {
           <section className="tc-card">
             <div className="tc-card__head">
               <div className="tc-card__title">
-                <h2>Upload or Paste CSV &amp; Configure</h2>
-                <p>CSV is the primary format. Legacy .json files are also supported.</p>
+                <h2>Upload Document or Paste Questions</h2>
+                <p>Review extracted questions on the right, then save as a complete exam.</p>
               </div>
               <div style={{ display: "inline-flex", gap: 4, padding: 3, borderRadius: 9, background: "var(--tc-surface-2)", border: "1px solid var(--tc-line)" }}>
                 <button
@@ -371,14 +431,14 @@ export default function TeacherImportExamPage() {
                   className={`tc-btn tc-btn--sm ${inputMode === "file" ? "tc-btn--primary" : "tc-btn--ghost"}`}
                   onClick={() => setInputMode("file")}
                 >
-                  Upload CSV
+                  Upload File
                 </button>
                 <button
                   type="button"
                   className={`tc-btn tc-btn--sm ${inputMode === "paste" ? "tc-btn--primary" : "tc-btn--ghost"}`}
                   onClick={() => setInputMode("paste")}
                 >
-                  Paste CSV
+                  Paste Text / CSV
                 </button>
               </div>
             </div>
@@ -401,36 +461,38 @@ export default function TeacherImportExamPage() {
                   >
                     <input
                       type="file"
-                      accept=".csv,.json,text/csv"
+                      accept=".pdf,.docx,.xlsx,.csv,.txt,.rtf,.md,.json,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
                       style={{ display: "none" }}
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) void handleFile(f);
+                        e.target.value = "";
                       }}
                     />
                     <div style={{ display: "grid", gap: 8, justifyItems: "center" }}>
                       <CtIco name="i-upload" className="ct-ico--lg" />
                       <strong style={{ fontSize: 14.5 }}>
-                        {fileName ? `Selected: ${fileName}` : "Click or drag your .csv exam file here"}
+                        {parsing
+                          ? "Reading document and extracting questions..."
+                          : fileName
+                            ? `Loaded: ${fileName}`
+                            : "Click or drop PDF, Word (.docx), Excel, CSV, TXT, or photo"}
                       </strong>
-                      <span style={{ fontSize: 12.5, color: "var(--tc-ink-3)" }}>
-                        Columns: section, question, option_a, option_b, option_c, option_d, correct_answer, explanation, mandatory
+                      <span style={{ fontSize: 12.5, color: "var(--tc-ink-3)", textAlign: "center" }}>
+                        Digital PDFs and Word documents parse locally in under 1 second. Scanned papers use AI Vision automatically.
                       </span>
                     </div>
                   </label>
                 ) : (
                   <div className="tc-field">
-                    <label className="tc-label">Paste CSV output from Gemini, ChatGPT, or Excel</label>
+                    <label className="tc-label">Paste numbered questions (1. ... A. B. C. D.) or CSV rows</label>
                     <textarea
-                      rows={6}
+                      rows={7}
                       className="tc-input tc-mono"
-                      style={{ paddingTop: 10, minHeight: 140, fontSize: 12 }}
-                      placeholder={SAMPLE_CSV}
-                      value={csvPasteText}
-                      onChange={(e) => {
-                        setCsvPasteText(e.target.value);
-                        parseCsvString(e.target.value);
-                      }}
+                      style={{ paddingTop: 10, minHeight: 160, fontSize: 12 }}
+                      placeholder={"1. What is the SI unit of Force?\nA. Joule\nB. Watt\nC. Newton\nD. Pascal\nAnswer: C\n\nOr paste CSV rows directly..."}
+                      value={pasteText}
+                      onChange={(e) => handlePasteChange(e.target.value)}
                     />
                   </div>
                 )}
@@ -439,6 +501,22 @@ export default function TeacherImportExamPage() {
                   <div className="ed-alert" role="alert">
                     <CtIco name="i-alert" className="ct-ico--sm" />
                     <span>{parseErr}</span>
+                  </div>
+                )}
+
+                {parseNotice && !parseErr && (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      border: "1px solid var(--tc-line-2)",
+                      background: "var(--tc-surface-2)",
+                      fontSize: 12.5,
+                      color: "var(--tc-ink-2)",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {parseNotice}
                   </div>
                 )}
 
@@ -521,9 +599,9 @@ export default function TeacherImportExamPage() {
                   <Link href="/teacher" className="tc-btn tc-btn--ghost">
                     Cancel
                   </Link>
-                  <button type="submit" className="tc-btn tc-btn--primary tc-btn--lg" disabled={importing || !questions.length}>
+                  <button type="submit" className="tc-btn tc-btn--primary tc-btn--lg" disabled={importing || parsing || !questions.length}>
                     <CtIco name="i-upload" className="ct-ico--sm" />
-                    {importing ? "Importing..." : `Import ${questions.length || ""} Questions`}
+                    {importing ? "Creating Exam..." : `Create Exam (${questions.length || 0} Questions)`}
                   </button>
                 </div>
               </form>
@@ -532,114 +610,226 @@ export default function TeacherImportExamPage() {
 
           <aside style={{ display: "grid", gap: 18 }}>
             <section className="tc-card">
-              <div className="tc-card__head">
+              <div className="tc-card__head" style={{ flexWrap: "wrap", gap: 10 }}>
                 <div className="tc-card__title">
-                  <h3>Parsed Preview</h3>
+                  <h3>Extracted Preview &amp; Quick Editor</h3>
                   <p>
                     {questions.length
-                      ? `${sections.length} section${sections.length === 1 ? "" : "s"} detected (showing first ${Math.min(questions.length, 10)})`
-                      : "Upload or paste CSV to inspect rendered math & options before saving"}
+                      ? `${sections.length} section${sections.length === 1 ? "" : "s"} · ${diagramCount} diagram${diagramCount === 1 ? "" : "s"}${missingAnswers ? ` · ${missingAnswers} need answer` : ""}`
+                      : "Upload any document or paste text to preview rendered math and edit answers"}
                   </p>
                 </div>
-                <span className="tc-pill">
-                  {questions.length} question{questions.length === 1 ? "" : "s"}
-                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {parseResult && (
+                    <span className="tc-pill">{sourceBadgeLabel(parseResult)}</span>
+                  )}
+                  <span className="tc-pill">
+                    {questions.length} Q{questions.length === 1 ? "" : "s"}
+                  </span>
+                  {(parseResult?.rawText || (parseResult?.imagesForAi?.length ?? 0) > 0 || pasteText.trim()) && (
+                    <button
+                      type="button"
+                      className="tc-btn tc-btn--secondary tc-btn--sm"
+                      disabled={aiWorking || parsing}
+                      onClick={() => void handleAiRescue()}
+                    >
+                      <CtIco name="i-star" className="ct-ico--sm" />
+                      {aiWorking ? "AI Cleaning..." : "AI Clean-Up / Solve"}
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="tc-card__body" style={{ display: "grid", gap: 10, maxHeight: 640, overflowY: "auto" }}>
+
+              <div className="tc-card__body" style={{ display: "grid", gap: 10, maxHeight: 700, overflowY: "auto" }}>
                 {questions.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: "var(--tc-ink-3)" }}>
-                    Upload a CSV file or paste CSV rows from Gemini or ChatGPT to inspect parsed questions before saving.
+                  <p style={{ margin: 0, fontSize: 13, color: "var(--tc-ink-3)", lineHeight: 1.55 }}>
+                    Upload a Word exam paper, PDF past question sheet, Excel workbook, CSV, or phone photo.
+                    Extracted questions appear here with rendered KaTeX math so you can toggle correct answers or edit any option before saving.
                   </p>
                 ) : (
-                  questions.slice(0, 10).map((q, idx) => {
-                    const ansUpper = String(q.answer || "A").trim().toUpperCase();
-                    const opts = [
-                      { k: "A", v: q.option1 },
-                      { k: "B", v: q.option2 },
-                      { k: "C", v: q.option3 },
-                      { k: "D", v: q.option4 },
-                    ].filter((o) => o.v);
-                    return (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: "12px 14px",
-                          borderRadius: 11,
-                          border: "1px solid var(--tc-line)",
-                          background: "var(--tc-surface-2)",
-                          display: "grid",
-                          gap: 8,
-                        }}
-                      >
+                  <>
+                    {previewList.map((q, idx) => {
+                      const isEditing = editingIdx === idx;
+                      const opts: Array<{ k: "A" | "B" | "C" | "D"; field: "option1" | "option2" | "option3" | "option4"; v: string }> = [
+                        { k: "A", field: "option1", v: q.option1 },
+                        { k: "B", field: "option2", v: q.option2 },
+                        { k: "C", field: "option3", v: q.option3 },
+                        { k: "D", field: "option4", v: q.option4 },
+                      ];
+                      return (
                         <div
+                          key={idx}
                           style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                            fontSize: 11,
-                            fontFamily: "var(--ct-mono)",
-                            color: "var(--tc-ink-3)",
-                          }}
-                        >
-                          <span>
-                            Q{idx + 1}
-                            {q.section_name ? ` · ${q.section_name}` : ""}
-                          </span>
-                          <span>Answer: {ansUpper}</span>
-                        </div>
-                        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--tc-ink)", lineHeight: 1.55, overflowX: "auto" }}>
-                          <MathText text={q.question} />
-                        </div>
-                        <div
-                          style={{
+                            padding: "12px 14px",
+                            borderRadius: 11,
+                            border: q.answer_detected ? "1px solid var(--tc-line)" : "1px dashed var(--tc-ink-3)",
+                            background: "var(--tc-surface-2)",
                             display: "grid",
-                            gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
-                            gap: 6,
+                            gap: 8,
                           }}
                         >
-                          {opts.map((o) => {
-                            const isCorrect =
-                              ansUpper === o.k ||
-                              String(q.answer || "").trim().toLowerCase() === o.v.trim().toLowerCase();
-                            return (
-                              <div
-                                key={o.k}
-                                style={{
-                                  padding: "6px 9px",
-                                  borderRadius: 8,
-                                  border: isCorrect ? "1.5px solid var(--tc-ink)" : "1px solid var(--tc-line)",
-                                  background: isCorrect ? "var(--tc-surface)" : "transparent",
-                                  color: isCorrect ? "var(--tc-ink)" : "var(--tc-ink-2)",
-                                  fontWeight: isCorrect ? 640 : 450,
-                                  fontSize: 12.5,
-                                  lineHeight: 1.45,
-                                  overflowX: "auto",
-                                }}
-                              >
-                                <strong style={{ marginRight: 5 }}>{o.k}.</strong>
-                                <MathText text={o.v} />
-                              </div>
-                            );
-                          })}
-                        </div>
-                        {q.explanation ? (
                           <div
                             style={{
-                              fontSize: 12,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 8,
+                              fontSize: 11,
+                              fontFamily: "var(--ct-mono)",
                               color: "var(--tc-ink-3)",
-                              paddingTop: 4,
-                              borderTop: "1px solid var(--tc-line)",
-                              lineHeight: 1.5,
                             }}
                           >
-                            <strong style={{ color: "var(--tc-ink-2)", marginRight: 4 }}>Note:</strong>
-                            <MathText text={q.explanation} />
+                            <span>
+                              Q{idx + 1} · {q.section || "Section A"}
+                              {!q.answer_detected ? " · Confirm answer" : ""}
+                            </span>
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <button
+                                type="button"
+                                className="tc-btn tc-btn--ghost tc-btn--sm"
+                                style={{ padding: "2px 8px", fontSize: 11 }}
+                                onClick={() => setEditingIdx(isEditing ? null : idx)}
+                              >
+                                {isEditing ? "Done" : "Edit"}
+                              </button>
+                              <button
+                                type="button"
+                                className="tc-btn tc-btn--ghost tc-btn--sm"
+                                style={{ padding: "2px 8px", fontSize: 11 }}
+                                onClick={() => removeQuestion(idx)}
+                                title="Remove question"
+                              >
+                                Remove
+                              </button>
+                            </div>
                           </div>
-                        ) : null}
-                      </div>
-                    );
-                  })
+
+                          {isEditing ? (
+                            <div style={{ display: "grid", gap: 8 }}>
+                              <input
+                                className="tc-input"
+                                style={{ fontSize: 12 }}
+                                placeholder="Section name"
+                                value={q.section}
+                                onChange={(e) => updateQuestion(idx, { section: e.target.value })}
+                              />
+                              <textarea
+                                rows={2}
+                                className="tc-input"
+                                style={{ fontSize: 12.5, paddingTop: 8 }}
+                                value={q.question}
+                                onChange={(e) => updateQuestion(idx, { question: e.target.value })}
+                              />
+                              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                                {opts.map((o) => (
+                                  <input
+                                    key={o.k}
+                                    className="tc-input"
+                                    style={{ fontSize: 12 }}
+                                    placeholder={`Option ${o.k}`}
+                                    value={o.v}
+                                    onChange={(e) => updateQuestion(idx, { [o.field]: e.target.value })}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--tc-ink)", lineHeight: 1.55, overflowX: "auto" }}>
+                              <MathText text={q.question} />
+                            </div>
+                          )}
+
+                          {q.image_data && (
+                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <img
+                                src={q.image_data}
+                                alt={`Diagram for Q${idx + 1}`}
+                                style={{
+                                  maxHeight: 96,
+                                  maxWidth: 180,
+                                  borderRadius: 8,
+                                  border: "1px solid var(--tc-line)",
+                                  objectFit: "contain",
+                                  background: "#fff",
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="tc-btn tc-btn--ghost tc-btn--sm"
+                                style={{ fontSize: 11 }}
+                                onClick={() => updateQuestion(idx, { image_data: null })}
+                              >
+                                Remove Diagram
+                              </button>
+                            </div>
+                          )}
+
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+                              gap: 6,
+                            }}
+                          >
+                            {opts
+                              .filter((o) => o.v)
+                              .map((o) => {
+                                const isCorrect = q.answer === o.k;
+                                return (
+                                  <button
+                                    key={o.k}
+                                    type="button"
+                                    onClick={() => updateQuestion(idx, { answer: o.k, answer_detected: true })}
+                                    title="Click to mark as correct answer"
+                                    style={{
+                                      textAlign: "left",
+                                      cursor: "pointer",
+                                      padding: "6px 9px",
+                                      borderRadius: 8,
+                                      border: isCorrect ? "1.5px solid var(--tc-ink)" : "1px solid var(--tc-line)",
+                                      background: isCorrect ? "var(--tc-surface)" : "transparent",
+                                      color: isCorrect ? "var(--tc-ink)" : "var(--tc-ink-2)",
+                                      fontWeight: isCorrect ? 640 : 450,
+                                      fontSize: 12.5,
+                                      lineHeight: 1.45,
+                                      overflowX: "auto",
+                                    }}
+                                  >
+                                    <strong style={{ marginRight: 5 }}>{o.k}.</strong>
+                                    <MathText text={o.v} />
+                                  </button>
+                                );
+                              })}
+                          </div>
+
+                          {q.explanation ? (
+                            <div
+                              style={{
+                                fontSize: 12,
+                                color: "var(--tc-ink-3)",
+                                paddingTop: 4,
+                                borderTop: "1px solid var(--tc-line)",
+                                lineHeight: 1.5,
+                              }}
+                            >
+                              <strong style={{ color: "var(--tc-ink-2)", marginRight: 4 }}>Note:</strong>
+                              <MathText text={q.explanation} />
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+
+                    {questions.length > 15 && (
+                      <button
+                        type="button"
+                        className="tc-btn tc-btn--secondary tc-btn--sm"
+                        onClick={() => setShowAllPreview((v) => !v)}
+                      >
+                        {showAllPreview ? "Show First 15 Questions" : `Show All ${questions.length} Questions`}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </section>

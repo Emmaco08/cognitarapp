@@ -3,6 +3,9 @@ import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { DEFAULT_GRADING_RULES } from "@/lib/portal-sync";
 import { logPortalAudit } from "@/lib/portal-audit";
+import { ensureV290Schema } from "@/lib/platform";
+import { decryptSecret, encryptSecret, maskSecretKey } from "@/lib/crypto";
+import { AiProviderId, callSingleAiProvider } from "@/lib/ai-question-parser";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +21,7 @@ export async function GET(req: NextRequest) {
   const { session } = gate;
 
   try {
+    await ensureV290Schema();
     const sql = getSql();
     const [settingsRows, schoolRows, exams] = await Promise.all([
       sql`
@@ -25,7 +29,10 @@ export async function GET(req: NextRequest) {
         WHERE school_id = ${session.schoolId}::uuid
         LIMIT 1
       `,
-      sql`SELECT school_name, school_code, contact_email FROM schools WHERE id = ${session.schoolId}::uuid LIMIT 1`,
+      sql`
+        SELECT school_name, school_code, contact_email, ai_provider, ai_api_key_enc, ai_model_override
+        FROM schools WHERE id = ${session.schoolId}::uuid LIMIT 1
+      `,
       sql`
         SELECT e.local_id, e.name, e.exam_class, e.subject_tag, e.result_release_policy, e.results_released,
                (SELECT COUNT(*)::int FROM portal_attempts a WHERE a.school_id = e.school_id AND a.exam_local_id = e.local_id AND a.submitted = TRUE) AS submitted_count
@@ -45,6 +52,7 @@ export async function GET(req: NextRequest) {
       Array.isArray(sRow.grading_rules_json) && sRow.grading_rules_json.length
         ? sRow.grading_rules_json
         : DEFAULT_GRADING_RULES;
+    const rawSchoolAiKey = decryptSecret(String(sc.ai_api_key_enc || ""));
 
     return NextResponse.json({
       ok: true,
@@ -67,6 +75,10 @@ export async function GET(req: NextRequest) {
         grading_scheme_desc: String(sRow.grading_scheme_desc || "Standard institutional grading scale"),
         classes,
         grading_rules: gradingRules,
+        ai_provider: String(sc.ai_provider || ""),
+        ai_key_set: Boolean(rawSchoolAiKey),
+        ai_key_masked: maskSecretKey(rawSchoolAiKey),
+        ai_model_override: String(sc.ai_model_override || ""),
       },
       exams,
     });
@@ -260,6 +272,84 @@ export async function POST(req: NextRequest) {
         ok: true,
         message: release ? `Released results for ${examIds.length} exam(s).` : `Withheld results for ${examIds.length} exam(s).`,
       });
+    }
+
+    if (action === "update_ai") {
+      await ensureV290Schema();
+      const clearKey = body.ai_clear_key === true;
+      const provRaw = String(body.ai_provider || "").trim().toLowerCase();
+      const aiProvider = clearKey
+        ? ""
+        : ["gemini", "groq", "nvidia", "openrouter"].includes(provRaw)
+        ? provRaw
+        : "";
+      const rawKey = String(body.ai_api_key || "").trim();
+      const modelOverride = clearKey ? "" : String(body.ai_model_override || "").trim().slice(0, 140);
+      const encKey = clearKey ? "" : rawKey ? encryptSecret(rawKey) : null;
+
+      await sql`
+        UPDATE schools
+        SET ai_provider = ${aiProvider},
+            ai_api_key_enc = CASE WHEN ${encKey !== null} THEN ${encKey || ""} ELSE ai_api_key_enc END,
+            ai_model_override = ${modelOverride},
+            updated_at = NOW()
+        WHERE id = ${session.schoolId}::uuid
+      `;
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: clearKey ? "Cleared school AI BYOK key" : "Updated school AI Document Importer settings",
+        details: aiProvider || "default",
+      });
+      return NextResponse.json({
+        ok: true,
+        message: clearKey ? "School AI key removed. CogniTara shared free pool will be used." : "School AI key encrypted and saved.",
+      });
+    }
+
+    if (action === "test_ai") {
+      await ensureV290Schema();
+      const rows = await sql`
+        SELECT ai_provider, ai_api_key_enc, ai_model_override
+        FROM schools WHERE id = ${session.schoolId}::uuid LIMIT 1
+      `;
+      const cur = (rows[0] || {}) as Record<string, any>;
+      const prov = (String(body.ai_provider || cur.ai_provider || "").trim().toLowerCase()) as AiProviderId;
+      const apiKey = String(body.ai_api_key || "").trim() || decryptSecret(String(cur.ai_api_key_enc || ""));
+      const ov = String(body.ai_model_override ?? cur.ai_model_override ?? "").trim();
+
+      if (!["gemini", "groq", "nvidia", "openrouter"].includes(prov)) {
+        return NextResponse.json({ ok: false, message: "Select a valid provider first." }, { status: 400 });
+      }
+      if (!apiKey) {
+        return NextResponse.json({ ok: false, message: "Enter an API key first." }, { status: 400 });
+      }
+      const defaults: Record<AiProviderId, { text: string; vision: string }> = {
+        gemini: { text: "gemini-2.5-flash", vision: "gemini-2.5-flash" },
+        groq: { text: "meta-llama/llama-4-scout-17b-16e-instruct", vision: "meta-llama/llama-4-scout-17b-16e-instruct" },
+        nvidia: { text: "meta/llama-3.3-70b-instruct", vision: "nvidia/nemotron-nano-12b-v2-vl" },
+        openrouter: { text: "openrouter/free", vision: "openrouter/free" },
+      };
+      try {
+        const res = await callSingleAiProvider({
+          spec: {
+            id: prov,
+            label: prov.toUpperCase(),
+            apiKey,
+            textModel: ov || defaults[prov].text,
+            visionModel: ov || defaults[prov].vision,
+          },
+          text: "1. What is 3 x 4?\nA. 7\nB. 12\nC. 9\nD. 14\nAnswer: B",
+          images: [],
+        });
+        return NextResponse.json({
+          ok: true,
+          message: `Connected to ${prov.toUpperCase()} (${res.model}).`,
+        });
+      } catch (err: any) {
+        return NextResponse.json({ ok: false, message: `Connection failed: ${err?.message || "rejected"}` }, { status: 400 });
+      }
     }
 
     return NextResponse.json({ ok: false, message: "Unsupported settings action." }, { status: 400 });

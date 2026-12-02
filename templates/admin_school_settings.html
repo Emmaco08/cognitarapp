@@ -324,7 +324,8 @@
   </nav>
 
   <!-- TAB 1: IDENTITY & SESSION -->
-  <section class="tc-card ss-pane" id="tab-general">
+  <div class="ss-pane" id="tab-general" style="display:grid;gap:18px">
+  <section class="tc-card">
     <div class="tc-card__head">
       <div class="tc-card__title">
         <h2>Institution Profile &amp; Academic Calendar</h2>
@@ -418,6 +419,69 @@
       </div>
     </form>
   </section>
+
+  <!-- OPTIONAL SCHOOL BYOK AI DOCUMENT IMPORTER -->
+  <section class="tc-card">
+    <div class="tc-card__head" style="cursor:pointer" onclick="toggleSchoolAiCard()">
+      <div class="tc-card__title">
+        <h2>AI Document Importer (Optional Free School Key)</h2>
+        <p id="ssAiSubtitle">
+          {% if school_settings.ai_key_configured and school_settings.ai_provider %}
+            Custom {{ school_settings.ai_provider|upper }} key active ({{ school_settings.ai_key_masked }})
+          {% else %}
+            Optional: plug in your school's own free Gemini, Groq, NVIDIA NIM, or OpenRouter key for scanned PDFs &amp; photos
+          {% endif %}
+        </p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="tc-pill" id="ssAiStatusPill">
+          {% if school_settings.ai_key_configured and school_settings.ai_provider %}Custom Key Active{% else %}Offline Local + Shared Pool{% endif %}
+        </span>
+        <button type="button" class="tc-btn tc-btn--secondary tc-btn--sm" id="ssAiToggleBtn">Configure</button>
+      </div>
+    </div>
+    <div id="ssAiBody" style="display:none">
+      <form id="schoolAiForm" onsubmit="event.preventDefault(); saveSchoolAiSettings(document.getElementById('saveSchoolAiBtn'));">
+        <div style="padding:22px;display:grid;gap:16px">
+          <p class="ss-help" style="margin:0;line-height:1.55">
+            Typed Word (.docx), digital PDF, Excel (.xlsx), CSV, and TXT question papers always extract 100% locally offline at $0 with no API key required.
+            Configure an optional free API key below if your teachers scan handwritten/photocopied exam sheets or use AI answer solving frequently.
+          </p>
+          <div class="ss-grid">
+            <div class="ss-field">
+              <label class="ss-label" for="ssAiProvider">AI Provider</label>
+              <select id="ssAiProvider" name="ai_provider" class="ss-select">
+                <option value="" {% if not school_settings.ai_provider %}selected{% endif %}>Use CogniTara Shared Free Pool (when online)</option>
+                <option value="gemini" {% if school_settings.ai_provider == 'gemini' %}selected{% endif %}>Google Gemini (Free AI Studio)</option>
+                <option value="groq" {% if school_settings.ai_provider == 'groq' %}selected{% endif %}>Groq (Free Fast Tier)</option>
+                <option value="nvidia" {% if school_settings.ai_provider == 'nvidia' %}selected{% endif %}>NVIDIA NIM (build.nvidia.com)</option>
+                <option value="openrouter" {% if school_settings.ai_provider == 'openrouter' %}selected{% endif %}>OpenRouter (Free Router)</option>
+              </select>
+            </div>
+            <div class="ss-field">
+              <label class="ss-label" for="ssAiModelOverride">Optional Model Override</label>
+              <input id="ssAiModelOverride" type="text" name="ai_model_override" class="ss-input tc-mono" value="{{ school_settings.ai_model_override or '' }}" placeholder="Leave blank for recommended default">
+            </div>
+            <div class="ss-field ss-field--full">
+              <label class="ss-label" for="ssAiApiKey">
+                API Key <span id="ssAiMaskedLabel" class="ss-help">{% if school_settings.ai_key_configured %}(Saved: {{ school_settings.ai_key_masked }}){% endif %}</span>
+              </label>
+              <input id="ssAiApiKey" type="password" name="ai_api_key" class="ss-input tc-mono" autocomplete="off" placeholder="{% if school_settings.ai_key_configured %}Leave blank to keep existing encrypted key{% else %}Paste your free API key (encrypted locally){% endif %}">
+            </div>
+          </div>
+          <div id="ssAiTestMsg" class="ss-help" style="display:none;padding:9px 12px;border-radius:8px;border:1px solid var(--tc-line-2);background:var(--tc-surface-2)"></div>
+        </div>
+        <div class="ss-foot">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" id="testSchoolAiBtn" class="tc-btn tc-btn--secondary" onclick="testSchoolAiConnection(this)">Test Connection</button>
+            <button type="button" id="clearSchoolAiBtn" class="tc-btn tc-btn--ghost" style="{% if not school_settings.ai_key_configured %}display:none{% endif %}" onclick="clearSchoolAiKey(this)">Clear Saved Key</button>
+          </div>
+          <button type="submit" id="saveSchoolAiBtn" class="tc-btn tc-btn--primary">{{ ico('i-save', 'ct-ico--sm') }}Save AI Key</button>
+        </div>
+      </form>
+    </div>
+  </section>
+  </div>
 
   <!-- TAB 2: CLASS NAMING PRESETS -->
   <section class="tc-card ss-pane" id="tab-classes" hidden>
@@ -965,7 +1029,7 @@
         method: "POST",
         data: data,
         triggerEl: btn,
-        loadingText: "Saving…",
+        loadingText: "Saving...",
         onSuccess: function (res) {
           syncSidebarBranding((res && res.branding) || {
             school_name: data.school_name,
@@ -974,6 +1038,107 @@
           });
         }
       });
+    }
+
+    function toggleSchoolAiCard() {
+      var body = document.getElementById("ssAiBody");
+      var btn = document.getElementById("ssAiToggleBtn");
+      if (!body) return;
+      var open = body.style.display === "none";
+      body.style.display = open ? "" : "none";
+      if (btn) btn.textContent = open ? "Hide" : "Configure";
+    }
+
+    function _syncAiUiState(provider, keyConfigured, keyMasked) {
+      var pill = document.getElementById("ssAiStatusPill");
+      var sub = document.getElementById("ssAiSubtitle");
+      var maskedLbl = document.getElementById("ssAiMaskedLabel");
+      var clearBtn = document.getElementById("clearSchoolAiBtn");
+      var keyInp = document.getElementById("ssAiApiKey");
+      if (pill) pill.textContent = (keyConfigured && provider) ? "Custom Key Active" : "Offline Local + Shared Pool";
+      if (sub) {
+        sub.textContent = (keyConfigured && provider)
+          ? ("Custom " + provider.toUpperCase() + " key active (" + (keyMasked || "encrypted") + ")")
+          : "Optional: plug in your school's own free Gemini, Groq, NVIDIA NIM, or OpenRouter key for scanned PDFs & photos";
+      }
+      if (maskedLbl) maskedLbl.textContent = keyConfigured ? ("(Saved: " + (keyMasked || "encrypted") + ")") : "";
+      if (clearBtn) clearBtn.style.display = keyConfigured ? "" : "none";
+      if (keyInp) {
+        keyInp.value = "";
+        keyInp.placeholder = keyConfigured ? "Leave blank to keep existing encrypted key" : "Paste your free API key (encrypted locally)";
+      }
+    }
+
+    async function saveSchoolAiSettings(btn) {
+      var prov = (document.getElementById("ssAiProvider") || {}).value || "";
+      var model = (document.getElementById("ssAiModelOverride") || {}).value || "";
+      var key = (document.getElementById("ssAiApiKey") || {}).value || "";
+      var data = {
+        ai_provider: prov,
+        ai_model_override: model,
+        ai_api_key: key
+      };
+      await CogniTaraActions.execute({
+        url: "/admin/school-settings/update",
+        method: "POST",
+        data: data,
+        triggerEl: btn,
+        loadingText: "Saving...",
+        onSuccess: function (res) {
+          _syncAiUiState(prov, Boolean(res && res.ai_key_configured), (res && res.ai_key_masked) || "");
+        }
+      });
+    }
+
+    async function clearSchoolAiKey(btn) {
+      await CogniTaraActions.execute({
+        url: "/admin/school-settings/update",
+        method: "POST",
+        data: { ai_clear_key: true },
+        triggerEl: btn,
+        loadingText: "Clearing...",
+        onSuccess: function () {
+          var provEl = document.getElementById("ssAiProvider");
+          var modEl = document.getElementById("ssAiModelOverride");
+          if (provEl) provEl.value = "";
+          if (modEl) modEl.value = "";
+          _syncAiUiState("", false, "");
+        }
+      });
+    }
+
+    async function testSchoolAiConnection(btn) {
+      var prov = (document.getElementById("ssAiProvider") || {}).value || "";
+      var model = (document.getElementById("ssAiModelOverride") || {}).value || "";
+      var key = (document.getElementById("ssAiApiKey") || {}).value || "";
+      var msgBox = document.getElementById("ssAiTestMsg");
+      if (!prov) {
+        if (window.CT && CT.toast) CT.toast("Select an AI provider first.", "bad");
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = "Testing..."; }
+      if (msgBox) { msgBox.style.display = "none"; }
+      try {
+        var res = await fetch("/admin/school-settings/test-ai", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": window.CSRF_TOKEN || (document.querySelector('meta[name="csrf-token"]') || {}).content || ""
+          },
+          body: JSON.stringify({ ai_provider: prov, ai_api_key: key, ai_model_override: model })
+        });
+        var d = await res.json();
+        if (msgBox) {
+          msgBox.style.display = "block";
+          msgBox.style.color = (res.ok && d.ok) ? "var(--tc-ink)" : "var(--tc-bad)";
+          msgBox.textContent = d.message || (d.ok ? "Connected." : "Connection failed.");
+        }
+        if (window.CT && CT.toast) CT.toast(d.message || (d.ok ? "Connected." : "Test failed."), (res.ok && d.ok) ? "ok" : "bad");
+      } catch (e) {
+        if (window.CT && CT.toast) CT.toast("Network error testing AI connection.", "bad");
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Test Connection"; }
+      }
     }
 
     async function saveGradingScheme(btn) {

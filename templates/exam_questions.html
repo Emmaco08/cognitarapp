@@ -12,6 +12,7 @@
     <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/cognitara-actions.js') }}"></script>
     <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=20261125_v9"></script>
+    <script src="{{ url_for('static', filename='js/cognitara-doc-importer.js') }}"></script>
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
@@ -604,11 +605,22 @@
             color: var(--ct-ink);
             font-size: 12.5px;
             display: none;
+            line-height: 1.5;
+        }
+        .imp-notice-box {
+            padding: 9px 12px;
+            border-radius: 9px;
+            border: 1px solid var(--ct-line-2);
+            background: var(--ct-surface-2);
+            color: var(--ct-ink-2);
+            font-size: 12px;
+            display: none;
+            line-height: 1.5;
         }
         .imp-preview-list {
             display: grid;
             gap: 9px;
-            max-height: 360px;
+            max-height: 410px;
             overflow-y: auto;
             padding-right: 2px;
         }
@@ -618,13 +630,18 @@
             border: 1px solid var(--ct-line);
             background: var(--ct-surface-2);
             display: grid;
-            gap: 6px;
+            gap: 7px;
+        }
+        .imp-preview-q.needs-ans {
+            border-style: dashed;
+            border-color: var(--ct-ink-3);
         }
         .imp-preview-meta {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 8px;
+            flex-wrap: wrap;
             font-family: var(--ct-mono);
             font-size: 11px;
             color: var(--ct-ink-3);
@@ -637,18 +654,51 @@
             color: var(--ct-ink-2);
         }
         .imp-preview-opt {
-            padding: 5px 8px;
-            border-radius: 6px;
+            padding: 6px 8px;
+            border-radius: 7px;
             border: 1px solid var(--ct-line);
             background: var(--ct-surface);
             color: var(--ct-ink-2);
             min-width: 0;
             overflow-x: auto;
+            text-align: left;
+            cursor: pointer;
+            font-size: 12px;
+            line-height: 1.45;
+            transition: border-color 140ms ease, color 140ms ease;
+        }
+        .imp-preview-opt:hover {
+            border-color: var(--ct-ink-3);
+            color: var(--ct-ink);
         }
         .imp-preview-opt.is-ans {
-            border-color: var(--ct-primary);
+            border: 1.5px solid var(--ct-primary);
             color: var(--ct-ink);
             font-weight: 660;
+        }
+        .imp-mini-btn {
+            border: 1px solid var(--ct-line-2);
+            background: var(--ct-surface);
+            color: var(--ct-ink-2);
+            border-radius: 6px;
+            padding: 2px 7px;
+            font-size: 11px;
+            font-weight: 620;
+            cursor: pointer;
+        }
+        .imp-mini-btn:hover {
+            border-color: var(--ct-primary);
+            color: var(--ct-ink);
+        }
+        .imp-edit-input {
+            width: 100%;
+            padding: 6px 9px;
+            border-radius: 7px;
+            border: 1px solid var(--ct-line-2);
+            background: var(--ct-surface);
+            color: var(--ct-ink);
+            font-size: 12.2px;
+            font-family: inherit;
         }
         .imp-preview-exp {
             font-size: 11.5px;
@@ -752,12 +802,12 @@
                     <span class="eq-count-pill" id="liveQuestionCount">{{ questions|length if questions else 0 }} {% if questions and questions|length == 1 %}question{% else %}questions{% endif %}</span>
                 </span>
                 <h1>{{ section.section_name }}</h1>
-                <p>Author questions with live KaTeX math preview, diagrams, or CSV import.</p>
+                <p>Author questions with live KaTeX math preview, diagrams, or Smart Document Import (PDF, Word, Excel, CSV, Photo).</p>
             </div>
             <div class="eq-head__actions">
                 <a href="/teacher/exam/{{ section.exam_id }}/settings" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Settings</a>
                 <button type="button" class="btn-secondary-eq" onclick="openCsvModal()">
-                    <i class="fas fa-file-csv"></i> Import CSV
+                    <i class="fas fa-file-import"></i> Smart Import (PDF / Word / CSV)
                 </button>
                 <button type="button" class="btn-add" onclick="openAddQuestionModal()"><i class="fas fa-plus"></i> Add Question</button>
             </div>
@@ -1327,42 +1377,46 @@
         });
     </script>
 
-    <!-- AI-Ready Import CSV Modal (1:1 parity with /teacher/import_exam) -->
+    <!-- Smart Document & CSV Question Importer Modal -->
     <div id="importCsvModal" class="modal fade" tabindex="-1" aria-labelledby="importCsvModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header" style="padding: 16px 22px; border-bottom: 1px solid var(--ct-line); background: var(--ct-surface);">
                     <div>
-                        <span class="eq-eyebrow" style="margin-bottom: 3px;">AI-Ready CSV Question Import</span>
+                        <span class="eq-eyebrow" style="margin-bottom: 3px;">Smart Document &amp; CSV Question Importer</span>
                         <h5 class="modal-title" id="importCsvModalTitle" style="font-weight:740; font-size:16.5px; color:var(--ct-ink); margin:0;">
-                            <i class="fas fa-file-csv me-2"></i>Import Questions into {{ section.section_name }}
+                            <i class="fas fa-file-import me-2"></i>Import Questions into {{ section.section_name }}
                         </h5>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
 
                 <div class="modal-body" style="padding: 18px 22px; background: var(--ct-bg);">
-                    <section class="imp-ai-card" aria-label="AI CSV Workflow">
+                    <section class="imp-ai-card" aria-label="Supported Document Formats">
                         <div class="imp-ai-top">
                             <div>
-                                <h6>How to generate questions with Gemini or ChatGPT</h6>
-                                <p>1. Click <strong>Copy AI Prompt</strong> (or download the sample CSV). 2. Paste into Gemini or ChatGPT and specify your topic and question count. 3. Upload the CSV file or paste the CSV text directly below.</p>
+                                <h6>Upload PDF, Word (.docx), Excel (.xlsx), CSV, TXT, RTF, or Photo</h6>
+                                <p>Typed documents extract 100% locally offline in under a second (including Word math equations &amp; embedded diagrams). Click <strong>Load into Box</strong> on any question to drop it straight into the Question Editor, or bulk-insert all questions at once.</p>
                             </div>
                             <div class="imp-ai-actions">
                                 <button type="button" class="btn-secondary-eq" id="secCopyAiPromptBtn" onclick="copySectionCsvAiPrompt()" style="padding:7px 12px; font-size:12.5px;">
-                                    <i class="fas fa-copy"></i> Copy AI Prompt (Gemini / ChatGPT)
+                                    <i class="fas fa-copy"></i> Copy AI Prompt
                                 </button>
                                 <button type="button" class="btn-add" onclick="downloadCsvQuestionTemplate()" style="padding:7px 12px; font-size:12.5px;">
-                                    <i class="fas fa-download"></i> Download Sample CSV
+                                    <i class="fas fa-download"></i> Sample CSV
                                 </button>
                             </div>
                         </div>
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-                            <div class="imp-schema-bar" style="flex:1 1 360px;" title="Accepted CSV column format">
-                                question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory
+                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                <span class="eq-count-pill">.pdf</span>
+                                <span class="eq-count-pill">.docx (OMML Math + Diagrams)</span>
+                                <span class="eq-count-pill">.xlsx / .csv</span>
+                                <span class="eq-count-pill">.txt / .rtf</span>
+                                <span class="eq-count-pill">JPG / PNG Scan</span>
                             </div>
                             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                                <span class="eq-count-pill" style="gap:4px;">LaTeX Math <code style="font-size:10.5px;background:transparent;padding:0;color:inherit;">$...$</code></span>
+                                <span class="eq-count-pill" style="gap:4px;">KaTeX <code style="font-size:10.5px;background:transparent;padding:0;color:inherit;">$...$</code></span>
                                 <span class="eq-count-pill" style="gap:4px;">Chemistry <code style="font-size:10.5px;background:transparent;padding:0;color:inherit;">$\ce{...}$</code></span>
                             </div>
                         </div>
@@ -1372,60 +1426,70 @@
                         <div class="imp-pane-card">
                             <div class="imp-pane-head">
                                 <div>
-                                    <h6>Upload or Paste CSV</h6>
-                                    <p>Supports code-fenced AI output, Excel, and Google Sheets CSVs</p>
+                                    <h6>Upload Any Document or Paste Text</h6>
+                                    <p>Zero manual formatting required</p>
                                 </div>
                                 <div class="imp-mode-tabs" role="tablist">
-                                    <button type="button" class="imp-mode-tab is-active" id="secTabUploadCsv" onclick="setSecCsvMode('file')">Upload CSV File</button>
-                                    <button type="button" class="imp-mode-tab" id="secTabPasteCsv" onclick="setSecCsvMode('paste')">Paste CSV Text</button>
+                                    <button type="button" class="imp-mode-tab is-active" id="secTabUploadCsv" onclick="setSecCsvMode('file')">Upload File</button>
+                                    <button type="button" class="imp-mode-tab" id="secTabPasteCsv" onclick="setSecCsvMode('paste')">Paste Text / CSV</button>
                                 </div>
                             </div>
 
                             <div id="secCsvFilePane">
                                 <label class="imp-dropzone" id="secCsvDropzone" for="csvFileInput">
-                                    <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none">
+                                    <input type="file" id="csvFileInput" accept=".pdf,.docx,.xlsx,.csv,.txt,.rtf,.md,.png,.jpg,.jpeg,.webp,application/pdf,image/*" style="display:none">
                                     <i class="fas fa-cloud-upload-alt" style="font-size:24px; color:var(--ct-ink-2);"></i>
-                                    <strong id="secCsvFileLabel" style="font-size:13.5px; color:var(--ct-ink);">Click or drag your .csv file here</strong>
-                                    <span style="font-size:11.8px; color:var(--ct-ink-3);">Columns: question, option_a, option_b, option_c, option_d, correct_answer, explanation, mandatory</span>
+                                    <strong id="secCsvFileLabel" style="font-size:13.5px; color:var(--ct-ink);">Click or drag PDF, Word (.docx), Excel, CSV, TXT, or photo</strong>
+                                    <span id="secCsvFileSub" style="font-size:11.8px; color:var(--ct-ink-3);">Digital docs extract locally offline. Scanned sheets use free Vision AI when online.</span>
                                 </label>
                             </div>
 
                             <div id="secCsvPastePane" style="display:none;">
                                 <label for="secCsvTextInput" style="font-weight:620; font-size:12px; color:var(--ct-ink-2); margin-bottom:6px; display:block;">
-                                    Paste CSV output from Gemini, ChatGPT, Excel, or Google Sheets
+                                    Paste numbered exam questions (1. ... A. B. C. D.) or CSV rows
                                 </label>
-                                <textarea id="secCsvTextInput" class="imp-paste-area" placeholder="question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory&#10;&quot;Solve for $x$: $2x + 4 = 10$&quot;,&quot;2&quot;,&quot;3&quot;,&quot;4&quot;,&quot;5&quot;,&quot;B&quot;,&quot;$2x = 6$ so $x = 3$&quot;,&quot;no&quot;"></textarea>
+                                <textarea id="secCsvTextInput" class="imp-paste-area" placeholder="1. Solve for $x$: $2x + 4 = 10$&#10;A. 2&#10;B. 3&#10;C. 4&#10;D. 5&#10;Answer: B&#10;&#10;Or paste CSV rows directly..."></textarea>
                             </div>
 
                             <div id="secCsvErrorBox" class="imp-error-box" role="alert"></div>
+                            <div id="secCsvNoticeBox" class="imp-notice-box" role="status"></div>
                         </div>
 
                         <div class="imp-pane-card">
                             <div class="imp-pane-head">
                                 <div>
-                                    <h6>Live Parsed Preview</h6>
-                                    <p id="secPreviewSubtitle">Upload or paste CSV to inspect questions before saving</p>
+                                    <h6>Extracted Preview &amp; Quick Editor</h6>
+                                    <p id="secPreviewSubtitle">Upload any document or paste questions to preview &amp; edit</p>
                                 </div>
-                                <span class="eq-count-pill" id="parsedCountPill" style="gap:4px;"><span id="parsedCount">0</span><span>questions</span></span>
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <span class="eq-count-pill" id="secSourcePill" style="display:none;"></span>
+                                    <span class="eq-count-pill" id="parsedCountPill" style="gap:4px;"><span id="parsedCount">0</span><span>questions</span></span>
+                                    <button type="button" class="btn-secondary-eq" id="secAiCleanupBtn" style="display:none;padding:4px 10px;font-size:11.5px;" onclick="runSecAiCleanup()">
+                                        <i class="fas fa-magic"></i> <span id="secAiCleanupLabel">AI Clean-Up / Solve</span>
+                                    </button>
+                                </div>
                             </div>
 
                             <div id="csvPreviewSection">
                                 <div id="csvPreviewList" class="imp-preview-list">
-                                    <p style="margin:0; font-size:12.5px; color:var(--ct-ink-3); padding:10px 2px;">
-                                        No CSV loaded yet. Copy the AI Prompt for Gemini or ChatGPT, download the sample CSV, or paste CSV rows to preview rendered math equations here.
+                                    <p style="margin:0; font-size:12.5px; color:var(--ct-ink-3); padding:10px 2px; line-height:1.55;">
+                                        No document loaded yet. Drop a PDF, Word exam sheet, Excel workbook, CSV, or phone photo to preview rendered math, toggle answers, load any question straight into the Question Box, or bulk-insert all questions.
                                     </p>
+                                </div>
+                                <div id="secShowAllWrap" style="display:none; margin-top:8px;">
+                                    <button type="button" class="btn-secondary-eq" id="secShowAllBtn" style="padding:5px 11px; font-size:11.8px;" onclick="toggleSecShowAll()">Show All Questions</button>
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="modal-footer" style="padding: 13px 22px; background: var(--ct-surface); border-top: 1px solid var(--ct-line); display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size:12px; color:var(--ct-ink-3);">Questions will be appended to <strong>{{ section.section_name }}</strong></span>
+                <div class="modal-footer" style="padding: 13px 22px; background: var(--ct-surface); border-top: 1px solid var(--ct-line); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <span style="font-size:12px; color:var(--ct-ink-3);">Questions will be inserted into <strong>{{ section.section_name }}</strong></span>
                     <div style="display:flex; gap:8px;">
                         <button type="button" class="btn-secondary-eq" data-bs-dismiss="modal">Cancel</button>
                         <button type="button" class="btn-add" id="confirmCsvImportBtn" onclick="submitCsvImport()" disabled>
-                            <i class="fas fa-check"></i> <span id="confirmCsvImportLabel">Import Questions</span>
+                            <i class="fas fa-check"></i> <span id="confirmCsvImportLabel">Insert Questions</span>
                         </button>
                     </div>
                 </div>
@@ -1434,8 +1498,13 @@
     </div>
 <script>
         var secCsvMode = 'file';
-        var parsedCsvFile = null;
-        var parsedCsvCount = 0;
+        var secParsedQuestions = [];
+        var secLastRawText = '';
+        var secLastImages = [];
+        var secLastFilename = '';
+        var secEditingIdx = -1;
+        var secShowAll = false;
+        var secAiBusy = false;
         var secCsvPasteTimer = null;
 
         var SEC_CSV_AI_PROMPT = [
@@ -1458,15 +1527,14 @@
 
         function openCsvModal() {
             var modalEl = document.getElementById('importCsvModal');
-            var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-            modal.show();
+            var csvModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            csvModal.show();
         }
 
         async function copySectionCsvAiPrompt() {
             try {
                 await navigator.clipboard.writeText(SEC_CSV_AI_PROMPT);
                 if (window.CT && CT.toast) CT.toast('AI prompt copied. Paste it into Gemini or ChatGPT.', 'ok');
-                else Swal.fire({ icon: 'success', title: 'AI Prompt Copied', text: 'Paste it into Gemini or ChatGPT.', timer: 1600, showConfirmButton: false });
             } catch (e) {
                 var ta = document.createElement('textarea');
                 ta.value = SEC_CSV_AI_PROMPT;
@@ -1481,9 +1549,9 @@
         function downloadCsvQuestionTemplate() {
             var csvContent = [
                 'question,option_a,option_b,option_c,option_d,correct_answer,explanation,mandatory',
-                '"Solve for $x$: $\\frac{x}{2} + 5 = 11$","10","12","14","16","B","Subtract 5: $\\frac{x}{2} = 6 \\implies x = 12$","no"',
-                '"What is the derivative of $f(x) = \\sqrt{x}$?","$\\frac{1}{2\\sqrt{x}}$","$\\frac{1}{\\sqrt{x}}$","$2\\sqrt{x}$","$\\frac{1}{2x}$","A","Using power rule: $\\frac{d}{dx} x^{1/2} = \\frac{1}{2\\sqrt{x}}$","yes"',
-                '"Balance the reaction: $\\ce{2H2 + O2 -> 2H2O}$. How many moles of $\\ce{H2O}$ form from 2 moles of $\\ce{H2}$?","1 mole","2 moles","3 moles","4 moles","B","The stoichiometric ratio between $\\ce{H2}$ and $\\ce{H2O}$ is 1:1.","no"'
+                '"Solve for $x$: $2x + 6 = 14$","3","4","5","6","B","Subtract 6 to get $2x = 8$, then divide by 2.","no"',
+                '"Factorize $x^2 - 9$ completely.","$(x - 3)(x + 3)$","$(x - 3)^2$","$(x + 3)^2$","$x(x - 9)$","A","Difference of two squares: $a^2 - b^2 = (a - b)(a + b)$.","yes"',
+                '"What is the chemical formula for water?","$\\ce{CO2}$","$\\ce{H2O}$","$\\ce{NaCl}$","$\\ce{O2}$","B","Water consists of two hydrogen atoms and one oxygen atom.","no"'
             ].join('\n');
             var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             var link = document.createElement('a');
@@ -1494,211 +1562,367 @@
             document.body.removeChild(link);
         }
 
+        function showSecCsvError(msg) {
+            var box = document.getElementById('secCsvErrorBox');
+            if (!box) return;
+            if (!msg) { box.style.display = 'none'; box.textContent = ''; }
+            else { box.style.display = 'block'; box.textContent = msg; }
+        }
+
+        function showSecCsvNotice(msg) {
+            var box = document.getElementById('secCsvNoticeBox');
+            if (!box) return;
+            if (!msg) { box.style.display = 'none'; box.textContent = ''; }
+            else { box.style.display = 'block'; box.textContent = msg; }
+        }
+
+        function escSecHtml(s) {
+            return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function escSecMath(s) {
+            var normalized = String(s || '').replace(
+                /\\\\(frac|dfrac|tfrac|sqrt|ce|times|div|pm|mp|cdot|sum|int|lim|sin|cos|tan|sec|csc|cot|log|ln|pi|theta|alpha|beta|gamma|delta|lambda|mu|sigma|omega|infty|le|leq|ge|geq|ne|neq|approx|equiv|rightarrow|leftarrow|leftrightarrow|to|left|right|text|mathbf|mathrm|vec|hat|bar|overline|underline|binom|begin|end|matrix|pmatrix|bmatrix|vmatrix|cases|quad|qquad|circ|angle|triangle|perp|parallel)/g,
+                '\\$1'
+            );
+            return escSecHtml(normalized);
+        }
+
+        function normalizeSecQuestion(q) {
+            var ansRaw = String((q && (q.answer || q.correct_answer || q.correct)) || 'A').trim().toUpperCase();
+            var ans = 'A';
+            if (ansRaw === 'B' || ansRaw === '2') ans = 'B';
+            else if (ansRaw === 'C' || ansRaw === '3') ans = 'C';
+            else if (ansRaw === 'D' || ansRaw === '4') ans = 'D';
+            return {
+                question: String((q && (q.question || q.text)) || '').trim(),
+                option1: String((q && (q.option1 || q.opt1 || q.a || q.A)) || '').trim(),
+                option2: String((q && (q.option2 || q.opt2 || q.b || q.B)) || '').trim(),
+                option3: String((q && (q.option3 || q.opt3 || q.c || q.C)) || '').trim(),
+                option4: String((q && (q.option4 || q.opt4 || q.d || q.D)) || '').trim(),
+                answer: ans,
+                answer_detected: q && q.answer_detected !== undefined ? Boolean(q.answer_detected) : true,
+                explanation: String((q && q.explanation) || '').trim(),
+                mandatory: Boolean(q && q.mandatory),
+                image_data: (q && q.image_data) || ''
+            };
+        }
+
+        function updateSecSourcePill(data) {
+            var pill = document.getElementById('secSourcePill');
+            if (!pill) return;
+            if (!data) { pill.style.display = 'none'; return; }
+            var label = '';
+            if (data.ai_used) {
+                label = 'AI Rescue (' + (data.ai_provider || 'Free Pool') + ')';
+            } else if (data.source_mode) {
+                var map = {
+                    local_docx: 'Offline Word',
+                    local_pdf: 'Offline PDF',
+                    local_xlsx: 'Offline Excel',
+                    local_csv: 'Offline CSV',
+                    local_text: 'Offline Smart Text',
+                    local_rtf: 'Offline RTF',
+                    scan_needs_ai: 'Scan Detected'
+                };
+                label = map[data.source_mode] || 'Offline Extract';
+            }
+            if (label) { pill.textContent = label; pill.style.display = ''; }
+            else { pill.style.display = 'none'; }
+        }
+
+        function refreshSecAiBtn() {
+            var btn = document.getElementById('secAiCleanupBtn');
+            if (!btn) return;
+            var hasSrc = Boolean((secLastRawText && secLastRawText.trim()) || (secLastImages && secLastImages.length));
+            btn.style.display = hasSrc ? '' : 'none';
+            btn.disabled = secAiBusy;
+            var lbl = document.getElementById('secAiCleanupLabel');
+            if (lbl) lbl.textContent = secAiBusy ? 'AI Cleaning...' : 'AI Clean-Up / Solve';
+        }
+
+        function resetSecCsvPreview() {
+            secParsedQuestions = [];
+            secEditingIdx = -1;
+            secShowAll = false;
+            secLastRawText = '';
+            secLastImages = [];
+            updateSecSourcePill(null);
+            refreshSecAiBtn();
+            document.getElementById('parsedCount').textContent = '0';
+            document.getElementById('secPreviewSubtitle').textContent = 'Upload any document or paste questions to preview & edit';
+            document.getElementById('csvPreviewList').innerHTML = '<p style="margin:0; font-size:12.5px; color:var(--ct-ink-3); padding:10px 2px; line-height:1.55;">No document loaded yet. Drop a PDF, Word (.docx), Excel (.xlsx), CSV, TXT, or photo to preview questions here.</p>';
+            document.getElementById('secShowAllWrap').style.display = 'none';
+            document.getElementById('confirmCsvImportBtn').disabled = true;
+            document.getElementById('confirmCsvImportLabel').textContent = 'Insert Questions';
+        }
+
         function setSecCsvMode(mode) {
             secCsvMode = mode;
             document.getElementById('secTabUploadCsv').classList.toggle('is-active', mode === 'file');
             document.getElementById('secTabPasteCsv').classList.toggle('is-active', mode === 'paste');
             document.getElementById('secCsvFilePane').style.display = mode === 'file' ? '' : 'none';
             document.getElementById('secCsvPastePane').style.display = mode === 'paste' ? '' : 'none';
-            if (mode === 'paste') {
-                parseSecCsvPreview(document.getElementById('secCsvTextInput').value);
-            } else if (parsedCsvFile) {
-                previewCsvFile(parsedCsvFile);
-            } else {
-                resetSecCsvPreview();
-            }
-        }
-
-        function showSecCsvError(msg) {
-            var box = document.getElementById('secCsvErrorBox');
-            if (!box) return;
-            if (!msg) {
-                box.style.display = 'none';
-                box.textContent = '';
-            } else {
-                box.style.display = 'block';
-                box.textContent = msg;
-            }
-        }
-
-        function resetSecCsvPreview() {
-            parsedCsvCount = 0;
-            document.getElementById('parsedCountPill').innerHTML = '<span id="parsedCount">0</span><span>questions</span>';
-            document.getElementById('secPreviewSubtitle').textContent = 'Upload or paste CSV to inspect questions before saving';
-            document.getElementById('csvPreviewList').innerHTML = '<p style="margin:0; font-size:12.5px; color:var(--ct-ink-3); padding:10px 2px;">No CSV loaded yet. Upload a CSV file or paste CSV rows to preview.</p>';
-            document.getElementById('confirmCsvImportBtn').disabled = true;
-            document.getElementById('confirmCsvImportLabel').textContent = 'Import Questions';
-        }
-
-        function stripSecCodeFence(raw) {
-            var t = String(raw || '').trim();
-            if (t.startsWith('```')) {
-                var lines = t.split(/\r?\n/);
-                if (lines.length && lines[0].trim().startsWith('```')) lines.shift();
-                if (lines.length && lines[lines.length - 1].trim().startsWith('```')) lines.pop();
-                return lines.join('\n').trim();
-            }
-            return t;
-        }
-
-        function parseCsvText(raw) {
-            var text = stripSecCodeFence(raw);
-            var p = [];
-            var row = [''];
-            var inQuotes = false;
-            for (var i = 0; i < text.length; i++) {
-                var c = text[i];
-                var next = text[i + 1];
-                if (c === '"') {
-                    if (inQuotes && next === '"') { row[row.length - 1] += '"'; i++; }
-                    else { inQuotes = !inQuotes; }
-                } else if (c === ',' && !inQuotes) {
-                    row.push('');
-                } else if ((c === '\r' || c === '\n') && !inQuotes) {
-                    if (c === '\r' && next === '\n') i++;
-                    if (row.some(function(cell) { return cell.trim() !== ''; })) p.push(row);
-                    row = [''];
-                } else {
-                    row[row.length - 1] += c;
-                }
-            }
-            if (row.some(function(cell) { return cell.trim() !== ''; })) p.push(row);
-            return p;
-        }
-
-        function escapeHtml(str) {
-            if (!str) return '';
-            var d = document.createElement('div');
-            d.textContent = str;
-            return d.innerHTML;
-        }
-
-        function normSecMath(val) {
-            return String(val || '').replace(
-                /\\\\(frac|dfrac|tfrac|sqrt|ce|times|div|pm|mp|cdot|sum|int|lim|sin|cos|tan|sec|csc|cot|log|ln|pi|theta|alpha|beta|gamma|delta|lambda|mu|sigma|omega|infty|le|leq|ge|geq|ne|neq|approx|equiv|implies|Rightarrow|Leftarrow|rightarrow|leftarrow|leftrightarrow|to|left|right|text|mathbf|mathrm|vec|hat|bar|overline|underline|binom|begin|end|matrix|pmatrix|bmatrix|vmatrix|cases|quad|qquad|circ|angle|triangle|perp|parallel)/g,
-                '\\$1'
-            );
-        }
-
-        function parseSecCsvPreview(text) {
             showSecCsvError('');
-            if (!text || !text.trim()) {
+            showSecCsvNotice('');
+            if (mode === 'paste') {
+                var val = (document.getElementById('secCsvTextInput') || {}).value || '';
+                if (val.trim()) parseSecPastedText(val);
+                else resetSecCsvPreview();
+            } else if (!secParsedQuestions.length) {
                 resetSecCsvPreview();
-                return;
             }
-            var rows = parseCsvText(text);
-            if (!rows.length) {
-                resetSecCsvPreview();
-                showSecCsvError('CSV appears to be empty.');
-                return;
-            }
-            var hdr = rows[0].map(function(h) { return h.trim().toLowerCase().replace(/\s+/g, '_'); });
-            var hasHdr = hdr.some(function(h) { return h.includes('question') || h === 'q'; });
-            var dataRows = hasHdr ? rows.slice(1) : rows;
+        }
 
-            var colMap = { question: 0, option1: 1, option2: 2, option3: 3, option4: 4, answer: 5, explanation: 6, mandatory: -1 };
-            if (hasHdr) {
-                hdr.forEach(function(h, idx) {
-                    if (h.includes('question') || h === 'q') colMap.question = idx;
-                    else if (['option_a', 'option1', 'opt_a', 'opt1', 'a'].includes(h) || h.includes('option_1')) colMap.option1 = idx;
-                    else if (['option_b', 'option2', 'opt_b', 'opt2', 'b'].includes(h) || h.includes('option_2')) colMap.option2 = idx;
-                    else if (['option_c', 'option3', 'opt_c', 'opt3', 'c'].includes(h) || h.includes('option_3')) colMap.option3 = idx;
-                    else if (['option_d', 'option4', 'opt_d', 'opt4', 'd'].includes(h) || h.includes('option_4')) colMap.option4 = idx;
-                    else if (h.includes('answer') || h.includes('ans') || h.includes('correct')) colMap.answer = idx;
-                    else if (h.includes('explanation') || h.includes('exp') || h.includes('hint')) colMap.explanation = idx;
-                    else if (h.includes('mandatory') || h.includes('required')) colMap.mandatory = idx;
-                });
-            }
-
-            var items = [];
-            dataRows.forEach(function(r) {
-                var gv = function(k) {
-                    var i = colMap[k];
-                    return i !== undefined && i >= 0 && i < r.length ? normSecMath(r[i].trim()) : '';
-                };
-                var qText = gv('question');
-                var o1 = gv('option1'), o2 = gv('option2'), o3 = gv('option3'), o4 = gv('option4');
-                if (!qText || (!o1 && !o2)) return;
-                var ansRaw = gv('answer');
-                var clean = ansRaw.toUpperCase().replace('OPTION ', '').replace('OPT ', '').trim();
-                var ansIdx = 1;
-                if (clean === '2' || clean === 'B' || (o2 && ansRaw.toLowerCase() === o2.toLowerCase())) ansIdx = 2;
-                else if (clean === '3' || clean === 'C' || (o3 && ansRaw.toLowerCase() === o3.toLowerCase())) ansIdx = 3;
-                else if (clean === '4' || clean === 'D' || (o4 && ansRaw.toLowerCase() === o4.toLowerCase())) ansIdx = 4;
-                var mandRaw = colMap.mandatory >= 0 && colMap.mandatory < r.length ? r[colMap.mandatory].trim().toLowerCase() : '';
-                items.push({
-                    question: qText,
-                    opt1: o1,
-                    opt2: o2,
-                    opt3: o3,
-                    opt4: o4,
-                    ansIdx: ansIdx,
-                    explanation: gv('explanation'),
-                    mandatory: ['1', 'true', 'yes', 'y', 'mandatory'].includes(mandRaw)
-                });
+        function renderSecCsvPreview() {
+            var items = secParsedQuestions;
+            var missing = 0;
+            var diagrams = 0;
+            items.forEach(function(q) {
+                if (!q.answer_detected) missing++;
+                if (q.image_data) diagrams++;
             });
 
+            document.getElementById('parsedCount').textContent = String(items.length);
+            var parts = [];
+            if (items.length) parts.push('Click any option A-D to set answer');
+            if (diagrams) parts.push(diagrams + ' diagram' + (diagrams === 1 ? '' : 's'));
+            if (missing) parts.push(missing + ' need answer');
+            document.getElementById('secPreviewSubtitle').textContent = items.length ? parts.join(' · ') : 'No valid questions extracted yet';
+
+            var previewList = document.getElementById('csvPreviewList');
             if (!items.length) {
-                resetSecCsvPreview();
-                showSecCsvError('No valid questions detected. Ensure each row has question, option_a, option_b, option_c, option_d, and correct_answer.');
+                previewList.innerHTML = '<p style="margin:0; font-size:12.5px; color:var(--ct-ink-3); padding:10px 2px;">No questions extracted yet. Try AI Clean-Up or upload another file.</p>';
+                document.getElementById('secShowAllWrap').style.display = 'none';
+                document.getElementById('confirmCsvImportBtn').disabled = true;
+                document.getElementById('confirmCsvImportLabel').textContent = 'Insert Questions';
                 return;
             }
 
-            parsedCsvCount = items.length;
-            var previewList = document.getElementById('csvPreviewList');
-            var shown = items.slice(0, 15);
-            previewList.innerHTML = shown.map(function(q, idx) {
+            var slice = secShowAll ? items : items.slice(0, 12);
+            previewList.innerHTML = slice.map(function(q, idx) {
                 var opts = [
-                    { k: 'A', v: q.opt1, ok: q.ansIdx === 1 },
-                    { k: 'B', v: q.opt2, ok: q.ansIdx === 2 },
-                    { k: 'C', v: q.opt3, ok: q.ansIdx === 3 },
-                    { k: 'D', v: q.opt4, ok: q.ansIdx === 4 }
+                    { k: 'A', f: 'option1', v: q.option1 },
+                    { k: 'B', f: 'option2', v: q.option2 },
+                    { k: 'C', f: 'option3', v: q.option3 },
+                    { k: 'D', f: 'option4', v: q.option4 }
                 ];
-                var mandTag = q.mandatory ? ' · <strong>Mandatory</strong>' : '';
-                var expHtml = q.explanation
-                    ? '<div class="imp-preview-exp"><strong>Explanation:</strong> ' + escapeHtml(q.explanation) + '</div>'
+                var isEd = secEditingIdx === idx;
+                var bodyHtml = isEd
+                    ? ('<div style="display:grid;gap:6px;">' +
+                        '<textarea rows="2" class="imp-edit-input" oninput="updateSecParsedField(' + idx + ',\'question\',this.value)">' + escSecHtml(q.question) + '</textarea>' +
+                        '<div class="imp-preview-opts">' + opts.map(function(o) {
+                            return '<input class="imp-edit-input" placeholder="Option ' + o.k + '" value="' + escSecHtml(o.v) + '" oninput="updateSecParsedField(' + idx + ',\'' + o.f + '\',this.value)">';
+                        }).join('') + '</div></div>')
+                    : ('<div style="font-size:13px; font-weight:600; color:var(--ct-ink); line-height:1.48; overflow-x:auto;">' + escSecMath(q.question) + '</div>');
+
+                var imgHtml = q.image_data
+                    ? ('<div style="display:flex;align-items:center;gap:8px;">' +
+                        '<img src="' + escSecHtml(q.image_data) + '" alt="Diagram Q' + (idx + 1) + '" style="max-height:80px;max-width:150px;border-radius:7px;border:1px solid var(--ct-line);background:#fff;object-fit:contain;">' +
+                        '<button type="button" class="imp-mini-btn" onclick="removeSecParsedDiagram(' + idx + ')">Remove Diagram</button></div>')
                     : '';
-                return '<div class="imp-preview-q">' +
-                    '<div class="imp-preview-meta"><span>Q' + (idx + 1) + mandTag + '</span><span>Answer: ' + ['A', 'B', 'C', 'D'][q.ansIdx - 1] + '</span></div>' +
-                    '<div style="font-size:13px; font-weight:620; color:var(--ct-ink); overflow-x:auto;">' + escapeHtml(q.question) + '</div>' +
-                    '<div class="imp-preview-opts">' + opts.map(function(o) {
-                        return '<div class="imp-preview-opt' + (o.ok ? ' is-ans' : '') + '"><strong>' + o.k + '.</strong> ' + escapeHtml(o.v) + '</div>';
-                    }).join('') + '</div>' +
-                    expHtml +
+
+                var optsHtml = '<div class="imp-preview-opts">' + opts.filter(function(o) { return o.v; }).map(function(o) {
+                    var ok = q.answer === o.k;
+                    return '<button type="button" class="imp-preview-opt' + (ok ? ' is-ans' : '') + '" title="Click to mark as correct answer" onclick="setSecParsedAnswer(' + idx + ',\'' + o.k + '\')"><strong>' + o.k + '.</strong> ' + escSecMath(o.v) + '</button>';
+                }).join('') + '</div>';
+
+                var expHtml = q.explanation
+                    ? '<div class="imp-preview-exp"><strong>Note:</strong> ' + escSecMath(q.explanation) + '</div>'
+                    : '';
+
+                return '<div class="imp-preview-q' + (q.answer_detected ? '' : ' needs-ans') + '">' +
+                    '<div class="imp-preview-meta">' +
+                        '<span>Q' + (idx + 1) + (q.mandatory ? ' · Mandatory' : '') + (q.answer_detected ? ' · Ans: ' + q.answer : ' · Confirm answer') + '</span>' +
+                        '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
+                            '<button type="button" class="imp-mini-btn" onclick="loadParsedIntoQuestionBox(' + idx + ')" title="Load this question straight into the Add Question box">Load into Box</button>' +
+                            '<button type="button" class="imp-mini-btn" onclick="toggleSecEditParsed(' + idx + ')">' + (isEd ? 'Done' : 'Edit') + '</button>' +
+                            '<button type="button" class="imp-mini-btn" onclick="removeSecParsedQuestion(' + idx + ')">Remove</button>' +
+                        '</div>' +
+                    '</div>' +
+                    bodyHtml + imgHtml + optsHtml + expHtml +
                 '</div>';
             }).join('');
 
-            document.getElementById('parsedCountPill').innerHTML = '<span id="parsedCount">' + items.length + '</span><span>' + (items.length === 1 ? 'question' : 'questions') + '</span>';
-            document.getElementById('secPreviewSubtitle').textContent = items.length > shown.length
-                ? ('Showing first ' + shown.length + ' of ' + items.length + ' parsed questions')
-                : ('Ready to import ' + items.length + (items.length === 1 ? ' question' : ' questions'));
-            document.getElementById('confirmCsvImportBtn').disabled = false;
-            document.getElementById('confirmCsvImportLabel').textContent = 'Import ' + items.length + (items.length === 1 ? ' Question' : ' Questions');
+            if (window.CogniTaraDocImporter) {
+                window.CogniTaraDocImporter.renderMath(previewList);
+            }
 
-            if (typeof renderMathInElement === 'function') {
-                renderMathInElement(previewList, {
-                    delimiters: [
-                        { left: '$$', right: '$$', display: true },
-                        { left: '$', right: '$', display: false },
-                        { left: '\\(', right: '\\)', display: false },
-                        { left: '\\[', right: '\\]', display: true }
-                    ],
-                    throwOnError: false,
-                    strict: false
-                });
+            var wrap = document.getElementById('secShowAllWrap');
+            if (items.length > 12) {
+                wrap.style.display = '';
+                document.getElementById('secShowAllBtn').textContent = secShowAll ? 'Show First 12 Questions' : ('Show All ' + items.length + ' Questions');
+            } else {
+                wrap.style.display = 'none';
+            }
+
+            document.getElementById('confirmCsvImportBtn').disabled = false;
+            document.getElementById('confirmCsvImportLabel').textContent = 'Insert ' + items.length + (items.length === 1 ? ' Question' : ' Questions');
+        }
+
+        function setSecParsedAnswer(idx, letter) {
+            if (!secParsedQuestions[idx]) return;
+            secParsedQuestions[idx].answer = letter;
+            secParsedQuestions[idx].answer_detected = true;
+            renderSecCsvPreview();
+        }
+        function toggleSecEditParsed(idx) {
+            secEditingIdx = secEditingIdx === idx ? -1 : idx;
+            renderSecCsvPreview();
+        }
+        function updateSecParsedField(idx, field, val) {
+            if (!secParsedQuestions[idx]) return;
+            secParsedQuestions[idx][field] = val;
+        }
+        function removeSecParsedDiagram(idx) {
+            if (!secParsedQuestions[idx]) return;
+            secParsedQuestions[idx].image_data = '';
+            renderSecCsvPreview();
+        }
+        function removeSecParsedQuestion(idx) {
+            secParsedQuestions.splice(idx, 1);
+            if (secEditingIdx === idx) secEditingIdx = -1;
+            renderSecCsvPreview();
+        }
+        function toggleSecShowAll() {
+            secShowAll = !secShowAll;
+            renderSecCsvPreview();
+        }
+
+        function loadParsedIntoQuestionBox(idx) {
+            var q = secParsedQuestions[idx];
+            if (!q) return;
+            var csvModalEl = document.getElementById('importCsvModal');
+            var csvInst = bootstrap.Modal.getInstance(csvModalEl);
+            if (csvInst) csvInst.hide();
+            setTimeout(function() {
+                openAddQuestionModal();
+                var qEl = E('qEditor');
+                var aEl = E('optA');
+                var bEl = E('optB');
+                var cEl = E('optC');
+                var dEl = E('optD');
+                if (qEl) qEl.textContent = q.question || '';
+                if (aEl) aEl.textContent = q.option1 || '';
+                if (bEl) bEl.textContent = q.option2 || '';
+                if (cEl) cEl.textContent = q.option3 || '';
+                if (dEl) dEl.textContent = q.option4 || '';
+                var expH = E('expEditorHidden');
+                if (expH) expH.value = q.explanation || '';
+                var mandChk = document.querySelector('#addQuestionForm input[name="mandatory"]');
+                if (mandChk) mandChk.checked = Boolean(q.mandatory);
+                var ansNum = { A: '1', B: '2', C: '3', D: '4' }[q.answer] || '1';
+                selectCorrectOption(ansNum);
+                editors.forEach(function(id) { updateHidden(id); });
+                updateLivePreview();
+                if (window.CT && CT.toast) CT.toast('Loaded Q' + (idx + 1) + ' into the Question Box.', 'ok');
+            }, 220);
+        }
+
+        function applySecBackendResponse(data) {
+            var list = Array.isArray(data.questions)
+                ? data.questions.map(normalizeSecQuestion).filter(function(q) { return q.question && (q.option1 || q.option2); })
+                : [];
+            if (data.ai_used && secParsedQuestions.length) {
+                for (var i = 0; i < list.length; i++) {
+                    if (!list[i].image_data && i < secParsedQuestions.length && secParsedQuestions[i].image_data) {
+                        list[i].image_data = secParsedQuestions[i].image_data;
+                    }
+                }
+            }
+            secParsedQuestions = list;
+            secEditingIdx = -1;
+            if (data.raw_text !== undefined) secLastRawText = data.raw_text || '';
+            if (Array.isArray(data._images) && data._images.length) secLastImages = data._images;
+            updateSecSourcePill(data);
+            refreshSecAiBtn();
+            renderSecCsvPreview();
+
+            if (data.ai_error) {
+                showSecCsvNotice(data.ai_error);
+                showSecCsvError('');
+            } else if (!list.length) {
+                showSecCsvError('No multiple-choice questions were detected yet. Click AI Clean-Up or check that options are labeled A, B, C, D.');
+                showSecCsvNotice('');
+            } else {
+                var missing = list.filter(function(q) { return !q.answer_detected; }).length;
+                showSecCsvError('');
+                showSecCsvNotice(missing > 0 ? (missing + ' question(s) have no marked answer yet. Click A-D or click AI Clean-Up / Solve.') : '');
             }
         }
 
-        function previewCsvFile(file) {
+        async function runSecAiCleanup() {
+            if (secAiBusy) return;
+            if (!secLastRawText.trim() && !secLastImages.length) return;
+            secAiBusy = true;
+            refreshSecAiBtn();
+            showSecCsvError('');
+            showSecCsvNotice('Running free AI Clean-Up and answer verification...');
+            try {
+                var data = await window.CogniTaraDocImporter.parseTextOrAi({
+                    filename: secLastFilename || 'document.txt',
+                    text: secLastRawText,
+                    images: secLastImages,
+                    default_section: {{ section.section_name|tojson }},
+                    use_ai: true,
+                    instruction_hint: 'Clean up all questions, format math with $...$ LaTeX, and identify correct answers.'
+                });
+                applySecBackendResponse(data);
+                if (data.ai_used && window.CT && CT.toast) {
+                    CT.toast('AI Clean-Up ready (' + (data.questions || []).length + ' questions).', 'ok');
+                }
+            } catch (err) {
+                showSecCsvError(err.message || 'AI Clean-Up failed.');
+                showSecCsvNotice('');
+            } finally {
+                secAiBusy = false;
+                refreshSecAiBtn();
+            }
+        }
+
+        async function previewCsvFile(file) {
             if (!file) return;
-            parsedCsvFile = file;
-            var labelEl = document.getElementById('secCsvFileLabel');
-            if (labelEl) labelEl.textContent = 'Selected: ' + file.name;
-            var reader = new FileReader();
-            reader.onload = function(e) {
-                parseSecCsvPreview(String(e.target.result || ''));
-            };
-            reader.readAsText(file);
+            secLastFilename = file.name;
+            showSecCsvError('');
+            showSecCsvNotice('');
+            var lbl = document.getElementById('secCsvFileLabel');
+            var sub = document.getElementById('secCsvFileSub');
+            if (lbl) lbl.textContent = 'Processing: ' + file.name;
+            if (sub) sub.textContent = 'Extracting questions...';
+            try {
+                var data = await window.CogniTaraDocImporter.parseFile(file, {
+                    defaultSection: {{ section.section_name|tojson }},
+                    onProgress: function(msg) { if (sub) sub.textContent = msg; }
+                });
+                if (lbl) lbl.textContent = 'Loaded: ' + file.name;
+                if (sub) sub.textContent = (data.questions || []).length + ' questions ready to review';
+                applySecBackendResponse(data);
+            } catch (err) {
+                resetSecCsvPreview();
+                if (lbl) lbl.textContent = 'Could not read: ' + file.name;
+                if (sub) sub.textContent = 'Try another file or paste questions directly.';
+                showSecCsvError(err.message || 'Could not extract questions from this file.');
+            }
+        }
+
+        async function parseSecPastedText(val) {
+            showSecCsvError('');
+            showSecCsvNotice('');
+            if (!val || !val.trim()) { resetSecCsvPreview(); return; }
+            secLastFilename = 'pasted_questions.txt';
+            secLastImages = [];
+            try {
+                var data = await window.CogniTaraDocImporter.parseTextOrAi({
+                    filename: 'pasted_questions.txt',
+                    text: val,
+                    default_section: {{ section.section_name|tojson }},
+                    use_ai: false
+                });
+                secLastRawText = val;
+                applySecBackendResponse(data);
+            } catch (err) {
+                showSecCsvError(err.message || 'Could not parse pasted text.');
+            }
         }
 
         (function initSecCsvModalInteractions() {
@@ -1707,7 +1931,10 @@
             var pasteInput = document.getElementById('secCsvTextInput');
             if (fileInput) {
                 fileInput.addEventListener('change', function() {
-                    if (this.files && this.files[0]) previewCsvFile(this.files[0]);
+                    if (this.files && this.files[0]) {
+                        previewCsvFile(this.files[0]);
+                        this.value = '';
+                    }
                 });
             }
             if (dropzone) {
@@ -1725,40 +1952,28 @@
                 pasteInput.addEventListener('input', function() {
                     clearTimeout(secCsvPasteTimer);
                     var val = this.value;
-                    secCsvPasteTimer = setTimeout(function() { parseSecCsvPreview(val); }, 160);
+                    secCsvPasteTimer = setTimeout(function() { parseSecPastedText(val); }, 260);
                 });
             }
         })();
 
         async function submitCsvImport() {
-            var formData = new FormData();
-            if (secCsvMode === 'paste') {
-                var pasted = (document.getElementById('secCsvTextInput').value || '').trim();
-                if (!pasted) {
-                    showSecCsvError('Please paste CSV content first.');
-                    return;
-                }
-                formData.append('csv_text', pasted);
-            } else {
-                if (!parsedCsvFile) {
-                    showSecCsvError('Please select a CSV file first.');
-                    return;
-                }
-                formData.append('csv_file', parsedCsvFile);
+            if (!secParsedQuestions.length) {
+                showSecCsvError('Please upload a document or paste questions first.');
+                return;
             }
-
             var btn = document.getElementById('confirmCsvImportBtn');
             var lbl = document.getElementById('confirmCsvImportLabel');
             btn.disabled = true;
-            lbl.textContent = 'Importing...';
+            lbl.textContent = 'Inserting...';
             showSecCsvError('');
 
             try {
                 var token = document.querySelector('meta[name="csrf-token"]') ? document.querySelector('meta[name="csrf-token"]').getAttribute('content') : '';
-                var res = await fetch('/teacher/exam_section/{{ section.id }}/import_csv', {
+                var res = await fetch('/teacher/exam_section/{{ section.id }}/import_questions_json', {
                     method: 'POST',
-                    headers: { 'X-CSRFToken': token },
-                    body: formData
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+                    body: JSON.stringify({ questions: secParsedQuestions })
                 });
                 var data = await res.json();
                 if (res.ok && data.success) {
@@ -1767,20 +1982,20 @@
                         icon: 'success',
                         title: 'Import Successful',
                         text: data.message || 'Questions imported successfully!',
-                        timer: 1500,
+                        timer: 1400,
                         showConfirmButton: false
                     }).then(function() {
                         window.location.reload();
                     });
                 } else {
-                    showSecCsvError(data.error || 'Failed to import CSV.');
+                    showSecCsvError(data.error || 'Failed to insert questions.');
                     btn.disabled = false;
-                    lbl.textContent = parsedCsvCount ? ('Import ' + parsedCsvCount + (parsedCsvCount === 1 ? ' Question' : ' Questions')) : 'Import Questions';
+                    lbl.textContent = 'Insert ' + secParsedQuestions.length + (secParsedQuestions.length === 1 ? ' Question' : ' Questions');
                 }
             } catch (e) {
-                showSecCsvError('Network or server error during CSV import.');
+                showSecCsvError('Network or server error during import.');
                 btn.disabled = false;
-                lbl.textContent = parsedCsvCount ? ('Import ' + parsedCsvCount + (parsedCsvCount === 1 ? ' Question' : ' Questions')) : 'Import Questions';
+                lbl.textContent = 'Insert ' + secParsedQuestions.length + (secParsedQuestions.length === 1 ? ' Question' : ' Questions');
             }
         }
 </script>

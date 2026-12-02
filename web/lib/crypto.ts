@@ -174,3 +174,41 @@ export function verifyPaystackWebhookSignature(rawBody: string, signatureHeader:
     return false;
   }
 }
+
+export function verifyLicenseLeaseEnvelope(rawB64: string): {
+  valid: boolean;
+  licenseId?: string;
+  schoolName?: string;
+  hwidHash?: string;
+  planTier?: string;
+} {
+  if (!rawB64 || rawB64.length > 16384) return { valid: false };
+  try {
+    const decoded = Buffer.from(rawB64.trim(), "base64url").toString("utf8");
+    const env = JSON.parse(decoded) as { payload?: Record<string, unknown>; ed25519_sig?: string };
+    if (!env || !env.payload || typeof env.payload !== "object" || typeof env.ed25519_sig !== "string") {
+      return { valid: false };
+    }
+    const priv = loadEd25519PrivateKey();
+    const pub = crypto.createPublicKey(priv);
+    const msg = Buffer.from(canonicalizeJson(env.payload), "utf8");
+    const sig = Buffer.from(env.ed25519_sig, "base64url");
+    if (!crypto.verify(null, msg, pub, sig)) {
+      return { valid: false };
+    }
+    const expiresAt = env.payload.expires_at ? Date.parse(String(env.payload.expires_at)) : null;
+    if (expiresAt && Number.isFinite(expiresAt) && Date.now() > expiresAt + 7 * 86400 * 1000) {
+      return { valid: false };
+    }
+    return {
+      valid: true,
+      licenseId: String(env.payload.license_id || ""),
+      schoolName: String(env.payload.school_name || ""),
+      hwidHash: String(env.payload.hwid_hash || ""),
+      planTier: String(env.payload.plan_tier || ""),
+    };
+  } catch {
+    return { valid: false };
+  }
+}
+

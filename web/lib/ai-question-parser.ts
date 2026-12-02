@@ -1,0 +1,462 @@
+import { PlatformSettingsRow } from "./platform";
+
+export type AiProviderId = "gemini" | "groq" | "nvidia" | "openrouter";
+
+export interface ExtractedAiQuestion {
+  section: string;
+  question: string;
+  option1: string;
+  option2: string;
+  option3: string;
+  option4: string;
+  answer: "A" | "B" | "C" | "D";
+  answer_detected: boolean;
+  explanation: string;
+  mandatory: boolean;
+  image_data?: string | null;
+}
+
+export interface AiProviderSpec {
+  id: AiProviderId;
+  label: string;
+  apiKey: string;
+  textModel: string;
+  visionModel: string;
+}
+
+const AI_SYSTEM_PROMPT = [
+  "You are an expert exam question extractor for CogniTara CBT.",
+  "Extract ALL multiple-choice questions from the provided exam text or scanned page images.",
+  "Return ONLY a valid JSON array (no markdown fences, no commentary) where each item has:",
+  '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"","mandatory":false}',
+  "Rules:",
+  "1. Preserve exact wording and meaning, but remove leading question numbers (like '1.') and option prefixes (like 'A.').",
+  "2. Format math formulas with KaTeX LaTeX inside $...$ (e.g. $\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\ce{H2O}$.",
+  "3. Set answer strictly to 'A', 'B', 'C', or 'D'. If an answer key is present, use it; if missing, solve the question accurately and write a brief 1-sentence explanation.",
+  "4. For 2- or 3-option questions (like True/False), leave unused option3/option4 as empty strings.",
+  "5. Group questions under detected section headings (or 'Section A' if none).",
+].join("\n");
+
+export function resolveAiAnswerLetter(
+  raw: unknown,
+  o1: string,
+  o2: string,
+  o3: string,
+  o4: string
+): "A" | "B" | "C" | "D" {
+  const s = String(raw || "").trim();
+  const clean = s
+    .replace(/^(?:OPTION|OPT|ANSWER|ANS)\s*/i, "")
+    .replace(/^[\s()[\].:-]+|[\s()[\].:-]+$/g, "");
+  const up = clean.toUpperCase();
+  if (up === "A" || up === "1") return "A";
+  if (up === "B" || up === "2") return "B";
+  if (up === "C" || up === "3") return "C";
+  if (up === "D" || up === "4") return "D";
+  const leading = up.match(/^\(?([A-D])\)?[.):\-\s]+/);
+  if (leading) return leading[1] as "A" | "B" | "C" | "D";
+  const low = s.toLowerCase();
+  if (o2 && low === o2.trim().toLowerCase()) return "B";
+  if (o3 && low === o3.trim().toLowerCase()) return "C";
+  if (o4 && low === o4.trim().toLowerCase()) return "D";
+  return "A";
+}
+
+export function extractQuestionsJsonFromAiText(rawOutput: string): ExtractedAiQuestion[] {
+  let text = String(rawOutput || "").trim();
+  // Strip reasoning blocks emitted by NVIDIA Nemotron / Qwen / DeepSeek reasoning models
+  text = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence && fence[1]) {
+    text = fence[1].trim();
+  }
+
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    const start = text.indexOf("[");
+    const end = text.lastIndexOf("]");
+    if (start !== -1 && end > start) {
+      try {
+        parsed = JSON.parse(text.slice(start, end + 1));
+      } catch {
+        parsed = null;
+      }
+    }
+  }
+
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Array.isArray((parsed as any).questions)) {
+    parsed = (parsed as any).questions;
+  }
+  if (!Array.isArray(parsed)) return [];
+
+  const out: ExtractedAiQuestion[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const q = String(obj.question || obj.text || "").trim();
+    const o1 = String(obj.option1 || obj.option_a || obj.a || "").trim();
+    const o2 = String(obj.option2 || obj.option_b || obj.b || "").trim();
+    const o3 = String(obj.option3 || obj.option_c || obj.c || "").trim();
+    const o4 = String(obj.option4 || obj.option_d || obj.d || "").trim();
+    if (!q || (!o1 && !o2)) continue;
+    const ans = resolveAiAnswerLetter(obj.answer ?? obj.correct_answer, o1, o2, o3, o4);
+    out.push({
+      section: String(obj.section || obj.section_name || "Section A").trim() || "Section A",
+      question: q,
+      option1: o1,
+      option2: o2,
+      option3: o3,
+      option4: o4,
+      answer: ans,
+      answer_detected: true,
+      explanation: String(obj.explanation || "").trim(),
+      mandatory: Boolean(obj.mandatory),
+      image_data: null,
+    });
+  }
+  return out;
+}
+
+async function fetchJsonWithTimeout(url: string, init: RequestInit, timeoutMs = 45000): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal, cache: "no-store" });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    if (!res.ok) {
+      const detail = json?.error?.message || json?.message || text.slice(0, 240) || res.statusText;
+      const err = new Error(`HTTP ${res.status}: ${detail}`);
+      (err as any).status = res.status;
+      throw err;
+    }
+    return json;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function callSingleAiProvider(params: {
+  spec: AiProviderSpec;
+  text: string;
+  images: string[];
+  instructionHint?: string;
+}): Promise<{ provider: AiProviderId; model: string; questions: ExtractedAiQuestion[] }> {
+  const { spec, text, images, instructionHint } = params;
+  const cleanImgs = images.filter((i) => typeof i === "string" && i.startsWith("data:image/")).slice(0, 6);
+  const hasVision = cleanImgs.length > 0;
+  const model = hasVision ? spec.visionModel : spec.textModel;
+
+  let userPrompt = "Extract all multiple-choice questions as a strict JSON array.";
+  if (instructionHint) {
+    userPrompt += ` Additional instruction: ${instructionHint}`;
+  }
+  if (text.trim()) {
+    userPrompt += `\n\nDOCUMENT TEXT:\n${text.slice(0, 18000)}`;
+  }
+
+  if (spec.id === "gemini") {
+    const parts: Array<Record<string, unknown>> = [{ text: userPrompt }];
+    for (const dataUrl of cleanImgs) {
+      const comma = dataUrl.indexOf(",");
+      if (comma === -1) continue;
+      const header = dataUrl.slice(0, comma);
+      const b64 = dataUrl.slice(comma + 1);
+      const mimeMatch = header.match(/data:(image\/[a-zA-Z0-9.+-]+);base64/);
+      parts.push({
+        inline_data: {
+          mime_type: mimeMatch ? mimeMatch[1] : "image/jpeg",
+          data: b64,
+        },
+      });
+    }
+
+    const candidateModels = Array.from(
+      new Set([model, "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean))
+    );
+    let lastErr: Error | null = null;
+    for (const m of candidateModels) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
+        const json = await fetchJsonWithTimeout(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": spec.apiKey,
+          },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: AI_SYSTEM_PROMPT }] },
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 4096,
+              responseMimeType: "application/json",
+            },
+          }),
+        });
+        const cParts = json?.candidates?.[0]?.content?.parts || [];
+        const rawText = cParts.map((p: any) => String(p?.text || "")).join("");
+        return {
+          provider: "gemini",
+          model: m,
+          questions: extractQuestionsJsonFromAiText(rawText),
+        };
+      } catch (err: any) {
+        lastErr = err;
+        const st = Number(err?.status || 0);
+        if (st === 401 || st === 403) throw err;
+      }
+    }
+    throw lastErr || new Error("Gemini call failed.");
+  }
+
+  // OpenAI-compatible providers: Groq, NVIDIA NIM, OpenRouter
+  const endpointMap: Record<Exclude<AiProviderId, "gemini">, string> = {
+    groq: "https://api.groq.com/openai/v1/chat/completions",
+    nvidia: "https://integrate.api.nvidia.com/v1/chat/completions",
+    openrouter: "https://openrouter.ai/api/v1/chat/completions",
+  };
+  const fallbackModels: Record<Exclude<AiProviderId, "gemini">, string[]> = {
+    groq: hasVision
+      ? [model, "meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
+      : [model, "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b"],
+    nvidia: hasVision
+      ? [model, "nvidia/nemotron-nano-12b-v2-vl", "nvidia/llama-3.1-nemotron-nano-vl-8b-v1", "meta/llama-3.2-90b-vision-instruct"]
+      : [model, "meta/llama-3.3-70b-instruct", "nvidia/llama-3.3-nemotron-super-49b-v1", "qwen/qwen2.5-72b-instruct"],
+    openrouter: [model, "openrouter/free"],
+  };
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${spec.apiKey}`,
+  };
+  if (spec.id === "openrouter") {
+    headers["HTTP-Referer"] = "https://cognitara.net";
+    headers["X-Title"] = "CogniTara CBT Document Importer";
+  }
+
+  const userContent = hasVision
+    ? [
+        { type: "text", text: userPrompt },
+        ...cleanImgs.map((img) => ({ type: "image_url", image_url: { url: img } })),
+      ]
+    : userPrompt;
+
+  const candidateModels = Array.from(new Set(fallbackModels[spec.id].filter(Boolean)));
+  let lastErr: Error | null = null;
+  for (const m of candidateModels) {
+    try {
+      const json = await fetchJsonWithTimeout(endpointMap[spec.id], {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: m,
+          temperature: 0.1,
+          max_tokens: 4096,
+          messages: [
+            { role: "system", content: AI_SYSTEM_PROMPT },
+            { role: "user", content: userContent },
+          ],
+        }),
+      });
+      const rawText = String(json?.choices?.[0]?.message?.content || "");
+      return {
+        provider: spec.id,
+        model: m,
+        questions: extractQuestionsJsonFromAiText(rawText),
+      };
+    } catch (err: any) {
+      lastErr = err;
+      const st = Number(err?.status || 0);
+      if (st === 401 || st === 403) throw err;
+    }
+  }
+  throw lastErr || new Error(`${spec.label} call failed.`);
+}
+
+export function buildProviderPoolFromSettings(
+  settings: PlatformSettingsRow,
+  schoolByok?: { provider: string; apiKey: string; modelOverride?: string } | null
+): AiProviderSpec[] {
+  const pool: AiProviderSpec[] = [];
+
+  if (schoolByok && schoolByok.apiKey && ["gemini", "groq", "nvidia", "openrouter"].includes(schoolByok.provider)) {
+    const pid = schoolByok.provider as AiProviderId;
+    const ov = (schoolByok.modelOverride || "").trim();
+    const defaults: Record<AiProviderId, { label: string; text: string; vision: string }> = {
+      gemini: { label: "Google Gemini (School Key)", text: "gemini-2.5-flash", vision: "gemini-2.5-flash" },
+      groq: {
+        label: "Groq (School Key)",
+        text: "meta-llama/llama-4-scout-17b-16e-instruct",
+        vision: "meta-llama/llama-4-scout-17b-16e-instruct",
+      },
+      nvidia: {
+        label: "NVIDIA NIM (School Key)",
+        text: "meta/llama-3.3-70b-instruct",
+        vision: "nvidia/nemotron-nano-12b-v2-vl",
+      },
+      openrouter: { label: "OpenRouter (School Key)", text: "openrouter/free", vision: "openrouter/free" },
+    };
+    pool.push({
+      id: pid,
+      label: defaults[pid].label,
+      apiKey: schoolByok.apiKey,
+      textModel: ov || defaults[pid].text,
+      visionModel: ov || defaults[pid].vision,
+    });
+  }
+
+  const orderRaw = (settings.ai_provider_order || "gemini,groq,nvidia,openrouter")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s): s is AiProviderId => ["gemini", "groq", "nvidia", "openrouter"].includes(s));
+  const order: AiProviderId[] = Array.from(new Set([...orderRaw, "gemini", "groq", "nvidia", "openrouter"]));
+
+  const hqSpecs: Record<AiProviderId, AiProviderSpec> = {
+    gemini: {
+      id: "gemini",
+      label: "Google Gemini",
+      apiKey: settings.ai_gemini_key,
+      textModel: settings.ai_gemini_model || "gemini-2.5-flash",
+      visionModel: settings.ai_gemini_model || "gemini-2.5-flash",
+    },
+    groq: {
+      id: "groq",
+      label: "Groq",
+      apiKey: settings.ai_groq_key,
+      textModel: settings.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
+      visionModel: settings.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
+    },
+    nvidia: {
+      id: "nvidia",
+      label: "NVIDIA NIM",
+      apiKey: settings.ai_nvidia_key,
+      textModel: settings.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct",
+      visionModel: settings.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl",
+    },
+    openrouter: {
+      id: "openrouter",
+      label: "OpenRouter",
+      apiKey: settings.ai_openrouter_key,
+      textModel: settings.ai_openrouter_model || "openrouter/free",
+      visionModel: settings.ai_openrouter_model || "openrouter/free",
+    },
+  };
+
+  for (const pid of order) {
+    if (hqSpecs[pid].apiKey) {
+      pool.push(hqSpecs[pid]);
+    }
+  }
+  return pool;
+}
+
+function chunkExamText(rawText: string, maxChars = 11000): string[] {
+  const clean = rawText.trim();
+  if (!clean) return [];
+  if (clean.length <= maxChars) return [clean];
+  const lines = clean.split("\n");
+  const chunks: string[] = [];
+  let buf: string[] = [];
+  let bufLen = 0;
+  for (const ln of lines) {
+    if (bufLen + ln.length + 1 > maxChars && buf.length > 0) {
+      chunks.push(buf.join("\n"));
+      buf = [];
+      bufLen = 0;
+    }
+    buf.push(ln);
+    bufLen += ln.length + 1;
+  }
+  if (buf.length) chunks.push(buf.join("\n"));
+  return chunks.slice(0, 4);
+}
+
+export async function parseQuestionsWithFreeAiWaterfall(params: {
+  pool: AiProviderSpec[];
+  text: string;
+  images: string[];
+  instructionHint?: string;
+}): Promise<{
+  ok: boolean;
+  provider?: AiProviderId;
+  providerLabel?: string;
+  model?: string;
+  questions: ExtractedAiQuestion[];
+  errors: string[];
+}> {
+  const { pool, text, images, instructionHint } = params;
+  const errors: string[] = [];
+  if (!pool.length) {
+    return {
+      ok: false,
+      questions: [],
+      errors: [
+        "No free AI provider keys are configured yet. Add a free Gemini, Groq, NVIDIA NIM, or OpenRouter key in CogniTara HQ (or School Settings).",
+      ],
+    };
+  }
+
+  const cleanImgs = images.filter((i) => typeof i === "string" && i.startsWith("data:image/")).slice(0, 8);
+  const textChunks = cleanImgs.length ? [""] : chunkExamText(text);
+  const imageBatches: string[][] = [];
+  if (cleanImgs.length) {
+    for (let i = 0; i < cleanImgs.length; i += 3) {
+      imageBatches.push(cleanImgs.slice(i, i + 3));
+    }
+  }
+
+  for (const spec of pool) {
+    try {
+      const combined: ExtractedAiQuestion[] = [];
+      let usedModel = spec.textModel;
+
+      if (imageBatches.length) {
+        for (const batch of imageBatches) {
+          const res = await callSingleAiProvider({
+            spec,
+            text: text.slice(0, 4000),
+            images: batch,
+            instructionHint,
+          });
+          usedModel = res.model;
+          combined.push(...res.questions);
+        }
+      } else {
+        for (const chunk of textChunks) {
+          const res = await callSingleAiProvider({
+            spec,
+            text: chunk,
+            images: [],
+            instructionHint,
+          });
+          usedModel = res.model;
+          combined.push(...res.questions);
+        }
+      }
+
+      if (combined.length > 0) {
+        return {
+          ok: true,
+          provider: spec.id,
+          providerLabel: spec.label,
+          model: usedModel,
+          questions: combined,
+          errors,
+        };
+      }
+      errors.push(`${spec.label}: returned 0 questions.`);
+    } catch (err: any) {
+      errors.push(`${spec.label}: ${err?.message || "request failed"}`);
+    }
+  }
+
+  return { ok: false, questions: [], errors };
+}

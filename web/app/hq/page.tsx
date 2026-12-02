@@ -30,6 +30,7 @@ import { HqPaymentSettingsTab, HqSettingsData } from "@/components/hq/HqPaymentS
 import { HqCodeRow, HqCodesTab, HqPlanRow, HqPlansTab, HqRedemptionRow, HqSchoolRow, HqSchoolsTab } from "@/components/hq/HqSchoolsAndPlansTabs";
 import { HqErrorReportsTab } from "@/components/hq/HqErrorReportsTab";
 import {
+  HqAiImporterTab,
   HqBackupsTab,
   HqBroadcastsTab,
   HqDownloadLeadsTab,
@@ -55,6 +56,7 @@ type TabId =
   | "error_reports"
   | "broadcasts"
   | "emails"
+  | "ai_importer"
   | "security"
   | "audit";
 
@@ -80,6 +82,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "backups", group: "App control", label: "Cloud exam backups", icon: <IconCloud size={15} /> },
   { id: "error_reports", group: "App control", label: "Error reports", icon: <IconBan size={15} /> },
   { id: "emails", group: "System", label: "Emails & OTP", icon: <IconMail size={15} /> },
+  { id: "ai_importer", group: "System", label: "AI Document Importer", icon: <IconFileText size={15} /> },
   { id: "security", group: "System", label: "Staff & 2FA security", icon: <IconShield size={15} /> },
   { id: "audit", group: "System", label: "Audit log", icon: <IconList size={15} /> },
 ];
@@ -211,7 +214,7 @@ export default function DeveloperHqPage() {
     await loadAllData();
   }
 
-  async function testProvider(provider: "paystack" | "brevo", extra: Record<string, unknown> = {}) {
+  async function testProvider(provider: "paystack" | "brevo" | "ai", extra: Record<string, unknown> = {}) {
     const res = await fetch("/api/v1/hq/settings", {
       method: "POST",
       credentials: "include",
@@ -501,6 +504,10 @@ export default function DeveloperHqPage() {
 
           {tab === "emails" && settings ? (
             <HqEmailsTab settings={settings} onSaveSettings={saveSettings} onTestProvider={testProvider} />
+          ) : null}
+
+          {tab === "ai_importer" && settings ? (
+            <HqAiImporterTab settings={settings} onSaveSettings={saveSettings} onTestProvider={testProvider} />
           ) : null}
 
           {tab === "security" && settings ? (

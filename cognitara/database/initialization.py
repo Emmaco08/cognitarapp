@@ -454,6 +454,12 @@ def init_phase4_6_schema(conn):
         school_cols = {c[1] for c in cur.fetchall()}
         if "max_warnings" not in school_cols:
             conn.execute("ALTER TABLE school_settings ADD COLUMN max_warnings INTEGER DEFAULT 5;")
+        if "ai_provider" not in school_cols:
+            conn.execute("ALTER TABLE school_settings ADD COLUMN ai_provider TEXT DEFAULT '';")
+        if "ai_api_key_enc" not in school_cols:
+            conn.execute("ALTER TABLE school_settings ADD COLUMN ai_api_key_enc TEXT DEFAULT '';")
+        if "ai_model_override" not in school_cols:
+            conn.execute("ALTER TABLE school_settings ADD COLUMN ai_model_override TEXT DEFAULT '';")
 
         cur.execute("PRAGMA table_info(ce_settings);")
         ce_set_cols = {c[1] for c in cur.fetchall()}

@@ -4,6 +4,7 @@ import { requireHqAdmin } from "@/lib/auth";
 import { encryptSecret, getEd25519PublicKeyB64Url, maskSecretKey } from "@/lib/crypto";
 import { getPlatformSettings, logDeveloperAudit, paystackRequest } from "@/lib/platform";
 import { brevoSendTransactionalEmail, buildOtpEmailHtml } from "@/lib/brevo";
+import { AiProviderId, callSingleAiProvider } from "@/lib/ai-question-parser";
 import { getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -105,6 +106,22 @@ async function buildSettingsResponse(req: NextRequest) {
     promo_banner_event: s.promo_banner_event,
     promo_banner_text: s.promo_banner_text,
     promo_banner_code: s.promo_banner_code,
+
+    ai_provider_order: s.ai_provider_order,
+    ai_gemini_key_masked: s.ai_gemini_key_masked,
+    ai_gemini_configured: s.ai_gemini_configured,
+    ai_gemini_model: s.ai_gemini_model,
+    ai_groq_key_masked: s.ai_groq_key_masked,
+    ai_groq_configured: s.ai_groq_configured,
+    ai_groq_model: s.ai_groq_model,
+    ai_nvidia_key_masked: s.ai_nvidia_key_masked,
+    ai_nvidia_configured: s.ai_nvidia_configured,
+    ai_nvidia_text_model: s.ai_nvidia_text_model,
+    ai_nvidia_vision_model: s.ai_nvidia_vision_model,
+    ai_openrouter_key_masked: s.ai_openrouter_key_masked,
+    ai_openrouter_configured: s.ai_openrouter_configured,
+    ai_openrouter_model: s.ai_openrouter_model,
+
     updated_at: s.updated_at,
 
     webhook_url: `${origin}/api/v1/payments/paystack/webhook`,
@@ -265,6 +282,39 @@ export async function PUT(req: NextRequest) {
     const encTestSec = effectiveTestSec ? encryptSecret(effectiveTestSec) : null;
     const encBrevo = brevoKeyRaw ? encryptSecret(brevoKeyRaw) : null;
 
+    const aiOrder =
+      body.ai_provider_order !== undefined
+        ? String(body.ai_provider_order || "gemini,groq,nvidia,openrouter").trim().slice(0, 120)
+        : cur.ai_provider_order;
+    const aiGeminiKeyRaw = body.ai_gemini_key !== undefined ? String(body.ai_gemini_key || "").trim() : "";
+    const aiGroqKeyRaw = body.ai_groq_key !== undefined ? String(body.ai_groq_key || "").trim() : "";
+    const aiNvidiaKeyRaw = body.ai_nvidia_key !== undefined ? String(body.ai_nvidia_key || "").trim() : "";
+    const aiOpenRouterKeyRaw = body.ai_openrouter_key !== undefined ? String(body.ai_openrouter_key || "").trim() : "";
+
+    const encGemini = body.ai_clear_gemini === true ? "" : aiGeminiKeyRaw ? encryptSecret(aiGeminiKeyRaw) : null;
+    const encGroq = body.ai_clear_groq === true ? "" : aiGroqKeyRaw ? encryptSecret(aiGroqKeyRaw) : null;
+    const encNvidia = body.ai_clear_nvidia === true ? "" : aiNvidiaKeyRaw ? encryptSecret(aiNvidiaKeyRaw) : null;
+    const encOpenRouter = body.ai_clear_openrouter === true ? "" : aiOpenRouterKeyRaw ? encryptSecret(aiOpenRouterKeyRaw) : null;
+
+    const aiGeminiModel =
+      body.ai_gemini_model !== undefined ? String(body.ai_gemini_model || "gemini-2.5-flash").trim().slice(0, 120) : cur.ai_gemini_model;
+    const aiGroqModel =
+      body.ai_groq_model !== undefined
+        ? String(body.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct").trim().slice(0, 140)
+        : cur.ai_groq_model;
+    const aiNvidiaTextModel =
+      body.ai_nvidia_text_model !== undefined
+        ? String(body.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct").trim().slice(0, 140)
+        : cur.ai_nvidia_text_model;
+    const aiNvidiaVisionModel =
+      body.ai_nvidia_vision_model !== undefined
+        ? String(body.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl").trim().slice(0, 140)
+        : cur.ai_nvidia_vision_model;
+    const aiOpenRouterModel =
+      body.ai_openrouter_model !== undefined
+        ? String(body.ai_openrouter_model || "openrouter/free").trim().slice(0, 140)
+        : cur.ai_openrouter_model;
+
     // Keep legacy active columns synced too so nothing ever breaks
     const nextActivePub = mode === "live" ? (effectiveLivePub || cur.paystack_live_public_key) : (effectiveTestPub || cur.paystack_test_public_key);
     const nextActiveSecEnc = mode === "live" ? encLiveSec : encTestSec;
@@ -308,10 +358,24 @@ export async function PUT(req: NextRequest) {
           promo_banner_event = ${promoBannerEvent},
           promo_banner_text = ${promoBannerText},
           promo_banner_code = ${promoBannerCode},
+          ai_provider_order = ${aiOrder},
+          ai_gemini_key_enc = CASE WHEN ${encGemini !== null} THEN ${encGemini || ""} ELSE ai_gemini_key_enc END,
+          ai_gemini_model = ${aiGeminiModel},
+          ai_groq_key_enc = CASE WHEN ${encGroq !== null} THEN ${encGroq || ""} ELSE ai_groq_key_enc END,
+          ai_groq_model = ${aiGroqModel},
+          ai_nvidia_key_enc = CASE WHEN ${encNvidia !== null} THEN ${encNvidia || ""} ELSE ai_nvidia_key_enc END,
+          ai_nvidia_text_model = ${aiNvidiaTextModel},
+          ai_nvidia_vision_model = ${aiNvidiaVisionModel},
+          ai_openrouter_key_enc = CASE WHEN ${encOpenRouter !== null} THEN ${encOpenRouter || ""} ELSE ai_openrouter_key_enc END,
+          ai_openrouter_model = ${aiOpenRouterModel},
           updated_by = ${hq.user.id}::uuid,
           updated_at = NOW()
       WHERE id = 1
     `;
+
+    const anyKeyUpdated = Boolean(
+      effectiveLiveSec || effectiveTestSec || brevoKeyRaw || aiGeminiKeyRaw || aiGroqKeyRaw || aiNvidiaKeyRaw || aiOpenRouterKeyRaw
+    );
 
     await logDeveloperAudit({
       actorUserId: hq.user.id,
@@ -326,6 +390,8 @@ export async function PUT(req: NextRequest) {
         updated_live_secret: Boolean(effectiveLiveSec),
         updated_test_secret: Boolean(effectiveTestSec),
         updated_brevo_key: Boolean(brevoKeyRaw),
+        updated_ai_keys: Boolean(aiGeminiKeyRaw || aiGroqKeyRaw || aiNvidiaKeyRaw || aiOpenRouterKeyRaw),
+        ai_provider_order: aiOrder,
         backup_reminder_days: backupReminderDays,
         require_hq_2fa: requireHq2fa,
         require_email_otp: requireEmailOtp,
@@ -341,10 +407,9 @@ export async function PUT(req: NextRequest) {
     const settings = await buildSettingsResponse(req);
     return NextResponse.json({
       ok: true,
-      message:
-        effectiveLiveSec || effectiveTestSec || brevoKeyRaw
-          ? "Keys encrypted and saved safely."
-          : "Settings saved and live across web and desktop.",
+      message: anyKeyUpdated
+        ? "Keys encrypted and saved safely."
+        : "Settings saved and live across web and desktop.",
       settings,
     });
   } catch (err) {
@@ -361,6 +426,63 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const provider = String(body.provider || "paystack").toLowerCase();
     const s = await getPlatformSettings();
+
+    if (provider === "ai") {
+      const target = String(body.ai_provider || "").toLowerCase() as AiProviderId;
+      if (!["gemini", "groq", "nvidia", "openrouter"].includes(target)) {
+        return NextResponse.json({ ok: false, message: "Select a valid AI provider to test." }, { status: 400 });
+      }
+      const keyMap: Record<AiProviderId, string> = {
+        gemini: s.ai_gemini_key,
+        groq: s.ai_groq_key,
+        nvidia: s.ai_nvidia_key,
+        openrouter: s.ai_openrouter_key,
+      };
+      const textModelMap: Record<AiProviderId, string> = {
+        gemini: s.ai_gemini_model || "gemini-2.5-flash",
+        groq: s.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
+        nvidia: s.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct",
+        openrouter: s.ai_openrouter_model || "openrouter/free",
+      };
+      const visionModelMap: Record<AiProviderId, string> = {
+        gemini: s.ai_gemini_model || "gemini-2.5-flash",
+        groq: s.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
+        nvidia: s.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl",
+        openrouter: s.ai_openrouter_model || "openrouter/free",
+      };
+      const apiKey = keyMap[target];
+      if (!apiKey) {
+        return NextResponse.json(
+          { ok: false, message: `No ${target.toUpperCase()} API key saved yet. Paste it and click Save AI settings first.` },
+          { status: 400 }
+        );
+      }
+      try {
+        const res = await callSingleAiProvider({
+          spec: {
+            id: target,
+            label: target.toUpperCase(),
+            apiKey,
+            textModel: textModelMap[target],
+            visionModel: visionModelMap[target],
+          },
+          text: "1. What is the chemical symbol for Water?\nA. CO2\nB. H2O\nC. NaCl\nD. O2\nAnswer: B",
+          images: [],
+        });
+        return NextResponse.json({
+          ok: true,
+          provider: res.provider,
+          model: res.model,
+          parsed_count: res.questions.length,
+          message: `Connected to ${target.toUpperCase()} (${res.model}) and parsed ${res.questions.length} test question.`,
+        });
+      } catch (err: any) {
+        return NextResponse.json(
+          { ok: false, message: `${target.toUpperCase()} test failed: ${err?.message || "request rejected"}` },
+          { status: 400 }
+        );
+      }
+    }
 
     if (provider === "brevo") {
       if (!s.brevo_api_key) {
