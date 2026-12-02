@@ -1930,8 +1930,6 @@
     btn.disabled = s === "starting" || s === "stopping";
     $("#dial").setAttribute("aria-label", s === "running" ? "Stop server" : "Start server");
     var title = $("#coreTitle"), sub = $("#coreSub");
-    var chip = { stopped: "Offline", starting: "Starting", running: "Online", stopping: "Stopping", locked: "Locked" };
-    $("#coreStatus span").textContent = chip[s] || "Offline";
     if (s === "stopped") { title.textContent = "Server is off"; sub.textContent = "Students can't connect yet. Start the server when you're ready for exams."; $("#coreArc").style.strokeDashoffset = "100"; }
     if (s === "starting") { title.textContent = "Starting the server"; sub.textContent = "Verifying licence and opening exam database…"; }
     if (s === "running") { title.textContent = "Server is running"; sub.textContent = "Students on the school network can sign in now."; $("#coreArc").style.strokeDashoffset = "0"; }

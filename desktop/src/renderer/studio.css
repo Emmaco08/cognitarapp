@@ -774,17 +774,8 @@ a { color: var(--accent); text-underline-offset: 3px; }
 @keyframes core-star-wait { 0%, 100% { transform: scale(0.94) rotate(0deg); opacity: 0.65; } 50% { transform: scale(1.08) rotate(12deg); opacity: 1; } }
 
 .core__info { position: relative; z-index: 2; }
-.status { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 560; background: var(--slate-soft); color: var(--ink-2); margin-bottom: 12px; border: 1px solid transparent; transition: background-color 240ms ease, color 240ms ease, border-color 240ms ease; }
-.status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; position: relative; }
-.core[data-state="running"] .status { background: #171614; color: #FFFFFF; border-color: #171614; }
-[data-theme="dark"] .core[data-state="running"] .status { background: #F5F5F4; color: #171614; border-color: #F5F5F4; }
-.view.is-active .core[data-state="running"] .status i { animation: core-dot-pulse 2s cubic-bezier(0.23, 1, 0.32, 1) infinite; }
-.core[data-state="starting"] .status, .core[data-state="stopping"] .status { background: var(--warn-soft); color: var(--ink); border-color: var(--line-2); }
-.core[data-state="starting"] .status i, .core[data-state="stopping"] .status i { animation: core-dot-blink 780ms ease-in-out infinite; }
-@keyframes core-dot-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
-@keyframes core-dot-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) {
-  .core__orbit, .core__ring, .core__glow, .core__star, .core .status i { animation: none !important; }
+  .core__orbit, .core__ring, .core__glow, .core__star { animation: none !important; }
 }
 .core__info h1 { font-size: 28px; font-weight: 650; letter-spacing: -0.025em; }
 .core__info p { color: var(--ink-2); margin-top: 6px; max-width: 40ch; }
