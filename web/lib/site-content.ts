@@ -15,6 +15,23 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.12.1",
+    date: "December 3, 2026",
+    title: "Copilot Motion Refresh (New Spark Emblem, Animated Greeting, Mobile-Ready Tables)",
+    summary:
+      "CogniTara Copilot gets a richly animated, calmer interface on both Offline Studio and the Online Cloud Portal: a new Spark emblem, a breathing hero orb with word-by-word greeting, a live thinking ticker with shimmer skeleton, streaming-style answer reveals, and data tables that stay readable on phones.",
+    newItems: [
+      "New CogniTara Spark emblem (four-point star with orbiting satellites) that twinkles at rest, spins while thinking, and springs when an answer lands, plus a topbar Copilot button with a rotating sheen ring.",
+      "Animated empty state: breathing hero orb with ripples, blur-rise greeting words, a soft name sheen, and staggered starters with sliding arrows.",
+      "Live thinking ticker that checks off each tool step, shimmer skeleton lines, and block-by-block answer reveal with staggered table rows.",
+    ],
+    improvedItems: [
+      "Copilot tables no longer crush columns on mobile: horizontal scroll with edge shadows, sticky first column, right-aligned numbers, and Yes or No pills in place of raw emoji.",
+      "Composer capsule with an animated focus ring that speeds up while Copilot works, springy send button, rotating plus button, and a confirmation burst with drawn check mark on completed actions.",
+      "Fluid bottom-sheet drawer on phones, GPU-composited motion throughout, and full reduced-motion support. Ships as a small delta patch with unchanged Python runtime ABI (py311-v2).",
+    ],
+  },
+  {
     version: "v2.12.0",
     date: "December 3, 2026",
     title: "Global Agentic Copilot (All Pages, Live Analytics, Admin & Teacher Tasks, Gemini Monochrome UI)",

@@ -5,6 +5,13 @@ import React from "react";
 export type CopilotEmblemSize = "sm" | "md" | "lg";
 export type CopilotEmblemState = "idle" | "thinking" | "done";
 
+/**
+ * CogniTara Spark emblem (v4): a four point star with two orbiting satellites.
+ * Idle: the star breathes and quarter turns, the satellites twinkle.
+ * Thinking: the star spins, the satellites orbit and a twin comet ring sweeps.
+ * Done: a springy settle pop. Markup mirrors prismEmblemHtml() in
+ * static/js/cognitara-ai-copilot.js so Offline and Online stay pixel identical.
+ */
 export function CopilotEmblem({
   size = "md",
   state = "idle",
@@ -22,31 +29,43 @@ export function CopilotEmblem({
       aria-hidden="true"
     >
       <svg viewBox="0 0 32 32" fill="none">
-        <g
-          className="ct-cop-emblem__ring"
+        <circle
+          className="ct-cop-emblem__orbit"
+          cx="16"
+          cy="16"
+          r="14.5"
           stroke="currentColor"
-          strokeWidth="1.35"
+          strokeWidth="1.6"
           strokeLinecap="round"
-        >
-          <path d="M16 2.5A13.5 13.5 0 0 1 28.4 10.7" />
-          <path d="M16 29.5A13.5 13.5 0 0 1 3.6 21.3" />
-        </g>
-        <g className="ct-cop-emblem__dots" fill="currentColor">
-          <circle cx="27.2" cy="21.5" r="1.45" />
-          <circle cx="4.8" cy="10.5" r="1.45" />
-        </g>
-        <g className="ct-cop-emblem__star">
+          strokeDasharray="14 31.55"
+        />
+        <path
+          className="ct-cop-emblem__star"
+          fill="currentColor"
+          d="M16 6C17.6 11.8 20.2 14.4 26 16C20.2 17.6 17.6 20.2 16 26C14.4 20.2 11.8 17.6 6 16C11.8 14.4 14.4 11.8 16 6Z"
+        />
+        <g className="ct-cop-emblem__sats">
           <path
+            className="ct-cop-emblem__spark"
             fill="currentColor"
-            d="M16 5.2C17.15 11.4 20.6 14.85 26.8 16C20.6 17.15 17.15 20.6 16 26.8C14.85 20.6 11.4 17.15 5.2 16C11.4 14.85 14.85 11.4 16 5.2Z"
+            d="M26.5 1.7C27.11 3.9 28.1 4.89 30.3 5.5C28.1 6.11 27.11 7.1 26.5 9.3C25.89 7.1 24.9 6.11 22.7 5.5C24.9 4.89 25.89 3.9 26.5 1.7Z"
           />
-          <path
-            className="ct-cop-emblem__core"
-            fill="var(--cop-surface, var(--tc-surface, var(--ct-surface, #ffffff)))"
-            d="M16 12.6L19.4 16L16 19.4L12.6 16Z"
-          />
+          <circle className="ct-cop-emblem__dot" cx="26.5" cy="26" r="1.6" fill="currentColor" />
         </g>
       </svg>
     </span>
+  );
+}
+
+/** Animated hero orb used by the empty state (ripples + rotating sheen ring). */
+export function CopilotHeroOrb({ state = "idle" }: { state?: CopilotEmblemState }) {
+  return (
+    <div className="ct-cop-hero-orb" data-state={state}>
+      <span className="ct-cop-hero-orb__ripple" />
+      <span className="ct-cop-hero-orb__ripple" />
+      <span className="ct-cop-hero-orb__disc">
+        <CopilotEmblem size="lg" state={state} />
+      </span>
+    </div>
   );
 }

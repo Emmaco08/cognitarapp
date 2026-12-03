@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CopilotEmblem } from "./CopilotEmblem";
+import { CopilotEmblem, CopilotHeroOrb } from "./CopilotEmblem";
 import { useCopilot } from "./CopilotContext";
 import { MathText } from "./MathText";
 import { showCtToast } from "./OfflineShell";
@@ -52,6 +52,7 @@ interface CopilotTurn {
   prompt: string;
   status: "thinking" | "ready" | "stopped" | "error";
   statusLabel?: string;
+  steps?: string[];
   reply_markdown: string;
   provider_label?: string;
   tool_trace: ToolTraceItem[];
@@ -323,6 +324,49 @@ function renderInlineNodes(text: string, keyPrefix: string): React.ReactNode[] {
   return parts;
 }
 
+/* Table cell enrichment (mirrors classifyCell() in cognitara-ai-copilot.js) */
+const CELL_ON_RE = /^(\u2705|\u2714\uFE0F?|\u2611\uFE0F?|\u2713)$/;
+const CELL_OFF_RE = /^(\u274C|\u274E|\u2716\uFE0F?|\u2717|\u2718)$/;
+const CELL_WORD_RE = /^(yes|no|true|false|active|inactive|published|draft|open|closed)$/i;
+const CELL_WORD_ON_RE = /^(yes|true|active|published|open)$/i;
+const CELL_BLANK_RE = /^(\u2014|\u2013|-|n\/a|none|null)$/i;
+const CELL_NUM_RE = /^[-+]?\d[\d,]*(\.\d+)?\s*(%|min|mins|s|pts)?$/i;
+
+function CopTableCell({ raw, keyPrefix }: { raw: string; keyPrefix: string }) {
+  const t = String(raw ?? "").trim();
+  let pill: { tone: "on" | "off"; label: string } | null = null;
+  if (CELL_ON_RE.test(t)) pill = { tone: "on", label: "Yes" };
+  else if (CELL_OFF_RE.test(t)) pill = { tone: "off", label: "No" };
+  else if (CELL_WORD_RE.test(t))
+    pill = {
+      tone: CELL_WORD_ON_RE.test(t) ? "on" : "off",
+      label: t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(),
+    };
+  if (pill) {
+    return (
+      <td>
+        <span className="ct-cop-pill" data-tone={pill.tone}>
+          <CopIcon name={pill.tone === "on" ? "check" : "close"} sm />
+          {pill.label}
+        </span>
+      </td>
+    );
+  }
+  if (!t || CELL_BLANK_RE.test(t)) {
+    return (
+      <td>
+        <span className="ct-cop-muted">-</span>
+      </td>
+    );
+  }
+  if (CELL_NUM_RE.test(t)) return <td className="is-num">{t}</td>;
+  return (
+    <td>
+      <div className="ct-cop-cell">{renderInlineNodes(t, keyPrefix)}</div>
+    </td>
+  );
+}
+
 function CopilotMarkdown({ content }: { content: string }) {
   const nodes = useMemo(() => {
     const src = String(content || "").replace(/\r\n/g, "\n");
@@ -419,7 +463,7 @@ function CopilotMarkdown({ content }: { content: string }) {
                 {bodyRows.map((row, ri) => (
                   <tr key={ri}>
                     {headers.map((_, ci) => (
-                      <td key={ci}>{renderInlineNodes(row[ci] ?? "", `td-${k}-${ri}-${ci}`)}</td>
+                      <CopTableCell key={ci} raw={row[ci] ?? ""} keyPrefix={`td-${k}-${ri}-${ci}`} />
                     ))}
                   </tr>
                 ))}
@@ -502,6 +546,8 @@ function CopilotMarkdown({ content }: { content: string }) {
 /* Main Global Drawer                                                         */
 /* -------------------------------------------------------------------------- */
 
+const GREET_WORDS = "What can I help with,".split(" ");
+
 export function GlobalCopilotDrawer() {
   const {
     open,
@@ -528,6 +574,7 @@ export function GlobalCopilotDrawer() {
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [popOpen, setPopOpen] = useState(false);
+  const [openCount, setOpenCount] = useState(0);
 
   const seqRef = useRef(0);
   const busyRef = useRef(false);
@@ -543,6 +590,11 @@ export function GlobalCopilotDrawer() {
   }, []);
 
   const storageKey = shellMeta ? `ct-copilot-v3:${shellMeta.role}` : null;
+
+  // Replay the kinetic empty state intro every time the drawer opens
+  useEffect(() => {
+    if (open) setOpenCount((c) => c + 1);
+  }, [open]);
 
   // Load persisted thread & wide preference per actor without leaking stale turns across actor switch
   useEffect(() => {
@@ -849,7 +901,14 @@ export function GlobalCopilotDrawer() {
               }
               if (ev.event === "status" && ev.label) {
                 const lbl = String(ev.label);
-                patchTurn(turnId, (t) => ({ ...t, statusLabel: lbl }));
+                patchTurn(turnId, (t) => {
+                  const prev = t.statusLabel;
+                  const steps =
+                    prev && prev !== lbl && prev !== "Thinking..."
+                      ? [...(t.steps || []), prev].slice(-4)
+                      : t.steps || [];
+                  return { ...t, statusLabel: lbl, steps };
+                });
               } else if (ev.event === "done") {
                 gotDone = true;
                 applyDonePayload((ev.payload as Record<string, unknown>) || {});
@@ -1203,6 +1262,7 @@ export function GlobalCopilotDrawer() {
       data-open={open ? "true" : "false"}
       data-docked="true"
       data-wide={wide ? "true" : "false"}
+      data-busy={busy ? "true" : "false"}
     >
       <div className="ct-cop-scrim" onClick={() => setOpen(false)} />
       <aside className="ct-cop-drawer" role="dialog" aria-modal="false" aria-label="CogniTara Copilot">
@@ -1245,26 +1305,39 @@ export function GlobalCopilotDrawer() {
 
         <div className="ct-cop-scroll" ref={scrollRef}>
           {turns.length === 0 ? (
-            <div className="ct-cop-empty">
-              <div className="ct-cop-hero-orb">
-                <CopilotEmblem size="lg" state={busy ? "thinking" : "idle"} />
-              </div>
+            <div className="ct-cop-empty" key={`empty-${openCount}`}>
+              <CopilotHeroOrb state={busy ? "thinking" : "idle"} />
               <h3 className="ct-cop-greet">
-                What can I help with,
-                <span className="ct-cop-greet__name">{shellMeta.firstName}?</span>
+                {GREET_WORDS.map((w, wi) => (
+                  <span
+                    key={wi}
+                    className="ct-cop-greet__w"
+                    style={{ ["--i" as string]: wi } as React.CSSProperties}
+                  >
+                    {w}
+                    {wi < GREET_WORDS.length - 1 ? " " : ""}
+                  </span>
+                ))}
+                <span className="ct-cop-greet__name">
+                  <span className="ct-cop-greet__name-txt">{shellMeta.firstName}?</span>
+                </span>
               </h3>
               <div className="ct-cop-starters">
-                {starters.map((st) => (
+                {starters.map((st, si) => (
                   <button
                     key={st.label}
                     type="button"
                     className="ct-cop-starter"
+                    style={{ ["--i" as string]: si } as React.CSSProperties}
                     onClick={() => void sendPrompt(st.prompt)}
                   >
                     <span className="ct-cop-starter__ico">
                       <CopIcon name={st.ico} />
                     </span>
                     <span>{st.label}</span>
+                    <span className="ct-cop-starter__go">
+                      <CopIcon name="arrowRight" sm />
+                    </span>
                   </button>
                 ))}
               </div>
@@ -1276,9 +1349,9 @@ export function GlobalCopilotDrawer() {
                 const turnEmblem =
                   t.status === "thinking" ? "thinking" : isLast && emblemState === "done" ? "done" : "idle";
                 return (
-                  <div className="ct-cop-turn" key={t.id} data-turn-id={t.id}>
+                  <div className="ct-cop-turn" key={t.id} data-turn-id={t.id} data-enter="true">
                     <div className="ct-cop-user">{t.prompt}</div>
-                    <div className="ct-cop-ai">
+                    <div className="ct-cop-ai" data-reveal={t.status === "thinking" ? undefined : "true"}>
                       <div className="ct-cop-ai__head">
                         <CopilotEmblem size="sm" state={turnEmblem} />
                         <span className="ct-cop-ai__who">Copilot</span>
@@ -1286,7 +1359,31 @@ export function GlobalCopilotDrawer() {
                       </div>
 
                       {t.status === "thinking" ? (
-                        <div className="ct-cop-status">{t.statusLabel || "Thinking..."}</div>
+                        <div className="ct-cop-think" role="status" aria-live="polite">
+                          <ol className="ct-cop-think__steps">
+                            {(t.steps || []).slice(-4).map((lbl, si) => (
+                              <li className="ct-cop-think__step" data-done="true" key={`${si}-${lbl}`}>
+                                <span className="ct-cop-think__tick">
+                                  <CopIcon name="check" />
+                                </span>
+                                <span>{lbl}</span>
+                              </li>
+                            ))}
+                            <li
+                              className="ct-cop-think__step"
+                              data-done="false"
+                              key={`live-${(t.steps || []).length}-${t.statusLabel || ""}`}
+                            >
+                              <span className="ct-cop-think__spin" />
+                              <span className="ct-cop-status">{t.statusLabel || "Thinking..."}</span>
+                            </li>
+                          </ol>
+                          <div className="ct-cop-skel" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
+                        </div>
                       ) : t.status === "stopped" ? (
                         <div className="ct-cop-note">
                           <span>Stopped.</span>

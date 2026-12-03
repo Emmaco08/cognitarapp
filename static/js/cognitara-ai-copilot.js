@@ -49,6 +49,15 @@
     );
   }
 
+  var SPARK_SVG =
+    '<svg viewBox="0 0 32 32" fill="none">' +
+    '<circle class="ct-cop-emblem__orbit" cx="16" cy="16" r="14.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="14 31.55"/>' +
+    '<path class="ct-cop-emblem__star" fill="currentColor" d="M16 6C17.6 11.8 20.2 14.4 26 16C20.2 17.6 17.6 20.2 16 26C14.4 20.2 11.8 17.6 6 16C11.8 14.4 14.4 11.8 16 6Z"/>' +
+    '<g class="ct-cop-emblem__sats">' +
+    '<path class="ct-cop-emblem__spark" fill="currentColor" d="M26.5 1.7C27.11 3.9 28.1 4.89 30.3 5.5C28.1 6.11 27.11 7.1 26.5 9.3C25.89 7.1 24.9 6.11 22.7 5.5C24.9 4.89 25.89 3.9 26.5 1.7Z"/>' +
+    '<circle class="ct-cop-emblem__dot" cx="26.5" cy="26" r="1.6" fill="currentColor"/>' +
+    "</g></svg>";
+
   function prismEmblemHtml(size, state) {
     return (
       '<span class="ct-cop-emblem" data-size="' +
@@ -56,20 +65,15 @@
       '" data-state="' +
       (state || "idle") +
       '" aria-hidden="true">' +
-      '<svg viewBox="0 0 32 32" fill="none">' +
-      '<g class="ct-cop-emblem__ring" stroke="currentColor" stroke-width="1.35" stroke-linecap="round">' +
-      '<path d="M16 2.5A13.5 13.5 0 0 1 28.4 10.7"/>' +
-      '<path d="M16 29.5A13.5 13.5 0 0 1 3.6 21.3"/>' +
-      "</g>" +
-      '<g class="ct-cop-emblem__dots" fill="currentColor">' +
-      '<circle cx="27.2" cy="21.5" r="1.45"/>' +
-      '<circle cx="4.8" cy="10.5" r="1.45"/>' +
-      "</g>" +
-      '<g class="ct-cop-emblem__star">' +
-      '<path fill="currentColor" d="M16 5.2C17.15 11.4 20.6 14.85 26.8 16C20.6 17.15 17.15 20.6 16 26.8C14.85 20.6 11.4 17.15 5.2 16C11.4 14.85 14.85 11.4 16 5.2Z"/>' +
-      '<path class="ct-cop-emblem__core" fill="var(--cop-surface, var(--tc-surface, var(--ct-surface, #ffffff)))" d="M16 12.6L19.4 16L16 19.4L12.6 16Z"/>' +
-      "</g></svg></span>"
+      SPARK_SVG +
+      "</span>"
     );
+  }
+
+  function setEmblemState(host, nextState) {
+    if (!host) return;
+    var emb = host.classList && host.classList.contains("ct-cop-emblem") ? host : host.querySelector(".ct-cop-emblem");
+    if (emb && emb.getAttribute("data-state") !== nextState) emb.setAttribute("data-state", nextState);
   }
 
   function escHtml(str) {
@@ -110,6 +114,38 @@
     s = s.replace(/\u0000MATH(\d+)\u0000/g, function (_, i) { return maths[Number(i)]; });
     s = s.replace(/\u0000CODE(\d+)\u0000/g, function (_, i) { return codes[Number(i)]; });
     return s;
+  }
+
+  /* ---- Table cell enrichment: status pills, muted blanks, numeric alignment ---- */
+  var CELL_ON_RE = /^(\u2705|\u2714\uFE0F?|\u2611\uFE0F?|\u2713)$/;
+  var CELL_OFF_RE = /^(\u274C|\u274E|\u2716\uFE0F?|\u2717|\u2718)$/;
+  var CELL_WORD_RE = /^(yes|no|true|false|active|inactive|published|draft|open|closed)$/i;
+  var CELL_WORD_ON_RE = /^(yes|true|active|published|open)$/i;
+  var CELL_BLANK_RE = /^(\u2014|\u2013|-|n\/a|none|null)$/i;
+  var CELL_NUM_RE = /^[-+]?\d[\d,]*(\.\d+)?\s*(%|min|mins|s|pts)?$/i;
+
+  function classifyCell(raw) {
+    var t = String(raw == null ? "" : raw).trim();
+    if (CELL_ON_RE.test(t)) return { kind: "pill", tone: "on", label: "Yes" };
+    if (CELL_OFF_RE.test(t)) return { kind: "pill", tone: "off", label: "No" };
+    if (CELL_WORD_RE.test(t)) return { kind: "pill", tone: CELL_WORD_ON_RE.test(t) ? "on" : "off", label: t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() };
+    if (!t || CELL_BLANK_RE.test(t)) return { kind: "blank" };
+    if (CELL_NUM_RE.test(t)) return { kind: "num", text: t };
+    return { kind: "text", text: t };
+  }
+
+  function tableCellHtml(raw) {
+    var c = classifyCell(raw);
+    if (c.kind === "pill") {
+      return (
+        '<td><span class="ct-cop-pill" data-tone="' + c.tone + '">' +
+        icoSvg(c.tone === "on" ? "check" : "close", "ct-cop-ico--sm") +
+        escHtml(c.label) + "</span></td>"
+      );
+    }
+    if (c.kind === "blank") return '<td><span class="ct-cop-muted">-</span></td>';
+    if (c.kind === "num") return '<td class="is-num">' + escHtml(c.text) + "</td>";
+    return '<td><div class="ct-cop-cell">' + formatInlineMd(escHtml(c.text)) + "</div></td>";
   }
 
   function renderMarkdownSafe(raw) {
@@ -177,7 +213,7 @@
           var cells = splitRow(lines[i]);
           rowsHtml.push(
             "<tr>" +
-              cells.map(function (c) { return "<td>" + formatInlineMd(escHtml(c)) + "</td>"; }).join("") +
+              headers.map(function (_, ci) { return tableCellHtml(cells[ci] == null ? "" : cells[ci]); }).join("") +
               "</tr>"
           );
           i++;
@@ -578,6 +614,7 @@
     if (rootEl) {
       rootEl.setAttribute("data-open", state.open ? "true" : "false");
       rootEl.setAttribute("data-wide", state.wide ? "true" : "false");
+      rootEl.setAttribute("data-busy", state.busy ? "true" : "false");
     }
     syncTopbarTriggers();
   }
@@ -895,6 +932,92 @@
     return out.join("");
   }
 
+  var ENTER_WINDOW_MS = 900;
+  var REVEAL_WINDOW_MS = 1700;
+  var _firstSeen = {};
+  var _revealSeen = {};
+
+  function motionAttr(store, id, windowMs, now, attrName) {
+    if (store[id] == null) store[id] = now;
+    var elapsed = now - store[id];
+    if (elapsed > windowMs) return "";
+    return " " + attrName + '="true" style="--ct-el:-' + elapsed + 'ms"';
+  }
+
+  function renderThinkingHtml(t) {
+    var steps = (t.steps || []).slice(-4);
+    return (
+      '<div class="ct-cop-think" role="status" aria-live="polite"><ol class="ct-cop-think__steps">' +
+      steps
+        .map(function (lbl) {
+          return '<li class="ct-cop-think__step" data-done="true"><span class="ct-cop-think__tick">' + icoSvg("check") + "</span><span>" + escHtml(lbl) + "</span></li>";
+        })
+        .join("") +
+      '<li class="ct-cop-think__step" data-done="false"><span class="ct-cop-think__spin"></span><span class="ct-cop-status">' +
+      escHtml(t.statusLabel || "Thinking...") +
+      '</span></li></ol><div class="ct-cop-skel" aria-hidden="true"><span></span><span></span><span></span></div></div>'
+    );
+  }
+
+  function renderTurnHtml(t, isLast, now) {
+    var embState = t.status === "thinking" ? "thinking" : isLast && state.emblemState === "done" ? "done" : "idle";
+    var parts = [];
+    parts.push('<div class="ct-cop-turn" data-turn-id="' + t.id + '"' + motionAttr(_firstSeen, t.id, ENTER_WINDOW_MS, now, "data-enter") + ">");
+    parts.push('<div class="ct-cop-user">' + escHtml(t.prompt) + "</div>");
+    var revealAttr = t.status === "thinking" ? "" : motionAttr(_revealSeen, t.id, REVEAL_WINDOW_MS, now, "data-reveal");
+    parts.push('<div class="ct-cop-ai"' + revealAttr + ">");
+    parts.push(
+      '<div class="ct-cop-ai__head">' +
+        prismEmblemHtml("sm", embState) +
+        '<span class="ct-cop-ai__who">Copilot</span>' +
+        (t.provider_label ? '<span class="ct-cop-ai__src">' + escHtml(t.provider_label) + "</span>" : "") +
+        "</div>"
+    );
+    if (t.status === "thinking") {
+      parts.push(renderThinkingHtml(t));
+    } else if (t.status === "stopped") {
+      parts.push('<div class="ct-cop-note"><span>Stopped.</span></div>');
+    } else if (t.status === "error") {
+      parts.push(
+        '<div class="ct-cop-note ct-cop-note--err"><span>' +
+          escHtml(t.error || "Something went wrong.") +
+          '</span><button type="button" class="ct-cop-btn" data-cop-prompt="' +
+          escHtml(t.prompt) +
+          '">Retry</button></div>'
+      );
+    } else {
+      if (t.tool_trace && t.tool_trace.length) {
+        parts.push(
+          '<details class="ct-cop-trace"><summary>Checked ' +
+            t.tool_trace.length +
+            (t.tool_trace.length === 1 ? " live source" : " live sources") +
+            '</summary><ul class="ct-cop-trace__list">' +
+            t.tool_trace.map(function (tr) { return "<li>" + escHtml(tr.label || tr.tool) + "</li>"; }).join("") +
+            "</ul></details>"
+        );
+      }
+      if (t.reply_markdown) {
+        parts.push('<div class="ct-cop-md">' + renderMarkdownSafe(t.reply_markdown) + "</div>");
+      }
+      parts.push(renderQuestionPatchHtml(t));
+      parts.push(renderActionsHtml(t));
+      if (isLast && t.followups && t.followups.length) {
+        parts.push(
+          '<div class="ct-cop-followups">' +
+            t.followups
+              .slice(0, 2)
+              .map(function (f) {
+                return '<button type="button" class="ct-cop-followup" data-cop-prompt="' + escHtml(f) + '">' + escHtml(f) + "</button>";
+              })
+              .join("") +
+            "</div>"
+        );
+      }
+    }
+    parts.push("</div></div>");
+    return parts.join("");
+  }
+
   function renderPane(scrollToBottom) {
     ensureDom();
     if (!rootEl || !scrollEl) return;
@@ -905,7 +1028,9 @@
     if (chipEl) chipEl.textContent = getContextChipLabel();
 
     var headEmb = rootEl.querySelector("#ctCopHeadEmblem");
-    if (headEmb) headEmb.innerHTML = prismEmblemHtml("md", state.busy ? "thinking" : state.emblemState);
+    setEmblemState(headEmb, state.busy ? "thinking" : state.emblemState);
+    var plusBtn = rootEl.querySelector(".ct-cop-plusbtn");
+    if (plusBtn) plusBtn.setAttribute("aria-expanded", state.popOpen ? "true" : "false");
 
     var wideBtn = rootEl.querySelector("#ctCopWideBtn");
     if (wideBtn) {
@@ -941,92 +1066,83 @@
       }
     }
 
+    if (state.open !== renderPane._wasOpen) {
+      renderPane._wasOpen = state.open;
+      if (state.open && !state.turns.length) scrollEl.__ctKey = null;
+    }
+
     if (!state.turns.length) {
       var starters = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
-      scrollEl.innerHTML =
+      var heroState = state.busy ? "thinking" : "idle";
+      var greetWords = "What can I help with,".split(" ");
+      var emptyHtml =
         '<div class="ct-cop-empty">' +
-        '  <div class="ct-cop-hero-orb">' + prismEmblemHtml("lg", state.busy ? "thinking" : "idle") + "</div>" +
-        '  <h3 class="ct-cop-greet">What can I help with,<span class="ct-cop-greet__name">' +
+        '<div class="ct-cop-hero-orb" data-state="' + heroState + '">' +
+        '<span class="ct-cop-hero-orb__ripple"></span><span class="ct-cop-hero-orb__ripple"></span>' +
+        '<span class="ct-cop-hero-orb__disc">' + prismEmblemHtml("lg", heroState) + "</span></div>" +
+        '<h3 class="ct-cop-greet">' +
+        greetWords
+          .map(function (w, wi) {
+            return '<span class="ct-cop-greet__w" style="--i:' + wi + '">' + escHtml(w) + (wi < greetWords.length - 1 ? " " : "") + "</span>";
+          })
+          .join("") +
+        '<span class="ct-cop-greet__name"><span class="ct-cop-greet__name-txt">' +
         escHtml(meta.firstName) +
-        "?</span></h3>" +
-        '  <div class="ct-cop-starters">' +
+        "?</span></span></h3>" +
+        '<div class="ct-cop-starters">' +
         starters
-          .map(function (st) {
+          .map(function (st, si) {
             return (
-              '<button type="button" class="ct-cop-starter" data-cop-prompt="' +
+              '<button type="button" class="ct-cop-starter" style="--i:' + si + '" data-cop-prompt="' +
               escHtml(st.prompt) +
               '"><span class="ct-cop-starter__ico">' +
               icoSvg(st.ico) +
               "</span><span>" +
               escHtml(st.label) +
+              '</span><span class="ct-cop-starter__go">' +
+              icoSvg("arrowRight", "ct-cop-ico--sm") +
               "</span></button>"
             );
           })
           .join("") +
-        "  </div>" +
+        "</div>" +
         "</div>";
+      if (scrollEl.__ctKey !== emptyHtml) {
+        scrollEl.__ctKey = emptyHtml;
+        scrollEl.innerHTML = emptyHtml;
+      }
     } else {
-      var parts = ['<div class="ct-cop-thread">'];
+      var thread = scrollEl.firstElementChild;
+      if (scrollEl.__ctKey !== "thread" || !thread || !thread.classList.contains("ct-cop-thread")) {
+        scrollEl.__ctKey = "thread";
+        scrollEl.innerHTML = '<div class="ct-cop-thread"></div>';
+        thread = scrollEl.firstElementChild;
+      }
+      var now = Date.now();
+      var keepIds = {};
       state.turns.forEach(function (t, tIdx) {
-        var isLast = tIdx === state.turns.length - 1;
-        var embState = t.status === "thinking" ? "thinking" : isLast && state.emblemState === "done" ? "done" : "idle";
-        parts.push('<div class="ct-cop-turn" data-turn-id="' + t.id + '">');
-        parts.push('<div class="ct-cop-user">' + escHtml(t.prompt) + "</div>");
-        parts.push('<div class="ct-cop-ai">');
-        parts.push(
-          '<div class="ct-cop-ai__head">' +
-            prismEmblemHtml("sm", embState) +
-            '<span class="ct-cop-ai__who">Copilot</span>' +
-            (t.provider_label ? '<span class="ct-cop-ai__src">' + escHtml(t.provider_label) + "</span>" : "") +
-            "</div>"
-        );
-
-        if (t.status === "thinking") {
-          parts.push('<div class="ct-cop-status">' + escHtml(t.statusLabel || "Thinking...") + "</div>");
-        } else if (t.status === "stopped") {
-          parts.push('<div class="ct-cop-note"><span>Stopped.</span></div>');
-        } else if (t.status === "error") {
-          parts.push(
-            '<div class="ct-cop-note ct-cop-note--err"><span>' +
-              escHtml(t.error || "Something went wrong.") +
-              '</span><button type="button" class="ct-cop-btn" data-cop-prompt="' +
-              escHtml(t.prompt) +
-              '">Retry</button></div>'
-          );
-        } else {
-          if (t.tool_trace && t.tool_trace.length) {
-            parts.push(
-              '<details class="ct-cop-trace"><summary>Checked ' +
-                t.tool_trace.length +
-                (t.tool_trace.length === 1 ? " live source" : " live sources") +
-                '</summary><ul class="ct-cop-trace__list">' +
-                t.tool_trace.map(function (tr) { return "<li>" + escHtml(tr.label || tr.tool) + "</li>"; }).join("") +
-                "</ul></details>"
-            );
-          }
-          if (t.reply_markdown) {
-            parts.push('<div class="ct-cop-md">' + renderMarkdownSafe(t.reply_markdown) + "</div>");
-          }
-          parts.push(renderQuestionPatchHtml(t));
-          parts.push(renderActionsHtml(t));
-          if (isLast && t.followups && t.followups.length) {
-            parts.push(
-              '<div class="ct-cop-followups">' +
-                t.followups
-                  .slice(0, 2)
-                  .map(function (f) {
-                    return '<button type="button" class="ct-cop-followup" data-cop-prompt="' + escHtml(f) + '">' + escHtml(f) + "</button>";
-                  })
-                  .join("") +
-                "</div>"
-            );
+        keepIds[String(t.id)] = true;
+        var full = renderTurnHtml(t, tIdx === state.turns.length - 1, now);
+        var key = full.replace(/--ct-el:-?\d+ms;?/g, "");
+        var existing = null;
+        for (var ci = 0; ci < thread.children.length; ci++) {
+          if (thread.children[ci].getAttribute("data-turn-id") === String(t.id)) {
+            existing = thread.children[ci];
+            break;
           }
         }
-        parts.push("</div></div>");
+        if (existing && existing.__ctKey === key) return;
+        var tmp = document.createElement("div");
+        tmp.innerHTML = full;
+        var fresh = tmp.firstElementChild;
+        fresh.__ctKey = key;
+        if (existing) thread.replaceChild(fresh, existing);
+        else thread.appendChild(fresh);
+        ensureKatexAndRender(fresh);
       });
-      parts.push("</div>");
-      scrollEl.innerHTML = parts.join("");
-      ensureKatexAndRender(scrollEl);
+      Array.prototype.slice.call(thread.children).forEach(function (child) {
+        if (!keepIds[child.getAttribute("data-turn-id")]) thread.removeChild(child);
+      });
     }
 
     syncComposerButtons();
@@ -1062,6 +1178,7 @@
       prompt: clean,
       status: "thinking",
       statusLabel: "Thinking...",
+      steps: [],
       reply_markdown: "",
       provider_label: "",
       tool_trace: [],
@@ -1119,6 +1236,9 @@
               continue;
             }
             if (ev.event === "status" && ev.label) {
+              if (turn.statusLabel && turn.statusLabel !== ev.label && turn.statusLabel !== "Thinking...") {
+                turn.steps = (turn.steps || []).concat([turn.statusLabel]).slice(-4);
+              }
               turn.statusLabel = ev.label;
               renderPane(true);
             } else if (ev.event === "done") {
