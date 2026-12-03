@@ -1408,6 +1408,10 @@ html[data-theme="dark"] .ct-cop-scrim {
 }
 .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   width: min(var(--cop-w-wide), calc(100vw - 80px));
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.14);
+}
+html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.56);
 }
 
 @media (max-width: 1199px) {
@@ -1420,6 +1424,7 @@ html[data-theme="dark"] .ct-cop-scrim {
   }
 }
 @media (min-width: 1200px) {
+  .ct-cop-root[data-docked="true"] .ct-scrim,
   .ct-cop-root[data-docked="true"] .ct-cop-scrim {
     display: none;
   }
@@ -1429,19 +1434,33 @@ html[data-theme="dark"] .ct-cop-scrim {
   body.ct-cop-docked .ct-main {
     padding-right: var(--cop-w);
   }
-  body.ct-cop-docked.ct-cop-wide .ct-main {
-    padding-right: min(var(--cop-w-wide), calc(100vw - 80px));
-  }
   body.ct-cop-docked .modal.show .modal-dialog {
     transition: transform 280ms var(--cop-ease-drawer);
     transform: translate3d(calc(var(--cop-w) * -0.5), 0, 0) !important;
   }
-  body.ct-cop-docked.ct-cop-wide .modal.show .modal-dialog {
-    transform: translate3d(calc(min(var(--cop-w-wide), calc(100vw - 80px)) * -0.5), 0, 0) !important;
-  }
   body.ct-cop-docked .es-modal-overlay {
     padding-right: calc(var(--cop-w) + 16px);
     transition: padding-right 280ms var(--cop-ease-drawer);
+  }
+}
+@media (min-width: 1200px) and (max-width: 1620px) {
+  body.ct-cop-docked .ct-search-trigger {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  body.ct-cop-docked .ct-search-trigger span,
+  body.ct-cop-docked .ct-search-trigger kbd {
+    display: none;
+  }
+}
+@media (min-width: 1720px) {
+  body.ct-cop-docked.ct-cop-wide .ct-main {
+    padding-right: min(var(--cop-w-wide), calc(100vw - 80px));
+  }
+  body.ct-cop-docked.ct-cop-wide .modal.show .modal-dialog {
+    transform: translate3d(calc(min(var(--cop-w-wide), calc(100vw - 80px)) * -0.5), 0, 0) !important;
   }
   body.ct-cop-docked.ct-cop-wide .es-modal-overlay {
     padding-right: calc(min(var(--cop-w-wide), calc(100vw - 80px)) + 16px);
