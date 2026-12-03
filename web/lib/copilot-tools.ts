@@ -1,0 +1,1382 @@
+/**
+ * CogniTara Global Agentic Copilot - Online Cloud Portal Postgres Read Tools & Confirmed Write Executors.
+ *
+ * Mirrors Offline Studio (`cognitara/services/copilot_tools.py`) 1-to-1 against Neon Postgres `portal_*` tables
+ * with strict `school_id` isolation, strict Teacher RBAC (Spec Section 6.3), `portal_audit_logs` auditing,
+ * and safe non-destructive `deactivate_exam` Undo parity.
+ */
+
+import crypto from "node:crypto";
+import { getSql } from "./db";
+import { logPortalAudit } from "./portal-audit";
+import { hashWerkzeugPassword } from "./werkzeug-password";
+import { resolveStoredAnswerLetter } from "./ai-question-copilot";
+import { AgentRole, READ_TOOL_CATALOG, WRITE_ACTION_CATALOG } from "./copilot-agent-prompt";
+
+export interface PortalActor {
+  schoolId: string;
+  role: AgentRole;
+  localId: number;
+  username: string;
+  displayName: string;
+}
+
+export class CopilotForbiddenError extends Error {
+  status = 403;
+}
+
+export class CopilotBadRequestError extends Error {
+  status = 400;
+}
+
+/**
+ * Pure RBAC predicate (Spec Section 6.3):
+ *   - Admin: always allowed.
+ *   - Teacher: exam.teacher_local_id === localId OR (exam.teacher_local_id == null AND exam_class in assignedClasses).
+ *   - Another teacher's exam is strictly denied.
+ */
+export function canTeacherAccessPortalExam(
+  role: AgentRole,
+  teacherLocalId: number,
+  assignedClasses: string[],
+  exam: { teacher_local_id?: number | null; exam_class?: string | null }
+): boolean {
+  if (role === "admin") return true;
+  const ownerId = exam.teacher_local_id;
+  if (ownerId !== null && ownerId !== undefined) {
+    return Number(ownerId) === Number(teacherLocalId);
+  }
+  const cls = String(exam.exam_class || "").trim().toLowerCase();
+  if (!cls) return false;
+  const set = new Set(assignedClasses.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  return set.has(cls);
+}
+
+/**
+ * Pure item-difficulty computation over `portal_attempts.answers_json` (pins Review Focus #2).
+ * Never alters `portal-sync.ts`; handles offline-synced attempts with empty `answers_json` gracefully.
+ */
+export function computePortalItemDifficulty(params: {
+  examId: number;
+  examName: string;
+  examClass: string;
+  order?: string;
+  questions: Array<{
+    local_id: number;
+    section_local_id?: number | null;
+    question: string;
+    option1?: string;
+    option2?: string;
+    option3?: string;
+    option4?: string;
+    answer: string;
+  }>;
+  attempts: Array<{
+    answers_json?: Record<string, unknown> | null;
+    percentage?: number | string | null;
+    origin?: string | null;
+  }>;
+}): Record<string, unknown> {
+  const order = String(params.order || "hardest").trim().toLowerCase();
+  const completedAttempts = params.attempts.length;
+  const pcts = params.attempts.map((a) => Number(a.percentage || 0)).filter((n) => Number.isFinite(n));
+  const overallAvg = pcts.length ? Math.round((pcts.reduce((x, y) => x + y, 0) / pcts.length) * 10) / 10 : 0;
+
+  let attemptsWithItemData = 0;
+  const countsByQ = new Map<number, { attempts: number; correct: number; wrongChoices: Map<string, number> }>();
+
+  for (const att of params.attempts) {
+    const ansObj = att.answers_json && typeof att.answers_json === "object" && !Array.isArray(att.answers_json)
+      ? (att.answers_json as Record<string, unknown>)
+      : null;
+    if (!ansObj || Object.keys(ansObj).length === 0) continue;
+    attemptsWithItemData += 1;
+
+    for (const q of params.questions) {
+      const qid = Number(q.local_id);
+      const rawGiven = ansObj[String(qid)];
+      if (rawGiven === undefined || rawGiven === null) continue;
+      const given = String(rawGiven).trim();
+      const correctText = String(q.answer || "").trim();
+      const correctLetter = resolveStoredAnswerLetter(
+        correctText,
+        String(q.option1 || ""),
+        String(q.option2 || ""),
+        String(q.option3 || ""),
+        String(q.option4 || "")
+      );
+      const isRight =
+        Boolean(given) &&
+        (given.toLowerCase() === correctText.toLowerCase() || given.toUpperCase() === correctLetter);
+
+      let entry = countsByQ.get(qid);
+      if (!entry) {
+        entry = { attempts: 0, correct: 0, wrongChoices: new Map() };
+        countsByQ.set(qid, entry);
+      }
+      entry.attempts += 1;
+      if (isRight) {
+        entry.correct += 1;
+      } else {
+        const key = given || "(Blank)";
+        entry.wrongChoices.set(key, (entry.wrongChoices.get(key) || 0) + 1);
+      }
+    }
+  }
+
+  const items: Array<Record<string, unknown>> = [];
+  params.questions.forEach((q, i) => {
+    const qid = Number(q.local_id);
+    const stat = countsByQ.get(qid);
+    if (!stat || stat.attempts === 0) return;
+    const wrongCnt = stat.attempts - stat.correct;
+    const accPct = Math.round((stat.correct / stat.attempts) * 1000) / 10;
+    const wrongPct = Math.round((wrongCnt / stat.attempts) * 1000) / 10;
+
+    let topWrong: string | null = null;
+    let topWrongN = 0;
+    for (const [choice, n] of stat.wrongChoices.entries()) {
+      if (n > topWrongN) {
+        topWrongN = n;
+        topWrong = choice;
+      }
+    }
+
+    const o1 = String(q.option1 || "");
+    const o2 = String(q.option2 || "");
+    const o3 = String(q.option3 || "");
+    const o4 = String(q.option4 || "");
+    items.push({
+      question_index: i + 1,
+      question_id: qid,
+      section_id: q.section_local_id ?? null,
+      question_text: String(q.question || "").slice(0, 240),
+      correct_answer_letter: resolveStoredAnswerLetter(String(q.answer || ""), o1, o2, o3, o4),
+      correct_answer_text: String(q.answer || ""),
+      attempts: stat.attempts,
+      correct_count: stat.correct,
+      wrong_count: wrongCnt,
+      accuracy_pct: accPct,
+      wrong_pct: wrongPct,
+      most_common_wrong_option: topWrong,
+      avg_time_sec: null,
+    });
+  });
+
+  if (order === "easiest") {
+    items.sort(
+      (a, b) =>
+        Number(b.accuracy_pct) - Number(a.accuracy_pct) ||
+        Number(b.attempts) - Number(a.attempts) ||
+        Number(a.question_index) - Number(b.question_index)
+    );
+  } else {
+    items.sort(
+      (a, b) =>
+        Number(a.accuracy_pct) - Number(b.accuracy_pct) ||
+        Number(b.attempts) - Number(a.attempts) ||
+        Number(a.question_index) - Number(b.question_index)
+    );
+  }
+
+  const out: Record<string, unknown> = {
+    exam_id: params.examId,
+    exam_name: params.examName,
+    class: params.examClass,
+    completed_attempts: completedAttempts,
+    attempts_with_item_data: attemptsWithItemData,
+    overall_average_pct: overallAvg,
+    analyzed_questions: items.length,
+    items: items.slice(0, 30),
+  };
+
+  if (items.length === 0) {
+    const hasOfflineOnly = completedAttempts > 0 && params.attempts.some((a) => String(a.origin || "") === "offline");
+    out.item_data_unavailable_reason =
+      completedAttempts === 0
+        ? "No completed student attempts are recorded for this exam yet."
+        : hasOfflineOnly
+          ? `This exam has ${completedAttempts} completed attempt(s) synced from Offline Studio as summary scores (average ${overallAvg}%), without per-question response details. Run item-difficulty analysis in Offline Studio or on exams taken online.`
+          : `This exam has ${completedAttempts} completed attempt(s) (average ${overallAvg}%), but per-question response details are not available.`;
+  }
+
+  return out;
+}
+
+async function getTeacherAssignedClasses(actor: PortalActor): Promise<string[]> {
+  if (actor.role !== "teacher") return [];
+  const sql = getSql();
+  const rows = await sql`
+    SELECT primary_class, classes_json, class_teacher_of
+    FROM portal_teachers
+    WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId}
+    LIMIT 1
+  `;
+  if (!rows.length) return [];
+  const r = rows[0] as Record<string, any>;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (val: unknown) => {
+    const s = String(val || "").trim();
+    if (s && !seen.has(s.toLowerCase())) {
+      seen.add(s.toLowerCase());
+      out.push(s);
+    }
+  };
+  push(r.primary_class);
+  push(r.class_teacher_of);
+  if (Array.isArray(r.classes_json)) {
+    for (const c of r.classes_json) push(c);
+  }
+  return out;
+}
+
+async function getAccessibleExams(actor: PortalActor): Promise<Array<Record<string, any>>> {
+  const sql = getSql();
+  const [rows, assigned] = await Promise.all([
+    sql`
+      SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation,
+             subject_tag, max_warnings, calculator_type, deactivated, results_released, is_paused_all
+      FROM portal_exams
+      WHERE school_id = ${actor.schoolId}::uuid
+      ORDER BY local_id DESC
+    `,
+    getTeacherAssignedClasses(actor),
+  ]);
+  return (rows as Array<Record<string, any>>).filter((e) =>
+    canTeacherAccessPortalExam(actor.role, actor.localId, assigned, e)
+  );
+}
+
+export async function resolvePortalExamForActor(
+  actor: PortalActor,
+  examId?: unknown,
+  examName?: unknown
+): Promise<Record<string, any>> {
+  const sql = getSql();
+  const assigned = await getTeacherAssignedClasses(actor);
+
+  if (examId !== undefined && examId !== null && String(examId).trim() !== "") {
+    const eid = Number(examId);
+    if (!Number.isFinite(eid) || eid <= 0) throw new CopilotBadRequestError("Invalid exam_id.");
+    const rows = await sql`
+      SELECT * FROM portal_exams
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Math.floor(eid)}
+      LIMIT 1
+    `;
+    if (!rows.length) throw new CopilotBadRequestError(`Exam #${eid} was not found.`);
+    const exam = rows[0] as Record<string, any>;
+    if (!canTeacherAccessPortalExam(actor.role, actor.localId, assigned, exam)) {
+      throw new CopilotForbiddenError("You do not have permission to access this exam.");
+    }
+    return exam;
+  }
+
+  const accessible = await getAccessibleExams(actor);
+  if (!accessible.length) throw new CopilotBadRequestError("No accessible exams found.");
+  const q = String(examName || "").trim().toLowerCase();
+  if (!q) return accessible[0];
+
+  const exact = accessible.find((e) => String(e.name || "").trim().toLowerCase() === q);
+  if (exact) return exact;
+  const partial = accessible.find((e) =>
+    `${e.name || ""} ${e.exam_class || ""} ${e.subject_tag || ""}`.toLowerCase().includes(q)
+  );
+  if (partial) return partial;
+
+  if (actor.role === "teacher") {
+    const other = await sql`
+      SELECT local_id, teacher_local_id, exam_class FROM portal_exams
+      WHERE school_id = ${actor.schoolId}::uuid AND LOWER(name) LIKE ${`%${q}%`}
+      LIMIT 1
+    `;
+    if (other.length && !canTeacherAccessPortalExam(actor.role, actor.localId, assigned, other[0] as any)) {
+      throw new CopilotForbiddenError("You do not have permission to access that exam.");
+    }
+  }
+  throw new CopilotBadRequestError(`No accessible exam matching '${String(examName)}' was found.`);
+}
+
+async function getAccessibleStudents(actor: PortalActor): Promise<Array<Record<string, any>>> {
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT local_id, username, full_name, email, student_class, specialisation, status
+    FROM portal_students
+    WHERE school_id = ${actor.schoolId}::uuid
+    ORDER BY student_class ASC, full_name ASC, username ASC
+  `) as Array<Record<string, any>>;
+
+  if (actor.role === "admin") return rows;
+
+  const [assigned, exams] = await Promise.all([getTeacherAssignedClasses(actor), getAccessibleExams(actor)]);
+  const assignedSet = new Set(assigned.map((c) => c.toLowerCase()));
+  const examIds = exams.map((e) => Number(e.local_id));
+  const attemptedSet = new Set<number>();
+
+  if (examIds.length) {
+    const attRows = await sql`
+      SELECT DISTINCT student_local_id FROM portal_attempts
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ANY(${examIds}::int[])
+    `;
+    for (const r of attRows as Array<Record<string, any>>) {
+      attemptedSet.add(Number(r.student_local_id));
+    }
+  }
+
+  return rows.filter((s) => {
+    const cls = String(s.student_class || "").trim().toLowerCase();
+    return (cls && assignedSet.has(cls)) || attemptedSet.has(Number(s.local_id));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 13 Read Tools (Postgres)
+// ---------------------------------------------------------------------------
+
+export async function runPortalReadTool(
+  actor: PortalActor,
+  toolName: string,
+  args: Record<string, unknown> = {}
+): Promise<Record<string, unknown>> {
+  const meta = READ_TOOL_CATALOG[toolName];
+  if (!meta) throw new CopilotBadRequestError(`Unknown read tool: ${toolName}`);
+  if (!meta.roles.includes(actor.role)) {
+    throw new CopilotForbiddenError(`Tool '${toolName}' requires admin access.`);
+  }
+
+  const sql = getSql();
+
+  if (toolName === "get_school_overview") {
+    const [exams, students] = await Promise.all([getAccessibleExams(actor), getAccessibleStudents(actor)]);
+    const examIds = exams.map((e) => Number(e.local_id));
+    let completedAttempts = 0;
+    let liveAttempts = 0;
+    let avgScore = 0;
+    let warningsCount = 0;
+
+    if (examIds.length) {
+      const [attAgg, warnAgg] = await Promise.all([
+        sql`
+          SELECT
+            COUNT(*) FILTER (WHERE submitted = TRUE)::int AS comp,
+            COUNT(*) FILTER (WHERE submitted = FALSE AND status = 'in_progress')::int AS live,
+            AVG(percentage) FILTER (WHERE submitted = TRUE) AS avg_pct
+          FROM portal_attempts
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ANY(${examIds}::int[])
+        `,
+        sql`
+          SELECT COUNT(*)::int AS cnt FROM portal_warning_logs
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ANY(${examIds}::int[])
+        `,
+      ]);
+      completedAttempts = Number(attAgg[0]?.comp || 0);
+      liveAttempts = Number(attAgg[0]?.live || 0);
+      avgScore = Math.round(Number(attAgg[0]?.avg_pct || 0) * 10) / 10;
+      warningsCount = Number(warnAgg[0]?.cnt || 0);
+    }
+
+    const activeExams = exams.filter((e) => Boolean(e.active) && !Boolean(e.deactivated)).length;
+    const deactivatedExams = exams.filter((e) => Boolean(e.deactivated)).length;
+
+    const out: Record<string, unknown> = {
+      scope: actor.role === "admin" ? "school" : "teacher",
+      total_exams: exams.length,
+      active_exams: activeExams,
+      inactive_exams: Math.max(0, exams.length - activeExams - deactivatedExams),
+      deactivated_exams: deactivatedExams,
+      approved_students: students.filter((s) => String(s.status || "approved") === "approved").length,
+      completed_attempts: completedAttempts,
+      live_in_progress_attempts: liveAttempts,
+      average_score_pct: avgScore,
+      warnings_logged: warningsCount,
+    };
+
+    if (actor.role === "admin") {
+      const tCnt = await sql`SELECT COUNT(*)::int AS cnt FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid`;
+      out.pending_student_approvals = students.filter((s) => String(s.status || "") === "pending").length;
+      out.total_teachers = Number(tCnt[0]?.cnt || 0);
+    } else {
+      out.assigned_classes = await getTeacherAssignedClasses(actor);
+    }
+    return out;
+  }
+
+  if (toolName === "list_exams") {
+    const clsFilter = String(args.class_name || "").trim().toLowerCase();
+    const query = String(args.query || "").trim().toLowerCase();
+    const activeOnly = Boolean(args.active_only);
+
+    const exams = await getAccessibleExams(actor);
+    const filtered = exams
+      .filter((e) => {
+        if (clsFilter && String(e.exam_class || "").trim().toLowerCase() !== clsFilter) return false;
+        if (activeOnly && !(Boolean(e.active) && !Boolean(e.deactivated))) return false;
+        if (query && !`${e.name || ""} ${e.exam_class || ""} ${e.subject_tag || ""}`.toLowerCase().includes(query)) {
+          return false;
+        }
+        return true;
+      })
+      .slice(0, 30);
+
+    const ids = filtered.map((e) => Number(e.local_id));
+    const qMap = new Map<number, number>();
+    const aMap = new Map<number, { cnt: number; avg: number | null }>();
+    if (ids.length) {
+      const [qRows, aRows] = await Promise.all([
+        sql`
+          SELECT exam_local_id, COUNT(*)::int AS cnt FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ANY(${ids}::int[])
+          GROUP BY exam_local_id
+        `,
+        sql`
+          SELECT exam_local_id, COUNT(*)::int AS cnt, AVG(percentage) AS avg_pct FROM portal_attempts
+          WHERE school_id = ${actor.schoolId}::uuid AND submitted = TRUE AND exam_local_id = ANY(${ids}::int[])
+          GROUP BY exam_local_id
+        `,
+      ]);
+      for (const r of qRows as Array<Record<string, any>>) qMap.set(Number(r.exam_local_id), Number(r.cnt || 0));
+      for (const r of aRows as Array<Record<string, any>>) {
+        aMap.set(Number(r.exam_local_id), {
+          cnt: Number(r.cnt || 0),
+          avg: r.avg_pct !== null ? Math.round(Number(r.avg_pct) * 10) / 10 : null,
+        });
+      }
+    }
+
+    return {
+      exams: filtered.map((e) => {
+        const id = Number(e.local_id);
+        const att = aMap.get(id);
+        return {
+          id,
+          name: String(e.name || ""),
+          class: String(e.exam_class || ""),
+          subject_tag: String(e.subject_tag || "General"),
+          duration: Number(e.duration || 30),
+          active: Boolean(e.active),
+          deactivated: Boolean(e.deactivated),
+          question_count: qMap.get(id) || 0,
+          completed_attempts: att?.cnt || 0,
+          avg_score_pct: att?.avg ?? null,
+        };
+      }),
+      total_matched: filtered.length,
+    };
+  }
+
+  if (toolName === "get_exam_results_summary") {
+    const exam = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const eid = Number(exam.local_id);
+    const rows = (await sql`
+      SELECT a.student_local_id, a.score, a.total, a.percentage, a.warnings_count,
+             s.full_name, s.username, s.student_class
+      FROM portal_attempts a
+      LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+      WHERE a.school_id = ${actor.schoolId}::uuid AND a.exam_local_id = ${eid} AND a.submitted = TRUE
+      ORDER BY a.percentage DESC, a.score DESC
+    `) as Array<Record<string, any>>;
+
+    const pcts = rows.map((r) => Number(r.percentage || 0));
+    const sortedPcts = [...pcts].sort((x, y) => x - y);
+    const mid = Math.floor(sortedPcts.length / 2);
+    const median = sortedPcts.length
+      ? sortedPcts.length % 2 === 1
+        ? sortedPcts[mid]
+        : (sortedPcts[mid - 1] + sortedPcts[mid]) / 2
+      : 0;
+    const passed = pcts.filter((p) => p >= 50).length;
+    const dist = { "A (75+)": 0, "B (65-74)": 0, "C (55-64)": 0, "D (45-54)": 0, "F (<45)": 0 };
+    for (const p of pcts) {
+      if (p >= 75) dist["A (75+)"]++;
+      else if (p >= 65) dist["B (65-74)"]++;
+      else if (p >= 55) dist["C (55-64)"]++;
+      else if (p >= 45) dist["D (45-54)"]++;
+      else dist["F (<45)"]++;
+    }
+    const fmt = (r: Record<string, any>) => ({
+      student_id: Number(r.student_local_id),
+      name: String(r.full_name || r.username || `Student #${r.student_local_id}`),
+      class: String(r.student_class || ""),
+      score: Number(r.score || 0),
+      total: Number(r.total || 0),
+      percentage: Math.round(Number(r.percentage || 0) * 10) / 10,
+      warnings: Number(r.warnings_count || 0),
+    });
+    return {
+      exam_id: eid,
+      exam_name: String(exam.name || ""),
+      class: String(exam.exam_class || ""),
+      completed_attempts: rows.length,
+      average_pct: pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : 0,
+      median_pct: Math.round(median * 10) / 10,
+      highest_pct: pcts.length ? Math.round(Math.max(...pcts) * 10) / 10 : 0,
+      lowest_pct: pcts.length ? Math.round(Math.min(...pcts) * 10) / 10 : 0,
+      pass_rate_pct: pcts.length ? Math.round((passed / pcts.length) * 1000) / 10 : 0,
+      grade_distribution: dist,
+      top_students: rows.slice(0, 5).map(fmt),
+      struggling_students: rows.slice(-5).reverse().map(fmt),
+    };
+  }
+
+  if (toolName === "get_exam_item_difficulty") {
+    const exam = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const eid = Number(exam.local_id);
+    const [qRows, attRows] = await Promise.all([
+      sql`
+        SELECT local_id, section_local_id, question, option1, option2, option3, option4, answer
+        FROM portal_questions
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+        ORDER BY COALESCE(section_local_id, 0) ASC, display_order ASC, local_id ASC
+      `,
+      sql`
+        SELECT answers_json, percentage, origin
+        FROM portal_attempts
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND submitted = TRUE
+      `,
+    ]);
+    return computePortalItemDifficulty({
+      examId: eid,
+      examName: String(exam.name || ""),
+      examClass: String(exam.exam_class || ""),
+      order: String(args.order || "hardest"),
+      questions: qRows as any[],
+      attempts: attRows as any[],
+    });
+  }
+
+  if (toolName === "get_exam_questions") {
+    const exam = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const eid = Number(exam.local_id);
+    const limit = Math.max(1, Math.min(30, Number(args.limit || 30)));
+    const secId = args.section_id ? Number(args.section_id) : null;
+    const rows = secId
+      ? await sql`
+          SELECT local_id, section_local_id, question, option1, option2, option3, option4, answer, explanation
+          FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND section_local_id = ${secId}
+          ORDER BY display_order ASC, local_id ASC LIMIT ${limit}
+        `
+      : await sql`
+          SELECT local_id, section_local_id, question, option1, option2, option3, option4, answer, explanation
+          FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+          ORDER BY COALESCE(section_local_id, 0) ASC, display_order ASC, local_id ASC LIMIT ${limit}
+        `;
+    return {
+      exam_id: eid,
+      exam_name: String(exam.name || ""),
+      questions: (rows as Array<Record<string, any>>).map((r, idx) => {
+        const o1 = String(r.option1 || "");
+        const o2 = String(r.option2 || "");
+        const o3 = String(r.option3 || "");
+        const o4 = String(r.option4 || "");
+        return {
+          index: idx + 1,
+          id: Number(r.local_id),
+          section_id: r.section_local_id ?? null,
+          question: String(r.question || "").slice(0, 280),
+          A: o1.slice(0, 120),
+          B: o2.slice(0, 120),
+          C: o3.slice(0, 120),
+          D: o4.slice(0, 120),
+          answer: resolveStoredAnswerLetter(String(r.answer || ""), o1, o2, o3, o4),
+          explanation: String(r.explanation || "").slice(0, 180),
+        };
+      }),
+    };
+  }
+
+  if (toolName === "search_students") {
+    const q = String(args.query || "").trim().toLowerCase();
+    const cls = String(args.class_name || "").trim().toLowerCase();
+    const st = String(args.status || "").trim().toLowerCase();
+    const accessible = await getAccessibleStudents(actor);
+    const matched = accessible
+      .filter((s) => {
+        if (cls && String(s.student_class || "").trim().toLowerCase() !== cls) return false;
+        if (st && String(s.status || "approved").trim().toLowerCase() !== st) return false;
+        if (q && !`${s.full_name || ""} ${s.username || ""} ${s.student_class || ""}`.toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      })
+      .slice(0, 30);
+
+    const sids = matched.map((s) => Number(s.local_id));
+    const avgMap = new Map<number, { cnt: number; avg: number | null }>();
+    if (sids.length) {
+      const aRows = await sql`
+        SELECT student_local_id, COUNT(*)::int AS cnt, AVG(percentage) AS avg_pct
+        FROM portal_attempts
+        WHERE school_id = ${actor.schoolId}::uuid AND submitted = TRUE AND student_local_id = ANY(${sids}::int[])
+        GROUP BY student_local_id
+      `;
+      for (const r of aRows as Array<Record<string, any>>) {
+        avgMap.set(Number(r.student_local_id), {
+          cnt: Number(r.cnt || 0),
+          avg: r.avg_pct !== null ? Math.round(Number(r.avg_pct) * 10) / 10 : null,
+        });
+      }
+    }
+    return {
+      students: matched.map((s) => {
+        const id = Number(s.local_id);
+        const stAvg = avgMap.get(id);
+        return {
+          id,
+          full_name: String(s.full_name || s.username || ""),
+          username: String(s.username || ""),
+          class: String(s.student_class || ""),
+          specialisation: String(s.specialisation || "General"),
+          status: String(s.status || "approved"),
+          exams_taken: stAvg?.cnt || 0,
+          average_pct: stAvg?.avg ?? null,
+        };
+      }),
+      count: matched.length,
+    };
+  }
+
+  if (toolName === "get_student_performance") {
+    const accessible = await getAccessibleStudents(actor);
+    let target: Record<string, any> | undefined;
+    if (args.student_id) {
+      target = accessible.find((s) => Number(s.local_id) === Number(args.student_id));
+      if (!target && actor.role === "teacher") {
+        const exists = await sql`
+          SELECT 1 FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(args.student_id)} LIMIT 1
+        `;
+        if (exists.length) throw new CopilotForbiddenError("You do not have permission to view this student.");
+      }
+    } else if (args.student_name) {
+      const q = String(args.student_name).trim().toLowerCase();
+      target = accessible.find((s) => `${s.full_name || ""} ${s.username || ""}`.toLowerCase().includes(q));
+    }
+    if (!target) throw new CopilotBadRequestError("Student not found in your accessible scope.");
+
+    const sid = Number(target.local_id);
+    const accessibleExamIds = new Set((await getAccessibleExams(actor)).map((e) => Number(e.local_id)));
+    const rows = (await sql`
+      SELECT a.exam_local_id, a.score, a.total, a.percentage, a.warnings_count, e.name AS exam_name, e.subject_tag
+      FROM portal_attempts a
+      LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+      WHERE a.school_id = ${actor.schoolId}::uuid AND a.student_local_id = ${sid} AND a.submitted = TRUE
+      ORDER BY a.completed_at DESC
+    `) as Array<Record<string, any>>;
+
+    const history = rows
+      .filter((r) => actor.role === "admin" || accessibleExamIds.has(Number(r.exam_local_id)))
+      .slice(0, 20)
+      .map((r) => ({
+        exam_id: Number(r.exam_local_id),
+        exam_name: String(r.exam_name || `Exam #${r.exam_local_id}`),
+        subject: String(r.subject_tag || "General"),
+        score: Number(r.score || 0),
+        total: Number(r.total || 0),
+        percentage: Math.round(Number(r.percentage || 0) * 10) / 10,
+        warnings: Number(r.warnings_count || 0),
+      }));
+    const pcts = history.map((h) => h.percentage);
+    const cAvgRow = await sql`
+      SELECT AVG(a.percentage) AS avg_pct
+      FROM portal_attempts a
+      JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+      WHERE a.school_id = ${actor.schoolId}::uuid AND a.submitted = TRUE AND s.student_class = ${String(target.student_class || "")}
+    `;
+    return {
+      student_id: sid,
+      full_name: String(target.full_name || target.username || ""),
+      username: String(target.username || ""),
+      class: String(target.student_class || ""),
+      exams_taken: history.length,
+      average_pct: pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : 0,
+      class_average_pct: cAvgRow[0]?.avg_pct != null ? Math.round(Number(cAvgRow[0].avg_pct) * 10) / 10 : null,
+      best_pct: pcts.length ? Math.max(...pcts) : null,
+      lowest_pct: pcts.length ? Math.min(...pcts) : null,
+      history,
+    };
+  }
+
+  if (toolName === "get_class_analytics") {
+    const clsFilter = String(args.class_name || "").trim().toLowerCase();
+    const exams = await getAccessibleExams(actor);
+    const examIds = exams.map((e) => Number(e.local_id));
+    const attRows = examIds.length
+      ? ((await sql`
+          SELECT exam_local_id, percentage FROM portal_attempts
+          WHERE school_id = ${actor.schoolId}::uuid AND submitted = TRUE AND exam_local_id = ANY(${examIds}::int[])
+        `) as Array<Record<string, any>>)
+      : [];
+
+    const pctsByExam = new Map<number, number[]>();
+    for (const r of attRows) {
+      const id = Number(r.exam_local_id);
+      const arr = pctsByExam.get(id) || [];
+      arr.push(Number(r.percentage || 0));
+      pctsByExam.set(id, arr);
+    }
+
+    const byClass = new Map<string, { exams: Array<{ exam_id: number; name: string; attempts: number; avg_pct: number | null }>; allPcts: number[] }>();
+    for (const e of exams) {
+      const cname = String(e.exam_class || "Unassigned").trim() || "Unassigned";
+      if (clsFilter && cname.toLowerCase() !== clsFilter) continue;
+      const eid = Number(e.local_id);
+      const ep = pctsByExam.get(eid) || [];
+      const avgE = ep.length ? Math.round((ep.reduce((a, b) => a + b, 0) / ep.length) * 10) / 10 : null;
+      const b = byClass.get(cname) || { exams: [], allPcts: [] };
+      b.exams.push({ exam_id: eid, name: String(e.name || ""), attempts: ep.length, avg_pct: avgE });
+      b.allPcts.push(...ep);
+      byClass.set(cname, b);
+    }
+
+    const classes = Array.from(byClass.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, 20)
+      .map(([cname, b]) => {
+        const passed = b.allPcts.filter((p) => p >= 50).length;
+        const weakest = b.exams
+          .filter((x) => x.avg_pct !== null)
+          .sort((a, b2) => Number(a.avg_pct) - Number(b2.avg_pct))
+          .slice(0, 3);
+        return {
+          class: cname,
+          exam_count: b.exams.length,
+          completed_attempts: b.allPcts.length,
+          average_pct: b.allPcts.length ? Math.round((b.allPcts.reduce((x, y) => x + y, 0) / b.allPcts.length) * 10) / 10 : 0,
+          pass_rate_pct: b.allPcts.length ? Math.round((passed / b.allPcts.length) * 1000) / 10 : 0,
+          weakest_exams: weakest,
+        };
+      });
+    return { classes };
+  }
+
+  if (toolName === "list_pending_students") {
+    const clsFilter = String(args.class_name || "").trim().toLowerCase();
+    const rows = (await sql`
+      SELECT local_id, username, full_name, email, student_class, specialisation, updated_at
+      FROM portal_students
+      WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending'
+      ORDER BY local_id DESC LIMIT 30
+    `) as Array<Record<string, any>>;
+    const out = rows
+      .filter((r) => !clsFilter || String(r.student_class || "").trim().toLowerCase() === clsFilter)
+      .map((r) => ({
+        id: Number(r.local_id),
+        username: String(r.username || ""),
+        full_name: String(r.full_name || r.username || ""),
+        email: String(r.email || ""),
+        class: String(r.student_class || ""),
+        specialisation: String(r.specialisation || "General"),
+      }));
+    return { pending_students: out, count: out.length };
+  }
+
+  if (toolName === "list_teachers") {
+    const [tRows, eRows] = await Promise.all([
+      sql`
+        SELECT local_id, username, full_name, primary_class, classes_json, class_teacher_of
+        FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid
+        ORDER BY local_id ASC LIMIT 30
+      `,
+      sql`
+        SELECT teacher_local_id, COUNT(*)::int AS cnt FROM portal_exams
+        WHERE school_id = ${actor.schoolId}::uuid AND teacher_local_id IS NOT NULL
+        GROUP BY teacher_local_id
+      `,
+    ]);
+    const cntMap = new Map<number, number>();
+    for (const r of eRows as Array<Record<string, any>>) cntMap.set(Number(r.teacher_local_id), Number(r.cnt || 0));
+    const teachers = (tRows as Array<Record<string, any>>).map((t) => ({
+      id: Number(t.local_id),
+      username: String(t.username || ""),
+      full_name: String(t.full_name || t.username || ""),
+      teaching_classes: Array.isArray(t.classes_json) ? t.classes_json : [t.primary_class].filter(Boolean),
+      class_teacher_of: String(t.class_teacher_of || ""),
+      exam_count: cntMap.get(Number(t.local_id)) || 0,
+    }));
+    return { teachers, count: teachers.length };
+  }
+
+  if (toolName === "get_warning_logs") {
+    const limit = Math.max(1, Math.min(30, Number(args.limit || 20)));
+    let allowedExamIds = new Set((await getAccessibleExams(actor)).map((e) => Number(e.local_id)));
+    if (args.exam_id) {
+      const ex = await resolvePortalExamForActor(actor, args.exam_id);
+      allowedExamIds = new Set([Number(ex.local_id)]);
+    }
+    const studentQ = String(args.student_name || "").trim().toLowerCase();
+    const rows = (await sql`
+      SELECT id, student_name, exam_local_id, exam_name, warning_type, message, created_at
+      FROM portal_warning_logs
+      WHERE school_id = ${actor.schoolId}::uuid
+      ORDER BY created_at DESC LIMIT 100
+    `) as Array<Record<string, any>>;
+
+    const out = rows
+      .filter((r) => {
+        if ((actor.role === "teacher" || args.exam_id) && !allowedExamIds.has(Number(r.exam_local_id))) return false;
+        if (studentQ && !String(r.student_name || "").toLowerCase().includes(studentQ)) return false;
+        return true;
+      })
+      .slice(0, limit)
+      .map((r) => ({
+        id: Number(r.id),
+        student_name: String(r.student_name || ""),
+        exam_id: Number(r.exam_local_id),
+        exam_name: String(r.exam_name || ""),
+        message: String(r.message || r.warning_type || ""),
+        timestamp: String(r.created_at || ""),
+      }));
+    return { warnings: out, count: out.length };
+  }
+
+  if (toolName === "get_audit_logs") {
+    const limit = Math.max(1, Math.min(30, Number(args.limit || 20)));
+    const rows = (await sql`
+      SELECT id, actor_role, actor_username, action, details, created_at
+      FROM portal_audit_logs
+      WHERE school_id = ${actor.schoolId}::uuid
+      ORDER BY created_at DESC LIMIT ${limit}
+    `) as Array<Record<string, any>>;
+    return {
+      logs: rows.map((r) => ({
+        id: Number(r.id),
+        user_role: String(r.actor_role || ""),
+        username: String(r.actor_username || ""),
+        action: String(r.action || ""),
+        details: String(r.details || ""),
+        timestamp: String(r.created_at || ""),
+      })),
+      count: rows.length,
+    };
+  }
+
+  if (toolName === "get_live_attempts") {
+    let allowedExamIds = new Set((await getAccessibleExams(actor)).map((e) => Number(e.local_id)));
+    if (args.exam_id) {
+      const ex = await resolvePortalExamForActor(actor, args.exam_id);
+      allowedExamIds = new Set([Number(ex.local_id)]);
+    }
+    const rows = (await sql`
+      SELECT a.id, a.student_local_id, a.exam_local_id, a.warnings_count, a.is_paused,
+             a.resume_requested, a.remaining_time, s.full_name, s.username, e.name AS exam_name
+      FROM portal_attempts a
+      LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+      LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+      WHERE a.school_id = ${actor.schoolId}::uuid AND a.submitted = FALSE AND a.status = 'in_progress'
+      ORDER BY a.started_at DESC LIMIT 50
+    `) as Array<Record<string, any>>;
+
+    const out = rows
+      .filter((r) => allowedExamIds.has(Number(r.exam_local_id)))
+      .slice(0, 30)
+      .map((r) => ({
+        attempt_id: String(r.id),
+        student_id: Number(r.student_local_id),
+        student_name: String(r.full_name || r.username || ""),
+        exam_id: Number(r.exam_local_id),
+        exam_name: String(r.exam_name || ""),
+        warnings_count: Number(r.warnings_count || 0),
+        is_paused: Boolean(r.is_paused),
+        resume_requested: Boolean(r.resume_requested),
+        remaining_time_sec: Number(r.remaining_time || 0),
+      }));
+    return { live_attempts: out, count: out.length };
+  }
+
+  throw new CopilotBadRequestError(`Unhandled read tool: ${toolName}`);
+}
+
+// ---------------------------------------------------------------------------
+// 14 Confirmed Write Actions + Atomic Undo (Postgres)
+// ---------------------------------------------------------------------------
+
+export async function executePortalWriteAction(
+  actor: PortalActor,
+  actionType: string,
+  params: Record<string, unknown> = {},
+  undo = false,
+  undoPayload: Record<string, unknown> = {}
+): Promise<Record<string, unknown>> {
+  const meta = WRITE_ACTION_CATALOG[actionType];
+  if (!meta) throw new CopilotBadRequestError(`Unsupported action: ${actionType}`);
+  if (!meta.roles.includes(actor.role)) {
+    throw new CopilotForbiddenError(`Action '${actionType}' requires admin permissions.`);
+  }
+
+  const sql = getSql();
+  const audit = (action: string, details = "") =>
+    logPortalAudit({
+      schoolId: actor.schoolId,
+      actorRole: actor.role,
+      actorUsername: actor.username,
+      action: `[Copilot] ${action}`,
+      details,
+    });
+
+  if (actionType === "toggle_exam_active") {
+    if (undo) {
+      const eid = Number(undoPayload.exam_id);
+      const prev = Boolean(undoPayload.prev_active);
+      const ex = await resolvePortalExamForActor(actor, eid);
+      await sql`
+        UPDATE portal_exams SET active = ${prev}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+      `;
+      await audit(`Restored exam '${ex.name}' active=${prev}`);
+      return { ok: true, message: `Restored '${ex.name}' to ${prev ? "active" : "inactive"}.`, refresh_hint: "exams" };
+    }
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const prev = Boolean(ex.active);
+    const next = params.active !== undefined ? Boolean(params.active) : !prev;
+    await sql`
+      UPDATE portal_exams SET active = ${next}, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+    `;
+    await audit(`${next ? "Activated" : "Stopped"} exam '${ex.name}' (#${eid})`);
+    return {
+      ok: true,
+      message: `${next ? "Activated" : "Stopped"} '${ex.name}'.`,
+      undo_payload: { exam_id: eid, prev_active: prev },
+      refresh_hint: "exams",
+    };
+  }
+
+  if (actionType === "deactivate_exam" || actionType === "reactivate_exam") {
+    if (undo) {
+      const eid = Number(undoPayload.exam_id);
+      const prevActive = Boolean(undoPayload.prev_active);
+      const prevDeact = Boolean(undoPayload.prev_deactivated);
+      const ex = await resolvePortalExamForActor(actor, eid);
+      await sql`
+        UPDATE portal_exams SET active = ${prevActive}, deactivated = ${prevDeact}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+      `;
+      await audit(`Undid deactivate/reactivate on '${ex.name}'`);
+      return { ok: true, message: `Restored '${ex.name}' to its previous status.`, refresh_hint: "exams" };
+    }
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const prevActive = Boolean(ex.active);
+    const prevDeact = Boolean(ex.deactivated);
+    const liveRow = await sql`
+      SELECT COUNT(*)::int AS cnt FROM portal_attempts
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+        AND submitted = FALSE AND status = 'in_progress'
+    `;
+    const liveCnt = Number(liveRow[0]?.cnt || 0);
+
+    if (actionType === "deactivate_exam") {
+      const note = String(params.note || "").trim().slice(0, 240);
+      await sql`
+        UPDATE portal_exams
+        SET active = FALSE, deactivated = TRUE, deactivation_note = ${note}, deactivated_at = NOW(), updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+      `;
+      await audit(`Deactivated exam '${ex.name}' (#${eid})`, `live untouched=${liveCnt}`);
+      return {
+        ok: true,
+        message: liveCnt
+          ? `Deactivated '${ex.name}'. ${liveCnt} live attempt(s) were left untouched.`
+          : `Deactivated '${ex.name}'.`,
+        live_attempts_untouched: liveCnt,
+        undo_payload: { exam_id: eid, prev_active: prevActive, prev_deactivated: prevDeact },
+        refresh_hint: "exams",
+      };
+    }
+
+    await sql`
+      UPDATE portal_exams SET deactivated = FALSE, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+    `;
+    await audit(`Reactivated exam '${ex.name}' (#${eid})`);
+    return {
+      ok: true,
+      message: `Reactivated '${ex.name}'.`,
+      undo_payload: { exam_id: eid, prev_active: prevActive, prev_deactivated: prevDeact },
+      refresh_hint: "exams",
+    };
+  }
+
+  if (actionType === "toggle_result_release") {
+    if (actor.role === "teacher") {
+      const st = await sql`SELECT allow_teacher_release FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1`;
+      if (st.length && st[0].allow_teacher_release === false) {
+        throw new CopilotForbiddenError("School settings do not allow teachers to toggle result release.");
+      }
+    }
+    if (undo) {
+      const eid = Number(undoPayload.exam_id);
+      const prev = Boolean(undoPayload.prev_released);
+      const ex = await resolvePortalExamForActor(actor, eid);
+      await sql`UPDATE portal_exams SET results_released = ${prev}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
+      await sql`UPDATE portal_attempts SET results_released = ${prev}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+      await audit(`Restored result visibility for '${ex.name}'`);
+      return { ok: true, message: `Restored result visibility for '${ex.name}'.`, refresh_hint: "results" };
+    }
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const prev = Boolean(ex.results_released);
+    const next = params.released !== undefined ? Boolean(params.released) : !prev;
+    await sql`UPDATE portal_exams SET results_released = ${next}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
+    await sql`UPDATE portal_attempts SET results_released = ${next}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+    await audit(`${next ? "Released" : "Hid"} results for '${ex.name}'`);
+    return {
+      ok: true,
+      message: `${next ? "Released" : "Hid"} results for '${ex.name}'.`,
+      undo_payload: { exam_id: eid, prev_released: prev },
+      refresh_hint: "results",
+    };
+  }
+
+  if (actionType === "create_exam") {
+    if (undo) {
+      const eid = Number(undoPayload.exam_id);
+      const ex = await resolvePortalExamForActor(actor, eid);
+      const attCnt = await sql`SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+      if (Number(attCnt[0]?.cnt || 0) > 0) {
+        return { ok: false, message: "Cannot undo exam creation because students already attempted it." };
+      }
+      await sql`DELETE FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+      await sql`DELETE FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+      await sql`DELETE FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
+      await audit(`Undid creation of empty exam '${ex.name}'`);
+      return { ok: true, message: `Removed newly created exam '${ex.name}'.`, refresh_hint: "exams" };
+    }
+    const name = String(params.name || "").trim().slice(0, 140);
+    const className = String(params.class_name || params.class || "").trim().slice(0, 60);
+    if (!name || !className) throw new CopilotBadRequestError("Exam name and class_name are required.");
+    const duration = Math.max(5, Math.min(360, Number(params.duration || 30)));
+    const subjectTag = String(params.subject_tag || "General").trim().slice(0, 60) || "General";
+    const spec = String(params.specialisation || "General").trim().slice(0, 60) || "General";
+    const calc = ["none", "simple", "advanced"].includes(String(params.calculator_type || "").toLowerCase())
+      ? String(params.calculator_type).toLowerCase()
+      : "none";
+    const maxWarn = Math.max(1, Math.min(20, Number(params.max_warnings || 5)));
+    const teacherLocalId = actor.role === "teacher" ? actor.localId : params.teacher_id ? Number(params.teacher_id) : null;
+
+    const [maxEx, maxSec] = await Promise.all([
+      sql`SELECT COALESCE(MAX(local_id), 0)::int AS m FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid`,
+      sql`SELECT COALESCE(MAX(local_id), 0)::int AS m FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid`,
+    ]);
+    const newEid = Number(maxEx[0]?.m || 0) + 1;
+    const newSecId = Number(maxSec[0]?.m || 0) + 1;
+
+    await sql`
+      INSERT INTO portal_exams (
+        school_id, local_id, name, exam_class, duration, active, teacher_local_id,
+        specialisation, subject_tag, max_warnings, calculator_type, created_online
+      ) VALUES (
+        ${actor.schoolId}::uuid, ${newEid}, ${name}, ${className}, ${duration}, FALSE, ${teacherLocalId},
+        ${spec}, ${subjectTag}, ${maxWarn}, ${calc}, TRUE
+      )
+    `;
+    await sql`
+      INSERT INTO portal_exam_sections (school_id, local_id, exam_local_id, section_name, section_order, active)
+      VALUES (${actor.schoolId}::uuid, ${newSecId}, ${newEid}, 'Section A', 1, TRUE)
+    `;
+    await audit(`Created exam '${name}' (#${newEid}) for ${className}`);
+    const href = actor.role === "admin" ? `/admin/exams-management` : `/teacher/exam/${newEid}/questions`;
+    return {
+      ok: true,
+      exam_id: newEid,
+      section_id: newSecId,
+      href,
+      message: `Created '${name}' (${className}, ${duration} min) with Section A.`,
+      undo_payload: { exam_id: newEid },
+      refresh_hint: "exams",
+    };
+  }
+
+  if (actionType === "pause_or_resume_attempt") {
+    if (undo) {
+      const snaps = Array.isArray(undoPayload.snapshots) ? (undoPayload.snapshots as Array<{ id: string; prev_paused: boolean }>) : [];
+      for (const s of snaps) {
+        await sql`
+          UPDATE portal_attempts SET is_paused = ${Boolean(s.prev_paused)}, updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND id = ${s.id}::uuid
+        `;
+      }
+      await audit(`Undid pause/resume on ${snaps.length} attempt(s)`);
+      return { ok: true, message: `Restored pause state on ${snaps.length} attempt(s).`, refresh_hint: "support" };
+    }
+    const pauseFlag = String(params.mode || "pause").trim().toLowerCase() === "pause";
+    let targets: Array<Record<string, any>> = [];
+    if (params.attempt_id) {
+      const rows = (await sql`
+        SELECT id, exam_local_id, is_paused FROM portal_attempts
+        WHERE school_id = ${actor.schoolId}::uuid AND id = ${String(params.attempt_id)}::uuid AND submitted = FALSE
+      `) as Array<Record<string, any>>;
+      if (!rows.length) throw new CopilotBadRequestError("Live attempt not found.");
+      await resolvePortalExamForActor(actor, rows[0].exam_local_id);
+      targets = rows;
+    } else {
+      const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+      targets = (await sql`
+        SELECT id, exam_local_id, is_paused FROM portal_attempts
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${Number(ex.local_id)}
+          AND submitted = FALSE AND status = 'in_progress'
+      `) as Array<Record<string, any>>;
+    }
+    if (!targets.length) return { ok: true, message: "No live in-progress attempts matched.", undo_payload: { snapshots: [] } };
+    const snaps = targets.map((t) => ({ id: String(t.id), prev_paused: Boolean(t.is_paused) }));
+    for (const t of targets) {
+      await sql`
+        UPDATE portal_attempts SET is_paused = ${pauseFlag}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND id = ${String(t.id)}::uuid
+      `;
+    }
+    await audit(`${pauseFlag ? "Paused" : "Resumed"} ${targets.length} live attempt(s)`);
+    return {
+      ok: true,
+      message: `${pauseFlag ? "Paused" : "Resumed"} ${targets.length} live attempt(s).`,
+      undo_payload: { snapshots: snaps },
+      refresh_hint: "support",
+    };
+  }
+
+  if (actionType === "approve_pending_students") {
+    const ids = Array.isArray(params.pending_ids)
+      ? params.pending_ids.map(Number).filter((n) => Number.isFinite(n) && n > 0)
+      : params.pending_id
+        ? [Number(params.pending_id)]
+        : [];
+    const clsFilter = String(params.class_name || "").trim();
+    let updated: Array<Record<string, any>> = [];
+    if (ids.length) {
+      updated = (await sql`
+        UPDATE portal_students SET status = 'approved', updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending' AND local_id = ANY(${ids}::int[])
+        RETURNING local_id
+      `) as any[];
+    } else if (clsFilter) {
+      updated = (await sql`
+        UPDATE portal_students SET status = 'approved', updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending' AND LOWER(student_class) = LOWER(${clsFilter})
+        RETURNING local_id
+      `) as any[];
+    } else {
+      updated = (await sql`
+        UPDATE portal_students SET status = 'approved', updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending'
+        RETURNING local_id
+      `) as any[];
+    }
+    await audit(`Approved ${updated.length} pending student(s)`);
+    return {
+      ok: true,
+      approved_count: updated.length,
+      message: updated.length ? `Approved ${updated.length} pending student(s).` : "No matching pending students found.",
+      refresh_hint: "approvals",
+    };
+  }
+
+  if (actionType === "reject_pending_student") {
+    const pid = params.pending_id ? Number(params.pending_id) : null;
+    const uname = String(params.username || "").trim();
+    const deleted = pid
+      ? ((await sql`
+          DELETE FROM portal_students
+          WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending' AND local_id = ${pid}
+          RETURNING username, full_name
+        `) as any[])
+      : uname
+        ? ((await sql`
+            DELETE FROM portal_students
+            WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending' AND LOWER(username) = LOWER(${uname})
+            RETURNING username, full_name
+          `) as any[])
+        : [];
+    if (!deleted.length) throw new CopilotBadRequestError("Pending student registration not found.");
+    await audit(`Rejected pending registration '${deleted[0].username}'`);
+    return {
+      ok: true,
+      message: `Rejected pending registration for ${deleted[0].full_name || deleted[0].username}.`,
+      refresh_hint: "approvals",
+    };
+  }
+
+  if (actionType === "reset_student_attempt") {
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    let sid = params.student_id ? Number(params.student_id) : 0;
+    if (!sid && params.student_name) {
+      const q = `%${String(params.student_name).trim()}%`;
+      const srow = await sql`
+        SELECT local_id FROM portal_students
+        WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR username ILIKE ${q})
+        LIMIT 1
+      `;
+      if (srow.length) sid = Number(srow[0].local_id);
+    }
+    if (!sid) throw new CopilotBadRequestError("Specify student_id or student_name to reset an attempt.");
+    const del = (await sql`
+      DELETE FROM portal_attempts
+      WHERE school_id = ${actor.schoolId}::uuid AND student_local_id = ${sid} AND exam_local_id = ${eid}
+      RETURNING id
+    `) as any[];
+    if (!del.length) throw new CopilotBadRequestError("No attempt found for that student and exam.");
+    await audit(`Reset attempt for student #${sid} on '${ex.name}' (#${eid})`);
+    return { ok: true, message: `Reset attempt on '${ex.name}'. The student can retake it now.`, refresh_hint: "attempts" };
+  }
+
+  if (actionType === "add_class") {
+    const row = await sql`SELECT classes_json FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1`;
+    const curClasses: string[] = Array.isArray(row[0]?.classes_json) ? (row[0].classes_json as string[]).map(String) : [];
+    if (undo) {
+      const cname = String(undoPayload.class_name || "").trim();
+      const next = curClasses.filter((c) => c.toLowerCase() !== cname.toLowerCase());
+      await sql`
+        UPDATE portal_school_settings SET classes_json = ${JSON.stringify(next)}::jsonb, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid
+      `;
+      await audit(`Undid adding class '${cname}'`);
+      return { ok: true, message: `Removed class '${cname}'.`, refresh_hint: "settings" };
+    }
+    const cname = String(params.class_name || "").trim().slice(0, 50);
+    if (!cname) throw new CopilotBadRequestError("class_name is required.");
+    if (curClasses.some((c) => c.toLowerCase() === cname.toLowerCase())) {
+      return { ok: true, message: `Class '${cname}' already exists.` };
+    }
+    const next = [...curClasses, cname];
+    await sql`
+      UPDATE portal_school_settings SET classes_json = ${JSON.stringify(next)}::jsonb, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid
+    `;
+    await audit(`Added class '${cname}'`);
+    return { ok: true, message: `Added class '${cname}'.`, undo_payload: { class_name: cname }, refresh_hint: "settings" };
+  }
+
+  if (actionType === "create_student") {
+    if (undo) {
+      const sid = Number(undoPayload.student_id);
+      const att = await sql`SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND student_local_id = ${sid}`;
+      if (Number(att[0]?.cnt || 0) > 0) {
+        return { ok: false, message: "Cannot undo student creation because they already have exam attempts." };
+      }
+      await sql`DELETE FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid}`;
+      await audit(`Undid creating student #${sid}`);
+      return { ok: true, message: "Removed newly created student.", refresh_hint: "students" };
+    }
+    const fullName = String(params.full_name || "").trim().slice(0, 120);
+    const username = String(params.username || "").trim().toLowerCase().slice(0, 60);
+    const className = String(params.class_name || params.class || "").trim().slice(0, 60);
+    if (!fullName || !username || !className) throw new CopilotBadRequestError("full_name, username, and class_name are required.");
+    const dup = await sql`SELECT 1 FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = ${username} LIMIT 1`;
+    if (dup.length) throw new CopilotBadRequestError(`Student username '${username}' already exists.`);
+    const tempPw = String(params.password || "").trim() || `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const maxS = await sql`SELECT COALESCE(MAX(local_id), 0)::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid`;
+    const newSid = Number(maxS[0]?.m || 0) + 1;
+    await sql`
+      INSERT INTO portal_students (
+        school_id, local_id, username, password_hash, full_name, email, student_class, specialisation, status, created_online
+      ) VALUES (
+        ${actor.schoolId}::uuid, ${newSid}, ${username}, ${hashWerkzeugPassword(tempPw)},
+        ${fullName}, ${String(params.email || "").trim().slice(0, 120)},
+        ${className}, ${String(params.specialisation || "General").trim().slice(0, 60)}, 'approved', TRUE
+      )
+    `;
+    await audit(`Created student '${fullName}' (@${username}) in ${className}`);
+    return {
+      ok: true,
+      student_id: newSid,
+      username,
+      temp_password: tempPw,
+      message: `Created student ${fullName} (@${username}, ${className}). Temporary password: ${tempPw}`,
+      undo_payload: { student_id: newSid },
+      refresh_hint: "students",
+    };
+  }
+
+  if (actionType === "create_teacher") {
+    if (undo) {
+      const tid = Number(undoPayload.teacher_id);
+      const ex = await sql`SELECT COUNT(*)::int AS cnt FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid AND teacher_local_id = ${tid}`;
+      if (Number(ex[0]?.cnt || 0) > 0) {
+        return { ok: false, message: "Cannot undo teacher creation because they already own exams." };
+      }
+      await sql`DELETE FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${tid}`;
+      await audit(`Undid creating teacher #${tid}`);
+      return { ok: true, message: "Removed newly created teacher.", refresh_hint: "teachers" };
+    }
+    const fullName = String(params.full_name || "").trim().slice(0, 120);
+    const username = String(params.username || "").trim().toLowerCase().slice(0, 60);
+    if (!fullName || !username) throw new CopilotBadRequestError("full_name and username are required.");
+    const dup = await sql`SELECT 1 FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = ${username} LIMIT 1`;
+    if (dup.length) throw new CopilotBadRequestError(`Teacher username '${username}' already exists.`);
+    const classesArr = Array.isArray(params.teaching_classes)
+      ? params.teaching_classes.map((c) => String(c || "").trim()).filter(Boolean)
+      : String(params.teaching_classes || params.classes || "")
+          .split(",")
+          .map((c) => c.trim())
+          .filter(Boolean);
+    const tempPw = String(params.password || "").trim() || `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const maxT = await sql`SELECT COALESCE(MAX(local_id), 0)::int AS m FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid`;
+    const newTid = Number(maxT[0]?.m || 0) + 1;
+    await sql`
+      INSERT INTO portal_teachers (
+        school_id, local_id, username, password_hash, full_name, primary_class, classes_json, class_teacher_of, created_online
+      ) VALUES (
+        ${actor.schoolId}::uuid, ${newTid}, ${username}, ${hashWerkzeugPassword(tempPw)},
+        ${fullName}, ${classesArr[0] || ""}, ${JSON.stringify(classesArr)}::jsonb,
+        ${String(params.class_teacher_of || "").trim().slice(0, 60)}, TRUE
+      )
+    `;
+    await audit(`Created teacher '${fullName}' (@${username})`);
+    return {
+      ok: true,
+      teacher_id: newTid,
+      username,
+      temp_password: tempPw,
+      message: `Created teacher ${fullName} (@${username}). Temporary password: ${tempPw}`,
+      undo_payload: { teacher_id: newTid },
+      refresh_hint: "teachers",
+    };
+  }
+
+  if (actionType === "toggle_online_portal") {
+    const curRow = await sql`
+      SELECT online_portal_enabled, online_teachers_enabled, online_students_enabled, online_portal_notice
+      FROM schools WHERE id = ${actor.schoolId}::uuid LIMIT 1
+    `;
+    const prev = (curRow[0] || {}) as Record<string, any>;
+    const src = undo ? undoPayload : params;
+    const nextPortal = src.online_portal_enabled !== undefined ? Boolean(src.online_portal_enabled) : Boolean(prev.online_portal_enabled);
+    const nextTeachers = src.online_teachers_enabled !== undefined ? Boolean(src.online_teachers_enabled) : Boolean(prev.online_teachers_enabled);
+    const nextStudents = src.online_students_enabled !== undefined ? Boolean(src.online_students_enabled) : Boolean(prev.online_students_enabled);
+    const nextNotice = src.online_portal_notice !== undefined ? String(src.online_portal_notice).trim().slice(0, 280) : String(prev.online_portal_notice || "");
+
+    await sql`
+      UPDATE schools
+      SET online_portal_enabled = ${nextPortal},
+          online_teachers_enabled = ${nextTeachers},
+          online_students_enabled = ${nextStudents},
+          online_portal_notice = ${nextNotice}
+      WHERE id = ${actor.schoolId}::uuid
+    `;
+    await audit(undo ? "Restored Online Portal access flags" : `Updated Online Portal access (enabled=${nextPortal})`);
+    return {
+      ok: true,
+      message: undo
+        ? "Restored previous Online Portal access settings."
+        : `Updated Online Portal access (Portal: ${nextPortal ? "On" : "Off"}, Teachers: ${nextTeachers ? "On" : "Off"}, Students: ${nextStudents ? "On" : "Off"}).`,
+      undo_payload: undo
+        ? undefined
+        : {
+            online_portal_enabled: Boolean(prev.online_portal_enabled),
+            online_teachers_enabled: Boolean(prev.online_teachers_enabled),
+            online_students_enabled: Boolean(prev.online_students_enabled),
+            online_portal_notice: String(prev.online_portal_notice || ""),
+          },
+      refresh_hint: "control",
+    };
+  }
+
+  if (actionType === "navigate") {
+    return { ok: true, message: "Ready to navigate.", href: String(params.href || "/") };
+  }
+
+  throw new CopilotBadRequestError(`Unhandled action: ${actionType}`);
+}
