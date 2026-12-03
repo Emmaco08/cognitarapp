@@ -15,7 +15,7 @@ from flask import Blueprint, Response, jsonify, request, session, stream_with_co
 
 from cognitara.database.connection import get_db_connection
 from cognitara.services.ai_agent_copilot import run_agent_copilot_stream
-from cognitara.services.copilot_tools import ActorContext, execute_write_action
+from cognitara.services.copilot_tools import ActorContext, build_actor_profile, execute_write_action
 
 copilot_bp = Blueprint("copilot", __name__)
 
@@ -50,6 +50,24 @@ def _is_student_session() -> bool:
         and "admin_id" not in session
         and "teacher_id" not in session
     )
+
+
+@copilot_bp.route("/api/copilot/profile", methods=["GET"])
+def api_copilot_profile():
+    if _is_student_session():
+        return jsonify({"ok": False, "error": "forbidden", "message": "Copilot is only available to teachers and administrators."}), 403
+    conn = get_db_connection()
+    try:
+        actor = _resolve_session_actor(conn)
+        if not actor:
+            return jsonify({"ok": False, "error": "unauthorized", "message": "Sign in as a teacher or administrator."}), 401
+        profile = build_actor_profile(conn, actor)
+        return jsonify({"ok": True, "profile": profile}), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 @copilot_bp.route("/api/copilot/chat", methods=["POST"])

@@ -193,3 +193,149 @@ def test_chat_payload_omits_vendor_provider_label():
     assert payload.get("provider_label", "") == ""
     assert payload.get("closing_question") == "Want to check another exam?"
     conn.close()
+
+
+def test_actor_profile_returns_teacher_classes_form_class_and_subjects():
+    from app import app
+    from cognitara.services.copilot_tools import ActorContext, build_actor_profile
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    conn.execute(
+        "UPDATE teachers SET full_name = ?, teaching_classes = ?, class_teacher_of = ? WHERE id = 10",
+        ("Mrs Makinde", "SS 2, SS 3", "SS 2"),
+    )
+    conn.commit()
+    teacher = ActorContext(role="teacher", user_id=10, username="ada", display_name="Mrs Makinde")
+    prof = build_actor_profile(conn, teacher)
+    assert prof["display_name"] == "Mrs Makinde"
+    assert "SS 2" in prof["assigned_classes"]
+    assert "SS 3" in prof["assigned_classes"]
+    assert prof["form_class"] == "SS 2"
+    assert "Physics" in prof["subjects"]
+    assert len(prof["accessible_exams"]) >= 1
+    assert prof["accessible_exams"][0]["sections"], "Expected exam sections for target picker"
+
+    # Flask route: teacher allowed, student gets 403
+    with patch("cognitara.routes.copilot.get_db_connection", return_value=conn):
+        with app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["teacher_id"] = 10
+                sess["username"] = "ada"
+                sess["role"] = "Teacher"
+            r_ok = client.get("/api/copilot/profile")
+            assert r_ok.status_code == 200
+            data = r_ok.get_json()
+            assert data["ok"] is True
+            assert data["profile"]["form_class"] == "SS 2"
+
+            with client.session_transaction() as sess:
+                sess.clear()
+                sess["student_id"] = 101
+                sess["role"] = "Student"
+            r_forb = client.get("/api/copilot/profile")
+            assert r_forb.status_code == 403
+    conn.close()
+
+
+def test_insert_questions_to_exam_and_undo_existing_section():
+    from cognitara.services.copilot_tools import ActorContext, execute_write_action
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    teacher = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada")
+    before_cnt = conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = 1").fetchone()[0]
+
+    res = execute_write_action(
+        conn,
+        teacher,
+        "insert_questions_to_exam",
+        {
+            "exam_id": 1,
+            "section_id": 11,
+            "questions": [
+                {"question": "Unit of force?", "option1": "Newton", "option2": "Joule", "option3": "Watt", "option4": "Volt", "answer": "A", "explanation": "SI unit is N."},
+                {"question": "Value of $g$?", "option1": "5", "option2": "9.8", "option3": "15", "option4": "20", "answer": "B", "explanation": ""},
+            ],
+        },
+    )
+    assert res["ok"] is True
+    assert len(res["undo_payload"]["inserted_ids"]) == 2
+    after_cnt = conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = 1").fetchone()[0]
+    assert after_cnt == before_cnt + 2
+
+    # Unauthorized teacher cannot insert into SS 2 exam
+    other_teacher = ActorContext(role="teacher", user_id=20, username="other", display_name="Other")
+    with pytest.raises(PermissionError):
+        execute_write_action(
+            conn,
+            other_teacher,
+            "insert_questions_to_exam",
+            {"exam_id": 1, "section_id": 11, "questions": [{"question": "Q", "option1": "1", "option2": "2", "option3": "3", "option4": "4", "answer": "A"}]},
+        )
+
+    # Atomic Undo deletes exact inserted IDs
+    u_res = execute_write_action(conn, teacher, "insert_questions_to_exam", {}, undo=True, undo_payload=res["undo_payload"])
+    assert u_res["ok"] is True
+    final_cnt = conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = 1").fetchone()[0]
+    assert final_cnt == before_cnt
+    conn.close()
+
+
+def test_insert_questions_atomic_create_new_exam_and_undo():
+    from cognitara.services.copilot_tools import ActorContext, execute_write_action
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    teacher = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada")
+
+    res = execute_write_action(
+        conn,
+        teacher,
+        "insert_questions_to_exam",
+        {
+            "create_exam": {"name": "SS 2 Optics Quiz", "class_name": "SS 2", "duration": 25, "subject_tag": "Physics"},
+            "questions": [
+                {"question": "Speed of light?", "option1": "3e8 m/s", "option2": "3e6 m/s", "option3": "300 m/s", "option4": "1500 m/s", "answer": "A"},
+                {"question": "Refraction law?", "option1": "Snell", "option2": "Ohm", "option3": "Boyle", "option4": "Hooke", "answer": "A"},
+            ],
+        },
+    )
+    assert res["ok"] is True
+    created_exam_id = res["undo_payload"]["created_exam_id"]
+    assert created_exam_id > 0
+    assert conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ?", (created_exam_id,)).fetchone()[0] == 2
+
+    # Undo deletes both the inserted questions and the newly created empty exam
+    u_res = execute_write_action(conn, teacher, "insert_questions_to_exam", {}, undo=True, undo_payload=res["undo_payload"])
+    assert u_res["ok"] is True
+    assert conn.execute("SELECT COUNT(*) FROM exams WHERE id = ?", (created_exam_id,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ?", (created_exam_id,)).fetchone()[0] == 0
+    conn.close()
+
+
+def test_compare_classes_and_update_exam_settings_with_undo():
+    from cognitara.services.copilot_tools import ActorContext, execute_write_action, run_read_tool
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    admin = ActorContext(role="admin", user_id=1, username="principal", display_name="Principal")
+    cmp_res = run_read_tool(conn, admin, "compare_classes", {})
+    assert "classes" in cmp_res and len(cmp_res["classes"]) >= 1
+    assert any(c["class_name"] == "SS 2" for c in cmp_res["classes"])
+
+    upd = execute_write_action(
+        conn,
+        admin,
+        "update_exam_settings",
+        {"exam_id": 1, "duration": 60, "calculator_type": "advanced", "max_warnings": 3},
+    )
+    assert upd["ok"] is True
+    row = conn.execute("SELECT duration, calculator_type, max_warnings FROM exams WHERE id = 1").fetchone()
+    assert (row["duration"], row["calculator_type"], row["max_warnings"]) == (60, "advanced", 3)
+
+    u_upd = execute_write_action(conn, admin, "update_exam_settings", {}, undo=True, undo_payload=upd["undo_payload"])
+    assert u_upd["ok"] is True
+    row2 = conn.execute("SELECT duration, calculator_type, max_warnings FROM exams WHERE id = 1").fetchone()
+    assert row2["duration"] == 45
+    conn.close()

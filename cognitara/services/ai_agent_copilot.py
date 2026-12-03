@@ -888,6 +888,9 @@ def run_agent_copilot_stream(
     last_provider = "ai"
     last_label = "CogniTara AI"
 
+    from cognitara.services.copilot_tools import build_actor_profile
+
+    actor_profile = build_actor_profile(conn, actor)
     yield {"event": "status", "label": "Thinking..."}
 
     for _round in range(MAX_TOOL_ROUNDS + 1):
@@ -900,6 +903,7 @@ def run_agent_copilot_stream(
                 message=clean_msg,
                 tool_observations=tool_observations,
                 turn_id=turn_id,
+                actor_profile=actor_profile,
             )
         except Exception as exc:
             # Graceful offline fallback for common queries

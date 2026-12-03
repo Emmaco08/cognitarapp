@@ -106,6 +106,11 @@ READ_TOOL_META: Dict[str, Dict[str, Any]] = {
         "label": "Analyzing class performance...",
         "description": "Class-level average score, pass rate, and weakest exams. Optional args: class_name.",
     },
+    "compare_classes": {
+        "roles": ("admin", "teacher"),
+        "label": "Comparing classes...",
+        "description": "Compares average score, pass rate, and completed attempt counts across accessible classes.",
+    },
     "list_pending_students": {
         "roles": ("admin",),
         "label": "Checking pending student approvals...",
@@ -139,6 +144,8 @@ WRITE_ACTION_META: Dict[str, Dict[str, Any]] = {
     "reactivate_exam": {"roles": ("admin",), "reversible": True},
     "toggle_result_release": {"roles": ("admin", "teacher"), "reversible": True},
     "create_exam": {"roles": ("admin", "teacher"), "reversible": True},
+    "insert_questions_to_exam": {"roles": ("admin", "teacher"), "reversible": True},
+    "update_exam_settings": {"roles": ("admin", "teacher"), "reversible": True},
     "pause_or_resume_attempt": {"roles": ("admin", "teacher"), "reversible": True},
     "approve_pending_students": {"roles": ("admin",), "reversible": False},
     "reject_pending_student": {"roles": ("admin",), "reversible": False},
@@ -364,6 +371,8 @@ def run_read_tool(
         return _tool_student_performance(conn, actor, params)
     if tool_name == "get_class_analytics":
         return _tool_class_analytics(conn, actor, params)
+    if tool_name == "compare_classes":
+        return _tool_compare_classes(conn, actor)
     if tool_name == "list_pending_students":
         return _tool_list_pending_students(conn, params)
     if tool_name == "list_teachers":
@@ -1027,6 +1036,10 @@ def execute_write_action(
         return _exec_toggle_result_release(conn, actor, p, undo, up)
     if action_type == "create_exam":
         return _exec_create_exam(conn, actor, p, undo, up)
+    if action_type == "insert_questions_to_exam":
+        return _exec_insert_questions_to_exam(conn, actor, p, undo, up)
+    if action_type == "update_exam_settings":
+        return _exec_update_exam_settings(conn, actor, p, undo, up)
     if action_type == "pause_or_resume_attempt":
         return _exec_pause_or_resume_attempt(conn, actor, p, undo, up)
     if action_type == "approve_pending_students":
@@ -1553,4 +1566,345 @@ def _exec_create_teacher(
         "message": f"Created teacher {full_name} (@{username}). Temporary password: {temp_pw}",
         "undo_payload": {"teacher_id": tid},
         "refresh_hint": "teachers",
+    }
+
+
+def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
+    """Build a server-verified personalization profile for the signed-in Teacher or Admin."""
+    school_name = "CogniTara School"
+    current_term = ""
+    academic_session = ""
+    if _table_exists(conn, "school_settings"):
+        s_cols = _table_columns(conn, "school_settings")
+        pick = [c for c in ("school_name", "current_term", "academic_session") if c in s_cols]
+        if pick:
+            row = conn.execute(f"SELECT {', '.join(pick)} FROM school_settings WHERE id = 1").fetchone()
+            if row:
+                d = dict(row)
+                school_name = str(d.get("school_name") or school_name).strip()[:120]
+                current_term = str(d.get("current_term") or "").strip()[:60]
+                academic_session = str(d.get("academic_session") or "").strip()[:40]
+
+    assigned_classes: List[str] = []
+    form_class = ""
+    if actor.role == "teacher":
+        assigned_classes = get_teacher_assigned_classes(conn, actor.user_id)
+        if _table_exists(conn, "teachers"):
+            t_cols = _table_columns(conn, "teachers")
+            if "class_teacher_of" in t_cols:
+                trow = conn.execute("SELECT class_teacher_of FROM teachers WHERE id = ?", (actor.user_id,)).fetchone()
+                if trow:
+                    form_class = str(trow["class_teacher_of"] or "").strip()[:60]
+    else:
+        if _table_exists(conn, "classes"):
+            rows = conn.execute("SELECT name FROM classes ORDER BY display_order ASC, name ASC LIMIT 30").fetchall()
+            assigned_classes = [str(r["name"]).strip() for r in rows if str(r["name"] or "").strip()]
+
+    exams = _get_accessible_exams(conn, actor)
+    if not assigned_classes:
+        seen_c: Set[str] = set()
+        for e in exams:
+            cn = str(e.get("class") or "").strip()
+            if cn and cn.lower() not in seen_c:
+                seen_c.add(cn.lower())
+                assigned_classes.append(cn)
+
+    subjects: List[str] = []
+    seen_s: Set[str] = set()
+    for e in exams:
+        st = str(e.get("subject_tag") or "").strip()
+        if st and st.lower() != "general" and st.lower() not in seen_s:
+            seen_s.add(st.lower())
+            subjects.append(st)
+
+    sec_map: Dict[int, List[Dict[str, Any]]] = {}
+    if exams and _table_exists(conn, "exam_sections"):
+        eids = [int(e["id"]) for e in exams]
+        ph = ",".join("?" for _ in eids)
+        srows = conn.execute(
+            f"SELECT id, exam_id, section_name FROM exam_sections WHERE exam_id IN ({ph}) ORDER BY section_order ASC, id ASC",
+            eids,
+        ).fetchall()
+        for sr in srows:
+            sec_map.setdefault(int(sr["exam_id"]), []).append(
+                {"id": int(sr["id"]), "name": str(sr["section_name"] or "Section A")}
+            )
+
+    accessible_exams: List[Dict[str, Any]] = []
+    active_count = 0
+    for e in exams[:40]:
+        eid = int(e["id"])
+        is_act = bool(e.get("active")) and not bool(e.get("deactivated"))
+        if is_act:
+            active_count += 1
+        accessible_exams.append(
+            {
+                "id": eid,
+                "name": str(e.get("name") or f"Exam #{eid}"),
+                "class_name": str(e.get("class") or ""),
+                "subject_tag": str(e.get("subject_tag") or "General"),
+                "active": is_act,
+                "sections": sec_map.get(eid) or [],
+            }
+        )
+
+    pending_cnt = 0
+    if actor.role == "admin":
+        if _table_exists(conn, "pending_registrations"):
+            pending_cnt += int(
+                conn.execute("SELECT COUNT(*) FROM pending_registrations WHERE COALESCE(status, 'pending') = 'pending'").fetchone()[0]
+                or 0
+            )
+        if _table_exists(conn, "students") and "status" in _table_columns(conn, "students"):
+            pending_cnt += int(
+                conn.execute("SELECT COUNT(*) FROM students WHERE status = 'pending'").fetchone()[0] or 0
+            )
+
+    return {
+        "display_name": actor.display_name,
+        "username": actor.username,
+        "role": actor.role,
+        "school_name": school_name,
+        "current_term": current_term,
+        "academic_session": academic_session,
+        "assigned_classes": assigned_classes[:20],
+        "form_class": form_class,
+        "subjects": subjects[:12],
+        "exam_count": len(exams),
+        "active_exam_count": active_count,
+        "pending_approvals_count": pending_cnt if actor.role == "admin" else 0,
+        "accessible_exams": accessible_exams,
+    }
+
+
+def _tool_compare_classes(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
+    """Compare average score, pass rate, and attempts across accessible classes."""
+    exams = _get_accessible_exams(conn, actor)
+    by_class: Dict[str, Dict[str, Any]] = {}
+    for e in exams:
+        cls = str(e.get("class") or "Unassigned").strip() or "Unassigned"
+        bucket = by_class.setdefault(cls, {"class_name": cls, "exam_ids": [], "exam_count": 0})
+        bucket["exam_ids"].append(int(e["id"]))
+        bucket["exam_count"] += 1
+
+    rows_out: List[Dict[str, Any]] = []
+    for cls, info in sorted(by_class.items()):
+        eids = info["exam_ids"]
+        ph = ",".join("?" for _ in eids)
+        srows = conn.execute(
+            f"SELECT score, total FROM scores WHERE exam_id IN ({ph}) AND COALESCE(submitted, 1) = 1 AND total > 0",
+            eids,
+        ).fetchall()
+        pcts = [round((float(r["score"] or 0) / float(r["total"])) * 100.0, 1) for r in srows]
+        avg_pct = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
+        pass_rate = round(sum(1 for x in pcts if x >= 50.0) / len(pcts) * 100.0, 1) if pcts else 0.0
+        rows_out.append(
+            {
+                "class_name": cls,
+                "exams": info["exam_count"],
+                "attempts": len(pcts),
+                "average_pct": avg_pct,
+                "pass_rate_pct": pass_rate,
+            }
+        )
+    rows_out.sort(key=lambda r: (-r["average_pct"], r["class_name"]))
+    return {"classes": rows_out[:25]}
+
+
+def _exec_update_exam_settings(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    p: Dict[str, Any],
+    undo: bool,
+    up: Dict[str, Any],
+) -> Dict[str, Any]:
+    if undo:
+        eid = _require_int(up.get("exam_id"), "exam_id")
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        prev_dur = _require_int(up.get("prev_duration", exam.get("duration") or 30), "prev_duration")
+        prev_calc = str(up.get("prev_calculator_type") or exam.get("calculator_type") or "none").lower()
+        prev_warn = _require_int(up.get("prev_max_warnings", exam.get("max_warnings") or 5), "prev_max_warnings")
+        conn.execute(
+            "UPDATE exams SET duration = ?, calculator_type = ?, max_warnings = ? WHERE id = ?",
+            (prev_dur, prev_calc, prev_warn, eid),
+        )
+        _write_audit(conn, actor, f"Restored settings on exam '{exam['name']}' (#{eid})")
+        conn.commit()
+        return {"ok": True, "message": f"Restored previous settings for '{exam['name']}'.", "refresh_hint": "exams"}
+
+    exam = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
+    eid = int(exam["id"])
+    prev_dur = int(exam.get("duration") or 30)
+    prev_calc = str(exam.get("calculator_type") or "none").lower()
+    prev_warn = int(exam.get("max_warnings") or 5)
+
+    next_dur = max(5, min(360, _require_int(p["duration"], "duration"))) if p.get("duration") is not None else prev_dur
+    next_calc = str(p.get("calculator_type") or prev_calc).strip().lower()
+    if next_calc == "basic":
+        next_calc = "simple"
+    elif next_calc == "scientific":
+        next_calc = "advanced"
+    if next_calc not in ("none", "simple", "advanced"):
+        next_calc = prev_calc
+    next_warn = max(1, min(20, _require_int(p["max_warnings"], "max_warnings"))) if p.get("max_warnings") is not None else prev_warn
+
+    conn.execute(
+        "UPDATE exams SET duration = ?, calculator_type = ?, max_warnings = ? WHERE id = ?",
+        (next_dur, next_calc, next_warn, eid),
+    )
+    _write_audit(conn, actor, f"Updated settings on exam '{exam['name']}' (#{eid}): {next_dur}m, calc={next_calc}, warn={next_warn}")
+    conn.commit()
+    return {
+        "ok": True,
+        "message": f"Updated '{exam['name']}': {next_dur} min, calculator {next_calc}, max warnings {next_warn}.",
+        "undo_payload": {
+            "exam_id": eid,
+            "prev_duration": prev_dur,
+            "prev_calculator_type": prev_calc,
+            "prev_max_warnings": prev_warn,
+        },
+        "refresh_hint": "exams",
+    }
+
+
+def _exec_insert_questions_to_exam(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    p: Dict[str, Any],
+    undo: bool,
+    up: Dict[str, Any],
+) -> Dict[str, Any]:
+    from cognitara.services.document_parser import resolve_answer_letter
+
+    if undo:
+        raw_ids = up.get("inserted_ids") if isinstance(up.get("inserted_ids"), list) else []
+        ids = [int(x) for x in raw_ids if str(x).isdigit() and int(x) > 0]
+        eid = _require_int(up.get("exam_id") or up.get("created_exam_id"), "exam_id")
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        if ids:
+            ph = ",".join("?" for _ in ids)
+            conn.execute(f"DELETE FROM questions WHERE exam_id = ? AND id IN ({ph})", [eid] + ids)
+        created_eid = up.get("created_exam_id")
+        removed_exam = False
+        if created_eid and int(created_eid) == eid:
+            att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+            rem_q = int(conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+            if att_cnt == 0 and rem_q == 0:
+                conn.execute("DELETE FROM exam_sections WHERE exam_id = ?", (eid,))
+                conn.execute("DELETE FROM exams WHERE id = ?", (eid,))
+                removed_exam = True
+        _write_audit(conn, actor, f"Undid Copilot import of {len(ids)} question(s) from '{exam['name']}' (#{eid})")
+        conn.commit()
+        msg = (
+            f"Removed {len(ids)} imported question(s) and newly created exam '{exam['name']}'."
+            if removed_exam
+            else f"Removed {len(ids)} imported question(s) from '{exam['name']}'."
+        )
+        return {"ok": True, "message": msg, "refresh_hint": "questions"}
+
+    raw_qs = p.get("questions") if isinstance(p.get("questions"), list) else []
+    if not raw_qs:
+        raise ValueError("Provide at least one question to insert.")
+    if len(raw_qs) > 100:
+        raise ValueError("You can insert at most 100 questions in a single batch.")
+
+    created_exam_id: Optional[int] = None
+    created_section_id: Optional[int] = None
+    create_spec = p.get("create_exam") if isinstance(p.get("create_exam"), dict) else None
+
+    if create_spec:
+        created = _exec_create_exam(conn, actor, create_spec, undo=False, up={})
+        eid = int(created["exam_id"])
+        sec_id = int(created["section_id"])
+        exam_name = str(create_spec.get("name") or f"Exam #{eid}").strip()
+        created_exam_id = eid
+        created_section_id = sec_id
+    else:
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
+        eid = int(exam["id"])
+        exam_name = str(exam["name"])
+        sec_id = None
+        if p.get("section_id"):
+            s_num = _require_int(p.get("section_id"), "section_id")
+            srow = conn.execute("SELECT id FROM exam_sections WHERE id = ? AND exam_id = ?", (s_num, eid)).fetchone()
+            if not srow:
+                raise ValueError(f"Section #{s_num} does not belong to '{exam_name}'.")
+            sec_id = int(srow["id"])
+        else:
+            srow = conn.execute(
+                "SELECT id FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC LIMIT 1",
+                (eid,),
+            ).fetchone()
+            if srow:
+                sec_id = int(srow["id"])
+            else:
+                cur_s = conn.execute(
+                    "INSERT INTO exam_sections (exam_id, section_name, section_order, active) VALUES (?, 'Section A', 1, 1)",
+                    (eid,),
+                )
+                sec_id = int(cur_s.lastrowid)
+
+    q_cols = _table_columns(conn, "questions")
+    has_exp = "explanation" in q_cols
+    has_sec = "section_id" in q_cols
+    has_img = "image_data" in q_cols
+
+    inserted_ids: List[int] = []
+    for item in raw_qs[:100]:
+        if not isinstance(item, dict):
+            continue
+        q_text = str(item.get("question") or "").strip()[:4000]
+        o1 = str(item.get("option1") or "").strip()[:1000]
+        o2 = str(item.get("option2") or "").strip()[:1000]
+        o3 = str(item.get("option3") or "").strip()[:1000]
+        o4 = str(item.get("option4") or "").strip()[:1000]
+        if not q_text or not o1 or not o2:
+            continue
+        letter = resolve_answer_letter(str(item.get("answer") or ""), o1, o2, o3, o4)
+        ans_map = {"A": o1, "B": o2, "C": o3 or o1, "D": o4 or o1}
+        ans_val = ans_map.get(letter, o1)
+        exp = str(item.get("explanation") or "").strip()[:2000]
+        img = str(item.get("image_data") or "").strip()
+        if img and (len(img) > 480_000 or not img.startswith("data:image/")):
+            img = ""
+
+        cols = ["exam_id", "question", "option1", "option2", "option3", "option4", "answer"]
+        vals: List[Any] = [eid, q_text, o1, o2, o3, o4, ans_val]
+        if has_exp:
+            cols.append("explanation")
+            vals.append(exp)
+        if has_sec and sec_id is not None:
+            cols.append("section_id")
+            vals.append(sec_id)
+        if has_img:
+            cols.append("image_data")
+            vals.append(img)
+        ph = ",".join("?" for _ in cols)
+        cur = conn.execute(f"INSERT INTO questions ({', '.join(cols)}) VALUES ({ph})", vals)
+        inserted_ids.append(int(cur.lastrowid))
+
+    if not inserted_ids:
+        raise ValueError("No valid questions with a stem and at least 2 options were provided.")
+
+    _write_audit(conn, actor, f"Inserted {len(inserted_ids)} question(s) into '{exam_name}' (#{eid})")
+    conn.commit()
+    href = f"/teacher/exam_section/{sec_id}/questions" if actor.role == "teacher" and sec_id else "/admin/exams-management"
+    return {
+        "ok": True,
+        "exam_id": eid,
+        "section_id": sec_id,
+        "inserted_count": len(inserted_ids),
+        "href": href,
+        "message": (
+            f"Created '{exam_name}' and added {len(inserted_ids)} question(s)."
+            if created_exam_id
+            else f"Added {len(inserted_ids)} question(s) to '{exam_name}'."
+        ),
+        "undo_payload": {
+            "exam_id": eid,
+            "inserted_ids": inserted_ids,
+            "created_exam_id": created_exam_id,
+            "created_section_id": created_section_id,
+        },
+        "refresh_hint": "questions",
     }

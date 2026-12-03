@@ -20,6 +20,7 @@ import {
 } from "./copilot-agent-prompt";
 import {
   PortalActor,
+  buildPortalActorProfile,
   resolvePortalExamForActor,
   runPortalReadTool,
   safeRelativeHref,
@@ -339,6 +340,7 @@ export async function* runPortalAgentCopilot(params: {
   const toolTrace: Array<{ tool: string; label: string }> = [];
   let lastProvider = "ai";
 
+  const actorProfile = await buildPortalActorProfile(params.actor).catch(() => null);
   yield { event: "status", label: "Thinking..." };
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -348,6 +350,7 @@ export async function* runPortalAgentCopilot(params: {
         pool: params.pool,
         role: params.actor.role,
         pageContext: ctx,
+        actorProfile: actorProfile as unknown as Record<string, unknown> | null,
         history: params.history,
         message: cleanMsg,
         toolObservations,
