@@ -734,7 +734,7 @@ def test_online_portal_copilot_wiring_and_v212_typography_guard():
         root / "web/app/p-host/layout.tsx",
     ]
 
-    banned = ["\u2014", "\u2013", "&mdash;", "&ndash;"]
+    banned = ["\u2014", "\u2013", "&" + "mdash;", "&" + "ndash;"]
     for fp in v212_files:
         txt = fp.read_text(encoding="utf-8")
         for token in banned:
@@ -755,4 +755,146 @@ def test_online_portal_copilot_wiring_and_v212_typography_guard():
         s_txt = p.read_text(encoding="utf-8")
         assert "ctCopilotTopbarBtn" not in s_txt
         assert "registerShellMeta" not in s_txt
+
+
+def test_review_security_and_contract_regressions():
+    """TDD regression suite pinning Critical #1-#4 and Important #2,#3,#4,#7,#10,#11."""
+    import subprocess
+    from cognitara.services.copilot_tools import ActorContext, execute_write_action, run_read_tool
+    from cognitara.services.ai_agent_copilot import _sanitize_proposed_actions, run_agent_copilot_stream
+
+    conn = _build_copilot_db()
+    # Add exam_deactivation_notes table matching cognitara/database/initialization.py (uses `reason`, not `note`)
+    conn.execute(
+        """
+        CREATE TABLE exam_deactivation_notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exam_id INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            admin_username TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    # Add an Admin-owned exam (teacher_id IS NULL) in SS 2 with a question so Teacher cannot Undo-delete it
+    conn.execute("INSERT INTO exams (id, name, class, duration, active, deactivated, teacher_id, subject_tag, results_released) VALUES (99, 'Admin SS2 Exam', 'SS 2', 45, 1, 0, NULL, 'Physics', 1)")
+    conn.execute("INSERT INTO exam_sections (id, exam_id, section_name) VALUES (99, 99, 'Section A')")
+    conn.execute("INSERT INTO questions (id, exam_id, section_id, question, option1, option2, option3, option4, answer) VALUES (990, 99, 99, 'Q?', 'A', 'B', 'C', 'D', 'A')")
+    # Add a score for Chidi (101) on Teacher 11's exam (#3, SS 3) and a live attempt on exam #3
+    conn.execute("INSERT INTO scores (id, student_id, exam_id, score, total, percentage, submitted, status, is_paused) VALUES (955, 101, 3, 10, 10, 100.0, 1, 'completed', 0)")
+    conn.execute("INSERT INTO scores (id, student_id, exam_id, score, total, percentage, submitted, status, is_paused) VALUES (956, 104, 3, 0, 10, 0.0, 0, 'in_progress', 0)")
+    conn.commit()
+
+    teacher1 = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada")
+    admin = ActorContext(role="admin", user_id=1, username="principal", display_name="Principal")
+
+    # Critical #3: Teacher 10 must NOT be able to pause/resume Teacher 11's attempt (#956) via Undo
+    with pytest.raises(PermissionError):
+        execute_write_action(
+            conn,
+            teacher1,
+            "pause_or_resume_attempt",
+            {},
+            undo=True,
+            undo_payload={"snapshots": [{"id": 956, "prev_paused": 1}]},
+        )
+
+    # Critical #4: Teacher 10 must NOT delete Admin-owned SS 2 exam (#99) via create_exam Undo
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, teacher1, "create_exam", {}, undo=True, undo_payload={"exam_id": 99})
+
+    # Critical #4b: Even Admin cannot Undo-delete an exam that already has questions (#99)
+    res_nonempty = execute_write_action(conn, admin, "create_exam", {}, undo=True, undo_payload={"exam_id": 99})
+    assert res_nonempty["ok"] is False
+    assert conn.execute("SELECT COUNT(*) FROM exams WHERE id = 99").fetchone()[0] == 1
+
+    # Important #2: Teacher 10 (assigned SS 2) cannot create an exam in SS 3
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, teacher1, "create_exam", {"name": "Sneaky SS3", "class_name": "SS 3"})
+
+    # Important #3: Teacher 10's search_students & student_performance must NOT include exam #3 (Teacher 11's score=100%)
+    s_search = run_read_tool(conn, teacher1, "search_students", {"query": "Chidi"})
+    assert s_search["students"][0]["exams_taken"] == 1
+    assert s_search["students"][0]["average_pct"] == 66.7
+    s_perf = run_read_tool(conn, teacher1, "get_student_performance", {"student_id": 101})
+    assert s_perf["exams_taken"] == 1
+    assert s_perf["class_average_pct"] == 55.6  # (66.7 + 66.7 + 33.3) / 3, excluding exam #3's 100%
+
+    # Important #4: approve_pending_students with empty params or invalid pending_ids must NOT approve everyone
+    with pytest.raises(ValueError):
+        execute_write_action(conn, admin, "approve_pending_students", {})
+    with pytest.raises(ValueError):
+        execute_write_action(conn, admin, "approve_pending_students", {"pending_ids": ["not-a-number"]})
+    assert conn.execute("SELECT COUNT(*) FROM pending_registrations WHERE status = 'pending'").fetchone()[0] == 2
+
+    # Important #7: deactivate_exam persists deactivation note into `reason` column
+    d_res = execute_write_action(conn, admin, "deactivate_exam", {"exam_id": 1, "note": "Paper leak check"})
+    assert d_res["ok"] is True
+    note_row = conn.execute("SELECT reason FROM exam_deactivation_notes WHERE exam_id = 1").fetchone()
+    assert note_row is not None and note_row["reason"] == "Paper leak check"
+    execute_write_action(conn, admin, "deactivate_exam", {}, undo=True, undo_payload=d_res["undo_payload"])
+
+    # Important #11: string "false" must deactivate (active=0), NOT activate (bool("false") == True bug)
+    t_res = execute_write_action(conn, admin, "toggle_exam_active", {"exam_id": 1, "active": "false"})
+    assert t_res["ok"] is True
+    assert conn.execute("SELECT active FROM exams WHERE id = 1").fetchone()[0] == 0
+
+    # Critical #2: Server sanitizes javascript: and //evil.com navigate actions
+    sanitized = _sanitize_proposed_actions(
+        admin,
+        [
+            {"action_type": "navigate", "title": "Bad JS", "params": {"href": "javascript:alert(1)"}},
+            {"action_type": "navigate", "title": "Bad Proto", "params": {"href": "//evil.com/phish"}},
+            {"action_type": "navigate", "title": "Good", "params": {"href": "/admin/results"}},
+        ],
+    )
+    assert len(sanitized) == 1 and sanitized[0]["params"]["href"] == "/admin/results"
+
+    # Important #10: Non-numeric section_id in page_context does not crash with ValueError; max tool rounds returns clean fallback
+    with patch(
+        "cognitara.services.ai_agent_copilot._call_agent_llm_step",
+        return_value={"provider": "test", "provider_label": "Test", "step": {"type": "tool_calls", "calls": [{"tool": "get_school_overview", "args": {}}]}},
+    ):
+        evts = list(
+            run_agent_copilot_stream(
+                conn=conn,
+                actor=admin,
+                message="Loop forever",
+                history=[],
+                page_context={"section_id": "Section A"},
+                ai_ctx={},
+            )
+        )
+        assert evts[-1]["event"] == "done"
+        assert "maximum tool lookup steps" in evts[-1]["payload"]["reply_markdown"].lower()
+
+    # Critical #1 & #2 in Offline JS: verify applyQuestionPatch sends updates/remove_ids/additions (NOT {ops:...}) and safeRelativeHref rejects javascript:
+    root = Path(__file__).resolve().parents[1]
+    js_src = (root / "static/js/cognitara-ai-copilot.js").read_text(encoding="utf-8")
+    assert "updates:" in js_src and "remove_ids:" in js_src and "additions:" in js_src
+    assert 'JSON.stringify({ ops:' not in js_src and "JSON.stringify({ ops:" not in js_src
+    assert "CTPjax.visit" not in js_src
+    node_href_probe = r"""
+const fs = require('fs'), vm = require('vm');
+const code = fs.readFileSync(process.argv[1], 'utf8');
+const sb = {
+  window: {},
+  document: { readyState: 'loading', addEventListener: () => {}, querySelector: () => null, querySelectorAll: () => [], documentElement: { classList: { toggle: () => {} } } },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  location: { pathname: '/admin', href: 'http://localhost/admin' },
+  console, setTimeout, clearTimeout,
+};
+sb.window = sb;
+vm.runInNewContext(code, sb);
+if (typeof sb.CTCopilot.safeRelativeHref !== 'function') throw new Error('safeRelativeHref missing');
+if (sb.CTCopilot.safeRelativeHref('javascript:alert(1)') !== null) throw new Error('JS href allowed');
+if (sb.CTCopilot.safeRelativeHref('//evil.com') !== null) throw new Error('Proto-relative href allowed');
+if (sb.CTCopilot.safeRelativeHref('/\\evil.com') !== null) throw new Error('Backslash href allowed');
+if (sb.CTCopilot.safeRelativeHref('/admin/results') !== '/admin/results') throw new Error('Valid href rejected');
+console.log('HREF_OK');
+"""
+    chk = subprocess.run(["node", "-e", node_href_probe, str(root / "static/js/cognitara-ai-copilot.js")], capture_output=True, text=True)
+    assert chk.returncode == 0 and "HREF_OK" in chk.stdout, f"JS href probe failed: {chk.stderr} {chk.stdout}"
+    conn.close()
+
 

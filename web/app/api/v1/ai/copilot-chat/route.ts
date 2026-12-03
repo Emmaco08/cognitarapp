@@ -25,7 +25,7 @@ export const maxDuration = 60;
 // consumes only 1 rate-limit credit instead of 4.
 const _turnStepCounts = new Map<string, { count: number; expiresAt: number }>();
 
-function consumeTurnSubstep(actorKey: string, turnId: string): { isNewTurn: boolean; exceeded: boolean } {
+function peekTurnSubstep(actorKey: string, turnId: string): { isNewTurn: boolean; exceeded: boolean } {
   const now = Date.now();
   if (_turnStepCounts.size > 4000) {
     for (const [k, v] of _turnStepCounts.entries()) {
@@ -35,14 +35,23 @@ function consumeTurnSubstep(actorKey: string, turnId: string): { isNewTurn: bool
   const key = `${actorKey}:${turnId}`;
   const existing = _turnStepCounts.get(key);
   if (!existing || existing.expiresAt <= now) {
-    _turnStepCounts.set(key, { count: 1, expiresAt: now + 5 * 60 * 1000 });
     return { isNewTurn: true, exceeded: false };
   }
   if (existing.count >= 4) {
     return { isNewTurn: false, exceeded: true };
   }
-  existing.count += 1;
   return { isNewTurn: false, exceeded: false };
+}
+
+function recordTurnSubstep(actorKey: string, turnId: string): void {
+  const now = Date.now();
+  const key = `${actorKey}:${turnId}`;
+  const existing = _turnStepCounts.get(key);
+  if (!existing || existing.expiresAt <= now) {
+    _turnStepCounts.set(key, { count: 1, expiresAt: now + 5 * 60 * 1000 });
+  } else {
+    existing.count += 1;
+  }
 }
 
 async function resolveCallerContext(req: NextRequest): Promise<
@@ -89,6 +98,10 @@ async function resolveCallerContext(req: NextRequest): Promise<
   const hq = await requireHqAdmin(req);
   if (hq) {
     return { ok: true, actorKey: `hq:${hq.user.id}`, schoolId: null, verifiedRole: "admin" };
+  }
+
+  if (portalGate.response.status === 403) {
+    return { ok: false, response: portalGate.response };
   }
 
   return {
@@ -153,7 +166,7 @@ export async function POST(req: NextRequest) {
     const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(caller.schoolId)]);
     const maxTurnsPerHour = byok ? 250 : 60;
 
-    const turnState = consumeTurnSubstep(caller.actorKey, turnId);
+    const turnState = peekTurnSubstep(caller.actorKey, turnId);
     if (turnState.exceeded) {
       return NextResponse.json(
         { ok: false, error: "turn_step_limit", message: "Maximum agent reasoning steps reached for this message." },
@@ -173,6 +186,7 @@ export async function POST(req: NextRequest) {
         );
       }
     }
+    recordTurnSubstep(caller.actorKey, turnId);
 
     const pool = buildProviderPoolFromSettings(settings, byok);
     const out = await runSingleAgentStepWithWaterfall({

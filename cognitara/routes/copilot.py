@@ -45,7 +45,11 @@ def _resolve_session_actor(conn) -> Optional[ActorContext]:
 
 def _is_student_session() -> bool:
     role_low = str(session.get("role") or "").strip().lower()
-    return ("student_id" in session or role_low == "student") and "admin_id" not in session and "teacher_id" not in session
+    return (
+        ("student_id" in session or "ce_student_id" in session or role_low == "student")
+        and "admin_id" not in session
+        and "teacher_id" not in session
+    )
 
 
 @copilot_bp.route("/api/copilot/chat", methods=["POST"])

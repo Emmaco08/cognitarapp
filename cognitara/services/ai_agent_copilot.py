@@ -367,24 +367,36 @@ def _call_agent_llm_step(
     return _call_cloud_relay_step(ai_ctx, role, page_context, history, message, tool_observations, turn_id)
 
 
+def _safe_pos_int(val: Any) -> Optional[int]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        n = int(str(val).strip())
+        return n if n > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _load_section_questions_for_delegate(
     conn: sqlite3.Connection,
     actor: ActorContext,
-    exam_id: Optional[int],
-    section_id: Optional[int],
+    exam_id: Optional[Any],
+    section_id: Optional[Any],
     exam_name: Optional[str] = None,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Resolve target exam + section and load normalized saved questions for cross-page editing."""
     target_sec = None
     target_exam = None
+    sec_num = _safe_pos_int(section_id)
+    exam_num = _safe_pos_int(exam_id)
 
-    if section_id:
+    if sec_num:
         row = conn.execute(
             "SELECT s.*, e.name AS exam_name, e.class AS exam_class, e.teacher_id FROM exam_sections s JOIN exams e ON e.id = s.exam_id WHERE s.id = ?",
-            (int(section_id),),
+            (sec_num,),
         ).fetchone()
         if not row:
-            return None, f"Section #{section_id} was not found."
+            return None, f"Section #{sec_num} was not found."
         d = dict(row)
         exam_stub = {"id": d["exam_id"], "name": d["exam_name"], "class": d["exam_class"], "teacher_id": d["teacher_id"]}
         if not can_actor_access_exam(conn, actor, exam_stub):
@@ -394,7 +406,7 @@ def _load_section_questions_for_delegate(
     else:
         try:
             from cognitara.services.copilot_tools import _resolve_exam_for_actor
-            target_exam = _resolve_exam_for_actor(conn, actor, exam_id=exam_id, exam_name=exam_name)
+            target_exam = _resolve_exam_for_actor(conn, actor, exam_id=exam_num, exam_name=exam_name)
         except Exception as exc:
             return None, str(exc)
         secs = conn.execute(
@@ -556,6 +568,8 @@ def _try_offline_local_analytics_fallback(
 
 
 def _sanitize_proposed_actions(actor: ActorContext, raw_actions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    from cognitara.services.copilot_tools import safe_relative_href
+
     clean: List[Dict[str, Any]] = []
     for a in raw_actions or []:
         if not isinstance(a, dict):
@@ -564,6 +578,12 @@ def _sanitize_proposed_actions(actor: ActorContext, raw_actions: List[Dict[str, 
         meta = WRITE_ACTION_META.get(atype)
         if not meta or actor.role not in meta["roles"]:
             continue
+        params = dict(a.get("params")) if isinstance(a.get("params"), dict) else {}
+        if atype == "navigate":
+            safe_href = safe_relative_href(params.get("href") or a.get("href"))
+            if not safe_href:
+                continue
+            params["href"] = safe_href
         details = [str(d).strip()[:160] for d in (a.get("details") or []) if str(d).strip()][:6]
         clean.append({
             "action_type": atype,
@@ -571,7 +591,7 @@ def _sanitize_proposed_actions(actor: ActorContext, raw_actions: List[Dict[str, 
             "details": details,
             "cautionary": bool(a.get("cautionary")) or (not meta["reversible"] and atype != "navigate"),
             "reversible": bool(meta["reversible"]),
-            "params": a.get("params") if isinstance(a.get("params"), dict) else {},
+            "params": params,
         })
     return clean
 
@@ -597,7 +617,7 @@ def run_agent_copilot_stream(
 
     ctx = page_context if isinstance(page_context, dict) else {}
     staged_qs = ctx.get("staged_questions") if isinstance(ctx.get("staged_questions"), list) else []
-    active_sec_id = ctx.get("section_id")
+    active_sec_id = _safe_pos_int(ctx.get("section_id"))
 
     # Tier 1 Fast-Path: Instant local deterministic question edits (<5 ms, $0 quota)
     if staged_qs:
@@ -616,7 +636,7 @@ def run_agent_copilot_stream(
                     "question_patch": {
                         **det,
                         "target_mode": "staged",
-                        "target_exam_id": ctx.get("exam_id"),
+                        "target_exam_id": _safe_pos_int(ctx.get("exam_id")),
                         "target_section_id": active_sec_id,
                         "exam_name": str(ctx.get("exam_name") or "Import preview"),
                         "section_name": str(ctx.get("section_name") or "Staged questions"),
@@ -627,7 +647,7 @@ def run_agent_copilot_stream(
             }
             return
     elif active_sec_id:
-        loaded, err = _load_section_questions_for_delegate(conn, actor, ctx.get("exam_id"), int(active_sec_id))
+        loaded, err = _load_section_questions_for_delegate(conn, actor, _safe_pos_int(ctx.get("exam_id")), active_sec_id)
         if loaded and not err and loaded["questions"]:
             norm = normalize_copilot_questions(loaded["questions"], default_section=loaded["section_name"])
             det = try_run_deterministic_copilot(clean_msg, norm)
@@ -719,8 +739,8 @@ def run_agent_copilot_stream(
             t_mode = "staged" if (step.get("target_mode") == "staged" and staged_qs) else "live"
             if t_mode == "staged":
                 raw_qs = staged_qs
-                target_exam_id = ctx.get("exam_id")
-                target_section_id = ctx.get("section_id")
+                target_exam_id = _safe_pos_int(ctx.get("exam_id"))
+                target_section_id = active_sec_id
                 exam_name = str(ctx.get("exam_name") or "Import preview")
                 section_name = str(ctx.get("section_name") or "Section A")
             else:
@@ -785,25 +805,25 @@ def run_agent_copilot_stream(
                 yield {"event": "done", "payload": {"ok": False, "message": str(qe)}}
             return
 
-        # Final answer turn
-        reply_md = str(step.get("reply_markdown") or "Done.").strip()
-        actions = _sanitize_proposed_actions(actor, step.get("proposed_actions") or [])
-        followups = [str(f).strip()[:90] for f in (step.get("followups") or []) if str(f).strip()][:2]
-        yield {
-            "event": "done",
-            "payload": {
-                "ok": True,
-                "mode": "ai",
-                "provider": last_provider,
-                "provider_label": last_label,
-                "reply_markdown": reply_md,
-                "tool_trace": tool_trace,
-                "question_patch": None,
-                "proposed_actions": actions,
-                "followups": followups,
-            },
-        }
-        return
+        if stype == "final":
+            reply_md = str(step.get("reply_markdown") or "Done.").strip()
+            actions = _sanitize_proposed_actions(actor, step.get("proposed_actions") or [])
+            followups = [str(f).strip()[:90] for f in (step.get("followups") or []) if str(f).strip()][:2]
+            yield {
+                "event": "done",
+                "payload": {
+                    "ok": True,
+                    "mode": "ai",
+                    "provider": last_provider,
+                    "provider_label": last_label,
+                    "reply_markdown": reply_md,
+                    "tool_trace": tool_trace,
+                    "question_patch": None,
+                    "proposed_actions": actions,
+                    "followups": followups,
+                },
+            }
+            return
 
     yield {
         "event": "done",

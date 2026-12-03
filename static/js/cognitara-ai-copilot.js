@@ -81,6 +81,12 @@
       .replace(/'/g, "&#39;");
   }
 
+  function safeRelativeHref(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!s || !/^\/(?![\/\\])[^\x00-\x1f\x7f]*$/.test(s)) return null;
+    return s;
+  }
+
   /* ---- XSS-Safe Markdown Renderer (escapes ALL HTML first, preserves $KaTeX$) ---- */
   function formatInlineMd(escapedLine) {
     var s = escapedLine;
@@ -422,9 +428,40 @@
     turns: [],
     seq: 0,
     abortCtrl: null,
-    pageBinding: null, // { mode: 'live'|'staged', examId, sectionId, examName, sectionName, getQuestions, setQuestions, onApplied, onAfterApply }
+    pageBindings: [], // stack of { id, mode: 'live'|'staged', examId, sectionId, examName, sectionName, getQuestions, setQuestions, onApplied, onAfterApply }
     stagedUndoStack: [],
   };
+
+  function getActiveBinding() {
+    return state.pageBindings.length ? state.pageBindings[state.pageBindings.length - 1] : null;
+  }
+
+  function pushPageBinding(binding) {
+    if (!binding) return;
+    var bid = String(binding.id || binding.mode || "default");
+    var next = Object.assign({ id: bid }, binding);
+    state.pageBindings = state.pageBindings.filter(function (x) { return x.id !== bid; });
+    state.pageBindings.push(next);
+  }
+
+  function popPageBinding(id) {
+    if (!id) {
+      state.pageBindings = [];
+      return;
+    }
+    state.pageBindings = state.pageBindings.filter(function (x) { return x.id !== String(id); });
+  }
+
+  function clearAllCopilotStorage() {
+    try {
+      var keys = [];
+      for (var i = 0; i < window.sessionStorage.length; i++) {
+        var k = window.sessionStorage.key(i);
+        if (k && k.indexOf("ct-copilot-v3:") === 0) keys.push(k);
+      }
+      keys.forEach(function (k) { window.sessionStorage.removeItem(k); });
+    } catch (e) {}
+  }
 
   var rootEl = null;
   var scrollEl = null;
@@ -491,7 +528,7 @@
 
   function getActiveContextPayload() {
     var inferred = inferRouteContext();
-    var b = state.pageBinding;
+    var b = getActiveBinding();
     if (b) {
       if (b.examId) inferred.exam_id = b.examId;
       if (b.sectionId) inferred.section_id = b.sectionId;
@@ -508,7 +545,7 @@
   }
 
   function getContextChipLabel() {
-    var b = state.pageBinding;
+    var b = getActiveBinding();
     if (b) {
       if (b.mode === "staged") {
         var qs = typeof b.getQuestions === "function" ? b.getQuestions() || [] : [];
@@ -782,7 +819,8 @@
     var out = ['<div class="ct-cop-actions">'];
     actions.forEach(function (a, idx) {
       if (a.action_type === "navigate") {
-        var href = String((a.params && a.params.href) || a.href || "/");
+        var href = safeRelativeHref((a.params && a.params.href) || a.href);
+        if (!href) return;
         out.push(
           '<div class="ct-cop-action"><div class="ct-cop-action__done"><span class="ct-cop-action__title">' +
             escHtml(a.title || "Open page") +
@@ -795,6 +833,7 @@
         return;
       }
       if (a.state === "done") {
+        var doneHref = safeRelativeHref(a.href);
         out.push(
           '<div class="ct-cop-action"><div class="ct-cop-action__done"><div class="ct-cop-action__done-left"><span class="ct-cop-done__dot">' +
             icoSvg("check", "ct-cop-ico--sm") +
@@ -802,7 +841,7 @@
             escHtml(a.resultMsg || "Done.") +
             "</span></div>" +
             '<div style="display:flex;gap:6px">' +
-            (a.href ? '<a class="ct-cop-btn" href="' + escHtml(a.href) + '">Open</a>' : "") +
+            (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '">Open</a>' : "") +
             (a.undo_payload ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-action" data-turn="' + turn.id + '" data-aidx="' + idx + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
             "</div></div></div>"
         );
@@ -873,7 +912,7 @@
     var popHost = rootEl.querySelector("#ctCopPopHost");
     if (popHost) {
       if (state.popOpen) {
-        var startersPop = getContextStarters(meta.role, ctx.page_type, Boolean(state.pageBinding));
+        var startersPop = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
         popHost.innerHTML =
           '<div class="ct-cop-pop" role="menu">' +
           '<div class="ct-cop-pop__meta">Context: ' +
@@ -899,7 +938,7 @@
     }
 
     if (!state.turns.length) {
-      var starters = getContextStarters(meta.role, ctx.page_type, Boolean(state.pageBinding));
+      var starters = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
       scrollEl.innerHTML =
         '<div class="ct-cop-empty">' +
         '  <div class="ct-cop-hero-orb">' + prismEmblemHtml("lg", state.busy ? "thinking" : "idle") + "</div>" +
@@ -1059,35 +1098,41 @@
         var reader = res.body.getReader();
         var decoder = new TextDecoder();
         var buf = "";
+        var streamErr = null;
         while (true) {
           var chunk = await reader.read();
           if (chunk.done) break;
           buf += decoder.decode(chunk.value, { stream: true });
           var lines = buf.split("\n");
           buf = lines.pop() || "";
-          lines.forEach(function (ln) {
-            var s = ln.trim();
-            if (!s) return;
+          for (var li = 0; li < lines.length; li++) {
+            var s = lines[li].trim();
+            if (!s) continue;
+            var ev = null;
             try {
-              var ev = JSON.parse(s);
-              if (ev.event === "status" && ev.label) {
-                turn.statusLabel = ev.label;
-                renderPane(true);
-              } else if (ev.event === "done") {
-                finalPayload = ev.payload;
-              } else if (ev.event === "error") {
-                throw new Error(ev.message || "Copilot stream error.");
-              }
+              ev = JSON.parse(s);
             } catch (pe) {
-              if (pe && pe.message && pe.message.indexOf("Copilot") === 0) throw pe;
+              continue;
             }
-          });
+            if (ev.event === "status" && ev.label) {
+              turn.statusLabel = ev.label;
+              renderPane(true);
+            } else if (ev.event === "done") {
+              finalPayload = ev.payload;
+            } else if (ev.event === "error") {
+              streamErr = new Error(ev.message || "Copilot stream error.");
+              break;
+            }
+          }
+          if (streamErr) throw streamErr;
         }
         if (buf.trim()) {
+          var lastEv = null;
           try {
-            var lastEv = JSON.parse(buf.trim());
-            if (lastEv.event === "done") finalPayload = lastEv.payload;
+            lastEv = JSON.parse(buf.trim());
           } catch (e) {}
+          if (lastEv && lastEv.event === "done") finalPayload = lastEv.payload;
+          else if (lastEv && lastEv.event === "error") throw new Error(lastEv.message || "Copilot stream error.");
         }
       } else {
         finalPayload = await res.json().catch(function () { return null; });
@@ -1171,14 +1216,14 @@
         action.state = "done";
         action.resultMsg = data.message || "Done.";
         action.undo_payload = data.undo_payload || null;
-        if (data.href) action.href = data.href;
+        if (data.href) action.href = safeRelativeHref(data.href) || "";
       }
       showToast(action.resultMsg, "ok");
       saveSession();
       renderPane(false);
       // Soft refresh active admin page via PJAX if available
-      if (data.refresh_hint && window.CTPjax && typeof window.CTPjax.visit === "function") {
-        try { window.CTPjax.visit(window.location.href, { push: false }); } catch (e) {}
+      if (data.refresh_hint && window.CTPjax && typeof window.CTPjax.refresh === "function") {
+        try { window.CTPjax.refresh(); } catch (e) {}
       }
     } catch (err) {
       action.state = isUndo ? "done" : "pending";
@@ -1190,7 +1235,7 @@
   async function applyQuestionPatch(turn, isUndo) {
     var qp = turn && turn.question_patch;
     if (!qp) return;
-    var b = state.pageBinding;
+    var b = getActiveBinding();
 
     if (qp.target_mode === "staged" && b && b.mode === "staged" && typeof b.getQuestions === "function" && typeof b.setQuestions === "function") {
       if (isUndo) {
@@ -1238,8 +1283,27 @@
       if (isUndo && turn.patchUndo) {
         bodyPayload = { undo_restore: turn.patchUndo };
       } else {
-        var chosenOps = (qp.ops || []).filter(function (_, idx) { return !turn.selected || turn.selected[idx] !== false; });
-        bodyPayload = { ops: chosenOps };
+        var updates = [];
+        var removeIds = [];
+        var additions = [];
+        (qp.ops || []).forEach(function (op, idx) {
+          if (turn.selected && turn.selected[idx] === false) return;
+          if (op.op === "update" && op.id) {
+            updates.push({ id: Number(op.id), patch: op.patch || {} });
+          } else if (op.op === "remove" && op.id) {
+            removeIds.push(Number(op.id));
+          } else if (op.op === "add" && op.question) {
+            additions.push(op.question);
+          }
+        });
+        if (!updates.length && !removeIds.length && !additions.length) {
+          throw new Error("No applicable question changes were selected.");
+        }
+        bodyPayload = {
+          updates: updates,
+          remove_ids: removeIds,
+          additions: additions,
+        };
       }
       var res = await window.fetch("/teacher/exam_section/" + secId + "/apply_ai_ops", {
         method: "POST",
@@ -1257,15 +1321,26 @@
       } else {
         turn.patchState = "applied";
         turn.patchUndo = data.undo_payload || null;
-        turn.doneMsg = data.message || "Saved changes.";
+        var scParts = [];
+        if (data.updated) scParts.push(data.updated + " updated");
+        if (data.removed) scParts.push(data.removed + " removed");
+        if (data.added) scParts.push(data.added + " added");
+        turn.doneMsg = data.message || (scParts.length ? "Saved: " + scParts.join(", ") + "." : "Saved changes.");
       }
       showToast(turn.doneMsg, "ok");
       renderPane(false);
 
       // Sync live DOM if currently viewing this exact section
-      if (b && Number(b.sectionId) === Number(secId) && typeof b.onApplied === "function") {
+      var liveBinding = null;
+      for (var bi = state.pageBindings.length - 1; bi >= 0; bi--) {
+        if (Number(state.pageBindings[bi].sectionId) === Number(secId) && typeof state.pageBindings[bi].onApplied === "function") {
+          liveBinding = state.pageBindings[bi];
+          break;
+        }
+      }
+      if (liveBinding) {
         var fresh = await window.fetch("/teacher/exam_section/" + secId + "/questions_json").then(function (r) { return r.json(); }).catch(function () { return null; });
-        b.onApplied((fresh && fresh.questions) || [], data);
+        liveBinding.onApplied((fresh && fresh.questions) || [], data);
       }
     } catch (err) {
       turn.patchState = isUndo ? "applied" : "pending";
@@ -1384,6 +1459,7 @@
 
   function mountStagedLauncher(mountEl, opts) {
     if (!mountEl) return null;
+    var bId = (opts && opts.bindingId) || "staged-import";
     function renderLauncher() {
       var qs = (opts && typeof opts.getQuestions === "function" ? opts.getQuestions() : []) || [];
       var count = qs.length;
@@ -1404,7 +1480,8 @@
     }
     function bindStaged() {
       var c = opts && typeof opts.getContext === "function" ? opts.getContext() || {} : {};
-      state.pageBinding = {
+      pushPageBinding({
+        id: bId,
         mode: "staged",
         examName: c.exam_name || "Import preview",
         sectionName: c.section_name || c.default_section || "Section A",
@@ -1414,7 +1491,7 @@
           if (typeof opts.onAfterApply === "function") opts.onAfterApply();
           renderLauncher();
         },
-      };
+      });
     }
     mountEl.addEventListener("click", function (e) {
       var pBtn = e.target.closest("[data-launch-prompt]");
@@ -1429,7 +1506,13 @@
       }
     });
     renderLauncher();
-    return { refresh: renderLauncher };
+    return {
+      refresh: renderLauncher,
+      unbind: function () {
+        popPageBinding(bId);
+        if (state.open) renderPane(false);
+      },
+    };
   }
 
   /* ---- Global Event Binding (Once Only, PJAX Safe) ---- */
@@ -1438,11 +1521,17 @@
     initializedDom = true;
     loadSession();
 
-    // Delegate click on topbar trigger button (survives PJAX or dynamic rerenders)
+    // Delegate click on topbar trigger button and logout cleanup (survives PJAX or dynamic rerenders)
     document.addEventListener("click", function (e) {
-      if (e.target && e.target.closest && e.target.closest("#ctCopilotTopbarBtn, [data-ct-copilot-toggle]")) {
+      if (!e.target || !e.target.closest) return;
+      if (e.target.closest("#ctCopilotTopbarBtn, [data-ct-copilot-toggle]")) {
         e.preventDefault();
         togglePane();
+        return;
+      }
+      var logoutEl = e.target.closest('a[href*="/logout"], form[action*="/logout"] button[type="submit"]');
+      if (logoutEl) {
+        clearAllCopilotStorage();
       }
     });
 
@@ -1466,19 +1555,18 @@
       true
     );
 
-    // Watch #main mutations for Admin PJAX route swaps so context stays fresh without closing pane
-    var mainEl = document.getElementById("main");
-    if (mainEl && typeof MutationObserver !== "undefined") {
-      var lastPath = window.location.pathname;
-      var obs = new MutationObserver(function () {
-        if (window.location.pathname !== lastPath) {
-          lastPath = window.location.pathname;
-          state.pageBinding = null;
-          if (state.open) renderPane(false);
-        }
-      });
-      obs.observe(mainEl, { childList: true });
-    }
+    // Sync context cleanly on Admin PJAX route swaps without racing against inline scripts
+    var lastPath = window.location.pathname;
+    document.addEventListener("ct:pjax:complete", function () {
+      if (window.location.pathname !== lastPath) {
+        lastPath = window.location.pathname;
+        state.pageBindings = state.pageBindings.filter(function (b) {
+          return b.route && b.route === lastPath;
+        });
+      }
+      syncTopbarTriggers();
+      if (state.open) renderPane(false);
+    });
   }
 
   if (document.readyState === "loading") {
@@ -1493,13 +1581,18 @@
     close: closePane,
     toggle: togglePane,
     renderMarkdownSafe: renderMarkdownSafe,
+    safeRelativeHref: safeRelativeHref,
     prismEmblemHtml: prismEmblemHtml,
     registerPageContext: function (binding) {
-      state.pageBinding = binding || null;
+      if (binding) {
+        pushPageBinding(Object.assign({ route: window.location.pathname }, binding));
+      } else {
+        popPageBinding();
+      }
       if (state.open) renderPane(false);
     },
-    clearPageContext: function () {
-      state.pageBinding = null;
+    clearPageContext: function (id) {
+      popPageBinding(id);
       if (state.open) renderPane(false);
     },
   };
@@ -1510,13 +1603,16 @@
     applyOpsToStagedList: applyOpsToStagedList,
     mountStaged: mountStagedLauncher,
     openSavedModal: function (opts) {
-      state.pageBinding = {
+      pushPageBinding({
+        id: (opts && opts.id) || "live-section",
+        route: window.location.pathname,
         mode: "live",
+        examId: opts && opts.examId,
         sectionId: opts && opts.sectionId,
         sectionName: (opts && opts.sectionName) || "Section A",
         examName: (opts && opts.examName) || "",
         onApplied: opts && opts.onApplied,
-      };
+      });
       openPane(opts && opts.prompt ? { prompt: opts.prompt } : undefined);
     },
   };

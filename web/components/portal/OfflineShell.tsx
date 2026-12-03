@@ -181,6 +181,16 @@ function OfflineShellBase({
 
   const handleLogout = async () => {
     try {
+      const keys: string[] = [];
+      for (let i = 0; i < window.sessionStorage.length; i++) {
+        const k = window.sessionStorage.key(i);
+        if (k && k.startsWith("ct-copilot-v3:")) keys.push(k);
+      }
+      keys.forEach((k) => window.sessionStorage.removeItem(k));
+    } catch {
+      // ignore
+    }
+    try {
       await fetch("/api/v1/portal/auth/logout", { method: "POST" });
     } catch {
       // ignore
@@ -565,7 +575,7 @@ function OfflineShellBase({
                 onClick={copilot.toggle}
               >
                 <CopilotEmblem size="sm" state={copilot.busy ? "thinking" : copilot.emblemState} />
-                <span className="ct-cop-trigger__lbl">Copilot</span>
+                <span className="ct-cop-trigger__label">Copilot</span>
               </button>
 
               <CtThemeToggle variant="ct" />

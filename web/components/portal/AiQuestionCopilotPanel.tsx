@@ -218,39 +218,24 @@ export function StagedQuestionCopilotBar({
 
   return (
     <div className="ct-cop-launch">
-      <div className="ct-cop-launch__row">
+      <button
+        type="button"
+        className="ct-cop-launch__bar"
+        onClick={() => openWithPrompt()}
+      >
         <CopilotEmblem size="sm" state="idle" />
-        <button
-          type="button"
-          className="ct-cop-launch__field"
-          onClick={() => openWithPrompt()}
-        >
-          <span>
-            {n > 0
-              ? `Ask Copilot about these ${plural(n, "question", "questions")}...`
-              : "Ask Copilot to write or check questions..."}
-          </span>
-          <svg
-            className="ct-cop-ico ct-cop-ico--sm"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M5 12h14" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </button>
-      </div>
-      <div className="ct-cop-launch__chips">
+        <span className="ct-cop-launch__hint">
+          {n > 0
+            ? `Ask Copilot about these ${plural(n, "question", "questions")}...`
+            : "Ask Copilot to write or check questions..."}
+        </span>
+      </button>
+      <div className="ct-cop-launch__pills">
         {chips.map((c) => (
           <button
             key={c.label}
             type="button"
-            className="ct-cop-pill"
+            className="ct-cop-launch__pill"
             onClick={() => openWithPrompt(c.prompt)}
           >
             {c.label}
@@ -259,7 +244,7 @@ export function StagedQuestionCopilotBar({
         {undoStack.length > 0 ? (
           <button
             type="button"
-            className="ct-cop-pill"
+            className="ct-cop-launch__pill"
             onClick={() => {
               const stack = undoRef.current;
               if (!stack.length) return;

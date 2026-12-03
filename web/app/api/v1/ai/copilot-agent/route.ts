@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { ensureV290Schema, getPlatformSettings } from "@/lib/platform";
+import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { buildProviderPoolFromSettings } from "@/lib/ai-question-parser";
@@ -61,7 +62,11 @@ export async function POST(req: NextRequest) {
   };
 
   const ip = getClientIp(req);
-  const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(session.schoolId)]);
+  const [settings, byok] = await Promise.all([
+    getPlatformSettings(),
+    loadSchoolByok(session.schoolId),
+    ensurePortalAuthoringSchema(),
+  ]);
   const maxTurns = byok ? 250 : 60;
   const rl = checkRateLimit(`portal-copilot:${session.schoolId}:${session.localId}:${ip}`, maxTurns, 60 * 60 * 1000);
   if (!rl.allowed) {

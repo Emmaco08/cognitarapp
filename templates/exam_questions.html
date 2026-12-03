@@ -1577,9 +1577,11 @@
         function openLiveAiCopilot() {
             if (!window.CogniTaraAiCopilot) return;
             window.CogniTaraAiCopilot.openSavedModal({
+                id: 'live-section',
+                examId: {{ section.exam_id }},
                 sectionId: {{ section.id }},
                 sectionName: {{ section.section_name|tojson }},
-                examName: '',
+                examName: {{ (section.exam_name or '')|tojson }},
                 onApplied: function(freshList, meta) {
                     var cnt = document.getElementById('liveQuestionCount');
                     if (cnt && Array.isArray(freshList)) {
@@ -1592,10 +1594,12 @@
         document.addEventListener('DOMContentLoaded', function() {
             if (window.CTCopilot && typeof window.CTCopilot.registerPageContext === 'function') {
                 window.CTCopilot.registerPageContext({
+                    id: 'live-section',
                     mode: 'live',
+                    examId: {{ section.exam_id }},
                     sectionId: {{ section.id }},
                     sectionName: {{ section.section_name|tojson }},
-                    examName: '',
+                    examName: {{ (section.exam_name or '')|tojson }},
                     onApplied: function(freshList, meta) {
                         var cnt = document.getElementById('liveQuestionCount');
                         if (cnt && Array.isArray(freshList)) {
@@ -1605,12 +1609,21 @@
                     }
                 });
             }
+            var csvModalEl = document.getElementById('importCsvModal');
+            if (csvModalEl) {
+                csvModalEl.addEventListener('hidden.bs.modal', function() {
+                    if (window.CTCopilot && typeof window.CTCopilot.clearPageContext === 'function') {
+                        window.CTCopilot.clearPageContext('staged-import');
+                    }
+                });
+            }
         });
 
         function initSecCopilot() {
             var mountEl = document.getElementById('secCopilotMount');
             if (!mountEl || !window.CogniTaraAiCopilot || secCopilotCtrl) return;
             secCopilotCtrl = window.CogniTaraAiCopilot.mountStaged(mountEl, {
+                bindingId: 'staged-import',
                 getQuestions: function() { return secParsedQuestions; },
                 setQuestions: function(nextList) {
                     secParsedQuestions = Array.isArray(nextList) ? nextList.map(normalizeSecQuestion) : [];
@@ -1618,7 +1631,7 @@
                 },
                 getContext: function() {
                     return {
-                        exam_name: '',
+                        exam_name: {{ (section.exam_name or '')|tojson }},
                         section_name: {{ section.section_name|tojson }},
                         default_section: {{ section.section_name|tojson }}
                     };

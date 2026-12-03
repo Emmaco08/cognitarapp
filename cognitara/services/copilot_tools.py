@@ -11,6 +11,7 @@ Enforces strict server-side RBAC:
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import sqlite3
 import statistics
@@ -20,6 +21,40 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 from werkzeug.security import generate_password_hash
 
 from cognitara.services.ai_question_copilot import resolve_stored_answer_letter
+
+_SAFE_HREF_RE = re.compile(r"^/(?![/\\])[^\x00-\x1f\x7f]*$")
+
+
+def safe_relative_href(raw: Any) -> Optional[str]:
+    s = str(raw or "").strip()
+    if not s or not _SAFE_HREF_RE.match(s):
+        return None
+    return s
+
+
+def _parse_bool(val: Any, default: bool = False) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    s = str(val).strip().lower()
+    if s in ("true", "1", "yes", "on"):
+        return True
+    if s in ("false", "0", "no", "off", ""):
+        return False
+    return default
+
+
+def _require_int(val: Any, label: str = "id") -> int:
+    try:
+        if isinstance(val, bool):
+            raise ValueError()
+        out = int(val)
+    except (TypeError, ValueError):
+        raise ValueError(f"Invalid or missing {label}.")
+    return out
 
 
 @dataclass(frozen=True)
@@ -407,7 +442,7 @@ def _tool_school_overview(conn: sqlite3.Connection, actor: ActorContext) -> Dict
 def _tool_list_exams(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
     cls_filter = str(params.get("class_name") or "").strip().lower()
     query = str(params.get("query") or "").strip().lower()
-    active_only = bool(params.get("active_only"))
+    active_only = _parse_bool(params.get("active_only"), False)
 
     exams = _get_accessible_exams(conn, actor)
     results: List[Dict[str, Any]] = []
@@ -645,6 +680,7 @@ def _tool_search_students(conn: sqlite3.Connection, actor: ActorContext, params:
     status_filter = str(params.get("status") or "").strip().lower()
 
     students = _get_accessible_students(conn, actor)
+    accessible_eids = [int(e["id"]) for e in _get_accessible_exams(conn, actor)] if actor.role == "teacher" else None
     matched = []
     for s in students:
         if cls_filter and str(s.get("class") or "").strip().lower() != cls_filter:
@@ -655,10 +691,20 @@ def _tool_search_students(conn: sqlite3.Connection, actor: ActorContext, params:
         if q and q not in hay:
             continue
         sid = int(s["id"])
-        sc = conn.execute(
-            "SELECT COUNT(*) AS cnt, AVG(percentage) AS avg_pct FROM scores WHERE student_id = ? AND submitted = 1",
-            (sid,),
-        ).fetchone()
+        if accessible_eids is not None:
+            if not accessible_eids:
+                sc = None
+            else:
+                ph = ",".join("?" for _ in accessible_eids)
+                sc = conn.execute(
+                    f"SELECT COUNT(*) AS cnt, AVG(percentage) AS avg_pct FROM scores WHERE student_id = ? AND submitted = 1 AND exam_id IN ({ph})",
+                    (sid, *accessible_eids),
+                ).fetchone()
+        else:
+            sc = conn.execute(
+                "SELECT COUNT(*) AS cnt, AVG(percentage) AS avg_pct FROM scores WHERE student_id = ? AND submitted = 1",
+                (sid,),
+            ).fetchone()
         matched.append({
             "id": sid,
             "full_name": str(s.get("full_name") or s.get("username") or ""),
@@ -681,15 +727,16 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
 
     target: Optional[Dict[str, Any]] = None
     if sid is not None and str(sid).strip() != "":
+        sid_int = _require_int(sid, "student_id")
         for s in accessible:
-            if int(s["id"]) == int(sid):
+            if int(s["id"]) == sid_int:
                 target = s
                 break
         if not target:
-            exists = conn.execute("SELECT id FROM students WHERE id = ?", (int(sid),)).fetchone()
+            exists = conn.execute("SELECT id FROM students WHERE id = ?", (sid_int,)).fetchone()
             if exists and actor.role == "teacher":
                 raise PermissionError("You do not have permission to view this student.")
-            raise ValueError(f"Student #{sid} not found.")
+            raise ValueError(f"Student #{sid_int} not found.")
     elif sname:
         for s in accessible:
             if sname in f"{s.get('full_name', '')} {s.get('username', '')}".lower():
@@ -701,7 +748,8 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
         raise ValueError("Provide student_id or student_name.")
 
     tid = int(target["id"])
-    exam_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor)}
+    exam_ids = [int(e["id"]) for e in _get_accessible_exams(conn, actor)]
+    exam_id_set = set(exam_ids)
     rows = conn.execute(
         """
         SELECT sc.exam_id, sc.score, sc.total, sc.percentage, sc.warnings_count, sc.end_time,
@@ -715,7 +763,7 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
     ).fetchall()
     history = []
     for r in rows:
-        if actor.role == "teacher" and int(r["exam_id"]) not in exam_ids:
+        if actor.role == "teacher" and int(r["exam_id"]) not in exam_id_set:
             continue
         history.append({
             "exam_id": int(r["exam_id"]),
@@ -728,15 +776,30 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
         })
     pcts = [h["percentage"] for h in history]
     cls_name = str(target.get("class") or "")
-    class_avg_row = conn.execute(
-        """
-        SELECT AVG(sc.percentage) AS avg_pct
-        FROM scores sc
-        JOIN students st ON st.id = sc.student_id
-        WHERE sc.submitted = 1 AND st.class = ?
-        """,
-        (cls_name,),
-    ).fetchone()
+    if actor.role == "teacher":
+        if exam_ids:
+            ph = ",".join("?" for _ in exam_ids)
+            class_avg_row = conn.execute(
+                f"""
+                SELECT AVG(sc.percentage) AS avg_pct
+                FROM scores sc
+                JOIN students st ON st.id = sc.student_id
+                WHERE sc.submitted = 1 AND st.class = ? AND sc.exam_id IN ({ph})
+                """,
+                (cls_name, *exam_ids),
+            ).fetchone()
+        else:
+            class_avg_row = None
+    else:
+        class_avg_row = conn.execute(
+            """
+            SELECT AVG(sc.percentage) AS avg_pct
+            FROM scores sc
+            JOIN students st ON st.id = sc.student_id
+            WHERE sc.submitted = 1 AND st.class = ?
+            """,
+            (cls_name,),
+        ).fetchone()
     return {
         "student_id": tid,
         "full_name": str(target.get("full_name") or target.get("username") or ""),
@@ -981,7 +1044,10 @@ def execute_write_action(
     if action_type == "toggle_online_portal":
         return {"ok": False, "message": "Online portal access toggles are available in the Online Cloud Portal."}
     if action_type == "navigate":
-        return {"ok": True, "message": "Ready to navigate.", "href": str(p.get("href") or "/")}
+        href = safe_relative_href(p.get("href"))
+        if not href:
+            raise ValueError("Invalid navigation target.")
+        return {"ok": True, "message": "Ready to navigate.", "href": href}
 
     raise ValueError(f"Unhandled write action: {action_type}")
 
@@ -990,8 +1056,8 @@ def _exec_toggle_exam_active(
     conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
 ) -> Dict[str, Any]:
     if undo:
-        eid = int(up["exam_id"])
-        prev_active = int(up["prev_active"])
+        eid = _require_int(up.get("exam_id"), "exam_id")
+        prev_active = 1 if _parse_bool(up.get("prev_active"), False) else 0
         exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
         conn.execute("UPDATE exams SET active = ? WHERE id = ?", (prev_active, eid))
         _write_audit(conn, actor, f"Undid exam status change on '{exam['name']}' (active={prev_active})")
@@ -1001,7 +1067,7 @@ def _exec_toggle_exam_active(
     exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
     eid = int(exam["id"])
     prev_active = int(exam.get("active") or 0)
-    target = 1 if bool(p.get("active", not prev_active)) else 0
+    target = 1 if _parse_bool(p.get("active"), not bool(prev_active)) else 0
     conn.execute("UPDATE exams SET active = ? WHERE id = ?", (target, eid))
     _write_audit(conn, actor, f"{'Activated' if target else 'Stopped'} exam '{exam['name']}' (#{eid})")
     conn.commit()
@@ -1026,9 +1092,9 @@ def _exec_deactivate_or_reactivate_exam(
     Updates active/deactivated flags ONLY without auto-submitting or altering live student attempts.
     """
     if undo:
-        eid = int(up["exam_id"])
-        prev_active = int(up["prev_active"])
-        prev_deact = int(up["prev_deactivated"])
+        eid = _require_int(up.get("exam_id"), "exam_id")
+        prev_active = 1 if _parse_bool(up.get("prev_active"), False) else 0
+        prev_deact = 1 if _parse_bool(up.get("prev_deactivated"), False) else 0
         exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
         conn.execute("UPDATE exams SET active = ?, deactivated = ? WHERE id = ?", (prev_active, prev_deact, eid))
         _write_audit(conn, actor, f"Undid deactivate/reactivate on '{exam['name']}' (#{eid})")
@@ -1049,15 +1115,15 @@ def _exec_deactivate_or_reactivate_exam(
 
     if action_type == "deactivate_exam":
         conn.execute("UPDATE exams SET active = 0, deactivated = 1 WHERE id = ?", (eid,))
-        note = str(p.get("note") or "").strip()[:240]
+        note = str(p.get("note") or p.get("reason") or "").strip()[:240]
         if note and _table_exists(conn, "exam_deactivation_notes"):
-            try:
+            note_cols = _table_columns(conn, "exam_deactivation_notes")
+            col_name = "reason" if "reason" in note_cols else ("note" if "note" in note_cols else "")
+            if col_name:
                 conn.execute(
-                    "INSERT INTO exam_deactivation_notes (exam_id, note, admin_username) VALUES (?, ?, ?)",
+                    f"INSERT INTO exam_deactivation_notes (exam_id, {col_name}, admin_username) VALUES (?, ?, ?)",
                     (eid, note, actor.username),
                 )
-            except Exception:
-                pass
         _write_audit(conn, actor, f"Deactivated exam '{exam['name']}' (#{eid}, live untouched={live_cnt})")
         conn.commit()
         msg = f"Deactivated '{exam['name']}'."
@@ -1098,12 +1164,12 @@ def _exec_toggle_result_release(
         raise ValueError("Result release toggle is not enabled in this database schema.")
 
     if undo:
-        eid = int(up["exam_id"])
-        prev_rel = int(up["prev_released"])
+        eid = _require_int(up.get("exam_id"), "exam_id")
+        prev_rel = 1 if _parse_bool(up.get("prev_released"), False) else 0
         exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
         conn.execute("UPDATE exams SET results_released = ? WHERE id = ?", (prev_rel, eid))
         if "results_released" in _table_columns(conn, "scores"):
-            conn.execute("UPDATE scores SET results_released = ? WHERE exam_id = ?", (prev_rel, eid))
+            conn.execute("UPDATE scores SET results_released = ? WHERE exam_id = ? AND submitted = 1", (prev_rel, eid))
         _write_audit(conn, actor, f"Undid result release change on '{exam['name']}'")
         conn.commit()
         return {"ok": True, "message": f"Restored result visibility for '{exam['name']}'.", "refresh_hint": "results"}
@@ -1111,10 +1177,10 @@ def _exec_toggle_result_release(
     exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
     eid = int(exam["id"])
     prev_rel = int(exam.get("results_released") if exam.get("results_released") is not None else 1)
-    target = 1 if bool(p.get("released", not prev_rel)) else 0
+    target = 1 if _parse_bool(p.get("released"), not bool(prev_rel)) else 0
     conn.execute("UPDATE exams SET results_released = ? WHERE id = ?", (target, eid))
     if "results_released" in _table_columns(conn, "scores"):
-        conn.execute("UPDATE scores SET results_released = ? WHERE exam_id = ?", (target, eid))
+        conn.execute("UPDATE scores SET results_released = ? WHERE exam_id = ? AND submitted = 1", (target, eid))
     _write_audit(conn, actor, f"{'Released' if target else 'Hid'} results for '{exam['name']}'")
     conn.commit()
     return {
@@ -1129,12 +1195,18 @@ def _exec_create_exam(
     conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
 ) -> Dict[str, Any]:
     if undo:
-        eid = int(up["exam_id"])
+        eid = _require_int(up.get("exam_id"), "exam_id")
         exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        if actor.role == "teacher":
+            owner_tid = exam.get("teacher_id")
+            if owner_tid is None or int(owner_tid) != int(actor.user_id):
+                raise PermissionError("Teachers can only undo exams they created themselves.")
         att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
         if att_cnt > 0:
             return {"ok": False, "message": "Cannot undo exam creation because students already attempted it."}
-        conn.execute("DELETE FROM questions WHERE exam_id = ?", (eid,))
+        q_cnt = int(conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+        if q_cnt > 0:
+            return {"ok": False, "message": "Cannot undo exam creation because this exam already contains questions."}
         conn.execute("DELETE FROM exam_sections WHERE exam_id = ?", (eid,))
         conn.execute("DELETE FROM exams WHERE id = ?", (eid,))
         _write_audit(conn, actor, f"Undid creation of empty exam '{exam['name']}' (#{eid})")
@@ -1145,14 +1217,18 @@ def _exec_create_exam(
     class_name = str(p.get("class_name") or p.get("class") or "").strip()[:60]
     if not name or not class_name:
         raise ValueError("Exam name and class_name are required.")
-    duration = max(5, min(360, int(p.get("duration") or 30)))
+    if actor.role == "teacher":
+        assigned = {c.lower() for c in get_teacher_assigned_classes(conn, actor.user_id)}
+        if class_name.lower() not in assigned:
+            raise PermissionError(f"You are not assigned to create exams for '{class_name}'.")
+    duration = max(5, min(360, _require_int(p.get("duration") if p.get("duration") is not None else 30, "duration")))
     subject_tag = str(p.get("subject_tag") or "General").strip()[:60] or "General"
     spec = str(p.get("specialisation") or "General").strip()[:60] or "General"
     calc = str(p.get("calculator_type") or "none").strip().lower()
     if calc not in ("none", "simple", "advanced"):
         calc = "none"
-    max_warn = max(1, min(20, int(p.get("max_warnings") or 5)))
-    teacher_id = actor.user_id if actor.role == "teacher" else (int(p["teacher_id"]) if p.get("teacher_id") else None)
+    max_warn = max(1, min(20, _require_int(p.get("max_warnings") if p.get("max_warnings") is not None else 5, "max_warnings")))
+    teacher_id = actor.user_id if actor.role == "teacher" else (_require_int(p["teacher_id"], "teacher_id") if p.get("teacher_id") else None)
 
     cur = conn.execute(
         """
@@ -1169,7 +1245,7 @@ def _exec_create_exam(
     sec_id = int(sec_cur.lastrowid)
     _write_audit(conn, actor, f"Created exam '{name}' (#{eid}) for {class_name}")
     conn.commit()
-    href = f"/teacher/exam_section/{sec_id}/questions"
+    href = f"/admin/exams-management" if actor.role == "admin" else f"/teacher/exam_section/{sec_id}/questions"
     return {
         "ok": True,
         "message": f"Created '{name}' ({class_name}, {duration} min) with Section A.",
@@ -1185,18 +1261,35 @@ def _exec_pause_or_resume_attempt(
     conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
 ) -> Dict[str, Any]:
     if undo:
-        snapshots = up.get("snapshots") or []
+        snapshots = up.get("snapshots")
+        if not isinstance(snapshots, list):
+            raise ValueError("Invalid undo snapshots payload.")
+        verified: List[tuple] = []
         for s in snapshots:
-            conn.execute("UPDATE scores SET is_paused = ? WHERE id = ?", (int(s["prev_paused"]), int(s["id"])))
-        _write_audit(conn, actor, f"Undid pause/resume on {len(snapshots)} attempt(s)")
+            if not isinstance(s, dict):
+                raise ValueError("Invalid snapshot item.")
+            att_id = _require_int(s.get("id"), "attempt_id")
+            prev_paused = 1 if _parse_bool(s.get("prev_paused"), False) else 0
+            row = conn.execute("SELECT id, exam_id FROM scores WHERE id = ?", (att_id,)).fetchone()
+            if not row:
+                continue
+            _resolve_exam_for_actor(conn, actor, exam_id=int(row["exam_id"]))
+            verified.append((prev_paused, att_id))
+        for prev_paused, att_id in verified:
+            conn.execute(
+                "UPDATE scores SET is_paused = ?, paused_by = ? WHERE id = ?",
+                (prev_paused, actor.username if prev_paused else None, att_id),
+            )
+        _write_audit(conn, actor, f"Undid pause/resume on {len(verified)} attempt(s)")
         conn.commit()
-        return {"ok": True, "message": f"Restored pause state on {len(snapshots)} attempt(s).", "refresh_hint": "support"}
+        return {"ok": True, "message": f"Restored pause state on {len(verified)} attempt(s).", "refresh_hint": "support"}
 
     pause_flag = 1 if str(p.get("mode") or "pause").strip().lower() == "pause" else 0
     attempt_id = p.get("attempt_id")
     targets = []
-    if attempt_id:
-        row = conn.execute("SELECT id, exam_id, is_paused FROM scores WHERE id = ? AND submitted = 0", (int(attempt_id),)).fetchone()
+    if attempt_id is not None and str(attempt_id).strip() != "":
+        att_int = _require_int(attempt_id, "attempt_id")
+        row = conn.execute("SELECT id, exam_id, is_paused FROM scores WHERE id = ? AND submitted = 0", (att_int,)).fetchone()
         if not row:
             raise ValueError("Live attempt not found.")
         _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"])
@@ -1232,12 +1325,26 @@ def _exec_approve_pending_students(conn: sqlite3.Connection, actor: ActorContext
     if not _table_exists(conn, "pending_registrations"):
         return {"ok": True, "approved_count": 0, "message": "No pending student registrations."}
 
-    ids = p.get("pending_ids") or ([] if not p.get("pending_id") else [p.get("pending_id")])
+    approve_all = _parse_bool(p.get("approve_all"), False)
+    raw_ids_supplied = p.get("pending_ids") is not None or p.get("pending_id") is not None
+    raw_ids = p.get("pending_ids") if isinstance(p.get("pending_ids"), list) else ([] if p.get("pending_id") is None else [p.get("pending_id")])
+    id_set: Set[int] = set()
+    for x in raw_ids:
+        if isinstance(x, bool):
+            continue
+        s = str(x).strip()
+        if s.isdigit() and int(s) > 0:
+            id_set.add(int(s))
     cls_filter = str(p.get("class_name") or "").strip().lower()
+
+    if raw_ids_supplied and not id_set:
+        raise ValueError("No valid numeric pending student IDs were provided.")
+    if not approve_all and not cls_filter and not id_set:
+        raise ValueError("Specify pending_id/pending_ids, class_name, or approve_all=true.")
+
     rows = conn.execute("SELECT * FROM pending_registrations WHERE status = 'pending'").fetchall()
 
     selected = []
-    id_set = {int(x) for x in ids if str(x).isdigit()}
     for r in rows:
         d = dict(r)
         if id_set and int(d["id"]) not in id_set:
@@ -1357,7 +1464,7 @@ def _exec_create_student(
     conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
 ) -> Dict[str, Any]:
     if undo:
-        sid = int(up["student_id"])
+        sid = _require_int(up.get("student_id"), "student_id")
         att = int(conn.execute("SELECT COUNT(*) FROM scores WHERE student_id = ?", (sid,)).fetchone()[0] or 0)
         if att > 0:
             return {"ok": False, "message": "Cannot undo student creation because they already have exam attempts."}
@@ -1401,7 +1508,7 @@ def _exec_create_teacher(
     conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
 ) -> Dict[str, Any]:
     if undo:
-        tid = int(up["teacher_id"])
+        tid = _require_int(up.get("teacher_id"), "teacher_id")
         ex_cnt = int(conn.execute("SELECT COUNT(*) FROM exams WHERE teacher_id = ?", (tid,)).fetchone()[0] or 0)
         if ex_cnt > 0:
             return {"ok": False, "message": "Cannot undo teacher creation because they already own exams."}

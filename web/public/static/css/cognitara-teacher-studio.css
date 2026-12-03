@@ -1436,9 +1436,15 @@ html[data-theme="dark"] .ct-cop-scrim {
     transition: transform 280ms var(--cop-ease-drawer);
     transform: translate3d(calc(var(--cop-w) * -0.5), 0, 0) !important;
   }
+  body.ct-cop-docked.ct-cop-wide .modal.show .modal-dialog {
+    transform: translate3d(calc(min(var(--cop-w-wide), calc(100vw - 80px)) * -0.5), 0, 0) !important;
+  }
   body.ct-cop-docked .es-modal-overlay {
     padding-right: calc(var(--cop-w) + 16px);
     transition: padding-right 280ms var(--cop-ease-drawer);
+  }
+  body.ct-cop-docked.ct-cop-wide .es-modal-overlay {
+    padding-right: calc(min(var(--cop-w-wide), calc(100vw - 80px)) + 16px);
   }
 }
 

@@ -64,10 +64,11 @@ export function CopilotProvider({ children }: { children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [emblemState, setEmblemState] = useState<CopilotEmblemState>("idle");
   const [shellMeta, setShellMeta] = useState<CopilotShellMeta | null>(null);
-  const [pageBinding, setPageBinding] = useState<CopilotPageBinding | null>(null);
+  const [pageBindings, setPageBindings] = useState<CopilotPageBinding[]>([]);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
 
   const shellTokenRef = useRef(0);
+  const pageBinding = pageBindings.length > 0 ? pageBindings[pageBindings.length - 1] : null;
 
   const setOpen = useCallback((next: boolean) => {
     setOpenState(next);
@@ -100,19 +101,21 @@ export function CopilotProvider({ children }: { children: React.ReactNode }) {
       return meta;
     });
     return () => {
-      if (shellTokenRef.current === token) {
-        setShellMeta(null);
-        setOpenState(false);
-      }
+      window.setTimeout(() => {
+        if (shellTokenRef.current === token) {
+          setShellMeta(null);
+          setOpenState(false);
+        }
+      }, 0);
     };
   }, []);
 
   const registerPageBinding = useCallback((binding: CopilotPageBinding) => {
-    setPageBinding(binding);
+    setPageBindings((prev) => [...prev.filter((b) => b.id !== binding.id), binding]);
   }, []);
 
   const clearPageBinding = useCallback((id: string) => {
-    setPageBinding((prev) => (prev && prev.id === id ? null : prev));
+    setPageBindings((prev) => prev.filter((b) => b.id !== id));
   }, []);
 
   const openWithPrompt = useCallback((prompt?: string) => {

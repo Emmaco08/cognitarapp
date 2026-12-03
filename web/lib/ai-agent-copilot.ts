@@ -21,6 +21,7 @@ import {
   PortalActor,
   resolvePortalExamForActor,
   runPortalReadTool,
+  safeRelativeHref,
 } from "./copilot-tools";
 
 const MAX_TOOL_ROUNDS = 3;
@@ -130,13 +131,19 @@ function sanitizeProposedActions(
   for (const a of raw || []) {
     const meta = WRITE_ACTION_CATALOG[a.action_type];
     if (!meta || !meta.roles.includes(actor.role)) continue;
+    const params = { ...(a.params || {}) };
+    if (a.action_type === "navigate") {
+      const safe = safeRelativeHref(params.href);
+      if (!safe) continue;
+      params.href = safe;
+    }
     out.push({
       action_type: a.action_type,
       title: String(a.title || a.action_type).slice(0, 120),
       details: (a.details || []).slice(0, 6),
       cautionary: Boolean(a.cautionary) || (!meta.reversible && a.action_type !== "navigate"),
       reversible: meta.reversible,
-      params: a.params || {},
+      params,
     });
   }
   return out;

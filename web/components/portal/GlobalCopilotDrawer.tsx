@@ -185,7 +185,7 @@ function escapeHtml(raw: string): string {
 
 function safeRelativeHref(raw: unknown): string | null {
   const s = String(raw || "").trim();
-  if (!s.startsWith("/") || s.startsWith("//")) return null;
+  if (!s || !/^\/(?![\/\\])[^\x00-\x1f\x7f]*$/.test(s)) return null;
   return s;
 }
 
@@ -406,7 +406,7 @@ function CopilotMarkdown({ content }: { content: string }) {
           i++;
         }
         out.push(
-          <div className="ct-cop-tblwrap" key={`tbl-${k++}`}>
+          <div className="ct-cop-md__tablewrap" key={`tbl-${k++}`}>
             <table>
               <thead>
                 <tr>
@@ -470,7 +470,12 @@ function CopilotMarkdown({ content }: { content: string }) {
         !/^[-*+]\s+/.test(lines[i].trim()) &&
         !/^\d+\.\s+/.test(lines[i].trim()) &&
         !lines[i].trim().startsWith(">") &&
-        !/^\u0000CODEBLK\d+\u0000$/.test(lines[i].trim())
+        !/^\u0000CODEBLK\d+\u0000$/.test(lines[i].trim()) &&
+        !(
+          lines[i].includes("|") &&
+          i + 1 < lines.length &&
+          /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
+        )
       ) {
         para.push(lines[i].trim());
         i++;
@@ -520,6 +525,7 @@ export function GlobalCopilotDrawer() {
 
   const [mounted, setMounted] = useState(false);
   const [turns, setTurns] = useState<CopilotTurn[]>([]);
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [popOpen, setPopOpen] = useState(false);
 
@@ -528,6 +534,7 @@ export function GlobalCopilotDrawer() {
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const footRef = useRef<HTMLDivElement | null>(null);
   const turnsRef = useRef<CopilotTurn[]>([]);
   turnsRef.current = turns;
 
@@ -537,13 +544,21 @@ export function GlobalCopilotDrawer() {
 
   const storageKey = shellMeta ? `ct-copilot-v3:${shellMeta.role}:${shellMeta.username}` : null;
 
-  // Load persisted thread & wide preference per actor
+  // Load persisted thread & wide preference per actor without leaking stale turns across actor switch
   useEffect(() => {
-    if (!mounted || !storageKey) return;
+    if (!mounted) return;
+    if (!storageKey) {
+      setTurns([]);
+      setHydratedKey(null);
+      seqRef.current = 0;
+      return;
+    }
     try {
       const raw = window.sessionStorage.getItem(storageKey);
       if (!raw) {
         setTurns([]);
+        seqRef.current = 0;
+        setHydratedKey(storageKey);
         return;
       }
       const data = JSON.parse(raw);
@@ -552,14 +567,19 @@ export function GlobalCopilotDrawer() {
         if (Array.isArray(data.turns)) {
           setTurns(data.turns);
           seqRef.current = data.turns.reduce((m: number, t: CopilotTurn) => Math.max(m, Number(t.id || 0)), 0);
+        } else {
+          setTurns([]);
+          seqRef.current = 0;
         }
       }
     } catch {
-      // ignore storage errors
+      setTurns([]);
+      seqRef.current = 0;
     }
+    setHydratedKey(storageKey);
   }, [mounted, storageKey, setWide]);
 
-  // Persist compact session state
+  // Persist compact session state ONLY once storageKey has hydrated
   const persistSession = useCallback(
     (nextTurns: CopilotTurn[], nextWide: boolean) => {
       if (!storageKey) return;
@@ -595,9 +615,21 @@ export function GlobalCopilotDrawer() {
   );
 
   useEffect(() => {
-    if (!mounted || !storageKey) return;
+    if (!mounted || !storageKey || hydratedKey !== storageKey) return;
     persistSession(turns, wide);
-  }, [mounted, storageKey, turns, wide, persistSession]);
+  }, [mounted, storageKey, hydratedKey, turns, wide, persistSession]);
+
+  // Close quick-prompt popover when clicking outside composer footer
+  useEffect(() => {
+    if (!popOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (footRef.current && !footRef.current.contains(e.target as Node)) {
+        setPopOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [popOpen]);
 
   // Sync body docking classes
   useEffect(() => {
@@ -1440,7 +1472,7 @@ export function GlobalCopilotDrawer() {
           )}
         </div>
 
-        <div className="ct-cop-foot">
+        <div className="ct-cop-foot" ref={footRef}>
           {popOpen ? (
             <div className="ct-cop-pop" role="menu">
               <div className="ct-cop-pop__meta">
