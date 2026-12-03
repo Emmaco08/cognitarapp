@@ -1,15 +1,15 @@
 /* ==========================================================================
-   CogniTara Global Agentic Copilot v3 (Offline Studio - All Admin & Teacher Pages)
+   CogniTara Global Agentic Copilot v5 (Offline Studio - All Admin & Teacher Pages)
    --------------------------------------------------------------------------
-   - Gemini-inspired calm monochrome docked companion pane (420px / 680px wide,
-     full-screen sheet on mobile) with bespoke 4-state animated Prism Star emblem.
-   - General multi-turn chatbot + 13 live SQLite analytics/read tools + 14 safe
-     confirmed write actions with Undo + cross-page & staged question diff edits.
-   - Streams live tool progress via application/x-ndjson (plain JSON fallback).
-   - Survives Admin PJAX swaps without duplicating listeners; persists session
-     thread in sessionStorage; strictly escapes HTML before Markdown/KaTeX.
-   - Backwards-compatible window.CogniTaraAiCopilot wrapper for exam_questions.html
-     and import_exam.html.
+   - Gemini-inspired calm monochrome companion pane with living ambient aurora,
+     server-persisted Chat History drawer, personalized actor profile,
+     multimodal photo/file upload (PDF, DOCX, XLSX, CSV, TXT) for question
+     extraction & Vision Q&A, progressive soft-edge streaming reveal, curved-arrow
+     follow-ups, and per-reply action toolbar (feedback, regenerate, copy,
+     export .md/.csv, read-aloud TTS).
+   - Survives Admin PJAX swaps without duplicating listeners; strictly escapes
+     HTML before Markdown/KaTeX; zero third-party AI vendor badges.
+   - Backwards-compatible window.CogniTaraAiCopilot & window.CTCopilot APIs.
    ========================================================================== */
 (function (window, document) {
   "use strict";
@@ -18,13 +18,13 @@
   window.__CT_COPILOT_V3_BOOTED__ = true;
 
   var LETTERS = ["A", "B", "C", "D"];
-  var LETTER_TO_FIELD = { A: "option1", B: "option2", C: "option3", D: "option4" };
 
   var ICONS = {
     plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
     send: '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
     close: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
+    menu: '<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="16" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>',
     newChat: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
     expand: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
     compact: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>',
@@ -37,6 +37,16 @@
     alert: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
     arrowRight: '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
     spark: '<path d="M12 3l1.9 5.3L19 10.2l-5.1 1.9L12 17.4l-1.9-5.3L5 10.2l5.1-1.9L12 3z"/>',
+    photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 15l-5-5L5 19"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+    thumbUp: '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>',
+    thumbDown: '<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/>',
+    regen: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
   };
 
   function icoSvg(name, cls) {
@@ -58,12 +68,12 @@
     '<circle class="ct-cop-emblem__dot" cx="26.5" cy="26" r="1.6" fill="currentColor"/>' +
     "</g></svg>";
 
-  function prismEmblemHtml(size, state) {
+  function prismEmblemHtml(size, stateName) {
     return (
       '<span class="ct-cop-emblem" data-size="' +
       (size || "md") +
       '" data-state="' +
-      (state || "idle") +
+      (stateName || "idle") +
       '" aria-hidden="true">' +
       SPARK_SVG +
       "</span>"
@@ -91,17 +101,41 @@
     return s;
   }
 
+  function csrfHeaders(extra) {
+    var h = Object.assign({}, extra || {});
+    try {
+      var meta = document.querySelector('meta[name="csrf-token"]');
+      var tok = meta && meta.getAttribute("content");
+      if (tok) h["X-CSRFToken"] = tok;
+    } catch (e) {}
+    return h;
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function hasSpeechSupport() {
+    try {
+      return typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance !== "undefined";
+    } catch (e) {
+      return false;
+    }
+  }
+
   /* ---- XSS-Safe Markdown Renderer (escapes ALL HTML first, preserves $KaTeX$) ---- */
   function formatInlineMd(escapedLine) {
     var s = escapedLine;
-    // Protect inline code spans first
     var codes = [];
     s = s.replace(/`([^`\n]+)`/g, function (_, inner) {
       var idx = codes.length;
       codes.push("<code>" + inner + "</code>");
       return "\u0000CODE" + idx + "\u0000";
     });
-    // Protect $...$ math so * and _ inside LaTeX are never turned into italics
     var maths = [];
     s = s.replace(/\$\$[\s\S]+?\$\$|\$[^\n$]+\$/g, function (m) {
       var idx = maths.length;
@@ -116,7 +150,6 @@
     return s;
   }
 
-  /* ---- Table cell enrichment: status pills, muted blanks, numeric alignment ---- */
   var CELL_ON_RE = /^(\u2705|\u2714\uFE0F?|\u2611\uFE0F?|\u2713)$/;
   var CELL_OFF_RE = /^(\u274C|\u274E|\u2716\uFE0F?|\u2717|\u2718)$/;
   var CELL_WORD_RE = /^(yes|no|true|false|active|inactive|published|draft|open|closed)$/i;
@@ -150,7 +183,6 @@
 
   function renderMarkdownSafe(raw) {
     var src = String(raw == null ? "" : raw).replace(/\r\n/g, "\n");
-    // Extract fenced code blocks before escaping
     var blocks = [];
     src = src.replace(/```[^\n]*\n([\s\S]*?)```/g, function (_, code) {
       var idx = blocks.length;
@@ -164,17 +196,9 @@
     while (i < lines.length) {
       var line = lines[i];
       var trimmed = line.trim();
-      if (!trimmed) {
-        i++;
-        continue;
-      }
+      if (!trimmed) { i++; continue; }
       var bMatch = trimmed.match(/^\u0000BLOCK(\d+)\u0000$/);
-      if (bMatch) {
-        html.push(blocks[Number(bMatch[1])]);
-        i++;
-        continue;
-      }
-      // Headings
+      if (bMatch) { html.push(blocks[Number(bMatch[1])]); i++; continue; }
       var hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
       if (hMatch) {
         var lvl = hMatch[1].length;
@@ -182,7 +206,6 @@
         i++;
         continue;
       }
-      // Blockquote
       if (trimmed.indexOf("> ") === 0 || trimmed === ">") {
         var qLines = [];
         while (i < lines.length && lines[i].trim().indexOf(">") === 0) {
@@ -192,19 +215,13 @@
         html.push("<blockquote>" + qLines.join("<br>") + "</blockquote>");
         continue;
       }
-      // Markdown Table
       if (
         trimmed.indexOf("|") !== -1 &&
         i + 1 < lines.length &&
         /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
       ) {
         var splitRow = function (r) {
-          return r
-            .trim()
-            .replace(/^\|/, "")
-            .replace(/\|$/, "")
-            .split("|")
-            .map(function (c) { return c.trim(); });
+          return r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(function (c) { return c.trim(); });
         };
         var headers = splitRow(lines[i]);
         i += 2;
@@ -227,7 +244,6 @@
         );
         continue;
       }
-      // Unordered list
       if (/^[-*+]\s+/.test(trimmed)) {
         var uItems = [];
         while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
@@ -237,7 +253,6 @@
         html.push("<ul>" + uItems.join("") + "</ul>");
         continue;
       }
-      // Ordered list
       if (/^\d+\.\s+/.test(trimmed)) {
         var oItems = [];
         while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
@@ -247,20 +262,13 @@
         html.push("<ol>" + oItems.join("") + "</ol>");
         continue;
       }
-      // Paragraph
       var pLines = [];
       while (
         i < lines.length &&
         lines[i].trim() &&
         !/^(#{1,3}\s+|[-*+]\s+|\d+\.\s+|>\s?|\u0000BLOCK\d+\u0000$)/.test(lines[i].trim())
       ) {
-        if (
-          lines[i].indexOf("|") !== -1 &&
-          i + 1 < lines.length &&
-          /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
-        ) {
-          break;
-        }
+        if (lines[i].indexOf("|") !== -1 && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) break;
         pLines.push(formatInlineMd(escHtml(lines[i].trim())));
         i++;
       }
@@ -269,7 +277,77 @@
     return html.join("");
   }
 
-  /* ---- Lazy KaTeX loader so math renders on ANY Admin/Teacher page ---- */
+  /* ---- Extract Markdown tables to CSV & plain text for speech ---- */
+  function extractMarkdownTablesCsv(md) {
+    var lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+    var csvRows = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf("|") !== -1 && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+        var parseRow = function (r) {
+          return r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(function (c) {
+            var v = c.trim().replace(/\*\*/g, "");
+            return '"' + v.replace(/"/g, '""') + '"';
+          }).join(",");
+        };
+        csvRows.push(parseRow(lines[i]));
+        i += 2;
+        while (i < lines.length && lines[i].trim() && lines[i].indexOf("|") !== -1) {
+          csvRows.push(parseRow(lines[i]));
+          i++;
+        }
+        break;
+      }
+    }
+    return csvRows.join("\n");
+  }
+
+  function stripMarkdownForSpeech(md) {
+    return String(md || "")
+      .replace(/```[\s\S]*?```/g, " code block ")
+      .replace(/\$\$?([^$]+)\$\$?/g, " $1 ")
+      .replace(/[#>*_`~|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function downloadBlob(filename, content, mime) {
+    try {
+      var blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {}
+  }
+
+  function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).catch(function () {
+        fallbackCopy(text);
+      });
+    }
+    fallbackCopy(text);
+    return Promise.resolve();
+  }
+
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    } catch (e) {}
+  }
+
+  /* ---- Lazy KaTeX & Vendored PDF.js Loaders ---- */
   var _katexLoading = null;
   function ensureKatexAndRender(el) {
     if (!el) return;
@@ -292,10 +370,7 @@
       }
     }
 
-    if (typeof window.renderMathInElement === "function") {
-      doRender();
-      return;
-    }
+    if (typeof window.renderMathInElement === "function") { doRender(); return; }
     if (!document.head) return;
     if (!_katexLoading) {
       _katexLoading = new Promise(function (resolve) {
@@ -319,6 +394,72 @@
       });
     }
     _katexLoading.then(doRender);
+  }
+
+  var _pdfJsPromise = null;
+  function ensurePdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (_pdfJsPromise) return _pdfJsPromise;
+    _pdfJsPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "/static/vendor/pdfjs/pdf.min.js";
+      s.async = true;
+      s.onload = function () {
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.js";
+          resolve(window.pdfjsLib);
+        } else {
+          reject(new Error("Local PDF reader failed to initialize."));
+        }
+      };
+      s.onerror = function () { reject(new Error("Could not load local PDF reader.")); };
+      document.head.appendChild(s);
+    });
+    return _pdfJsPromise;
+  }
+
+  async function extractPdfClient(file) {
+    var pdfjsLib = await ensurePdfJs();
+    var buf = await file.arrayBuffer();
+    var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+    var numPages = Math.min(pdf.numPages, 25);
+    var pageTexts = [];
+    var totalChars = 0;
+
+    for (var p = 1; p <= numPages; p++) {
+      var page = await pdf.getPage(p);
+      var content = await page.getTextContent();
+      var joined = (content.items || []).map(function (it) { return String(it.str || ""); }).join(" ").replace(/\s+/g, " ").trim();
+      totalChars += joined.replace(/\s+/g, "").length;
+      if (joined) pageTexts.push(joined);
+    }
+
+    var pageImages = [];
+    if (totalChars / Math.max(numPages, 1) < 45) {
+      var scanLimit = Math.min(pdf.numPages, 3);
+      for (var sp = 1; sp <= scanLimit; sp++) {
+        var spPage = await pdf.getPage(sp);
+        var baseVp = spPage.getViewport({ scale: 1 });
+        var targetScale = Math.min(1.8, 1280 / Math.max(baseVp.width, baseVp.height, 1));
+        var svp = spPage.getViewport({ scale: Math.max(1.1, targetScale) });
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.round(svp.width);
+        canvas.height = Math.round(svp.height);
+        var ctx2d = canvas.getContext("2d");
+        ctx2d.fillStyle = "#ffffff";
+        ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+        await spPage.render({ canvasContext: ctx2d, viewport: svp }).promise;
+        pageImages.push(canvas.toDataURL("image/jpeg", 0.8));
+      }
+    }
+
+    return {
+      kind: "pdf",
+      filename: file.name || "document.pdf",
+      size_bytes: file.size || 0,
+      extracted_text: pageTexts.join("\n\n").slice(0, 24000),
+      page_images: pageImages,
+    };
   }
 
   /* ---- Shared Question Helpers (Backwards Compatible) ---- */
@@ -362,10 +503,7 @@
         if (typeof p.option2 === "string" && p.option2.trim()) t.option2 = p.option2.trim();
         if (p.option3 !== undefined) t.option3 = String(p.option3).trim();
         if (p.option4 !== undefined) t.option4 = String(p.option4).trim();
-        if (LETTERS.indexOf(p.answer) !== -1) {
-          t.answer = p.answer;
-          t.answer_detected = true;
-        }
+        if (LETTERS.indexOf(p.answer) !== -1) { t.answer = p.answer; t.answer_detected = true; }
         if (p.explanation !== undefined) t.explanation = String(p.explanation).trim();
         if (p.mandatory !== undefined) t.mandatory = Boolean(p.mandatory);
         next[idxU] = t;
@@ -407,7 +545,31 @@
     var first = (nameParts.length >= 2 && honorificRe.test(nameParts[0]))
       ? (nameParts[0] + " " + nameParts[1])
       : (nameParts[0] || school);
+    if (state.profile) {
+      if (state.profile.first_name) first = state.profile.first_name;
+      if (state.profile.school_name) school = state.profile.school_name;
+    }
     return { role: role, user: user, firstName: first, school: school };
+  }
+
+  function buildProfileSubtitle() {
+    var p = state.profile;
+    if (!p) return "";
+    var bits = [];
+    if (p.role === "admin") {
+      if (p.school_name) bits.push(p.school_name);
+      if (p.current_term || p.current_session) bits.push([p.current_term, p.current_session].filter(Boolean).join(" "));
+      if (p.exam_count != null) bits.push(p.exam_count + (p.exam_count === 1 ? " exam" : " exams"));
+      if (p.pending_approvals > 0) bits.push(p.pending_approvals + " pending");
+    } else {
+      var cls = (p.assigned_classes || []).slice(0, 3);
+      if (cls.length) bits.push(cls.join(", "));
+      var subjs = (p.subjects || []).slice(0, 2);
+      if (subjs.length) bits.push(subjs.join(", "));
+      if (p.form_class && cls.indexOf(p.form_class) === -1) bits.push("Form: " + p.form_class);
+      if (!bits.length && p.school_name) bits.push(p.school_name);
+    }
+    return bits.filter(Boolean).join(" · ");
   }
 
   function inferRouteContext() {
@@ -430,6 +592,7 @@
   }
 
   function getContextStarters(role, pageType, hasQuestions) {
+    var p = state.profile;
     if (hasQuestions || pageType === "exam_questions" || pageType === "import_exam") {
       return [
         { ico: "shield", label: "Check if every answer key is correct", prompt: "Check if every answer key is correct" },
@@ -445,16 +608,24 @@
       ];
     }
     if (role === "admin") {
+      var pendTxt = p && p.pending_approvals > 0
+        ? "Review " + p.pending_approvals + " pending student approval" + (p.pending_approvals === 1 ? "" : "s")
+        : "Show pending approvals and active exams";
       return [
-        { ico: "users", label: "Show pending approvals and active exams", prompt: "Show pending approvals and active exams" },
-        { ico: "chart", label: "What were the hardest questions across exams?", prompt: "What were the hardest questions across exams?" },
+        { ico: "users", label: pendTxt, prompt: pendTxt },
+        { ico: "chart", label: "Compare performance across all classes", prompt: "Compare performance across all classes" },
         { ico: "shield", label: "Check recent warning and audit logs", prompt: "Check recent warning and audit logs" },
       ];
     }
+    var firstClass = p && p.assigned_classes && p.assigned_classes[0] ? p.assigned_classes[0] : "";
+    var firstSubj = p && p.subjects && p.subjects[0] ? p.subjects[0] : "";
+    var draftLbl = firstClass && firstSubj
+      ? "Draft 5 " + firstClass + " " + firstSubj + " questions"
+      : "Draft 5 practice questions on linear equations";
     return [
-      { ico: "chart", label: "Summarize my exam results and scores", prompt: "Summarize my exam results and scores" },
+      { ico: "chart", label: firstClass ? "Summarize " + firstClass + " exam results" : "Summarize my exam results and scores", prompt: firstClass ? "Summarize " + firstClass + " exam results and scores" : "Summarize my exam results and scores" },
       { ico: "spark", label: "Which question did students miss most?", prompt: "Which question did students miss most?" },
-      { ico: "edit", label: "Draft 5 practice questions on a topic", prompt: "Draft 5 practice questions on linear equations" },
+      { ico: "edit", label: draftLbl, prompt: draftLbl },
     ];
   }
 
@@ -465,12 +636,28 @@
     busy: false,
     emblemState: "idle",
     popOpen: false,
+    histOpen: false,
+    histLoading: false,
+    histQuery: "",
+    threads: [],
+    threadId: null,
+    profile: null,
+    profileLoaded: false,
+    pendingAttachments: [],
+    uploading: false,
+    dragging: false,
     turns: [],
     seq: 0,
     abortCtrl: null,
-    pageBindings: [], // stack of { id, mode: 'live'|'staged', examId, sectionId, examName, sectionName, getQuestions, setQuestions, onApplied, onAfterApply }
+    copiedTurnId: null,
+    exportTurnId: null,
+    speakingTurnId: null,
+    pageBindings: [],
     stagedUndoStack: [],
   };
+
+  var _streamTimers = {};
+  var _histSearchTimer = null;
 
   function getActiveBinding() {
     return state.pageBindings.length ? state.pageBindings[state.pageBindings.length - 1] : null;
@@ -485,10 +672,7 @@
   }
 
   function popPageBinding(id) {
-    if (!id) {
-      state.pageBindings = [];
-      return;
-    }
+    if (!id) { state.pageBindings = []; return; }
     state.pageBindings = state.pageBindings.filter(function (x) { return x.id !== String(id); });
   }
 
@@ -497,7 +681,7 @@
       var keys = [];
       for (var i = 0; i < window.sessionStorage.length; i++) {
         var k = window.sessionStorage.key(i);
-        if (k && k.indexOf("ct-copilot-v3:") === 0) keys.push(k);
+        if (k && (k.indexOf("ct-copilot-v3:") === 0 || k.indexOf("ct-copilot-v5:") === 0)) keys.push(k);
       }
       keys.forEach(function (k) { window.sessionStorage.removeItem(k); });
     } catch (e) {}
@@ -510,38 +694,15 @@
 
   function storageKey() {
     var meta = getShellMeta();
-    return "ct-copilot-v3:" + meta.role + ":" + meta.user;
+    return "ct-copilot-v5:" + meta.role + ":" + meta.user;
   }
 
   function saveSession() {
     try {
-      var compact = state.turns.slice(-14).map(function (t) {
-        return {
-          id: t.id,
-          prompt: t.prompt,
-          status: t.status === "thinking" ? "stopped" : t.status,
-          reply_markdown: t.reply_markdown || "",
-          provider_label: t.provider_label || "",
-          tool_trace: t.tool_trace || [],
-          followups: t.followups || [],
-          error: t.error || "",
-          doneMsg: t.doneMsg || "",
-          actions: (t.actions || []).map(function (a) {
-            return {
-              action_type: a.action_type,
-              title: a.title,
-              details: a.details,
-              cautionary: a.cautionary,
-              reversible: a.reversible,
-              params: a.params,
-              state: a.state,
-              resultMsg: a.resultMsg,
-              href: a.href,
-            };
-          }),
-        };
-      });
-      window.sessionStorage.setItem(storageKey(), JSON.stringify({ wide: state.wide, turns: compact }));
+      window.sessionStorage.setItem(
+        storageKey(),
+        JSON.stringify({ wide: state.wide, threadId: state.threadId || null })
+      );
     } catch (e) {}
   }
 
@@ -552,10 +713,7 @@
       var data = JSON.parse(raw);
       if (data && typeof data === "object") {
         state.wide = Boolean(data.wide);
-        if (Array.isArray(data.turns)) {
-          state.turns = data.turns;
-          state.seq = data.turns.reduce(function (m, t) { return Math.max(m, Number(t.id || 0)); }, 0);
-        }
+        if (data.threadId) state.threadId = String(data.threadId);
       }
     } catch (e) {}
   }
@@ -563,6 +721,46 @@
   function showToast(msg, tone) {
     if (window.CT && typeof window.CT.toast === "function") {
       window.CT.toast(msg, tone || "ok");
+    }
+  }
+
+  function stopSpeaking() {
+    if (hasSpeechSupport()) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    state.speakingTurnId = null;
+  }
+
+  function toggleSpeakTurn(turn) {
+    if (!hasSpeechSupport() || !turn) return;
+    if (state.speakingTurnId === turn.id) {
+      stopSpeaking();
+      renderPane(false);
+      return;
+    }
+    stopSpeaking();
+    var text = stripMarkdownForSpeech(turn.reply_markdown || "");
+    if (!text) return;
+    try {
+      var u = new window.SpeechSynthesisUtterance(text);
+      u.rate = 1.02;
+      u.onend = function () {
+        if (state.speakingTurnId === turn.id) {
+          state.speakingTurnId = null;
+          renderPane(false);
+        }
+      };
+      u.onerror = function () {
+        if (state.speakingTurnId === turn.id) {
+          state.speakingTurnId = null;
+          renderPane(false);
+        }
+      };
+      state.speakingTurnId = turn.id;
+      window.speechSynthesis.speak(u);
+      renderPane(false);
+    } catch (e) {
+      state.speakingTurnId = null;
     }
   }
 
@@ -615,10 +813,277 @@
       rootEl.setAttribute("data-open", state.open ? "true" : "false");
       rootEl.setAttribute("data-wide", state.wide ? "true" : "false");
       rootEl.setAttribute("data-busy", state.busy ? "true" : "false");
+      rootEl.setAttribute("data-has-turns", state.turns.length ? "true" : "false");
     }
     syncTopbarTriggers();
   }
 
+  /* ---- Profile & Chat History Server Sync ---- */
+  async function loadProfileAndThreads(query, includeProfile) {
+    state.histLoading = true;
+    renderHistoryPanel();
+    try {
+      var qs = [];
+      if (query) qs.push("q=" + encodeURIComponent(query));
+      if (includeProfile) qs.push("include_profile=1");
+      var url = "/api/copilot/threads" + (qs.length ? "?" + qs.join("&") : "");
+      var res = await window.fetch(url, { credentials: "same-origin" });
+      var data = await res.json().catch(function () { return null; });
+      if (res.ok && data && data.ok) {
+        state.threads = Array.isArray(data.threads) ? data.threads : [];
+        if (data.profile) {
+          state.profile = data.profile;
+          state.profileLoaded = true;
+        }
+      }
+    } catch (e) {} finally {
+      state.histLoading = false;
+      renderHistoryPanel();
+      if (state.open) renderPane(false);
+    }
+  }
+
+  async function openHistoryThread(tid) {
+    if (!tid) return;
+    stopSpeaking();
+    try {
+      var res = await window.fetch("/api/copilot/threads/" + encodeURIComponent(tid), { credentials: "same-origin" });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        if (res.status === 404) {
+          state.threadId = null;
+          saveSession();
+        }
+        return;
+      }
+      state.threadId = data.thread.id;
+      state.histOpen = false;
+      state.turns = (data.messages || []).map(function (m) {
+        var tidNum = ++state.seq;
+        var patchObj = m.patch || null;
+        var pState = patchObj && patchObj.persisted_state ? patchObj.persisted_state : "readonly";
+        return {
+          id: tidNum,
+          messageId: m.id,
+          prompt: m.prompt || "",
+          attachmentsMeta: Array.isArray(m.attachments) ? m.attachments : [],
+          status: "ready",
+          reply_markdown: m.reply_markdown || "",
+          closing_question: m.closing_question || "",
+          tool_trace: Array.isArray(m.tool_trace) ? m.tool_trace : [],
+          question_patch: patchObj,
+          selected: patchObj && Array.isArray(patchObj.ops) ? patchObj.ops.map(function () { return true; }) : [],
+          patchState: pState,
+          doneMsg: (patchObj && patchObj.persisted_message) || "",
+          actions: (Array.isArray(m.actions) ? m.actions : []).map(function (a) {
+            return Object.assign({ state: a.persisted_state || "readonly", resultMsg: a.persisted_message || "" }, a);
+          }),
+          followups: Array.isArray(m.followups) ? m.followups.slice(0, 3) : [],
+          feedback: m.feedback || "",
+          historical: true,
+        };
+      });
+      saveSession();
+      renderHistoryPanel();
+      renderPane(true);
+    } catch (e) {}
+  }
+
+  async function togglePinThread(tid, currentlyPinned) {
+    try {
+      var res = await window.fetch("/api/copilot/threads/" + encodeURIComponent(tid), {
+        method: "PATCH",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ pinned: !currentlyPinned }),
+      });
+      if (res.ok) await loadProfileAndThreads(state.histQuery, false);
+    } catch (e) {}
+  }
+
+  async function renameHistoryThread(tid, oldTitle) {
+    var next = window.prompt("Rename conversation:", oldTitle || "");
+    if (!next || !next.trim() || next.trim() === oldTitle) return;
+    try {
+      var res = await window.fetch("/api/copilot/threads/" + encodeURIComponent(tid), {
+        method: "PATCH",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ title: next.trim().slice(0, 80) }),
+      });
+      if (res.ok) await loadProfileAndThreads(state.histQuery, false);
+    } catch (e) {}
+  }
+
+  async function deleteHistoryThread(tid) {
+    try {
+      var res = await window.fetch("/api/copilot/threads/" + encodeURIComponent(tid), {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      });
+      if (res.ok) {
+        if (state.threadId === tid) {
+          state.threadId = null;
+          state.turns = [];
+          saveSession();
+        }
+        await loadProfileAndThreads(state.histQuery, false);
+        renderPane(false);
+      }
+    } catch (e) {}
+  }
+
+  function groupThreadsByDate(threads) {
+    var pinned = [];
+    var today = [];
+    var week = [];
+    var older = [];
+    var nowMs = Date.now();
+    var startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    var todayMs = startOfToday.getTime();
+    var weekMs = nowMs - 7 * 86400 * 1000;
+
+    (threads || []).forEach(function (th) {
+      if (th.pinned) { pinned.push(th); return; }
+      var ts = Date.parse(th.updated_at || th.created_at || "");
+      if (!isNaN(ts) && ts >= todayMs) today.push(th);
+      else if (!isNaN(ts) && ts >= weekMs) week.push(th);
+      else older.push(th);
+    });
+    var groups = [];
+    if (pinned.length) groups.push({ label: "Pinned", items: pinned });
+    if (today.length) groups.push({ label: "Today", items: today });
+    if (week.length) groups.push({ label: "Previous 7 days", items: week });
+    if (older.length) groups.push({ label: "Older", items: older });
+    return groups;
+  }
+
+  function renderHistoryPanel() {
+    if (!rootEl) return;
+    var panel = rootEl.querySelector("#ctCopHistDrawer");
+    var scrim = rootEl.querySelector("#ctCopHistScrim");
+    var listEl = rootEl.querySelector("#ctCopHistList");
+    if (panel) panel.setAttribute("data-open", state.histOpen ? "true" : "false");
+    if (scrim) scrim.setAttribute("data-open", state.histOpen ? "true" : "false");
+    if (!listEl) return;
+
+    if (state.histLoading && !state.threads.length) {
+      listEl.innerHTML = '<div class="ct-cop-hist__empty">Loading conversations...</div>';
+      return;
+    }
+    var groups = groupThreadsByDate(state.threads);
+    if (!groups.length) {
+      listEl.innerHTML = '<div class="ct-cop-hist__empty">' + (state.histQuery ? "No matching chats." : "Your chats will appear here.") + "</div>";
+      return;
+    }
+    var html = [];
+    groups.forEach(function (g) {
+      html.push('<div class="ct-cop-hist__group">' + escHtml(g.label) + "</div>");
+      g.items.forEach(function (th) {
+        var active = state.threadId === th.id;
+        html.push(
+          '<div class="ct-cop-hist__item" data-active="' + (active ? "true" : "false") + '">' +
+          '  <button type="button" class="ct-cop-hist__item-btn" data-cop-act="open-thread" data-tid="' + escHtml(th.id) + '" title="' + escHtml(th.title) + '">' +
+          escHtml(th.title || "New conversation") +
+          "  </button>" +
+          '  <div class="ct-cop-hist__item-acts">' +
+          '    <button type="button" class="ct-cop-hist__act" data-active="' + (th.pinned ? "true" : "false") + '" data-cop-act="pin-thread" data-tid="' + escHtml(th.id) + '" data-pinned="' + (th.pinned ? "1" : "0") + '" title="' + (th.pinned ? "Unpin" : "Pin") + '" aria-label="Pin chat">' + icoSvg("pin", "ct-cop-ico--sm") + "</button>" +
+          '    <button type="button" class="ct-cop-hist__act" data-cop-act="rename-thread" data-tid="' + escHtml(th.id) + '" data-title="' + escHtml(th.title) + '" title="Rename" aria-label="Rename chat">' + icoSvg("edit", "ct-cop-ico--sm") + "</button>" +
+          '    <button type="button" class="ct-cop-hist__act" data-cop-act="del-thread" data-tid="' + escHtml(th.id) + '" title="Delete" aria-label="Delete chat">' + icoSvg("trash", "ct-cop-ico--sm") + "</button>" +
+          "  </div>" +
+          "</div>"
+        );
+      });
+    });
+    listEl.innerHTML = html.join("");
+  }
+
+  /* ---- Multimodal File / Photo Upload Handling ---- */
+  async function uploadFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (!files.length) return;
+    if (state.pendingAttachments.length >= 4) {
+      showToast("You can attach up to 4 files per message.", "bad");
+      return;
+    }
+    state.popOpen = false;
+    state.uploading = true;
+    renderAttachmentStrip();
+    syncComposerButtons();
+
+    var slots = 4 - state.pendingAttachments.length;
+    for (var i = 0; i < Math.min(files.length, slots); i++) {
+      var f = files[i];
+      try {
+        var nameLow = String(f.name || "").toLowerCase();
+        var res;
+        if (nameLow.endsWith(".pdf")) {
+          var pdfPayload = await extractPdfClient(f);
+          res = await window.fetch("/api/copilot/upload", {
+            method: "POST",
+            headers: csrfHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify(pdfPayload),
+          });
+        } else {
+          var fd = new FormData();
+          fd.append("file", f, f.name || "upload.png");
+          res = await window.fetch("/api/copilot/upload", {
+            method: "POST",
+            headers: csrfHeaders(),
+            body: fd,
+          });
+        }
+        var data = await res.json().catch(function () { return null; });
+        if (!res.ok || !data || !data.ok || !data.attachment) {
+          showToast((data && data.message) || "Upload rejected.", "bad");
+          continue;
+        }
+        state.pendingAttachments.push(data.attachment);
+      } catch (err) {
+        showToast((err && err.message) || "Could not process file.", "bad");
+      }
+    }
+
+    state.uploading = false;
+    renderAttachmentStrip();
+    syncComposerButtons();
+    if (inputEl) {
+      try { inputEl.focus({ preventScroll: true }); } catch (e) {}
+    }
+  }
+
+  function renderAttachmentStrip() {
+    var strip = rootEl && rootEl.querySelector("#ctCopAttStrip");
+    if (!strip) return;
+    if (!state.pendingAttachments.length && !state.uploading) {
+      strip.innerHTML = "";
+      return;
+    }
+    var html = state.pendingAttachments.map(function (att, idx) {
+      var thumb = att.images && att.images[0]
+        ? '<img class="ct-cop-att-thumb" src="' + escHtml(att.images[0]) + '" alt="">'
+        : '<span class="ct-cop-att-ico">' + icoSvg(att.kind === "image" ? "photo" : "file", "ct-cop-ico--sm") + "</span>";
+      var sub = att.local_questions && att.local_questions.length
+        ? att.local_questions.length + " Qs ready"
+        : att.kind === "image" ? "Image" : att.kind.toUpperCase();
+      return (
+        '<div class="ct-cop-att-chip">' +
+        thumb +
+        '<div class="ct-cop-att-chip__body">' +
+        '<span class="ct-cop-att-chip__name">' + escHtml(att.filename) + "</span>" +
+        '<span class="ct-cop-att-chip__meta">' + escHtml(sub) + "</span>" +
+        "</div>" +
+        '<button type="button" class="ct-cop-att-chip__x" data-cop-act="rm-att" data-aidx="' + idx + '" aria-label="Remove attachment">' +
+        icoSvg("close", "ct-cop-ico--sm") +
+        "</button></div>"
+      );
+    });
+    if (state.uploading) {
+      html.push('<div class="ct-cop-att-chip"><span class="ct-cop-think__spin"></span><span class="ct-cop-att-chip__name">Reading file...</span></div>');
+    }
+    strip.innerHTML = '<div class="ct-cop-att-strip">' + html.join("") + "</div>";
+  }
+
+  /* ---- Drawer DOM Initialization ---- */
   function ensureDom() {
     if (rootEl && document.body && document.body.contains(rootEl)) return;
     if (!document.body) return;
@@ -629,10 +1094,30 @@
     rootEl.setAttribute("data-open", "false");
     rootEl.setAttribute("data-docked", "true");
     rootEl.setAttribute("data-wide", state.wide ? "true" : "false");
+    rootEl.setAttribute("data-has-turns", state.turns.length ? "true" : "false");
     rootEl.innerHTML =
       '<div class="ct-cop-scrim" data-cop-act="close"></div>' +
-      '<aside class="ct-cop-drawer" role="dialog" aria-modal="false" aria-label="CogniTara Copilot">' +
+      '<aside class="ct-cop-drawer" id="ctCopDrawer" role="dialog" aria-modal="false" aria-label="CogniTara Copilot">' +
+      '  <div class="ct-cop-ambient" aria-hidden="true">' +
+      '    <span class="ct-cop-ambient__blob ct-cop-ambient__blob--1"></span>' +
+      '    <span class="ct-cop-ambient__blob ct-cop-ambient__blob--2"></span>' +
+      '    <span class="ct-cop-ambient__blob ct-cop-ambient__blob--3"></span>' +
+      '    <span class="ct-cop-ambient__grain"></span>' +
+      "  </div>" +
+      '  <div class="ct-cop-hist-scrim" id="ctCopHistScrim" data-open="false" data-cop-act="close-hist"></div>' +
+      '  <section class="ct-cop-hist" id="ctCopHistDrawer" data-open="false" aria-label="Chat history">' +
+      '    <div class="ct-cop-hist__head">' +
+      '      <span class="ct-cop-hist__title">Chat history</span>' +
+      '      <button type="button" class="ct-cop-iconbtn" data-cop-act="close-hist" aria-label="Close history">' + icoSvg("close", "ct-cop-ico--sm") + "</button>" +
+      "    </div>" +
+      '    <div class="ct-cop-hist__top">' +
+      '      <input type="search" id="ctCopHistSearch" class="ct-cop-hist__search" placeholder="Search chats..." aria-label="Search chats" />' +
+      '      <button type="button" class="ct-cop-hist__new" data-cop-act="new">' + icoSvg("newChat", "ct-cop-ico--sm") + "<span>New chat</span></button>" +
+      "    </div>" +
+      '    <div class="ct-cop-hist__list" id="ctCopHistList"></div>' +
+      "  </section>" +
       '  <header class="ct-cop-dhead">' +
+      '    <button type="button" class="ct-cop-iconbtn" data-cop-act="toggle-hist" title="Chat history" aria-label="Chat history">' + icoSvg("menu", "ct-cop-ico--sm") + "</button>" +
       '    <div class="ct-cop-dhead__brand">' +
       '      <span id="ctCopHeadEmblem">' + prismEmblemHtml("md", "idle") + "</span>" +
       '      <h2 class="ct-cop-dhead__title">Copilot</h2>' +
@@ -646,13 +1131,21 @@
       "  </header>" +
       '  <div class="ct-cop-scroll" id="ctCopScroll"></div>' +
       '  <div class="ct-cop-foot" id="ctCopFoot">' +
+      '    <input type="file" id="ctCopPhotoInput" accept="image/png,image/jpeg,image/webp" multiple hidden />' +
+      '    <input type="file" id="ctCopFileInput" accept=".pdf,.docx,.xlsx,.csv,.txt" multiple hidden />' +
       '    <div id="ctCopPopHost"></div>' +
+      '    <div id="ctCopAttStrip"></div>' +
       '    <div class="ct-cop-capsule">' +
-      '      <button type="button" class="ct-cop-plusbtn" data-cop-act="pop" title="Quick prompts & context" aria-label="Quick prompts">' + icoSvg("plus") + "</button>" +
+      '      <button type="button" class="ct-cop-plusbtn" data-cop-act="pop" title="Attach photo, file, or quick prompt" aria-label="Attach or quick prompts">' + icoSvg("plus") + "</button>" +
       '      <textarea id="ctCopInput" class="ct-cop-composer__input" rows="1" placeholder="Ask Copilot anything..." aria-label="Message Copilot"></textarea>' +
       '      <button type="button" id="ctCopSendBtn" class="ct-cop-send" data-cop-act="send" aria-label="Send message">' + icoSvg("send") + "</button>" +
       "    </div>" +
       '    <p class="ct-cop-disclaimer">Copilot can make mistakes. Actions wait for your confirmation.</p>' +
+      "  </div>" +
+      '  <div class="ct-cop-dropzone" id="ctCopDropzone" hidden>' +
+      icoSvg("file") +
+      '    <span>Drop photo or exam file to attach</span>' +
+      '    <span class="ct-cop-dropzone__sub">PNG, JPG, WEBP, PDF, DOCX, XLSX, CSV, TXT</span>' +
       "  </div>" +
       "</aside>";
     document.body.appendChild(rootEl);
@@ -667,12 +1160,83 @@
     inputEl.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        if (!state.busy) sendPrompt(inputEl.value);
+        if (!state.busy && !state.uploading) sendPrompt(inputEl.value);
+      }
+    });
+    inputEl.addEventListener("paste", function (e) {
+      var items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      var imgs = [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].kind === "file" && items[i].type && items[i].type.indexOf("image/") === 0) {
+          var f = items[i].getAsFile();
+          if (f) imgs.push(f);
+        }
+      }
+      if (imgs.length) {
+        e.preventDefault();
+        uploadFiles(imgs);
       }
     });
 
+    var photoInput = rootEl.querySelector("#ctCopPhotoInput");
+    var fileInput = rootEl.querySelector("#ctCopFileInput");
+    if (photoInput) {
+      photoInput.addEventListener("change", function () {
+        if (photoInput.files && photoInput.files.length) uploadFiles(photoInput.files);
+        photoInput.value = "";
+      });
+    }
+    if (fileInput) {
+      fileInput.addEventListener("change", function () {
+        if (fileInput.files && fileInput.files.length) uploadFiles(fileInput.files);
+        fileInput.value = "";
+      });
+    }
+
+    var histSearch = rootEl.querySelector("#ctCopHistSearch");
+    if (histSearch) {
+      histSearch.addEventListener("input", function () {
+        state.histQuery = histSearch.value || "";
+        if (_histSearchTimer) clearTimeout(_histSearchTimer);
+        _histSearchTimer = setTimeout(function () {
+          loadProfileAndThreads(state.histQuery, false);
+        }, 220);
+      });
+    }
+
+    // Drag & drop files onto drawer
+    var drawer = rootEl.querySelector("#ctCopDrawer");
+    var dropzone = rootEl.querySelector("#ctCopDropzone");
+    var dragDepth = 0;
+    if (drawer && dropzone) {
+      drawer.addEventListener("dragenter", function (e) {
+        if (e.dataTransfer && e.dataTransfer.types && Array.prototype.indexOf.call(e.dataTransfer.types, "Files") !== -1) {
+          e.preventDefault();
+          dragDepth++;
+          dropzone.hidden = false;
+        }
+      });
+      drawer.addEventListener("dragover", function (e) {
+        if (dragDepth > 0) e.preventDefault();
+      });
+      drawer.addEventListener("dragleave", function () {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropzone.hidden = true;
+      });
+      drawer.addEventListener("drop", function (e) {
+        e.preventDefault();
+        dragDepth = 0;
+        dropzone.hidden = true;
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          uploadFiles(e.dataTransfer.files);
+        }
+      });
+    }
+
     rootEl.addEventListener("click", handleRootClick);
     rootEl.addEventListener("change", handleRootChange);
+    rootEl.addEventListener("input", handleRootInput);
   }
 
   function autosizeInput() {
@@ -694,11 +1258,109 @@
       sendBtn.className = "ct-cop-send";
       sendBtn.setAttribute("data-cop-act", "send");
       sendBtn.setAttribute("aria-label", "Send message");
-      sendBtn.disabled = !(inputEl && inputEl.value.trim());
+      var hasText = Boolean(inputEl && inputEl.value.trim());
+      var hasAtts = state.pendingAttachments.length > 0;
+      sendBtn.disabled = state.uploading || (!hasText && !hasAtts);
       sendBtn.innerHTML = icoSvg("send");
     }
   }
 
+  /* ---- Extracted-Questions Target Picker Helpers ---- */
+  function isUploadAddPatch(qp) {
+    if (!qp || !Array.isArray(qp.ops) || !qp.ops.length) return false;
+    if (qp.target_mode === "staged") return false;
+    return qp.source_mode === "upload" || qp.ops.every(function (op) { return op.op === "add"; });
+  }
+
+  function ensureTargetSelection(turn) {
+    var qp = turn.question_patch;
+    if (!qp || !isUploadAddPatch(qp)) return;
+    if (turn.targetChoice) return;
+    var exams = (state.profile && state.profile.accessible_exams) || [];
+    var defaultExamId = qp.target_exam_id ? String(qp.target_exam_id) : (exams[0] ? String(exams[0].id) : "__new__");
+    var foundEx = exams.find(function (e) { return String(e.id) === defaultExamId; });
+    var defaultSecId = qp.target_section_id
+      ? String(qp.target_section_id)
+      : (foundEx && foundEx.sections && foundEx.sections[0] ? String(foundEx.sections[0].id) : "");
+    var defaultClass = (state.profile && state.profile.assigned_classes && state.profile.assigned_classes[0]) || "SS 1";
+    var defaultSubj = (state.profile && state.profile.subjects && state.profile.subjects[0]) || "General";
+    turn.targetChoice = {
+      examId: foundEx ? String(foundEx.id) : "__new__",
+      sectionId: defaultSecId,
+      newName: "",
+      newClass: defaultClass,
+      newDuration: "45",
+      newSubject: defaultSubj,
+    };
+  }
+
+  function renderTargetPickerHtml(turn) {
+    var qp = turn.question_patch;
+    if (!isUploadAddPatch(qp)) return "";
+    ensureTargetSelection(turn);
+    var tc = turn.targetChoice;
+    var exams = (state.profile && state.profile.accessible_exams) || [];
+    var selectedExam = exams.find(function (e) { return String(e.id) === tc.examId; });
+    var sections = (selectedExam && selectedExam.sections) || [];
+    var classOpts = ((state.profile && (state.profile.assigned_classes && state.profile.assigned_classes.length ? state.profile.assigned_classes : state.profile.available_classes)) || []);
+
+    var examOptionsHtml = exams.map(function (ex) {
+      return '<option value="' + escHtml(ex.id) + '"' + (String(ex.id) === tc.examId ? " selected" : "") + ">" + escHtml(ex.name + " (" + ex.class + ")") + "</option>";
+    }).join("") + '<option value="__new__"' + (tc.examId === "__new__" ? " selected" : "") + ">+ Create new exam...</option>";
+
+    var out = ['<div class="ct-cop-target">'];
+    out.push('<div class="ct-cop-target__row">');
+    out.push(
+      '<label class="ct-cop-target__label">Target exam' +
+      '<select class="ct-cop-target__select" data-cop-target="exam" data-turn="' + turn.id + '">' +
+      examOptionsHtml +
+      "</select></label>"
+    );
+    if (tc.examId !== "__new__") {
+      var secOptionsHtml = sections.map(function (sec) {
+        return '<option value="' + escHtml(sec.id) + '"' + (String(sec.id) === tc.sectionId ? " selected" : "") + ">" + escHtml(sec.name) + "</option>";
+      }).join("");
+      out.push(
+        '<label class="ct-cop-target__label">Section' +
+        '<select class="ct-cop-target__select" data-cop-target="section" data-turn="' + turn.id + '">' +
+        (secOptionsHtml || '<option value="">Section A</option>') +
+        "</select></label>"
+      );
+    }
+    out.push("</div>");
+
+    if (tc.examId === "__new__") {
+      out.push('<div class="ct-cop-target__new">');
+      out.push(
+        '<label class="ct-cop-target__label ct-cop-target__new-full">New exam name' +
+        '<input type="text" class="ct-cop-target__input" data-cop-new="name" data-turn="' + turn.id + '" value="' + escHtml(tc.newName) + '" placeholder="e.g. SS 2 Physics Midterm" /></label>'
+      );
+      if (classOpts.length) {
+        out.push(
+          '<label class="ct-cop-target__label">Class' +
+          '<select class="ct-cop-target__select" data-cop-new="class" data-turn="' + turn.id + '">' +
+          classOpts.map(function (c) {
+            return '<option value="' + escHtml(c) + '"' + (c === tc.newClass ? " selected" : "") + ">" + escHtml(c) + "</option>";
+          }).join("") +
+          "</select></label>"
+        );
+      } else {
+        out.push(
+          '<label class="ct-cop-target__label">Class' +
+          '<input type="text" class="ct-cop-target__input" data-cop-new="class" data-turn="' + turn.id + '" value="' + escHtml(tc.newClass) + '" placeholder="SS 2" /></label>'
+        );
+      }
+      out.push(
+        '<label class="ct-cop-target__label">Duration (mins)' +
+        '<input type="number" min="5" max="240" class="ct-cop-target__input" data-cop-new="duration" data-turn="' + turn.id + '" value="' + escHtml(tc.newDuration) + '" /></label>'
+      );
+      out.push("</div>");
+    }
+    out.push("</div>");
+    return out.join("");
+  }
+
+  /* ---- Render Question Patch & Actions ---- */
   function renderQuestionPatchHtml(turn) {
     var qp = turn.question_patch;
     if (!qp) return "";
@@ -710,41 +1372,28 @@
       var amb = verifs.filter(function (v) { return v.status === "ambiguous"; });
       var ok = verifs.filter(function (v) { return v.status === "correct"; });
       parts.push(
-        '<div class="ct-cop-audit">' +
-          '<div class="ct-cop-audit__grid">' +
-          '<div class="ct-cop-audit__stat"><span class="ct-cop-audit__val">' + (stats.verified_correct != null ? stats.verified_correct : ok.length) + '</span><span class="ct-cop-audit__lbl">Correct</span></div>' +
-          '<div class="ct-cop-audit__stat" data-emph="' + (wrong.length ? "true" : "false") + '"><span class="ct-cop-audit__val">' + (stats.flagged_wrong != null ? stats.flagged_wrong : wrong.length) + '</span><span class="ct-cop-audit__lbl">Wrong</span></div>' +
-          '<div class="ct-cop-audit__stat"><span class="ct-cop-audit__val">' + (stats.ambiguous != null ? stats.ambiguous : amb.length) + '</span><span class="ct-cop-audit__lbl">Unclear</span></div>' +
-          "</div>"
+        '<div class="ct-cop-audit"><div class="ct-cop-audit__grid">' +
+        '<div class="ct-cop-audit__stat"><span class="ct-cop-audit__val">' + (stats.verified_correct != null ? stats.verified_correct : ok.length) + '</span><span class="ct-cop-audit__lbl">Correct</span></div>' +
+        '<div class="ct-cop-audit__stat" data-emph="' + (wrong.length ? "true" : "false") + '"><span class="ct-cop-audit__val">' + (stats.flagged_wrong != null ? stats.flagged_wrong : wrong.length) + '</span><span class="ct-cop-audit__lbl">Wrong</span></div>' +
+        '<div class="ct-cop-audit__stat"><span class="ct-cop-audit__val">' + (stats.ambiguous != null ? stats.ambiguous : amb.length) + '</span><span class="ct-cop-audit__lbl">Unclear</span></div>' +
+        "</div>"
       );
       var flagged = wrong.concat(amb);
       if (flagged.length) {
         parts.push('<div class="ct-cop-flags">');
         flagged.forEach(function (v) {
           var lbl = v.status === "wrong" ? "Marked " + escHtml(v.current_answer) + ", should be " + escHtml(v.suggested_answer) : "Needs review";
-          parts.push(
-            '<div class="ct-cop-flag"><div class="ct-cop-flag__top"><span class="ct-cop-qtag">Q' +
-              escHtml(v.index) +
-              "</span><span>" +
-              lbl +
-              '</span></div><div class="ct-cop-flag__note">' +
-              escHtml(v.note || "") +
-              "</div></div>"
-          );
+          parts.push('<div class="ct-cop-flag"><div class="ct-cop-flag__top"><span class="ct-cop-qtag">Q' + escHtml(v.index) + "</span><span>" + lbl + '</span></div><div class="ct-cop-flag__note">' + escHtml(v.note || "") + "</div></div>");
         });
         parts.push("</div>");
       }
       if (ok.length) {
         parts.push(
-          '<details class="ct-cop-verified"><summary>Verified correct (' +
-            ok.length +
-            ')</summary><div class="ct-cop-verified__list">' +
-            ok
-              .map(function (v) {
-                return '<div class="ct-cop-verified__row"><span class="ct-cop-qtag">Q' + escHtml(v.index) + "</span><span>" + escHtml(v.note || "Verified (" + v.current_answer + ")") + "</span></div>";
-              })
-              .join("") +
-            "</div></details>"
+          '<details class="ct-cop-verified"><summary>Verified correct (' + ok.length + ')</summary><div class="ct-cop-verified__list">' +
+          ok.map(function (v) {
+            return '<div class="ct-cop-verified__row"><span class="ct-cop-qtag">Q' + escHtml(v.index) + "</span><span>" + escHtml(v.note || "Verified (" + v.current_answer + ")") + "</span></div>";
+          }).join("") +
+          "</div></details>"
         );
       }
       parts.push("</div>");
@@ -753,15 +1402,28 @@
     var ops = qp.ops || [];
     if (!ops.length) return parts.join("");
 
+    // Historical cards loaded from History are strictly read-only summaries (never re-executable)
+    if (turn.historical) {
+      var statusLbl = turn.patchState === "applied" ? "Applied" : turn.patchState === "undone" ? "Undone" : turn.patchState === "cancelled" ? "Cancelled" : "Historical proposal";
+      parts.push(
+        '<div class="ct-cop-card ct-cop-card--readonly"><div class="ct-cop-card__head"><div><div class="ct-cop-card__title">' +
+        escHtml(qp.summary || (ops.length + " question change(s)")) +
+        '</div><div class="ct-cop-card__sub">' +
+        escHtml(turn.doneMsg || ((qp.exam_name ? qp.exam_name + " · " : "") + (qp.section_name || "Questions"))) +
+        '</div></div><span class="ct-cop-readonly-pill">' + escHtml(statusLbl) + "</span></div></div>"
+      );
+      return parts.join("");
+    }
+
     if (turn.patchState === "applied") {
+      var doneHref = safeRelativeHref(turn.patchHref);
       parts.push(
         '<div class="ct-cop-done"><div class="ct-cop-done__left"><span class="ct-cop-done__dot">' +
-          icoSvg("check", "ct-cop-ico--sm") +
-          "</span><span>" +
-          escHtml(turn.doneMsg || "Applied changes.") +
-          "</span></div>" +
-          (turn.patchUndo ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-patch" data-turn="' + turn.id + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
-          "</div>"
+        icoSvg("check", "ct-cop-ico--sm") +
+        "</span><span>" + escHtml(turn.doneMsg || "Applied changes.") + '</span></div><div style="display:flex;gap:6px">' +
+        (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '">Open</a>' : "") +
+        (turn.patchUndo ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-patch" data-turn="' + turn.id + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
+        "</div></div>"
       );
       return parts.join("");
     }
@@ -772,20 +1434,21 @@
 
     var sel = turn.selected || ops.map(function () { return true; });
     var selCount = sel.filter(Boolean).length;
-    var targetTitle = (qp.exam_name ? qp.exam_name + " · " : "") + (qp.section_name || "Questions");
+    var isAddCard = isUploadAddPatch(qp);
+    var targetTitle = isAddCard
+      ? "Review extracted questions"
+      : (qp.exam_name ? qp.exam_name + " · " : "") + (qp.section_name || "Questions");
+
     parts.push(
       '<div class="ct-cop-card" role="group" aria-label="Proposed question changes">' +
-        '<div class="ct-cop-card__head"><div><div class="ct-cop-card__title">' +
-        ops.length +
-        (ops.length === 1 ? " proposed change" : " proposed changes") +
-        '</div><div class="ct-cop-card__sub">' +
-        escHtml(targetTitle) +
-        '</div></div><button type="button" class="ct-cop-card__toggle" data-cop-act="toggle-all" data-turn="' +
-        turn.id +
-        '">' +
-        (selCount === ops.length ? "Clear all" : "Select all") +
-        "</button></div>" +
-        '<div class="ct-cop-card__list">'
+      '<div class="ct-cop-card__head"><div><div class="ct-cop-card__title">' +
+      ops.length + (isAddCard ? (ops.length === 1 ? " extracted question" : " extracted questions") : (ops.length === 1 ? " proposed change" : " proposed changes")) +
+      '</div><div class="ct-cop-card__sub">' + escHtml(targetTitle) + '</div></div>' +
+      '<button type="button" class="ct-cop-card__toggle" data-cop-act="toggle-all" data-turn="' + turn.id + '">' +
+      (selCount === ops.length ? "Clear all" : "Select all") +
+      "</button></div>" +
+      renderTargetPickerHtml(turn) +
+      '<div class="ct-cop-card__list">'
     );
     ops.forEach(function (op, idx) {
       var on = sel[idx] !== false;
@@ -793,63 +1456,36 @@
       var deltaHtml = "";
       if (op.op === "update" && op.patch) {
         var rows = [];
-        if (op.patch.answer) {
-          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Answer</span><span class="ct-cop-ans ct-cop-ans--new"><span class="ct-cop-ans__let">' + escHtml(op.patch.answer) + "</span></span></div>");
-        }
-        if (op.patch.question) {
-          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Stem</span><span class="ct-cop-delta__add">' + escHtml(op.patch.question) + "</span></div>");
-        }
-        if (op.patch.explanation === "") {
-          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__del">Explanation removed</span></div>');
-        } else if (op.patch.explanation) {
-          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__add">' + escHtml(op.patch.explanation) + "</span></div>");
-        }
+        if (op.patch.answer) rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Answer</span><span class="ct-cop-ans ct-cop-ans--new"><span class="ct-cop-ans__let">' + escHtml(op.patch.answer) + "</span></span></div>");
+        if (op.patch.question) rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Stem</span><span class="ct-cop-delta__add">' + escHtml(op.patch.question) + "</span></div>");
+        if (op.patch.explanation === "") rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__del">Explanation removed</span></div>');
+        else if (op.patch.explanation) rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__add">' + escHtml(op.patch.explanation) + "</span></div>");
         if (rows.length) deltaHtml = '<div class="ct-cop-delta">' + rows.join("") + "</div>";
       } else if (op.op === "add" && op.question) {
         deltaHtml =
-          '<div class="ct-cop-delta"><div class="ct-cop-delta__add">' +
-          escHtml(op.question.question) +
+          '<div class="ct-cop-delta"><div class="ct-cop-delta__add">' + escHtml(op.question.question) +
           '</div><div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Answer</span><span class="ct-cop-ans ct-cop-ans--new"><span class="ct-cop-ans__let">' +
-          escHtml(op.question.answer || "A") +
-          "</span></span></div></div>";
+          escHtml(op.question.answer || "A") + "</span></span></div></div>";
       }
       parts.push(
-        '<label class="ct-cop-change" data-on="' +
-          (on ? "true" : "false") +
-          '"><input type="checkbox" class="ct-cop-check" data-cop-chk="' +
-          turn.id +
-          ":" +
-          idx +
-          '"' +
-          (on ? " checked" : "") +
-          '><span class="ct-cop-change__body"><span class="ct-cop-change__meta">' +
-          (op.op !== "add" ? '<span class="ct-cop-qtag">Q' + escHtml(op.index) + "</span>" : "") +
-          '<span class="ct-cop-kind">' +
-          escHtml(kindLbl) +
-          '</span></span><span class="ct-cop-change__reason">' +
-          escHtml(op.reason || "") +
-          "</span>" +
-          deltaHtml +
-          "</span></label>"
+        '<label class="ct-cop-change" data-on="' + (on ? "true" : "false") + '">' +
+        '<input type="checkbox" class="ct-cop-check" data-cop-chk="' + turn.id + ":" + idx + '"' + (on ? " checked" : "") + '>' +
+        '<span class="ct-cop-change__body"><span class="ct-cop-change__meta">' +
+        (op.op !== "add" ? '<span class="ct-cop-qtag">Q' + escHtml(op.index) + "</span>" : '<span class="ct-cop-qtag">#' + (idx + 1) + "</span>") +
+        '<span class="ct-cop-kind">' + escHtml(kindLbl) + "</span></span>" +
+        (op.reason ? '<span class="ct-cop-change__reason">' + escHtml(op.reason) + "</span>" : "") +
+        deltaHtml + "</span></label>"
       );
     });
     parts.push(
-      '</div><div class="ct-cop-card__foot"><span class="ct-cop-card__sel">' +
-        selCount +
-        " of " +
-        ops.length +
-        ' selected</span><div class="ct-cop-card__btns">' +
-        '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="discard-patch" data-turn="' +
-        turn.id +
-        '">Discard</button>' +
-        '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="apply-patch" data-turn="' +
-        turn.id +
-        '"' +
-        (selCount === 0 || turn.patchState === "applying" ? " disabled" : "") +
-        ">" +
-        icoSvg("check", "ct-cop-ico--sm") +
-        (turn.patchState === "applying" ? "Applying..." : "Apply " + selCount + (selCount === 1 ? " change" : " changes")) +
-        "</button></div></div></div>"
+      '</div><div class="ct-cop-card__foot"><span class="ct-cop-card__sel">' + selCount + " of " + ops.length + ' selected</span>' +
+      '<div class="ct-cop-card__btns">' +
+      '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="discard-patch" data-turn="' + turn.id + '">Discard</button>' +
+      '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="apply-patch" data-turn="' + turn.id + '"' +
+      (selCount === 0 || turn.patchState === "applying" ? " disabled" : "") + ">" +
+      icoSvg("check", "ct-cop-ico--sm") +
+      (turn.patchState === "applying" ? "Saving..." : (isAddCard ? "Add " + selCount + (selCount === 1 ? " question" : " questions") : "Apply " + selCount + (selCount === 1 ? " change" : " changes"))) +
+      "</button></div></div></div>"
     );
     return parts.join("");
   }
@@ -864,12 +1500,17 @@
         if (!href) return;
         out.push(
           '<div class="ct-cop-action"><div class="ct-cop-action__done"><span class="ct-cop-action__title">' +
-            escHtml(a.title || "Open page") +
-            '</span><a class="ct-cop-btn" href="' +
-            escHtml(href) +
-            '">Open ' +
-            icoSvg("arrowRight", "ct-cop-ico--sm") +
-            "</a></div></div>"
+          escHtml(a.title || "Open page") +
+          '</span><a class="ct-cop-btn" href="' + escHtml(href) + '">Open ' + icoSvg("arrowRight", "ct-cop-ico--sm") + "</a></div></div>"
+        );
+        return;
+      }
+      if (turn.historical) {
+        var stLbl = a.state === "applied" || a.state === "done" ? "Applied" : a.state === "undone" ? "Undone" : a.state === "cancelled" ? "Cancelled" : "Historical action";
+        out.push(
+          '<div class="ct-cop-action ct-cop-action--readonly"><div class="ct-cop-action__done"><span class="ct-cop-action__title">' +
+          escHtml(a.resultMsg || a.title) +
+          '</span><span class="ct-cop-readonly-pill">' + escHtml(stLbl) + "</span></div></div>"
         );
         return;
       }
@@ -877,59 +1518,101 @@
         var doneHref = safeRelativeHref(a.href);
         out.push(
           '<div class="ct-cop-action"><div class="ct-cop-action__done"><div class="ct-cop-action__done-left"><span class="ct-cop-done__dot">' +
-            icoSvg("check", "ct-cop-ico--sm") +
-            "</span><span>" +
-            escHtml(a.resultMsg || "Done.") +
-            "</span></div>" +
-            '<div style="display:flex;gap:6px">' +
-            (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '">Open</a>' : "") +
-            (a.undo_payload ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-action" data-turn="' + turn.id + '" data-aidx="' + idx + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
-            "</div></div></div>"
+          icoSvg("check", "ct-cop-ico--sm") + "</span><span>" + escHtml(a.resultMsg || "Done.") + '</span></div><div style="display:flex;gap:6px">' +
+          (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '">Open</a>' : "") +
+          (a.undo_payload ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-action" data-turn="' + turn.id + '" data-aidx="' + idx + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
+          "</div></div></div>"
         );
         return;
       }
       if (a.state === "undone" || a.state === "cancelled") {
-        out.push(
-          '<div class="ct-cop-note"><span>' +
-            escHtml(a.state === "undone" ? a.resultMsg || "Action undone." : "Cancelled: " + a.title) +
-            "</span></div>"
-        );
+        out.push('<div class="ct-cop-note"><span>' + escHtml(a.state === "undone" ? a.resultMsg || "Action undone." : "Cancelled: " + a.title) + "</span></div>");
         return;
       }
       out.push(
-        '<div class="ct-cop-action" data-cautionary="' +
-          (a.cautionary ? "true" : "false") +
-          '"><div class="ct-cop-action__head"><h4 class="ct-cop-action__title">' +
-          escHtml(a.title) +
-          "</h4>" +
-          (a.cautionary ? '<span class="ct-cop-action__tag">Cannot undo</span>' : "") +
-          "</div>" +
-          (a.details && a.details.length
-            ? '<ul class="ct-cop-action__details">' +
-              a.details.map(function (d) { return "<li>" + escHtml(d) + "</li>"; }).join("") +
-              "</ul>"
-            : "") +
-          (a.errorMsg ? '<div class="ct-cop-note ct-cop-note--err">' + escHtml(a.errorMsg) + "</div>" : "") +
-          '<div class="ct-cop-action__foot">' +
-          '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="cancel-action" data-turn="' +
-          turn.id +
-          '" data-aidx="' +
-          idx +
-          '">Cancel</button>' +
-          '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="confirm-action" data-turn="' +
-          turn.id +
-          '" data-aidx="' +
-          idx +
-          '"' +
-          (a.state === "running" ? " disabled" : "") +
-          ">" +
-          icoSvg("check", "ct-cop-ico--sm") +
-          (a.state === "running" ? "Running..." : "Confirm") +
-          "</button></div></div>"
+        '<div class="ct-cop-action" data-cautionary="' + (a.cautionary ? "true" : "false") + '">' +
+        '<div class="ct-cop-action__head"><h4 class="ct-cop-action__title">' + escHtml(a.title) + "</h4>" +
+        (a.cautionary ? '<span class="ct-cop-action__tag">Cannot undo</span>' : "") + "</div>" +
+        (a.details && a.details.length ? '<ul class="ct-cop-action__details">' + a.details.map(function (d) { return "<li>" + escHtml(d) + "</li>"; }).join("") + "</ul>" : "") +
+        (a.errorMsg ? '<div class="ct-cop-note ct-cop-note--err">' + escHtml(a.errorMsg) + "</div>" : "") +
+        '<div class="ct-cop-action__foot">' +
+        '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="cancel-action" data-turn="' + turn.id + '" data-aidx="' + idx + '">Cancel</button>' +
+        '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="confirm-action" data-turn="' + turn.id + '" data-aidx="' + idx + '"' + (a.state === "running" ? " disabled" : "") + ">" +
+        icoSvg("check", "ct-cop-ico--sm") + (a.state === "running" ? "Running..." : "Confirm") +
+        "</button></div></div>"
       );
     });
     out.push("</div>");
     return out.join("");
+  }
+
+  /* ---- Gemini Reply Action Toolbar ---- */
+  function renderToolbarHtml(t) {
+    if (t.status !== "ready" || !t.reply_markdown) return "";
+    var hasTable = Boolean(extractMarkdownTablesCsv(t.reply_markdown));
+    var exportOpen = state.exportTurnId === t.id;
+    var copied = state.copiedTurnId === t.id;
+    var speaking = state.speakingTurnId === t.id;
+    return (
+      '<div class="ct-cop-toolbar" role="toolbar" aria-label="Reply actions">' +
+      '  <button type="button" class="ct-cop-tbtn" data-cop-act="fb-up" data-turn="' + t.id + '" data-active="' + (t.feedback === "up" ? "true" : "false") + '" title="Good response" aria-label="Good response">' + icoSvg("thumbUp", "ct-cop-ico--sm") + "</button>" +
+      '  <button type="button" class="ct-cop-tbtn" data-cop-act="fb-down" data-turn="' + t.id + '" data-active="' + (t.feedback === "down" ? "true" : "false") + '" title="Bad response" aria-label="Bad response">' + icoSvg("thumbDown", "ct-cop-ico--sm") + "</button>" +
+      '  <button type="button" class="ct-cop-tbtn" data-cop-act="regen" data-turn="' + t.id + '"' + (state.busy ? " disabled" : "") + ' title="Regenerate response" aria-label="Regenerate response">' + icoSvg("regen", "ct-cop-ico--sm") + "</button>" +
+      '  <button type="button" class="ct-cop-tbtn" data-cop-act="copy" data-turn="' + t.id + '" data-active="' + (copied ? "true" : "false") + '" title="' + (copied ? "Copied" : "Copy response") + '" aria-label="Copy response">' + icoSvg(copied ? "check" : "copy", "ct-cop-ico--sm") + "</button>" +
+      '  <button type="button" class="ct-cop-tbtn" data-cop-act="export-menu" data-turn="' + t.id + '" data-active="' + (exportOpen ? "true" : "false") + '" title="Export reply" aria-label="Export reply">' + icoSvg("download", "ct-cop-ico--sm") + "</button>" +
+      (hasSpeechSupport()
+        ? '  <button type="button" class="ct-cop-tbtn ct-cop-tbtn--speak" data-cop-act="speak" data-turn="' + t.id + '" data-speaking="' + (speaking ? "true" : "false") + '" title="' + (speaking ? "Stop reading" : "Read aloud") + '" aria-label="Read aloud">' + icoSvg("volume", "ct-cop-ico--sm") + "</button>"
+        : "") +
+      (exportOpen
+        ? '<div class="ct-cop-export-pop" role="menu">' +
+          '  <button type="button" class="ct-cop-pop__item" data-cop-act="export-md" data-turn="' + t.id + '">' + icoSvg("file", "ct-cop-ico--sm") + "<span>Download Markdown (.md)</span></button>" +
+          (hasTable ? '  <button type="button" class="ct-cop-pop__item" data-cop-act="export-csv" data-turn="' + t.id + '">' + icoSvg("chart", "ct-cop-ico--sm") + "<span>Download Table (.csv)</span></button>" : "") +
+          "</div>"
+        : "") +
+      "</div>"
+    );
+  }
+
+  /* ---- Progressive Soft-Edge Streaming Reveal ---- */
+  function startStreamReveal(turn) {
+    if (!turn || !turn.reply_markdown || turn.historical || prefersReducedMotion()) {
+      if (turn) { turn.streaming = false; turn.visibleMd = turn.reply_markdown || ""; }
+      return;
+    }
+    var full = turn.reply_markdown;
+    if (full.length < 90) {
+      turn.streaming = false;
+      turn.visibleMd = full;
+      return;
+    }
+    if (_streamTimers[turn.id]) clearInterval(_streamTimers[turn.id]);
+    var tokens = full.split(/(\s+)/);
+    var pos = 0;
+    var step = Math.max(8, Math.ceil(tokens.length / 26));
+    turn.streaming = true;
+    turn.visibleMd = "";
+    _streamTimers[turn.id] = setInterval(function () {
+      pos = Math.min(tokens.length, pos + step);
+      turn.visibleMd = tokens.slice(0, pos).join("");
+      if (pos >= tokens.length) {
+        clearInterval(_streamTimers[turn.id]);
+        delete _streamTimers[turn.id];
+        turn.streaming = false;
+        turn.visibleMd = full;
+      }
+      renderPane(true);
+    }, 22);
+  }
+
+  function finishStreamImmediately(turn) {
+    if (!turn || !turn.streaming) return;
+    if (_streamTimers[turn.id]) {
+      clearInterval(_streamTimers[turn.id]);
+      delete _streamTimers[turn.id];
+    }
+    turn.streaming = false;
+    turn.visibleMd = turn.reply_markdown || "";
+    renderPane(false);
   }
 
   var ENTER_WINDOW_MS = 900;
@@ -948,11 +1631,9 @@
     var steps = (t.steps || []).slice(-4);
     return (
       '<div class="ct-cop-think" role="status" aria-live="polite"><ol class="ct-cop-think__steps">' +
-      steps
-        .map(function (lbl) {
-          return '<li class="ct-cop-think__step" data-done="true"><span class="ct-cop-think__tick">' + icoSvg("check") + "</span><span>" + escHtml(lbl) + "</span></li>";
-        })
-        .join("") +
+      steps.map(function (lbl) {
+        return '<li class="ct-cop-think__step" data-done="true"><span class="ct-cop-think__tick">' + icoSvg("check") + "</span><span>" + escHtml(lbl) + "</span></li>";
+      }).join("") +
       '<li class="ct-cop-think__step" data-done="false"><span class="ct-cop-think__spin"></span><span class="ct-cop-status">' +
       escHtml(t.statusLabel || "Thinking...") +
       '</span></li></ol><div class="ct-cop-skel" aria-hidden="true"><span></span><span></span><span></span></div></div>'
@@ -962,56 +1643,65 @@
   function renderTurnHtml(t, isLast, now) {
     var embState = t.status === "thinking" ? "thinking" : isLast && state.emblemState === "done" ? "done" : "idle";
     var parts = [];
-    parts.push('<div class="ct-cop-turn" data-turn-id="' + t.id + '"' + motionAttr(_firstSeen, t.id, ENTER_WINDOW_MS, now, "data-enter") + ">");
-    parts.push('<div class="ct-cop-user">' + escHtml(t.prompt) + "</div>");
-    var revealAttr = t.status === "thinking" ? "" : motionAttr(_revealSeen, t.id, REVEAL_WINDOW_MS, now, "data-reveal");
-    parts.push('<div class="ct-cop-ai"' + revealAttr + ">");
-    parts.push(
-      '<div class="ct-cop-ai__head">' +
-        prismEmblemHtml("sm", embState) +
-        '<span class="ct-cop-ai__who">Copilot</span>' +
-        (t.provider_label ? '<span class="ct-cop-ai__src">' + escHtml(t.provider_label) + "</span>" : "") +
+    parts.push('<div class="ct-cop-turn" data-turn-id="' + t.id + '"' + (t.historical ? "" : motionAttr(_firstSeen, t.id, ENTER_WINDOW_MS, now, "data-enter")) + ">");
+    if (t.attachmentsMeta && t.attachmentsMeta.length) {
+      parts.push(
+        '<div class="ct-cop-turn-atts">' +
+        t.attachmentsMeta.map(function (a) {
+          return '<span class="ct-cop-turn-att">' + icoSvg(a.kind === "image" ? "photo" : "file", "ct-cop-ico--sm") + escHtml(a.filename || "Attachment") + "</span>";
+        }).join("") +
         "</div>"
-    );
+      );
+    }
+    parts.push('<div class="ct-cop-user">' + escHtml(t.prompt) + "</div>");
+    var revealAttr = (t.status === "thinking" || t.historical || t.streaming) ? "" : motionAttr(_revealSeen, t.id, REVEAL_WINDOW_MS, now, "data-reveal");
+    parts.push('<div class="ct-cop-ai"' + revealAttr + ">");
+    parts.push('<div class="ct-cop-ai__head">' + prismEmblemHtml("sm", embState) + '<span class="ct-cop-ai__who">Copilot</span></div>');
     if (t.status === "thinking") {
       parts.push(renderThinkingHtml(t));
     } else if (t.status === "stopped") {
       parts.push('<div class="ct-cop-note"><span>Stopped.</span></div>');
     } else if (t.status === "error") {
       parts.push(
-        '<div class="ct-cop-note ct-cop-note--err"><span>' +
-          escHtml(t.error || "Something went wrong.") +
-          '</span><button type="button" class="ct-cop-btn" data-cop-prompt="' +
-          escHtml(t.prompt) +
-          '">Retry</button></div>'
+        '<div class="ct-cop-note ct-cop-note--err"><span>' + escHtml(t.error || "Something went wrong.") +
+        '</span><button type="button" class="ct-cop-btn" data-cop-prompt="' + escHtml(t.prompt) + '">Retry</button></div>'
       );
     } else {
       if (t.tool_trace && t.tool_trace.length) {
         parts.push(
-          '<details class="ct-cop-trace"><summary>Checked ' +
-            t.tool_trace.length +
-            (t.tool_trace.length === 1 ? " live source" : " live sources") +
-            '</summary><ul class="ct-cop-trace__list">' +
-            t.tool_trace.map(function (tr) { return "<li>" + escHtml(tr.label || tr.tool) + "</li>"; }).join("") +
-            "</ul></details>"
+          '<details class="ct-cop-trace"><summary>Checked ' + t.tool_trace.length + (t.tool_trace.length === 1 ? " live source" : " live sources") +
+          '</summary><ul class="ct-cop-trace__list">' +
+          t.tool_trace.map(function (tr) { return "<li>" + escHtml(tr.label || tr.tool) + "</li>"; }).join("") +
+          "</ul></details>"
         );
       }
-      if (t.reply_markdown) {
-        parts.push('<div class="ct-cop-md">' + renderMarkdownSafe(t.reply_markdown) + "</div>");
-      }
-      parts.push(renderQuestionPatchHtml(t));
-      parts.push(renderActionsHtml(t));
-      if (isLast && t.followups && t.followups.length) {
+      var mdToShow = t.streaming ? (t.visibleMd || "") : (t.reply_markdown || "");
+      if (mdToShow) {
         parts.push(
-          '<div class="ct-cop-followups">' +
-            t.followups
-              .slice(0, 2)
-              .map(function (f) {
-                return '<button type="button" class="ct-cop-followup" data-cop-prompt="' + escHtml(f) + '">' + escHtml(f) + "</button>";
-              })
-              .join("") +
-            "</div>"
+          '<div class="ct-cop-md" data-streaming="' + (t.streaming ? "true" : "false") + '" data-cop-act="finish-stream" data-turn="' + t.id + '">' +
+          renderMarkdownSafe(mdToShow) +
+          "</div>"
         );
+      }
+      if (!t.streaming) {
+        parts.push(renderQuestionPatchHtml(t));
+        parts.push(renderActionsHtml(t));
+        if (t.closing_question) {
+          parts.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
+        }
+        parts.push(renderToolbarHtml(t));
+        if (isLast && t.followups && t.followups.length) {
+          parts.push(
+            '<div class="ct-cop-followups--gemini">' +
+            t.followups.slice(0, 3).map(function (f) {
+              return (
+                '<button type="button" class="ct-cop-followup--reply" data-cop-prompt="' + escHtml(f) + '">' +
+                '<span class="ct-cop-followup__arr" aria-hidden="true">&#8627;</span><span>' + escHtml(f) + "</span></button>"
+              );
+            }).join("") +
+            "</div>"
+          );
+        }
       }
     }
     parts.push("</div></div>");
@@ -1044,27 +1734,21 @@
         var startersPop = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
         popHost.innerHTML =
           '<div class="ct-cop-pop" role="menu">' +
-          '<div class="ct-cop-pop__meta">Context: ' +
-          escHtml(getContextChipLabel() || (meta.role === "admin" ? "Admin · " + meta.school : "Teacher · " + meta.school)) +
-          "</div>" +
-          startersPop
-            .map(function (st) {
-              return (
-                '<button type="button" class="ct-cop-pop__item" data-cop-prompt="' +
-                escHtml(st.prompt) +
-                '">' +
-                icoSvg(st.ico, "ct-cop-ico--sm") +
-                "<span>" +
-                escHtml(st.label) +
-                "</span></button>"
-              );
-            })
-            .join("") +
+          '<div class="ct-cop-pop__group">Attach</div>' +
+          '<button type="button" class="ct-cop-pop__item" data-cop-act="pick-photo">' + icoSvg("photo", "ct-cop-ico--sm") + "<span>Upload photo or take picture</span></button>" +
+          '<button type="button" class="ct-cop-pop__item" data-cop-act="pick-file">' + icoSvg("file", "ct-cop-ico--sm") + "<span>Upload file (PDF, DOCX, XLSX, CSV, TXT)</span></button>" +
+          '<div class="ct-cop-pop__div"></div>' +
+          '<div class="ct-cop-pop__group">Quick prompts</div>' +
+          startersPop.map(function (st) {
+            return '<button type="button" class="ct-cop-pop__item" data-cop-prompt="' + escHtml(st.prompt) + '">' + icoSvg(st.ico, "ct-cop-ico--sm") + "<span>" + escHtml(st.label) + "</span></button>";
+          }).join("") +
           "</div>";
       } else {
         popHost.innerHTML = "";
       }
     }
+
+    renderAttachmentStrip();
 
     if (state.open !== renderPane._wasOpen) {
       renderPane._wasOpen = state.open;
@@ -1075,38 +1759,27 @@
       var starters = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
       var heroState = state.busy ? "thinking" : "idle";
       var greetWords = "What can I help with,".split(" ");
+      var subText = buildProfileSubtitle();
       var emptyHtml =
         '<div class="ct-cop-empty">' +
         '<div class="ct-cop-hero-orb" data-state="' + heroState + '">' +
         '<span class="ct-cop-hero-orb__ripple"></span><span class="ct-cop-hero-orb__ripple"></span>' +
         '<span class="ct-cop-hero-orb__disc">' + prismEmblemHtml("lg", heroState) + "</span></div>" +
         '<h3 class="ct-cop-greet">' +
-        greetWords
-          .map(function (w, wi) {
-            return '<span class="ct-cop-greet__w" style="--i:' + wi + '">' + escHtml(w) + (wi < greetWords.length - 1 ? " " : "") + "</span>";
-          })
-          .join("") +
-        '<span class="ct-cop-greet__name"><span class="ct-cop-greet__name-txt">' +
-        escHtml(meta.firstName) +
-        "?</span></span></h3>" +
+        greetWords.map(function (w, wi) {
+          return '<span class="ct-cop-greet__w" style="--i:' + wi + '">' + escHtml(w) + (wi < greetWords.length - 1 ? " " : "") + "</span>";
+        }).join("") +
+        '<span class="ct-cop-greet__name"><span class="ct-cop-greet__name-txt">' + escHtml(meta.firstName) + "?</span></span></h3>" +
+        '<p class="ct-cop-greet__sub">' + escHtml(subText) + "</p>" +
         '<div class="ct-cop-starters">' +
-        starters
-          .map(function (st, si) {
-            return (
-              '<button type="button" class="ct-cop-starter" style="--i:' + si + '" data-cop-prompt="' +
-              escHtml(st.prompt) +
-              '"><span class="ct-cop-starter__ico">' +
-              icoSvg(st.ico) +
-              "</span><span>" +
-              escHtml(st.label) +
-              '</span><span class="ct-cop-starter__go">' +
-              icoSvg("arrowRight", "ct-cop-ico--sm") +
-              "</span></button>"
-            );
-          })
-          .join("") +
-        "</div>" +
-        "</div>";
+        starters.map(function (st, si) {
+          return (
+            '<button type="button" class="ct-cop-starter" style="--i:' + si + '" data-cop-prompt="' + escHtml(st.prompt) + '">' +
+            '<span class="ct-cop-starter__ico">' + icoSvg(st.ico) + "</span><span>" + escHtml(st.label) +
+            '</span><span class="ct-cop-starter__go">' + icoSvg("arrowRight", "ct-cop-ico--sm") + "</span></button>"
+          );
+        }).join("") +
+        "</div></div>";
       if (scrollEl.__ctKey !== emptyHtml) {
         scrollEl.__ctKey = emptyHtml;
         scrollEl.innerHTML = emptyHtml;
@@ -1138,7 +1811,7 @@
         fresh.__ctKey = key;
         if (existing) thread.replaceChild(fresh, existing);
         else thread.appendChild(fresh);
-        ensureKatexAndRender(fresh);
+        if (!t.streaming) ensureKatexAndRender(fresh);
       });
       Array.prototype.slice.call(thread.children).forEach(function (child) {
         if (!keepIds[child.getAttribute("data-turn-id")]) thread.removeChild(child);
@@ -1153,19 +1826,23 @@
     }
   }
 
-  async function sendPrompt(rawText) {
+  /* ---- Send Prompt / Regenerate ---- */
+  async function sendPrompt(rawText, regenTurn) {
     var clean = String(rawText || "").trim();
-    if (!clean || state.busy) return;
+    var atts = regenTurn ? [] : state.pendingAttachments.slice();
+    if (!clean && atts.length) clean = "Extract questions from the attached file.";
+    if ((!clean && !atts.length) || state.busy) return;
 
+    stopSpeaking();
     state.popOpen = false;
-    if (inputEl) {
-      inputEl.value = "";
-      autosizeInput();
+    state.exportTurnId = null;
+    if (!regenTurn) {
+      state.pendingAttachments = [];
+      if (inputEl) { inputEl.value = ""; autosizeInput(); }
     }
 
-    var turnId = ++state.seq;
     var history = state.turns
-      .filter(function (t) { return t.status === "ready"; })
+      .filter(function (t) { return t.status === "ready" && (!regenTurn || t.id !== regenTurn.id); })
       .slice(-5)
       .reduce(function (acc, t) {
         acc.push({ role: "user", content: t.prompt });
@@ -1173,23 +1850,49 @@
         return acc;
       }, []);
 
-    var turn = {
-      id: turnId,
-      prompt: clean,
-      status: "thinking",
-      statusLabel: "Thinking...",
-      steps: [],
-      reply_markdown: "",
-      provider_label: "",
-      tool_trace: [],
-      question_patch: null,
-      selected: [],
-      patchState: "pending",
-      actions: [],
-      followups: [],
-      error: "",
-    };
-    state.turns.push(turn);
+    var turn;
+    if (regenTurn) {
+      turn = regenTurn;
+      turn.status = "thinking";
+      turn.statusLabel = "Regenerating...";
+      turn.steps = [];
+      turn.reply_markdown = "";
+      turn.visibleMd = "";
+      turn.streaming = false;
+      turn.closing_question = "";
+      turn.tool_trace = [];
+      turn.question_patch = null;
+      turn.actions = [];
+      turn.followups = [];
+      turn.feedback = "";
+      turn.error = "";
+      turn.historical = false;
+    } else {
+      turn = {
+        id: ++state.seq,
+        messageId: null,
+        prompt: clean,
+        attachmentsMeta: atts.map(function (a) { return { kind: a.kind, filename: a.filename }; }),
+        status: "thinking",
+        statusLabel: atts.length ? "Reading your upload..." : "Thinking...",
+        steps: [],
+        reply_markdown: "",
+        visibleMd: "",
+        streaming: false,
+        closing_question: "",
+        tool_trace: [],
+        question_patch: null,
+        selected: [],
+        patchState: "pending",
+        actions: [],
+        followups: [],
+        feedback: "",
+        error: "",
+        historical: false,
+      };
+      state.turns.push(turn);
+    }
+
     state.busy = true;
     state.emblemState = "thinking";
     renderPane(true);
@@ -1198,18 +1901,23 @@
     state.abortCtrl = ctrl;
 
     try {
+      var reqBody = {
+        message: clean,
+        history: history,
+        page_context: getActiveContextPayload(),
+        thread_id: state.threadId || undefined,
+        regenerate_message_id: regenTurn && regenTurn.messageId ? regenTurn.messageId : undefined,
+      };
+      if (atts.length) reqBody.attachments = atts;
+
       var res = await window.fetch("/api/copilot/chat", {
         method: "POST",
-        headers: {
+        headers: csrfHeaders({
           "Content-Type": "application/json",
           Accept: "application/x-ndjson, application/json",
-        },
-        signal: ctrl ? ctrl.signal : undefined,
-        body: JSON.stringify({
-          message: clean,
-          history: history,
-          page_context: getActiveContextPayload(),
         }),
+        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify(reqBody),
       });
 
       var ct = (res.headers && res.headers.get("content-type")) || "";
@@ -1230,11 +1938,7 @@
             var s = lines[li].trim();
             if (!s) continue;
             var ev = null;
-            try {
-              ev = JSON.parse(s);
-            } catch (pe) {
-              continue;
-            }
+            try { ev = JSON.parse(s); } catch (pe) { continue; }
             if (ev.event === "status" && ev.label) {
               if (turn.statusLabel && turn.statusLabel !== ev.label && turn.statusLabel !== "Thinking...") {
                 turn.steps = (turn.steps || []).concat([turn.statusLabel]).slice(-4);
@@ -1252,9 +1956,7 @@
         }
         if (buf.trim()) {
           var lastEv = null;
-          try {
-            lastEv = JSON.parse(buf.trim());
-          } catch (e) {}
+          try { lastEv = JSON.parse(buf.trim()); } catch (e) {}
           if (lastEv && lastEv.event === "done") finalPayload = lastEv.payload;
           else if (lastEv && lastEv.event === "error") throw new Error(lastEv.message || "Copilot stream error.");
         }
@@ -1268,16 +1970,22 @@
 
       turn.status = "ready";
       turn.reply_markdown = finalPayload.reply_markdown || "";
-      turn.provider_label = finalPayload.provider_label || "";
+      turn.closing_question = finalPayload.closing_question || "";
       turn.tool_trace = finalPayload.tool_trace || [];
-      turn.followups = (finalPayload.followups || []).slice(0, 2);
+      turn.followups = (finalPayload.followups || []).slice(0, 3);
       turn.actions = (finalPayload.proposed_actions || []).map(function (a) {
         return Object.assign({ state: "pending" }, a);
       });
+      if (finalPayload.thread_id) state.threadId = finalPayload.thread_id;
+      if (finalPayload.message_id) turn.messageId = finalPayload.message_id;
       if (finalPayload.question_patch) {
         turn.question_patch = finalPayload.question_patch;
         turn.selected = (finalPayload.question_patch.ops || []).map(function () { return true; });
+        turn.patchState = "pending";
+        turn.targetChoice = null;
+        ensureTargetSelection(turn);
       }
+      startStreamReveal(turn);
       state.emblemState = "done";
       setTimeout(function () {
         if (!state.busy) {
@@ -1285,6 +1993,7 @@
           syncTopbarTriggers();
         }
       }, 480);
+      loadProfileAndThreads(state.histQuery, false);
     } catch (err) {
       if (err && err.name === "AbortError") {
         turn.status = "stopped";
@@ -1311,27 +2020,55 @@
     return null;
   }
 
+  function persistCardState(messageId, cardKind, cardState, actionIndex, msg) {
+    if (!messageId) return;
+    window.fetch("/api/copilot/feedback", {
+      method: "POST",
+      headers: csrfHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        message_id: messageId,
+        card_state: { card_kind: cardKind, state: cardState, action_index: actionIndex || 0, message: msg || "" },
+      }),
+    }).catch(function () {});
+  }
+
+  async function submitFeedback(turn, val) {
+    if (!turn) return;
+    var next = turn.feedback === val ? "" : val;
+    turn.feedback = next;
+    renderPane(false);
+    if (!turn.messageId) return;
+    try {
+      await window.fetch("/api/copilot/feedback", {
+        method: "POST",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ message_id: turn.messageId, feedback: next }),
+      });
+    } catch (e) {}
+  }
+
   async function runConfirmedAction(turn, aIdx, isUndo) {
     var action = turn && turn.actions && turn.actions[aIdx];
-    if (!action) return;
+    if (!action || turn.historical) return;
     action.state = "running";
     action.errorMsg = "";
     renderPane(false);
     try {
       var res = await window.fetch("/api/copilot/execute", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action_type: action.action_type,
           params: isUndo ? {} : action.params || {},
           undo: Boolean(isUndo),
           undo_payload: isUndo ? action.undo_payload || {} : {},
+          message_id: turn.messageId || undefined,
+          card_kind: "action",
+          action_index: aIdx,
         }),
       });
       var data = await res.json().catch(function () { return null; });
-      if (!res.ok || !data || !data.ok) {
-        throw new Error((data && data.message) || "Action failed.");
-      }
+      if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || "Action failed.");
       if (isUndo) {
         action.state = "undone";
         action.resultMsg = data.message || "Action undone.";
@@ -1343,9 +2080,7 @@
         if (data.href) action.href = safeRelativeHref(data.href) || "";
       }
       showToast(action.resultMsg, "ok");
-      saveSession();
       renderPane(false);
-      // Soft refresh active admin page via PJAX if available
       if (data.refresh_hint && window.CTPjax && typeof window.CTPjax.refresh === "function") {
         try { window.CTPjax.refresh(); } catch (e) {}
       }
@@ -1358,9 +2093,10 @@
 
   async function applyQuestionPatch(turn, isUndo) {
     var qp = turn && turn.question_patch;
-    if (!qp) return;
+    if (!qp || turn.historical) return;
     var b = getActiveBinding();
 
+    // Path 1: Staged importer preview
     if (qp.target_mode === "staged" && b && b.mode === "staged" && typeof b.getQuestions === "function" && typeof b.setQuestions === "function") {
       if (isUndo) {
         var prevList = state.stagedUndoStack.pop();
@@ -1369,6 +2105,7 @@
           if (typeof b.onAfterApply === "function") b.onAfterApply();
           turn.patchState = "undone";
           turn.patchUndo = null;
+          persistCardState(turn.messageId, "patch", "undone", 0, "Changes undone.");
           showToast("Undid staged question changes.", "ok");
           renderPane(false);
         }
@@ -1389,17 +2126,91 @@
       if (c.removed) parts.push(c.removed + " removed");
       if (c.added) parts.push(c.added + " added");
       turn.doneMsg = "Updated preview: " + (parts.join(", ") || "done") + ".";
+      persistCardState(turn.messageId, "patch", "applied", 0, turn.doneMsg);
       showToast(turn.doneMsg, "ok");
       renderPane(false);
       return;
     }
 
-    // Live saved section (works both on exam_questions page AND cross-page!)
-    var secId = qp.target_section_id || (b && b.sectionId);
-    if (!secId) {
-      showToast("No target exam section found.", "bad");
-      return;
+    // Path 2: Extracted questions (upload/add) -> atomic insert_questions_to_exam (supports existing section OR inline Create New Exam)
+    if (isUploadAddPatch(qp)) {
+      ensureTargetSelection(turn);
+      var tc = turn.targetChoice;
+      turn.patchState = "applying";
+      renderPane(false);
+      try {
+        var execBody;
+        if (isUndo && turn.patchUndo) {
+          execBody = {
+            action_type: "insert_questions_to_exam",
+            params: {},
+            undo: true,
+            undo_payload: turn.patchUndo,
+            message_id: turn.messageId || undefined,
+            card_kind: "patch",
+          };
+        } else {
+          var selectedQs = [];
+          (qp.ops || []).forEach(function (op, idx) {
+            if (turn.selected && turn.selected[idx] === false) return;
+            if (op.op === "add" && op.question) selectedQs.push(op.question);
+          });
+          if (!selectedQs.length) throw new Error("Select at least one question to add.");
+          var params = { questions: selectedQs };
+          if (tc.examId === "__new__") {
+            if (!String(tc.newName || "").trim()) throw new Error("Enter a name for the new exam.");
+            params.create_exam = {
+              name: String(tc.newName || "").trim(),
+              class_name: String(tc.newClass || "SS 1").trim(),
+              duration: Number(tc.newDuration || 45),
+              subject_tag: String(tc.newSubject || "General").trim(),
+            };
+          } else {
+            params.exam_id = Number(tc.examId);
+            if (tc.sectionId) params.section_id = Number(tc.sectionId);
+          }
+          execBody = {
+            action_type: "insert_questions_to_exam",
+            params: params,
+            undo: false,
+            undo_payload: {},
+            message_id: turn.messageId || undefined,
+            card_kind: "patch",
+          };
+        }
+        var exRes = await window.fetch("/api/copilot/execute", {
+          method: "POST",
+          headers: csrfHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(execBody),
+        });
+        var exData = await exRes.json().catch(function () { return null; });
+        if (!exRes.ok || !exData || !exData.ok) throw new Error((exData && exData.message) || "Could not add questions.");
+        if (isUndo) {
+          turn.patchState = "undone";
+          turn.patchUndo = null;
+          turn.patchHref = "";
+          turn.doneMsg = exData.message || "Removed inserted questions.";
+        } else {
+          turn.patchState = "applied";
+          turn.patchUndo = exData.undo_payload || null;
+          turn.patchHref = safeRelativeHref(exData.href) || "";
+          turn.doneMsg = exData.message || "Added questions.";
+          loadProfileAndThreads(state.histQuery, true);
+        }
+        showToast(turn.doneMsg, "ok");
+        renderPane(false);
+        return;
+      } catch (err) {
+        turn.patchState = isUndo ? "applied" : "pending";
+        showToast((err && err.message) || "Failed to add questions.", "bad");
+        renderPane(false);
+        return;
+      }
     }
+
+    // Path 3: Live saved section edits (exam_questions page or cross-page)
+    var secId = qp.target_section_id || (b && b.sectionId);
+    if (!secId) { showToast("No target exam section found.", "bad"); return; }
     turn.patchState = "applying";
     renderPane(false);
     try {
@@ -1412,36 +2223,25 @@
         var additions = [];
         (qp.ops || []).forEach(function (op, idx) {
           if (turn.selected && turn.selected[idx] === false) return;
-          if (op.op === "update" && op.id) {
-            updates.push({ id: Number(op.id), patch: op.patch || {} });
-          } else if (op.op === "remove" && op.id) {
-            removeIds.push(Number(op.id));
-          } else if (op.op === "add" && op.question) {
-            additions.push(op.question);
-          }
+          if (op.op === "update" && op.id) updates.push({ id: Number(op.id), patch: op.patch || {} });
+          else if (op.op === "remove" && op.id) removeIds.push(Number(op.id));
+          else if (op.op === "add" && op.question) additions.push(op.question);
         });
-        if (!updates.length && !removeIds.length && !additions.length) {
-          throw new Error("No applicable question changes were selected.");
-        }
-        bodyPayload = {
-          updates: updates,
-          remove_ids: removeIds,
-          additions: additions,
-        };
+        if (!updates.length && !removeIds.length && !additions.length) throw new Error("No applicable question changes were selected.");
+        bodyPayload = { updates: updates, remove_ids: removeIds, additions: additions };
       }
       var res = await window.fetch("/teacher/exam_section/" + secId + "/apply_ai_ops", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(bodyPayload),
       });
       var data = await res.json().catch(function () { return null; });
-      if (!res.ok || !data || !data.ok) {
-        throw new Error((data && data.message) || "Could not save question changes.");
-      }
+      if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || "Could not save question changes.");
       if (isUndo) {
         turn.patchState = "undone";
         turn.patchUndo = null;
         turn.doneMsg = "Changes undone.";
+        persistCardState(turn.messageId, "patch", "undone", 0, turn.doneMsg);
       } else {
         turn.patchState = "applied";
         turn.patchUndo = data.undo_payload || null;
@@ -1450,11 +2250,11 @@
         if (data.removed) scParts.push(data.removed + " removed");
         if (data.added) scParts.push(data.added + " added");
         turn.doneMsg = data.message || (scParts.length ? "Saved: " + scParts.join(", ") + "." : "Saved changes.");
+        persistCardState(turn.messageId, "patch", "applied", 0, turn.doneMsg);
       }
       showToast(turn.doneMsg, "ok");
       renderPane(false);
 
-      // Sync live DOM if currently viewing this exact section
       var liveBinding = null;
       for (var bi = state.pageBindings.length - 1; bi >= 0; bi--) {
         if (Number(state.pageBindings[bi].sectionId) === Number(secId) && typeof state.pageBindings[bi].onApplied === "function") {
@@ -1473,6 +2273,7 @@
     }
   }
 
+  /* ---- Click / Change / Input Event Delegation ---- */
   function handleRootClick(e) {
     var promptBtn = e.target.closest("[data-cop-prompt]");
     if (promptBtn) {
@@ -1482,10 +2283,10 @@
     }
     var actEl = e.target.closest("[data-cop-act]");
     if (!actEl) {
-      if (state.popOpen && !e.target.closest(".ct-cop-pop")) {
-        state.popOpen = false;
-        renderPane(false);
-      }
+      var dirty = false;
+      if (state.popOpen && !e.target.closest(".ct-cop-pop")) { state.popOpen = false; dirty = true; }
+      if (state.exportTurnId != null && !e.target.closest(".ct-cop-export-pop")) { state.exportTurnId = null; dirty = true; }
+      if (dirty) renderPane(false);
       return;
     }
     var act = actEl.getAttribute("data-cop-act");
@@ -1493,13 +2294,35 @@
     var aIdx = Number(actEl.getAttribute("data-aidx") || 0);
 
     if (act === "close") closePane();
-    else if (act === "new") {
+    else if (act === "toggle-hist") {
+      state.histOpen = !state.histOpen;
+      state.popOpen = false;
+      if (state.histOpen) loadProfileAndThreads(state.histQuery, !state.profileLoaded);
+      else renderHistoryPanel();
+    } else if (act === "close-hist") {
+      state.histOpen = false;
+      renderHistoryPanel();
+    } else if (act === "open-thread") {
+      openHistoryThread(actEl.getAttribute("data-tid"));
+    } else if (act === "pin-thread") {
+      togglePinThread(actEl.getAttribute("data-tid"), actEl.getAttribute("data-pinned") === "1");
+    } else if (act === "rename-thread") {
+      renameHistoryThread(actEl.getAttribute("data-tid"), actEl.getAttribute("data-title") || "");
+    } else if (act === "del-thread") {
+      deleteHistoryThread(actEl.getAttribute("data-tid"));
+    } else if (act === "new") {
       if (state.abortCtrl) { try { state.abortCtrl.abort(); } catch (err) {} }
+      stopSpeaking();
+      state.threadId = null;
       state.turns = [];
+      state.pendingAttachments = [];
       state.busy = false;
       state.popOpen = false;
+      state.histOpen = false;
+      state.exportTurnId = null;
       state.emblemState = "idle";
       saveSession();
+      renderHistoryPanel();
       renderPane(false);
       if (inputEl) { try { inputEl.focus(); } catch (err) {} }
     } else if (act === "wide") {
@@ -1509,10 +2332,65 @@
     } else if (act === "pop") {
       state.popOpen = !state.popOpen;
       renderPane(false);
+    } else if (act === "pick-photo") {
+      state.popOpen = false;
+      renderPane(false);
+      var pi = rootEl && rootEl.querySelector("#ctCopPhotoInput");
+      if (pi) pi.click();
+    } else if (act === "pick-file") {
+      state.popOpen = false;
+      renderPane(false);
+      var fi = rootEl && rootEl.querySelector("#ctCopFileInput");
+      if (fi) fi.click();
+    } else if (act === "rm-att") {
+      state.pendingAttachments.splice(aIdx, 1);
+      renderAttachmentStrip();
+      syncComposerButtons();
     } else if (act === "send") {
       sendPrompt(inputEl ? inputEl.value : "");
     } else if (act === "stop") {
       if (state.abortCtrl) { try { state.abortCtrl.abort(); } catch (err) {} }
+    } else if (act === "finish-stream") {
+      finishStreamImmediately(findTurn(turnId));
+    } else if (act === "fb-up") {
+      submitFeedback(findTurn(turnId), "up");
+    } else if (act === "fb-down") {
+      submitFeedback(findTurn(turnId), "down");
+    } else if (act === "regen") {
+      var tRegen = findTurn(turnId);
+      if (tRegen && !state.busy) sendPrompt(tRegen.prompt, tRegen);
+    } else if (act === "copy") {
+      var tCopy = findTurn(turnId);
+      if (tCopy && tCopy.reply_markdown) {
+        copyTextToClipboard(tCopy.reply_markdown);
+        state.copiedTurnId = tCopy.id;
+        renderPane(false);
+        setTimeout(function () {
+          if (state.copiedTurnId === tCopy.id) {
+            state.copiedTurnId = null;
+            renderPane(false);
+          }
+        }, 1600);
+      }
+    } else if (act === "export-menu") {
+      var numTid = Number(turnId);
+      state.exportTurnId = state.exportTurnId === numTid ? null : numTid;
+      renderPane(false);
+    } else if (act === "export-md") {
+      var tMd = findTurn(turnId);
+      state.exportTurnId = null;
+      if (tMd && tMd.reply_markdown) downloadBlob("copilot-reply.md", tMd.reply_markdown, "text/markdown;charset=utf-8");
+      renderPane(false);
+    } else if (act === "export-csv") {
+      var tCsv = findTurn(turnId);
+      state.exportTurnId = null;
+      if (tCsv && tCsv.reply_markdown) {
+        var csv = extractMarkdownTablesCsv(tCsv.reply_markdown);
+        if (csv) downloadBlob("copilot-table.csv", csv, "text/csv;charset=utf-8");
+      }
+      renderPane(false);
+    } else if (act === "speak") {
+      toggleSpeakTurn(findTurn(turnId));
     } else if (act === "confirm-action") {
       runConfirmedAction(findTurn(turnId), aIdx, false);
     } else if (act === "undo-action") {
@@ -1521,7 +2399,7 @@
       var tCancel = findTurn(turnId);
       if (tCancel && tCancel.actions && tCancel.actions[aIdx]) {
         tCancel.actions[aIdx].state = "cancelled";
-        saveSession();
+        persistCardState(tCancel.messageId, "action", "cancelled", aIdx, "Cancelled: " + tCancel.actions[aIdx].title);
         renderPane(false);
       }
     } else if (act === "toggle-all") {
@@ -1539,6 +2417,7 @@
       var tDisc = findTurn(turnId);
       if (tDisc) {
         tDisc.patchState = "discarded";
+        persistCardState(tDisc.messageId, "patch", "cancelled", 0, "Changes discarded.");
         renderPane(false);
       }
     }
@@ -1546,14 +2425,51 @@
 
   function handleRootChange(e) {
     var chk = e.target.closest("[data-cop-chk]");
-    if (!chk) return;
-    var parts = String(chk.getAttribute("data-cop-chk") || "").split(":");
-    var t = findTurn(parts[0]);
-    var idx = Number(parts[1]);
-    if (t && t.selected && idx >= 0 && idx < t.selected.length) {
-      t.selected[idx] = Boolean(chk.checked);
-      renderPane(false);
+    if (chk) {
+      var parts = String(chk.getAttribute("data-cop-chk") || "").split(":");
+      var t = findTurn(parts[0]);
+      var idx = Number(parts[1]);
+      if (t && t.selected && idx >= 0 && idx < t.selected.length) {
+        t.selected[idx] = Boolean(chk.checked);
+        renderPane(false);
+      }
+      return;
     }
+    var tgt = e.target.closest("[data-cop-target]");
+    if (tgt) {
+      var tTgt = findTurn(tgt.getAttribute("data-turn"));
+      if (!tTgt) return;
+      ensureTargetSelection(tTgt);
+      var field = tgt.getAttribute("data-cop-target");
+      if (field === "exam") {
+        tTgt.targetChoice.examId = tgt.value;
+        var exams = (state.profile && state.profile.accessible_exams) || [];
+        var ex = exams.find(function (x) { return String(x.id) === tgt.value; });
+        tTgt.targetChoice.sectionId = ex && ex.sections && ex.sections[0] ? String(ex.sections[0].id) : "";
+        renderPane(false);
+      } else if (field === "section") {
+        tTgt.targetChoice.sectionId = tgt.value;
+      }
+      return;
+    }
+    var newSel = e.target.closest("select[data-cop-new]");
+    if (newSel) {
+      var tNew = findTurn(newSel.getAttribute("data-turn"));
+      if (tNew && tNew.targetChoice && newSel.getAttribute("data-cop-new") === "class") {
+        tNew.targetChoice.newClass = newSel.value;
+      }
+    }
+  }
+
+  function handleRootInput(e) {
+    var inp = e.target.closest("input[data-cop-new]");
+    if (!inp) return;
+    var t = findTurn(inp.getAttribute("data-turn"));
+    if (!t || !t.targetChoice) return;
+    var k = inp.getAttribute("data-cop-new");
+    if (k === "name") t.targetChoice.newName = inp.value;
+    else if (k === "class") t.targetChoice.newClass = inp.value;
+    else if (k === "duration") t.targetChoice.newDuration = inp.value;
   }
 
   function openPane(opts) {
@@ -1561,6 +2477,13 @@
     state.open = true;
     state.popOpen = false;
     renderPane(false);
+    if (!state.profileLoaded) {
+      loadProfileAndThreads("", true).then(function () {
+        if (state.threadId && !state.turns.length && !(opts && opts.prompt)) {
+          openHistoryThread(state.threadId);
+        }
+      });
+    }
     if (opts && opts.prompt) {
       sendPrompt(opts.prompt);
     } else if (inputEl) {
@@ -1571,8 +2494,12 @@
   }
 
   function closePane() {
+    stopSpeaking();
     state.open = false;
     state.popOpen = false;
+    state.histOpen = false;
+    state.exportTurnId = null;
+    renderHistoryPanel();
     syncBodyDockClasses();
   }
 
@@ -1619,23 +2546,13 @@
     }
     mountEl.addEventListener("click", function (e) {
       var pBtn = e.target.closest("[data-launch-prompt]");
-      if (pBtn) {
-        bindStaged();
-        openPane({ prompt: pBtn.getAttribute("data-launch-prompt") });
-        return;
-      }
-      if (e.target.closest("[data-launch-open]")) {
-        bindStaged();
-        openPane();
-      }
+      if (pBtn) { bindStaged(); openPane({ prompt: pBtn.getAttribute("data-launch-prompt") }); return; }
+      if (e.target.closest("[data-launch-open]")) { bindStaged(); openPane(); }
     });
     renderLauncher();
     return {
       refresh: renderLauncher,
-      unbind: function () {
-        popPageBinding(bId);
-        if (state.open) renderPane(false);
-      },
+      unbind: function () { popPageBinding(bId); if (state.open) renderPane(false); },
     };
   }
 
@@ -1645,7 +2562,6 @@
     initializedDom = true;
     loadSession();
 
-    // Delegate click on topbar trigger button and logout cleanup (survives PJAX or dynamic rerenders)
     document.addEventListener("click", function (e) {
       if (!e.target || !e.target.closest) return;
       if (e.target.closest("#ctCopilotTopbarBtn, [data-ct-copilot-toggle]")) {
@@ -1654,12 +2570,9 @@
         return;
       }
       var logoutEl = e.target.closest('a[href*="/logout"], form[action*="/logout"] button[type="submit"]');
-      if (logoutEl) {
-        clearAllCopilotStorage();
-      }
+      if (logoutEl) clearAllCopilotStorage();
     });
 
-    // Global keyboard shortcuts: Ctrl+J / Cmd+J toggle, capture-phase Esc closes Copilot without closing Bootstrap modals
     document.addEventListener(
       "keydown",
       function (e) {
@@ -1673,20 +2586,18 @@
         if (e.key === "Escape" && state.open) {
           e.preventDefault();
           e.stopPropagation();
-          closePane();
+          if (state.histOpen) { state.histOpen = false; renderHistoryPanel(); }
+          else closePane();
         }
       },
       true
     );
 
-    // Sync context cleanly on Admin PJAX route swaps without racing against inline scripts
     var lastPath = window.location.pathname;
     document.addEventListener("ct:pjax:complete", function () {
       if (window.location.pathname !== lastPath) {
         lastPath = window.location.pathname;
-        state.pageBindings = state.pageBindings.filter(function (b) {
-          return b.route && b.route === lastPath;
-        });
+        state.pageBindings = state.pageBindings.filter(function (b) { return b.route && b.route === lastPath; });
       }
       syncTopbarTriggers();
       if (state.open) renderPane(false);
@@ -1699,7 +2610,6 @@
     bootGlobal();
   }
 
-  /* ---- Public Global API + Backwards-Compatible Legacy Wrapper ---- */
   var CTCopilot = {
     open: openPane,
     close: closePane,
@@ -1708,11 +2618,8 @@
     safeRelativeHref: safeRelativeHref,
     prismEmblemHtml: prismEmblemHtml,
     registerPageContext: function (binding) {
-      if (binding) {
-        pushPageBinding(Object.assign({ route: window.location.pathname }, binding));
-      } else {
-        popPageBinding();
-      }
+      if (binding) pushPageBinding(Object.assign({ route: window.location.pathname }, binding));
+      else popPageBinding();
       if (state.open) renderPane(false);
     },
     clearPageContext: function (id) {
