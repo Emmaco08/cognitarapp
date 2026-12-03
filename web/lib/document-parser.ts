@@ -1123,7 +1123,7 @@ export function parseExamTextClient(
 
 export async function parseTeacherDocumentInBrowser(
   file: File,
-  opts?: { defaultSection?: string; forceAi?: boolean; instructionHint?: string }
+  opts?: { defaultSection?: string; forceAi?: boolean; instructionHint?: string; skipAiRescue?: boolean }
 ): Promise<LocalDocParseResult> {
   const defaultSection = opts?.defaultSection || "Section A";
   const name = file.name || "document";
@@ -1263,7 +1263,7 @@ export async function parseTeacherDocumentInBrowser(
     throw new Error("Unsupported file format. Upload PDF, Word (.docx), Excel (.xlsx), CSV, TXT, RTF, or an image.");
   }
 
-  if (opts?.forceAi || result.needsAiRescue) {
+  if (!opts?.skipAiRescue && (opts?.forceAi || result.needsAiRescue)) {
     return runCloudAiRescueOnResult(result, opts?.instructionHint);
   }
   return result;

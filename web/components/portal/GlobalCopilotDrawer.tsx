@@ -9,7 +9,7 @@ import { useCopilot } from "./CopilotContext";
 import { MathText } from "./MathText";
 import { showCtToast } from "./OfflineShell";
 import type { CopilotOp, CopilotResponsePayload, CopilotVerification } from "@/lib/ai-question-copilot";
-import type { ParsedDocQuestion } from "@/lib/document-parser";
+import { parseTeacherDocumentInBrowser, type ParsedDocQuestion } from "@/lib/document-parser";
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -27,7 +27,7 @@ interface ActionItem {
   cautionary?: boolean;
   reversible?: boolean;
   params?: Record<string, unknown>;
-  state: "pending" | "running" | "done" | "undone" | "cancelled";
+  state: "pending" | "running" | "done" | "applied" | "undone" | "cancelled" | "readonly";
   resultMsg?: string;
   errorMsg?: string;
   href?: string;
@@ -36,10 +36,13 @@ interface ActionItem {
 
 interface QuestionPatchData extends CopilotResponsePayload {
   target_mode?: "staged" | "live";
+  source_mode?: string;
   target_exam_id?: number | null;
   target_section_id?: number | null;
   exam_name?: string;
   section_name?: string;
+  persisted_state?: string;
+  persisted_message?: string;
 }
 
 interface LiveUndoPayload {
@@ -47,22 +50,93 @@ interface LiveUndoPayload {
   delete_ids: number[];
 }
 
+interface TargetChoice {
+  examId: string;
+  sectionId: string;
+  newName: string;
+  newClass: string;
+  newDuration: string;
+  newSubject: string;
+}
+
+interface PendingAttachment {
+  kind: "image" | "document" | "pdf";
+  filename: string;
+  size_bytes: number;
+  extracted_text: string;
+  images: string[];
+  local_questions: Array<Record<string, unknown>>;
+  needs_ai_rescue: boolean;
+}
+
+interface AttachmentMeta {
+  kind: string;
+  filename: string;
+}
+
+interface AccessibleExamSummary {
+  id: number;
+  name: string;
+  class_name: string;
+  subject_tag: string;
+  active: boolean;
+  sections: Array<{ id: number; name: string }>;
+}
+
+interface ActorProfile {
+  display_name: string;
+  username: string;
+  role: "admin" | "teacher";
+  school_name: string;
+  current_term: string;
+  academic_session: string;
+  assigned_classes: string[];
+  form_class: string;
+  subjects: string[];
+  exam_count: number;
+  active_exam_count: number;
+  pending_approvals_count: number;
+  accessible_exams: AccessibleExamSummary[];
+}
+
+interface HistoryThreadItem {
+  id: string;
+  title: string;
+  pinned: boolean;
+  message_count?: number;
+  preview?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 interface CopilotTurn {
   id: number;
+  messageId?: string | null;
   prompt: string;
+  attachmentsMeta?: AttachmentMeta[];
   status: "thinking" | "ready" | "stopped" | "error";
   statusLabel?: string;
   steps?: string[];
   reply_markdown: string;
-  provider_label?: string;
+  visibleMd?: string;
+  streaming?: boolean;
+  closing_question?: string;
   tool_trace: ToolTraceItem[];
   question_patch?: QuestionPatchData | null;
-  patchState?: "pending" | "applying" | "applied" | "undone" | "discarded";
+  patchState?: "pending" | "applying" | "applied" | "undone" | "discarded" | "cancelled" | "readonly";
+  patchHref?: string;
   selected?: boolean[];
-  patchUndo?: { mode: "live"; examId: number; payload: LiveUndoPayload } | { mode: "staged"; snapshot: ParsedDocQuestion[] } | null;
+  targetChoice?: TargetChoice | null;
+  patchUndo?:
+    | { mode: "live"; examId: number; payload: LiveUndoPayload }
+    | { mode: "insert"; payload: Record<string, unknown> }
+    | { mode: "staged"; snapshot: ParsedDocQuestion[] }
+    | null;
   doneMsg?: string;
   actions: ActionItem[];
   followups: string[];
+  feedback?: "" | "up" | "down";
+  historical?: boolean;
   error?: string;
 }
 
@@ -88,6 +162,13 @@ const ICONS: Record<string, React.ReactNode> = {
     <>
       <path d="M18 6L6 18" />
       <path d="M6 6l12 12" />
+    </>
+  ),
+  menu: (
+    <>
+      <line x1="4" y1="7" x2="20" y2="7" />
+      <line x1="4" y1="12" x2="16" y2="12" />
+      <line x1="4" y1="17" x2="20" y2="17" />
     </>
   ),
   newChat: (
@@ -152,6 +233,67 @@ const ICONS: Record<string, React.ReactNode> = {
     </>
   ),
   spark: <path d="M12 3l1.9 5.3L19 10.2l-5.1 1.9L12 17.4l-1.9-5.3L5 10.2l5.1-1.9L12 3z" />,
+  photo: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="8.5" cy="10.5" r="1.5" />
+      <path d="M21 15l-5-5L5 19" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="8" y1="13" x2="16" y2="13" />
+      <line x1="8" y1="17" x2="13" y2="17" />
+    </>
+  ),
+  thumbUp: (
+    <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
+  ),
+  thumbDown: (
+    <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17" />
+  ),
+  regen: (
+    <>
+      <polyline points="23 4 23 10 17 10" />
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
+    </>
+  ),
+  volume: (
+    <>
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </>
+  ),
+  pin: (
+    <>
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </>
+  ),
+  trash: (
+    <>
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </>
+  ),
 };
 
 function CopIcon({ name, sm }: { name: keyof typeof ICONS; sm?: boolean }) {
@@ -172,8 +314,49 @@ function CopIcon({ name, sm }: { name: keyof typeof ICONS; sm?: boolean }) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Helpers: Route context, Starters, Safe Href, Safe Markdown + KaTeX         */
+/* Helpers: Personalization, History Grouping, Uploads, Export, Speech, MD    */
 /* -------------------------------------------------------------------------- */
+
+const HONORIFIC_RE = /^(dr|mr|mrs|ms|miss|prof|rev|engr|chief|pastor|alhaji|alhaja|mallam|sir|lady)\.?$/i;
+const MAX_ONLINE_ATTACHMENTS_BYTES = 3_400_000;
+
+function extractGreetingName(raw: string, fallback: string): string {
+  const parts = String(raw || fallback || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length >= 2 && HONORIFIC_RE.test(parts[0])) {
+    return `${parts[0]} ${parts[1]}`;
+  }
+  return parts[0] || fallback || "there";
+}
+
+function buildProfileSubtitle(profile: ActorProfile | null): string {
+  if (!profile) return "";
+  const bits: string[] = [];
+  if (profile.role === "admin") {
+    if (profile.school_name) bits.push(profile.school_name);
+    if (profile.current_term || profile.academic_session) {
+      bits.push([profile.current_term, profile.academic_session].filter(Boolean).join(" "));
+    }
+    if (typeof profile.exam_count === "number") {
+      bits.push(`${profile.exam_count} ${profile.exam_count === 1 ? "exam" : "exams"}`);
+    }
+    if (profile.pending_approvals_count > 0) {
+      bits.push(`${profile.pending_approvals_count} pending`);
+    }
+  } else {
+    const cls = (profile.assigned_classes || []).slice(0, 3);
+    if (cls.length) bits.push(cls.join(", "));
+    const subjs = (profile.subjects || []).slice(0, 2);
+    if (subjs.length) bits.push(subjs.join(", "));
+    if (profile.form_class && !cls.includes(profile.form_class)) {
+      bits.push(`Form: ${profile.form_class}`);
+    }
+    if (!bits.length && profile.school_name) bits.push(profile.school_name);
+  }
+  return bits.filter(Boolean).join(" \u00b7 ");
+}
 
 function escapeHtml(raw: string): string {
   return String(raw ?? "")
@@ -188,6 +371,254 @@ function safeRelativeHref(raw: unknown): string | null {
   const s = String(raw || "").trim();
   if (!s || !/^\/(?![\/\\])[^\x00-\x1f\x7f]*$/.test(s)) return null;
   return s;
+}
+
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+
+function hasSpeechSupport(): boolean {
+  try {
+    return typeof window !== "undefined" && typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance !== "undefined";
+  } catch {
+    return false;
+  }
+}
+
+function extractMarkdownTablesCsv(md: string): string {
+  const lines = String(md || "")
+    .replace(/\r\n/g, "\n")
+    .split("\n");
+  const csvRows: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+      const parseRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => {
+            const v = c.trim().replace(/\*\*/g, "");
+            return `"${v.replace(/"/g, '""')}"`;
+          })
+          .join(",");
+      csvRows.push(parseRow(lines[i]));
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        csvRows.push(parseRow(lines[i]));
+        i++;
+      }
+      break;
+    }
+  }
+  return csvRows.join("\n");
+}
+
+function stripMarkdownForSpeech(md: string): string {
+  return String(md || "")
+    .replace(/```[\s\S]*?```/g, " code block ")
+    .replace(/\$\$?([^$]+)\$\$?/g, " $1 ")
+    .replace(/[#>*_`~|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function downloadBlob(filename: string, content: string, mime = "text/plain;charset=utf-8"): void {
+  try {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    // ignore
+  }
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Re-encodes any browser-loaded raster image onto a clean white canvas so EXIF
+ * metadata is stripped and magic bytes are strictly PNG/JPEG before upload.
+ */
+async function reencodeImageFileToDataUrl(file: File, maxDim = 1400, quality = 0.84): Promise<string> {
+  const lower = (file.name || "").toLowerCase();
+  if (lower.endsWith(".svg") || file.type === "image/svg+xml") {
+    throw new Error("SVG files are not supported. Upload a PNG, JPG, or WEBP photo.");
+  }
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        URL.revokeObjectURL(url);
+        let w = img.naturalWidth || 1;
+        let h = img.naturalHeight || 1;
+        if (Math.max(w, h) > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas image processing unavailable."));
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      } catch {
+        reject(new Error("Could not process image file."));
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Invalid or unreadable image file. Upload PNG, JPG, or WEBP."));
+    };
+    img.src = url;
+  });
+}
+
+async function parseFileForCopilotOnline(file: File): Promise<PendingAttachment> {
+  const name = file.name || "upload";
+  const lower = name.toLowerCase();
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error(`"${name}" is over 10 MB. Please upload a smaller file.`);
+  }
+  if (lower.endsWith(".svg") || file.type === "image/svg+xml") {
+    throw new Error("SVG files are blocked for security. Upload a PNG, JPG, or WEBP photo.");
+  }
+
+  const isImg = /\.(png|jpe?g|webp)$/i.test(lower) || (file.type.startsWith("image/") && !file.type.includes("svg"));
+  if (isImg) {
+    const dataUrl = await reencodeImageFileToDataUrl(file, 1400, 0.84);
+    return {
+      kind: "image",
+      filename: name,
+      size_bytes: file.size || dataUrl.length,
+      extracted_text: "",
+      images: [dataUrl],
+      local_questions: [],
+      needs_ai_rescue: true,
+    };
+  }
+
+  const allowedExt = /\.(pdf|docx|xlsx|csv|txt|rtf)$/i.test(lower);
+  if (!allowedExt) {
+    throw new Error(`Unsupported file "${name}". Use PNG, JPG, WEBP, PDF, DOCX, XLSX, CSV, or TXT.`);
+  }
+
+  const parsed = await parseTeacherDocumentInBrowser(file, { skipAiRescue: true });
+  const kind: "pdf" | "document" = lower.endsWith(".pdf") ? "pdf" : "document";
+  return {
+    kind,
+    filename: name,
+    size_bytes: file.size || parsed.rawText.length,
+    extracted_text: (parsed.rawText || "").slice(0, 24000),
+    images: (parsed.imagesForAi || []).slice(0, 3),
+    local_questions: (parsed.questions || []).slice(0, 100).map((q) => ({
+      section: q.section || "Section A",
+      question: q.question,
+      option1: q.option1,
+      option2: q.option2,
+      option3: q.option3 || "",
+      option4: q.option4 || "",
+      answer: q.answer || "A",
+      explanation: q.explanation || "",
+      mandatory: Boolean(q.mandatory),
+    })),
+    needs_ai_rescue: Boolean(parsed.needsAiRescue),
+  };
+}
+
+function groupThreadsByDate(threads: HistoryThreadItem[]): Array<{ label: string; items: HistoryThreadItem[] }> {
+  const pinned: HistoryThreadItem[] = [];
+  const today: HistoryThreadItem[] = [];
+  const week: HistoryThreadItem[] = [];
+  const older: HistoryThreadItem[] = [];
+  const nowMs = Date.now();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayMs = startOfToday.getTime();
+  const weekMs = nowMs - 7 * 86400 * 1000;
+
+  for (const th of threads || []) {
+    if (th.pinned) {
+      pinned.push(th);
+      continue;
+    }
+    const ts = Date.parse(th.updated_at || th.created_at || "");
+    if (!Number.isNaN(ts) && ts >= todayMs) today.push(th);
+    else if (!Number.isNaN(ts) && ts >= weekMs) week.push(th);
+    else older.push(th);
+  }
+  const groups: Array<{ label: string; items: HistoryThreadItem[] }> = [];
+  if (pinned.length) groups.push({ label: "Pinned", items: pinned });
+  if (today.length) groups.push({ label: "Today", items: today });
+  if (week.length) groups.push({ label: "Previous 7 days", items: week });
+  if (older.length) groups.push({ label: "Older", items: older });
+  return groups;
+}
+
+function isUploadAddPatch(qp?: QuestionPatchData | null): boolean {
+  if (!qp || !Array.isArray(qp.ops) || !qp.ops.length) return false;
+  if (qp.target_mode === "staged") return false;
+  return qp.source_mode === "upload" || qp.ops.every((op) => op.op === "add");
+}
+
+function buildDefaultTargetChoice(qp: QuestionPatchData | null | undefined, profile: ActorProfile | null): TargetChoice {
+  const exams = profile?.accessible_exams || [];
+  const defaultExamId = qp?.target_exam_id ? String(qp.target_exam_id) : exams[0] ? String(exams[0].id) : "__new__";
+  const foundEx = exams.find((e) => String(e.id) === defaultExamId);
+  const defaultSecId = qp?.target_section_id
+    ? String(qp.target_section_id)
+    : foundEx?.sections?.[0]
+    ? String(foundEx.sections[0].id)
+    : "";
+  const defaultClass = profile?.assigned_classes?.[0] || "SS 1";
+  const defaultSubj = profile?.subjects?.[0] || "General";
+  return {
+    examId: foundEx ? String(foundEx.id) : "__new__",
+    sectionId: defaultSecId,
+    newName: "",
+    newClass: defaultClass,
+    newDuration: "45",
+    newSubject: defaultSubj,
+  };
 }
 
 function normalizePortalPath(pathname: string): string {
@@ -247,7 +678,12 @@ interface StarterItem {
   prompt: string;
 }
 
-function getContextStarters(role: "admin" | "teacher", pageType: string, hasQuestions: boolean): StarterItem[] {
+function getContextStarters(
+  role: "admin" | "teacher",
+  pageType: string,
+  hasQuestions: boolean,
+  profile: ActorProfile | null
+): StarterItem[] {
   if (hasQuestions || pageType === "exam_questions" || pageType === "import_exam") {
     return [
       { ico: "shield", label: "Check if every answer key is correct", prompt: "Check if every answer key is correct" },
@@ -263,22 +699,36 @@ function getContextStarters(role: "admin" | "teacher", pageType: string, hasQues
     ];
   }
   if (role === "admin") {
+    const pendTxt =
+      profile && profile.pending_approvals_count > 0
+        ? `Review ${profile.pending_approvals_count} pending student ${profile.pending_approvals_count === 1 ? "approval" : "approvals"}`
+        : "Show pending approvals and active exams";
     return [
-      { ico: "users", label: "Show pending approvals and active exams", prompt: "Show pending approvals and active exams" },
-      { ico: "chart", label: "What were the hardest questions across exams?", prompt: "What were the hardest questions across exams?" },
+      { ico: "users", label: pendTxt, prompt: pendTxt },
+      { ico: "chart", label: "Compare performance across all classes", prompt: "Compare performance across all classes" },
       { ico: "shield", label: "Check recent warning and audit logs", prompt: "Check recent warning and audit logs" },
     ];
   }
+  const firstClass = profile?.assigned_classes?.[0] || "";
+  const firstSubj = profile?.subjects?.[0] || "";
+  const draftLbl =
+    firstClass && firstSubj
+      ? `Draft 5 ${firstClass} ${firstSubj} questions`
+      : "Draft 5 practice questions on linear equations";
   return [
-    { ico: "chart", label: "Summarize my exam results and scores", prompt: "Summarize my exam results and scores" },
+    {
+      ico: "chart",
+      label: firstClass ? `Summarize ${firstClass} exam results` : "Summarize my exam results and scores",
+      prompt: firstClass ? `Summarize ${firstClass} exam results and scores` : "Summarize my exam results and scores",
+    },
     { ico: "spark", label: "Which question did students miss most?", prompt: "Which question did students miss most?" },
-    { ico: "edit", label: "Draft 5 practice questions on a topic", prompt: "Draft 5 practice questions on linear equations" },
+    { ico: "edit", label: draftLbl, prompt: draftLbl },
   ];
 }
 
 function renderInlineNodes(text: string, keyPrefix: string): React.ReactNode[] {
-  // Split inline code & math spans first so * and _ inside LaTeX or code are untouched
-  const tokenRe = /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^\n$]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*(?!\*))/g;
+  const tokenRe =
+    /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^\n$]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*(?!\*))/g;
   const parts: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -291,27 +741,14 @@ function renderInlineNodes(text: string, keyPrefix: string): React.ReactNode[] {
     const tok = m[0];
     if (tok.startsWith("`") && tok.endsWith("`")) {
       parts.push(<code key={`${keyPrefix}-c${idx++}`}>{tok.slice(1, -1)}</code>);
-    } else if (
-      tok.startsWith("$") ||
-      tok.startsWith("\\(") ||
-      tok.startsWith("\\[")
-    ) {
+    } else if (tok.startsWith("$") || tok.startsWith("\\(") || tok.startsWith("\\[")) {
       parts.push(<MathText key={`${keyPrefix}-m${idx++}`} text={escapeHtml(tok)} />);
-    } else if (
-      (tok.startsWith("**") && tok.endsWith("**")) ||
-      (tok.startsWith("__") && tok.endsWith("__"))
-    ) {
+    } else if ((tok.startsWith("**") && tok.endsWith("**")) || (tok.startsWith("__") && tok.endsWith("__"))) {
       parts.push(
-        <strong key={`${keyPrefix}-b${idx++}`}>
-          {renderInlineNodes(tok.slice(2, -2), `${keyPrefix}-b${idx}`)}
-        </strong>
+        <strong key={`${keyPrefix}-b${idx++}`}>{renderInlineNodes(tok.slice(2, -2), `${keyPrefix}-b${idx}`)}</strong>
       );
     } else if (tok.startsWith("*") && tok.endsWith("*")) {
-      parts.push(
-        <em key={`${keyPrefix}-i${idx++}`}>
-          {renderInlineNodes(tok.slice(1, -1), `${keyPrefix}-i${idx}`)}
-        </em>
-      );
+      parts.push(<em key={`${keyPrefix}-i${idx++}`}>{renderInlineNodes(tok.slice(1, -1), `${keyPrefix}-i${idx}`)}</em>);
     } else {
       parts.push(<React.Fragment key={`${keyPrefix}-r${idx++}`}>{tok}</React.Fragment>);
     }
@@ -367,7 +804,15 @@ function CopTableCell({ raw, keyPrefix }: { raw: string; keyPrefix: string }) {
   );
 }
 
-function CopilotMarkdown({ content }: { content: string }) {
+function CopilotMarkdown({
+  content,
+  streaming,
+  onClick,
+}: {
+  content: string;
+  streaming?: boolean;
+  onClick?: () => void;
+}) {
   const nodes = useMemo(() => {
     const src = String(content || "").replace(/\r\n/g, "\n");
     const blocks: string[] = [];
@@ -430,11 +875,7 @@ function CopilotMarkdown({ content }: { content: string }) {
         continue;
       }
 
-      if (
-        trimmed.includes("|") &&
-        i + 1 < lines.length &&
-        /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
-      ) {
+      if (trimmed.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
         const splitRow = (r: string) =>
           r
             .trim()
@@ -515,11 +956,7 @@ function CopilotMarkdown({ content }: { content: string }) {
         !/^\d+\.\s+/.test(lines[i].trim()) &&
         !lines[i].trim().startsWith(">") &&
         !/^\u0000CODEBLK\d+\u0000$/.test(lines[i].trim()) &&
-        !(
-          lines[i].includes("|") &&
-          i + 1 < lines.length &&
-          /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
-        )
+        !(lines[i].includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1]))
       ) {
         para.push(lines[i].trim());
         i++;
@@ -539,7 +976,11 @@ function CopilotMarkdown({ content }: { content: string }) {
     return out;
   }, [content]);
 
-  return <div className="ct-cop-md">{nodes}</div>;
+  return (
+    <div className="ct-cop-md" data-streaming={streaming ? "true" : "false"} onClick={onClick}>
+      {nodes}
+    </div>
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -571,9 +1012,22 @@ export function GlobalCopilotDrawer() {
 
   const [mounted, setMounted] = useState(false);
   const [turns, setTurns] = useState<CopilotTurn[]>([]);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [threads, setThreads] = useState<HistoryThreadItem[]>([]);
+  const [profile, setProfile] = useState<ActorProfile | null>(null);
+  const [profileLoadedKey, setProfileLoadedKey] = useState<string | null>(null);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [popOpen, setPopOpen] = useState(false);
+  const [histOpen, setHistOpen] = useState(false);
+  const [histLoading, setHistLoading] = useState(false);
+  const [histQuery, setHistQuery] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [copiedTurnId, setCopiedTurnId] = useState<number | null>(null);
+  const [exportTurnId, setExportTurnId] = useState<number | null>(null);
+  const [speakingTurnId, setSpeakingTurnId] = useState<number | null>(null);
   const [openCount, setOpenCount] = useState(0);
 
   const seqRef = useRef(0);
@@ -582,106 +1036,297 @@ export function GlobalCopilotDrawer() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const footRef = useRef<HTMLDivElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
+  const streamTimersRef = useRef<Record<number, number>>({});
+  const histSearchTimerRef = useRef<number | null>(null);
+  const threadIdRef = useRef<string | null>(null);
   const turnsRef = useRef<CopilotTurn[]>([]);
+  const profileRef = useRef<ActorProfile | null>(null);
+  const pendingAttsRef = useRef<PendingAttachment[]>([]);
   turnsRef.current = turns;
+  threadIdRef.current = threadId;
+  profileRef.current = profile;
+  pendingAttsRef.current = pendingAttachments;
 
   useEffect(() => {
     setMounted(true);
+    return () => {
+      Object.values(streamTimersRef.current).forEach((id) => window.clearInterval(id));
+      streamTimersRef.current = {};
+      if (histSearchTimerRef.current) window.clearTimeout(histSearchTimerRef.current);
+      if (hasSpeechSupport()) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
+    };
   }, []);
 
-  const storageKey = shellMeta ? `ct-copilot-v3:${shellMeta.role}` : null;
+  const storageKey = shellMeta ? `ct-copilot-v5:${shellMeta.role}:${shellMeta.username}` : null;
 
-  // Replay the kinetic empty state intro every time the drawer opens
+  const stopSpeaking = useCallback(() => {
+    if (hasSpeechSupport()) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    setSpeakingTurnId(null);
+  }, []);
+
+  const clearAllStreamTimers = useCallback(() => {
+    Object.values(streamTimersRef.current).forEach((id) => window.clearInterval(id));
+    streamTimersRef.current = {};
+  }, []);
+
+  // Replay kinetic empty state intro when opening; stop TTS on close
   useEffect(() => {
-    if (open) setOpenCount((c) => c + 1);
-  }, [open]);
+    if (open) {
+      setOpenCount((c) => c + 1);
+    } else {
+      stopSpeaking();
+      setPopOpen(false);
+      setHistOpen(false);
+      setExportTurnId(null);
+    }
+  }, [open, stopSpeaking]);
 
-  // Load persisted thread & wide preference per actor without leaking stale turns across actor switch
+  // Hydrate compact session state per actor (wide preference + active threadId)
   useEffect(() => {
     if (!mounted) return;
+    clearAllStreamTimers();
+    stopSpeaking();
     if (!storageKey) {
       setTurns([]);
+      setThreadId(null);
+      setThreads([]);
+      setProfile(null);
+      setProfileLoadedKey(null);
+      setPendingAttachments([]);
       setHydratedKey(null);
       seqRef.current = 0;
       return;
     }
+    setTurns([]);
+    setThreads([]);
+    setProfile(null);
+    setProfileLoadedKey(null);
+    setPendingAttachments([]);
+    seqRef.current = 0;
     try {
       const raw = window.sessionStorage.getItem(storageKey);
-      if (!raw) {
-        setTurns([]);
-        seqRef.current = 0;
-        setHydratedKey(storageKey);
-        return;
-      }
-      const data = JSON.parse(raw);
-      if (data && typeof data === "object") {
-        if (typeof data.wide === "boolean") setWide(data.wide);
-        if (Array.isArray(data.turns)) {
-          setTurns(data.turns);
-          seqRef.current = data.turns.reduce((m: number, t: CopilotTurn) => Math.max(m, Number(t.id || 0)), 0);
+      if (raw) {
+        const data = JSON.parse(raw);
+        if (data && typeof data === "object") {
+          if (typeof data.wide === "boolean") setWide(data.wide);
+          setThreadId(data.threadId ? String(data.threadId) : null);
         } else {
-          setTurns([]);
-          seqRef.current = 0;
+          setThreadId(null);
+        }
+      } else {
+        setThreadId(null);
+      }
+    } catch {
+      setThreadId(null);
+    }
+    setHydratedKey(storageKey);
+  }, [mounted, storageKey, setWide, clearAllStreamTimers, stopSpeaking]);
+
+  // Persist wide + threadId once hydrated
+  useEffect(() => {
+    if (!mounted || !storageKey || hydratedKey !== storageKey) return;
+    try {
+      window.sessionStorage.setItem(storageKey, JSON.stringify({ wide, threadId: threadId || null }));
+    } catch {
+      // ignore quota errors
+    }
+  }, [mounted, storageKey, hydratedKey, wide, threadId]);
+
+  const scrollToBottom = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    });
+  }, []);
+
+  /* ---- Profile & Chat History Server Sync ---- */
+  const loadProfileAndThreads = useCallback(async (query = "", includeProfile = false) => {
+    setHistLoading(true);
+    try {
+      const qs: string[] = [];
+      if (query) qs.push(`q=${encodeURIComponent(query)}`);
+      if (includeProfile) qs.push("include_profile=1");
+      const url = `/api/v1/ai/copilot-threads${qs.length ? `?${qs.join("&")}` : ""}`;
+      const res = await fetch(url, { credentials: "include" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setThreads(Array.isArray(data.threads) ? (data.threads as HistoryThreadItem[]) : []);
+        if (data.profile) {
+          setProfile(data.profile as ActorProfile);
         }
       }
     } catch {
-      setTurns([]);
-      seqRef.current = 0;
+      // ignore network failure
+    } finally {
+      setHistLoading(false);
     }
-    setHydratedKey(storageKey);
-  }, [mounted, storageKey, setWide]);
+  }, []);
 
-  // Persist compact session state ONLY once storageKey has hydrated
-  const persistSession = useCallback(
-    (nextTurns: CopilotTurn[], nextWide: boolean) => {
-      if (!storageKey) return;
+  const openHistoryThread = useCallback(
+    async (tid: string) => {
+      if (!tid) return;
+      stopSpeaking();
+      clearAllStreamTimers();
       try {
-        const compact = nextTurns.slice(-14).map((t) => ({
-          id: t.id,
-          prompt: t.prompt,
-          status: t.status === "thinking" ? "stopped" : t.status,
-          reply_markdown: t.reply_markdown || "",
-          provider_label: t.provider_label || "",
-          tool_trace: t.tool_trace || [],
-          followups: t.followups || [],
-          error: t.error || "",
-          doneMsg: t.doneMsg || "",
-          actions: (t.actions || []).map((a) => ({
-            action_type: a.action_type,
-            title: a.title,
-            details: a.details,
-            cautionary: a.cautionary,
-            reversible: a.reversible,
-            params: a.params,
-            state: a.state === "running" ? "pending" : a.state,
-            resultMsg: a.resultMsg,
-            href: a.href,
-          })),
-        }));
-        window.sessionStorage.setItem(storageKey, JSON.stringify({ wide: nextWide, turns: compact }));
+        const res = await fetch(`/api/v1/ai/copilot-threads/${encodeURIComponent(tid)}`, {
+          credentials: "include",
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) {
+          if (res.status === 404) {
+            setThreadId(null);
+          }
+          return;
+        }
+        const loadedTurns: CopilotTurn[] = (Array.isArray(data.messages) ? data.messages : []).map(
+          (m: Record<string, unknown>) => {
+            const turnId = ++seqRef.current;
+            const patchObj = (m.patch as QuestionPatchData | null) || null;
+            const pState = (patchObj?.persisted_state as CopilotTurn["patchState"]) || "readonly";
+            const rawActions = Array.isArray(m.actions) ? (m.actions as Array<Record<string, unknown>>) : [];
+            return {
+              id: turnId,
+              messageId: String(m.id || ""),
+              prompt: String(m.prompt || ""),
+              attachmentsMeta: Array.isArray(m.attachments) ? (m.attachments as AttachmentMeta[]) : [],
+              status: "ready",
+              reply_markdown: String(m.reply_markdown || ""),
+              visibleMd: String(m.reply_markdown || ""),
+              streaming: false,
+              closing_question: String(m.closing_question || ""),
+              tool_trace: Array.isArray(m.tool_trace) ? (m.tool_trace as ToolTraceItem[]) : [],
+              question_patch: patchObj,
+              selected: patchObj && Array.isArray(patchObj.ops) ? patchObj.ops.map(() => true) : [],
+              patchState: pState,
+              doneMsg: String(patchObj?.persisted_message || ""),
+              actions: rawActions.map((a) => ({
+                action_type: String(a.action_type || ""),
+                title: String(a.title || a.action_type || "Action"),
+                details: Array.isArray(a.details) ? a.details.map(String) : [],
+                cautionary: Boolean(a.cautionary),
+                reversible: Boolean(a.reversible),
+                params: (a.params as Record<string, unknown>) || {},
+                state: ((a.persisted_state as ActionItem["state"]) || "readonly") as ActionItem["state"],
+                resultMsg: String(a.persisted_message || ""),
+                href: safeRelativeHref(a.href) || undefined,
+              })),
+              followups: Array.isArray(m.followups) ? m.followups.map(String).slice(0, 3) : [],
+              feedback: (m.feedback === "up" || m.feedback === "down" ? m.feedback : "") as "" | "up" | "down",
+              historical: true,
+            };
+          }
+        );
+        setThreadId(String(data.thread?.id || tid));
+        setHistOpen(false);
+        setTurns(loadedTurns);
+        scrollToBottom();
       } catch {
-        // ignore quota errors
+        // ignore
       }
     },
-    [storageKey]
+    [stopSpeaking, clearAllStreamTimers, scrollToBottom]
   );
 
+  // Load profile + threads on first open for the active actor, and hydrate active threadId if returning from navigation
   useEffect(() => {
-    if (!mounted || !storageKey || hydratedKey !== storageKey) return;
-    persistSession(turns, wide);
-  }, [mounted, storageKey, hydratedKey, turns, wide, persistSession]);
+    if (!open || !shellMeta || !storageKey || hydratedKey !== storageKey) return;
+    if (profileLoadedKey === storageKey) return;
+    setProfileLoadedKey(storageKey);
+    void loadProfileAndThreads("", true).then(() => {
+      if (threadIdRef.current && turnsRef.current.length === 0 && !pendingPrompt) {
+        void openHistoryThread(threadIdRef.current);
+      }
+    });
+  }, [open, shellMeta, storageKey, hydratedKey, profileLoadedKey, pendingPrompt, loadProfileAndThreads, openHistoryThread]);
 
-  // Close quick-prompt popover when clicking outside composer footer
+  const togglePinThread = useCallback(
+    async (tid: string, currentlyPinned: boolean) => {
+      try {
+        const res = await fetch(`/api/v1/ai/copilot-threads/${encodeURIComponent(tid)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ pinned: !currentlyPinned }),
+        });
+        if (res.ok) await loadProfileAndThreads(histQuery, false);
+      } catch {
+        // ignore
+      }
+    },
+    [histQuery, loadProfileAndThreads]
+  );
+
+  const renameHistoryThread = useCallback(
+    async (tid: string, oldTitle: string) => {
+      const next = window.prompt("Rename conversation:", oldTitle || "");
+      if (!next || !next.trim() || next.trim() === oldTitle) return;
+      try {
+        const res = await fetch(`/api/v1/ai/copilot-threads/${encodeURIComponent(tid)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ title: next.trim().slice(0, 80) }),
+        });
+        if (res.ok) await loadProfileAndThreads(histQuery, false);
+      } catch {
+        // ignore
+      }
+    },
+    [histQuery, loadProfileAndThreads]
+  );
+
+  const deleteHistoryThread = useCallback(
+    async (tid: string) => {
+      try {
+        const res = await fetch(`/api/v1/ai/copilot-threads/${encodeURIComponent(tid)}`, {
+          method: "DELETE",
+          credentials: "include",
+        });
+        if (res.ok) {
+          if (threadIdRef.current === tid) {
+            setThreadId(null);
+            setTurns([]);
+          }
+          await loadProfileAndThreads(histQuery, false);
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [histQuery, loadProfileAndThreads]
+  );
+
+  // Close quick-prompt / export popovers on outside click
   useEffect(() => {
-    if (!popOpen) return;
+    if (!popOpen && exportTurnId == null) return;
     const onMouseDown = (e: MouseEvent) => {
-      if (footRef.current && !footRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement | null;
+      if (popOpen && footRef.current && target && !footRef.current.contains(target)) {
         setPopOpen(false);
+      }
+      if (exportTurnId != null && target && !target.closest(".ct-cop-toolbar")) {
+        setExportTurnId(null);
       }
     };
     document.addEventListener("mousedown", onMouseDown);
     return () => document.removeEventListener("mousedown", onMouseDown);
-  }, [popOpen]);
+  }, [popOpen, exportTurnId]);
 
   // Sync body docking classes
   useEffect(() => {
@@ -726,8 +1371,12 @@ export function GlobalCopilotDrawer() {
         return;
       }
       if (e.key === "Escape" && open) {
-        if (popOpen) {
+        if (histOpen) {
+          setHistOpen(false);
+        } else if (popOpen) {
           setPopOpen(false);
+        } else if (exportTurnId != null) {
+          setExportTurnId(null);
         } else {
           setOpen(false);
         }
@@ -736,15 +1385,7 @@ export function GlobalCopilotDrawer() {
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [shellMeta, open, popOpen, toggle, setOpen]);
-
-  const scrollToBottom = useCallback(() => {
-    requestAnimationFrame(() => {
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-      }
-    });
-  }, []);
+  }, [shellMeta, open, histOpen, popOpen, exportTurnId, toggle, setOpen]);
 
   const routeCtx = useMemo(() => inferRouteContext(pathname), [pathname]);
 
@@ -752,10 +1393,10 @@ export function GlobalCopilotDrawer() {
     if (!pageBinding) return "";
     if (pageBinding.mode === "staged") {
       const qs = pageBinding.getStagedQuestions ? pageBinding.getStagedQuestions() : [];
-      return `Import · ${qs.length} Qs`;
+      return `Import \u00b7 ${qs.length} Qs`;
     }
     if (pageBinding.sectionName) {
-      return `${pageBinding.examName ? `${pageBinding.examName} · ` : ""}${pageBinding.sectionName}`;
+      return `${pageBinding.examName ? `${pageBinding.examName} \u00b7 ` : ""}${pageBinding.sectionName}`;
     }
     return "";
   }, [pageBinding]);
@@ -781,36 +1422,218 @@ export function GlobalCopilotDrawer() {
     setTurns((prev) => prev.map((t) => (t.id === turnId ? updater(t) : t)));
   }, []);
 
+  /* ---- Progressive Soft-Edge Streaming Reveal ---- */
+  const finishStreamImmediately = useCallback(
+    (turnId: number) => {
+      if (streamTimersRef.current[turnId]) {
+        window.clearInterval(streamTimersRef.current[turnId]);
+        delete streamTimersRef.current[turnId];
+      }
+      patchTurn(turnId, (t) => (t.streaming ? { ...t, streaming: false, visibleMd: t.reply_markdown } : t));
+    },
+    [patchTurn]
+  );
+
+  const startStreamReveal = useCallback(
+    (turnId: number, fullMd: string) => {
+      if (!fullMd || fullMd.length < 90 || prefersReducedMotion()) {
+        patchTurn(turnId, (t) => ({ ...t, streaming: false, visibleMd: fullMd }));
+        return;
+      }
+      if (streamTimersRef.current[turnId]) {
+        window.clearInterval(streamTimersRef.current[turnId]);
+      }
+      const tokens = fullMd.split(/(\s+)/);
+      let pos = 0;
+      const step = Math.max(8, Math.ceil(tokens.length / 26));
+      patchTurn(turnId, (t) => ({ ...t, streaming: true, visibleMd: "" }));
+      streamTimersRef.current[turnId] = window.setInterval(() => {
+        pos = Math.min(tokens.length, pos + step);
+        const slice = tokens.slice(0, pos).join("");
+        const done = pos >= tokens.length;
+        if (done) {
+          window.clearInterval(streamTimersRef.current[turnId]);
+          delete streamTimersRef.current[turnId];
+        }
+        patchTurn(turnId, (t) => ({
+          ...t,
+          streaming: !done,
+          visibleMd: done ? fullMd : slice,
+        }));
+        scrollToBottom();
+      }, 22);
+    },
+    [patchTurn, scrollToBottom]
+  );
+
+  /* ---- Multimodal File / Photo Handling ---- */
+  const handleFilesSelected = useCallback(async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (pendingAttsRef.current.length >= 4) {
+      showCtToast("You can attach up to 4 files per message.", "bad");
+      return;
+    }
+    setPopOpen(false);
+    setUploading(true);
+
+    const nextList = [...pendingAttsRef.current];
+    const slots = 4 - nextList.length;
+    for (const file of files.slice(0, slots)) {
+      try {
+        const parsed = await parseFileForCopilotOnline(file);
+        const testBytes = new Blob([JSON.stringify([...nextList, parsed])]).size;
+        if (testBytes > MAX_ONLINE_ATTACHMENTS_BYTES) {
+          showCtToast(`Adding "${file.name}" would exceed the 3.4 MB upload limit.`, "bad");
+          continue;
+        }
+        nextList.push(parsed);
+      } catch (err: unknown) {
+        showCtToast((err as Error)?.message || "Could not process file.", "bad");
+      }
+    }
+    setPendingAttachments(nextList);
+    setUploading(false);
+    try {
+      inputRef.current?.focus({ preventScroll: true });
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  /* ---- Card State & Feedback Persistence ---- */
+  const persistCardState = useCallback(
+    (messageId: string | null | undefined, cardKind: "action" | "patch", state: "applied" | "undone" | "cancelled", actionIndex = 0, msg = "") => {
+      if (!messageId) return;
+      void fetch("/api/v1/ai/copilot-feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          message_id: messageId,
+          card_state: { card_kind: cardKind, state, action_index: actionIndex, message: msg },
+        }),
+      }).catch(() => {});
+    },
+    []
+  );
+
+  const handleFeedback = useCallback(
+    async (turnId: number, val: "up" | "down") => {
+      const turn = turnsRef.current.find((t) => t.id === turnId);
+      if (!turn) return;
+      const next: "" | "up" | "down" = turn.feedback === val ? "" : val;
+      patchTurn(turnId, (t) => ({ ...t, feedback: next }));
+      if (!turn.messageId) return;
+      try {
+        await fetch("/api/v1/ai/copilot-feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ message_id: turn.messageId, feedback: next }),
+        });
+      } catch {
+        // ignore
+      }
+    },
+    [patchTurn]
+  );
+
+  const handleToggleSpeak = useCallback(
+    (turn: CopilotTurn) => {
+      if (!hasSpeechSupport()) return;
+      if (speakingTurnId === turn.id) {
+        stopSpeaking();
+        return;
+      }
+      stopSpeaking();
+      const text = stripMarkdownForSpeech(turn.reply_markdown || "");
+      if (!text) return;
+      try {
+        const u = new window.SpeechSynthesisUtterance(text);
+        u.rate = 1.02;
+        u.onend = () => setSpeakingTurnId((cur) => (cur === turn.id ? null : cur));
+        u.onerror = () => setSpeakingTurnId((cur) => (cur === turn.id ? null : cur));
+        setSpeakingTurnId(turn.id);
+        window.speechSynthesis.speak(u);
+      } catch {
+        setSpeakingTurnId(null);
+      }
+    },
+    [speakingTurnId, stopSpeaking]
+  );
+
+  /* ---- Send Prompt / Regenerate ---- */
   const sendPrompt = useCallback(
-    async (rawText: string) => {
-      const clean = String(rawText || "").trim();
-      if (!clean || busyRef.current || !shellMeta) return;
+    async (rawText: string, regenTurn?: CopilotTurn) => {
+      const atts = regenTurn ? [] : pendingAttsRef.current.slice();
+      let clean = String(rawText || "").trim();
+      if (!clean && atts.length) clean = "Extract questions from the attached file.";
+      if ((!clean && !atts.length) || busyRef.current || !shellMeta) return;
 
+      stopSpeaking();
       setPopOpen(false);
-      setInput("");
+      setExportTurnId(null);
+      if (!regenTurn) {
+        setInput("");
+        setPendingAttachments([]);
+      }
 
-      const turnId = ++seqRef.current;
       const history: Array<{ role: "user" | "assistant"; content: string }> = [];
       turnsRef.current
-        .filter((t) => t.status === "ready")
+        .filter((t) => t.status === "ready" && (!regenTurn || t.id !== regenTurn.id))
         .slice(-5)
         .forEach((t) => {
           history.push({ role: "user", content: t.prompt });
           if (t.reply_markdown) history.push({ role: "assistant", content: t.reply_markdown });
         });
 
-      const newTurn: CopilotTurn = {
-        id: turnId,
-        prompt: clean,
-        status: "thinking",
-        statusLabel: "Thinking...",
-        reply_markdown: "",
-        tool_trace: [],
-        actions: [],
-        followups: [],
-      };
+      let turnId: number;
+      if (regenTurn) {
+        turnId = regenTurn.id;
+        if (streamTimersRef.current[turnId]) {
+          window.clearInterval(streamTimersRef.current[turnId]);
+          delete streamTimersRef.current[turnId];
+        }
+        patchTurn(turnId, (t) => ({
+          ...t,
+          status: "thinking",
+          statusLabel: "Regenerating...",
+          steps: [],
+          reply_markdown: "",
+          visibleMd: "",
+          streaming: false,
+          closing_question: "",
+          tool_trace: [],
+          question_patch: null,
+          actions: [],
+          followups: [],
+          feedback: "",
+          error: "",
+          historical: false,
+        }));
+      } else {
+        turnId = ++seqRef.current;
+        const newTurn: CopilotTurn = {
+          id: turnId,
+          messageId: null,
+          prompt: clean,
+          attachmentsMeta: atts.map((a) => ({ kind: a.kind, filename: a.filename })),
+          status: "thinking",
+          statusLabel: atts.length ? "Reading your upload..." : "Thinking...",
+          reply_markdown: "",
+          visibleMd: "",
+          streaming: false,
+          closing_question: "",
+          tool_trace: [],
+          actions: [],
+          followups: [],
+          feedback: "",
+          historical: false,
+        };
+        setTurns((prev) => [...prev, newTurn]);
+      }
 
-      setTurns((prev) => [...prev, newTurn]);
       busyRef.current = true;
       setBusy(true);
       setEmblemState("thinking");
@@ -842,18 +1665,30 @@ export function GlobalCopilotDrawer() {
           state: "pending",
         }));
 
+        const replyMd = String(payload.reply_markdown || "");
+        const nextThreadId = payload.thread_id ? String(payload.thread_id) : null;
+        const nextMsgId = payload.message_id ? String(payload.message_id) : null;
+        if (nextThreadId) setThreadId(nextThreadId);
+
         patchTurn(turnId, (t) => ({
           ...t,
+          messageId: nextMsgId || t.messageId,
           status: "ready",
-          reply_markdown: String(payload.reply_markdown || ""),
-          provider_label: String(payload.provider_label || ""),
+          reply_markdown: replyMd,
+          visibleMd: replyMd,
+          streaming: false,
+          closing_question: String(payload.closing_question || ""),
           tool_trace: Array.isArray(payload.tool_trace) ? (payload.tool_trace as ToolTraceItem[]) : [],
           question_patch: qp,
           patchState: qp && Array.isArray(qp.ops) && qp.ops.length ? "pending" : undefined,
           selected: qp && Array.isArray(qp.ops) ? qp.ops.map(() => true) : undefined,
+          targetChoice: isUploadAddPatch(qp) ? buildDefaultTargetChoice(qp, profileRef.current) : null,
           actions,
-          followups: Array.isArray(payload.followups) ? payload.followups.map(String).slice(0, 2) : [],
+          followups: Array.isArray(payload.followups) ? payload.followups.map(String).slice(0, 3) : [],
         }));
+
+        startStreamReveal(turnId, replyMd);
+        void loadProfileAndThreads(histQuery, false);
 
         setEmblemState("done");
         window.setTimeout(() => {
@@ -862,6 +1697,15 @@ export function GlobalCopilotDrawer() {
       };
 
       try {
+        const reqBody: Record<string, unknown> = {
+          message: clean,
+          history,
+          page_context: buildPageContextPayload(),
+          thread_id: threadIdRef.current || undefined,
+          regenerate_message_id: regenTurn?.messageId || undefined,
+        };
+        if (atts.length) reqBody.attachments = atts;
+
         const res = await fetch("/api/v1/ai/copilot-agent", {
           method: "POST",
           headers: {
@@ -870,11 +1714,7 @@ export function GlobalCopilotDrawer() {
           },
           credentials: "include",
           signal: ctrl.signal,
-          body: JSON.stringify({
-            message: clean,
-            history,
-            page_context: buildPageContextPayload(),
-          }),
+          body: JSON.stringify(reqBody),
         });
 
         const ct = (res.headers.get("content-type") || "").toLowerCase();
@@ -979,7 +1819,18 @@ export function GlobalCopilotDrawer() {
         scrollToBottom();
       }
     },
-    [shellMeta, buildPageContextPayload, patchTurn, scrollToBottom, setBusy, setEmblemState]
+    [
+      shellMeta,
+      stopSpeaking,
+      buildPageContextPayload,
+      patchTurn,
+      scrollToBottom,
+      setBusy,
+      setEmblemState,
+      startStreamReveal,
+      loadProfileAndThreads,
+      histQuery,
+    ]
   );
 
   // Consume openWithPrompt requests (from StagedQuestionCopilotBar or page buttons)
@@ -1002,28 +1853,27 @@ export function GlobalCopilotDrawer() {
 
   const startNewChat = useCallback(() => {
     stopGeneration();
+    stopSpeaking();
+    clearAllStreamTimers();
+    setThreadId(null);
     setTurns([]);
+    setPendingAttachments([]);
     setPopOpen(false);
-    if (storageKey) {
-      try {
-        window.sessionStorage.removeItem(storageKey);
-      } catch {
-        // ignore
-      }
-    }
+    setHistOpen(false);
+    setExportTurnId(null);
     try {
       inputRef.current?.focus();
     } catch {
       // ignore
     }
-  }, [stopGeneration, storageKey]);
+  }, [stopGeneration, stopSpeaking, clearAllStreamTimers]);
 
   /* ---- Confirmed Action Execute & Undo ---- */
   const handleConfirmAction = useCallback(
     async (turnId: number, actionIdx: number) => {
       const turn = turnsRef.current.find((t) => t.id === turnId);
       const act = turn?.actions[actionIdx];
-      if (!act || act.state === "running") return;
+      if (!turn || !act || act.state === "running" || turn.historical) return;
 
       patchTurn(turnId, (t) => ({
         ...t,
@@ -1035,7 +1885,13 @@ export function GlobalCopilotDrawer() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ action_type: act.action_type, params: act.params || {} }),
+          body: JSON.stringify({
+            action_type: act.action_type,
+            params: act.params || {},
+            message_id: turn.messageId || undefined,
+            card_kind: "action",
+            action_index: actionIdx,
+          }),
         });
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.ok) {
@@ -1073,7 +1929,7 @@ export function GlobalCopilotDrawer() {
     async (turnId: number, actionIdx: number) => {
       const turn = turnsRef.current.find((t) => t.id === turnId);
       const act = turn?.actions[actionIdx];
-      if (!act || !act.undo_payload) return;
+      if (!turn || !act || !act.undo_payload || turn.historical) return;
 
       try {
         const res = await fetch("/api/v1/ai/copilot-execute", {
@@ -1084,6 +1940,9 @@ export function GlobalCopilotDrawer() {
             action_type: act.action_type,
             undo: true,
             undo_payload: act.undo_payload,
+            message_id: turn.messageId || undefined,
+            card_kind: "action",
+            action_index: actionIdx,
           }),
         });
         const json = await res.json().catch(() => null);
@@ -1110,12 +1969,12 @@ export function GlobalCopilotDrawer() {
     [patchTurn, router]
   );
 
-  /* ---- Question Patch Apply & Undo (Staged OR Live/Cross-Page) ---- */
+  /* ---- Question Patch Apply & Undo (Staged OR Upload-Add OR Live Section) ---- */
   const handleApplyPatch = useCallback(
     async (turnId: number) => {
       const turn = turnsRef.current.find((t) => t.id === turnId);
       const qp = turn?.question_patch;
-      if (!turn || !qp || !qp.ops?.length) return;
+      if (!turn || !qp || !qp.ops?.length || turn.historical) return;
 
       const selArr = turn.selected || qp.ops.map(() => true);
       const selectedSet = new Set<number>();
@@ -1124,7 +1983,7 @@ export function GlobalCopilotDrawer() {
       });
       if (!selectedSet.size) return;
 
-      // Staged import preview mode
+      // Path 1: Staged import preview mode
       if (qp.target_mode === "staged" && pageBinding?.mode === "staged" && pageBinding.applyStagedOps) {
         const res = pageBinding.applyStagedOps(qp.ops, selectedSet, qp.verifications || []);
         patchTurn(turnId, (t) => ({
@@ -1133,11 +1992,82 @@ export function GlobalCopilotDrawer() {
           doneMsg: res.message,
           patchUndo: res.undoSnapshot ? { mode: "staged", snapshot: res.undoSnapshot } : null,
         }));
+        persistCardState(turn.messageId, "patch", "applied", 0, res.message);
         showCtToast(res.message, "ok");
         return;
       }
 
-      // Live / cross-page saved exam section
+      // Path 2: Extracted questions (upload/add) -> atomic insert_questions_to_exam (existing OR inline create_exam)
+      if (isUploadAddPatch(qp)) {
+        const tc = turn.targetChoice || buildDefaultTargetChoice(qp, profileRef.current);
+        const selectedQs: Array<Record<string, unknown>> = [];
+        qp.ops.forEach((op: CopilotOp, idx: number) => {
+          if (!selectedSet.has(idx)) return;
+          if (op.op === "add" && op.question) {
+            selectedQs.push(op.question as unknown as Record<string, unknown>);
+          }
+        });
+        if (!selectedQs.length) {
+          showCtToast("Select at least one question to add.", "warn");
+          return;
+        }
+        const params: Record<string, unknown> = { questions: selectedQs };
+        if (tc.examId === "__new__") {
+          if (!tc.newName.trim()) {
+            showCtToast("Enter a name for the new exam.", "bad");
+            return;
+          }
+          params.create_exam = {
+            name: tc.newName.trim(),
+            class_name: tc.newClass.trim() || "SS 1",
+            duration: Number(tc.newDuration || 45),
+            subject_tag: tc.newSubject.trim() || "General",
+          };
+        } else {
+          params.exam_id = Number(tc.examId);
+          if (tc.sectionId) params.section_id = Number(tc.sectionId);
+        }
+
+        patchTurn(turnId, (t) => ({ ...t, patchState: "applying" }));
+        try {
+          const res = await fetch("/api/v1/ai/copilot-execute", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({
+              action_type: "insert_questions_to_exam",
+              params,
+              undo: false,
+              undo_payload: {},
+              message_id: turn.messageId || undefined,
+              card_kind: "patch",
+            }),
+          });
+          const json = await res.json().catch(() => null);
+          if (!res.ok || !json?.ok) throw new Error(json?.message || "Could not add questions.");
+          const doneMsg = String(json.message || "Added questions.");
+          patchTurn(turnId, (t) => ({
+            ...t,
+            patchState: "applied",
+            doneMsg,
+            patchHref: safeRelativeHref(json.href) || undefined,
+            patchUndo: json.undo_payload ? { mode: "insert", payload: json.undo_payload as Record<string, unknown> } : null,
+          }));
+          showCtToast(doneMsg, "ok");
+          void loadProfileAndThreads(histQuery, true);
+          if (pageBinding?.mode === "live" && pageBinding.onReloadQuestions) {
+            await pageBinding.onReloadQuestions();
+          } else {
+            router.refresh();
+          }
+        } catch (err: unknown) {
+          patchTurn(turnId, (t) => ({ ...t, patchState: "pending" }));
+          showCtToast((err as Error)?.message || "Failed to add questions.", "bad");
+        }
+        return;
+      }
+
+      // Path 3: Live / cross-page saved exam section edits
       const targetExamId = Number(qp.target_exam_id || pageBinding?.examId || 0);
       const targetSectionId = qp.target_section_id ?? pageBinding?.sectionId ?? null;
       if (!targetExamId) {
@@ -1191,6 +2121,7 @@ export function GlobalCopilotDrawer() {
             ? { mode: "live", examId: targetExamId, payload: json.undo_payload as LiveUndoPayload }
             : null,
         }));
+        persistCardState(turn.messageId, "patch", "applied", 0, doneMsg);
         showCtToast(doneMsg, "ok");
 
         if (pageBinding?.mode === "live" && pageBinding.examId === targetExamId && pageBinding.onReloadQuestions) {
@@ -1203,20 +2134,52 @@ export function GlobalCopilotDrawer() {
         showCtToast((err as Error)?.message || "Could not apply changes.", "bad");
       }
     },
-    [pageBinding, patchTurn, router]
+    [pageBinding, patchTurn, persistCardState, loadProfileAndThreads, histQuery, router]
   );
 
   const handleUndoPatch = useCallback(
     async (turnId: number) => {
       const turn = turnsRef.current.find((t) => t.id === turnId);
       const undo = turn?.patchUndo;
-      if (!undo) return;
+      if (!turn || !undo || turn.historical) return;
 
       if (undo.mode === "staged") {
         if (pageBinding?.mode === "staged" && pageBinding.undoStagedSnapshot) {
           const msg = pageBinding.undoStagedSnapshot(undo.snapshot);
           patchTurn(turnId, (t) => ({ ...t, patchState: "undone", patchUndo: null }));
+          persistCardState(turn.messageId, "patch", "undone", 0, msg);
           showCtToast(msg, "ok");
+        }
+        return;
+      }
+
+      if (undo.mode === "insert") {
+        try {
+          const res = await fetch("/api/v1/ai/copilot-execute", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({
+              action_type: "insert_questions_to_exam",
+              params: {},
+              undo: true,
+              undo_payload: undo.payload,
+              message_id: turn.messageId || undefined,
+              card_kind: "patch",
+            }),
+          });
+          const json = await res.json().catch(() => null);
+          if (!res.ok || !json?.ok) throw new Error(json?.message || "Could not undo added questions.");
+          const msg = String(json.message || "Removed inserted questions.");
+          patchTurn(turnId, (t) => ({ ...t, patchState: "undone", patchUndo: null, patchHref: undefined, doneMsg: msg }));
+          showCtToast(msg, "ok");
+          if (pageBinding?.mode === "live" && pageBinding.onReloadQuestions) {
+            await pageBinding.onReloadQuestions();
+          } else {
+            router.refresh();
+          }
+        } catch (err: unknown) {
+          showCtToast((err as Error)?.message || "Undo failed.", "bad");
         }
         return;
       }
@@ -1231,6 +2194,7 @@ export function GlobalCopilotDrawer() {
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.ok) throw new Error(json?.message || "Could not undo changes.");
         patchTurn(turnId, (t) => ({ ...t, patchState: "undone", patchUndo: null }));
+        persistCardState(turn.messageId, "patch", "undone", 0, "Changes undone.");
         showCtToast("Undid question changes.", "ok");
         if (pageBinding?.mode === "live" && pageBinding.examId === undo.examId && pageBinding.onReloadQuestions) {
           await pageBinding.onReloadQuestions();
@@ -1241,7 +2205,7 @@ export function GlobalCopilotDrawer() {
         showCtToast((err as Error)?.message || "Undo failed.", "bad");
       }
     },
-    [pageBinding, patchTurn, router]
+    [pageBinding, patchTurn, persistCardState, router]
   );
 
   // Never mount Copilot on Student or Auth pages (where OfflineShell is absent)
@@ -1253,7 +2217,12 @@ export function GlobalCopilotDrawer() {
       : pageBinding?.mode === "live"
       ? "exam_questions"
       : routeCtx.page_type;
-  const starters = getContextStarters(shellMeta.role, activePageType, Boolean(pageBinding));
+  const starters = getContextStarters(shellMeta.role, activePageType, Boolean(pageBinding), profile);
+  const greetingName = extractGreetingName(profile?.display_name || shellMeta.username, shellMeta.firstName);
+  const profileSub = buildProfileSubtitle(profile);
+  const histGroups = groupThreadsByDate(threads);
+  const canSend = !uploading && (Boolean(input.trim()) || pendingAttachments.length > 0);
+  const speechOk = hasSpeechSupport();
 
   const drawerTree = (
     <div
@@ -1263,10 +2232,162 @@ export function GlobalCopilotDrawer() {
       data-docked="true"
       data-wide={wide ? "true" : "false"}
       data-busy={busy ? "true" : "false"}
+      data-has-turns={turns.length > 0 ? "true" : "false"}
     >
       <div className="ct-cop-scrim" onClick={() => setOpen(false)} />
-      <aside className="ct-cop-drawer" role="dialog" aria-modal="false" aria-label="CogniTara Copilot">
+      <aside
+        className="ct-cop-drawer"
+        role="dialog"
+        aria-modal="false"
+        aria-label="CogniTara Copilot"
+        onDragEnter={(e) => {
+          if (e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files")) {
+            e.preventDefault();
+            dragDepthRef.current += 1;
+            setDragging(true);
+          }
+        }}
+        onDragOver={(e) => {
+          if (dragDepthRef.current > 0) e.preventDefault();
+        }}
+        onDragLeave={() => {
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          dragDepthRef.current = 0;
+          setDragging(false);
+          if (e.dataTransfer?.files?.length) {
+            void handleFilesSelected(e.dataTransfer.files);
+          }
+        }}
+      >
+        {/* Living Monochrome Ambient Mesh */}
+        <div className="ct-cop-ambient" aria-hidden="true">
+          <span className="ct-cop-ambient__blob ct-cop-ambient__blob--1" />
+          <span className="ct-cop-ambient__blob ct-cop-ambient__blob--2" />
+          <span className="ct-cop-ambient__blob ct-cop-ambient__blob--3" />
+          <span className="ct-cop-ambient__grain" />
+        </div>
+
+        {/* Slide-in Gemini Chat History Drawer */}
+        <div
+          className="ct-cop-hist-scrim"
+          data-open={histOpen ? "true" : "false"}
+          onClick={() => setHistOpen(false)}
+        />
+        <section className="ct-cop-hist" data-open={histOpen ? "true" : "false"} aria-label="Chat history">
+          <div className="ct-cop-hist__head">
+            <span className="ct-cop-hist__title">Chat history</span>
+            <button
+              type="button"
+              className="ct-cop-iconbtn"
+              aria-label="Close history"
+              onClick={() => setHistOpen(false)}
+            >
+              <CopIcon name="close" sm />
+            </button>
+          </div>
+          <div className="ct-cop-hist__top">
+            <input
+              type="search"
+              className="ct-cop-hist__search"
+              placeholder="Search chats..."
+              aria-label="Search chats"
+              value={histQuery}
+              onChange={(e) => {
+                const v = e.target.value;
+                setHistQuery(v);
+                if (histSearchTimerRef.current) window.clearTimeout(histSearchTimerRef.current);
+                histSearchTimerRef.current = window.setTimeout(() => {
+                  void loadProfileAndThreads(v, false);
+                }, 220);
+              }}
+            />
+            <button type="button" className="ct-cop-hist__new" onClick={startNewChat}>
+              <CopIcon name="newChat" sm />
+              <span>New chat</span>
+            </button>
+          </div>
+          <div className="ct-cop-hist__list">
+            {histLoading && threads.length === 0 ? (
+              <div className="ct-cop-hist__empty">Loading conversations...</div>
+            ) : histGroups.length === 0 ? (
+              <div className="ct-cop-hist__empty">
+                {histQuery ? "No matching chats." : "Your chats will appear here."}
+              </div>
+            ) : (
+              histGroups.map((g) => (
+                <React.Fragment key={g.label}>
+                  <div className="ct-cop-hist__group">{g.label}</div>
+                  {g.items.map((th) => (
+                    <div
+                      key={th.id}
+                      className="ct-cop-hist__item"
+                      data-active={threadId === th.id ? "true" : "false"}
+                    >
+                      <button
+                        type="button"
+                        className="ct-cop-hist__item-btn"
+                        title={th.title}
+                        onClick={() => void openHistoryThread(th.id)}
+                      >
+                        {th.title || "New conversation"}
+                      </button>
+                      <div className="ct-cop-hist__item-acts">
+                        <button
+                          type="button"
+                          className="ct-cop-hist__act"
+                          data-active={th.pinned ? "true" : "false"}
+                          title={th.pinned ? "Unpin" : "Pin"}
+                          aria-label="Pin chat"
+                          onClick={() => void togglePinThread(th.id, th.pinned)}
+                        >
+                          <CopIcon name="pin" sm />
+                        </button>
+                        <button
+                          type="button"
+                          className="ct-cop-hist__act"
+                          title="Rename"
+                          aria-label="Rename chat"
+                          onClick={() => void renameHistoryThread(th.id, th.title)}
+                        >
+                          <CopIcon name="edit" sm />
+                        </button>
+                        <button
+                          type="button"
+                          className="ct-cop-hist__act"
+                          title="Delete"
+                          aria-label="Delete chat"
+                          onClick={() => void deleteHistoryThread(th.id)}
+                        >
+                          <CopIcon name="trash" sm />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </React.Fragment>
+              ))
+            )}
+          </div>
+        </section>
+
         <header className="ct-cop-dhead">
+          <button
+            type="button"
+            className="ct-cop-iconbtn"
+            title="Chat history"
+            aria-label="Chat history"
+            onClick={() => {
+              const next = !histOpen;
+              setHistOpen(next);
+              setPopOpen(false);
+              if (next) void loadProfileAndThreads(histQuery, !profile);
+            }}
+          >
+            <CopIcon name="menu" sm />
+          </button>
           <div className="ct-cop-dhead__brand">
             <CopilotEmblem size="md" state={busy ? "thinking" : emblemState} />
             <h2 className="ct-cop-dhead__title">Copilot</h2>
@@ -1319,9 +2440,10 @@ export function GlobalCopilotDrawer() {
                   </span>
                 ))}
                 <span className="ct-cop-greet__name">
-                  <span className="ct-cop-greet__name-txt">{shellMeta.firstName}?</span>
+                  <span className="ct-cop-greet__name-txt">{greetingName}?</span>
                 </span>
               </h3>
+              <p className="ct-cop-greet__sub">{profileSub}</p>
               <div className="ct-cop-starters">
                 {starters.map((st, si) => (
                   <button
@@ -1348,14 +2470,37 @@ export function GlobalCopilotDrawer() {
                 const isLast = tIdx === turns.length - 1;
                 const turnEmblem =
                   t.status === "thinking" ? "thinking" : isLast && emblemState === "done" ? "done" : "idle";
+                const mdToShow = t.streaming ? t.visibleMd || "" : t.reply_markdown || "";
+                const hasTable = t.status === "ready" && Boolean(extractMarkdownTablesCsv(t.reply_markdown));
+                const copied = copiedTurnId === t.id;
+                const speaking = speakingTurnId === t.id;
+                const exportOpen = exportTurnId === t.id;
+
                 return (
-                  <div className="ct-cop-turn" key={t.id} data-turn-id={t.id} data-enter="true">
+                  <div
+                    className="ct-cop-turn"
+                    key={t.id}
+                    data-turn-id={t.id}
+                    data-enter={t.historical ? undefined : "true"}
+                  >
+                    {t.attachmentsMeta && t.attachmentsMeta.length > 0 ? (
+                      <div className="ct-cop-turn-atts">
+                        {t.attachmentsMeta.map((a, ai) => (
+                          <span className="ct-cop-turn-att" key={ai}>
+                            <CopIcon name={a.kind === "image" ? "photo" : "file"} sm />
+                            {a.filename || "Attachment"}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                     <div className="ct-cop-user">{t.prompt}</div>
-                    <div className="ct-cop-ai" data-reveal={t.status === "thinking" ? undefined : "true"}>
+                    <div
+                      className="ct-cop-ai"
+                      data-reveal={t.status === "thinking" || t.historical || t.streaming ? undefined : "true"}
+                    >
                       <div className="ct-cop-ai__head">
                         <CopilotEmblem size="sm" state={turnEmblem} />
                         <span className="ct-cop-ai__who">Copilot</span>
-                        {t.provider_label ? <span className="ct-cop-ai__src">{t.provider_label}</span> : null}
                       </div>
 
                       {t.status === "thinking" ? (
@@ -1411,153 +2556,320 @@ export function GlobalCopilotDrawer() {
                             </details>
                           ) : null}
 
-                          {t.reply_markdown ? <CopilotMarkdown content={t.reply_markdown} /> : null}
-
-                          {t.question_patch ? (
-                            <QuestionPatchBlock
-                              turn={t}
-                              onToggleAll={(nextAll) =>
-                                patchTurn(t.id, (cur) => ({
-                                  ...cur,
-                                  selected: (cur.question_patch?.ops || []).map(() => nextAll),
-                                }))
-                              }
-                              onToggleOne={(opIdx, checked) =>
-                                patchTurn(t.id, (cur) => {
-                                  const nextSel = [...(cur.selected || (cur.question_patch?.ops || []).map(() => true))];
-                                  nextSel[opIdx] = checked;
-                                  return { ...cur, selected: nextSel };
-                                })
-                              }
-                              onDiscard={() => patchTurn(t.id, (cur) => ({ ...cur, patchState: "discarded" }))}
-                              onApply={() => void handleApplyPatch(t.id)}
-                              onUndo={() => void handleUndoPatch(t.id)}
+                          {mdToShow ? (
+                            <CopilotMarkdown
+                              content={mdToShow}
+                              streaming={Boolean(t.streaming)}
+                              onClick={t.streaming ? () => finishStreamImmediately(t.id) : undefined}
                             />
                           ) : null}
 
-                          {t.actions.length > 0 ? (
-                            <div className="ct-cop-actions">
-                              {t.actions.map((a, aIdx) => {
-                                if (a.action_type === "navigate") {
-                                  const navHref = safeRelativeHref(a.params?.href || a.href) || "/";
-                                  return (
-                                    <div className="ct-cop-action" key={aIdx}>
-                                      <div className="ct-cop-action__done">
-                                        <span className="ct-cop-action__title">{a.title || "Open page"}</span>
-                                        <Link className="ct-cop-btn" href={navHref}>
-                                          Open <CopIcon name="arrowRight" sm />
-                                        </Link>
-                                      </div>
-                                    </div>
-                                  );
-                                }
-                                if (a.state === "done") {
-                                  const doneHref = safeRelativeHref(a.href);
-                                  return (
-                                    <div className="ct-cop-action" key={aIdx}>
-                                      <div className="ct-cop-action__done">
-                                        <div className="ct-cop-action__done-left">
-                                          <span className="ct-cop-done__dot">
-                                            <CopIcon name="check" sm />
-                                          </span>
-                                          <span>{a.resultMsg || "Done."}</span>
-                                        </div>
-                                        <div style={{ display: "flex", gap: 6 }}>
-                                          {doneHref ? (
-                                            <Link className="ct-cop-btn" href={doneHref}>
-                                              Open
-                                            </Link>
-                                          ) : null}
-                                          {a.undo_payload ? (
-                                            <button
-                                              type="button"
-                                              className="ct-cop-btn"
-                                              onClick={() => void handleUndoAction(t.id, aIdx)}
-                                            >
-                                              <CopIcon name="undo" sm />
-                                              Undo
-                                            </button>
-                                          ) : null}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                }
-                                if (a.state === "undone" || a.state === "cancelled") {
-                                  return (
-                                    <div className="ct-cop-note" key={aIdx}>
-                                      <span>
-                                        {a.state === "undone"
-                                          ? a.resultMsg || "Action undone."
-                                          : `Cancelled: ${a.title}`}
-                                      </span>
-                                    </div>
-                                  );
-                                }
-                                return (
-                                  <div
-                                    className="ct-cop-action"
-                                    key={aIdx}
-                                    data-cautionary={a.cautionary ? "true" : "false"}
-                                  >
-                                    <div className="ct-cop-action__head">
-                                      <h4 className="ct-cop-action__title">{a.title}</h4>
-                                      {a.cautionary ? <span className="ct-cop-action__tag">Cannot undo</span> : null}
-                                    </div>
-                                    {a.details && a.details.length > 0 ? (
-                                      <ul className="ct-cop-action__details">
-                                        {a.details.map((d, di) => (
-                                          <li key={di}>{d}</li>
-                                        ))}
-                                      </ul>
-                                    ) : null}
-                                    {a.errorMsg ? (
-                                      <div className="ct-cop-note ct-cop-note--err">{a.errorMsg}</div>
-                                    ) : null}
-                                    <div className="ct-cop-action__foot">
-                                      <button
-                                        type="button"
-                                        className="ct-cop-btn ct-cop-btn--ghost"
-                                        onClick={() =>
-                                          patchTurn(t.id, (cur) => ({
-                                            ...cur,
-                                            actions: cur.actions.map((x, xi) =>
-                                              xi === aIdx ? { ...x, state: "cancelled" } : x
-                                            ),
-                                          }))
-                                        }
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="ct-cop-btn ct-cop-btn--primary"
-                                        disabled={a.state === "running"}
-                                        onClick={() => void handleConfirmAction(t.id, aIdx)}
-                                      >
-                                        <CopIcon name="check" sm />
-                                        {a.state === "running" ? "Running..." : "Confirm"}
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : null}
+                          {!t.streaming ? (
+                            <>
+                              {t.question_patch ? (
+                                <QuestionPatchBlock
+                                  turn={t}
+                                  profile={profile}
+                                  onTargetChange={(updater) =>
+                                    patchTurn(t.id, (cur) => ({
+                                      ...cur,
+                                      targetChoice: updater(
+                                        cur.targetChoice || buildDefaultTargetChoice(cur.question_patch, profile)
+                                      ),
+                                    }))
+                                  }
+                                  onToggleAll={(nextAll) =>
+                                    patchTurn(t.id, (cur) => ({
+                                      ...cur,
+                                      selected: (cur.question_patch?.ops || []).map(() => nextAll),
+                                    }))
+                                  }
+                                  onToggleOne={(opIdx, checked) =>
+                                    patchTurn(t.id, (cur) => {
+                                      const nextSel = [
+                                        ...(cur.selected || (cur.question_patch?.ops || []).map(() => true)),
+                                      ];
+                                      nextSel[opIdx] = checked;
+                                      return { ...cur, selected: nextSel };
+                                    })
+                                  }
+                                  onDiscard={() => {
+                                    patchTurn(t.id, (cur) => ({ ...cur, patchState: "discarded" }));
+                                    persistCardState(t.messageId, "patch", "cancelled", 0, "Changes discarded.");
+                                  }}
+                                  onApply={() => void handleApplyPatch(t.id)}
+                                  onUndo={() => void handleUndoPatch(t.id)}
+                                />
+                              ) : null}
 
-                          {isLast && t.followups.length > 0 ? (
-                            <div className="ct-cop-followups">
-                              {t.followups.slice(0, 2).map((f) => (
-                                <button
-                                  key={f}
-                                  type="button"
-                                  className="ct-cop-followup"
-                                  onClick={() => void sendPrompt(f)}
-                                >
-                                  {f}
-                                </button>
-                              ))}
-                            </div>
+                              {t.actions.length > 0 ? (
+                                <div className="ct-cop-actions">
+                                  {t.actions.map((a, aIdx) => {
+                                    if (a.action_type === "navigate") {
+                                      const navHref = safeRelativeHref(a.params?.href || a.href);
+                                      if (!navHref) return null;
+                                      return (
+                                        <div className="ct-cop-action" key={aIdx}>
+                                          <div className="ct-cop-action__done">
+                                            <span className="ct-cop-action__title">{a.title || "Open page"}</span>
+                                            <Link className="ct-cop-btn" href={navHref}>
+                                              Open <CopIcon name="arrowRight" sm />
+                                            </Link>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    if (t.historical) {
+                                      const stLbl =
+                                        a.state === "applied" || a.state === "done"
+                                          ? "Applied"
+                                          : a.state === "undone"
+                                          ? "Undone"
+                                          : a.state === "cancelled"
+                                          ? "Cancelled"
+                                          : "Historical action";
+                                      return (
+                                        <div className="ct-cop-action ct-cop-action--readonly" key={aIdx}>
+                                          <div className="ct-cop-action__done">
+                                            <span className="ct-cop-action__title">{a.resultMsg || a.title}</span>
+                                            <span className="ct-cop-readonly-pill">{stLbl}</span>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    if (a.state === "done") {
+                                      const doneHref = safeRelativeHref(a.href);
+                                      return (
+                                        <div className="ct-cop-action" key={aIdx}>
+                                          <div className="ct-cop-action__done">
+                                            <div className="ct-cop-action__done-left">
+                                              <span className="ct-cop-done__dot">
+                                                <CopIcon name="check" sm />
+                                              </span>
+                                              <span>{a.resultMsg || "Done."}</span>
+                                            </div>
+                                            <div style={{ display: "flex", gap: 6 }}>
+                                              {doneHref ? (
+                                                <Link className="ct-cop-btn" href={doneHref}>
+                                                  Open
+                                                </Link>
+                                              ) : null}
+                                              {a.undo_payload ? (
+                                                <button
+                                                  type="button"
+                                                  className="ct-cop-btn"
+                                                  onClick={() => void handleUndoAction(t.id, aIdx)}
+                                                >
+                                                  <CopIcon name="undo" sm />
+                                                  Undo
+                                                </button>
+                                              ) : null}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    if (a.state === "undone" || a.state === "cancelled") {
+                                      return (
+                                        <div className="ct-cop-note" key={aIdx}>
+                                          <span>
+                                            {a.state === "undone"
+                                              ? a.resultMsg || "Action undone."
+                                              : `Cancelled: ${a.title}`}
+                                          </span>
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <div
+                                        className="ct-cop-action"
+                                        key={aIdx}
+                                        data-cautionary={a.cautionary ? "true" : "false"}
+                                      >
+                                        <div className="ct-cop-action__head">
+                                          <h4 className="ct-cop-action__title">{a.title}</h4>
+                                          {a.cautionary ? (
+                                            <span className="ct-cop-action__tag">Cannot undo</span>
+                                          ) : null}
+                                        </div>
+                                        {a.details && a.details.length > 0 ? (
+                                          <ul className="ct-cop-action__details">
+                                            {a.details.map((d, di) => (
+                                              <li key={di}>{d}</li>
+                                            ))}
+                                          </ul>
+                                        ) : null}
+                                        {a.errorMsg ? (
+                                          <div className="ct-cop-note ct-cop-note--err">{a.errorMsg}</div>
+                                        ) : null}
+                                        <div className="ct-cop-action__foot">
+                                          <button
+                                            type="button"
+                                            className="ct-cop-btn ct-cop-btn--ghost"
+                                            onClick={() => {
+                                              patchTurn(t.id, (cur) => ({
+                                                ...cur,
+                                                actions: cur.actions.map((x, xi) =>
+                                                  xi === aIdx ? { ...x, state: "cancelled" } : x
+                                                ),
+                                              }));
+                                              persistCardState(
+                                                t.messageId,
+                                                "action",
+                                                "cancelled",
+                                                aIdx,
+                                                `Cancelled: ${a.title}`
+                                              );
+                                            }}
+                                          >
+                                            Cancel
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="ct-cop-btn ct-cop-btn--primary"
+                                            disabled={a.state === "running"}
+                                            onClick={() => void handleConfirmAction(t.id, aIdx)}
+                                          >
+                                            <CopIcon name="check" sm />
+                                            {a.state === "running" ? "Running..." : "Confirm"}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : null}
+
+                              {t.closing_question ? (
+                                <p className="ct-cop-closing-q">
+                                  {renderInlineNodes(t.closing_question, `cq-${t.id}`)}
+                                </p>
+                              ) : null}
+
+                              {t.reply_markdown ? (
+                                <div className="ct-cop-toolbar" role="toolbar" aria-label="Reply actions">
+                                  <button
+                                    type="button"
+                                    className="ct-cop-tbtn"
+                                    data-active={t.feedback === "up" ? "true" : "false"}
+                                    title="Good response"
+                                    aria-label="Good response"
+                                    onClick={() => void handleFeedback(t.id, "up")}
+                                  >
+                                    <CopIcon name="thumbUp" sm />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ct-cop-tbtn"
+                                    data-active={t.feedback === "down" ? "true" : "false"}
+                                    title="Bad response"
+                                    aria-label="Bad response"
+                                    onClick={() => void handleFeedback(t.id, "down")}
+                                  >
+                                    <CopIcon name="thumbDown" sm />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ct-cop-tbtn"
+                                    disabled={busy}
+                                    title="Regenerate response"
+                                    aria-label="Regenerate response"
+                                    onClick={() => void sendPrompt(t.prompt, t)}
+                                  >
+                                    <CopIcon name="regen" sm />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ct-cop-tbtn"
+                                    data-active={copied ? "true" : "false"}
+                                    title={copied ? "Copied" : "Copy response"}
+                                    aria-label="Copy response"
+                                    onClick={() => {
+                                      void copyTextToClipboard(t.reply_markdown);
+                                      setCopiedTurnId(t.id);
+                                      window.setTimeout(() => {
+                                        setCopiedTurnId((cur) => (cur === t.id ? null : cur));
+                                      }, 1600);
+                                    }}
+                                  >
+                                    <CopIcon name={copied ? "check" : "copy"} sm />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ct-cop-tbtn"
+                                    data-active={exportOpen ? "true" : "false"}
+                                    title="Export reply"
+                                    aria-label="Export reply"
+                                    onClick={() => setExportTurnId((cur) => (cur === t.id ? null : t.id))}
+                                  >
+                                    <CopIcon name="download" sm />
+                                  </button>
+                                  {speechOk ? (
+                                    <button
+                                      type="button"
+                                      className="ct-cop-tbtn ct-cop-tbtn--speak"
+                                      data-speaking={speaking ? "true" : "false"}
+                                      title={speaking ? "Stop reading" : "Read aloud"}
+                                      aria-label="Read aloud"
+                                      onClick={() => handleToggleSpeak(t)}
+                                    >
+                                      <CopIcon name="volume" sm />
+                                    </button>
+                                  ) : null}
+                                  {exportOpen ? (
+                                    <div className="ct-cop-export-pop" role="menu">
+                                      <button
+                                        type="button"
+                                        className="ct-cop-pop__item"
+                                        onClick={() => {
+                                          setExportTurnId(null);
+                                          downloadBlob(
+                                            "copilot-reply.md",
+                                            t.reply_markdown,
+                                            "text/markdown;charset=utf-8"
+                                          );
+                                        }}
+                                      >
+                                        <CopIcon name="file" sm />
+                                        <span>Download Markdown (.md)</span>
+                                      </button>
+                                      {hasTable ? (
+                                        <button
+                                          type="button"
+                                          className="ct-cop-pop__item"
+                                          onClick={() => {
+                                            setExportTurnId(null);
+                                            const csv = extractMarkdownTablesCsv(t.reply_markdown);
+                                            if (csv) downloadBlob("copilot-table.csv", csv, "text/csv;charset=utf-8");
+                                          }}
+                                        >
+                                          <CopIcon name="chart" sm />
+                                          <span>Download Table (.csv)</span>
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              ) : null}
+
+                              {isLast && t.followups.length > 0 ? (
+                                <div className="ct-cop-followups--gemini">
+                                  {t.followups.slice(0, 3).map((f) => (
+                                    <button
+                                      key={f}
+                                      type="button"
+                                      className="ct-cop-followup--reply"
+                                      onClick={() => void sendPrompt(f)}
+                                    >
+                                      <span className="ct-cop-followup__arr" aria-hidden="true">
+                                        &#8627;
+                                      </span>
+                                      <span>{f}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </>
                           ) : null}
                         </>
                       )}
@@ -1570,13 +2882,56 @@ export function GlobalCopilotDrawer() {
         </div>
 
         <div className="ct-cop-foot" ref={footRef}>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files?.length) void handleFilesSelected(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,.xlsx,.csv,.txt"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files?.length) void handleFilesSelected(e.target.files);
+              e.target.value = "";
+            }}
+          />
+
           {popOpen ? (
             <div className="ct-cop-pop" role="menu">
-              <div className="ct-cop-pop__meta">
-                Context:{" "}
-                {contextChipLabel ||
-                  `${shellMeta.role === "admin" ? "Admin" : "Teacher"} · ${shellMeta.schoolName}`}
-              </div>
+              <div className="ct-cop-pop__group">Attach</div>
+              <button
+                type="button"
+                className="ct-cop-pop__item"
+                onClick={() => {
+                  setPopOpen(false);
+                  photoInputRef.current?.click();
+                }}
+              >
+                <CopIcon name="photo" sm />
+                <span>Upload photo or take picture</span>
+              </button>
+              <button
+                type="button"
+                className="ct-cop-pop__item"
+                onClick={() => {
+                  setPopOpen(false);
+                  fileInputRef.current?.click();
+                }}
+              >
+                <CopIcon name="file" sm />
+                <span>Upload file (PDF, DOCX, XLSX, CSV, TXT)</span>
+              </button>
+              <div className="ct-cop-pop__div" />
+              <div className="ct-cop-pop__group">Quick prompts</div>
               {starters.map((st) => (
                 <button
                   key={st.label}
@@ -1591,12 +2946,54 @@ export function GlobalCopilotDrawer() {
             </div>
           ) : null}
 
+          {pendingAttachments.length > 0 || uploading ? (
+            <div className="ct-cop-att-strip">
+              {pendingAttachments.map((att, idx) => {
+                const sub = att.local_questions.length
+                  ? `${att.local_questions.length} Qs ready`
+                  : att.kind === "image"
+                  ? "Image"
+                  : att.kind.toUpperCase();
+                return (
+                  <div className="ct-cop-att-chip" key={`${att.filename}-${idx}`}>
+                    {att.images[0] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="ct-cop-att-thumb" src={att.images[0]} alt="" />
+                    ) : (
+                      <span className="ct-cop-att-ico">
+                        <CopIcon name={att.kind === "image" ? "photo" : "file"} sm />
+                      </span>
+                    )}
+                    <div className="ct-cop-att-chip__body">
+                      <span className="ct-cop-att-chip__name">{att.filename}</span>
+                      <span className="ct-cop-att-chip__meta">{sub}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="ct-cop-att-chip__x"
+                      aria-label="Remove attachment"
+                      onClick={() => setPendingAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <CopIcon name="close" sm />
+                    </button>
+                  </div>
+                );
+              })}
+              {uploading ? (
+                <div className="ct-cop-att-chip">
+                  <span className="ct-cop-think__spin" />
+                  <span className="ct-cop-att-chip__name">Reading file...</span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="ct-cop-capsule">
             <button
               type="button"
               className="ct-cop-plusbtn"
-              title="Quick prompts & context"
-              aria-label="Quick prompts"
+              title="Attach photo, file, or quick prompt"
+              aria-label="Attach or quick prompts"
               aria-expanded={popOpen}
               onClick={() => setPopOpen((v) => !v)}
             >
@@ -1612,7 +3009,22 @@ export function GlobalCopilotDrawer() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  if (!busy) void sendPrompt(input);
+                  if (!busy && canSend) void sendPrompt(input);
+                }
+              }}
+              onPaste={(e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                const imgs: File[] = [];
+                for (let i = 0; i < items.length; i++) {
+                  if (items[i].kind === "file" && items[i].type?.startsWith("image/")) {
+                    const f = items[i].getAsFile();
+                    if (f) imgs.push(f);
+                  }
+                }
+                if (imgs.length) {
+                  e.preventDefault();
+                  void handleFilesSelected(imgs);
                 }
               }}
               placeholder="Ask Copilot anything..."
@@ -1634,7 +3046,7 @@ export function GlobalCopilotDrawer() {
                 id="ctCopSendBtn"
                 className="ct-cop-send"
                 aria-label="Send message"
-                disabled={!input.trim()}
+                disabled={!canSend}
                 onClick={() => void sendPrompt(input)}
               >
                 <CopIcon name="send" />
@@ -1643,6 +3055,14 @@ export function GlobalCopilotDrawer() {
           </div>
           <p className="ct-cop-disclaimer">Copilot can make mistakes. Actions wait for your confirmation.</p>
         </div>
+
+        {dragging ? (
+          <div className="ct-cop-dropzone">
+            <CopIcon name="file" />
+            <span>Drop photo or exam file to attach</span>
+            <span className="ct-cop-dropzone__sub">PNG, JPG, WEBP, PDF, DOCX, XLSX, CSV, TXT</span>
+          </div>
+        ) : null}
       </aside>
     </div>
   );
@@ -1651,11 +3071,13 @@ export function GlobalCopilotDrawer() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Question Patch Sub-Component                                               */
+/* Question Patch Sub-Component (with Target Exam/Section Picker & Read-Only) */
 /* -------------------------------------------------------------------------- */
 
 function QuestionPatchBlock({
   turn,
+  profile,
+  onTargetChange,
   onToggleAll,
   onToggleOne,
   onDiscard,
@@ -1663,6 +3085,8 @@ function QuestionPatchBlock({
   onUndo,
 }: {
   turn: CopilotTurn;
+  profile: ActorProfile | null;
+  onTargetChange: (updater: (prev: TargetChoice) => TargetChoice) => void;
   onToggleAll: (nextAll: boolean) => void;
   onToggleOne: (idx: number, checked: boolean) => void;
   onDiscard: () => void;
@@ -1680,7 +3104,18 @@ function QuestionPatchBlock({
   const ops = qp.ops || [];
   const sel = turn.selected || ops.map(() => true);
   const selCount = sel.filter(Boolean).length;
-  const targetTitle = `${qp.exam_name ? `${qp.exam_name} · ` : ""}${qp.section_name || "Questions"}`;
+  const isAddCard = isUploadAddPatch(qp);
+  const targetTitle = isAddCard
+    ? "Review extracted questions"
+    : `${qp.exam_name ? `${qp.exam_name} \u00b7 ` : ""}${qp.section_name || "Questions"}`;
+
+  const exams = profile?.accessible_exams || [];
+  const tc = turn.targetChoice || buildDefaultTargetChoice(qp, profile);
+  const selectedExam = exams.find((e) => String(e.id) === tc.examId);
+  const sections = selectedExam?.sections || [];
+  const classOpts = profile?.assigned_classes || [];
+
+  const doneHref = safeRelativeHref(turn.patchHref);
 
   return (
     <>
@@ -1742,7 +3177,29 @@ function QuestionPatchBlock({
       ) : null}
 
       {ops.length > 0 ? (
-        turn.patchState === "applied" ? (
+        turn.historical ? (
+          <div className="ct-cop-card ct-cop-card--readonly">
+            <div className="ct-cop-card__head">
+              <div>
+                <div className="ct-cop-card__title">
+                  {qp.summary || `${ops.length} question ${ops.length === 1 ? "change" : "changes"}`}
+                </div>
+                <div className="ct-cop-card__sub">
+                  {turn.doneMsg || `${qp.exam_name ? `${qp.exam_name} \u00b7 ` : ""}${qp.section_name || "Questions"}`}
+                </div>
+              </div>
+              <span className="ct-cop-readonly-pill">
+                {turn.patchState === "applied"
+                  ? "Applied"
+                  : turn.patchState === "undone"
+                  ? "Undone"
+                  : turn.patchState === "cancelled" || turn.patchState === "discarded"
+                  ? "Cancelled"
+                  : "Historical proposal"}
+              </span>
+            </div>
+          </div>
+        ) : turn.patchState === "applied" ? (
           <div className="ct-cop-done">
             <div className="ct-cop-done__left">
               <span className="ct-cop-done__dot">
@@ -1750,23 +3207,37 @@ function QuestionPatchBlock({
               </span>
               <span>{turn.doneMsg || "Applied changes."}</span>
             </div>
-            {turn.patchUndo ? (
-              <button type="button" className="ct-cop-btn" onClick={onUndo}>
-                <CopIcon name="undo" sm />
-                Undo
-              </button>
-            ) : null}
+            <div style={{ display: "flex", gap: 6 }}>
+              {doneHref ? (
+                <Link className="ct-cop-btn" href={doneHref}>
+                  Open
+                </Link>
+              ) : null}
+              {turn.patchUndo ? (
+                <button type="button" className="ct-cop-btn" onClick={onUndo}>
+                  <CopIcon name="undo" sm />
+                  Undo
+                </button>
+              ) : null}
+            </div>
           </div>
-        ) : turn.patchState === "undone" || turn.patchState === "discarded" ? (
+        ) : turn.patchState === "undone" || turn.patchState === "discarded" || turn.patchState === "cancelled" ? (
           <div className="ct-cop-note">
-            <span>{turn.patchState === "undone" ? "Changes undone." : "Changes discarded."}</span>
+            <span>{turn.patchState === "undone" ? turn.doneMsg || "Changes undone." : "Changes discarded."}</span>
           </div>
         ) : (
           <div className="ct-cop-card" role="group" aria-label="Proposed question changes">
             <div className="ct-cop-card__head">
               <div>
                 <div className="ct-cop-card__title">
-                  {ops.length} {ops.length === 1 ? "proposed change" : "proposed changes"}
+                  {ops.length}{" "}
+                  {isAddCard
+                    ? ops.length === 1
+                      ? "extracted question"
+                      : "extracted questions"
+                    : ops.length === 1
+                    ? "proposed change"
+                    : "proposed changes"}
                 </div>
                 <div className="ct-cop-card__sub">{targetTitle}</div>
               </div>
@@ -1778,6 +3249,108 @@ function QuestionPatchBlock({
                 {selCount === ops.length ? "Clear all" : "Select all"}
               </button>
             </div>
+
+            {isAddCard ? (
+              <div className="ct-cop-target">
+                <div className="ct-cop-target__row">
+                  <label className="ct-cop-target__label">
+                    Target exam
+                    <select
+                      className="ct-cop-target__select"
+                      value={tc.examId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const found = exams.find((x) => String(x.id) === nextId);
+                        onTargetChange((prev) => ({
+                          ...prev,
+                          examId: nextId,
+                          sectionId: found?.sections?.[0] ? String(found.sections[0].id) : "",
+                        }));
+                      }}
+                    >
+                      {exams.map((ex) => (
+                        <option key={ex.id} value={String(ex.id)}>
+                          {ex.name} ({ex.class_name})
+                        </option>
+                      ))}
+                      <option value="__new__">+ Create new exam...</option>
+                    </select>
+                  </label>
+
+                  {tc.examId !== "__new__" ? (
+                    <label className="ct-cop-target__label">
+                      Section
+                      <select
+                        className="ct-cop-target__select"
+                        value={tc.sectionId}
+                        onChange={(e) => onTargetChange((prev) => ({ ...prev, sectionId: e.target.value }))}
+                      >
+                        {sections.length > 0 ? (
+                          sections.map((sec) => (
+                            <option key={sec.id} value={String(sec.id)}>
+                              {sec.name}
+                            </option>
+                          ))
+                        ) : (
+                          <option value="">Section A</option>
+                        )}
+                      </select>
+                    </label>
+                  ) : null}
+                </div>
+
+                {tc.examId === "__new__" ? (
+                  <div className="ct-cop-target__new">
+                    <label className="ct-cop-target__label ct-cop-target__new-full">
+                      New exam name
+                      <input
+                        type="text"
+                        className="ct-cop-target__input"
+                        value={tc.newName}
+                        placeholder="e.g. SS 2 Physics Midterm"
+                        onChange={(e) => onTargetChange((prev) => ({ ...prev, newName: e.target.value }))}
+                      />
+                    </label>
+                    <label className="ct-cop-target__label">
+                      Class
+                      {classOpts.length > 0 ? (
+                        <select
+                          className="ct-cop-target__select"
+                          value={tc.newClass}
+                          onChange={(e) => onTargetChange((prev) => ({ ...prev, newClass: e.target.value }))}
+                        >
+                          {classOpts.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          className="ct-cop-target__input"
+                          value={tc.newClass}
+                          placeholder="SS 2"
+                          onChange={(e) => onTargetChange((prev) => ({ ...prev, newClass: e.target.value }))}
+                        />
+                      )}
+                    </label>
+                    <label className="ct-cop-target__label">
+                      Duration (mins)
+                      <input
+                        type="number"
+                        min={5}
+                        max={240}
+                        className="ct-cop-target__input"
+                        value={tc.newDuration}
+                        onChange={(e) => onTargetChange((prev) => ({ ...prev, newDuration: e.target.value }))}
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="ct-cop-card__list">
               {ops.map((op, idx) => {
                 const on = sel[idx] !== false;
@@ -1799,7 +3372,11 @@ function QuestionPatchBlock({
                     />
                     <span className="ct-cop-change__body">
                       <span className="ct-cop-change__meta">
-                        {op.op !== "add" ? <span className="ct-cop-qtag">Q{op.index}</span> : null}
+                        {op.op !== "add" ? (
+                          <span className="ct-cop-qtag">Q{op.index}</span>
+                        ) : (
+                          <span className="ct-cop-qtag">#{idx + 1}</span>
+                        )}
                         <span className="ct-cop-kind">{kindLbl}</span>
                       </span>
                       {op.reason ? (
@@ -1873,7 +3450,9 @@ function QuestionPatchBlock({
                 >
                   <CopIcon name="check" sm />
                   {turn.patchState === "applying"
-                    ? "Applying..."
+                    ? "Saving..."
+                    : isAddCard
+                    ? `Add ${selCount} ${selCount === 1 ? "question" : "questions"}`
                     : `Apply ${selCount} ${selCount === 1 ? "change" : "changes"}`}
                 </button>
               </div>
