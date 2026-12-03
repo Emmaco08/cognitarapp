@@ -2,22 +2,70 @@
 Flask Blueprint for the CogniTara Global Agentic Copilot (Offline Studio).
 
 Routes:
-  - POST /api/copilot/chat     (NDJSON live status stream or plain JSON, Teacher & Admin only)
-  - POST /api/copilot/execute  (Executes confirmed write actions or Undo, Teacher & Admin only)
+  - GET  /api/copilot/profile              (Personalized actor profile, Teacher & Admin only)
+  - GET  /api/copilot/threads              (List/search user's own Copilot threads)
+  - POST /api/copilot/threads              (Create a new Copilot thread)
+  - GET  /api/copilot/threads/<thread_id>  (Load owned thread + messages)
+  - PATCH /api/copilot/threads/<thread_id> (Rename / pin owned thread)
+  - DELETE /api/copilot/threads/<thread_id>(Delete owned thread)
+  - POST /api/copilot/feedback             (Save thumbs up/down on owned message)
+  - POST /api/copilot/chat                 (NDJSON live status stream or plain JSON, Teacher & Admin only)
+  - POST /api/copilot/execute              (Executes confirmed write actions or Undo, Teacher & Admin only)
 """
 
 from __future__ import annotations
 
 import json
-from typing import Optional
+import time
+from collections import defaultdict
+from typing import Dict, List, Optional
+from urllib.parse import urlparse
 
 from flask import Blueprint, Response, jsonify, request, session, stream_with_context
 
 from cognitara.database.connection import get_db_connection
 from cognitara.services.ai_agent_copilot import run_agent_copilot_stream
+from cognitara.services.copilot_history import (
+    append_or_replace_message,
+    create_thread,
+    delete_thread,
+    get_thread_with_messages,
+    list_threads,
+    update_message_card_state,
+    update_message_feedback,
+    update_thread,
+    verify_thread_owner,
+)
 from cognitara.services.copilot_tools import ActorContext, build_actor_profile, execute_write_action
 
 copilot_bp = Blueprint("copilot", __name__)
+
+_WRITE_RATE_BUCKETS: Dict[str, List[float]] = defaultdict(list)
+
+
+def _check_same_origin() -> bool:
+    """Reject cross-origin mutating requests when an Origin header is supplied."""
+    origin = str(request.headers.get("Origin") or "").strip()
+    if not origin:
+        return True
+    try:
+        parsed = urlparse(origin)
+        req_host = str(request.host or "").lower()
+        orig_host = str(parsed.netloc or "").lower()
+        return bool(orig_host) and orig_host == req_host
+    except Exception:
+        return False
+
+
+def _allow_rate(bucket_key: str, limit: int, window_sec: int = 60) -> bool:
+    now = time.monotonic()
+    hits = [t for t in _WRITE_RATE_BUCKETS[bucket_key] if now - t < window_sec]
+    if len(hits) >= limit:
+        _WRITE_RATE_BUCKETS[bucket_key] = hits
+        return False
+    hits.append(now)
+    _WRITE_RATE_BUCKETS[bucket_key] = hits
+    return True
 
 
 def _resolve_session_actor(conn) -> Optional[ActorContext]:
@@ -52,15 +100,24 @@ def _is_student_session() -> bool:
     )
 
 
+def _require_copilot_actor(conn, *, check_origin: bool = False):
+    if _is_student_session():
+        return None, (jsonify({"ok": False, "error": "forbidden", "message": "Copilot is only available to teachers and administrators."}), 403)
+    if check_origin and not _check_same_origin():
+        return None, (jsonify({"ok": False, "error": "forbidden", "message": "Cross-origin Copilot request blocked."}), 403)
+    actor = _resolve_session_actor(conn)
+    if not actor:
+        return None, (jsonify({"ok": False, "error": "unauthorized", "message": "Sign in as a teacher or administrator."}), 401)
+    return actor, None
+
+
 @copilot_bp.route("/api/copilot/profile", methods=["GET"])
 def api_copilot_profile():
-    if _is_student_session():
-        return jsonify({"ok": False, "error": "forbidden", "message": "Copilot is only available to teachers and administrators."}), 403
     conn = get_db_connection()
     try:
-        actor = _resolve_session_actor(conn)
-        if not actor:
-            return jsonify({"ok": False, "error": "unauthorized", "message": "Sign in as a teacher or administrator."}), 401
+        actor, err = _require_copilot_actor(conn)
+        if err:
+            return err
         profile = build_actor_profile(conn, actor)
         return jsonify({"ok": True, "profile": profile}), 200
     finally:
@@ -70,30 +127,164 @@ def api_copilot_profile():
             pass
 
 
+@copilot_bp.route("/api/copilot/threads", methods=["GET", "POST"])
+def api_copilot_threads():
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn, check_origin=(request.method == "POST"))
+        if err:
+            return err
+        if request.method == "GET":
+            q = str(request.args.get("q") or "").strip()
+            threads = list_threads(conn, actor, query=q)
+            out = {"ok": True, "threads": threads}
+            if str(request.args.get("include_profile") or "").strip() in ("1", "true", "yes"):
+                out["profile"] = build_actor_profile(conn, actor)
+            return jsonify(out), 200
+
+        if not _allow_rate(f"th_write:{actor.role}:{actor.user_id}", limit=60, window_sec=60):
+            return jsonify({"ok": False, "error": "rate_limited", "message": "Too many thread requests. Wait a moment."}), 429
+        body = request.get_json(silent=True) or {}
+        title = str(body.get("title") or "").strip()
+        thread = create_thread(conn, actor, title=title)
+        return jsonify({"ok": True, "thread": thread}), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+@copilot_bp.route("/api/copilot/threads/<thread_id>", methods=["GET", "PATCH", "DELETE"])
+def api_copilot_thread_detail(thread_id: str):
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn, check_origin=(request.method != "GET"))
+        if err:
+            return err
+        if request.method == "GET":
+            data = get_thread_with_messages(conn, actor, thread_id)
+            if not data:
+                return jsonify({"ok": False, "error": "not_found", "message": "Conversation not found."}), 404
+            return jsonify({"ok": True, "thread": data["thread"], "messages": data["messages"]}), 200
+
+        if not _allow_rate(f"th_write:{actor.role}:{actor.user_id}", limit=60, window_sec=60):
+            return jsonify({"ok": False, "error": "rate_limited", "message": "Too many thread requests. Wait a moment."}), 429
+
+        if request.method == "PATCH":
+            body = request.get_json(silent=True) or {}
+            title = body.get("title") if "title" in body else None
+            pinned = body.get("pinned") if "pinned" in body else None
+            updated = update_thread(conn, actor, thread_id, title=title, pinned=pinned)
+            if not updated:
+                return jsonify({"ok": False, "error": "not_found", "message": "Conversation not found."}), 404
+            return jsonify({"ok": True, "thread": updated}), 200
+
+        deleted = delete_thread(conn, actor, thread_id)
+        if not deleted:
+            return jsonify({"ok": False, "error": "not_found", "message": "Conversation not found."}), 404
+        return jsonify({"ok": True}), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+@copilot_bp.route("/api/copilot/feedback", methods=["POST"])
+def api_copilot_feedback():
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn, check_origin=True)
+        if err:
+            return err
+        if not _allow_rate(f"fb:{actor.role}:{actor.user_id}", limit=120, window_sec=60):
+            return jsonify({"ok": False, "error": "rate_limited", "message": "Too many feedback updates."}), 429
+        body = request.get_json(silent=True) or {}
+        message_id = str(body.get("message_id") or "").strip()
+        if isinstance(body.get("card_state"), dict):
+            cs = body["card_state"]
+            ok = update_message_card_state(
+                conn,
+                actor,
+                message_id,
+                card_kind="patch" if str(cs.get("card_kind") or "") == "patch" else "action",
+                state=str(cs.get("state") or "").strip().lower(),
+                action_index=int(cs.get("action_index") or 0),
+                message=str(cs.get("message") or ""),
+            )
+            if not ok:
+                return jsonify({"ok": False, "error": "not_found", "message": "Message card not found."}), 404
+            return jsonify({"ok": True}), 200
+        feedback = str(body.get("feedback") or "").strip().lower()
+        try:
+            ok = update_message_feedback(conn, actor, message_id, feedback)
+        except ValueError as ve:
+            return jsonify({"ok": False, "message": str(ve)}), 400
+        if not ok:
+            return jsonify({"ok": False, "error": "not_found", "message": "Message not found."}), 404
+        return jsonify({"ok": True}), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @copilot_bp.route("/api/copilot/chat", methods=["POST"])
 def api_copilot_chat():
-    if _is_student_session():
-        return jsonify({"ok": False, "error": "forbidden", "message": "Copilot is only available to teachers and administrators."}), 403
-
     conn = get_db_connection()
-    actor = _resolve_session_actor(conn)
-    if not actor:
-        conn.close()
-        return jsonify({"ok": False, "error": "unauthorized", "message": "Sign in as a teacher or administrator to use Copilot."}), 401
+    actor, err = _require_copilot_actor(conn, check_origin=True)
+    if err:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return err
 
     body = request.get_json(silent=True) or {}
     message = str(body.get("message") or "").strip()[:1500]
     history = body.get("history") if isinstance(body.get("history"), list) else []
     page_context = body.get("page_context") if isinstance(body.get("page_context"), dict) else {}
+    req_thread_id = str(body.get("thread_id") or "").strip()
+    regenerate_message_id = str(body.get("regenerate_message_id") or "").strip() or None
 
     if not message:
         conn.close()
         return jsonify({"ok": False, "message": "Enter a message for Copilot."}), 400
 
+    # Strict ownership check before invoking the agent if thread_id is provided
+    verified_thread = None
+    if req_thread_id:
+        verified_thread = verify_thread_owner(conn, actor, req_thread_id)
+        if not verified_thread:
+            conn.close()
+            return jsonify({"ok": False, "error": "not_found", "message": "Conversation thread not found."}), 404
+
     from cognitara.routes.teacher import _get_offline_ai_context
 
     ai_ctx = _get_offline_ai_context(conn)
     wants_ndjson = "application/x-ndjson" in str(request.headers.get("Accept") or "").lower()
+
+    def _persist_done_payload(payload: dict) -> dict:
+        if not isinstance(payload, dict) or not payload.get("ok"):
+            return payload
+        try:
+            th_id = verified_thread["id"] if verified_thread else create_thread(conn, actor, title="")["id"]
+            saved = append_or_replace_message(
+                conn,
+                actor,
+                th_id,
+                prompt=message,
+                payload=payload,
+                replace_message_id=regenerate_message_id,
+            )
+            payload["thread_id"] = saved["thread_id"]
+            payload["thread_title"] = saved["thread_title"]
+            payload["message_id"] = saved["id"]
+        except Exception:
+            pass
+        return payload
 
     if wants_ndjson:
         def _generate():
@@ -106,6 +297,8 @@ def api_copilot_chat():
                     page_context=page_context,
                     ai_ctx=ai_ctx,
                 ):
+                    if ev.get("event") == "done" and isinstance(ev.get("payload"), dict):
+                        ev["payload"] = _persist_done_payload(ev["payload"])
                     yield json.dumps(ev, ensure_ascii=False) + "\n"
             except Exception as exc:
                 yield json.dumps({"event": "error", "message": str(exc)}, ensure_ascii=False) + "\n"
@@ -132,7 +325,7 @@ def api_copilot_chat():
             ai_ctx=ai_ctx,
         ):
             if ev.get("event") == "done":
-                final_payload = ev.get("payload")
+                final_payload = _persist_done_payload(ev.get("payload"))
         if not final_payload:
             return jsonify({"ok": False, "message": "Copilot did not return a response."}), 500
         status_code = 200 if final_payload.get("ok") else 502
@@ -146,20 +339,26 @@ def api_copilot_chat():
 
 @copilot_bp.route("/api/copilot/execute", methods=["POST"])
 def api_copilot_execute():
-    if _is_student_session():
-        return jsonify({"ok": False, "error": "forbidden", "message": "Copilot actions are not available to students."}), 403
-
     conn = get_db_connection()
-    actor = _resolve_session_actor(conn)
-    if not actor:
-        conn.close()
-        return jsonify({"ok": False, "error": "unauthorized", "message": "Sign in as a teacher or administrator."}), 401
+    actor, err = _require_copilot_actor(conn, check_origin=True)
+    if err:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return err
 
     body = request.get_json(silent=True) or {}
     action_type = str(body.get("action_type") or "").strip()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
     undo = bool(body.get("undo"))
     undo_payload = body.get("undo_payload") if isinstance(body.get("undo_payload"), dict) else {}
+    message_id = str(body.get("message_id") or "").strip()
+    card_kind = str(body.get("card_kind") or ("patch" if action_type == "insert_questions_to_exam" else "action")).strip()
+    try:
+        action_index = int(body.get("action_index") or 0)
+    except Exception:
+        action_index = 0
 
     if not action_type:
         conn.close()
@@ -167,6 +366,19 @@ def api_copilot_execute():
 
     try:
         result = execute_write_action(conn, actor, action_type, params, undo=undo, undo_payload=undo_payload)
+        if message_id and isinstance(result, dict) and result.get("ok"):
+            try:
+                update_message_card_state(
+                    conn,
+                    actor,
+                    message_id,
+                    card_kind="patch" if card_kind == "patch" else "action",
+                    state="undone" if undo else "applied",
+                    action_index=action_index,
+                    message=str(result.get("message") or ""),
+                )
+            except Exception:
+                pass
         return jsonify(result), 200
     except PermissionError as pe:
         return jsonify({"ok": False, "error": "forbidden", "message": str(pe)}), 403
@@ -179,3 +391,4 @@ def api_copilot_execute():
             conn.close()
         except Exception:
             pass
+

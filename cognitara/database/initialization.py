@@ -147,6 +147,10 @@ def ensure_deadline_columns(conn):
         # Run v2 licensing & desktop recovery non-destructive schema initialization
         init_license_tables(conn)
 
+        # Ensure v2.13 Copilot chat history tables exist
+        from cognitara.services.copilot_history import ensure_copilot_history_tables
+        ensure_copilot_history_tables(conn)
+
         _CHECKED_DBS.add(db_file)
     except Exception as e:
         logger.error(f"Error checking deadline columns: {e}")

@@ -6,10 +6,14 @@ import {
   PortalActor,
   executePortalWriteAction,
 } from "@/lib/copilot-tools";
+import { isSameOriginRequest, updatePortalMessageCardState } from "@/lib/copilot-history";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ ok: false, error: "forbidden", message: "Cross-origin Copilot action blocked." }, { status: 403 });
+  }
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
@@ -29,6 +33,9 @@ export async function POST(req: NextRequest) {
     body.undo_payload && typeof body.undo_payload === "object" && !Array.isArray(body.undo_payload)
       ? (body.undo_payload as Record<string, unknown>)
       : {};
+  const messageId = String(body.message_id || "").trim();
+  const cardKind = String(body.card_kind || (actionType === "insert_questions_to_exam" ? "patch" : "action")).trim();
+  const actionIndex = Number(body.action_index || 0);
 
   if (!actionType) {
     return NextResponse.json({ ok: false, message: "action_type is required." }, { status: 400 });
@@ -44,6 +51,16 @@ export async function POST(req: NextRequest) {
 
   try {
     const res = await executePortalWriteAction(actor, actionType, params, undo, undoPayload);
+    if (messageId && res && res.ok) {
+      await updatePortalMessageCardState({
+        actor,
+        messageId,
+        cardKind: cardKind === "patch" ? "patch" : "action",
+        state: undo ? "undone" : "applied",
+        actionIndex,
+        message: String(res.message || ""),
+      }).catch(() => {});
+    }
     return NextResponse.json(res, { status: 200 });
   } catch (err: any) {
     if (err instanceof CopilotForbiddenError) {
@@ -55,3 +72,4 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, message: String(err?.message || "Action failed.") }, { status: 500 });
   }
 }
+

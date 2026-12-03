@@ -21,6 +21,61 @@ export async function ensurePortalAuthoringSchema(): Promise<void> {
   return _portalV210Ready;
 }
 
+let _portalCopilotV213Ready: Promise<void> | null = null;
+
+/**
+ * Idempotently ensures the v2.13.0 Online Portal Copilot chat history tables exist in Neon Postgres.
+ */
+export async function ensurePortalCopilotSchema(): Promise<void> {
+  if (!_portalCopilotV213Ready) {
+    _portalCopilotV213Ready = (async () => {
+      const sql = getSql();
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_threads (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          pinned BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_messages (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          thread_id UUID NOT NULL REFERENCES portal_copilot_threads(id) ON DELETE CASCADE,
+          school_id UUID NOT NULL,
+          turn_index INTEGER NOT NULL,
+          prompt TEXT NOT NULL,
+          reply_markdown TEXT NOT NULL,
+          closing_question TEXT NOT NULL DEFAULT '',
+          attachments_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          tool_trace_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          actions_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          patch_json JSONB,
+          followups_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          feedback TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_threads_owner
+        ON portal_copilot_threads (school_id, actor_role, actor_local_id, pinned DESC, updated_at DESC)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_messages_thread
+        ON portal_copilot_messages (thread_id, turn_index ASC)
+      `;
+    })().catch((err) => {
+      _portalCopilotV213Ready = null;
+      throw err;
+    });
+  }
+  return _portalCopilotV213Ready;
+}
+
 /**
  * Normalizes calculator mode values between offline Flask (`none`/`simple`/`advanced`)
  * and online portal (`none`/`basic`/`scientific`) while preserving exact offline names.

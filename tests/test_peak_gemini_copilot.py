@@ -339,3 +339,185 @@ def test_compare_classes_and_update_exam_settings_with_undo():
     row2 = conn.execute("SELECT duration, calculator_type, max_warnings FROM exams WHERE id = 1").fetchone()
     assert row2["duration"] == 45
     conn.close()
+
+
+class _NoCloseConn:
+    def __init__(self, inner: sqlite3.Connection):
+        self._inner = inner
+
+    def close(self):
+        pass
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def test_copilot_history_crud_search_pin_and_auto_create():
+    from app import app
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    proxy = _NoCloseConn(conn)
+    mock_step = {
+        "provider": "nvidia",
+        "provider_label": "",
+        "step": {
+            "type": "final",
+            "reply_markdown": "Here is your SS 2 Physics breakdown.",
+            "closing_question": "Want to check another class?",
+            "proposed_actions": [],
+            "followups": ["Yes"],
+        },
+    }
+
+    orig_csrf = app.config.get("WTF_CSRF_ENABLED", True)
+    app.config["WTF_CSRF_ENABLED"] = False
+    with patch("cognitara.routes.copilot.get_db_connection", return_value=proxy), \
+         patch("cognitara.services.ai_agent_copilot._call_direct_byok_step", return_value=mock_step), \
+         patch("cognitara.routes.teacher._get_offline_ai_context", return_value={"byok_provider": "nvidia", "byok_key": "nvapi-fake"}):
+        try:
+            with app.test_client() as client:
+                with client.session_transaction() as sess:
+                    sess["teacher_id"] = 10
+                    sess["username"] = "ada"
+                    sess["role"] = "Teacher"
+
+                r_chat = client.post("/api/copilot/chat", json={"message": "Summarize my SS 2 Physics results"})
+                assert r_chat.status_code == 200
+                chat_data = r_chat.get_json()
+                assert chat_data["ok"] is True
+                tid = chat_data.get("thread_id")
+                mid = chat_data.get("message_id")
+                assert tid and mid
+
+                r_list = client.get("/api/copilot/threads?q=Physics")
+                assert r_list.status_code == 200
+                threads = r_list.get_json()["threads"]
+                assert len(threads) == 1 and threads[0]["id"] == tid
+
+                r_patch = client.patch(f"/api/copilot/threads/{tid}", json={"title": "SS 2 Physics Notes", "pinned": True})
+                assert r_patch.status_code == 200
+                assert r_patch.get_json()["thread"]["pinned"] is True
+                assert r_patch.get_json()["thread"]["title"] == "SS 2 Physics Notes"
+
+                r_fb = client.post("/api/copilot/feedback", json={"message_id": mid, "feedback": "up"})
+                assert r_fb.status_code == 200
+
+                r_get = client.get(f"/api/copilot/threads/{tid}")
+                assert r_get.status_code == 200
+                msgs = r_get.get_json()["messages"]
+                assert len(msgs) == 1
+                assert msgs[0]["feedback"] == "up"
+                assert msgs[0]["closing_question"] == "Want to check another class?"
+
+                r_del = client.delete(f"/api/copilot/threads/{tid}")
+                assert r_del.status_code == 200
+                assert client.get(f"/api/copilot/threads/{tid}").status_code == 404
+        finally:
+            app.config["WTF_CSRF_ENABLED"] = orig_csrf
+            conn.close()
+
+
+def test_copilot_history_idor_and_student_forbidden():
+    from app import app
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    proxy = _NoCloseConn(conn)
+    orig_csrf = app.config.get("WTF_CSRF_ENABLED", True)
+    app.config["WTF_CSRF_ENABLED"] = False
+    with patch("cognitara.routes.copilot.get_db_connection", return_value=proxy):
+        try:
+            with app.test_client() as client:
+                with client.session_transaction() as sess:
+                    sess["teacher_id"] = 10
+                    sess["username"] = "ada"
+                    sess["role"] = "Teacher"
+                r_create = client.post("/api/copilot/threads", json={"title": "Private Teacher A Thread"})
+                assert r_create.status_code == 200
+                tid = r_create.get_json()["thread"]["id"]
+
+                # Cross-origin mutating request must be blocked with 403
+                r_evil = client.post(
+                    "/api/copilot/threads",
+                    json={"title": "Evil"},
+                    headers={"Origin": "https://evil.example.com"},
+                )
+                assert r_evil.status_code == 403
+
+                # Teacher B attempts IDOR read / rename / delete / append
+                with client.session_transaction() as sess:
+                    sess.clear()
+                    sess["teacher_id"] = 20
+                    sess["username"] = "other"
+                    sess["role"] = "Teacher"
+                assert client.get(f"/api/copilot/threads/{tid}").status_code == 404
+                assert client.patch(f"/api/copilot/threads/{tid}", json={"title": "Hacked"}).status_code == 404
+                assert client.delete(f"/api/copilot/threads/{tid}").status_code == 404
+                r_inj = client.post("/api/copilot/chat", json={"message": "Hello", "thread_id": tid})
+                assert r_inj.status_code == 404
+
+                # Student gets hard 403 on all history & feedback endpoints
+                with client.session_transaction() as sess:
+                    sess.clear()
+                    sess["student_id"] = 101
+                    sess["role"] = "Student"
+                assert client.get("/api/copilot/threads").status_code == 403
+                assert client.post("/api/copilot/threads", json={"title": "x"}).status_code == 403
+                assert client.get(f"/api/copilot/threads/{tid}").status_code == 403
+                assert client.post("/api/copilot/feedback", json={"message_id": "m1", "feedback": "up"}).status_code == 403
+        finally:
+            app.config["WTF_CSRF_ENABLED"] = orig_csrf
+            conn.close()
+
+
+def test_copilot_history_strips_base64_images_and_marks_executed_card():
+    from cognitara.services.copilot_history import (
+        append_or_replace_message,
+        create_thread,
+        ensure_copilot_history_tables,
+        get_thread_with_messages,
+        update_message_card_state,
+    )
+    from cognitara.services.copilot_tools import ActorContext
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    ensure_copilot_history_tables(conn)
+    actor = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada")
+    th = create_thread(conn, actor, "Diagram import test")
+    msg = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="Extract questions",
+        payload={
+            "reply_markdown": "Extracted 1 question.",
+            "question_patch": {
+                "summary": "1 extracted question",
+                "ops": [
+                    {
+                        "op": "add",
+                        "question": {
+                            "question": "Identify the wave",
+                            "option1": "Sine",
+                            "option2": "Cos",
+                            "option3": "Tan",
+                            "option4": "Log",
+                            "answer": "A",
+                            "image_data": "data:image/png;base64," + ("A" * 5000),
+                        },
+                    }
+                ],
+            },
+            "proposed_actions": [{"action_type": "toggle_exam_active", "title": "Activate exam", "details": [], "params": {"exam_id": 1}}],
+        },
+    )
+    raw_row = conn.execute("SELECT patch_json FROM copilot_messages WHERE id = ?", (msg["id"],)).fetchone()
+    assert "data:image/png;base64," not in str(raw_row["patch_json"] or "")
+
+    assert update_message_card_state(conn, actor, msg["id"], card_kind="patch", state="applied", message="Added 1 question.")
+    loaded = get_thread_with_messages(conn, actor, th["id"])
+    assert loaded is not None
+    assert loaded["messages"][0]["patch"]["persisted_state"] == "applied"
+    conn.close()

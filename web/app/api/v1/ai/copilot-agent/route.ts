@@ -8,6 +8,12 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { buildProviderPoolFromSettings } from "@/lib/ai-question-parser";
 import { runPortalAgentCopilot } from "@/lib/ai-agent-copilot";
 import { PortalActor } from "@/lib/copilot-tools";
+import {
+  appendOrReplacePortalMessage,
+  createPortalThread,
+  isSameOriginRequest,
+  verifyPortalThreadOwner,
+} from "@/lib/copilot-history";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -32,6 +38,9 @@ async function loadSchoolByok(schoolId: string) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ ok: false, error: "forbidden", message: "Cross-origin Copilot request blocked." }, { status: 403 });
+  }
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
@@ -52,6 +61,8 @@ export async function POST(req: NextRequest) {
     body.page_context && typeof body.page_context === "object" && !Array.isArray(body.page_context)
       ? (body.page_context as Record<string, unknown>)
       : {};
+  const reqThreadId = String(body.thread_id || "").trim();
+  const regenerateMessageId = String(body.regenerate_message_id || "").trim() || null;
 
   const actor: PortalActor = {
     schoolId: session.schoolId,
@@ -60,6 +71,14 @@ export async function POST(req: NextRequest) {
     username: session.username,
     displayName: session.fullName || session.username,
   };
+
+  let verifiedThread: { id: string; title: string } | null = null;
+  if (reqThreadId) {
+    verifiedThread = await verifyPortalThreadOwner(actor, reqThreadId);
+    if (!verifiedThread) {
+      return NextResponse.json({ ok: false, error: "not_found", message: "Conversation thread not found." }, { status: 404 });
+    }
+  }
 
   const ip = getClientIp(req);
   const [settings, byok] = await Promise.all([
@@ -74,11 +93,33 @@ export async function POST(req: NextRequest) {
       {
         ok: false,
         error: "rate_limited",
-        message: `Hourly Copilot limit reached. Retry in ${Math.ceil(rl.retryAfterSec / 60)} min, or connect your own free NVIDIA/Gemini/Groq key in School Settings.`,
+        message: `Hourly Copilot limit reached. Retry in ${Math.ceil(rl.retryAfterSec / 60)} min, or connect your school's own AI API key in School Settings.`,
       },
       { status: 429 }
     );
   }
+
+  const persistDone = async (payload: Record<string, unknown>) => {
+    if (!payload || !payload.ok) return payload;
+    try {
+      const thId = verifiedThread ? verifiedThread.id : (await createPortalThread(actor, "")).id;
+      const saved = await appendOrReplacePortalMessage({
+        actor,
+        threadId: thId,
+        prompt: message,
+        payload,
+        replaceMessageId: regenerateMessageId,
+      });
+      return {
+        ...payload,
+        thread_id: saved.thread_id,
+        thread_title: saved.thread_title,
+        message_id: saved.id,
+      };
+    } catch {
+      return payload;
+    }
+  };
 
   const pool = buildProviderPoolFromSettings(settings, byok);
   const wantsNdjson = (req.headers.get("accept") || "").toLowerCase().includes("application/x-ndjson");
@@ -89,7 +130,12 @@ export async function POST(req: NextRequest) {
       async start(controller) {
         try {
           for await (const ev of runPortalAgentCopilot({ actor, message, history, pageContext, pool })) {
-            controller.enqueue(encoder.encode(`${JSON.stringify(ev)}\n`));
+            if (ev.event === "done" && ev.payload) {
+              const enriched = await persistDone(ev.payload);
+              controller.enqueue(encoder.encode(`${JSON.stringify({ event: "done", payload: enriched })}\n`));
+            } else {
+              controller.enqueue(encoder.encode(`${JSON.stringify(ev)}\n`));
+            }
           }
         } catch (err: any) {
           controller.enqueue(
@@ -111,10 +157,11 @@ export async function POST(req: NextRequest) {
 
   let finalPayload: Record<string, unknown> | null = null;
   for await (const ev of runPortalAgentCopilot({ actor, message, history, pageContext, pool })) {
-    if (ev.event === "done") finalPayload = ev.payload;
+    if (ev.event === "done") finalPayload = await persistDone(ev.payload);
   }
   if (!finalPayload) {
     return NextResponse.json({ ok: false, message: "Copilot did not return a response." }, { status: 500 });
   }
   return NextResponse.json(finalPayload, { status: finalPayload.ok ? 200 : 502 });
 }
+

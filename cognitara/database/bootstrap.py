@@ -531,6 +531,8 @@ def ensure_core_database_initialized(
         init_exam_management_tables(conn)
         init_phase4_6_schema(conn)
         init_license_tables(conn)
+        from cognitara.services.copilot_history import ensure_copilot_history_tables
+        ensure_copilot_history_tables(conn)
 
         # Ensure standard school classes exist on fresh installations so Admin can immediately add exams & students
         try:
