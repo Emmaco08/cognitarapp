@@ -4,6 +4,7 @@ import React, { useRef, useState } from "react";
 import { CtIco } from "./CtIco";
 import { MathText } from "./MathText";
 import { showCtToast } from "./OfflineShell";
+import { StagedQuestionCopilotBar } from "./AiQuestionCopilotPanel";
 import {
   LocalDocParseResult,
   ParsedDocQuestion,
@@ -366,6 +367,17 @@ export function SmartDocumentImportModal({
             <div style={{ padding: "11px 14px", borderRadius: 10, background: "var(--tc-surface-2, var(--ct-surface-2))", border: "1px solid var(--ct-primary)", fontSize: 12.5, color: "var(--tc-ink, var(--ct-ink))", lineHeight: 1.5 }}>
               {errorMsg}
             </div>
+          ) : null}
+
+          {tab !== "prompt" ? (
+            <StagedQuestionCopilotBar
+              questions={questions}
+              defaultSection={sectionLabel || "Section A"}
+              onApplyQuestions={(next) => {
+                setQuestions(next);
+                setEditingIdx(null);
+              }}
+            />
           ) : null}
 
           {questions.length > 0 ? (

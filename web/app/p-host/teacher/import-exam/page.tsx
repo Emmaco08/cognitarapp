@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CtIco } from "@/components/portal/CtIco";
 import { MathText } from "@/components/portal/MathText";
 import { OfflineSchoolMeta, showCtToast, TeacherShell } from "@/components/portal/OfflineShell";
+import { StagedQuestionCopilotBar } from "@/components/portal/AiQuestionCopilotPanel";
 import {
   LocalDocParseResult,
   ParsedDocQuestion,
@@ -640,7 +641,17 @@ export default function TeacherImportExamPage() {
                 </div>
               </div>
 
-              <div className="tc-card__body" style={{ display: "grid", gap: 10, maxHeight: 700, overflowY: "auto" }}>
+              <div className="tc-card__body" style={{ display: "grid", gap: 10, maxHeight: 760, overflowY: "auto" }}>
+                <StagedQuestionCopilotBar
+                  questions={questions}
+                  defaultSection={sections[0]?.section_name || "Section A"}
+                  examName={examName}
+                  onApplyQuestions={(next) => {
+                    setQuestions(next);
+                    setEditingIdx(null);
+                    setParseErr("");
+                  }}
+                />
                 {questions.length === 0 ? (
                   <p style={{ margin: 0, fontSize: 13, color: "var(--tc-ink-3)", lineHeight: 1.55 }}>
                     Upload a Word exam paper, PDF past question sheet, Excel workbook, CSV, or phone photo.

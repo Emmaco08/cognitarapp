@@ -13,6 +13,7 @@
     <script src="{{ url_for('static', filename='js/cognitara-actions.js') }}"></script>
     <script src="{{ url_for('static', filename='js/cognitara-katex-editor.js') }}?v=20261125_v9"></script>
     <script src="{{ url_for('static', filename='js/cognitara-doc-importer.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/cognitara-ai-copilot.js') }}"></script>
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
@@ -806,6 +807,9 @@
             </div>
             <div class="eq-head__actions">
                 <a href="/teacher/exam/{{ section.exam_id }}/settings" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Settings</a>
+                <button type="button" class="btn-secondary-eq" id="openLiveAiCopilotBtn" onclick="openLiveAiCopilot()">
+                    <i class="fas fa-magic"></i> AI Copilot
+                </button>
                 <button type="button" class="btn-secondary-eq" onclick="openCsvModal()">
                     <i class="fas fa-file-import"></i> Smart Import (PDF / Word / CSV)
                 </button>
@@ -1470,6 +1474,8 @@
                                 </div>
                             </div>
 
+                            <div id="secCopilotMount" style="margin-bottom:10px;"></div>
+
                             <div id="csvPreviewSection">
                                 <div id="csvPreviewList" class="imp-preview-list">
                                     <p style="margin:0; font-size:12.5px; color:var(--ct-ink-3); padding:10px 2px; line-height:1.55;">
@@ -1525,10 +1531,55 @@
             "Now generate [NUMBER] questions on [SUBJECT / TOPIC] for [CLASS LEVEL]:"
         ].join("\n");
 
+        var secCopilotCtrl = null;
+
+        function openLiveAiCopilot() {
+            if (!window.CogniTaraAiCopilot) return;
+            window.CogniTaraAiCopilot.openSavedModal({
+                sectionId: {{ section.id }},
+                sectionName: {{ section.section_name|tojson }},
+                examName: '',
+                onApplied: function(freshList) {
+                    var cnt = document.getElementById('liveQuestionCount');
+                    if (cnt && Array.isArray(freshList)) {
+                        cnt.textContent = freshList.length + (freshList.length === 1 ? ' question' : ' questions');
+                    }
+                },
+                onCloseAfterMutation: function() {
+                    window.location.reload();
+                }
+            });
+        }
+
+        function initSecCopilot() {
+            var mountEl = document.getElementById('secCopilotMount');
+            if (!mountEl || !window.CogniTaraAiCopilot || secCopilotCtrl) return;
+            secCopilotCtrl = window.CogniTaraAiCopilot.mountStaged(mountEl, {
+                getQuestions: function() { return secParsedQuestions; },
+                setQuestions: function(nextList) {
+                    secParsedQuestions = Array.isArray(nextList) ? nextList.map(normalizeSecQuestion) : [];
+                    secEditingIdx = -1;
+                },
+                getContext: function() {
+                    return {
+                        exam_name: '',
+                        section_name: {{ section.section_name|tojson }},
+                        default_section: {{ section.section_name|tojson }}
+                    };
+                },
+                onAfterApply: function() {
+                    showSecCsvError('');
+                    renderSecCsvPreview();
+                }
+            });
+        }
+
         function openCsvModal() {
+            initSecCopilot();
             var modalEl = document.getElementById('importCsvModal');
             var csvModal = bootstrap.Modal.getOrCreateInstance(modalEl);
             csvModal.show();
+            if (secCopilotCtrl) secCopilotCtrl.refresh();
         }
 
         async function copySectionCsvAiPrompt() {
@@ -1655,6 +1706,7 @@
             document.getElementById('secShowAllWrap').style.display = 'none';
             document.getElementById('confirmCsvImportBtn').disabled = true;
             document.getElementById('confirmCsvImportLabel').textContent = 'Insert Questions';
+            if (secCopilotCtrl) secCopilotCtrl.refresh();
         }
 
         function setSecCsvMode(mode) {
@@ -1696,6 +1748,7 @@
                 document.getElementById('secShowAllWrap').style.display = 'none';
                 document.getElementById('confirmCsvImportBtn').disabled = true;
                 document.getElementById('confirmCsvImportLabel').textContent = 'Insert Questions';
+                if (secCopilotCtrl) secCopilotCtrl.refresh();
                 return;
             }
 
@@ -1758,6 +1811,7 @@
 
             document.getElementById('confirmCsvImportBtn').disabled = false;
             document.getElementById('confirmCsvImportLabel').textContent = 'Insert ' + items.length + (items.length === 1 ? ' Question' : ' Questions');
+            if (secCopilotCtrl) secCopilotCtrl.refresh();
         }
 
         function setSecParsedAnswer(idx, letter) {

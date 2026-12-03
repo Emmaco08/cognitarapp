@@ -13,6 +13,7 @@
   <script src="{{ url_for('static', filename='vendor/katex/contrib/mhchem.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
   <script src="{{ url_for('static', filename='js/cognitara-doc-importer.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/cognitara-ai-copilot.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
   {{ ct_boot_script() }}
@@ -374,6 +375,7 @@
           </div>
         </div>
         <div class="tc-card__body">
+          <div id="bulkCopilotMount" style="margin-bottom:12px"></div>
           <div id="sectionSummaryBadges" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px"></div>
           <div id="parsedPreviewList" class="imp-preview-list">
             <p style="margin:0;font-size:13px;color:var(--tc-ink-3);line-height:1.55">
@@ -515,6 +517,33 @@
     document.getElementById("aiCleanupLabel").textContent = aiBusy ? "AI Cleaning..." : "AI Clean-Up / Solve";
   }
 
+  var bulkCopilotCtrl = null;
+  function initBulkCopilot() {
+    var mountEl = document.getElementById("bulkCopilotMount");
+    if (!mountEl || !window.CogniTaraAiCopilot) return;
+    bulkCopilotCtrl = window.CogniTaraAiCopilot.mountStaged(mountEl, {
+      getQuestions: function () { return parsedQuestions; },
+      setQuestions: function (nextList) {
+        parsedQuestions = Array.isArray(nextList) ? nextList.map(normalizeParsedItem) : [];
+        editingIdx = -1;
+      },
+      getContext: function () {
+        var nameInput = document.getElementById("examNameInput");
+        var firstSec = (parsedQuestions[0] && parsedQuestions[0].section) || "Section A";
+        return {
+          exam_name: nameInput ? nameInput.value.trim() : "",
+          section_name: firstSec,
+          default_section: firstSec
+        };
+      },
+      onAfterApply: function () {
+        showParseError("");
+        renderPreview();
+      }
+    });
+  }
+  initBulkCopilot();
+
   function resetPreview() {
     parsedQuestions = [];
     editingIdx = -1;
@@ -530,6 +559,7 @@
     document.getElementById("showAllWrap").style.display = "none";
     document.getElementById("importSubmitBtn").disabled = true;
     document.getElementById("importSubmitLabel").textContent = "Import Exam";
+    if (bulkCopilotCtrl) bulkCopilotCtrl.refresh();
   }
 
   function renderPreview() {
@@ -559,6 +589,7 @@
       document.getElementById("showAllWrap").style.display = "none";
       document.getElementById("importSubmitBtn").disabled = true;
       document.getElementById("importSubmitLabel").textContent = "Import Exam";
+      if (bulkCopilotCtrl) bulkCopilotCtrl.refresh();
       return;
     }
 
@@ -636,6 +667,7 @@
 
     document.getElementById("importSubmitBtn").disabled = false;
     document.getElementById("importSubmitLabel").textContent = "Create Exam (" + items.length + (items.length === 1 ? " Question)" : " Questions)");
+    if (bulkCopilotCtrl) bulkCopilotCtrl.refresh();
   }
 
   window.setParsedAnswer = function (idx, letter) {

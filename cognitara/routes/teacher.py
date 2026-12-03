@@ -1379,6 +1379,360 @@ def import_section_questions_json(section_id):
     })
 
 
+@teacher_bp.route("/teacher/api/ai_copilot_questions", methods=["POST"])
+def api_ai_copilot_questions():
+    """
+    Hybrid AI Question Copilot endpoint for Offline Studio.
+    Executes deterministic commands locally in <5 ms at $0 quota, and routes semantic
+    instructions (answer auditing, rewriting, LaTeX cleanup, generating new questions)
+    to School BYOK direct or CogniTara Cloud proxy.
+    """
+    if "teacher_id" not in session and "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+
+    body = request.get_json(silent=True) or {}
+    prompt = str(body.get("prompt") or "").strip()[:1200]
+    raw_questions = body.get("questions") if isinstance(body.get("questions"), list) else []
+    context = body.get("context") if isinstance(body.get("context"), dict) else {}
+
+    if not prompt:
+        return jsonify({"ok": False, "message": "Enter an instruction for the AI Copilot."}), 400
+
+    from cognitara.services.ai_question_copilot import run_question_copilot
+
+    conn = get_db_connection()
+    ai_ctx = _get_offline_ai_context(conn)
+    conn.close()
+
+    try:
+        result = run_question_copilot(
+            prompt=prompt,
+            raw_questions=raw_questions,
+            ai_ctx=ai_ctx,
+            context=context,
+        )
+        return jsonify(result)
+    except ValueError as ve:
+        return jsonify({"ok": False, "message": str(ve)}), 400
+    except Exception as exc:
+        return jsonify({"ok": False, "message": f"AI Copilot could not finish: {str(exc)}"}), 502
+
+
+@teacher_bp.route("/teacher/exam_section/<int:section_id>/questions_json", methods=["GET"])
+def section_questions_json(section_id):
+    """Return live saved questions for a section in clean JSON for the AI Question Copilot."""
+    if "teacher_id" not in session and "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+
+    conn = get_db_connection()
+    section = conn.execute(
+        """
+        SELECT s.*, e.teacher_id, e.name as exam_name
+        FROM exam_sections s
+        JOIN exams e ON s.exam_id = e.id
+        WHERE s.id = ?
+        """,
+        (section_id,),
+    ).fetchone()
+    if not section:
+        conn.close()
+        return jsonify({"ok": False, "message": "Section not found."}), 404
+
+    if "teacher_id" in session and "admin_id" not in session:
+        if section["teacher_id"] and section["teacher_id"] != session["teacher_id"]:
+            conn.close()
+            return jsonify({"ok": False, "message": "Unauthorized to view this exam."}), 403
+
+    rows = conn.execute(
+        """
+        SELECT id, question, option1, option2, option3, option4, answer, explanation, image, mandatory, display_order
+        FROM questions
+        WHERE section_id = ?
+        ORDER BY display_order ASC, id ASC
+        """,
+        (section_id,),
+    ).fetchall()
+    conn.close()
+
+    from cognitara.services.ai_question_copilot import resolve_stored_answer_letter
+
+    items = []
+    for idx, r in enumerate(rows, start=1):
+        o1 = str(r["option1"] or "")
+        o2 = str(r["option2"] or "")
+        o3 = str(r["option3"] or "")
+        o4 = str(r["option4"] or "")
+        ans_letter = resolve_stored_answer_letter(str(r["answer"] or ""), o1, o2, o3, o4)
+        items.append({
+            "index": idx,
+            "id": r["id"],
+            "section": section["section_name"],
+            "question": str(r["question"] or ""),
+            "option1": o1,
+            "option2": o2,
+            "option3": o3,
+            "option4": o4,
+            "answer": ans_letter,
+            "explanation": str(r["explanation"] or ""),
+            "mandatory": bool(r["mandatory"]),
+            "image": str(r["image"] or ""),
+            "has_image": bool(r["image"]),
+            "display_order": r["display_order"] or idx,
+        })
+
+    return jsonify({
+        "ok": True,
+        "section_id": section_id,
+        "section_name": section["section_name"],
+        "exam_name": section["exam_name"],
+        "questions": items,
+    })
+
+
+@teacher_bp.route("/teacher/exam_section/<int:section_id>/apply_ai_ops", methods=["POST"])
+def apply_section_ai_ops(section_id):
+    """
+    Atomically apply reviewed AI Copilot operations (updates, removals, additions) or
+    an Undo restore payload onto a saved exam section while preserving all attached diagrams.
+    """
+    if "teacher_id" not in session and "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+
+    conn = get_db_connection()
+    section = conn.execute(
+        """
+        SELECT s.*, e.teacher_id, e.name as exam_name
+        FROM exam_sections s
+        JOIN exams e ON s.exam_id = e.id
+        WHERE s.id = ?
+        """,
+        (section_id,),
+    ).fetchone()
+    if not section:
+        conn.close()
+        return jsonify({"ok": False, "message": "Section not found."}), 404
+
+    if "teacher_id" in session and "admin_id" not in session:
+        if section["teacher_id"] and section["teacher_id"] != session["teacher_id"]:
+            conn.close()
+            return jsonify({"ok": False, "message": "Unauthorized to modify this exam."}), 403
+
+    body = request.get_json(silent=True) or {}
+    exam_id = section["exam_id"]
+    actor_role = "Admin" if "admin_id" in session and "teacher_id" not in session else "Teacher"
+    actor_name = session.get("username") or "Teacher"
+
+    # Undo restore mode
+    undo_restore = body.get("undo_restore")
+    if isinstance(undo_restore, dict):
+        delete_ids = [int(x) for x in (undo_restore.get("delete_ids") or []) if str(x).isdigit()]
+        restore_rows = undo_restore.get("restore_rows") if isinstance(undo_restore.get("restore_rows"), list) else []
+
+        for qid in delete_ids:
+            conn.execute("DELETE FROM questions WHERE id = ? AND section_id = ?", (qid, section_id))
+
+        for row in restore_rows:
+            if not isinstance(row, dict):
+                continue
+            qid = row.get("id")
+            exists = conn.execute(
+                "SELECT id FROM questions WHERE id = ? AND section_id = ?",
+                (qid, section_id),
+            ).fetchone() if qid is not None else None
+            if exists:
+                conn.execute(
+                    """
+                    UPDATE questions
+                    SET question = ?, option1 = ?, option2 = ?, option3 = ?, option4 = ?,
+                        answer = ?, explanation = ?, image = ?, mandatory = ?, display_order = ?
+                    WHERE id = ? AND section_id = ?
+                    """,
+                    (
+                        str(row.get("question") or ""),
+                        str(row.get("option1") or ""),
+                        str(row.get("option2") or ""),
+                        str(row.get("option3") or ""),
+                        str(row.get("option4") or ""),
+                        str(row.get("answer") or ""),
+                        str(row.get("explanation") or ""),
+                        row.get("image") or None,
+                        1 if row.get("mandatory") else 0,
+                        int(row.get("display_order") or 0),
+                        qid,
+                        section_id,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        exam_id,
+                        section_id,
+                        str(row.get("question") or ""),
+                        str(row.get("option1") or ""),
+                        str(row.get("option2") or ""),
+                        str(row.get("option3") or ""),
+                        str(row.get("option4") or ""),
+                        str(row.get("answer") or ""),
+                        row.get("image") or None,
+                        1 if row.get("mandatory") else 0,
+                        int(row.get("display_order") or 0),
+                        str(row.get("explanation") or ""),
+                    ),
+                )
+
+        log_action(actor_role, actor_name, f"Undid last AI Copilot changes on '{section['exam_name']}' - '{section['section_name']}'", conn=conn)
+        conn.commit()
+        conn.close()
+        return jsonify({"ok": True, "undone": True, "message": "Reverted last AI Copilot changes."})
+
+    from cognitara.services.ai_question_copilot import resolve_stored_answer_letter
+    from cognitara.services.document_parser import resolve_answer_letter
+
+    updates = body.get("updates") if isinstance(body.get("updates"), list) else []
+    remove_ids = body.get("remove_ids") if isinstance(body.get("remove_ids"), list) else []
+    additions = body.get("additions") if isinstance(body.get("additions"), list) else []
+
+    existing_rows = conn.execute(
+        """
+        SELECT id, question, option1, option2, option3, option4, answer, explanation, image, mandatory, display_order
+        FROM questions
+        WHERE section_id = ?
+        ORDER BY display_order ASC, id ASC
+        """,
+        (section_id,),
+    ).fetchall()
+    by_id = {int(r["id"]): dict(r) for r in existing_rows}
+
+    restore_rows = []
+    captured_restore_ids = set()
+
+    def _capture_before(qid):
+        if qid in by_id and qid not in captured_restore_ids:
+            captured_restore_ids.add(qid)
+            restore_rows.append(dict(by_id[qid]))
+
+    removed_count = 0
+    removed_set = set()
+    for raw_id in remove_ids:
+        try:
+            qid = int(raw_id)
+        except Exception:
+            continue
+        if qid in by_id and qid not in removed_set:
+            _capture_before(qid)
+            conn.execute("DELETE FROM questions WHERE id = ? AND section_id = ?", (qid, section_id))
+            removed_set.add(qid)
+            removed_count += 1
+
+    updated_count = 0
+    for upd in updates:
+        if not isinstance(upd, dict):
+            continue
+        try:
+            qid = int(upd.get("id"))
+        except Exception:
+            continue
+        if qid not in by_id or qid in removed_set:
+            continue
+        patch = upd.get("patch") if isinstance(upd.get("patch"), dict) else upd
+        row = by_id[qid]
+        _capture_before(qid)
+
+        old_o1 = str(row["option1"] or "")
+        old_o2 = str(row["option2"] or "")
+        old_o3 = str(row["option3"] or "")
+        old_o4 = str(row["option4"] or "")
+        old_letter = resolve_stored_answer_letter(str(row["answer"] or ""), old_o1, old_o2, old_o3, old_o4)
+
+        new_q = _normalize_csv_latex(str(patch["question"])).strip() if "question" in patch and str(patch["question"] or "").strip() else str(row["question"] or "")
+        new_o1 = _normalize_csv_latex(str(patch["option1"])).strip() if "option1" in patch and str(patch["option1"] or "").strip() else old_o1
+        new_o2 = _normalize_csv_latex(str(patch["option2"])).strip() if "option2" in patch and str(patch["option2"] or "").strip() else old_o2
+        new_o3 = _normalize_csv_latex(str(patch["option3"])).strip() if "option3" in patch else old_o3
+        new_o4 = _normalize_csv_latex(str(patch["option4"])).strip() if "option4" in patch else old_o4
+        new_exp = _normalize_csv_latex(str(patch["explanation"] or "")).strip() if "explanation" in patch else str(row["explanation"] or "")
+        new_mand = (1 if patch["mandatory"] else 0) if "mandatory" in patch else (1 if row["mandatory"] else 0)
+
+        if "answer" in patch:
+            new_letter = resolve_answer_letter(str(patch["answer"] or ""), new_o1, new_o2, new_o3, new_o4) or old_letter
+        else:
+            new_letter = old_letter
+        ans_map = {"A": new_o1, "B": new_o2, "C": new_o3, "D": new_o4}
+        new_ans_text = ans_map.get(new_letter) or new_o1
+
+        # Image column is intentionally preserved untouched!
+        conn.execute(
+            """
+            UPDATE questions
+            SET question = ?, option1 = ?, option2 = ?, option3 = ?, option4 = ?,
+                answer = ?, explanation = ?, mandatory = ?
+            WHERE id = ? AND section_id = ?
+            """,
+            (new_q, new_o1, new_o2, new_o3, new_o4, new_ans_text, new_exp, new_mand, qid, section_id),
+        )
+        updated_count += 1
+
+    max_order_row = conn.execute(
+        "SELECT COALESCE(MAX(display_order), 0) as max FROM questions WHERE section_id = ?",
+        (section_id,),
+    ).fetchone()
+    current_order = int(max_order_row["max"] or 0) if max_order_row else 0
+    added_ids = []
+    for item in additions:
+        if not isinstance(item, dict):
+            continue
+        q_txt = _normalize_csv_latex(str(item.get("question") or "")).strip()
+        o1 = _normalize_csv_latex(str(item.get("option1") or "")).strip()
+        o2 = _normalize_csv_latex(str(item.get("option2") or "")).strip()
+        o3 = _normalize_csv_latex(str(item.get("option3") or "")).strip()
+        o4 = _normalize_csv_latex(str(item.get("option4") or "")).strip()
+        if not q_txt or (not o1 and not o2):
+            continue
+        exp = _normalize_csv_latex(str(item.get("explanation") or "")).strip()
+        mand = 1 if item.get("mandatory") else 0
+        ans_letter = resolve_answer_letter(str(item.get("answer") or "A"), o1, o2, o3, o4) or "A"
+        ans_text = {"A": o1, "B": o2, "C": o3, "D": o4}.get(ans_letter) or o1
+        img_name = _save_data_url_question_image(
+            str(item.get("image_data") or ""),
+            f"exam_{exam_id}_{section_id}_ai",
+        )
+        current_order += 1
+        cur = conn.execute(
+            """
+            INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (exam_id, section_id, q_txt, o1, o2, o3, o4, ans_text, img_name, mand, current_order, exp),
+        )
+        if cur.lastrowid:
+            added_ids.append(int(cur.lastrowid))
+
+    log_action(
+        actor_role,
+        actor_name,
+        f"Applied AI Copilot changes ({updated_count} updated, {removed_count} removed, {len(added_ids)} added) on '{section['exam_name']}' - '{section['section_name']}'",
+        conn=conn,
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "ok": True,
+        "updated": updated_count,
+        "removed": removed_count,
+        "added": len(added_ids),
+        "added_ids": added_ids,
+        "undo_payload": {
+            "restore_rows": restore_rows,
+            "delete_ids": added_ids,
+        },
+        "message": f"Applied {updated_count} update{'s' if updated_count != 1 else ''}, {removed_count} removal{'s' if removed_count != 1 else ''}, {len(added_ids)} addition{'s' if len(added_ids) != 1 else ''}.",
+    })
+
+
 @teacher_bp.route("/teacher/exam_question/<int:question_id>/edit", methods=["GET", "POST"])
 def edit_exam_question(question_id):
     """Edit a regular exam question"""

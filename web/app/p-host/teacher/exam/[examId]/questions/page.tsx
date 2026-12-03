@@ -12,6 +12,7 @@ import {
 } from "@/components/portal/OfflineQuestionComposerModal";
 import { PortalConfirmModal } from "@/components/portal/PortalConfirmModal";
 import { SmartDocumentImportModal } from "@/components/portal/SmartDocumentImportModal";
+import { SavedSectionCopilotModal } from "@/components/portal/AiQuestionCopilotPanel";
 import { ParsedDocQuestion } from "@/lib/document-parser";
 
 interface QuestionRow {
@@ -194,8 +195,9 @@ function TeacherExamQuestionsInner() {
   const [prefillDraft, setPrefillDraft] = useState<ComposerQuestionDraft | null>(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
 
-  // Smart Document / CSV Import Modal state
+  // Smart Document / CSV Import Modal + AI Copilot Modal state
   const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [csvMode, setCsvMode] = useState<"file" | "paste">("file");
   const [csvFileName, setCsvFileName] = useState("");
   const [csvDragOver, setCsvDragOver] = useState(false);
@@ -260,10 +262,16 @@ function TeacherExamQuestionsInner() {
 
   const groupMap = useMemo(() => new Map(groups.map((g) => [Number(g.local_id), g.group_name])), [groups]);
 
+  const activeSectionAllQuestions = useMemo(
+    () =>
+      activeSection
+        ? questions.filter((q) => Number(q.section_local_id) === Number(activeSection.local_id))
+        : questions,
+    [questions, activeSection]
+  );
+
   const sectionQuestions = useMemo(() => {
-    const base = activeSection
-      ? questions.filter((q) => Number(q.section_local_id) === Number(activeSection.local_id))
-      : questions;
+    const base = activeSectionAllQuestions;
     const term = searchQ.trim().toLowerCase();
     if (!term) return base;
     return base.filter(
@@ -274,7 +282,7 @@ function TeacherExamQuestionsInner() {
         q.option3.toLowerCase().includes(term) ||
         q.option4.toLowerCase().includes(term)
     );
-  }, [questions, activeSection, searchQ]);
+  }, [activeSectionAllQuestions, searchQ]);
 
   const handleSaveQuestion = async (draft: ComposerQuestionDraft): Promise<boolean> => {
     setSavingQuestion(true);
@@ -512,6 +520,14 @@ function TeacherExamQuestionsInner() {
               <button
                 type="button"
                 className="es-btn es-btn--secondary"
+                onClick={() => setCopilotOpen(true)}
+              >
+                <CtIco name="i-sparkle" className="ct-ico--sm" />
+                AI Copilot
+              </button>
+              <button
+                type="button"
+                className="es-btn es-btn--secondary"
                 onClick={() => setCsvModalOpen(true)}
               >
                 <CtIco name="i-upload" className="ct-ico--sm" />
@@ -586,8 +602,8 @@ function TeacherExamQuestionsInner() {
               <div className="empty-sections" style={{ border: "none", background: "transparent" }}>
                 <CtIco name="i-doc" className="ct-ico--lg" />
                 <h4>No Questions Yet</h4>
-                <p>Click &quot;Add Question&quot; to author your first question or import from PDF, Word, Excel, CSV, or photo.</p>
-                <div style={{ marginTop: 14, display: "flex", justifyContent: "center", gap: 8 }}>
+                <p>Click &quot;Add Question&quot; to author your first question, generate with AI Copilot, or import from PDF, Word, Excel, CSV, or photo.</p>
+                <div style={{ marginTop: 14, display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="es-btn es-btn--primary"
@@ -599,6 +615,14 @@ function TeacherExamQuestionsInner() {
                   >
                     <CtIco name="i-plus" className="ct-ico--sm" />
                     Add Question
+                  </button>
+                  <button
+                    type="button"
+                    className="es-btn es-btn--secondary"
+                    onClick={() => setCopilotOpen(true)}
+                  >
+                    <CtIco name="i-sparkle" className="ct-ico--sm" />
+                    AI Copilot
                   </button>
                   <button
                     type="button"
@@ -752,6 +776,18 @@ function TeacherExamQuestionsInner() {
             setComposerOpen(true);
             showCtToast("Question loaded into the Question Box. Review and click Save.", "ok");
           }}
+        />
+
+        {/* AI Question Copilot Modal (Instant local edits + free AI answer audits & generation) */}
+        <SavedSectionCopilotModal
+          open={copilotOpen}
+          onClose={() => setCopilotOpen(false)}
+          examId={examId}
+          examName={examTitle}
+          sectionId={activeSection ? Number(activeSection.local_id) : null}
+          sectionName={activeSection?.section_name || examTitle || "Section A"}
+          questions={activeSectionAllQuestions}
+          onReloadQuestions={loadAll}
         />
 
         {/* Monochrome Delete Confirmation Modal (instant removal without reload) */}
