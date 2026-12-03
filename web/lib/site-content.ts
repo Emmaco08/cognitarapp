@@ -15,6 +15,22 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.11.2",
+    date: "December 3, 2026",
+    title: "Hybrid AI Question Copilot (Prompt-to-Edit, Answer Auditing, Diff Review & 1-Click Undo)",
+    summary:
+      "Teachers can now instruct CogniTara in plain English across both Offline Studio and the Online Cloud Portal to audit answer keys, remove explanations, delete or reorder questions, format KaTeX math, improve distractors, or generate similar questions. Routine edits execute locally offline in under 5 ms at $0 API cost, while answer verification and generation use the free AI waterfall with diff review checkboxes, diagram preservation, and atomic 1-click Undo.",
+    newItems: [
+      "Hybrid AI Question Copilot in Smart Document Importer and Live Exam Sections: Prompt your question bank naturally (for example, 'Check if all answers are correct', 'Remove explanations', 'Remove question 10', 'Shuffle options', or 'Add 3 similar questions').",
+      "Instant Zero-Quota Local Engine: Handles deterministic edits (remove explanations, delete Q10 or ranges like Q3-Q6, keep first N, remove duplicates, set answer letter, mark/unmark mandatory, shuffle options, swap options, strip numbering) in under 5 ms even 100% offline.",
+      "Interactive Diff Review, Answer Verification Badges & Atomic 1-Click Undo: Review before/after diffs with rendered KaTeX math and per-change checkboxes before applying, preserve existing question diagrams untouched, and revert any batch with 1-click Undo.",
+    ],
+    improvedItems: [
+      "Powered free semantic audits and generation with structured JSON patches (NVIDIA Nemotron 3.5 Lightning, Gemini, Groq, OpenRouter) so only modified questions are transmitted instead of rewriting the whole exam.",
+      "Ships as a tiny ~4.6 MB delta patch for v2.11.1 Studio installations with unchanged Python runtime ABI.",
+    ],
+  },
+  {
     version: "v2.11.1",
     date: "December 3, 2026",
     title: "Bulletproof Windows In-App Updater (UAC Handshake, Zero-Overflow Elevation & Automatic Relaunch)",
