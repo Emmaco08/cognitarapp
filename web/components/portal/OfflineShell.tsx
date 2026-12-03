@@ -92,7 +92,12 @@ function OfflineShellBase({
   const schoolSession = school?.academic_session || "2026/2027";
   const schoolInitials = getInitials(schoolName, "CT");
   const displayUser = username || (role === "admin" ? "Administrator" : "Teacher");
-  const firstName = String(displayUser || schoolName).trim().split(/\s+/)[0] || schoolName;
+  const nameParts = String(displayUser || schoolName).trim().split(/\s+/).filter(Boolean);
+  const honorificRe = /^(dr|mr|mrs|ms|miss|prof|rev|engr|chief|pastor|alhaji|alhaja|mallam|sir|lady)\.?$/i;
+  const firstName =
+    nameParts.length >= 2 && honorificRe.test(nameParts[0])
+      ? `${nameParts[0]} ${nameParts[1]}`
+      : nameParts[0] || schoolName;
   const copilot = useCopilot();
 
   useEffect(() => {

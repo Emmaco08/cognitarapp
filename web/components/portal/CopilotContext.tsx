@@ -89,16 +89,27 @@ export function CopilotProvider({ children }: { children: React.ReactNode }) {
   const registerShellMeta = useCallback((meta: CopilotShellMeta) => {
     const token = ++shellTokenRef.current;
     setShellMeta((prev) => {
+      const isGenericUser = meta.username === "Administrator" || meta.username === "Teacher";
+      const isGenericSchool = meta.schoolName === "CogniTara School";
+      const next: CopilotShellMeta =
+        prev && prev.role === meta.role
+          ? {
+              role: meta.role,
+              username: isGenericUser && prev.username !== "Administrator" && prev.username !== "Teacher" ? prev.username : meta.username,
+              firstName: isGenericUser && prev.username !== "Administrator" && prev.username !== "Teacher" ? prev.firstName : meta.firstName,
+              schoolName: isGenericSchool && prev.schoolName !== "CogniTara School" ? prev.schoolName : meta.schoolName,
+            }
+          : meta;
       if (
         prev &&
-        prev.role === meta.role &&
-        prev.username === meta.username &&
-        prev.firstName === meta.firstName &&
-        prev.schoolName === meta.schoolName
+        prev.role === next.role &&
+        prev.username === next.username &&
+        prev.firstName === next.firstName &&
+        prev.schoolName === next.schoolName
       ) {
         return prev;
       }
-      return meta;
+      return next;
     });
     return () => {
       window.setTimeout(() => {

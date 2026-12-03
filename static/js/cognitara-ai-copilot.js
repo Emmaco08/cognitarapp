@@ -366,7 +366,11 @@
     var role = (btn && btn.getAttribute("data-ct-copilot-role")) || (document.body && document.body.classList.contains("ad-studio") ? "admin" : "teacher");
     var user = (btn && btn.getAttribute("data-ct-copilot-user")) || (role === "admin" ? "Administrator" : "Teacher");
     var school = (btn && btn.getAttribute("data-ct-copilot-school")) || "CogniTara";
-    var first = String(user || school).trim().split(/\s+/)[0] || school;
+    var nameParts = String(user || school).trim().split(/\s+/).filter(Boolean);
+    var honorificRe = /^(dr|mr|mrs|ms|miss|prof|rev|engr|chief|pastor|alhaji|alhaja|mallam|sir|lady)\.?$/i;
+    var first = (nameParts.length >= 2 && honorificRe.test(nameParts[0]))
+      ? (nameParts[0] + " " + nameParts[1])
+      : (nameParts[0] || school);
     return { role: role, user: user, firstName: first, school: school };
   }
 

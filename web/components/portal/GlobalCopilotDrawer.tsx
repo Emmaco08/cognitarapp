@@ -542,7 +542,7 @@ export function GlobalCopilotDrawer() {
     setMounted(true);
   }, []);
 
-  const storageKey = shellMeta ? `ct-copilot-v3:${shellMeta.role}:${shellMeta.username}` : null;
+  const storageKey = shellMeta ? `ct-copilot-v3:${shellMeta.role}` : null;
 
   // Load persisted thread & wide preference per actor without leaking stale turns across actor switch
   useEffect(() => {
