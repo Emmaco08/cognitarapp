@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CtBrandMark, CtIco, CtThemeToggle, CtWordmark, getInitials, toggleCtTheme } from "./CtIco";
+import { CopilotEmblem } from "./CopilotEmblem";
+import { useCopilot } from "./CopilotContext";
 
 export interface OfflineSchoolMeta {
   school_id?: string;
@@ -90,6 +92,17 @@ function OfflineShellBase({
   const schoolSession = school?.academic_session || "2026/2027";
   const schoolInitials = getInitials(schoolName, "CT");
   const displayUser = username || (role === "admin" ? "Administrator" : "Teacher");
+  const firstName = String(displayUser || schoolName).trim().split(/\s+/)[0] || schoolName;
+  const copilot = useCopilot();
+
+  useEffect(() => {
+    return copilot.registerShellMeta({
+      role,
+      username: displayUser,
+      firstName,
+      schoolName,
+    });
+  }, [role, displayUser, firstName, schoolName, copilot.registerShellMeta]);
 
   useEffect(() => {
     try {
@@ -536,6 +549,23 @@ function OfflineShellBase({
                 <CtIco name="i-search" className="ct-ico--sm" />
                 <span>{role === "admin" ? "Jump to page or action..." : "Jump to action..."}</span>
                 <kbd className="ct-kbd">Ctrl K</kbd>
+              </button>
+
+              <button
+                type="button"
+                id="ctCopilotTopbarBtn"
+                className="ct-cop-trigger"
+                data-ct-copilot-toggle="true"
+                data-ct-copilot-role={role}
+                data-ct-copilot-user={displayUser}
+                data-ct-copilot-school={schoolName}
+                aria-pressed={copilot.open}
+                aria-label="Open CogniTara Copilot (Ctrl+J)"
+                title="CogniTara Copilot (Ctrl+J)"
+                onClick={copilot.toggle}
+              >
+                <CopilotEmblem size="sm" state={copilot.busy ? "thinking" : copilot.emblemState} />
+                <span className="ct-cop-trigger__lbl">Copilot</span>
               </button>
 
               <CtThemeToggle variant="ct" />

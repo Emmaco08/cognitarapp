@@ -709,3 +709,50 @@ console.log('XSS_AND_MD_OK');
     res = subprocess.run(["node", "-e", node_probe, str(js_file)], capture_output=True, text=True)
     assert res.returncode == 0, f"Markdown XSS probe failed: {res.stderr} {res.stdout}"
     assert "XSS_AND_MD_OK" in res.stdout
+
+
+def test_online_portal_copilot_wiring_and_v212_typography_guard():
+    root = Path(__file__).resolve().parents[1]
+    v212_files = [
+        root / "cognitara/services/copilot_tools.py",
+        root / "cognitara/services/ai_agent_copilot.py",
+        root / "cognitara/routes/copilot.py",
+        root / "static/js/cognitara-ai-copilot.js",
+        root / "static/css/cognitara-teacher-studio.css",
+        root / "web/public/static/css/cognitara-teacher-studio.css",
+        root / "web/lib/copilot-agent-prompt.ts",
+        root / "web/lib/copilot-tools.ts",
+        root / "web/lib/ai-agent-copilot.ts",
+        root / "web/app/api/v1/ai/copilot-chat/route.ts",
+        root / "web/app/api/v1/ai/copilot-agent/route.ts",
+        root / "web/app/api/v1/ai/copilot-execute/route.ts",
+        root / "web/components/portal/CopilotEmblem.tsx",
+        root / "web/components/portal/CopilotContext.tsx",
+        root / "web/components/portal/GlobalCopilotDrawer.tsx",
+        root / "web/components/portal/AiQuestionCopilotPanel.tsx",
+        root / "web/components/portal/OfflineShell.tsx",
+        root / "web/app/p-host/layout.tsx",
+    ]
+
+    banned = ["\u2014", "\u2013", "&mdash;", "&ndash;"]
+    for fp in v212_files:
+        txt = fp.read_text(encoding="utf-8")
+        for token in banned:
+            assert token not in txt, f"Banned long hyphen {token!r} found in {fp}"
+
+    layout_ts = (root / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
+    assert "CopilotProvider" in layout_ts
+    assert "cognitara-teacher-studio.css?v=2.12.0" in layout_ts
+
+    shell_ts = (root / "web/components/portal/OfflineShell.tsx").read_text(encoding="utf-8")
+    assert "ctCopilotTopbarBtn" in shell_ts
+    assert "CopilotEmblem" in shell_ts
+    assert "registerShellMeta" in shell_ts
+
+    # Verify Student portal shell/pages never mount Copilot trigger or register shellMeta
+    student_dir = root / "web/app/p-host/student"
+    for p in student_dir.rglob("*.tsx"):
+        s_txt = p.read_text(encoding="utf-8")
+        assert "ctCopilotTopbarBtn" not in s_txt
+        assert "registerShellMeta" not in s_txt
+
