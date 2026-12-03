@@ -759,8 +759,12 @@ export function HqAiImporterTab({
 }) {
   const [providerOrder, setProviderOrder] = useState(settings.ai_provider_order || "gemini,groq,nvidia,openrouter");
   const [nvidiaKey, setNvidiaKey] = useState("");
-  const [nvidiaTextModel, setNvidiaTextModel] = useState(settings.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct");
-  const [nvidiaVisionModel, setNvidiaVisionModel] = useState(settings.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl");
+  const [nvidiaTextModel, setNvidiaTextModel] = useState(
+    settings.ai_nvidia_text_model || "nvidia/nemotron-3.5-lightning-30b-a3b"
+  );
+  const [nvidiaVisionModel, setNvidiaVisionModel] = useState(
+    settings.ai_nvidia_vision_model || "nvidia/nemotron-3.5-super-vl-120b-a12b"
+  );
   const [geminiKey, setGeminiKey] = useState("");
   const [geminiModel, setGeminiModel] = useState(settings.ai_gemini_model || "gemini-2.5-flash");
   const [groqKey, setGroqKey] = useState("");
@@ -770,6 +774,22 @@ export function HqAiImporterTab({
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState("");
 
+  useEffect(() => {
+    setProviderOrder(settings.ai_provider_order || "gemini,groq,nvidia,openrouter");
+    setNvidiaTextModel(settings.ai_nvidia_text_model || "nvidia/nemotron-3.5-lightning-30b-a3b");
+    setNvidiaVisionModel(settings.ai_nvidia_vision_model || "nvidia/nemotron-3.5-super-vl-120b-a12b");
+    setGeminiModel(settings.ai_gemini_model || "gemini-2.5-flash");
+    setGroqModel(settings.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct");
+    setOpenRouterModel(settings.ai_openrouter_model || "openrouter/free");
+  }, [
+    settings.ai_provider_order,
+    settings.ai_nvidia_text_model,
+    settings.ai_nvidia_vision_model,
+    settings.ai_gemini_model,
+    settings.ai_groq_model,
+    settings.ai_openrouter_model,
+  ]);
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -777,8 +797,8 @@ export function HqAiImporterTab({
       await onSaveSettings({
         ai_provider_order: providerOrder.trim() || "gemini,groq,nvidia,openrouter",
         ai_nvidia_key: nvidiaKey.trim() || undefined,
-        ai_nvidia_text_model: nvidiaTextModel.trim() || "meta/llama-3.3-70b-instruct",
-        ai_nvidia_vision_model: nvidiaVisionModel.trim() || "nvidia/nemotron-nano-12b-v2-vl",
+        ai_nvidia_text_model: nvidiaTextModel.trim() || "nvidia/nemotron-3.5-lightning-30b-a3b",
+        ai_nvidia_vision_model: nvidiaVisionModel.trim() || "nvidia/nemotron-3.5-super-vl-120b-a12b",
         ai_gemini_key: geminiKey.trim() || undefined,
         ai_gemini_model: geminiModel.trim() || "gemini-2.5-flash",
         ai_groq_key: groqKey.trim() || undefined,
@@ -795,10 +815,25 @@ export function HqAiImporterTab({
     }
   }
 
-  async function runTest(aiProv: "gemini" | "groq" | "nvidia" | "openrouter") {
-    setTesting(aiProv);
+  async function runTest(aiProv: "gemini" | "groq" | "nvidia" | "openrouter", testMode: "text" | "vision" = "text") {
+    const tag = `${aiProv}:${testMode}`;
+    setTesting(tag);
     try {
-      await onTestProvider("ai", { ai_provider: aiProv });
+      const extra: Record<string, unknown> = { ai_provider: aiProv, test_mode: testMode };
+      if (aiProv === "nvidia") {
+        extra.ai_text_model = nvidiaTextModel.trim();
+        extra.ai_vision_model = nvidiaVisionModel.trim();
+      } else if (aiProv === "gemini") {
+        extra.ai_text_model = geminiModel.trim();
+        extra.ai_vision_model = geminiModel.trim();
+      } else if (aiProv === "groq") {
+        extra.ai_text_model = groqModel.trim();
+        extra.ai_vision_model = groqModel.trim();
+      } else if (aiProv === "openrouter") {
+        extra.ai_text_model = openRouterModel.trim();
+        extra.ai_vision_model = openRouterModel.trim();
+      }
+      await onTestProvider("ai", extra);
     } finally {
       setTesting("");
     }
@@ -859,8 +894,8 @@ export function HqAiImporterTab({
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "gemini"} onClick={() => void runTest("gemini")}>
-              {testing === "gemini" ? "Testing..." : "Test Gemini key"}
+            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "gemini:text"} onClick={() => void runTest("gemini", "text")}>
+              {testing === "gemini:text" ? "Testing..." : "Test Gemini key"}
             </button>
             {settings.ai_gemini_configured ? (
               <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_gemini: true })}>
@@ -896,8 +931,8 @@ export function HqAiImporterTab({
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "groq"} onClick={() => void runTest("groq")}>
-              {testing === "groq" ? "Testing..." : "Test Groq key"}
+            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "groq:text"} onClick={() => void runTest("groq", "text")}>
+              {testing === "groq:text" ? "Testing..." : "Test Groq key"}
             </button>
             {settings.ai_groq_configured ? (
               <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_groq: true })}>
@@ -910,7 +945,7 @@ export function HqAiImporterTab({
         {/* NVIDIA NIM */}
         <div className="hq-section-block" style={{ display: "grid", gap: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <h3 style={{ margin: 0 }}>NVIDIA NIM (build.nvidia.com, Text &amp; Nemotron VL)</h3>
+            <h3 style={{ margin: 0 }}>NVIDIA NIM (build.nvidia.com, Nemotron 3.5 Lightning &amp; Super VL)</h3>
             <span className="mono" style={{ fontSize: 11.5, color: settings.ai_nvidia_configured ? "var(--ok)" : "var(--ink-3)" }}>
               {settings.ai_nvidia_key_masked || "Not configured"}
             </span>
@@ -929,16 +964,75 @@ export function HqAiImporterTab({
           <div className="form-row">
             <div className="field">
               <label>Text structuring model</label>
-              <input className="mono" value={nvidiaTextModel} onChange={(e) => setNvidiaTextModel(e.target.value)} />
+              <input
+                className="mono"
+                value={nvidiaTextModel}
+                onChange={(e) => setNvidiaTextModel(e.target.value)}
+                placeholder="nvidia/nemotron-3.5-lightning-30b-a3b"
+              />
             </div>
             <div className="field">
               <label>Vision / OCR model (scans &amp; photos)</label>
-              <input className="mono" value={nvidiaVisionModel} onChange={(e) => setNvidiaVisionModel(e.target.value)} />
+              <input
+                className="mono"
+                value={nvidiaVisionModel}
+                onChange={(e) => setNvidiaVisionModel(e.target.value)}
+                placeholder="nvidia/nemotron-3.5-super-vl-120b-a12b"
+              />
             </div>
           </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 11.5, color: "var(--ink-3)" }}>Verified presets:</span>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              style={{ fontSize: 11.5, padding: "4px 9px" }}
+              onClick={() => {
+                setNvidiaTextModel("nvidia/nemotron-3.5-lightning-30b-a3b");
+                setNvidiaVisionModel("nvidia/nemotron-3.5-super-vl-120b-a12b");
+              }}
+            >
+              Best + Fast (Lightning 30B + Super VL 120B)
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              style={{ fontSize: 11.5, padding: "4px 9px" }}
+              onClick={() => {
+                setNvidiaTextModel("nvidia/nemotron-3.5-lightning-30b-a3b");
+                setNvidiaVisionModel("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning");
+              }}
+            >
+              Fastest OCR (Lightning 30B + Nano Omni 30B)
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              style={{ fontSize: 11.5, padding: "4px 9px" }}
+              onClick={() => {
+                setNvidiaTextModel("nvidia/nemotron-3.5-bolt-e4b");
+                setNvidiaVisionModel("nvidia/nemotron-3.5-bolt-e4b");
+              }}
+            >
+              Edge Lightweight (Bolt E4B)
+            </button>
+          </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "nvidia"} onClick={() => void runTest("nvidia")}>
-              {testing === "nvidia" ? "Testing..." : "Test NVIDIA key"}
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              disabled={testing === "nvidia:text"}
+              onClick={() => void runTest("nvidia", "text")}
+            >
+              {testing === "nvidia:text" ? "Testing text..." : "Test NVIDIA text"}
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              disabled={testing === "nvidia:vision"}
+              onClick={() => void runTest("nvidia", "vision")}
+            >
+              {testing === "nvidia:vision" ? "Testing vision..." : "Test NVIDIA vision OCR"}
             </button>
             {settings.ai_nvidia_configured ? (
               <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_nvidia: true })}>
@@ -974,8 +1068,8 @@ export function HqAiImporterTab({
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "openrouter"} onClick={() => void runTest("openrouter")}>
-              {testing === "openrouter" ? "Testing..." : "Test OpenRouter key"}
+            <button type="button" className="btn btn--ghost btn--sm" disabled={testing === "openrouter:text"} onClick={() => void runTest("openrouter", "text")}>
+              {testing === "openrouter:text" ? "Testing..." : "Test OpenRouter key"}
             </button>
             {settings.ai_openrouter_configured ? (
               <button type="button" className="btn btn--ghost btn--sm" onClick={() => void onSaveSettings({ ai_clear_openrouter: true })}>

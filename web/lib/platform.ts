@@ -109,10 +109,39 @@ export async function ensureV290Schema(): Promise<void> {
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_groq_key_enc TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_groq_model TEXT NOT NULL DEFAULT 'meta-llama/llama-4-scout-17b-16e-instruct'`;
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_key_enc TEXT NOT NULL DEFAULT ''`;
-      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_text_model TEXT NOT NULL DEFAULT 'meta/llama-3.3-70b-instruct'`;
-      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_vision_model TEXT NOT NULL DEFAULT 'nvidia/nemotron-nano-12b-v2-vl'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_text_model TEXT NOT NULL DEFAULT 'nvidia/nemotron-3.5-lightning-30b-a3b'`;
+      await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_nvidia_vision_model TEXT NOT NULL DEFAULT 'nvidia/nemotron-3.5-super-vl-120b-a12b'`;
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_openrouter_key_enc TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ai_openrouter_model TEXT NOT NULL DEFAULT 'openrouter/free'`;
+      // Auto-upgrade retired NVIDIA NIM model IDs (HTTP 404/410 on integrate.api.nvidia.com) to live verified Nemotron 3.5 models
+      await sql`
+        UPDATE platform_settings
+        SET ai_nvidia_text_model = 'nvidia/nemotron-3.5-lightning-30b-a3b'
+        WHERE ai_nvidia_text_model IN (
+          '',
+          'meta/llama-3.3-70b-instruct',
+          'nvidia/llama-3.3-nemotron-super-49b-v1',
+          'qwen/qwen2.5-72b-instruct',
+          'meta/muse-glimmer-30b',
+          'google/gemma-3-12b-it',
+          'google/gemma-3-4b-it',
+          'qwen/qwen3-coder-480b-a35b-instruct'
+        )
+      `;
+      await sql`
+        UPDATE platform_settings
+        SET ai_nvidia_vision_model = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+        WHERE ai_nvidia_vision_model IN (
+          '',
+          'nvidia/nemotron-nano-12b-v2-vl',
+          'nvidia/llama-3.1-nemotron-nano-vl-8b-v1',
+          'meta/llama-3.2-90b-vision-instruct',
+          'meta/muse-glimmer-30b',
+          'nvidia/cosmos-reason2-8b',
+          'google/gemma-3-12b-it',
+          'google/gemma-3-4b-it'
+        )
+      `;
       await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS ai_provider TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS ai_api_key_enc TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS ai_model_override TEXT NOT NULL DEFAULT ''`;
@@ -334,8 +363,8 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRow> {
     ai_nvidia_key: decryptedNvidia,
     ai_nvidia_key_masked: maskSecretKey(decryptedNvidia),
     ai_nvidia_configured: Boolean(decryptedNvidia),
-    ai_nvidia_text_model: String(r.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct").trim(),
-    ai_nvidia_vision_model: String(r.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl").trim(),
+    ai_nvidia_text_model: String(r.ai_nvidia_text_model || "nvidia/nemotron-3.5-lightning-30b-a3b").trim(),
+    ai_nvidia_vision_model: String(r.ai_nvidia_vision_model || "nvidia/nemotron-3.5-super-vl-120b-a12b").trim(),
     ai_openrouter_key: decryptedOpenRouter,
     ai_openrouter_key_masked: maskSecretKey(decryptedOpenRouter),
     ai_openrouter_configured: Boolean(decryptedOpenRouter),

@@ -5,7 +5,13 @@ import { DEFAULT_GRADING_RULES } from "@/lib/portal-sync";
 import { logPortalAudit } from "@/lib/portal-audit";
 import { ensureV290Schema } from "@/lib/platform";
 import { decryptSecret, encryptSecret, maskSecretKey } from "@/lib/crypto";
-import { AiProviderId, callSingleAiProvider } from "@/lib/ai-question-parser";
+import {
+  AiProviderId,
+  DEFAULT_NVIDIA_TEXT_MODEL,
+  DEFAULT_NVIDIA_VISION_MODEL,
+  callSingleAiProvider,
+  normalizeNvidiaModel,
+} from "@/lib/ai-question-parser";
 
 export const dynamic = "force-dynamic";
 
@@ -328,7 +334,7 @@ export async function POST(req: NextRequest) {
       const defaults: Record<AiProviderId, { text: string; vision: string }> = {
         gemini: { text: "gemini-2.5-flash", vision: "gemini-2.5-flash" },
         groq: { text: "meta-llama/llama-4-scout-17b-16e-instruct", vision: "meta-llama/llama-4-scout-17b-16e-instruct" },
-        nvidia: { text: "meta/llama-3.3-70b-instruct", vision: "nvidia/nemotron-nano-12b-v2-vl" },
+        nvidia: { text: DEFAULT_NVIDIA_TEXT_MODEL, vision: DEFAULT_NVIDIA_VISION_MODEL },
         openrouter: { text: "openrouter/free", vision: "openrouter/free" },
       };
       try {
@@ -337,8 +343,8 @@ export async function POST(req: NextRequest) {
             id: prov,
             label: prov.toUpperCase(),
             apiKey,
-            textModel: ov || defaults[prov].text,
-            visionModel: ov || defaults[prov].vision,
+            textModel: prov === "nvidia" ? normalizeNvidiaModel(ov, false) : ov || defaults[prov].text,
+            visionModel: prov === "nvidia" ? normalizeNvidiaModel(ov, true) : ov || defaults[prov].vision,
           },
           text: "1. What is 3 x 4?\nA. 7\nB. 12\nC. 9\nD. 14\nAnswer: B",
           images: [],

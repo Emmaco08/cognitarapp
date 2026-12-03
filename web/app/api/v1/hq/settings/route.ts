@@ -4,7 +4,13 @@ import { requireHqAdmin } from "@/lib/auth";
 import { encryptSecret, getEd25519PublicKeyB64Url, maskSecretKey } from "@/lib/crypto";
 import { getPlatformSettings, logDeveloperAudit, paystackRequest } from "@/lib/platform";
 import { brevoSendTransactionalEmail, buildOtpEmailHtml } from "@/lib/brevo";
-import { AiProviderId, callSingleAiProvider } from "@/lib/ai-question-parser";
+import {
+  AiProviderId,
+  DEFAULT_NVIDIA_TEXT_MODEL,
+  DEFAULT_NVIDIA_VISION_MODEL,
+  callSingleAiProvider,
+  normalizeNvidiaModel,
+} from "@/lib/ai-question-parser";
 import { getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -304,12 +310,12 @@ export async function PUT(req: NextRequest) {
         : cur.ai_groq_model;
     const aiNvidiaTextModel =
       body.ai_nvidia_text_model !== undefined
-        ? String(body.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct").trim().slice(0, 140)
-        : cur.ai_nvidia_text_model;
+        ? normalizeNvidiaModel(String(body.ai_nvidia_text_model || DEFAULT_NVIDIA_TEXT_MODEL).trim().slice(0, 140), false)
+        : normalizeNvidiaModel(cur.ai_nvidia_text_model, false);
     const aiNvidiaVisionModel =
       body.ai_nvidia_vision_model !== undefined
-        ? String(body.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl").trim().slice(0, 140)
-        : cur.ai_nvidia_vision_model;
+        ? normalizeNvidiaModel(String(body.ai_nvidia_vision_model || DEFAULT_NVIDIA_VISION_MODEL).trim().slice(0, 140), true)
+        : normalizeNvidiaModel(cur.ai_nvidia_vision_model, true);
     const aiOpenRouterModel =
       body.ai_openrouter_model !== undefined
         ? String(body.ai_openrouter_model || "openrouter/free").trim().slice(0, 140)
@@ -418,6 +424,10 @@ export async function PUT(req: NextRequest) {
   }
 }
 
+// Compact 1.7 KB PNG rendering a 1-question Chemistry MCQ for live Vision OCR verification in HQ
+const HQ_VISION_TEST_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAaQAAACMCAAAAAAWr4IGAAAGmElEQVR42u2dW0wUVxjH/wvIgtjuJEaNIm1aqiFeioDxgrK70NbLWoyaqNFqEe2DNdrUqhijjfqiFZpqNY2lBQVNWhtJCC2huLZWTY14iTVpLN5IvRRCbQkrImV1l68PM8POItCXZncC/194mPOdw5mT89s5TGY/zlgExOxEcAooiVASJRFKIpRESYSSCCVREqEkSiKURCiJksLF9T0PKemZiGeFTT1YcRxIXg+8XwbFUP8RgGsHDSWlm267ixl+q8cmQWEFAObHRgUihiF1jkXn5ylplX3VknRl+n6belC4SVpSp4pMaRSbod4W1NrWNdBdo26x/WfYJiKiGCsNQ3qmj5QbDaOkb/LslXR8nXaQfhk1rjbv07ZhwFbH+HJcmz5uL7a3zgCg4EBKqhtqaatjfDmal71uvwjg7wXOGQ+CY8rKxM+XvbwXUNTaa9PH7VVPcSAl1Z1yGy2jpLMNNmXYf2902V2NAICDj5x1LrurEUrufuOQ9LHop8jd/97owY/6zZXU+fnseLFjx4mV5y+uEon5RG4kyOqzTcO1WpsMaaldrrZVK1fVyN1kEXn7Kzm0OjhmrblruXBnuIhNrQ30M6SldvmeAjmWF2gTc0yOzlt6RI68pZ9JLcRUBw1J70M7RUy1iFzK7qNXUi+SZOZ1V0vR3gOlItZmkeel5Yu8uE5JOfPcWlu1cqTD4XjFJxLvFZ8nOBbrE6tfXRjjveLzBPrJmeeWexmy5JdAm1ivtA8b0S7tI/QzqYU4f9CQ9D60U8T5RWRbVb9Z7gKkX/znufSaCxlAtAJYsBDrAs1L1h/MVY/USl/16VPFkYBfEGkLjkVHIkb7Rb8g0hbop2T9wdyEiPo7EwJtIiIBa1B2jFqIiggakt6HdoqoCAC3ZvWvW/BWAEgvHYekW/Uv6a0uL2r3Ah0dAPDQMfVoFYCODq1yWjm+3w1gUgWKtnSJBZhUgaItaj+dnSz+YLahha8KxzMzy1Dm1CPGQueQ9LEYT7HP0r/+Jr0hIvIo6huROUu1BdAmH45ZMrRdXHNExCb5qRMOiIhrjlZ5b5Y9q05Ebjvs2c3BMVvg57bDnt2s9jNxl6id/DXglrFNTkb2g/pZGbMaZOIuEbGJWlDX4M4h6WMJnEIbdF/EEv68u/u5P/ChgsmfOHw7t4AaesfCDFZeSYSSKIlQEqEkSiKURCiJkgglURKhJEJJlEQoiVASJRFKIpRESYSSKKnI+qd68GWqY8594HDa1LRS4FDGBDfnLbT0nDc5d+MhERFxZ7ZJVZZUT2uW5mknH9j9tUlCzJGw3/b4HfU/5z7eFYvZiU8LChQo+Xua1kYkNPGzHVJ6To4sr9uYdj4awMg6KwDE18UA7Yn1QOnZYk5cKInqsabialnDmTcA+I2LowWoK/iJ82aOGwf/zas1JZUAMPoqIDkYcwXAlbFoXVw8hPNmDknnkoEMdyuANdu8OObFpryH8GzOk5wNkzltJlnuKrKAgUNnngMW30obMvQzzPgj0/pk3WuHTzQVDqrkxJnjxoHwiQOhJEoilEQoiZIIJVESoSRCSZREKIlQUt+VNNDpSPkOgLarsKLnCWlJQySE9Lbb8NUXAtt92kTNE9KShpjCY5LtPfFq0FeCap6QljTET3cIieqt8tQ+YykpCWXZqE0BkPobZ84Ukp44vZeystUjAE9gyBMSC2fOFJKiT+PXDP0IUKDmCY25kg5cGcuZM8st+ODEVuMtRs6GydCThjhzJlnuIlC4wJCbX3KiqXBQpZY0xJkLIcwW4hMHQkmURCiJUBIlEUoilERJhJIoiVASoaT+KEnbUQgAYjMReCm5Flc4d+GXdPLrc2fWrlCPrb7T3cZJmCVpOwqphZ3bAajvPg+Kk5DQ45d+2o5CAADF49iRqXjeXTp2XIMeVzycvLBfSf6g0s7tAPKv72npEidhlaTtKKThjDwF9X3jwXESVknajkKthkvp8qJ2rx4nIaTHbCFtRyE9Xcge7cWa9GTFq8UxavcWzl64bxwInzgQSqIkQkmEkiiJUBIlEUoilERJhJIIJfVhSQOdmdNK1EO+gyy89LqPw+O5cQsBnCj+UfG8GZ9ceubm/FpOmcmWu7j8TwGA7yALMz1/6ad4gKcJjeA7yEy83AGAb0DnId9BZta7u4vjAfAdZKaW1Lw5rxXgO8jMu9w9cVqebnbOcIPvIDPvjQPhEwdCSZREKIlQEiURSqIkQkmEkiiJUBKhJEoilEQoiZLI/8O/KLyRIa5TL80AAAAASUVORK5CYII=";
+
 export async function POST(req: NextRequest) {
   try {
     const hq = await requireHqAdmin(req);
@@ -438,17 +448,19 @@ export async function POST(req: NextRequest) {
         nvidia: s.ai_nvidia_key,
         openrouter: s.ai_openrouter_key,
       };
+      const overrideTextModel = String(body.ai_text_model || "").trim().slice(0, 140);
+      const overrideVisionModel = String(body.ai_vision_model || "").trim().slice(0, 140);
       const textModelMap: Record<AiProviderId, string> = {
-        gemini: s.ai_gemini_model || "gemini-2.5-flash",
-        groq: s.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
-        nvidia: s.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct",
-        openrouter: s.ai_openrouter_model || "openrouter/free",
+        gemini: overrideTextModel || s.ai_gemini_model || "gemini-2.5-flash",
+        groq: overrideTextModel || s.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
+        nvidia: normalizeNvidiaModel(overrideTextModel || s.ai_nvidia_text_model, false),
+        openrouter: overrideTextModel || s.ai_openrouter_model || "openrouter/free",
       };
       const visionModelMap: Record<AiProviderId, string> = {
-        gemini: s.ai_gemini_model || "gemini-2.5-flash",
-        groq: s.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
-        nvidia: s.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl",
-        openrouter: s.ai_openrouter_model || "openrouter/free",
+        gemini: overrideVisionModel || s.ai_gemini_model || "gemini-2.5-flash",
+        groq: overrideVisionModel || s.ai_groq_model || "meta-llama/llama-4-scout-17b-16e-instruct",
+        nvidia: normalizeNvidiaModel(overrideVisionModel || s.ai_nvidia_vision_model, true),
+        openrouter: overrideVisionModel || s.ai_openrouter_model || "openrouter/free",
       };
       const apiKey = keyMap[target];
       if (!apiKey) {
@@ -457,6 +469,8 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
+      const testMode = String(body.test_mode || "text").toLowerCase() === "vision" ? "vision" : "text";
+      const started = Date.now();
       try {
         const res = await callSingleAiProvider({
           spec: {
@@ -466,19 +480,28 @@ export async function POST(req: NextRequest) {
             textModel: textModelMap[target],
             visionModel: visionModelMap[target],
           },
-          text: "1. What is the chemical symbol for Water?\nA. CO2\nB. H2O\nC. NaCl\nD. O2\nAnswer: B",
-          images: [],
+          text:
+            testMode === "vision"
+              ? ""
+              : "1. What is the chemical symbol for Water?\nA. CO2\nB. H2O\nC. NaCl\nD. O2\nAnswer: B",
+          images: testMode === "vision" ? [HQ_VISION_TEST_PNG] : [],
         });
+        const latencyMs = Date.now() - started;
         return NextResponse.json({
           ok: true,
           provider: res.provider,
           model: res.model,
+          test_mode: testMode,
+          latency_ms: latencyMs,
           parsed_count: res.questions.length,
-          message: `Connected to ${target.toUpperCase()} (${res.model}) and parsed ${res.questions.length} test question.`,
+          message:
+            testMode === "vision"
+              ? `Vision OCR verified on ${target.toUpperCase()} (${res.model}) in ${latencyMs} ms (${res.questions.length} question extracted).`
+              : `Connected to ${target.toUpperCase()} (${res.model}) in ${latencyMs} ms (${res.questions.length} test question parsed).`,
         });
       } catch (err: any) {
         return NextResponse.json(
-          { ok: false, message: `${target.toUpperCase()} test failed: ${err?.message || "request rejected"}` },
+          { ok: false, message: `${target.toUpperCase()} ${testMode} test failed: ${err?.message || "request rejected"}` },
           { status: 400 }
         );
       }

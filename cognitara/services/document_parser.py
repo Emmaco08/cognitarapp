@@ -66,8 +66,8 @@ AI_PROVIDER_DEFAULTS: Dict[str, Dict[str, str]] = {
     },
     "nvidia": {
         "label": "NVIDIA NIM (Free Developer API)",
-        "text_model": "meta/llama-3.3-70b-instruct",
-        "vision_model": "nvidia/nemotron-nano-12b-v2-vl",
+        "text_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "vision_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
     },
     "openrouter": {
         "label": "OpenRouter (Free Models Router)",
@@ -75,6 +75,52 @@ AI_PROVIDER_DEFAULTS: Dict[str, Dict[str, str]] = {
         "vision_model": "openrouter/free",
     },
 }
+
+RETIRED_NVIDIA_MODELS = frozenset({
+    "meta/llama-3.3-70b-instruct",
+    "nvidia/llama-3.3-nemotron-super-49b-v1",
+    "qwen/qwen2.5-72b-instruct",
+    "nvidia/nemotron-nano-12b-v2-vl",
+    "nvidia/llama-3.1-nemotron-nano-vl-8b-v1",
+    "meta/llama-3.2-90b-vision-instruct",
+    "meta/muse-glimmer-30b",
+    "google/gemma-3-12b-it",
+    "google/gemma-3-4b-it",
+    "nvidia/cosmos-reason2-8b",
+    "qwen/qwen3-coder-480b-a35b-instruct",
+})
+
+NVIDIA_FALLBACK_TEXT_MODELS: Tuple[str, ...] = (
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "nvidia/nemotron-3.5-bolt-e4b",
+)
+
+NVIDIA_FALLBACK_VISION_MODELS: Tuple[str, ...] = (
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "nvidia/nemotron-3.5-bolt-e4b",
+)
+
+
+def normalize_nvidia_model(raw_model: str, has_vision: bool = False) -> str:
+    """Remap retired/404/410 NVIDIA NIM model IDs to live verified Nemotron 3.5 models."""
+    clean = (raw_model or "").strip()
+    fallback = (
+        AI_PROVIDER_DEFAULTS["nvidia"]["vision_model"]
+        if has_vision
+        else AI_PROVIDER_DEFAULTS["nvidia"]["text_model"]
+    )
+    if not clean:
+        return fallback
+    low = clean.lower()
+    if low in RETIRED_NVIDIA_MODELS:
+        return fallback
+    # Nemotron 3.5 Lightning is text-only; auto-route image OCR to Super VL
+    if has_vision and low == "nvidia/nemotron-3.5-lightning-30b-a3b":
+        return AI_PROVIDER_DEFAULTS["nvidia"]["vision_model"]
+    return clean
 
 MAX_UPLOAD_IMAGES = 12
 MAX_DIAGRAM_DIM = 1200
@@ -1131,11 +1177,99 @@ AI_SYSTEM_PROMPT = (
     '"answer":"A","explanation":"","mandatory":false}\n'
     "Rules:\n"
     "1. Preserve exact wording and numbering intent, but strip leading question numbers (like '1.') and option letters (like 'A.').\n"
-    "2. Format math formulas with KaTeX LaTeX inside $...$ (e.g. $\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\ce{H2O}$.\n"
+    "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.\n"
     "3. Set answer strictly to 'A', 'B', 'C', or 'D'. If the paper provides an answer key, use it; if missing, solve the question accurately and provide a brief 1-sentence explanation.\n"
     "4. If an item only has 2 or 3 options (like True/False), leave unused option3/option4 as empty strings.\n"
     "5. Group questions under detected section headings (or 'Section A' if none)."
 )
+
+
+def repair_latex_json(raw: str) -> str:
+    """Repair unescaped LaTeX backslashes inside JSON string literals without double-escaping valid sequences."""
+    out: List[str] = []
+    in_str = False
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if not in_str:
+            if ch == '"':
+                in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            in_str = False
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "\\":
+            nxt = raw[i + 1] if i + 1 < n else ""
+            if nxt in ("\\", '"', "/"):
+                out.append(ch + nxt)
+                i += 2
+                continue
+            if nxt == "u" and i + 6 <= n and all(c in "0123456789abcdefABCDEF" for c in raw[i + 2:i + 6]):
+                out.append(raw[i:i + 6])
+                i += 6
+                continue
+            if nxt in ("n", "r", "t", "b", "f"):
+                after = raw[i + 2] if i + 2 < n else ""
+                # Followed by an ASCII letter (e.g. \frac, \times, \beta, \rho, \neq) -> LaTeX command
+                if after and after.isascii() and after.isalpha():
+                    out.append("\\\\" + nxt)
+                    i += 2
+                    continue
+                out.append(ch + nxt)
+                i += 2
+                continue
+            out.append("\\\\")
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _try_parse_json_candidates(text: str) -> Any:
+    candidates = [text]
+    start = text.find("[")
+    end = text.rfind("]")
+    if start != -1 and end > start:
+        sliced = text[start:end + 1]
+        if sliced != text:
+            candidates.append(sliced)
+    for cand in candidates:
+        try:
+            return json.loads(cand)
+        except Exception:
+            try:
+                return json.loads(repair_latex_json(cand))
+            except Exception:
+                pass
+    return None
+
+
+def _extract_option_values(item: Dict[str, Any]) -> Tuple[str, str, str, str]:
+    o1 = str(item.get("option1") or item.get("option_a") or item.get("a") or item.get("A") or "").strip()
+    o2 = str(item.get("option2") or item.get("option_b") or item.get("b") or item.get("B") or "").strip()
+    o3 = str(item.get("option3") or item.get("option_c") or item.get("c") or item.get("C") or "").strip()
+    o4 = str(item.get("option4") or item.get("option_d") or item.get("d") or item.get("D") or "").strip()
+    opts_field = item.get("options")
+    if not o1 and not o2 and isinstance(opts_field, list):
+        def _clean_opt(val: Any) -> str:
+            s = str(val or "").strip()
+            return re.sub(r"^\(?[A-Da-d]\)?[.):\-\s]+", "", s).strip()
+        o1 = _clean_opt(opts_field[0]) if len(opts_field) > 0 else ""
+        o2 = _clean_opt(opts_field[1]) if len(opts_field) > 1 else ""
+        o3 = _clean_opt(opts_field[2]) if len(opts_field) > 2 else ""
+        o4 = _clean_opt(opts_field[3]) if len(opts_field) > 3 else ""
+    elif not o1 and not o2 and isinstance(opts_field, dict):
+        o1 = str(opts_field.get("A") or opts_field.get("a") or opts_field.get("1") or opts_field.get("option1") or "").strip()
+        o2 = str(opts_field.get("B") or opts_field.get("b") or opts_field.get("2") or opts_field.get("option2") or "").strip()
+        o3 = str(opts_field.get("C") or opts_field.get("c") or opts_field.get("3") or opts_field.get("option3") or "").strip()
+        o4 = str(opts_field.get("D") or opts_field.get("d") or opts_field.get("4") or opts_field.get("option4") or "").strip()
+    return o1, o2, o3, o4
 
 
 def _strip_think_and_extract_json(raw_output: str) -> List[Dict[str, Any]]:
@@ -1147,18 +1281,7 @@ def _strip_think_and_extract_json(raw_output: str) -> List[Dict[str, Any]]:
     if fence_m:
         text = fence_m.group(1).strip()
 
-    parsed = None
-    try:
-        parsed = json.loads(text)
-    except Exception:
-        # Try finding outermost JSON array [...]
-        start = text.find("[")
-        end = text.rfind("]")
-        if start != -1 and end > start:
-            try:
-                parsed = json.loads(text[start:end + 1])
-            except Exception:
-                parsed = None
+    parsed = _try_parse_json_candidates(text)
 
     if isinstance(parsed, dict) and isinstance(parsed.get("questions"), list):
         parsed = parsed["questions"]
@@ -1170,16 +1293,13 @@ def _strip_think_and_extract_json(raw_output: str) -> List[Dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         q = str(item.get("question") or item.get("text") or "").strip()
-        o1 = str(item.get("option1") or item.get("option_a") or item.get("a") or "").strip()
-        o2 = str(item.get("option2") or item.get("option_b") or item.get("b") or "").strip()
-        o3 = str(item.get("option3") or item.get("option_c") or item.get("c") or "").strip()
-        o4 = str(item.get("option4") or item.get("option_d") or item.get("d") or "").strip()
+        o1, o2, o3, o4 = _extract_option_values(item)
         if not q or (not o1 and not o2):
             continue
         ans_raw = str(item.get("answer") or item.get("correct_answer") or "")
         ans = resolve_answer_letter(ans_raw, o1, o2, o3, o4) or "A"
         normalized.append({
-            "section": str(item.get("section") or "Section A").strip() or "Section A",
+            "section": str(item.get("section") or item.get("section_name") or "Section A").strip() or "Section A",
             "question": q,
             "option1": o1,
             "option2": o2,
@@ -1194,6 +1314,12 @@ def _strip_think_and_extract_json(raw_output: str) -> List[Dict[str, Any]]:
     return normalized
 
 
+class _AiHttpError(RuntimeError):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 def _http_post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeout: int = 45) -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
@@ -1206,7 +1332,7 @@ def _http_post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], 
             err_body = e.read().decode("utf-8", errors="replace")[:300]
         except Exception:
             pass
-        raise RuntimeError(f"HTTP {e.code}: {err_body or e.reason}") from e
+        raise _AiHttpError(e.code, f"HTTP {e.code}: {err_body or e.reason}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"Network unreachable: {e.reason}") from e
 
@@ -1229,7 +1355,8 @@ def call_byok_provider_directly(
     imgs = [img for img in (images or []) if isinstance(img, str) and img.startswith("data:image/")][:6]
     has_vision = bool(imgs)
     defaults = AI_PROVIDER_DEFAULTS[prov]
-    model = (model_override or "").strip() or (defaults["vision_model"] if has_vision else defaults["text_model"])
+    raw_model = (model_override or "").strip() or (defaults["vision_model"] if has_vision else defaults["text_model"])
+    model = normalize_nvidia_model(raw_model, has_vision=has_vision) if prov == "nvidia" else raw_model
 
     user_prompt = "Extract all multiple-choice questions as a JSON array."
     if instruction_hint:
@@ -1247,37 +1374,63 @@ def call_byok_provider_directly(
                 mime = m_mime.group(1)
             parts.append({"inline_data": {"mime_type": mime, "data": b64_data}})
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        resp = _http_post_json(
-            url,
-            {
-                "system_instruction": {"parts": [{"text": AI_SYSTEM_PROMPT}]},
-                "contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {
-                    "temperature": 0.1,
-                    "maxOutputTokens": 4096,
-                    "responseMimeType": "application/json",
-                },
-            },
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
-            },
-            timeout=50,
-        )
-        cands = resp.get("candidates") or []
-        content_txt = ""
-        if cands:
-            c_parts = (cands[0].get("content") or {}).get("parts") or []
-            content_txt = "".join(str(p.get("text") or "") for p in c_parts)
-        questions = _strip_think_and_extract_json(content_txt)
-        return {"ok": True, "provider": "gemini", "model": model, "questions": questions}
+        candidate_models = list(dict.fromkeys(m for m in [model, "gemini-2.5-flash", "gemini-2.5-flash-lite"] if m))
+        last_err: Optional[Exception] = None
+        for m in candidate_models:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
+                resp = _http_post_json(
+                    url,
+                    {
+                        "system_instruction": {"parts": [{"text": AI_SYSTEM_PROMPT}]},
+                        "contents": [{"role": "user", "parts": parts}],
+                        "generationConfig": {
+                            "temperature": 0.1,
+                            "maxOutputTokens": 4096,
+                            "responseMimeType": "application/json",
+                        },
+                    },
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": api_key,
+                    },
+                    timeout=50,
+                )
+                cands = resp.get("candidates") or []
+                content_txt = ""
+                if cands:
+                    c_parts = (cands[0].get("content") or {}).get("parts") or []
+                    content_txt = "".join(str(p.get("text") or "") for p in c_parts)
+                questions = _strip_think_and_extract_json(content_txt)
+                return {"ok": True, "provider": "gemini", "model": m, "questions": questions}
+            except _AiHttpError as e:
+                last_err = e
+                if e.status in (401, 403):
+                    raise
+            except Exception as e:
+                last_err = e
+        if last_err:
+            raise last_err
+        raise RuntimeError("Gemini call failed.")
 
     # OpenAI-compatible providers: Groq, NVIDIA NIM, OpenRouter
     endpoint_map = {
         "groq": "https://api.groq.com/openai/v1/chat/completions",
         "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
         "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+    }
+    fallback_map = {
+        "groq": (
+            [model, "meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
+            if has_vision
+            else [model, "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b"]
+        ),
+        "nvidia": (
+            [model, *NVIDIA_FALLBACK_VISION_MODELS]
+            if has_vision
+            else [model, *NVIDIA_FALLBACK_TEXT_MODELS]
+        ),
+        "openrouter": [model, "openrouter/free"],
     }
     headers = {
         "Content-Type": "application/json",
@@ -1294,27 +1447,50 @@ def call_byok_provider_directly(
     else:
         user_content = user_prompt
 
-    resp = _http_post_json(
-        endpoint_map[prov],
-        {
-            "model": model,
-            "temperature": 0.1,
-            "max_tokens": 4096,
-            "messages": [
-                {"role": "system", "content": AI_SYSTEM_PROMPT},
-                {"role": "user", "content": user_content},
-            ],
-        },
-        headers=headers,
-        timeout=55,
-    )
-    choices = resp.get("choices") or []
-    content_txt = ""
-    if choices:
-        msg = choices[0].get("message") or {}
-        content_txt = str(msg.get("content") or "")
-    questions = _strip_think_and_extract_json(content_txt)
-    return {"ok": True, "provider": prov, "model": model, "questions": questions}
+    candidate_models = list(dict.fromkeys(m for m in fallback_map[prov] if m))
+    last_err = None
+    last_empty: Optional[Dict[str, Any]] = None
+    for m in candidate_models:
+        try:
+            payload: Dict[str, Any] = {
+                "model": m,
+                "temperature": 0.1,
+                "max_tokens": 4096,
+                "messages": [
+                    {"role": "system", "content": AI_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_content},
+                ],
+            }
+            if prov == "nvidia" and m.lower().startswith("nvidia/nemotron-"):
+                payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+            resp = _http_post_json(
+                endpoint_map[prov],
+                payload,
+                headers=headers,
+                timeout=55,
+            )
+            choices = resp.get("choices") or []
+            content_txt = ""
+            if choices:
+                msg = choices[0].get("message") or {}
+                content_txt = str(msg.get("content") or msg.get("reasoning_content") or "")
+            questions = _strip_think_and_extract_json(content_txt)
+            if questions:
+                return {"ok": True, "provider": prov, "model": m, "questions": questions}
+            last_empty = {"ok": True, "provider": prov, "model": m, "questions": []}
+        except _AiHttpError as e:
+            last_err = e
+            if e.status in (401, 403):
+                raise
+        except Exception as e:
+            last_err = e
+
+    if last_empty is not None:
+        return last_empty
+    if last_err:
+        raise last_err
+    raise RuntimeError(f"{prov.upper()} call failed.")
 
 
 def call_cloud_ai_rescue_proxy(

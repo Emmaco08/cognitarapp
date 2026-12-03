@@ -24,6 +24,36 @@ export interface AiProviderSpec {
   visionModel: string;
 }
 
+export const DEFAULT_NVIDIA_TEXT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
+export const DEFAULT_NVIDIA_VISION_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+
+/** Retired or unavailable NVIDIA NIM endpoints automatically remapped to live verified models. */
+export const RETIRED_NVIDIA_MODELS = new Set<string>([
+  "meta/llama-3.3-70b-instruct",
+  "nvidia/llama-3.3-nemotron-super-49b-v1",
+  "qwen/qwen2.5-72b-instruct",
+  "nvidia/nemotron-nano-12b-v2-vl",
+  "nvidia/llama-3.1-nemotron-nano-vl-8b-v1",
+  "meta/llama-3.2-90b-vision-instruct",
+  "meta/muse-glimmer-30b",
+  "google/gemma-3-12b-it",
+  "google/gemma-3-4b-it",
+  "nvidia/cosmos-reason2-8b",
+  "qwen/qwen3-coder-480b-a35b-instruct",
+]);
+
+export function normalizeNvidiaModel(rawModel: string | null | undefined, hasVision: boolean): string {
+  const clean = String(rawModel || "").trim();
+  const fallback = hasVision ? DEFAULT_NVIDIA_VISION_MODEL : DEFAULT_NVIDIA_TEXT_MODEL;
+  if (!clean) return fallback;
+  if (RETIRED_NVIDIA_MODELS.has(clean.toLowerCase())) return fallback;
+  // Nemotron 3.5 Lightning is text-only; auto-route to Super VL when processing images
+  if (hasVision && clean.toLowerCase() === "nvidia/nemotron-3.5-lightning-30b-a3b") {
+    return DEFAULT_NVIDIA_VISION_MODEL;
+  }
+  return clean;
+}
+
 const AI_SYSTEM_PROMPT = [
   "You are an expert exam question extractor for CogniTara CBT.",
   "Extract ALL multiple-choice questions from the provided exam text or scanned page images.",
@@ -31,7 +61,7 @@ const AI_SYSTEM_PROMPT = [
   '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"","mandatory":false}',
   "Rules:",
   "1. Preserve exact wording and meaning, but remove leading question numbers (like '1.') and option prefixes (like 'A.').",
-  "2. Format math formulas with KaTeX LaTeX inside $...$ (e.g. $\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\ce{H2O}$.",
+  "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.",
   "3. Set answer strictly to 'A', 'B', 'C', or 'D'. If an answer key is present, use it; if missing, solve the question accurately and write a brief 1-sentence explanation.",
   "4. For 2- or 3-option questions (like True/False), leave unused option3/option4 as empty strings.",
   "5. Group questions under detected section headings (or 'Section A' if none).",
@@ -62,6 +92,107 @@ export function resolveAiAnswerLetter(
   return "A";
 }
 
+/**
+ * Repairs unescaped LaTeX backslashes (e.g. `\frac`, `\sqrt`, `\times`, `\ce`)
+ * inside JSON string literals without double-escaping valid JSON sequences.
+ */
+export function repairLatexJson(str: string): string {
+  let out = "";
+  let inStr = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (!inStr) {
+      if (ch === '"') inStr = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = false;
+      out += ch;
+      continue;
+    }
+    if (ch === "\\") {
+      const next = str[i + 1] || "";
+      if (next === "\\" || next === '"' || next === "/") {
+        out += ch + next;
+        i++;
+        continue;
+      }
+      if (next === "u" && /^[0-9a-fA-F]{4}$/.test(str.slice(i + 2, i + 6))) {
+        out += str.slice(i, i + 6);
+        i += 5;
+        continue;
+      }
+      if ("nrtbf".includes(next)) {
+        const after = str[i + 2] || "";
+        // Followed by ASCII letter (e.g. \frac, \times, \beta, \rho, \neq) -> LaTeX command
+        if (/[a-zA-Z]/.test(after)) {
+          out += "\\\\" + next;
+          i++;
+          continue;
+        }
+        out += ch + next;
+        i++;
+        continue;
+      }
+      // Invalid JSON escape (e.g. \sqrt, \ce, \pi, \alpha, \_, \{, \}) -> escape backslash
+      out += "\\\\";
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function tryParseJsonArrayOrObject(text: string): unknown {
+  const candidates: string[] = [text];
+  const start = text.indexOf("[");
+  const end = text.lastIndexOf("]");
+  if (start !== -1 && end > start) {
+    const sliced = text.slice(start, end + 1);
+    if (sliced !== text) candidates.push(sliced);
+  }
+  for (const cand of candidates) {
+    try {
+      return JSON.parse(cand);
+    } catch {
+      try {
+        return JSON.parse(repairLatexJson(cand));
+      } catch {
+        // continue to next candidate
+      }
+    }
+  }
+  return null;
+}
+
+function extractOptionValues(obj: Record<string, unknown>): [string, string, string, string] {
+  const optsField = obj.options;
+  let a = String(obj.option1 ?? obj.option_a ?? obj.a ?? obj.A ?? "").trim();
+  let b = String(obj.option2 ?? obj.option_b ?? obj.b ?? obj.B ?? "").trim();
+  let c = String(obj.option3 ?? obj.option_c ?? obj.c ?? obj.C ?? "").trim();
+  let d = String(obj.option4 ?? obj.option_d ?? obj.d ?? obj.D ?? "").trim();
+
+  if (!a && !b && Array.isArray(optsField)) {
+    const cleanOpt = (v: unknown) =>
+      String(v ?? "")
+        .trim()
+        .replace(/^\(?[A-Da-d]\)?[.):\-\s]+/, "")
+        .trim();
+    a = cleanOpt(optsField[0]);
+    b = cleanOpt(optsField[1]);
+    c = cleanOpt(optsField[2]);
+    d = cleanOpt(optsField[3]);
+  } else if (!a && !b && optsField && typeof optsField === "object") {
+    const m = optsField as Record<string, unknown>;
+    a = String(m.A ?? m.a ?? m["1"] ?? m.option1 ?? "").trim();
+    b = String(m.B ?? m.b ?? m["2"] ?? m.option2 ?? "").trim();
+    c = String(m.C ?? m.c ?? m["3"] ?? m.option3 ?? "").trim();
+    d = String(m.D ?? m.d ?? m["4"] ?? m.option4 ?? "").trim();
+  }
+  return [a, b, c, d];
+}
+
 export function extractQuestionsJsonFromAiText(rawOutput: string): ExtractedAiQuestion[] {
   let text = String(rawOutput || "").trim();
   // Strip reasoning blocks emitted by NVIDIA Nemotron / Qwen / DeepSeek reasoning models
@@ -71,20 +202,7 @@ export function extractQuestionsJsonFromAiText(rawOutput: string): ExtractedAiQu
     text = fence[1].trim();
   }
 
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    const start = text.indexOf("[");
-    const end = text.lastIndexOf("]");
-    if (start !== -1 && end > start) {
-      try {
-        parsed = JSON.parse(text.slice(start, end + 1));
-      } catch {
-        parsed = null;
-      }
-    }
-  }
+  let parsed = tryParseJsonArrayOrObject(text);
 
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Array.isArray((parsed as any).questions)) {
     parsed = (parsed as any).questions;
@@ -96,10 +214,7 @@ export function extractQuestionsJsonFromAiText(rawOutput: string): ExtractedAiQu
     if (!item || typeof item !== "object") continue;
     const obj = item as Record<string, unknown>;
     const q = String(obj.question || obj.text || "").trim();
-    const o1 = String(obj.option1 || obj.option_a || obj.a || "").trim();
-    const o2 = String(obj.option2 || obj.option_b || obj.b || "").trim();
-    const o3 = String(obj.option3 || obj.option_c || obj.c || "").trim();
-    const o4 = String(obj.option4 || obj.option_d || obj.d || "").trim();
+    const [o1, o2, o3, o4] = extractOptionValues(obj);
     if (!q || (!o1 && !o2)) continue;
     const ans = resolveAiAnswerLetter(obj.answer ?? obj.correct_answer, o1, o2, o3, o4);
     out.push({
@@ -132,7 +247,7 @@ async function fetchJsonWithTimeout(url: string, init: RequestInit, timeoutMs = 
       json = null;
     }
     if (!res.ok) {
-      const detail = json?.error?.message || json?.message || text.slice(0, 240) || res.statusText;
+      const detail = json?.error?.message || json?.detail || json?.message || text.slice(0, 240) || res.statusText;
       const err = new Error(`HTTP ${res.status}: ${detail}`);
       (err as any).status = res.status;
       throw err;
@@ -152,7 +267,8 @@ export async function callSingleAiProvider(params: {
   const { spec, text, images, instructionHint } = params;
   const cleanImgs = images.filter((i) => typeof i === "string" && i.startsWith("data:image/")).slice(0, 6);
   const hasVision = cleanImgs.length > 0;
-  const model = hasVision ? spec.visionModel : spec.textModel;
+  const rawModel = hasVision ? spec.visionModel : spec.textModel;
+  const model = spec.id === "nvidia" ? normalizeNvidiaModel(rawModel, hasVision) : rawModel;
 
   let userPrompt = "Extract all multiple-choice questions as a strict JSON array.";
   if (instructionHint) {
@@ -228,8 +344,19 @@ export async function callSingleAiProvider(params: {
       ? [model, "meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]
       : [model, "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b"],
     nvidia: hasVision
-      ? [model, "nvidia/nemotron-nano-12b-v2-vl", "nvidia/llama-3.1-nemotron-nano-vl-8b-v1", "meta/llama-3.2-90b-vision-instruct"]
-      : [model, "meta/llama-3.3-70b-instruct", "nvidia/llama-3.3-nemotron-super-49b-v1", "qwen/qwen2.5-72b-instruct"],
+      ? [
+          model,
+          "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "nvidia/nemotron-3.5-bolt-e4b",
+        ]
+      : [
+          model,
+          "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+          "nvidia/nemotron-3.5-bolt-e4b",
+        ],
     openrouter: [model, "openrouter/free"],
   };
 
@@ -251,33 +378,46 @@ export async function callSingleAiProvider(params: {
 
   const candidateModels = Array.from(new Set(fallbackModels[spec.id].filter(Boolean)));
   let lastErr: Error | null = null;
+  let lastEmptyResult: { provider: AiProviderId; model: string; questions: ExtractedAiQuestion[] } | null = null;
   for (const m of candidateModels) {
     try {
+      const bodyPayload: Record<string, unknown> = {
+        model: m,
+        temperature: 0.1,
+        max_tokens: 4096,
+        messages: [
+          { role: "system", content: AI_SYSTEM_PROMPT },
+          { role: "user", content: userContent },
+        ],
+      };
+      // Disable hidden chain-of-thought reasoning on Nemotron 3 / 3.5 models for 3-5x faster structured JSON extraction
+      if (spec.id === "nvidia" && m.toLowerCase().startsWith("nvidia/nemotron-")) {
+        bodyPayload.chat_template_kwargs = { enable_thinking: false };
+      }
+
       const json = await fetchJsonWithTimeout(endpointMap[spec.id], {
         method: "POST",
         headers,
-        body: JSON.stringify({
-          model: m,
-          temperature: 0.1,
-          max_tokens: 4096,
-          messages: [
-            { role: "system", content: AI_SYSTEM_PROMPT },
-            { role: "user", content: userContent },
-          ],
-        }),
+        body: JSON.stringify(bodyPayload),
       });
-      const rawText = String(json?.choices?.[0]?.message?.content || "");
-      return {
-        provider: spec.id,
-        model: m,
-        questions: extractQuestionsJsonFromAiText(rawText),
-      };
+      const msg = json?.choices?.[0]?.message || {};
+      const rawText = String(msg.content || msg.reasoning_content || "");
+      const parsed = extractQuestionsJsonFromAiText(rawText);
+      if (parsed.length > 0) {
+        return {
+          provider: spec.id,
+          model: m,
+          questions: parsed,
+        };
+      }
+      lastEmptyResult = { provider: spec.id, model: m, questions: [] };
     } catch (err: any) {
       lastErr = err;
       const st = Number(err?.status || 0);
       if (st === 401 || st === 403) throw err;
     }
   }
+  if (lastEmptyResult) return lastEmptyResult;
   throw lastErr || new Error(`${spec.label} call failed.`);
 }
 
@@ -299,8 +439,8 @@ export function buildProviderPoolFromSettings(
       },
       nvidia: {
         label: "NVIDIA NIM (School Key)",
-        text: "meta/llama-3.3-70b-instruct",
-        vision: "nvidia/nemotron-nano-12b-v2-vl",
+        text: DEFAULT_NVIDIA_TEXT_MODEL,
+        vision: DEFAULT_NVIDIA_VISION_MODEL,
       },
       openrouter: { label: "OpenRouter (School Key)", text: "openrouter/free", vision: "openrouter/free" },
     };
@@ -308,8 +448,8 @@ export function buildProviderPoolFromSettings(
       id: pid,
       label: defaults[pid].label,
       apiKey: schoolByok.apiKey,
-      textModel: ov || defaults[pid].text,
-      visionModel: ov || defaults[pid].vision,
+      textModel: pid === "nvidia" ? normalizeNvidiaModel(ov, false) : ov || defaults[pid].text,
+      visionModel: pid === "nvidia" ? normalizeNvidiaModel(ov, true) : ov || defaults[pid].vision,
     });
   }
 
@@ -338,8 +478,8 @@ export function buildProviderPoolFromSettings(
       id: "nvidia",
       label: "NVIDIA NIM",
       apiKey: settings.ai_nvidia_key,
-      textModel: settings.ai_nvidia_text_model || "meta/llama-3.3-70b-instruct",
-      visionModel: settings.ai_nvidia_vision_model || "nvidia/nemotron-nano-12b-v2-vl",
+      textModel: normalizeNvidiaModel(settings.ai_nvidia_text_model, false),
+      visionModel: normalizeNvidiaModel(settings.ai_nvidia_vision_model, true),
     },
     openrouter: {
       id: "openrouter",

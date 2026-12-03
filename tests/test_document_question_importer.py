@@ -366,7 +366,7 @@ def test_admin_school_settings_byok_save_mask_and_clear(isolated_importer_app):
         json={
             "ai_provider": "nvidia",
             "ai_api_key": fake_key,
-            "ai_model_override": "meta/llama-3.3-70b-instruct",
+            "ai_model_override": "nvidia/nemotron-3.5-lightning-30b-a3b",
         },
     )
     assert save_res.status_code == 200
@@ -389,3 +389,71 @@ def test_admin_school_settings_byok_save_mask_and_clear(isolated_importer_app):
     clr_data = clr.get_json()
     assert clr_data["ok"] is True
     assert clr_data["ai_key_configured"] is False
+
+
+def test_nvidia_retired_model_normalization_and_vision_routing():
+    from cognitara.services.document_parser import normalize_nvidia_model
+
+    assert normalize_nvidia_model("meta/llama-3.3-70b-instruct", has_vision=False) == "nvidia/nemotron-3.5-lightning-30b-a3b"
+    assert normalize_nvidia_model("meta/muse-glimmer-30b", has_vision=True) == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    assert normalize_nvidia_model("nvidia/nemotron-nano-12b-v2-vl", has_vision=True) == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    # Text-only Lightning must auto-route to Super VL on vision calls
+    assert normalize_nvidia_model("nvidia/nemotron-3.5-lightning-30b-a3b", has_vision=True) == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    # Live vision model preserved as-is
+    assert normalize_nvidia_model("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", has_vision=True) == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+
+
+def test_latex_json_repair_and_flexible_option_shapes():
+    from cognitara.services.document_parser import _strip_think_and_extract_json
+
+    # Unescaped LaTeX backslashes (\sqrt, \frac, \times, \ce) + already double-escaped \\pi
+    raw_llm = (
+        '<think>Solving math problem...</think>\n'
+        '[{"section":"Section A","question":"Evaluate $\\sqrt{16} + \\frac{3}{4} \\times 4$ and $\\\\pi$ for $\\ce{H2O}$",'
+        '"options":["A. 5","B. 7","C. 9","D. 11"],"answer":"B"}]'
+    )
+    qs = _strip_think_and_extract_json(raw_llm)
+    assert len(qs) == 1
+    assert r"\sqrt{16}" in qs[0]["question"]
+    assert r"\frac{3}{4}" in qs[0]["question"]
+    assert r"\times" in qs[0]["question"]
+    assert r"\ce{H2O}" in qs[0]["question"]
+    assert qs[0]["option1"] == "5"
+    assert qs[0]["option2"] == "7"
+    assert qs[0]["answer"] == "B"
+
+
+def test_byok_nvidia_failover_and_enable_thinking_disabled(monkeypatch):
+    from cognitara.services import document_parser as dp
+
+    seen_payloads = []
+
+    def fake_post(url, payload, headers, timeout=45):
+        seen_payloads.append(payload)
+        if payload["model"] == "custom/temporary-404-model":
+            raise dp._AiHttpError(404, "HTTP 404: Not found")
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": '[{"section":"Section A","question":"2 + 2?","option1":"3","option2":"4","option3":"5","option4":"6","answer":"B"}]'
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(dp, "_http_post_json", fake_post)
+    res = dp.call_byok_provider_directly(
+        provider="nvidia",
+        api_key="nvapi-test-key",
+        raw_text="1. 2 + 2?",
+        model_override="custom/temporary-404-model",
+    )
+    assert res["ok"] is True
+    assert res["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
+    assert len(res["questions"]) == 1
+    assert res["questions"][0]["answer"] == "B"
+    # Verify non-Nemotron did NOT get chat_template_kwargs, while Nemotron DID get enable_thinking=False
+    assert "chat_template_kwargs" not in seen_payloads[0]
+    assert seen_payloads[1].get("chat_template_kwargs") == {"enable_thinking": False}
+
