@@ -29,7 +29,7 @@ UPDATER_DIST = DESKTOP_DIR / "dist" / "main" / "updater.js"
 def test_version_and_abi_invariants():
     pkg = json.loads((DESKTOP_DIR / "package.json").read_text(encoding="utf-8"))
     ver = pkg["version"]
-    assert ver == "2.11.0"
+    assert ver == "2.11.1"
 
     after_pack = (DESKTOP_DIR / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
     assert 'const ENGINE_RUNTIME_ABI = "py311-v2";' in after_pack
@@ -207,13 +207,17 @@ mockAutoUpdater.downloadUpdate = async () => {
 mockAutoUpdater.quitAndInstall = () => {};
 
 let mockInstalledVersion = "2.10.2";
+let appExitCalls = 0;
+let finalizeExitCalls = 0;
 const mockElectron = {
   app: {
     isPackaged: true,
     getVersion: () => mockInstalledVersion,
     getAppPath: () => appDir,
     getPath: (name) => (name === "userData" ? userDataDir : tmpRoot),
-    exit: () => {},
+    exit: () => {
+      appExitCalls += 1;
+    },
   },
   net: {
     isOnline: () => true,
@@ -259,17 +263,21 @@ const { StudioUpdater } = require(process.argv[1]);
 
   let autoUpdateOn = false;
   const emittedStates = [];
+  const dataDirPath = path.join(tmpRoot, "ProgramData");
   const updater = new StudioUpdater({
     onStatusChanged: (st) => emittedStates.push({ ...st }),
     onConfirmBeforeInstall: async () => true,
     onShutdownServicesForInstall: async () => {},
+    onFinalizeExitForInstall: () => {
+      finalizeExitCalls += 1;
+    },
     getAutoUpdateEnabled: () => autoUpdateOn,
     getCloudUrl: () => baseUrl,
-    getDataDir: () => path.join(tmpRoot, "ProgramData"),
+    getDataDir: () => dataDirPath,
   });
 
   updater.fetchDeltaManifestDetailed = async () => ({ manifest: manifestObj, networkError: false });
-  updater.fetchLatestGitHubRelease = async () => null;
+  updater.fetchLatestGithubRelease = async () => null;
 
   updater.init();
 
@@ -361,11 +369,140 @@ const { StudioUpdater } = require(process.argv[1]);
   const receipt2 = updater.consumeRecentUpdateCompletion();
   assert.strictEqual(receipt2, null, "consumeRecentUpdateCompletion must consume once and delete marker");
 
+  // TEST 8: writeDeltaApplyScript + buildElevatedLauncherArgs + writeFullUpdateApplyScript contracts
+  const psTestDir = path.join(tmpRoot, "ps-check");
+  fs.mkdirSync(psTestDir, { recursive: true });
+  const psScriptPath = path.join(psTestDir, "apply_delta_patch.ps1");
+  const psJobPath = path.join(psTestDir, "delta-job.json");
+  const psReadyPath = path.join(psTestDir, "delta-ready.txt");
+  updater.writeDeltaApplyScript(psScriptPath, psJobPath, psReadyPath);
+  const rawBytes = fs.readFileSync(psScriptPath);
+  assert.strictEqual(rawBytes[0], 0xef, "Delta script must start with UTF-8 BOM for PowerShell 5.1");
+  assert.strictEqual(rawBytes[1], 0xbb);
+  assert.strictEqual(rawBytes[2], 0xbf);
+  const psText = rawBytes.toString("utf8");
+  assert.ok(!psText.includes("param("), "Delta script must read JSON job file instead of long CLI param(...)");
+  assert.ok(psText.includes("ConvertFrom-Json"), "Delta script must parse JSON job manifest");
+  assert.ok(psText.includes("READY:$PID"), "Delta script must write READY:$PID handshake");
+  assert.ok(psText.includes("Stop-InstallDirProcesses"), "Delta script must sweep locked processes inside InstallDir");
+  assert.ok(psText.includes("Post-copy verification failed"), "Delta script must verify SHA-256 post-copy");
+  assert.ok(psText.includes("explorer.exe"), "Delta script must relaunch Studio de-elevated via explorer.exe");
+  assert.ok(psText.includes("^[A-Za-z]:\\\\Program$"), "Delta script must keep C:\\Program safety guard");
+
+  const shortEnc = updater.buildElevatedLauncherArgs("C:\\ProgramData\\CogniTara\\updates\\apply_delta_patch.ps1");
+  assert.ok(
+    shortEnc.innerEncoded.length < 250,
+    `Elevated innerEncoded must stay tiny (<250 chars), got ${shortEnc.innerEncoded.length}`
+  );
+  const longUserEnc = updater.buildElevatedLauncherArgs(
+    "C:\\Users\\O'Brien School Administrator Account\\AppData\\Roaming\\cognitara-studio-desktop\\updates\\apply_delta_patch.ps1"
+  );
+  assert.ok(
+    longUserEnc.innerEncoded.length < 450,
+    `Spaced username innerEncoded must stay well under ShellExecuteExW 2048-char limit, got ${longUserEnc.innerEncoded.length}`
+  );
+  assert.ok(
+    longUserEnc.innerCommand.includes("O''Brien"),
+    "Apostrophes in Windows usernames must be safely single-quote escaped"
+  );
+
+  const fullPsPath = path.join(psTestDir, "apply_full_update.ps1");
+  updater.writeFullUpdateApplyScript(fullPsPath, path.join(psTestDir, "full-job.json"), psReadyPath);
+  const fullPsText = fs.readFileSync(fullPsPath, "utf8");
+  assert.ok(fullPsText.includes("--updated /S /allusers --force-run /D=$trimmedInstall"));
+  assert.ok(fullPsText.includes("READY:$PID"));
+
+  // TEST 9: UAC cancellation & FAILED handshake must NEVER exit Electron or finalize tray teardown
+  const testZipPath = path.join(tmpRoot, "staged-patch.zip");
+  const testManifestPath = path.join(tmpRoot, "staged-manifest.json");
+  fs.writeFileSync(testZipPath, deltaPayload);
+  fs.writeFileSync(testManifestPath, JSON.stringify(manifestObj), "utf8");
+
+  updater.stagedDeltaZipPath = testZipPath;
+  updater.stagedDeltaManifestPath = testManifestPath;
+  updater.stagedDeltaVersion = "2.10.3";
+  updater.state.status = "downloaded";
+  updater.state.availableVersion = "2.10.3";
+  updater.state.updateMode = "delta";
+  updater.canWriteToInstallDir = () => false;
+  updater.extractZipToStageDir = async (_zip, stageDir) => {
+    const dst = path.join(stageDir, "resources", "app.asar");
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.writeFileSync(dst, deltaPayload);
+  };
+  updater.launchElevatedDeltaScript = async () => {
+    throw new Error("Administrator approval was canceled. Click Try again and choose Yes on the Windows prompt.");
+  };
+
+  appExitCalls = 0;
+  finalizeExitCalls = 0;
+  const uacCancelRes = await updater.installUpdateNow();
+  assert.strictEqual(uacCancelRes.ok, false, "UAC cancel must return ok=false");
+  assert.ok(/Administrator approval was canceled/i.test(uacCancelRes.error));
+  assert.strictEqual(updater.getState().status, "downloaded", "Studio must remain open in downloaded state for Try again");
+  assert.strictEqual(finalizeExitCalls, 0, "onFinalizeExitForInstall MUST NOT be called when UAC is canceled");
+  assert.strictEqual(appExitCalls, 0, "app.exit(0) MUST NOT be called when UAC is canceled");
+  assert.strictEqual(fs.existsSync(updater.getPendingCompletionMarkerPath()), false, "Completion marker must be cleaned up on cancel");
+
+  // FAILED: handshake from helper must also abort cleanly without exiting
+  updater.launchElevatedDeltaScript = async (scriptPathArg) => {
+    const readyFile = path.join(path.dirname(scriptPathArg), "delta-ready.txt");
+    fs.writeFileSync(readyFile, "FAILED:Simulated JSON parse error", "utf8");
+    return { startedPid: 4242 };
+  };
+  const failedHandshakeRes = await updater.installUpdateNow();
+  assert.strictEqual(failedHandshakeRes.ok, false, "FAILED handshake must abort cleanly");
+  assert.ok(/Simulated JSON parse error/.test(failedHandshakeRes.error));
+  assert.strictEqual(finalizeExitCalls, 0, "onFinalizeExitForInstall MUST NOT run on FAILED handshake");
+  assert.strictEqual(appExitCalls, 0, "app.exit(0) MUST NOT run on FAILED handshake");
+
+  // TEST 10: Successful READY: handshake triggers onFinalizeExitForInstall + app.exit(0)
+  updater.launchElevatedDeltaScript = async (scriptPathArg) => {
+    const dir = path.dirname(scriptPathArg);
+    const jobJson = JSON.parse(fs.readFileSync(path.join(dir, "delta-job.json"), "utf8"));
+    assert.strictEqual(jobJson.targetVersion, "2.10.3");
+    assert.strictEqual(jobJson.readyFilePath, path.join(dir, "delta-ready.txt"));
+    assert.strictEqual(jobJson.resultFilePath, path.join(dir, "delta-result.json"));
+    fs.writeFileSync(jobJson.readyFilePath, "READY:8888", "utf8");
+    return { startedPid: 8888 };
+  };
+  const okInstallRes = await updater.installUpdateNow();
+  assert.strictEqual(okInstallRes.ok, true, "Install with READY handshake must succeed");
+  assert.strictEqual(finalizeExitCalls, 1, "onFinalizeExitForInstall must run exactly once after READY");
+  await new Promise((r) => setTimeout(r, 340));
+  assert.strictEqual(appExitCalls, 1, "app.exit(0) must run after READY handshake + 250ms UI paint");
+
+  // TEST 11: delta-result.json rollback error surfaced cleanly on relaunch
+  mockInstalledVersion = "2.10.2";
+  const updatesSharedDir = path.join(dataDirPath, "updates");
+  fs.mkdirSync(updatesSharedDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(updatesSharedDir, "delta-result.json"),
+    JSON.stringify({
+      ok: false,
+      toVersion: "2.10.3",
+      error: "Could not replace resources\\app.asar after 20 attempts",
+      finishedAt: Date.now(),
+    }),
+    "utf8"
+  );
+  const failedReceipt = updater.consumeRecentUpdateCompletion();
+  assert.strictEqual(failedReceipt, null, "Rolled-back update must not show Finish celebration card");
+  assert.ok(
+    String(updater.getState().error || "").includes("Could not replace resources\\app.asar"),
+    "Rolled-back error from delta-result.json must be surfaced on updater state"
+  );
+  assert.strictEqual(
+    fs.existsSync(path.join(updatesSharedDir, "delta-result.json")),
+    false,
+    "delta-result.json must be deleted after consumption"
+  );
+
   updater.dispose();
   if (typeof server.closeAllConnections === "function") server.closeAllConnections();
   server.close();
   fs.rmSync(tmpRoot, { recursive: true, force: true });
-  console.log("ALL 7 STUDIO_UPDATER UNIT TESTS PASSED");
+  console.log("ALL 11 STUDIO_UPDATER UNIT TESTS PASSED");
   process.exit(0);
 })().catch((err) => {
   if (typeof server.closeAllConnections === "function") server.closeAllConnections();
@@ -384,7 +521,7 @@ const { StudioUpdater } = require(process.argv[1]);
         timeout=30,
     )
     assert res.returncode == 0, f"Node updater test failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
-    assert "ALL 7 STUDIO_UPDATER UNIT TESTS PASSED" in res.stdout
+    assert "ALL 11 STUDIO_UPDATER UNIT TESTS PASSED" in res.stdout
 
 
 def test_playwright_titlebar_controls_and_update_flows():

@@ -15,6 +15,23 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.11.1",
+    date: "December 3, 2026",
+    title: "Bulletproof Windows In-App Updater (UAC Handshake, Zero-Overflow Elevation & Automatic Relaunch)",
+    summary:
+      "Completely fixes the Windows in-app update engine so updates installed into C:\\Program Files\\CogniTara Studio apply reliably end-to-end instead of closing the app without updating. Eliminates Windows ShellExecuteExW parameter overflow, adds a live UAC and helper-ready handshake before Studio closes, sweeps locked Chromium helper processes with 20-retry atomic copies and post-copy SHA-256 verification, and relaunches Studio cleanly de-elevated.",
+    improvedItems: [
+      "Rebuilt the elevated delta and full-runtime apply pipeline to pass configuration via a compact JSON job manifest (keeping the elevated PowerShell command around 160 characters, far below Windows' 2,048-character ShellExecuteExW limit) with UTF-8 BOM encoding for Unicode path safety.",
+      "Added a full process-lock sweep across lingering Electron GPU, renderer, crashpad, and engine child processes inside the install directory, 20-retry atomic file replacement, and post-copy SHA-256 integrity verification on app.asar and runtime-fingerprint.json.",
+      "Switched post-update relaunch to de-elevated explorer.exe shell launch (with 5-second verification polling and automatic fallback) so CogniTara Studio always reopens visibly in your interactive desktop session and displays the Finish Celebration card.",
+    ],
+    fixedItems: [
+      "Fixed in-app updates closing CogniTara Studio without applying the update on C:\\Program Files\\CogniTara Studio installs caused by premature app exit (420 ms) before Windows PowerShell booted or UAC approval completed.",
+      "Fixed Tier 2 full-runtime NSIS updates on Program Files installs silently failing without elevation by running the verified NSIS installer via the same elevated helper with /allusers and /D=<installDir>.",
+      "Fixed UAC cancellation or helper startup errors silently closing Studio: Studio now stays open, recovers cleanly, and shows the actionable error message with one-click Try again.",
+    ],
+  },
+  {
     version: "v2.11.0",
     date: "December 3, 2026",
     title: "Zero-Cost Smart Document-to-Questions Importer (PDF, Word, Excel, Photos) & NVIDIA Nemotron 3.5 AI Rescue",

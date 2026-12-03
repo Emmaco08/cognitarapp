@@ -127,7 +127,7 @@ function configureAutoBackupTimer(): void {
       : 24 * 60 * 60 * 1000;
 
   autoBackupTimer = setInterval(async () => {
-    if (!engine) return;
+    if (!engine || updater?.isInstalling()) return;
     if (mode === "30m") {
       // Only run 30-min backups while server is running or exams are active
       if (engine.getLanState() !== "running") return;
@@ -145,7 +145,7 @@ function startLicenseWatchdog(): void {
     clearInterval(licenseWatchdogTimer);
   }
   licenseWatchdogTimer = setInterval(async () => {
-    if (!engine) return;
+    if (!engine || updater?.isInstalling()) return;
     try {
       const lic = await engine.getLicenseStatus();
       if (!lic) return;
@@ -1498,13 +1498,16 @@ async function confirmBeforeUpdateInstall(): Promise<boolean> {
 }
 
 async function shutdownServicesForUpdate(): Promise<void> {
+  if (engine) {
+    await engine.shutdownAll();
+  }
+}
+
+function finalizeExitForUpdate(): void {
   isQuitting = true;
   if (licenseWatchdogTimer) clearInterval(licenseWatchdogTimer);
   if (autoBackupTimer) clearInterval(autoBackupTimer);
   updater?.dispose();
-  if (engine) {
-    await engine.shutdownAll();
-  }
   tray?.destroy();
 }
 
@@ -1520,6 +1523,7 @@ app.whenReady().then(async () => {
     onStatusChanged: (st) => broadcastUpdateState(st),
     onConfirmBeforeInstall: () => confirmBeforeUpdateInstall(),
     onShutdownServicesForInstall: () => shutdownServicesForUpdate(),
+    onFinalizeExitForInstall: () => finalizeExitForUpdate(),
     getAutoUpdateEnabled: () => settings.autoUpdate !== false,
     getCloudUrl: () => cloudAuth?.getCloudUrl() || "https://cognitara-cloud.vercel.app",
     getDataDir: () =>
