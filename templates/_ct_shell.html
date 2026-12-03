@@ -186,6 +186,10 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
           <span>Jump to page or action…</span>
           <kbd class="ct-kbd">Ctrl K</kbd>
         </button>
+        <button type="button" class="ct-cop-trigger" id="ctCopilotTopbarBtn" data-ct-copilot-toggle data-ct-copilot-role="admin" data-ct-copilot-user="{{ _user }}" data-ct-copilot-school="{{ _school.school_name }}" aria-pressed="false" aria-label="Open CogniTara Copilot (Ctrl+J)" title="CogniTara Copilot (Ctrl+J)">
+          <span class="ct-cop-emblem" data-size="sm" data-state="idle" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><g class="ct-cop-emblem__ring" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><path d="M16 2.5A13.5 13.5 0 0 1 28.4 10.7"/><path d="M16 29.5A13.5 13.5 0 0 1 3.6 21.3"/></g><g class="ct-cop-emblem__dots" fill="currentColor"><circle cx="27.2" cy="21.5" r="1.45"/><circle cx="4.8" cy="10.5" r="1.45"/></g><g class="ct-cop-emblem__star"><path fill="currentColor" d="M16 5.2C17.15 11.4 20.6 14.85 26.8 16C20.6 17.15 17.15 20.6 16 26.8C14.85 20.6 11.4 17.15 5.2 16C11.4 14.85 14.85 11.4 16 5.2Z"/><path class="ct-cop-emblem__core" fill="var(--cop-surface, var(--tc-surface, var(--ct-surface, #ffffff)))" d="M16 12.6L19.4 16L16 19.4L12.6 16Z"/></g></svg></span>
+          <span class="ct-cop-trigger__label">Copilot</span>
+        </button>
         <button type="button" class="ct-iconbtn" data-ct-theme-toggle aria-label="Switch theme" title="Switch light or dark theme">
           <span class="ct-theme-ico">{{ ico('i-moon', 'ct-theme-ico__moon') }}{{ ico('i-sun', 'ct-theme-ico__sun') }}</span>
         </button>
@@ -305,6 +309,10 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
           <span>Jump to action…</span>
           <kbd class="ct-kbd">Ctrl K</kbd>
         </button>
+        <button type="button" class="ct-cop-trigger" id="ctCopilotTopbarBtn" data-ct-copilot-toggle data-ct-copilot-role="teacher" data-ct-copilot-user="{{ _user }}" data-ct-copilot-school="{{ _school.school_name }}" aria-pressed="false" aria-label="Open CogniTara Copilot (Ctrl+J)" title="CogniTara Copilot (Ctrl+J)">
+          <span class="ct-cop-emblem" data-size="sm" data-state="idle" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><g class="ct-cop-emblem__ring" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><path d="M16 2.5A13.5 13.5 0 0 1 28.4 10.7"/><path d="M16 29.5A13.5 13.5 0 0 1 3.6 21.3"/></g><g class="ct-cop-emblem__dots" fill="currentColor"><circle cx="27.2" cy="21.5" r="1.45"/><circle cx="4.8" cy="10.5" r="1.45"/></g><g class="ct-cop-emblem__star"><path fill="currentColor" d="M16 5.2C17.15 11.4 20.6 14.85 26.8 16C20.6 17.15 17.15 20.6 16 26.8C14.85 20.6 11.4 17.15 5.2 16C11.4 14.85 14.85 11.4 16 5.2Z"/><path class="ct-cop-emblem__core" fill="var(--cop-surface, var(--tc-surface, var(--ct-surface, #ffffff)))" d="M16 12.6L19.4 16L16 19.4L12.6 16Z"/></g></svg></span>
+          <span class="ct-cop-trigger__label">Copilot</span>
+        </button>
         <button type="button" class="ct-iconbtn" data-ct-theme-toggle aria-label="Switch theme" title="Switch light or dark theme">
           <span class="ct-theme-ico">{{ ico('i-moon', 'ct-theme-ico__moon') }}{{ ico('i-sun', 'ct-theme-ico__sun') }}</span>
         </button>
@@ -362,6 +370,7 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
   </div>
 </div>
 <script src="{{ url_for('static', filename='js/cognitara-web.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cognitara-ai-copilot.js') }}?v=2.12.0"></script>
 {% if role == 'admin' %}
 <script src="{{ url_for('static', filename='js/cognitara-pjax.js') }}"></script>
 {% endif %}

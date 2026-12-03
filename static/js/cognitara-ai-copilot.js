@@ -1,237 +1,318 @@
-/**
- * CogniTara Offline Studio - AI Question Copilot v2 (Companion Pane)
- *
- * A Microsoft Copilot style companion pane for:
- *   1. Staged document imports (Section Smart Import modal & Bulk Import Exam page)
- *   2. Live saved exam sections (/teacher/exam_section/<id>/questions)
- *
- * The pane docks on the right so the teacher keeps seeing the questions,
- * keeps a multi-turn conversation, shows every proposed change as a
- * reviewable card and offers one-click Undo right inside the thread.
- * Backend contracts are unchanged:
- *   POST /teacher/api/ai_copilot_questions
- *   GET  /teacher/exam_section/<id>/questions_json
- *   POST /teacher/exam_section/<id>/apply_ai_ops
- */
-(function (global) {
+/* ==========================================================================
+   CogniTara Global Agentic Copilot v3 (Offline Studio - All Admin & Teacher Pages)
+   --------------------------------------------------------------------------
+   - Gemini-inspired calm monochrome docked companion pane (420px / 680px wide,
+     full-screen sheet on mobile) with bespoke 4-state animated Prism Star emblem.
+   - General multi-turn chatbot + 13 live SQLite analytics/read tools + 14 safe
+     confirmed write actions with Undo + cross-page & staged question diff edits.
+   - Streams live tool progress via application/x-ndjson (plain JSON fallback).
+   - Survives Admin PJAX swaps without duplicating listeners; persists session
+     thread in sessionStorage; strictly escapes HTML before Markdown/KaTeX.
+   - Backwards-compatible window.CogniTaraAiCopilot wrapper for exam_questions.html
+     and import_exam.html.
+   ========================================================================== */
+(function (window, document) {
   "use strict";
 
-  // ---------------------------------------------------------------------------
-  // Icons (24px grid, stroke based, shared path data with the Cloud Portal)
-  // ---------------------------------------------------------------------------
+  if (window.__CT_COPILOT_V3_BOOTED__) return;
+  window.__CT_COPILOT_V3_BOOTED__ = true;
+
+  var LETTERS = ["A", "B", "C", "D"];
+  var LETTER_TO_FIELD = { A: "option1", B: "option2", C: "option3", D: "option4" };
+
   var ICONS = {
-    sparkle: '<path d="M12 3l1.9 5.3L19 10.2l-5.1 1.9L12 17.4l-1.9-5.3L5 10.2l5.1-1.9L12 3z"/><path d="M19 3l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/>',
-    arrowUp: '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>',
-    arrowRight: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    send: '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
-    x: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
-    compose: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>',
+    close: '<path d="M18 6L6 18"/><path d="M6 6l12 12"/>',
+    newChat: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+    expand: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    compact: '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
     undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
-    check: '<path d="M20 6L9 17l-5-5"/>',
-    checkCircle: '<circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 5-5"/>',
-    xCircle: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/>',
-    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 0 1 4.9.6c0 1.7-2.5 2.2-2.5 3.7"/><path d="M12 17h.01"/>',
-    shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
-    eraser: '<path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h7"/><path d="M15.5 16.5l4 4"/><path d="M19.5 16.5l-4 4"/>',
-    sigma: '<path d="M18 5H6l6 7-6 7h12"/>',
-    plusSquare: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8"/><path d="M8 12h8"/>',
-    wand: '<path d="M15 4V2"/><path d="M15 10V8"/><path d="M11 6h2"/><path d="M17 6h2"/><path d="M3 21l11-11"/>',
-    shuffle: '<path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>',
-    trash: '<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
-    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9"/><path d="M17 6l3 3"/>',
-    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z"/><path d="M8 7h7"/>',
-    flask: '<path d="M9 3h6"/><path d="M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>',
-    type: '<path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/>',
-    list: '<path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>',
-    chevDown: '<path d="M6 9l6 6 6-6"/>',
-    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',
+    chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/>',
+    edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+    alert: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+    arrowRight: '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
+    spark: '<path d="M12 3l1.9 5.3L19 10.2l-5.1 1.9L12 17.4l-1.9-5.3L5 10.2l5.1-1.9L12 3z"/>',
   };
 
-  function ico(name, cls) {
+  function icoSvg(name, cls) {
     return (
-      '<svg class="ct-cop-ico' + (cls ? " " + cls : "") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      (ICONS[name] || ICONS.sparkle) +
+      '<svg class="ct-cop-ico' +
+      (cls ? " " + cls : "") +
+      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (ICONS[name] || "") +
       "</svg>"
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Prompt library
-  // ---------------------------------------------------------------------------
-  var STARTERS_WITH_QUESTIONS = [
-    { icon: "shield", title: "Check every answer", sub: "Find and fix wrong answer keys", prompt: "Check if every answer is correct and fix any wrong answers" },
-    { icon: "eraser", title: "Remove all explanations", sub: "Instant, no internet needed", prompt: "Remove all explanations" },
-    { icon: "sigma", title: "Tidy up the math", sub: "Clean KaTeX for every formula", prompt: "Format all math and science formulas using clean KaTeX LaTeX" },
-    { icon: "plusSquare", title: "Write 3 more like these", sub: "Same topic and difficulty", prompt: "Add 3 similar multiple-choice questions matching this exam topic and difficulty" }
-  ];
-
-  var STARTERS_EMPTY = [
-    { icon: "sigma", title: "5 Mathematics questions", sub: "With KaTeX formulas and explanations", prompt: "Add 5 multiple-choice Mathematics questions with KaTeX formulas and brief explanations" },
-    { icon: "flask", title: "5 Science questions", sub: "Clear options and correct answers", prompt: "Add 5 multiple-choice Science questions with clear options and correct answers" },
-    { icon: "book", title: "5 English questions", sub: "Grammar with clear options", prompt: "Add 5 multiple-choice English Grammar questions with clear options and correct answers" },
-    { icon: "type", title: "Questions on any topic", sub: "Type the topic and class level", template: "Write 5 multiple-choice questions on " }
-  ];
-
-  var MENU_WITH_QUESTIONS = [
-    { icon: "shield", label: "Check every answer", prompt: "Check if every answer is correct and fix any wrong answers", hint: "Free AI" },
-    { icon: "eraser", label: "Remove all explanations", prompt: "Remove all explanations", hint: "Instant" },
-    { icon: "sigma", label: "Tidy up the math", prompt: "Format all math and science formulas using clean KaTeX LaTeX", hint: "Free AI" },
-    { icon: "wand", label: "Improve weak options", prompt: "Improve weak distractors and polish question wording", hint: "Free AI" },
-    { icon: "shuffle", label: "Shuffle options", prompt: "Shuffle options", hint: "Instant" },
-    { icon: "plusSquare", label: "Write 3 more like these", prompt: "Add 3 similar multiple-choice questions matching this exam topic and difficulty", hint: "Free AI" },
-    { icon: "trash", label: "Remove a question...", template: "Remove question ", hint: "Type number" },
-    { icon: "key", label: "Change an answer...", template: "Set question 1 answer to ", hint: "Type letter" }
-  ];
-
-  var FOLLOWUPS = [
-    { label: "Check every answer", prompt: "Check if every answer is correct and fix any wrong answers" },
-    { label: "Remove explanations", prompt: "Remove all explanations" },
-    { label: "Tidy up the math", prompt: "Format all math and science formulas using clean KaTeX LaTeX" },
-    { label: "Write 3 more", prompt: "Add 3 similar multiple-choice questions matching this exam topic and difficulty" },
-    { label: "Shuffle options", prompt: "Shuffle options" }
-  ];
-
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
-  function getCsrfToken() {
-    var meta = document.querySelector('meta[name="csrf-token"]');
-    return meta ? meta.getAttribute("content") || "" : "";
+  function prismEmblemHtml(size, state) {
+    return (
+      '<span class="ct-cop-emblem" data-size="' +
+      (size || "md") +
+      '" data-state="' +
+      (state || "idle") +
+      '" aria-hidden="true">' +
+      '<svg viewBox="0 0 32 32" fill="none">' +
+      '<g class="ct-cop-emblem__ring" stroke="currentColor" stroke-width="1.35" stroke-linecap="round">' +
+      '<path d="M16 2.5A13.5 13.5 0 0 1 28.4 10.7"/>' +
+      '<path d="M16 29.5A13.5 13.5 0 0 1 3.6 21.3"/>' +
+      "</g>" +
+      '<g class="ct-cop-emblem__dots" fill="currentColor">' +
+      '<circle cx="27.2" cy="21.5" r="1.45"/>' +
+      '<circle cx="4.8" cy="10.5" r="1.45"/>' +
+      "</g>" +
+      '<g class="ct-cop-emblem__star">' +
+      '<path fill="currentColor" d="M16 5.2C17.15 11.4 20.6 14.85 26.8 16C20.6 17.15 17.15 20.6 16 26.8C14.85 20.6 11.4 17.15 5.2 16C11.4 14.85 14.85 11.4 16 5.2Z"/>' +
+      '<path class="ct-cop-emblem__core" fill="var(--cop-surface, var(--tc-surface, var(--ct-surface, #ffffff)))" d="M16 12.6L19.4 16L16 19.4L12.6 16Z"/>' +
+      "</g></svg></span>"
+    );
   }
 
-  function toast(msg, kind) {
-    if (global.CT && typeof global.CT.toast === "function") {
-      global.CT.toast(msg, kind || "ok");
-    }
-  }
-
-  function esc(s) {
-    return String(s == null ? "" : s)
+  function escHtml(str) {
+    return String(str == null ? "" : str)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
-  function escMath(s) {
-    var normalized = String(s == null ? "" : s).replace(
-      /\\\\(frac|dfrac|tfrac|sqrt|ce|times|div|pm|mp|cdot|sum|int|lim|sin|cos|tan|sec|csc|cot|log|ln|pi|theta|alpha|beta|gamma|delta|lambda|mu|sigma|omega|infty|le|leq|ge|geq|ne|neq|approx|equiv|rightarrow|leftarrow|leftrightarrow|to|left|right|text|mathbf|mathrm|vec|hat|bar|overline|underline|binom|begin|end|matrix|pmatrix|bmatrix|vmatrix|cases|quad|qquad|circ|angle|triangle|perp|parallel)/g,
-      "\\$1"
-    );
-    return esc(normalized);
+  /* ---- XSS-Safe Markdown Renderer (escapes ALL HTML first, preserves $KaTeX$) ---- */
+  function formatInlineMd(escapedLine) {
+    var s = escapedLine;
+    // Protect inline code spans first
+    var codes = [];
+    s = s.replace(/`([^`\n]+)`/g, function (_, inner) {
+      var idx = codes.length;
+      codes.push("<code>" + inner + "</code>");
+      return "\u0000CODE" + idx + "\u0000";
+    });
+    // Protect $...$ math so * and _ inside LaTeX are never turned into italics
+    var maths = [];
+    s = s.replace(/\$\$[\s\S]+?\$\$|\$[^\n$]+\$/g, function (m) {
+      var idx = maths.length;
+      maths.push(m);
+      return "\u0000MATH" + idx + "\u0000";
+    });
+    s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^\*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    s = s.replace(/\u0000MATH(\d+)\u0000/g, function (_, i) { return maths[Number(i)]; });
+    s = s.replace(/\u0000CODE(\d+)\u0000/g, function (_, i) { return codes[Number(i)]; });
+    return s;
   }
 
-  function truncate(s, maxLen) {
-    var str = String(s == null ? "" : s).trim();
-    if (str.length <= maxLen) return str;
-    return str.slice(0, maxLen - 1).trim() + "...";
+  function renderMarkdownSafe(raw) {
+    var src = String(raw == null ? "" : raw).replace(/\r\n/g, "\n");
+    // Extract fenced code blocks before escaping
+    var blocks = [];
+    src = src.replace(/```[^\n]*\n([\s\S]*?)```/g, function (_, code) {
+      var idx = blocks.length;
+      blocks.push("<pre><code>" + escHtml(code.replace(/\n$/, "")) + "</code></pre>");
+      return "\n\u0000BLOCK" + idx + "\u0000\n";
+    });
+
+    var lines = src.split("\n");
+    var html = [];
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i];
+      var trimmed = line.trim();
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+      var bMatch = trimmed.match(/^\u0000BLOCK(\d+)\u0000$/);
+      if (bMatch) {
+        html.push(blocks[Number(bMatch[1])]);
+        i++;
+        continue;
+      }
+      // Headings
+      var hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (hMatch) {
+        var lvl = hMatch[1].length;
+        html.push("<h" + lvl + ">" + formatInlineMd(escHtml(hMatch[2])) + "</h" + lvl + ">");
+        i++;
+        continue;
+      }
+      // Blockquote
+      if (trimmed.indexOf("> ") === 0 || trimmed === ">") {
+        var qLines = [];
+        while (i < lines.length && lines[i].trim().indexOf(">") === 0) {
+          qLines.push(formatInlineMd(escHtml(lines[i].trim().replace(/^>\s?/, ""))));
+          i++;
+        }
+        html.push("<blockquote>" + qLines.join("<br>") + "</blockquote>");
+        continue;
+      }
+      // Markdown Table
+      if (
+        trimmed.indexOf("|") !== -1 &&
+        i + 1 < lines.length &&
+        /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
+      ) {
+        var splitRow = function (r) {
+          return r
+            .trim()
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map(function (c) { return c.trim(); });
+        };
+        var headers = splitRow(lines[i]);
+        i += 2;
+        var rowsHtml = [];
+        while (i < lines.length && lines[i].trim() && lines[i].indexOf("|") !== -1) {
+          var cells = splitRow(lines[i]);
+          rowsHtml.push(
+            "<tr>" +
+              cells.map(function (c) { return "<td>" + formatInlineMd(escHtml(c)) + "</td>"; }).join("") +
+              "</tr>"
+          );
+          i++;
+        }
+        html.push(
+          '<div class="ct-cop-md__tablewrap"><table><thead><tr>' +
+            headers.map(function (h) { return "<th>" + formatInlineMd(escHtml(h)) + "</th>"; }).join("") +
+            "</tr></thead><tbody>" +
+            rowsHtml.join("") +
+            "</tbody></table></div>"
+        );
+        continue;
+      }
+      // Unordered list
+      if (/^[-*+]\s+/.test(trimmed)) {
+        var uItems = [];
+        while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+          uItems.push("<li>" + formatInlineMd(escHtml(lines[i].trim().replace(/^[-*+]\s+/, ""))) + "</li>");
+          i++;
+        }
+        html.push("<ul>" + uItems.join("") + "</ul>");
+        continue;
+      }
+      // Ordered list
+      if (/^\d+\.\s+/.test(trimmed)) {
+        var oItems = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+          oItems.push("<li>" + formatInlineMd(escHtml(lines[i].trim().replace(/^\d+\.\s+/, ""))) + "</li>");
+          i++;
+        }
+        html.push("<ol>" + oItems.join("") + "</ol>");
+        continue;
+      }
+      // Paragraph
+      var pLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^(#{1,3}\s+|[-*+]\s+|\d+\.\s+|>\s?|\u0000BLOCK\d+\u0000$)/.test(lines[i].trim())
+      ) {
+        if (
+          lines[i].indexOf("|") !== -1 &&
+          i + 1 < lines.length &&
+          /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
+        ) {
+          break;
+        }
+        pLines.push(formatInlineMd(escHtml(lines[i].trim())));
+        i++;
+      }
+      html.push("<p>" + pLines.join("<br>") + "</p>");
+    }
+    return html.join("");
   }
 
-  function plural(n, one, many) {
-    return n + " " + (n === 1 ? one : many);
-  }
-
-  function renderMath(el) {
+  /* ---- Lazy KaTeX loader so math renders on ANY Admin/Teacher page ---- */
+  var _katexLoading = null;
+  function ensureKatexAndRender(el) {
     if (!el) return;
-    if (global.CogniTaraDocImporter && typeof global.CogniTaraDocImporter.renderMath === "function") {
-      global.CogniTaraDocImporter.renderMath(el);
+    var txt = el.textContent || "";
+    if (txt.indexOf("$") === -1 && txt.indexOf("\\(") === -1 && txt.indexOf("\\[") === -1) return;
+
+    function doRender() {
+      if (typeof window.renderMathInElement === "function") {
+        try {
+          window.renderMathInElement(el, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false },
+              { left: "\\(", right: "\\)", display: false },
+              { left: "\\[", right: "\\]", display: true },
+            ],
+            throwOnError: false,
+          });
+        } catch (e) {}
+      }
+    }
+
+    if (typeof window.renderMathInElement === "function") {
+      doRender();
       return;
     }
-    if (typeof global.renderMathInElement === "function") {
-      try {
-        global.renderMathInElement(el, {
-          delimiters: [
-            { left: "$$", right: "$$", display: true },
-            { left: "$", right: "$", display: false },
-            { left: "\\(", right: "\\)", display: false },
-            { left: "\\[", right: "\\]", display: true }
-          ],
-          throwOnError: false
-        });
-      } catch (e) {}
+    if (!document.head) return;
+    if (!_katexLoading) {
+      _katexLoading = new Promise(function (resolve) {
+        if (!document.querySelector('link[href*="katex.min.css"]')) {
+          var link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = "/static/vendor/katex/katex.min.css";
+          document.head.appendChild(link);
+        }
+        var s1 = document.createElement("script");
+        s1.src = "/static/vendor/katex/katex.min.js";
+        s1.onload = function () {
+          var s2 = document.createElement("script");
+          s2.src = "/static/vendor/katex/contrib/auto-render.min.js";
+          s2.onload = function () { resolve(); };
+          s2.onerror = function () { resolve(); };
+          document.head.appendChild(s2);
+        };
+        s1.onerror = function () { resolve(); };
+        document.head.appendChild(s1);
+      });
     }
+    _katexLoading.then(doRender);
   }
 
-  function resolveAnswerLetter(rawAnswer, o1, o2, o3, o4) {
-    var s = String(rawAnswer == null ? "" : rawAnswer).trim();
+  /* ---- Shared Question Helpers (Backwards Compatible) ---- */
+  function resolveAnswerLetter(rawAns, o1, o2, o3, o4) {
+    var s = String(rawAns || "").trim();
     if (!s) return "A";
-    var pairs = [
-      ["A", o1 || ""],
-      ["B", o2 || ""],
-      ["C", o3 || ""],
-      ["D", o4 || ""]
-    ];
-    for (var i = 0; i < pairs.length; i++) {
-      if (pairs[i][1] && s === String(pairs[i][1]).trim()) return pairs[i][0];
+    var opts = [o1, o2, o3, o4];
+    for (var i = 0; i < 4; i++) {
+      if (opts[i] && s === String(opts[i]).trim()) return LETTERS[i];
     }
     var low = s.toLowerCase();
-    for (var j = 0; j < pairs.length; j++) {
-      if (pairs[j][1] && low === String(pairs[j][1]).trim().toLowerCase()) return pairs[j][0];
+    for (var j = 0; j < 4; j++) {
+      if (opts[j] && low === String(opts[j]).trim().toLowerCase()) return LETTERS[j];
     }
-    var up = s.toUpperCase().replace(/^(?:OPTION|OPT)\s+/, "").trim();
-    if (up === "A" || up === "B" || up === "C" || up === "D") return up;
-    if (up === "1") return "A";
-    if (up === "2") return "B";
-    if (up === "3") return "C";
-    if (up === "4") return "D";
+    var up = s.toUpperCase().replace(/^OPTION\s+/, "");
+    if (up === "A" || up === "1") return "A";
+    if (up === "B" || up === "2") return "B";
+    if (up === "C" || up === "3") return "C";
+    if (up === "D" || up === "4") return "D";
     return "A";
   }
 
-  function getOptionText(q, letter) {
-    if (!q) return "";
-    if (letter === "A") return q.option1 || "";
-    if (letter === "B") return q.option2 || "";
-    if (letter === "C") return q.option3 || "";
-    return q.option4 || "";
-  }
-
-  function kindMeta(category, op) {
-    if (op === "remove" || category === "remove") return { label: "Remove", kind: "remove" };
-    if (op === "add" || category === "add") return { label: "New question", kind: "add" };
-    if (category === "answer_fix") return { label: "Answer fix", kind: "answer" };
-    if (category === "math") return { label: "Math", kind: "math" };
-    if (category === "cleanup") return { label: "Cleanup", kind: "cleanup" };
-    return { label: "Edit", kind: "edit" };
-  }
-
-  function buildNormalizedQuestions(list, defaultSection) {
-    return (list || []).map(function (q, idx) {
-      return {
-        index: idx + 1,
-        id: q.id !== undefined ? q.id : null,
-        section: String(q.section || q.section_name || defaultSection || "Section A").trim() || "Section A",
-        question: String(q.question || "").trim(),
-        option1: String(q.option1 || "").trim(),
-        option2: String(q.option2 || "").trim(),
-        option3: String(q.option3 || "").trim(),
-        option4: String(q.option4 || "").trim(),
-        answer: resolveAnswerLetter(q.answer, q.option1, q.option2, q.option3, q.option4),
-        explanation: String(q.explanation || "").trim(),
-        mandatory: Boolean(q.mandatory),
-        has_image: Boolean(q.has_image || q.image_data || q.image)
-      };
-    });
-  }
-
-  function applyOpsToStagedList(current, ops, selectedMap, defaultSection) {
-    var next = (current || []).map(function (q) {
-      return Object.assign({}, q);
-    });
-    var removedIdx = {};
+  function applyOpsToStagedList(current, ops, selectedSet, defaultSection) {
+    var next = (current || []).map(function (q) { return Object.assign({}, q); });
+    var removed = {};
     var additions = [];
     var updated = 0;
-
     (ops || []).forEach(function (op, pos) {
-      if (!selectedMap[pos]) return;
+      if (selectedSet && !selectedSet[pos]) return;
       if (op.op === "remove") {
-        var rmIdx = Number(op.index) - 1;
-        if (rmIdx >= 0 && rmIdx < next.length) {
-          removedIdx[rmIdx] = true;
-        }
+        var idxR = Number(op.index) - 1;
+        if (idxR >= 0 && idxR < next.length) removed[idxR] = true;
       } else if (op.op === "update") {
-        var uIdx = Number(op.index) - 1;
-        if (uIdx < 0 || uIdx >= next.length || removedIdx[uIdx]) return;
-        var t = Object.assign({}, next[uIdx]);
+        var idxU = Number(op.index) - 1;
+        if (idxU < 0 || idxU >= next.length || removed[idxU]) return;
+        var t = Object.assign({}, next[idxU]);
         var p = op.patch || {};
         if (typeof p.section === "string" && p.section.trim()) t.section = p.section.trim();
         if (typeof p.question === "string" && p.question.trim()) t.question = p.question.trim();
@@ -239,1003 +320,1204 @@
         if (typeof p.option2 === "string" && p.option2.trim()) t.option2 = p.option2.trim();
         if (p.option3 !== undefined) t.option3 = String(p.option3).trim();
         if (p.option4 !== undefined) t.option4 = String(p.option4).trim();
-        if (p.answer === "A" || p.answer === "B" || p.answer === "C" || p.answer === "D") {
+        if (LETTERS.indexOf(p.answer) !== -1) {
           t.answer = p.answer;
           t.answer_detected = true;
         }
         if (p.explanation !== undefined) t.explanation = String(p.explanation).trim();
         if (p.mandatory !== undefined) t.mandatory = Boolean(p.mandatory);
-        // Diagram image_data is always preserved untouched.
-        next[uIdx] = t;
+        next[idxU] = t;
         updated++;
       } else if (op.op === "add" && op.question) {
         var nq = op.question;
         if (nq.question && nq.option1 && nq.option2) {
           additions.push({
             section: String(nq.section || defaultSection || "Section A").trim() || "Section A",
-            question: String(nq.question || "").trim(),
-            option1: String(nq.option1 || "").trim(),
-            option2: String(nq.option2 || "").trim(),
+            question: String(nq.question).trim(),
+            option1: String(nq.option1).trim(),
+            option2: String(nq.option2).trim(),
             option3: String(nq.option3 || "").trim(),
             option4: String(nq.option4 || "").trim(),
-            answer: resolveAnswerLetter(nq.answer, nq.option1, nq.option2, nq.option3, nq.option4),
+            answer: LETTERS.indexOf(nq.answer) !== -1 ? nq.answer : "A",
             answer_detected: true,
             explanation: String(nq.explanation || "").trim(),
             mandatory: Boolean(nq.mandatory),
-            image_data: ""
+            image_data: null,
           });
         }
       }
     });
-
-    var filtered = next.filter(function (_, idx) {
-      return !removedIdx[idx];
-    });
+    var filtered = next.filter(function (_, idx) { return !removed[idx]; });
     return {
       nextQuestions: filtered.concat(additions),
-      counts: {
-        updated: updated,
-        removed: Object.keys(removedIdx).length,
-        added: additions.length
-      }
+      counts: { updated: updated, removed: Object.keys(removed).length, added: additions.length },
     };
   }
 
-  function countsSentence(counts) {
-    var parts = [];
-    if (counts && counts.updated) parts.push(counts.updated + " updated");
-    if (counts && counts.removed) parts.push(counts.removed + " removed");
-    if (counts && counts.added) parts.push(counts.added + " added");
-    return parts.join(", ");
+  /* ---- Shell & Route Context Detection ---- */
+  function getShellMeta() {
+    var btn = document.getElementById("ctCopilotTopbarBtn");
+    var role = (btn && btn.getAttribute("data-ct-copilot-role")) || (document.body && document.body.classList.contains("ad-studio") ? "admin" : "teacher");
+    var user = (btn && btn.getAttribute("data-ct-copilot-user")) || (role === "admin" ? "Administrator" : "Teacher");
+    var school = (btn && btn.getAttribute("data-ct-copilot-school")) || "CogniTara";
+    var first = String(user || school).trim().split(/\s+/)[0] || school;
+    return { role: role, user: user, firstName: first, school: school };
   }
 
-  async function callBackendCopilot(prompt, normalizedQuestions, context, signal) {
-    var res = await fetch("/teacher/api/ai_copilot_questions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": getCsrfToken()
-      },
-      body: JSON.stringify({
-        prompt: prompt,
-        questions: normalizedQuestions,
-        context: context || {}
-      }),
-      signal: signal
-    });
-    var data = await res.json().catch(function () {
-      return null;
-    });
-    if (!res.ok || !data || !data.ok) {
-      throw new Error((data && (data.message || data.error)) || "Could not run AI Copilot right now.");
+  function inferRouteContext() {
+    var path = (window.location && window.location.pathname) || "/";
+    var ctx = { route: path, page_type: "general", exam_id: null, section_id: null, student_id: null, class_name: "" };
+    var mSec = path.match(/\/exam_section\/(\d+)/);
+    if (mSec) { ctx.page_type = "exam_questions"; ctx.section_id = Number(mSec[1]); }
+    var mExRes = path.match(/\/exam\/(\d+)\/(?:results|analytics)/) || path.match(/\/exam_results\/(\d+)/);
+    if (mExRes) { ctx.page_type = "exam_results"; ctx.exam_id = Number(mExRes[1]); }
+    var mEx = path.match(/\/exam(?:_details|_preview)?\/(\d+)/);
+    if (mEx && !ctx.exam_id) { ctx.exam_id = Number(mEx[1]); }
+    var mStu = path.match(/\/student(?:_profile)?\/(\d+)/);
+    if (mStu) { ctx.page_type = "student_profile"; ctx.student_id = Number(mStu[1]); }
+    if (path.indexOf("pending_students") !== -1) ctx.page_type = "approvals";
+    else if (path.indexOf("results") !== -1 || path.indexOf("analytics") !== -1) ctx.page_type = ctx.page_type === "general" ? "results" : ctx.page_type;
+    else if (path.indexOf("import_exam") !== -1) ctx.page_type = "import_exam";
+    else if (path.indexOf("warning_logs") !== -1 || path.indexOf("audit") !== -1) ctx.page_type = "logs";
+    else if (path.indexOf("exams-management") !== -1) ctx.page_type = "exam_control";
+    return ctx;
+  }
+
+  function getContextStarters(role, pageType, hasQuestions) {
+    if (hasQuestions || pageType === "exam_questions" || pageType === "import_exam") {
+      return [
+        { ico: "shield", label: "Check if every answer key is correct", prompt: "Check if every answer key is correct" },
+        { ico: "chart", label: "Which question is the hardest or unclear?", prompt: "Which question is the hardest or unclear?" },
+        { ico: "edit", label: "Remove all explanations", prompt: "Remove all explanations" },
+      ];
     }
-    return data;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Turn rendering (assistant reply blocks)
-  // ---------------------------------------------------------------------------
-  function engineLabel(response) {
-    if (!response) return "";
-    if (response.mode === "local") return "Instant \u00b7 free";
-    return response.provider_label || response.provider || "Free AI";
-  }
-
-  function renderAudit(turn) {
-    var response = turn.response;
-    var verifs = (response && response.verifications) || [];
-    if (!verifs.length) return "";
-    var stats = response.stats || {};
-    var correct = verifs.filter(function (v) { return v.status === "correct"; });
-    var wrong = verifs.filter(function (v) { return v.status === "wrong"; });
-    var unclear = verifs.filter(function (v) { return v.status !== "correct" && v.status !== "wrong"; });
-    var nCorrect = stats.verified_correct != null ? stats.verified_correct : correct.length;
-    var nWrong = stats.flagged_wrong != null ? stats.flagged_wrong : wrong.length;
-    var nUnclear = stats.ambiguous != null ? stats.ambiguous : unclear.length;
-
-    function stat(tone, n, label, icon) {
-      return (
-        '<div class="ct-cop-audit__stat" data-tone="' + tone + '" data-zero="' + (n ? "false" : "true") + '">' +
-        '<span class="ct-cop-audit__num">' + ico(icon, "ct-cop-ico--sm") + n + "</span>" +
-        '<span class="ct-cop-audit__label">' + label + "</span></div>"
-      );
+    if (pageType === "results" || pageType === "exam_results") {
+      return [
+        { ico: "chart", label: "What is the most difficult question?", prompt: "What is the most difficult question?" },
+        { ico: "spark", label: "Summarize student performance and weak spots", prompt: "Summarize student performance and weak spots" },
+        { ico: "users", label: "Which students need extra help?", prompt: "Which students need extra help?" },
+      ];
     }
-
-    var flagged = wrong.concat(unclear);
-    var flagsHtml = flagged.length
-      ? '<div class="ct-cop-flags">' +
-        flagged
-          .map(function (v) {
-            var isWrong = v.status === "wrong";
-            return (
-              '<div class="ct-cop-flag" data-status="' + (isWrong ? "wrong" : "unclear") + '">' +
-              ico(isWrong ? "xCircle" : "help") +
-              "<div>" +
-              '<div class="ct-cop-flag__top"><span class="ct-cop-qtag">Q' + esc(v.index) + "</span>" +
-              (isWrong
-                ? "Marked " + esc(v.current_answer) + ", should be " + esc(v.suggested_answer)
-                : "Please double check (" + esc(v.current_answer) + ")") +
-              "</div>" +
-              (v.note ? "<div>" + escMath(v.note) + "</div>" : "") +
-              "</div></div>"
-            );
-          })
-          .join("") +
-        "</div>"
-      : "";
-
-    var key = "verified-" + turn.id;
-    var verifiedHtml = correct.length
-      ? '<details class="ct-cop-verified" data-key="' + key + '"' + (turn.openKeys && turn.openKeys[key] ? " open" : "") + ">" +
-        "<summary>" + ico("checkCircle", "ct-cop-ico--sm") + "Verified correct (" + correct.length + ")" + ico("chevDown", "ct-cop-ico--sm ct-cop-chev") + "</summary>" +
-        '<div class="ct-cop-verified__list">' +
-        correct
-          .map(function (v) {
-            return '<div class="ct-cop-verified__row"><span class="ct-cop-qtag">Q' + esc(v.index) + "</span><span>" + escMath(v.note || ("Answer " + v.current_answer + " is correct")) + "</span></div>";
-          })
-          .join("") +
-        "</div></details>"
-      : "";
-
-    return (
-      '<div class="ct-cop-audit">' +
-      stat("correct", nCorrect, "Correct", "checkCircle") +
-      stat("wrong", nWrong, "Wrong", "xCircle") +
-      stat("unclear", nUnclear, "Unclear", "help") +
-      "</div>" +
-      flagsHtml +
-      verifiedHtml
-    );
+    if (role === "admin") {
+      return [
+        { ico: "users", label: "Show pending approvals and active exams", prompt: "Show pending approvals and active exams" },
+        { ico: "chart", label: "What were the hardest questions across exams?", prompt: "What were the hardest questions across exams?" },
+        { ico: "shield", label: "Check recent warning and audit logs", prompt: "Check recent warning and audit logs" },
+      ];
+    }
+    return [
+      { ico: "chart", label: "Summarize my exam results and scores", prompt: "Summarize my exam results and scores" },
+      { ico: "spark", label: "Which question did students miss most?", prompt: "Which question did students miss most?" },
+      { ico: "edit", label: "Draft 5 practice questions on a topic", prompt: "Draft 5 practice questions on linear equations" },
+    ];
   }
 
-  function renderChange(op, pos, turn, locked) {
-    var byIdx = turn.byIdx || {};
-    var on = !!turn.selected[pos];
-    var meta = kindMeta(op.category, op.op);
-    var head =
-      '<div class="ct-cop-change__meta">' +
-      (op.op !== "add" ? '<span class="ct-cop-qtag">Q' + esc(op.index) + "</span>" : "") +
-      '<span class="ct-cop-kind" data-kind="' + meta.kind + '">' + meta.label + "</span></div>" +
-      (op.reason ? '<div class="ct-cop-change__reason">' + escMath(op.reason) + "</div>" : "");
-    var delta = "";
+  /* ---- Global Singleton State ---- */
+  var state = {
+    open: false,
+    wide: false,
+    busy: false,
+    emblemState: "idle",
+    popOpen: false,
+    turns: [],
+    seq: 0,
+    abortCtrl: null,
+    pageBinding: null, // { mode: 'live'|'staged', examId, sectionId, examName, sectionName, getQuestions, setQuestions, onApplied, onAfterApply }
+    stagedUndoStack: [],
+  };
 
-    if (op.op === "remove") {
-      var rmT = byIdx[op.index];
-      if (rmT) {
-        delta =
-          '<div class="ct-cop-delta"><div class="ct-cop-delta__row" data-kind="before"><span class="ct-cop-delta__label">Delete</span><span class="ct-cop-delta__val">' +
-          escMath(truncate(rmT.question, 170)) +
-          "</span></div></div>";
-      }
-    } else if (op.op === "add" && op.question) {
-      var nq = op.question;
-      var opts = [["A", nq.option1], ["B", nq.option2], ["C", nq.option3], ["D", nq.option4]];
-      delta =
-        '<div class="ct-cop-delta">' +
-        '<div class="ct-cop-delta__row" data-kind="after"><span class="ct-cop-delta__label">New</span><span class="ct-cop-delta__val">' + escMath(nq.question) + "</span></div>" +
-        '<div class="ct-cop-optgrid">' +
-        opts
-          .filter(function (pair) { return Boolean(pair[1]); })
-          .map(function (pair) {
-            return '<div class="ct-cop-optgrid__row" data-correct="' + (nq.answer === pair[0] ? "true" : "false") + '"><b>' + pair[0] + "</b><span>" + escMath(pair[1]) + "</span>" + (nq.answer === pair[0] ? ico("check", "ct-cop-ico--sm") : "") + "</div>";
-          })
-          .join("") +
-        "</div>" +
-        (nq.explanation ? '<div class="ct-cop-ai__hint">' + escMath(truncate(nq.explanation, 220)) + "</div>" : "") +
-        "</div>";
-    } else {
-      var t = byIdx[op.index];
-      var p = op.patch || {};
-      var rows = [];
-      if (p.answer && t && p.answer !== t.answer) {
-        var nextTxt =
-          (p.answer === "A" ? p.option1 : p.answer === "B" ? p.option2 : p.answer === "C" ? p.option3 : p.option4) ||
-          getOptionText(t, p.answer);
-        rows.push(
-          '<div class="ct-cop-delta__row"><span class="ct-cop-delta__label">Answer</span><span class="ct-cop-ans">' +
-            '<span class="ct-cop-ans__opt" data-kind="before"><b>' + esc(t.answer) + "</b>" + escMath(truncate(getOptionText(t, t.answer), 40)) + "</span>" +
-            ico("arrowRight", "ct-cop-ico--sm") +
-            '<span class="ct-cop-ans__opt" data-kind="after"><b>' + esc(p.answer) + "</b>" + escMath(truncate(nextTxt, 40)) + "</span>" +
-            "</span></div>"
-        );
-      }
-      if (p.question && (!t || p.question !== t.question)) {
-        if (t) rows.push('<div class="ct-cop-delta__row" data-kind="before"><span class="ct-cop-delta__label">Before</span><span class="ct-cop-delta__val">' + escMath(truncate(t.question, 150)) + "</span></div>");
-        rows.push('<div class="ct-cop-delta__row" data-kind="after"><span class="ct-cop-delta__label">After</span><span class="ct-cop-delta__val">' + escMath(p.question) + "</span></div>");
-      }
-      ["option1", "option2", "option3", "option4"].forEach(function (fld, fIdx) {
-        if (p[fld] !== undefined && (!t || p[fld] !== t[fld])) {
-          var ltr = ["A", "B", "C", "D"][fIdx];
-          rows.push('<div class="ct-cop-delta__row" data-kind="after"><span class="ct-cop-delta__label">Opt ' + ltr + '</span><span class="ct-cop-delta__val">' + escMath(p[fld] || "(empty)") + "</span></div>");
-        }
+  var rootEl = null;
+  var scrollEl = null;
+  var inputEl = null;
+  var initializedDom = false;
+
+  function storageKey() {
+    var meta = getShellMeta();
+    return "ct-copilot-v3:" + meta.role + ":" + meta.user;
+  }
+
+  function saveSession() {
+    try {
+      var compact = state.turns.slice(-14).map(function (t) {
+        return {
+          id: t.id,
+          prompt: t.prompt,
+          status: t.status === "thinking" ? "stopped" : t.status,
+          reply_markdown: t.reply_markdown || "",
+          provider_label: t.provider_label || "",
+          tool_trace: t.tool_trace || [],
+          followups: t.followups || [],
+          error: t.error || "",
+          doneMsg: t.doneMsg || "",
+          actions: (t.actions || []).map(function (a) {
+            return {
+              action_type: a.action_type,
+              title: a.title,
+              details: a.details,
+              cautionary: a.cautionary,
+              reversible: a.reversible,
+              params: a.params,
+              state: a.state,
+              resultMsg: a.resultMsg,
+              href: a.href,
+            };
+          }),
+        };
       });
-      if (p.explanation !== undefined) {
-        if (p.explanation) {
-          rows.push('<div class="ct-cop-delta__row" data-kind="after"><span class="ct-cop-delta__label">Note</span><span class="ct-cop-delta__val">' + escMath(truncate(p.explanation, 160)) + "</span></div>");
-        } else {
-          rows.push('<div class="ct-cop-delta__row" data-kind="before"><span class="ct-cop-delta__label">Note</span><span class="ct-cop-delta__val">' + escMath(truncate((t && t.explanation) || "Explanation", 90)) + "</span></div>");
+      window.sessionStorage.setItem(storageKey(), JSON.stringify({ wide: state.wide, turns: compact }));
+    } catch (e) {}
+  }
+
+  function loadSession() {
+    try {
+      var raw = window.sessionStorage.getItem(storageKey());
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (data && typeof data === "object") {
+        state.wide = Boolean(data.wide);
+        if (Array.isArray(data.turns)) {
+          state.turns = data.turns;
+          state.seq = data.turns.reduce(function (m, t) { return Math.max(m, Number(t.id || 0)); }, 0);
         }
       }
-      if (p.mandatory !== undefined) {
-        rows.push('<div class="ct-cop-delta__row" data-kind="after"><span class="ct-cop-delta__label">Must</span><span class="ct-cop-delta__val">' + (p.mandatory ? "Mandatory" : "Optional") + "</span></div>");
-      }
-      if (rows.length) delta = '<div class="ct-cop-delta">' + rows.join("") + "</div>";
+    } catch (e) {}
+  }
+
+  function showToast(msg, tone) {
+    if (window.CT && typeof window.CT.toast === "function") {
+      window.CT.toast(msg, tone || "ok");
     }
-
-    return (
-      '<label class="ct-cop-change" data-on="' + (on ? "true" : "false") + '">' +
-      '<input type="checkbox" class="ct-cop-check" data-cop-op="' + turn.id + ":" + pos + '"' + (on ? " checked" : "") + (locked ? " disabled" : "") + ' aria-label="Include this change">' +
-      '<div class="ct-cop-change__body">' + head + delta + "</div></label>"
-    );
   }
 
-  function renderChangeCard(turn, busy) {
-    var ops = (turn.response && turn.response.ops) || [];
-    if (!ops.length) return "";
-    var sel = 0;
-    ops.forEach(function (_, i) { if (turn.selected[i]) sel++; });
-    var allOn = sel === ops.length;
-    var applying = turn.status === "applying";
-    var locked = busy;
-    return (
-      '<div class="ct-cop-card" role="group" aria-label="Proposed changes">' +
-      '<div class="ct-cop-card__head"><span class="ct-cop-card__title">' + plural(ops.length, "proposed change", "proposed changes") + "</span>" +
-      (ops.length > 1
-        ? '<button type="button" class="ct-cop-card__toggle" data-cop-act="toggle-all" data-turn="' + turn.id + '"' + (locked ? " disabled" : "") + ">" + (allOn ? "Clear all" : "Select all") + "</button>"
-        : "") +
-      "</div>" +
-      '<div class="ct-cop-changes">' + ops.map(function (op, pos) { return renderChange(op, pos, turn, locked); }).join("") + "</div>" +
-      '<div class="ct-cop-card__foot"><span class="ct-cop-card__count">' + sel + " of " + ops.length + " selected</span>" +
-      '<div class="ct-cop-card__actions">' +
-      '<button type="button" class="ct-cop-btn ct-cop-btn--ghost ct-cop-btn--sm" data-cop-act="discard" data-turn="' + turn.id + '"' + (locked ? " disabled" : "") + ">Discard</button>" +
-      '<button type="button" class="ct-cop-btn ct-cop-btn--primary ct-cop-btn--sm" data-cop-act="apply" data-turn="' + turn.id + '"' + (locked || !sel ? " disabled" : "") + ">" +
-      ico("check", "ct-cop-ico--sm") + (applying ? "Applying..." : "Apply " + plural(sel, "change", "changes")) +
-      "</button></div></div></div>"
-    );
+  function getActiveContextPayload() {
+    var inferred = inferRouteContext();
+    var b = state.pageBinding;
+    if (b) {
+      if (b.examId) inferred.exam_id = b.examId;
+      if (b.sectionId) inferred.section_id = b.sectionId;
+      if (b.examName) inferred.exam_name = b.examName;
+      if (b.sectionName) inferred.section_name = b.sectionName;
+      if (b.mode === "staged" && typeof b.getQuestions === "function") {
+        inferred.page_type = "import_exam";
+        inferred.staged_questions = b.getQuestions() || [];
+      } else if (b.mode === "live") {
+        inferred.page_type = "exam_questions";
+      }
+    }
+    return inferred;
   }
 
-  // ---------------------------------------------------------------------------
-  // Companion pane engine (shared by staged + saved adapters)
-  // ---------------------------------------------------------------------------
-  function createCopilotPane(adapter) {
-    var seq = 0;
-    var state = {
-      open: false,
-      turns: [],
-      busy: false,
-      menuOpen: false,
-      phaseTimer: null,
-      abort: null
-    };
+  function getContextChipLabel() {
+    var b = state.pageBinding;
+    if (b) {
+      if (b.mode === "staged") {
+        var qs = typeof b.getQuestions === "function" ? b.getQuestions() || [] : [];
+        return "Import · " + qs.length + " Qs";
+      }
+      if (b.sectionName) {
+        return (b.examName ? b.examName + " · " : "") + b.sectionName;
+      }
+    }
+    return "";
+  }
 
-    var root = document.createElement("div");
-    root.className = "ct-cop-root";
-    root.setAttribute("data-open", "false");
-    root.setAttribute("data-docked", adapter.dockable ? "true" : "false");
-    root.innerHTML =
+  function syncTopbarTriggers() {
+    var btns = document.querySelectorAll("#ctCopilotTopbarBtn, [data-ct-copilot-toggle]");
+    btns.forEach(function (btn) {
+      btn.setAttribute("aria-pressed", state.open ? "true" : "false");
+      var emb = btn.querySelector(".ct-cop-emblem");
+      if (emb) emb.setAttribute("data-state", state.busy ? "thinking" : state.emblemState);
+    });
+  }
+
+  function syncBodyDockClasses() {
+    if (!document.body) return;
+    document.body.classList.toggle("ct-cop-docked", state.open);
+    document.body.classList.toggle("ct-cop-wide", state.open && state.wide);
+    if (rootEl) {
+      rootEl.setAttribute("data-open", state.open ? "true" : "false");
+      rootEl.setAttribute("data-wide", state.wide ? "true" : "false");
+    }
+    syncTopbarTriggers();
+  }
+
+  function ensureDom() {
+    if (rootEl && document.body && document.body.contains(rootEl)) return;
+    if (!document.body) return;
+
+    rootEl = document.createElement("div");
+    rootEl.id = "ctGlobalCopilotRoot";
+    rootEl.className = "ct-cop-root";
+    rootEl.setAttribute("data-open", "false");
+    rootEl.setAttribute("data-docked", "true");
+    rootEl.setAttribute("data-wide", state.wide ? "true" : "false");
+    rootEl.innerHTML =
       '<div class="ct-cop-scrim" data-cop-act="close"></div>' +
-      '<aside class="ct-cop-drawer" role="dialog" aria-modal="false" aria-label="AI Question Copilot">' +
-      '<header class="ct-cop-dhead">' +
-      '<span class="ct-cop-mark">' + ico("sparkle") + "</span>" +
-      '<div class="ct-cop-dhead__copy"><h2 class="ct-cop-dhead__title">Copilot</h2><div class="ct-cop-dhead__ctx" data-cop-ctx></div></div>' +
-      '<button type="button" class="ct-cop-iconbtn" data-cop-act="new" title="New conversation" aria-label="New conversation">' + ico("compose") + "</button>" +
-      '<button type="button" class="ct-cop-iconbtn" data-cop-act="close" title="Close (Esc)" aria-label="Close Copilot">' + ico("x") + "</button>" +
-      "</header>" +
-      '<div class="ct-cop-thread" data-cop-thread aria-live="polite"></div>' +
-      '<div class="ct-cop-followups" data-cop-followups></div>' +
-      '<div class="ct-cop-dfoot">' +
-      '<div data-cop-menu-host></div>' +
-      '<div class="ct-cop-composer">' +
-      '<textarea class="ct-cop-composer__input" rows="1" data-cop-input aria-label="Message Copilot"></textarea>' +
-      '<div class="ct-cop-composer__bar">' +
-      '<button type="button" class="ct-cop-iconbtn" data-cop-act="menu" title="Prompt ideas" aria-label="Prompt ideas" aria-expanded="false">' + ico("list") + "</button>" +
-      '<span class="ct-cop-ctx" data-cop-ctxpill></span>' +
-      '<span class="ct-cop-composer__spacer"></span>' +
-      '<button type="button" class="ct-cop-send" data-cop-act="send" aria-label="Send">' + ico("arrowUp") + "</button>" +
-      "</div></div>" +
-      '<div class="ct-cop-disclaimer">Copilot can make mistakes. Nothing is saved until you press Apply.</div>' +
-      "</div></aside>";
-    (adapter.host || document.body).appendChild(root);
+      '<aside class="ct-cop-drawer" role="dialog" aria-modal="false" aria-label="CogniTara Copilot">' +
+      '  <header class="ct-cop-dhead">' +
+      '    <div class="ct-cop-dhead__brand">' +
+      '      <span id="ctCopHeadEmblem">' + prismEmblemHtml("md", "idle") + "</span>" +
+      '      <h2 class="ct-cop-dhead__title">Copilot</h2>' +
+      '      <span class="ct-cop-dhead__ctx" id="ctCopCtxChip"></span>' +
+      "    </div>" +
+      '    <div class="ct-cop-dhead__actions">' +
+      '      <button type="button" class="ct-cop-iconbtn" data-cop-act="new" title="New chat" aria-label="New chat">' + icoSvg("newChat", "ct-cop-ico--sm") + "</button>" +
+      '      <button type="button" class="ct-cop-iconbtn ct-cop-iconbtn--wide" id="ctCopWideBtn" data-cop-act="wide" title="Expand panel" aria-label="Expand panel">' + icoSvg("expand", "ct-cop-ico--sm") + "</button>" +
+      '      <button type="button" class="ct-cop-iconbtn" data-cop-act="close" title="Close (Esc)" aria-label="Close Copilot">' + icoSvg("close", "ct-cop-ico--sm") + "</button>" +
+      "    </div>" +
+      "  </header>" +
+      '  <div class="ct-cop-scroll" id="ctCopScroll"></div>' +
+      '  <div class="ct-cop-foot" id="ctCopFoot">' +
+      '    <div id="ctCopPopHost"></div>' +
+      '    <div class="ct-cop-capsule">' +
+      '      <button type="button" class="ct-cop-plusbtn" data-cop-act="pop" title="Quick prompts & context" aria-label="Quick prompts">' + icoSvg("plus") + "</button>" +
+      '      <textarea id="ctCopInput" class="ct-cop-composer__input" rows="1" placeholder="Ask Copilot anything..." aria-label="Message Copilot"></textarea>' +
+      '      <button type="button" id="ctCopSendBtn" class="ct-cop-send" data-cop-act="send" aria-label="Send message">' + icoSvg("send") + "</button>" +
+      "    </div>" +
+      '    <p class="ct-cop-disclaimer">Copilot can make mistakes. Actions wait for your confirmation.</p>' +
+      "  </div>" +
+      "</aside>";
+    document.body.appendChild(rootEl);
 
-    var threadEl = root.querySelector("[data-cop-thread]");
-    var followEl = root.querySelector("[data-cop-followups]");
-    var inputEl = root.querySelector("[data-cop-input]");
-    var sendEl = root.querySelector('[data-cop-act="send"]');
-    var ctxEl = root.querySelector("[data-cop-ctx]");
-    var ctxPillEl = root.querySelector("[data-cop-ctxpill]");
-    var menuHost = root.querySelector("[data-cop-menu-host]");
-    var menuBtn = root.querySelector('[data-cop-act="menu"]');
+    scrollEl = rootEl.querySelector("#ctCopScroll");
+    inputEl = rootEl.querySelector("#ctCopInput");
 
-    function info() {
-      return adapter.getInfo();
-    }
-
-    function autosize() {
-      inputEl.style.height = "auto";
-      inputEl.style.height = Math.min(inputEl.scrollHeight, 168) + "px";
-    }
-
-    function syncComposer() {
-      var i = info();
-      var running = state.turns.some(function (t) { return t.status === "thinking"; });
-      inputEl.placeholder = i.count > 0
-        ? "Message Copilot, e.g. remove question 10"
-        : "Describe the questions you want";
-      sendEl.innerHTML = running ? ico("stop") : ico("arrowUp");
-      sendEl.setAttribute("aria-label", running ? "Stop" : "Send");
-      sendEl.setAttribute("data-cop-act", running ? "stop" : "send");
-      sendEl.disabled = running ? false : (state.busy || i.loading || !inputEl.value.trim());
-      ctxEl.textContent = i.loading ? "Loading questions..." : i.scope + " \u00b7 " + plural(i.count, i.noun || "question", (i.noun || "question") + "s");
-      ctxPillEl.innerHTML = ico(i.mode === "staged" ? "list" : "lock", "ct-cop-ico--sm") + esc(i.loading ? "Loading" : plural(i.count, "question", "questions"));
-      ctxPillEl.title = i.mode === "staged" ? "Copilot edits the imported preview" : "Copilot edits the saved questions in this section";
-    }
-
-    function renderFollowups() {
-      var last = state.turns[state.turns.length - 1];
-      var pending = state.turns.some(function (t) { return t.status === "ready" && t.response && (t.response.ops || []).length; });
-      if (!last || state.busy || pending || info().count === 0) {
-        followEl.innerHTML = "";
-        followEl.style.display = "none";
-        return;
-      }
-      var picks = FOLLOWUPS.filter(function (f) { return f.prompt !== last.prompt; }).slice(0, 3);
-      followEl.style.display = "";
-      followEl.innerHTML = picks
-        .map(function (f, i) {
-          return '<button type="button" class="ct-cop-pill" data-cop-follow="' + FOLLOWUPS.indexOf(f) + '">' + esc(f.label) + "</button>";
-        })
-        .join("");
-    }
-
-    function renderWelcome() {
-      var i = info();
-      var starters = i.count > 0 ? STARTERS_WITH_QUESTIONS : STARTERS_EMPTY;
-      var title, sub;
-      if (i.mode === "staged") {
-        title = i.count > 0 ? "What should we fix before you import?" : "Let's write some questions";
-        sub = i.count > 0
-          ? "I'm looking at the " + plural(i.count, "question", "questions") + " from your document. You review every change before it touches the preview."
-          : "Describe what you need and I'll draft multiple-choice questions you can review first.";
-      } else {
-        title = i.count > 0 ? "Hi! What should we improve in " + i.scope + "?" : "Let's write questions for " + i.scope;
-        sub = i.count > 0
-          ? "I can check answers, clean up wording and math, remove questions or write new ones. Nothing is saved until you review it and press Apply."
-          : "Tell me the topic and class level. You review every question before it is added.";
-      }
-      return (
-        '<div class="ct-cop-welcome">' +
-        '<span class="ct-cop-mark ct-cop-mark--xl">' + ico("sparkle") + "</span>" +
-        '<h3 class="ct-cop-welcome__title">' + esc(i.loading ? "Getting your questions ready..." : title) + "</h3>" +
-        '<p class="ct-cop-welcome__sub">' + esc(sub) + "</p>" +
-        '<div class="ct-cop-starters">' +
-        starters
-          .map(function (s, idx) {
-            return (
-              '<button type="button" class="ct-cop-starter" data-cop-starter="' + idx + '"' + (i.loading || state.busy ? " disabled" : "") + ">" +
-              '<span class="ct-cop-starter__ico">' + ico(s.icon) + "</span>" +
-              '<span class="ct-cop-starter__copy"><span class="ct-cop-starter__title">' + esc(s.title) + '</span><span class="ct-cop-starter__sub">' + esc(s.sub) + "</span></span>" +
-              "</button>"
-            );
-          })
-          .join("") +
-        "</div>" +
-        '<div class="ct-cop-welcome__safe">' + ico("lock", "ct-cop-ico--sm") + "Diagrams are always kept. Every change can be undone.</div>" +
-        "</div>"
-      );
-    }
-
-    function renderTurn(turn) {
-      var html = '<div class="ct-cop-turn" data-turn-id="' + turn.id + '">';
-      html += '<div class="ct-cop-user">' + esc(turn.prompt) + "</div>";
-      html += '<div class="ct-cop-ai"><div class="ct-cop-ai__head"><span class="ct-cop-mark ct-cop-mark--sm">' + ico("sparkle") + "</span>Copilot" +
-        (turn.response ? '<span class="ct-cop-engine">' + esc(engineLabel(turn.response)) + "</span>" : "") + "</div>";
-
-      if (turn.status === "thinking") {
-        html +=
-          '<div class="ct-cop-thinking"><div class="ct-cop-shimmer" data-cop-phase>' + esc(turn.phase || "Reading your questions") + "</div>" +
-          '<div class="ct-cop-skel"><span></span><span></span><span></span></div></div>';
-      } else if (turn.status === "error" || turn.status === "stopped") {
-        html +=
-          '<div class="ct-cop-note">' + ico(turn.status === "stopped" ? "stop" : "help") +
-          '<div class="ct-cop-note__text">' + esc(turn.status === "stopped" ? "Stopped. Ask again whenever you are ready." : turn.error) + "</div>" +
-          '<button type="button" class="ct-cop-btn ct-cop-btn--sm" data-cop-act="retry" data-turn="' + turn.id + '"' + (state.busy ? " disabled" : "") + ">Try again</button></div>";
-      } else if (turn.response) {
-        var ops = turn.response.ops || [];
-        html += '<div class="ct-cop-ai__text">' + escMath(turn.response.summary || "Here is what I found.") + "</div>";
-        html += renderAudit(turn);
-        if (turn.status === "ready" || turn.status === "applying") {
-          html += renderChangeCard(turn, state.busy);
-          if (!ops.length && !(turn.response.verifications || []).length) {
-            html += '<div class="ct-cop-ai__hint">Try something like "Remove question 3", "Set Q2 answer to C" or "Check every answer".</div>';
-          }
-        } else if (turn.status === "applied") {
-          var canUndo = turn.undoDepth != null && turn.undoDepth === adapter.undoDepth();
-          html +=
-            '<div class="ct-cop-done"><span class="ct-cop-done__ico">' + ico("check") + "</span>" +
-            '<span class="ct-cop-done__text">' + esc(turn.doneMsg || "Changes applied.") + "</span>" +
-            (canUndo
-              ? '<button type="button" class="ct-cop-btn ct-cop-btn--sm" data-cop-act="undo" data-turn="' + turn.id + '"' + (state.busy ? " disabled" : "") + ">" + ico("undo", "ct-cop-ico--sm") + (turn.undoing ? "Undoing..." : "Undo") + "</button>"
-              : "") +
-            "</div>";
-        } else if (turn.status === "undone") {
-          html += '<div class="ct-cop-done" data-tone="muted"><span class="ct-cop-done__ico">' + ico("undo") + '</span><span class="ct-cop-done__text">Undone. Your questions are back to how they were.</span></div>';
-        } else if (turn.status === "discarded") {
-          html += '<div class="ct-cop-done" data-tone="muted"><span class="ct-cop-done__ico">' + ico("x") + '</span><span class="ct-cop-done__text">Discarded. Nothing was changed.</span></div>';
-        } else if (turn.status === "stale") {
-          html +=
-            '<div class="ct-cop-note">' + ico("help") + '<div class="ct-cop-note__text">The questions changed since this answer, so these suggestions are out of date.</div>' +
-            '<button type="button" class="ct-cop-btn ct-cop-btn--sm" data-cop-act="retry" data-turn="' + turn.id + '"' + (state.busy ? " disabled" : "") + ">Ask again</button></div>";
-        }
-      }
-      html += "</div></div>";
-      return html;
-    }
-
-    function captureOpenKeys() {
-      root.querySelectorAll("details[data-key]").forEach(function (d) {
-        var key = d.getAttribute("data-key");
-        var tid = Number(key.split("-")[1]);
-        var turn = findTurn(tid);
-        if (turn) {
-          turn.openKeys = turn.openKeys || {};
-          turn.openKeys[key] = d.open;
-        }
-      });
-    }
-
-    function render(opts) {
-      opts = opts || {};
-      captureOpenKeys();
-      var hadFocus = threadEl.contains(document.activeElement) || followEl.contains(document.activeElement);
-      var prevTop = threadEl.scrollTop;
-      threadEl.innerHTML = state.turns.length ? state.turns.map(renderTurn).join("") : renderWelcome();
-      renderMath(threadEl);
-      if (opts.scrollTo === "bottom") {
-        threadEl.scrollTop = threadEl.scrollHeight;
-      } else if (opts.scrollTo === "turn" && opts.turnId != null) {
-        var el = threadEl.querySelector('[data-turn-id="' + opts.turnId + '"]');
-        if (el) threadEl.scrollTop = Math.max(0, el.offsetTop - 12);
-      } else {
-        threadEl.scrollTop = prevTop;
-      }
-      renderFollowups();
-      syncComposer();
-      if (hadFocus && state.open && !threadEl.contains(document.activeElement)) {
-        try { inputEl.focus({ preventScroll: true }); } catch (e) {}
-      }
-    }
-
-    function findTurn(id) {
-      for (var i = 0; i < state.turns.length; i++) if (state.turns[i].id === id) return state.turns[i];
-      return null;
-    }
-
-    function markOthersStale(exceptId) {
-      state.turns.forEach(function (t) {
-        if (t.id !== exceptId && t.status === "ready" && t.response && (t.response.ops || []).length) t.status = "stale";
-      });
-    }
-
-    function startPhases(turn) {
-      var n = info().count;
-      var phases = n > 0
-        ? ["Reading your " + plural(n, "question", "questions"), "Working through each one", "Getting the changes ready for you"]
-        : ["Understanding your request", "Writing questions", "Checking answers and options"];
-      var k = 0;
-      turn.phase = phases[0];
-      stopPhases();
-      state.phaseTimer = setInterval(function () {
-        k = Math.min(k + 1, phases.length - 1);
-        turn.phase = phases[k];
-        var el = threadEl.querySelector('[data-turn-id="' + turn.id + '"] [data-cop-phase]');
-        if (el) el.textContent = phases[k];
-      }, 1600);
-    }
-
-    function stopPhases() {
-      if (state.phaseTimer) clearInterval(state.phaseTimer);
-      state.phaseTimer = null;
-    }
-
-    async function send(promptText) {
-      var clean = String(promptText != null ? promptText : inputEl.value).trim();
-      var i = info();
-      if (!clean || state.busy || i.loading) return;
-      closeMenu();
-      inputEl.value = "";
-      autosize();
-      var turn = { id: ++seq, prompt: clean, status: "thinking", selected: {}, openKeys: {} };
-      state.turns.push(turn);
-      state.busy = true;
-      startPhases(turn);
-      render({ scrollTo: "bottom" });
-      var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      state.abort = controller;
-      try {
-        var ctx = adapter.getContext();
-        var defaultSec = ctx.default_section || ctx.section_name || "Section A";
-        var norm = buildNormalizedQuestions(adapter.getQuestions(), defaultSec);
-        turn.normalized = norm;
-        turn.byIdx = {};
-        norm.forEach(function (q) { turn.byIdx[q.index] = q; });
-        var res = await callBackendCopilot(clean, norm, {
-          exam_name: ctx.exam_name || "",
-          section_name: ctx.section_name || defaultSec,
-          default_section: defaultSec
-        }, controller ? controller.signal : undefined);
-        turn.response = res;
-        turn.status = "ready";
-        (res.ops || []).forEach(function (_, idx) { turn.selected[idx] = true; });
-      } catch (err) {
-        if (err && err.name === "AbortError") {
-          turn.status = "stopped";
-        } else {
-          turn.status = "error";
-          turn.error = (err && err.message) || "Could not run AI Copilot.";
-        }
-      } finally {
-        stopPhases();
-        state.abort = null;
-        state.busy = false;
-        render({ scrollTo: "turn", turnId: turn.id });
-        try { inputEl.focus({ preventScroll: true }); } catch (e) {}
-      }
-    }
-
-    async function applyTurn(turn) {
-      if (!turn || state.busy || !turn.response) return;
-      var any = (turn.response.ops || []).some(function (_, i) { return turn.selected[i]; });
-      if (!any) return;
-      state.busy = true;
-      turn.status = "applying";
-      render();
-      try {
-        var out = await adapter.apply(turn);
-        turn.status = "applied";
-        turn.undoDepth = adapter.undoDepth();
-        turn.doneMsg = out && out.message ? out.message : "Changes applied.";
-        markOthersStale(turn.id);
-        toast(turn.doneMsg, "ok");
-      } catch (err) {
-        turn.status = "ready";
-        turn.error = "";
-        toast((err && err.message) || "Could not apply changes.", "err");
-        state.turns.push({ id: ++seq, prompt: turn.prompt, status: "error", error: (err && err.message) || "Could not apply changes.", selected: {}, openKeys: {} });
-      } finally {
-        state.busy = false;
-        render();
-      }
-    }
-
-    async function undoTurn(turn) {
-      if (!turn || state.busy) return;
-      state.busy = true;
-      turn.undoing = true;
-      render();
-      try {
-        var out = await adapter.undo();
-        turn.status = "undone";
-        markOthersStale(-1);
-        toast((out && out.message) || "Undid the last Copilot change.", "ok");
-      } catch (err) {
-        toast((err && err.message) || "Could not undo.", "err");
-      } finally {
-        turn.undoing = false;
-        state.busy = false;
-        render();
-      }
-    }
-
-    function closeMenu() {
-      state.menuOpen = false;
-      menuHost.innerHTML = "";
-      menuBtn.setAttribute("aria-expanded", "false");
-    }
-
-    function toggleMenu() {
-      if (state.menuOpen) { closeMenu(); return; }
-      var i = info();
-      var items = i.count > 0 ? MENU_WITH_QUESTIONS : STARTERS_EMPTY.map(function (s) { return { icon: s.icon, label: s.title, prompt: s.prompt, template: s.template, hint: "Free AI" }; });
-      state.menuOpen = true;
-      menuBtn.setAttribute("aria-expanded", "true");
-      menuHost.innerHTML =
-        '<div class="ct-cop-prompts" role="menu"><div class="ct-cop-prompts__label">Prompt ideas</div>' +
-        items
-          .map(function (it, idx) {
-            return '<button type="button" class="ct-cop-prompts__item" role="menuitem" data-cop-menu="' + idx + '">' + ico(it.icon) + "<span>" + esc(it.label) + "</span><small>" + esc(it.hint || "") + "</small></button>";
-          })
-          .join("") +
-        "</div>";
-      menuHost.querySelectorAll("[data-cop-menu]").forEach(function (b) {
-        b.addEventListener("click", function () {
-          var it = items[Number(b.getAttribute("data-cop-menu"))];
-          closeMenu();
-          useStarter(it);
-        });
-      });
-      var first = menuHost.querySelector("[data-cop-menu]");
-      if (first) first.focus();
-    }
-
-    function useStarter(s) {
-      if (!s) return;
-      if (s.template) {
-        inputEl.value = s.template;
-        autosize();
-        syncComposer();
-        inputEl.focus();
-        try { inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length); } catch (e) {}
-        return;
-      }
-      send(s.prompt);
-    }
-
-    // ---- Events -------------------------------------------------------------
     inputEl.addEventListener("input", function () {
-      autosize();
-      syncComposer();
+      autosizeInput();
+      syncComposerButtons();
     });
     inputEl.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        send();
+        if (!state.busy) sendPrompt(inputEl.value);
       }
     });
 
-    root.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        e.preventDefault();
-        if (state.menuOpen) { closeMenu(); menuBtn.focus(); return; }
-        api.close();
-      }
-    });
-
-    document.addEventListener("keydown", function (e) {
-      if (e.key !== "Escape" || !state.open) return;
-      var active = document.activeElement;
-      if (active && active !== document.body && !root.contains(active)) return;
-      e.stopPropagation();
-      e.preventDefault();
-      if (state.menuOpen) { closeMenu(); return; }
-      api.close();
-    }, true);
-
-    root.addEventListener("click", function (e) {
-      var actEl = e.target.closest("[data-cop-act]");
-      var starterEl = e.target.closest("[data-cop-starter]");
-      var followEl2 = e.target.closest("[data-cop-follow]");
-      if (state.menuOpen && !e.target.closest(".ct-cop-prompts") && !(actEl && actEl.getAttribute("data-cop-act") === "menu")) closeMenu();
-      if (starterEl) {
-        var list = info().count > 0 ? STARTERS_WITH_QUESTIONS : STARTERS_EMPTY;
-        useStarter(list[Number(starterEl.getAttribute("data-cop-starter"))]);
-        return;
-      }
-      if (followEl2) {
-        var f = FOLLOWUPS[Number(followEl2.getAttribute("data-cop-follow"))];
-        if (f) send(f.prompt);
-        return;
-      }
-      if (!actEl) return;
-      var act = actEl.getAttribute("data-cop-act");
-      var turn = findTurn(Number(actEl.getAttribute("data-turn")));
-      if (act === "close") api.close();
-      else if (act === "send") send();
-      else if (act === "stop") { if (state.abort) state.abort.abort(); }
-      else if (act === "menu") toggleMenu();
-      else if (act === "new") {
-        if (state.busy) return;
-        state.turns = [];
-        render();
-        inputEl.focus();
-      } else if (act === "apply") applyTurn(turn);
-      else if (act === "discard" && turn && !state.busy) { turn.status = "discarded"; render(); }
-      else if (act === "undo") undoTurn(turn);
-      else if (act === "retry" && turn) send(turn.prompt);
-      else if (act === "toggle-all" && turn && !state.busy) {
-        var ops = (turn.response && turn.response.ops) || [];
-        var allOn = ops.every(function (_, i) { return turn.selected[i]; });
-        ops.forEach(function (_, i) { turn.selected[i] = !allOn; });
-        render();
-      }
-    });
-
-    root.addEventListener("change", function (e) {
-      var chk = e.target.closest("[data-cop-op]");
-      if (!chk) return;
-      var parts = chk.getAttribute("data-cop-op").split(":");
-      var turn = findTurn(Number(parts[0]));
-      if (!turn) return;
-      turn.selected[Number(parts[1])] = chk.checked;
-      render();
-    });
-
-    var api = {
-      open: function (initialPrompt) {
-        if (!state.open) {
-          state.open = true;
-          root.setAttribute("data-open", "true");
-          if (adapter.dockable) document.body.classList.add("ct-cop-docked");
-          if (typeof adapter.onOpen === "function") adapter.onOpen();
-        }
-        render();
-        if (initialPrompt) {
-          if (info().loading) state.pending = initialPrompt;
-          else send(initialPrompt);
-        } else {
-          setTimeout(function () { try { inputEl.focus({ preventScroll: true }); } catch (e) {} }, 60);
-        }
-      },
-      close: function () {
-        if (!state.open) return;
-        if (state.abort) state.abort.abort();
-        closeMenu();
-        state.open = false;
-        root.setAttribute("data-open", "false");
-        document.body.classList.remove("ct-cop-docked");
-        if (typeof adapter.onClose === "function") adapter.onClose();
-      },
-      isOpen: function () { return state.open; },
-      refresh: function () {
-        // External edits to the list make pending suggestions stale.
-        var n = info().count;
-        state.turns.forEach(function (t) {
-          if (t.status === "ready" && t.normalized && t.normalized.length !== n) t.status = "stale";
-        });
-        if (state.open && !state.busy) render();
-        else syncComposer();
-      },
-      render: function () {
-        if (state.busy) return;
-        render();
-        if (state.pending && !info().loading) {
-          var p = state.pending;
-          state.pending = null;
-          send(p);
-        }
-      },
-      destroy: function () {
-        api.close();
-        root.remove();
-      }
-    };
-
-    render();
-    return api;
+    rootEl.addEventListener("click", handleRootClick);
+    rootEl.addEventListener("change", handleRootChange);
   }
 
-  // ---------------------------------------------------------------------------
-  // 1. Staged Copilot (Smart Import modal + Bulk Import Exam)
-  // ---------------------------------------------------------------------------
-  function mountStaged(containerEl, opts) {
-    if (!containerEl) return null;
-    opts = opts || {};
-    var undoStack = [];
+  function autosizeInput() {
+    if (!inputEl) return;
+    inputEl.style.height = "auto";
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 150) + "px";
+  }
 
-    function getQs() {
-      return typeof opts.getQuestions === "function" ? (opts.getQuestions() || []) : [];
+  function syncComposerButtons() {
+    var sendBtn = rootEl && rootEl.querySelector("#ctCopSendBtn");
+    if (!sendBtn) return;
+    if (state.busy) {
+      sendBtn.className = "ct-cop-send ct-cop-send--stop";
+      sendBtn.setAttribute("data-cop-act", "stop");
+      sendBtn.setAttribute("aria-label", "Stop generating");
+      sendBtn.disabled = false;
+      sendBtn.innerHTML = icoSvg("stop");
+    } else {
+      sendBtn.className = "ct-cop-send";
+      sendBtn.setAttribute("data-cop-act", "send");
+      sendBtn.setAttribute("aria-label", "Send message");
+      sendBtn.disabled = !(inputEl && inputEl.value.trim());
+      sendBtn.innerHTML = icoSvg("send");
     }
-    function getCtx() {
-      return typeof opts.getContext === "function" ? (opts.getContext() || {}) : {};
+  }
+
+  function renderQuestionPatchHtml(turn) {
+    var qp = turn.question_patch;
+    if (!qp) return "";
+    var parts = [];
+    var verifs = qp.verifications || [];
+    if (verifs.length) {
+      var stats = qp.stats || {};
+      var wrong = verifs.filter(function (v) { return v.status === "wrong"; });
+      var amb = verifs.filter(function (v) { return v.status === "ambiguous"; });
+      var ok = verifs.filter(function (v) { return v.status === "correct"; });
+      parts.push(
+        '<div class="ct-cop-audit">' +
+          '<div class="ct-cop-audit__grid">' +
+          '<div class="ct-cop-audit__stat"><span class="ct-cop-audit__val">' + (stats.verified_correct != null ? stats.verified_correct : ok.length) + '</span><span class="ct-cop-audit__lbl">Correct</span></div>' +
+          '<div class="ct-cop-audit__stat" data-emph="' + (wrong.length ? "true" : "false") + '"><span class="ct-cop-audit__val">' + (stats.flagged_wrong != null ? stats.flagged_wrong : wrong.length) + '</span><span class="ct-cop-audit__lbl">Wrong</span></div>' +
+          '<div class="ct-cop-audit__stat"><span class="ct-cop-audit__val">' + (stats.ambiguous != null ? stats.ambiguous : amb.length) + '</span><span class="ct-cop-audit__lbl">Unclear</span></div>' +
+          "</div>"
+      );
+      var flagged = wrong.concat(amb);
+      if (flagged.length) {
+        parts.push('<div class="ct-cop-flags">');
+        flagged.forEach(function (v) {
+          var lbl = v.status === "wrong" ? "Marked " + escHtml(v.current_answer) + ", should be " + escHtml(v.suggested_answer) : "Needs review";
+          parts.push(
+            '<div class="ct-cop-flag"><div class="ct-cop-flag__top"><span class="ct-cop-qtag">Q' +
+              escHtml(v.index) +
+              "</span><span>" +
+              lbl +
+              '</span></div><div class="ct-cop-flag__note">' +
+              escHtml(v.note || "") +
+              "</div></div>"
+          );
+        });
+        parts.push("</div>");
+      }
+      if (ok.length) {
+        parts.push(
+          '<details class="ct-cop-verified"><summary>Verified correct (' +
+            ok.length +
+            ')</summary><div class="ct-cop-verified__list">' +
+            ok
+              .map(function (v) {
+                return '<div class="ct-cop-verified__row"><span class="ct-cop-qtag">Q' + escHtml(v.index) + "</span><span>" + escHtml(v.note || "Verified (" + v.current_answer + ")") + "</span></div>";
+              })
+              .join("") +
+            "</div></details>"
+        );
+      }
+      parts.push("</div>");
     }
 
-    var host = containerEl.closest(".modal") || document.body;
-    var pane = createCopilotPane({
-      host: host,
-      dockable: true,
-      getInfo: function () {
-        var ctx = getCtx();
-        return { mode: "staged", scope: "Import preview", count: getQs().length, loading: false, noun: "question", sectionName: ctx.section_name };
-      },
-      getQuestions: getQs,
-      getContext: getCtx,
-      undoDepth: function () { return undoStack.length; },
-      apply: function (turn) {
-        var cur = getQs();
-        var snap = cur.map(function (q) { return Object.assign({}, q); });
-        var ctx = getCtx();
-        var defaultSec = ctx.default_section || ctx.section_name || "Section A";
-        var out = applyOpsToStagedList(cur, turn.response.ops || [], turn.selected, defaultSec);
-        undoStack = undoStack.slice(-9).concat([snap]);
-        if (typeof opts.setQuestions === "function") opts.setQuestions(out.nextQuestions);
-        if (typeof opts.onAfterApply === "function") opts.onAfterApply(out.nextQuestions, out.counts);
-        renderLauncher();
-        var sentence = countsSentence(out.counts);
-        return Promise.resolve({ message: sentence ? "Done: " + sentence + " in the preview." : "Changes applied to the preview.", counts: out.counts });
-      },
-      undo: function () {
-        if (!undoStack.length) return Promise.reject(new Error("Nothing to undo."));
-        var prev = undoStack.pop();
-        if (typeof opts.setQuestions === "function") opts.setQuestions(prev);
-        if (typeof opts.onAfterApply === "function") opts.onAfterApply(prev, { undone: true });
-        renderLauncher();
-        return Promise.resolve({ message: "Undid the last Copilot change." });
-      },
-      onClose: function () { renderLauncher(); }
+    var ops = qp.ops || [];
+    if (!ops.length) return parts.join("");
+
+    if (turn.patchState === "applied") {
+      parts.push(
+        '<div class="ct-cop-done"><div class="ct-cop-done__left"><span class="ct-cop-done__dot">' +
+          icoSvg("check", "ct-cop-ico--sm") +
+          "</span><span>" +
+          escHtml(turn.doneMsg || "Applied changes.") +
+          "</span></div>" +
+          (turn.patchUndo ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-patch" data-turn="' + turn.id + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
+          "</div>"
+      );
+      return parts.join("");
+    }
+    if (turn.patchState === "undone" || turn.patchState === "discarded") {
+      parts.push('<div class="ct-cop-note"><span>' + escHtml(turn.patchState === "undone" ? "Changes undone." : "Changes discarded.") + "</span></div>");
+      return parts.join("");
+    }
+
+    var sel = turn.selected || ops.map(function () { return true; });
+    var selCount = sel.filter(Boolean).length;
+    var targetTitle = (qp.exam_name ? qp.exam_name + " · " : "") + (qp.section_name || "Questions");
+    parts.push(
+      '<div class="ct-cop-card" role="group" aria-label="Proposed question changes">' +
+        '<div class="ct-cop-card__head"><div><div class="ct-cop-card__title">' +
+        ops.length +
+        (ops.length === 1 ? " proposed change" : " proposed changes") +
+        '</div><div class="ct-cop-card__sub">' +
+        escHtml(targetTitle) +
+        '</div></div><button type="button" class="ct-cop-card__toggle" data-cop-act="toggle-all" data-turn="' +
+        turn.id +
+        '">' +
+        (selCount === ops.length ? "Clear all" : "Select all") +
+        "</button></div>" +
+        '<div class="ct-cop-card__list">'
+    );
+    ops.forEach(function (op, idx) {
+      var on = sel[idx] !== false;
+      var kindLbl = op.op === "remove" ? "Remove" : op.op === "add" ? "New" : op.category === "answer_fix" ? "Answer fix" : "Edit";
+      var deltaHtml = "";
+      if (op.op === "update" && op.patch) {
+        var rows = [];
+        if (op.patch.answer) {
+          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Answer</span><span class="ct-cop-ans ct-cop-ans--new"><span class="ct-cop-ans__let">' + escHtml(op.patch.answer) + "</span></span></div>");
+        }
+        if (op.patch.question) {
+          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Stem</span><span class="ct-cop-delta__add">' + escHtml(op.patch.question) + "</span></div>");
+        }
+        if (op.patch.explanation === "") {
+          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__del">Explanation removed</span></div>');
+        } else if (op.patch.explanation) {
+          rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__add">' + escHtml(op.patch.explanation) + "</span></div>");
+        }
+        if (rows.length) deltaHtml = '<div class="ct-cop-delta">' + rows.join("") + "</div>";
+      } else if (op.op === "add" && op.question) {
+        deltaHtml =
+          '<div class="ct-cop-delta"><div class="ct-cop-delta__add">' +
+          escHtml(op.question.question) +
+          '</div><div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Answer</span><span class="ct-cop-ans ct-cop-ans--new"><span class="ct-cop-ans__let">' +
+          escHtml(op.question.answer || "A") +
+          "</span></span></div></div>";
+      }
+      parts.push(
+        '<label class="ct-cop-change" data-on="' +
+          (on ? "true" : "false") +
+          '"><input type="checkbox" class="ct-cop-check" data-cop-chk="' +
+          turn.id +
+          ":" +
+          idx +
+          '"' +
+          (on ? " checked" : "") +
+          '><span class="ct-cop-change__body"><span class="ct-cop-change__meta">' +
+          (op.op !== "add" ? '<span class="ct-cop-qtag">Q' + escHtml(op.index) + "</span>" : "") +
+          '<span class="ct-cop-kind">' +
+          escHtml(kindLbl) +
+          '</span></span><span class="ct-cop-change__reason">' +
+          escHtml(op.reason || "") +
+          "</span>" +
+          deltaHtml +
+          "</span></label>"
+      );
     });
+    parts.push(
+      '</div><div class="ct-cop-card__foot"><span class="ct-cop-card__sel">' +
+        selCount +
+        " of " +
+        ops.length +
+        ' selected</span><div class="ct-cop-card__btns">' +
+        '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="discard-patch" data-turn="' +
+        turn.id +
+        '">Discard</button>' +
+        '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="apply-patch" data-turn="' +
+        turn.id +
+        '"' +
+        (selCount === 0 || turn.patchState === "applying" ? " disabled" : "") +
+        ">" +
+        icoSvg("check", "ct-cop-ico--sm") +
+        (turn.patchState === "applying" ? "Applying..." : "Apply " + selCount + (selCount === 1 ? " change" : " changes")) +
+        "</button></div></div></div>"
+    );
+    return parts.join("");
+  }
 
-    function renderLauncher() {
-      var n = getQs().length;
-      var chips = n > 0
-        ? [STARTERS_WITH_QUESTIONS[0], STARTERS_WITH_QUESTIONS[1], STARTERS_WITH_QUESTIONS[2]]
-        : [STARTERS_EMPTY[0], STARTERS_EMPTY[1], STARTERS_EMPTY[2]];
-      containerEl.innerHTML =
-        '<div class="ct-cop-launch">' +
-        '<div class="ct-cop-launch__row">' +
-        '<span class="ct-cop-mark">' + ico("sparkle") + "</span>" +
-        '<button type="button" class="ct-cop-launch__field" data-cop-launch="open">' +
-        '<span class="ct-cop-launch__text">' + esc(n > 0 ? "Ask Copilot about these " + plural(n, "question", "questions") + "..." : "Ask Copilot to write questions for you...") + "</span>" +
-        '<span class="ct-cop-launch__go">' + ico("arrowUp", "ct-cop-ico--sm") + "</span></button>" +
-        "</div>" +
-        '<div class="ct-cop-launch__chips">' +
-        chips
-          .map(function (c, i) {
-            return '<button type="button" class="ct-cop-pill" data-cop-launch-chip="' + i + '">' + ico(c.icon, "ct-cop-ico--sm") + esc(c.title) + "</button>";
+  function renderActionsHtml(turn) {
+    var actions = turn.actions || [];
+    if (!actions.length) return "";
+    var out = ['<div class="ct-cop-actions">'];
+    actions.forEach(function (a, idx) {
+      if (a.action_type === "navigate") {
+        var href = String((a.params && a.params.href) || a.href || "/");
+        out.push(
+          '<div class="ct-cop-action"><div class="ct-cop-action__done"><span class="ct-cop-action__title">' +
+            escHtml(a.title || "Open page") +
+            '</span><a class="ct-cop-btn" href="' +
+            escHtml(href) +
+            '">Open ' +
+            icoSvg("arrowRight", "ct-cop-ico--sm") +
+            "</a></div></div>"
+        );
+        return;
+      }
+      if (a.state === "done") {
+        out.push(
+          '<div class="ct-cop-action"><div class="ct-cop-action__done"><div class="ct-cop-action__done-left"><span class="ct-cop-done__dot">' +
+            icoSvg("check", "ct-cop-ico--sm") +
+            "</span><span>" +
+            escHtml(a.resultMsg || "Done.") +
+            "</span></div>" +
+            '<div style="display:flex;gap:6px">' +
+            (a.href ? '<a class="ct-cop-btn" href="' + escHtml(a.href) + '">Open</a>' : "") +
+            (a.undo_payload ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-action" data-turn="' + turn.id + '" data-aidx="' + idx + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
+            "</div></div></div>"
+        );
+        return;
+      }
+      if (a.state === "undone" || a.state === "cancelled") {
+        out.push(
+          '<div class="ct-cop-note"><span>' +
+            escHtml(a.state === "undone" ? a.resultMsg || "Action undone." : "Cancelled: " + a.title) +
+            "</span></div>"
+        );
+        return;
+      }
+      out.push(
+        '<div class="ct-cop-action" data-cautionary="' +
+          (a.cautionary ? "true" : "false") +
+          '"><div class="ct-cop-action__head"><h4 class="ct-cop-action__title">' +
+          escHtml(a.title) +
+          "</h4>" +
+          (a.cautionary ? '<span class="ct-cop-action__tag">Cannot undo</span>' : "") +
+          "</div>" +
+          (a.details && a.details.length
+            ? '<ul class="ct-cop-action__details">' +
+              a.details.map(function (d) { return "<li>" + escHtml(d) + "</li>"; }).join("") +
+              "</ul>"
+            : "") +
+          (a.errorMsg ? '<div class="ct-cop-note ct-cop-note--err">' + escHtml(a.errorMsg) + "</div>" : "") +
+          '<div class="ct-cop-action__foot">' +
+          '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="cancel-action" data-turn="' +
+          turn.id +
+          '" data-aidx="' +
+          idx +
+          '">Cancel</button>' +
+          '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="confirm-action" data-turn="' +
+          turn.id +
+          '" data-aidx="' +
+          idx +
+          '"' +
+          (a.state === "running" ? " disabled" : "") +
+          ">" +
+          icoSvg("check", "ct-cop-ico--sm") +
+          (a.state === "running" ? "Running..." : "Confirm") +
+          "</button></div></div>"
+      );
+    });
+    out.push("</div>");
+    return out.join("");
+  }
+
+  function renderPane(scrollToBottom) {
+    ensureDom();
+    if (!rootEl || !scrollEl) return;
+
+    var meta = getShellMeta();
+    var ctx = getActiveContextPayload();
+    var chipEl = rootEl.querySelector("#ctCopCtxChip");
+    if (chipEl) chipEl.textContent = getContextChipLabel();
+
+    var headEmb = rootEl.querySelector("#ctCopHeadEmblem");
+    if (headEmb) headEmb.innerHTML = prismEmblemHtml("md", state.busy ? "thinking" : state.emblemState);
+
+    var wideBtn = rootEl.querySelector("#ctCopWideBtn");
+    if (wideBtn) {
+      wideBtn.innerHTML = icoSvg(state.wide ? "compact" : "expand", "ct-cop-ico--sm");
+      wideBtn.title = state.wide ? "Compact panel" : "Expand panel";
+    }
+
+    var popHost = rootEl.querySelector("#ctCopPopHost");
+    if (popHost) {
+      if (state.popOpen) {
+        var startersPop = getContextStarters(meta.role, ctx.page_type, Boolean(state.pageBinding));
+        popHost.innerHTML =
+          '<div class="ct-cop-pop" role="menu">' +
+          '<div class="ct-cop-pop__meta">Context: ' +
+          escHtml(getContextChipLabel() || (meta.role === "admin" ? "Admin · " + meta.school : "Teacher · " + meta.school)) +
+          "</div>" +
+          startersPop
+            .map(function (st) {
+              return (
+                '<button type="button" class="ct-cop-pop__item" data-cop-prompt="' +
+                escHtml(st.prompt) +
+                '">' +
+                icoSvg(st.ico, "ct-cop-ico--sm") +
+                "<span>" +
+                escHtml(st.label) +
+                "</span></button>"
+              );
+            })
+            .join("") +
+          "</div>";
+      } else {
+        popHost.innerHTML = "";
+      }
+    }
+
+    if (!state.turns.length) {
+      var starters = getContextStarters(meta.role, ctx.page_type, Boolean(state.pageBinding));
+      scrollEl.innerHTML =
+        '<div class="ct-cop-empty">' +
+        '  <div class="ct-cop-hero-orb">' + prismEmblemHtml("lg", state.busy ? "thinking" : "idle") + "</div>" +
+        '  <h3 class="ct-cop-greet">What can I help with,<span class="ct-cop-greet__name">' +
+        escHtml(meta.firstName) +
+        "?</span></h3>" +
+        '  <div class="ct-cop-starters">' +
+        starters
+          .map(function (st) {
+            return (
+              '<button type="button" class="ct-cop-starter" data-cop-prompt="' +
+              escHtml(st.prompt) +
+              '"><span class="ct-cop-starter__ico">' +
+              icoSvg(st.ico) +
+              "</span><span>" +
+              escHtml(st.label) +
+              "</span></button>"
+            );
           })
           .join("") +
-        (undoStack.length
-          ? '<button type="button" class="ct-cop-pill ct-cop-launch__undo" data-cop-launch="undo">' + ico("undo", "ct-cop-ico--sm") + "Undo last change</button>"
-          : "") +
-        "</div></div>";
-      var field = containerEl.querySelector('[data-cop-launch="open"]');
-      if (field) field.addEventListener("click", function () { pane.open(); });
-      containerEl.querySelectorAll("[data-cop-launch-chip]").forEach(function (b) {
-        b.addEventListener("click", function () {
-          var c = chips[Number(b.getAttribute("data-cop-launch-chip"))];
-          if (c && c.template) pane.open();
-          else if (c) pane.open(c.prompt);
-        });
+        "  </div>" +
+        "</div>";
+    } else {
+      var parts = ['<div class="ct-cop-thread">'];
+      state.turns.forEach(function (t, tIdx) {
+        var isLast = tIdx === state.turns.length - 1;
+        var embState = t.status === "thinking" ? "thinking" : isLast && state.emblemState === "done" ? "done" : "idle";
+        parts.push('<div class="ct-cop-turn" data-turn-id="' + t.id + '">');
+        parts.push('<div class="ct-cop-user">' + escHtml(t.prompt) + "</div>");
+        parts.push('<div class="ct-cop-ai">');
+        parts.push(
+          '<div class="ct-cop-ai__head">' +
+            prismEmblemHtml("sm", embState) +
+            '<span class="ct-cop-ai__who">Copilot</span>' +
+            (t.provider_label ? '<span class="ct-cop-ai__src">' + escHtml(t.provider_label) + "</span>" : "") +
+            "</div>"
+        );
+
+        if (t.status === "thinking") {
+          parts.push('<div class="ct-cop-status">' + escHtml(t.statusLabel || "Thinking...") + "</div>");
+        } else if (t.status === "stopped") {
+          parts.push('<div class="ct-cop-note"><span>Stopped.</span></div>');
+        } else if (t.status === "error") {
+          parts.push(
+            '<div class="ct-cop-note ct-cop-note--err"><span>' +
+              escHtml(t.error || "Something went wrong.") +
+              '</span><button type="button" class="ct-cop-btn" data-cop-prompt="' +
+              escHtml(t.prompt) +
+              '">Retry</button></div>'
+          );
+        } else {
+          if (t.tool_trace && t.tool_trace.length) {
+            parts.push(
+              '<details class="ct-cop-trace"><summary>Checked ' +
+                t.tool_trace.length +
+                (t.tool_trace.length === 1 ? " live source" : " live sources") +
+                '</summary><ul class="ct-cop-trace__list">' +
+                t.tool_trace.map(function (tr) { return "<li>" + escHtml(tr.label || tr.tool) + "</li>"; }).join("") +
+                "</ul></details>"
+            );
+          }
+          if (t.reply_markdown) {
+            parts.push('<div class="ct-cop-md">' + renderMarkdownSafe(t.reply_markdown) + "</div>");
+          }
+          parts.push(renderQuestionPatchHtml(t));
+          parts.push(renderActionsHtml(t));
+          if (isLast && t.followups && t.followups.length) {
+            parts.push(
+              '<div class="ct-cop-followups">' +
+                t.followups
+                  .slice(0, 2)
+                  .map(function (f) {
+                    return '<button type="button" class="ct-cop-followup" data-cop-prompt="' + escHtml(f) + '">' + escHtml(f) + "</button>";
+                  })
+                  .join("") +
+                "</div>"
+            );
+          }
+        }
+        parts.push("</div></div>");
       });
-      var undoBtn = containerEl.querySelector('[data-cop-launch="undo"]');
-      if (undoBtn) {
-        undoBtn.addEventListener("click", function () {
-          if (!undoStack.length) return;
-          var prev = undoStack.pop();
-          if (typeof opts.setQuestions === "function") opts.setQuestions(prev);
-          if (typeof opts.onAfterApply === "function") opts.onAfterApply(prev, { undone: true });
-          toast("Undid the last Copilot change.", "ok");
-          renderLauncher();
-          pane.render();
-        });
-      }
+      parts.push("</div>");
+      scrollEl.innerHTML = parts.join("");
+      ensureKatexAndRender(scrollEl);
     }
 
-    renderLauncher();
+    syncComposerButtons();
+    syncBodyDockClasses();
 
-    // Close the pane when the surrounding Bootstrap modal closes.
-    if (host !== document.body) {
-      host.addEventListener("hidden.bs.modal", function () { pane.close(); });
+    if (scrollToBottom && scrollEl) {
+      scrollEl.scrollTop = scrollEl.scrollHeight;
     }
-
-    return {
-      refresh: function () {
-        renderLauncher();
-        pane.refresh();
-      },
-      reset: function () {
-        pane.close();
-        renderLauncher();
-      },
-      open: function (prompt) { pane.open(prompt); },
-      close: function () { pane.close(); }
-    };
   }
 
-  // ---------------------------------------------------------------------------
-  // 2. Saved Exam Section Copilot (Live Exam Questions page, docked pane)
-  // ---------------------------------------------------------------------------
-  var savedPanes = {};
+  async function sendPrompt(rawText) {
+    var clean = String(rawText || "").trim();
+    if (!clean || state.busy) return;
 
-  function openSavedModal(opts) {
-    opts = opts || {};
-    var sectionId = opts.sectionId;
-    if (!sectionId) return null;
-    var existing = savedPanes[sectionId];
-    if (existing) {
-      existing.open(opts.initialPrompt);
-      return existing;
+    state.popOpen = false;
+    if (inputEl) {
+      inputEl.value = "";
+      autosizeInput();
     }
 
-    var data = {
-      loading: true,
-      questions: [],
-      sectionName: opts.sectionName || "Section A",
-      examName: opts.examName || "",
-      undoStack: []
-    };
+    var turnId = ++state.seq;
+    var history = state.turns
+      .filter(function (t) { return t.status === "ready"; })
+      .slice(-5)
+      .reduce(function (acc, t) {
+        acc.push({ role: "user", content: t.prompt });
+        if (t.reply_markdown) acc.push({ role: "assistant", content: t.reply_markdown });
+        return acc;
+      }, []);
 
-    async function fetchQuestions() {
-      data.loading = true;
-      pane.render();
-      try {
-        var res = await fetch("/teacher/exam_section/" + sectionId + "/questions_json");
-        var json = await res.json();
-        if (!res.ok || !json.ok) throw new Error((json && json.message) || "Could not load section questions.");
-        data.questions = json.questions || [];
-        if (json.section_name) data.sectionName = json.section_name;
-        if (json.exam_name) data.examName = json.exam_name;
-      } catch (err) {
-        toast((err && err.message) || "Failed to load saved questions.", "err");
-      } finally {
-        data.loading = false;
-        pane.render();
+    var turn = {
+      id: turnId,
+      prompt: clean,
+      status: "thinking",
+      statusLabel: "Thinking...",
+      reply_markdown: "",
+      provider_label: "",
+      tool_trace: [],
+      question_patch: null,
+      selected: [],
+      patchState: "pending",
+      actions: [],
+      followups: [],
+      error: "",
+    };
+    state.turns.push(turn);
+    state.busy = true;
+    state.emblemState = "thinking";
+    renderPane(true);
+
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    state.abortCtrl = ctrl;
+
+    try {
+      var res = await window.fetch("/api/copilot/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson, application/json",
+        },
+        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify({
+          message: clean,
+          history: history,
+          page_context: getActiveContextPayload(),
+        }),
+      });
+
+      var ct = (res.headers && res.headers.get("content-type")) || "";
+      var finalPayload = null;
+
+      if (ct.indexOf("application/x-ndjson") !== -1 && res.body && res.body.getReader) {
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder();
+        var buf = "";
+        while (true) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+          buf += decoder.decode(chunk.value, { stream: true });
+          var lines = buf.split("\n");
+          buf = lines.pop() || "";
+          lines.forEach(function (ln) {
+            var s = ln.trim();
+            if (!s) return;
+            try {
+              var ev = JSON.parse(s);
+              if (ev.event === "status" && ev.label) {
+                turn.statusLabel = ev.label;
+                renderPane(true);
+              } else if (ev.event === "done") {
+                finalPayload = ev.payload;
+              } else if (ev.event === "error") {
+                throw new Error(ev.message || "Copilot stream error.");
+              }
+            } catch (pe) {
+              if (pe && pe.message && pe.message.indexOf("Copilot") === 0) throw pe;
+            }
+          });
+        }
+        if (buf.trim()) {
+          try {
+            var lastEv = JSON.parse(buf.trim());
+            if (lastEv.event === "done") finalPayload = lastEv.payload;
+          } catch (e) {}
+        }
+      } else {
+        finalPayload = await res.json().catch(function () { return null; });
+      }
+
+      if (!finalPayload || !finalPayload.ok) {
+        throw new Error((finalPayload && finalPayload.message) || "Copilot could not finish this request.");
+      }
+
+      turn.status = "ready";
+      turn.reply_markdown = finalPayload.reply_markdown || "";
+      turn.provider_label = finalPayload.provider_label || "";
+      turn.tool_trace = finalPayload.tool_trace || [];
+      turn.followups = (finalPayload.followups || []).slice(0, 2);
+      turn.actions = (finalPayload.proposed_actions || []).map(function (a) {
+        return Object.assign({ state: "pending" }, a);
+      });
+      if (finalPayload.question_patch) {
+        turn.question_patch = finalPayload.question_patch;
+        turn.selected = (finalPayload.question_patch.ops || []).map(function () { return true; });
+      }
+      state.emblemState = "done";
+      setTimeout(function () {
+        if (!state.busy) {
+          state.emblemState = "idle";
+          syncTopbarTriggers();
+        }
+      }, 480);
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        turn.status = "stopped";
+      } else {
+        turn.status = "error";
+        turn.error = (err && err.message) || "Could not reach Copilot.";
+      }
+      state.emblemState = "idle";
+    } finally {
+      state.busy = false;
+      state.abortCtrl = null;
+      saveSession();
+      renderPane(true);
+      if (inputEl) {
+        try { inputEl.focus({ preventScroll: true }); } catch (e) {}
       }
     }
+  }
 
-    async function postOps(body) {
-      var res = await fetch("/teacher/exam_section/" + sectionId + "/apply_ai_ops", {
+  function findTurn(turnId) {
+    for (var i = 0; i < state.turns.length; i++) {
+      if (Number(state.turns[i].id) === Number(turnId)) return state.turns[i];
+    }
+    return null;
+  }
+
+  async function runConfirmedAction(turn, aIdx, isUndo) {
+    var action = turn && turn.actions && turn.actions[aIdx];
+    if (!action) return;
+    action.state = "running";
+    action.errorMsg = "";
+    renderPane(false);
+    try {
+      var res = await window.fetch("/api/copilot/execute", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
-        body: JSON.stringify(body)
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action_type: action.action_type,
+          params: isUndo ? {} : action.params || {},
+          undo: Boolean(isUndo),
+          undo_payload: isUndo ? action.undo_payload || {} : {},
+        }),
       });
-      var json = await res.json().catch(function () { return null; });
-      if (!res.ok || !json || !json.ok) throw new Error((json && json.message) || "Could not save AI Copilot changes.");
-      return json;
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        throw new Error((data && data.message) || "Action failed.");
+      }
+      if (isUndo) {
+        action.state = "undone";
+        action.resultMsg = data.message || "Action undone.";
+        action.undo_payload = null;
+      } else {
+        action.state = "done";
+        action.resultMsg = data.message || "Done.";
+        action.undo_payload = data.undo_payload || null;
+        if (data.href) action.href = data.href;
+      }
+      showToast(action.resultMsg, "ok");
+      saveSession();
+      renderPane(false);
+      // Soft refresh active admin page via PJAX if available
+      if (data.refresh_hint && window.CTPjax && typeof window.CTPjax.visit === "function") {
+        try { window.CTPjax.visit(window.location.href, { push: false }); } catch (e) {}
+      }
+    } catch (err) {
+      action.state = isUndo ? "done" : "pending";
+      action.errorMsg = (err && err.message) || "Action failed.";
+      renderPane(false);
+    }
+  }
+
+  async function applyQuestionPatch(turn, isUndo) {
+    var qp = turn && turn.question_patch;
+    if (!qp) return;
+    var b = state.pageBinding;
+
+    if (qp.target_mode === "staged" && b && b.mode === "staged" && typeof b.getQuestions === "function" && typeof b.setQuestions === "function") {
+      if (isUndo) {
+        var prevList = state.stagedUndoStack.pop();
+        if (prevList) {
+          b.setQuestions(prevList);
+          if (typeof b.onAfterApply === "function") b.onAfterApply();
+          turn.patchState = "undone";
+          turn.patchUndo = null;
+          showToast("Undid staged question changes.", "ok");
+          renderPane(false);
+        }
+        return;
+      }
+      var cur = b.getQuestions() || [];
+      state.stagedUndoStack.push(cur.map(function (q) { return Object.assign({}, q); }));
+      var selMap = {};
+      (turn.selected || []).forEach(function (v, idx) { if (v) selMap[idx] = true; });
+      var applied = applyOpsToStagedList(cur, qp.ops || [], selMap, qp.section_name || "Section A");
+      b.setQuestions(applied.nextQuestions);
+      if (typeof b.onAfterApply === "function") b.onAfterApply();
+      turn.patchState = "applied";
+      turn.patchUndo = { staged: true };
+      var c = applied.counts;
+      var parts = [];
+      if (c.updated) parts.push(c.updated + " updated");
+      if (c.removed) parts.push(c.removed + " removed");
+      if (c.added) parts.push(c.added + " added");
+      turn.doneMsg = "Updated preview: " + (parts.join(", ") || "done") + ".";
+      showToast(turn.doneMsg, "ok");
+      renderPane(false);
+      return;
     }
 
-    var pane = createCopilotPane({
-      host: document.body,
-      dockable: true,
-      getInfo: function () {
-        return { mode: "saved", scope: data.sectionName, count: data.questions.length, loading: data.loading, noun: "saved question" };
-      },
-      getQuestions: function () { return data.questions; },
-      getContext: function () {
-        return { exam_name: data.examName, section_name: data.sectionName, default_section: data.sectionName };
-      },
-      undoDepth: function () { return data.undoStack.length; },
-      apply: async function (turn) {
-        var ops = turn.response.ops || [];
-        var updates = [];
-        var removeIds = [];
-        var additions = [];
-        ops.forEach(function (op, pos) {
-          if (!turn.selected[pos]) return;
-          var row = (turn.normalized || [])[Number(op.index) - 1];
-          if (op.op === "update") {
-            var qid = Number(op.id != null ? op.id : (row && row.id));
-            if (qid > 0) updates.push({ id: qid, patch: op.patch || {} });
-          } else if (op.op === "remove") {
-            var rmid = Number(op.id != null ? op.id : (row && row.id));
-            if (rmid > 0) removeIds.push(rmid);
-          } else if (op.op === "add" && op.question) {
-            additions.push(op.question);
-          }
-        });
-        if (!updates.length && !removeIds.length && !additions.length) throw new Error("Select at least one change to apply.");
-        var json = await postOps({ updates: updates, remove_ids: removeIds, additions: additions });
-        if (json.undo_payload) data.undoStack = data.undoStack.slice(-9).concat([json.undo_payload]);
-        await fetchQuestions();
-        if (typeof opts.onApplied === "function") opts.onApplied(data.questions, { updatedIds: updates.map(function (u) { return u.id; }), added: additions.length });
-        var counts = { updated: updates.length, removed: removeIds.length, added: additions.length };
-        var sentence = countsSentence(counts);
-        return { message: sentence ? "Saved: " + sentence + "." : (json.message || "Applied AI Copilot changes."), counts: counts };
-      },
-      undo: async function () {
-        if (!data.undoStack.length) throw new Error("Nothing to undo.");
-        var last = data.undoStack[data.undoStack.length - 1];
-        await postOps({ undo_restore: last });
-        data.undoStack.pop();
-        await fetchQuestions();
-        if (typeof opts.onApplied === "function") opts.onApplied(data.questions, { undone: true });
-        return { message: "Reverted the last AI Copilot changes." };
-      },
-      onOpen: function () { fetchQuestions(); },
-      onClose: function () {
-        if (typeof opts.onClose === "function") opts.onClose();
+    // Live saved section (works both on exam_questions page AND cross-page!)
+    var secId = qp.target_section_id || (b && b.sectionId);
+    if (!secId) {
+      showToast("No target exam section found.", "bad");
+      return;
+    }
+    turn.patchState = "applying";
+    renderPane(false);
+    try {
+      var bodyPayload;
+      if (isUndo && turn.patchUndo) {
+        bodyPayload = { undo_restore: turn.patchUndo };
+      } else {
+        var chosenOps = (qp.ops || []).filter(function (_, idx) { return !turn.selected || turn.selected[idx] !== false; });
+        bodyPayload = { ops: chosenOps };
+      }
+      var res = await window.fetch("/teacher/exam_section/" + secId + "/apply_ai_ops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        throw new Error((data && data.message) || "Could not save question changes.");
+      }
+      if (isUndo) {
+        turn.patchState = "undone";
+        turn.patchUndo = null;
+        turn.doneMsg = "Changes undone.";
+      } else {
+        turn.patchState = "applied";
+        turn.patchUndo = data.undo_payload || null;
+        turn.doneMsg = data.message || "Saved changes.";
+      }
+      showToast(turn.doneMsg, "ok");
+      renderPane(false);
+
+      // Sync live DOM if currently viewing this exact section
+      if (b && Number(b.sectionId) === Number(secId) && typeof b.onApplied === "function") {
+        var fresh = await window.fetch("/teacher/exam_section/" + secId + "/questions_json").then(function (r) { return r.json(); }).catch(function () { return null; });
+        b.onApplied((fresh && fresh.questions) || [], data);
+      }
+    } catch (err) {
+      turn.patchState = isUndo ? "applied" : "pending";
+      showToast((err && err.message) || "Failed to apply changes.", "bad");
+      renderPane(false);
+    }
+  }
+
+  function handleRootClick(e) {
+    var promptBtn = e.target.closest("[data-cop-prompt]");
+    if (promptBtn) {
+      e.preventDefault();
+      sendPrompt(promptBtn.getAttribute("data-cop-prompt"));
+      return;
+    }
+    var actEl = e.target.closest("[data-cop-act]");
+    if (!actEl) {
+      if (state.popOpen && !e.target.closest(".ct-cop-pop")) {
+        state.popOpen = false;
+        renderPane(false);
+      }
+      return;
+    }
+    var act = actEl.getAttribute("data-cop-act");
+    var turnId = actEl.getAttribute("data-turn");
+    var aIdx = Number(actEl.getAttribute("data-aidx") || 0);
+
+    if (act === "close") closePane();
+    else if (act === "new") {
+      if (state.abortCtrl) { try { state.abortCtrl.abort(); } catch (err) {} }
+      state.turns = [];
+      state.busy = false;
+      state.popOpen = false;
+      state.emblemState = "idle";
+      saveSession();
+      renderPane(false);
+      if (inputEl) { try { inputEl.focus(); } catch (err) {} }
+    } else if (act === "wide") {
+      state.wide = !state.wide;
+      saveSession();
+      renderPane(false);
+    } else if (act === "pop") {
+      state.popOpen = !state.popOpen;
+      renderPane(false);
+    } else if (act === "send") {
+      sendPrompt(inputEl ? inputEl.value : "");
+    } else if (act === "stop") {
+      if (state.abortCtrl) { try { state.abortCtrl.abort(); } catch (err) {} }
+    } else if (act === "confirm-action") {
+      runConfirmedAction(findTurn(turnId), aIdx, false);
+    } else if (act === "undo-action") {
+      runConfirmedAction(findTurn(turnId), aIdx, true);
+    } else if (act === "cancel-action") {
+      var tCancel = findTurn(turnId);
+      if (tCancel && tCancel.actions && tCancel.actions[aIdx]) {
+        tCancel.actions[aIdx].state = "cancelled";
+        saveSession();
+        renderPane(false);
+      }
+    } else if (act === "toggle-all") {
+      var tAll = findTurn(turnId);
+      if (tAll && tAll.selected) {
+        var allOn = tAll.selected.every(Boolean);
+        tAll.selected = tAll.selected.map(function () { return !allOn; });
+        renderPane(false);
+      }
+    } else if (act === "apply-patch") {
+      applyQuestionPatch(findTurn(turnId), false);
+    } else if (act === "undo-patch") {
+      applyQuestionPatch(findTurn(turnId), true);
+    } else if (act === "discard-patch") {
+      var tDisc = findTurn(turnId);
+      if (tDisc) {
+        tDisc.patchState = "discarded";
+        renderPane(false);
+      }
+    }
+  }
+
+  function handleRootChange(e) {
+    var chk = e.target.closest("[data-cop-chk]");
+    if (!chk) return;
+    var parts = String(chk.getAttribute("data-cop-chk") || "").split(":");
+    var t = findTurn(parts[0]);
+    var idx = Number(parts[1]);
+    if (t && t.selected && idx >= 0 && idx < t.selected.length) {
+      t.selected[idx] = Boolean(chk.checked);
+      renderPane(false);
+    }
+  }
+
+  function openPane(opts) {
+    ensureDom();
+    state.open = true;
+    state.popOpen = false;
+    renderPane(false);
+    if (opts && opts.prompt) {
+      sendPrompt(opts.prompt);
+    } else if (inputEl) {
+      setTimeout(function () {
+        try { inputEl.focus({ preventScroll: true }); } catch (e) {}
+      }, 60);
+    }
+  }
+
+  function closePane() {
+    state.open = false;
+    state.popOpen = false;
+    syncBodyDockClasses();
+  }
+
+  function togglePane() {
+    if (state.open) closePane();
+    else openPane();
+  }
+
+  function mountStagedLauncher(mountEl, opts) {
+    if (!mountEl) return null;
+    function renderLauncher() {
+      var qs = (opts && typeof opts.getQuestions === "function" ? opts.getQuestions() : []) || [];
+      var count = qs.length;
+      mountEl.innerHTML =
+        '<div class="ct-cop-launch">' +
+        '  <button type="button" class="ct-cop-launch__bar" data-launch-open="1">' +
+        prismEmblemHtml("sm", "idle") +
+        '    <span class="ct-cop-launch__hint">' +
+        (count ? "Ask Copilot about these " + count + (count === 1 ? " question..." : " questions...") : "Ask Copilot to draft or check questions...") +
+        "</span>" +
+        "  </button>" +
+        '  <div class="ct-cop-launch__pills">' +
+        '    <button type="button" class="ct-cop-launch__pill" data-launch-prompt="Check if every answer key is correct">Check answers</button>' +
+        '    <button type="button" class="ct-cop-launch__pill" data-launch-prompt="Remove all explanations">Remove explanations</button>' +
+        '    <button type="button" class="ct-cop-launch__pill" data-launch-prompt="Clean up math formatting with KaTeX">Tidy math</button>' +
+        "  </div>" +
+        "</div>";
+    }
+    function bindStaged() {
+      var c = opts && typeof opts.getContext === "function" ? opts.getContext() || {} : {};
+      state.pageBinding = {
+        mode: "staged",
+        examName: c.exam_name || "Import preview",
+        sectionName: c.section_name || c.default_section || "Section A",
+        getQuestions: opts.getQuestions,
+        setQuestions: opts.setQuestions,
+        onAfterApply: function () {
+          if (typeof opts.onAfterApply === "function") opts.onAfterApply();
+          renderLauncher();
+        },
+      };
+    }
+    mountEl.addEventListener("click", function (e) {
+      var pBtn = e.target.closest("[data-launch-prompt]");
+      if (pBtn) {
+        bindStaged();
+        openPane({ prompt: pBtn.getAttribute("data-launch-prompt") });
+        return;
+      }
+      if (e.target.closest("[data-launch-open]")) {
+        bindStaged();
+        openPane();
+      }
+    });
+    renderLauncher();
+    return { refresh: renderLauncher };
+  }
+
+  /* ---- Global Event Binding (Once Only, PJAX Safe) ---- */
+  function bootGlobal() {
+    if (initializedDom) return;
+    initializedDom = true;
+    loadSession();
+
+    // Delegate click on topbar trigger button (survives PJAX or dynamic rerenders)
+    document.addEventListener("click", function (e) {
+      if (e.target && e.target.closest && e.target.closest("#ctCopilotTopbarBtn, [data-ct-copilot-toggle]")) {
+        e.preventDefault();
+        togglePane();
       }
     });
 
-    savedPanes[sectionId] = pane;
-    pane.open(opts.initialPrompt);
-    return pane;
+    // Global keyboard shortcuts: Ctrl+J / Cmd+J toggle, capture-phase Esc closes Copilot without closing Bootstrap modals
+    document.addEventListener(
+      "keydown",
+      function (e) {
+        if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "j") {
+          if (document.getElementById("ctCopilotTopbarBtn")) {
+            e.preventDefault();
+            togglePane();
+          }
+          return;
+        }
+        if (e.key === "Escape" && state.open) {
+          e.preventDefault();
+          e.stopPropagation();
+          closePane();
+        }
+      },
+      true
+    );
+
+    // Watch #main mutations for Admin PJAX route swaps so context stays fresh without closing pane
+    var mainEl = document.getElementById("main");
+    if (mainEl && typeof MutationObserver !== "undefined") {
+      var lastPath = window.location.pathname;
+      var obs = new MutationObserver(function () {
+        if (window.location.pathname !== lastPath) {
+          lastPath = window.location.pathname;
+          state.pageBinding = null;
+          if (state.open) renderPane(false);
+        }
+      });
+      obs.observe(mainEl, { childList: true });
+    }
   }
 
-  global.CogniTaraAiCopilot = {
-    mountStaged: mountStaged,
-    openSavedModal: openSavedModal,
-    openSavedPane: openSavedModal,
-    applyOpsToStagedList: applyOpsToStagedList,
-    resolveAnswerLetter: resolveAnswerLetter
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootGlobal);
+  } else {
+    bootGlobal();
+  }
+
+  /* ---- Public Global API + Backwards-Compatible Legacy Wrapper ---- */
+  var CTCopilot = {
+    open: openPane,
+    close: closePane,
+    toggle: togglePane,
+    renderMarkdownSafe: renderMarkdownSafe,
+    prismEmblemHtml: prismEmblemHtml,
+    registerPageContext: function (binding) {
+      state.pageBinding = binding || null;
+      if (state.open) renderPane(false);
+    },
+    clearPageContext: function () {
+      state.pageBinding = null;
+      if (state.open) renderPane(false);
+    },
   };
-})(window);
+
+  window.CTCopilot = CTCopilot;
+  window.CogniTaraAiCopilot = {
+    resolveAnswerLetter: resolveAnswerLetter,
+    applyOpsToStagedList: applyOpsToStagedList,
+    mountStaged: mountStagedLauncher,
+    openSavedModal: function (opts) {
+      state.pageBinding = {
+        mode: "live",
+        sectionId: opts && opts.sectionId,
+        sectionName: (opts && opts.sectionName) || "Section A",
+        examName: (opts && opts.examName) || "",
+        onApplied: opts && opts.onApplied,
+      };
+      openPane(opts && opts.prompt ? { prompt: opts.prompt } : undefined);
+    },
+  };
+})(window, document);

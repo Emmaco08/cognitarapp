@@ -627,3 +627,85 @@ def test_flask_copilot_routes_auth_ndjson_and_execute(tmp_path):
             json={"action_type": "toggle_exam_active", "undo": True, "undo_payload": j["undo_payload"]},
         )
         assert r_undo.status_code == 200 and r_undo.get_json()["ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# Task 6: Global Shell Wiring (Admin/Teacher Only, Student Excluded) & JS XSS Guard
+# ---------------------------------------------------------------------------
+
+
+def test_offline_shell_mounts_copilot_for_admin_teacher_not_student():
+    root = Path(__file__).resolve().parents[1]
+    shell_html = (root / "templates/_ct_shell.html").read_text(encoding="utf-8")
+
+    # Split macros cleanly to inspect each role macro independently
+    admin_start = shell_html.index("macro admin_shell_start")
+    teacher_start = shell_html.index("macro teacher_shell_start")
+    student_start = shell_html.index("macro student_topbar")
+    shell_end_idx = shell_html.index("macro shell_end")
+
+    admin_block = shell_html[admin_start:teacher_start]
+    teacher_block = shell_html[teacher_start:student_start]
+    student_block = shell_html[student_start:shell_end_idx]
+    end_block = shell_html[shell_end_idx:]
+
+    assert 'id="ctCopilotTopbarBtn"' in admin_block
+    assert 'data-ct-copilot-role="admin"' in admin_block
+    assert 'id="ctCopilotTopbarBtn"' in teacher_block
+    assert 'data-ct-copilot-role="teacher"' in teacher_block
+    assert "ctCopilotTopbarBtn" not in student_block
+    assert "cognitara-ai-copilot" not in student_block
+    assert "js/cognitara-ai-copilot.js" in end_block
+
+
+def test_js_syntax_and_markdown_xss_guard():
+    import subprocess
+
+    root = Path(__file__).resolve().parents[1]
+    js_file = root / "static/js/cognitara-ai-copilot.js"
+
+    chk = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True)
+    assert chk.returncode == 0, f"JS syntax error: {chk.stderr}"
+
+    # Evaluate exported Markdown renderer in a minimal VM sandbox to verify XSS escaping (Review Focus #4)
+    node_probe = r"""
+const fs = require('fs');
+const vm = require('vm');
+const code = fs.readFileSync(process.argv[1], 'utf8');
+const sandbox = {
+  window: {},
+  document: {
+    readyState: 'loading',
+    addEventListener: () => {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    documentElement: { classList: { toggle: () => {} } },
+  },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+  location: { pathname: '/admin', href: 'http://localhost/admin' },
+  console,
+  setTimeout,
+  clearTimeout,
+};
+sandbox.window = sandbox;
+vm.runInNewContext(code, sandbox);
+if (!sandbox.CTCopilot || typeof sandbox.CTCopilot.renderMarkdownSafe !== 'function') {
+  throw new Error('CTCopilot.renderMarkdownSafe missing');
+}
+const html = sandbox.CTCopilot.renderMarkdownSafe(
+  'Hello **world** <script>alert(1)</script> and <img src=x onerror=alert(2)> and [bad](javascript:alert(3)) and $2x+6=14$\n\n| Q | Acc |\n|---|---|\n| Q1 | 0% |'
+);
+if (html.includes('<script') || html.includes('<img') || html.includes('href="javascript:')) {
+  throw new Error('XSS NOT ESCAPED: ' + html);
+}
+if (!html.includes('&lt;script&gt;') || !html.includes('&lt;img')) {
+  throw new Error('Escaped HTML entities missing: ' + html);
+}
+if (!html.includes('<strong>world</strong>') || !html.includes('<table')) {
+  throw new Error('Markdown not rendered: ' + html);
+}
+console.log('XSS_AND_MD_OK');
+"""
+    res = subprocess.run(["node", "-e", node_probe, str(js_file)], capture_output=True, text=True)
+    assert res.returncode == 0, f"Markdown XSS probe failed: {res.stderr} {res.stdout}"
+    assert "XSS_AND_MD_OK" in res.stdout
