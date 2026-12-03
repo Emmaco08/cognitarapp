@@ -382,6 +382,8 @@ const { StudioUpdater } = require(process.argv[1]);
   assert.strictEqual(rawBytes[2], 0xbf);
   const psText = rawBytes.toString("utf8");
   assert.ok(!psText.includes("param("), "Delta script must read JSON job file instead of long CLI param(...)");
+  assert.ok(!psText.includes("Get-FileHash"), "Delta script must NOT rely on Get-FileHash .psm1 module (breaks under modified PSModulePath)");
+  assert.ok(psText.includes("SHA256]::Create()"), "Delta script must compute SHA-256 via built-in .NET CLR Cryptography");
   assert.ok(psText.includes("ConvertFrom-Json"), "Delta script must parse JSON job manifest");
   assert.ok(psText.includes("READY:$PID"), "Delta script must write READY:$PID handshake");
   assert.ok(psText.includes("Stop-InstallDirProcesses"), "Delta script must sweep locked processes inside InstallDir");
