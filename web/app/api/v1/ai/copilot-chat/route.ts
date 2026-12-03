@@ -17,6 +17,7 @@ import { requirePortalAccess } from "@/lib/portal-auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { buildProviderPoolFromSettings } from "@/lib/ai-question-parser";
 import { AgentRole, runSingleAgentStepWithWaterfall } from "@/lib/copilot-agent-prompt";
+import { sanitizeRelayedActorProfile, validateDataUrlImage } from "@/lib/copilot-uploads";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -161,6 +162,27 @@ export async function POST(req: NextRequest) {
       ? (body.tool_observations as Array<{ tool: string; args?: Record<string, unknown>; result?: unknown; error?: string }>).slice(0, 12)
       : [];
     const turnId = String(body.turn_id || "").trim().slice(0, 48) || `auto-${Date.now()}`;
+    const actorProfile = sanitizeRelayedActorProfile(body.actor_profile);
+    const attachmentText = String(body.attachment_text || "").trim().slice(0, 18000);
+
+    const validatedImages: string[] = [];
+    if (Array.isArray(body.images)) {
+      let totalImgBytes = 0;
+      for (const rawImg of body.images.slice(0, 3)) {
+        const chk = validateDataUrlImage(rawImg);
+        if (!chk.ok) {
+          return NextResponse.json({ ok: false, error: "invalid_image", message: chk.error }, { status: 400 });
+        }
+        totalImgBytes += chk.dataUrl.length;
+        if (totalImgBytes > 2_500_000) {
+          return NextResponse.json(
+            { ok: false, error: "payload_too_large", message: "Attached images exceed the 2.5 MB relay limit." },
+            { status: 400 }
+          );
+        }
+        validatedImages.push(chk.dataUrl);
+      }
+    }
 
     const ip = getClientIp(req);
     const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(caller.schoolId)]);
@@ -180,7 +202,7 @@ export async function POST(req: NextRequest) {
           {
             ok: false,
             error: "rate_limited",
-            message: `Hourly Copilot turn limit reached. Retry in ${Math.ceil(rl.retryAfterSec / 60)} min, or connect your own free NVIDIA/Gemini/Groq key in School Settings.`,
+            message: `Hourly Copilot turn limit reached. Retry in ${Math.ceil(rl.retryAfterSec / 60)} min, or connect your school's own AI API key in School Settings.`,
           },
           { status: 429 }
         );
@@ -193,15 +215,18 @@ export async function POST(req: NextRequest) {
       pool,
       role,
       pageContext,
+      actorProfile,
       history,
       message,
       toolObservations,
+      images: validatedImages.length ? validatedImages : undefined,
+      attachmentText: attachmentText || undefined,
     });
 
     return NextResponse.json({
       ok: true,
       provider: out.provider,
-      provider_label: out.provider_label,
+      provider_label: "",
       model: out.model,
       step: out.step,
     });

@@ -4,7 +4,7 @@
  */
 
 import { getSql } from "./db";
-import { AiProviderSpec } from "./ai-question-parser";
+import { AiProviderSpec, parseQuestionsWithFreeAiWaterfall } from "./ai-question-parser";
 import {
   normalizeCopilotQuestions,
   resolveStoredAnswerLetter,
@@ -25,6 +25,7 @@ import {
   runPortalReadTool,
   safeRelativeHref,
 } from "./copilot-tools";
+import { ValidatedAttachment, isQuestionImportIntent } from "./copilot-uploads";
 
 const MAX_TOOL_ROUNDS = 3;
 
@@ -254,14 +255,102 @@ async function tryLocalPortalFallback(
   return null;
 }
 
+function matchPortalTargetExam(
+  message: string,
+  pageContext: Record<string, unknown>,
+  actorProfile: Record<string, any> | null
+): { exam_id: number | null; exam_name: string; section_id: number | null; section_name: string } {
+  const ctxExamId = pageContext.exam_id ? Number(pageContext.exam_id) : null;
+  const ctxSecId = pageContext.section_id ? Number(pageContext.section_id) : null;
+  const accessible = Array.isArray(actorProfile?.accessible_exams) ? actorProfile!.accessible_exams : [];
+  const lowMsg = String(message || "").toLowerCase();
+
+  let best: any = null;
+  let bestScore = 0;
+  for (const ex of accessible) {
+    const ename = String(ex?.name || "").trim().toLowerCase();
+    const eclass = String(ex?.class || "").trim().toLowerCase();
+    let score = 0;
+    if (ename && lowMsg.includes(ename)) {
+      score += ename.length + 10;
+    } else if (ename) {
+      const words = ename.split(/\W+/).filter((w) => w.length >= 3);
+      score += words.filter((w) => lowMsg.includes(w)).length * 4;
+    }
+    if (eclass && lowMsg.includes(eclass)) score += 6;
+    if (score > bestScore) {
+      bestScore = score;
+      best = ex;
+    }
+  }
+  if (best && bestScore >= 4) {
+    const firstSec = Array.isArray(best.sections) && best.sections.length ? best.sections[0] : {};
+    return {
+      exam_id: Number(best.id) || null,
+      exam_name: String(best.name || ""),
+      section_id: Number(firstSec.id) || null,
+      section_name: String(firstSec.name || "Section A"),
+    };
+  }
+  if (ctxExamId) {
+    const ex = accessible.find((e: any) => Number(e.id) === ctxExamId);
+    if (ex) {
+      const secs = Array.isArray(ex.sections) ? ex.sections : [];
+      const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
+      return {
+        exam_id: Number(ex.id) || ctxExamId,
+        exam_name: String(ex.name || pageContext.exam_name || ""),
+        section_id: Number(secMatch.id) || ctxSecId,
+        section_name: String(secMatch.name || pageContext.section_name || "Section A"),
+      };
+    }
+  }
+  if (accessible.length) {
+    const ex0 = accessible[0];
+    const firstSec = Array.isArray(ex0.sections) && ex0.sections.length ? ex0.sections[0] : {};
+    return {
+      exam_id: Number(ex0.id) || null,
+      exam_name: String(ex0.name || ""),
+      section_id: Number(firstSec.id) || null,
+      section_name: String(firstSec.name || "Section A"),
+    };
+  }
+  return {
+    exam_id: ctxExamId,
+    exam_name: String(pageContext.exam_name || ""),
+    section_id: ctxSecId,
+    section_name: "Section A",
+  };
+}
+
 export async function* runPortalAgentCopilot(params: {
   actor: PortalActor;
   message: string;
   history: Array<{ role: string; content: string }>;
   pageContext: Record<string, unknown>;
   pool: AiProviderSpec[];
+  validatedAttachments?: {
+    attachments: ValidatedAttachment[];
+    images: string[];
+    combinedText: string;
+    localQuestions: Array<Record<string, unknown>>;
+  } | null;
 }): AsyncGenerator<AgentStreamEvent> {
-  const cleanMsg = String(params.message || "").trim().slice(0, 1500);
+  const attBundle = params.validatedAttachments || {
+    attachments: [],
+    images: [],
+    combinedText: "",
+    localQuestions: [],
+  };
+  const attachmentsList = attBundle.attachments || [];
+  const attImages = attBundle.images || [];
+  const attText = attBundle.combinedText || "";
+  const attLocalQs = attBundle.localQuestions || [];
+
+  let cleanMsg = String(params.message || "").trim().slice(0, 1500);
+  if (!cleanMsg && attachmentsList.length) {
+    cleanMsg = "Extract questions from the attached file.";
+  }
   if (!cleanMsg) {
     yield { event: "done", payload: { ok: false, message: "Enter a message for Copilot." } };
     return;
@@ -271,8 +360,112 @@ export async function* runPortalAgentCopilot(params: {
   const stagedQs = Array.isArray(ctx.staged_questions) ? (ctx.staged_questions as Array<Record<string, unknown>>) : [];
   const activeSecId = ctx.section_id ? Number(ctx.section_id) : undefined;
 
+  // Path A: File/Photo Question Extraction Pipeline
+  if (attachmentsList.length && isQuestionImportIntent(cleanMsg, attachmentsList)) {
+    const actorProfile = await buildPortalActorProfile(params.actor).catch(() => null);
+    const needsAi = attachmentsList.some((a) => a.needs_ai_rescue) || attLocalQs.length === 0;
+    let extracted: Array<Record<string, unknown>> = [...attLocalQs];
+    let usedMode = "local";
+    let usedProvider = "local";
+
+    if (needsAi) {
+      yield { event: "status", label: "Extracting questions from your upload..." };
+      const aiRes = await parseQuestionsWithFreeAiWaterfall({
+        pool: params.pool,
+        text: attText,
+        images: attImages,
+        instructionHint: cleanMsg,
+      });
+      if (aiRes.ok && aiRes.questions.length) {
+        extracted = aiRes.questions as unknown as Array<Record<string, unknown>>;
+        usedMode = "ai";
+        usedProvider = aiRes.provider || "ai";
+      } else if (!extracted.length) {
+        yield {
+          event: "done",
+          payload: {
+            ok: false,
+            message: aiRes.errors?.[0] || "Could not extract questions from that upload.",
+          },
+        };
+        return;
+      }
+    }
+
+    extracted = extracted.slice(0, 100);
+    if (!extracted.length) {
+      yield {
+        event: "done",
+        payload: {
+          ok: true,
+          mode: usedMode,
+          provider: usedProvider,
+          provider_label: "",
+          reply_markdown:
+            "I could not detect any multiple-choice questions in that upload. Try a clearer photo or a structured DOCX, XLSX, or CSV file.",
+          closing_question: "Would you like me to summarize the uploaded file instead?",
+          tool_trace: [],
+          question_patch: null,
+          proposed_actions: [],
+          followups: ["Summarize this file", "Explain what is in this image"],
+        },
+      };
+      return;
+    }
+
+    const targetMeta = matchPortalTargetExam(cleanMsg, ctx, actorProfile as any);
+    const tMode = stagedQs.length ? "staged" : "live";
+    const ops = extracted.map((q) => {
+      const rawAns = String(q.answer || "A").trim().toUpperCase().slice(0, 1);
+      const ans = rawAns === "B" || rawAns === "C" || rawAns === "D" ? rawAns : "A";
+      return {
+        op: "add",
+        question: {
+          section: String(q.section || targetMeta.section_name || "Section A"),
+          question: String(q.question || "").trim(),
+          option1: String(q.option1 || "").trim(),
+          option2: String(q.option2 || "").trim(),
+          option3: String(q.option3 || "").trim(),
+          option4: String(q.option4 || "").trim(),
+          answer: ans,
+          explanation: String(q.explanation || "").trim(),
+          mandatory: Boolean(q.mandatory),
+        },
+      };
+    });
+    const filenames = attachmentsList.slice(0, 3).map((a) => a.filename).join(", ");
+    yield {
+      event: "done",
+      payload: {
+        ok: true,
+        mode: usedMode,
+        provider: usedProvider,
+        provider_label: "",
+        reply_markdown: sanitizeCopilotMarkdown(
+          `Extracted **${ops.length}** question(s) from ${filenames}. Choose a target exam and section below (or create a new exam) to review and add them.`
+        ),
+        closing_question: "Want me to clean up formulas or add explanations before saving?",
+        tool_trace: [{ tool: "upload_extract", label: `Extracted ${ops.length} question(s) from upload` }],
+        question_patch: {
+          summary: `Ready to add ${ops.length} extracted question(s)`,
+          ops,
+          source_mode: "upload",
+          target_mode: tMode,
+          target_exam_id: targetMeta.exam_id,
+          target_section_id: targetMeta.section_id,
+          exam_name: targetMeta.exam_name,
+          section_name: targetMeta.section_name,
+          provider_label: "",
+        },
+        proposed_actions: [],
+        followups: ["Add explanations to these", "Check answers for accuracy"],
+      },
+    };
+    return;
+  }
+
   // Tier 1 Fast-Path: Instant local deterministic question edits (<5 ms, $0 quota)
-  if (stagedQs.length) {
+  if (!attachmentsList.length && stagedQs.length) {
     const norm = normalizeCopilotQuestions(stagedQs, String(ctx.section_name || "Section A"));
     const det = tryRunDeterministicCopilot(cleanMsg, norm);
     if (det) {
@@ -299,7 +492,7 @@ export async function* runPortalAgentCopilot(params: {
       };
       return;
     }
-  } else if (activeSecId) {
+  } else if (!attachmentsList.length && activeSecId) {
     const loaded = await loadSectionQuestionsForDelegate(
       params.actor,
       ctx.exam_id ? Number(ctx.exam_id) : undefined,
@@ -341,7 +534,7 @@ export async function* runPortalAgentCopilot(params: {
   let lastProvider = "ai";
 
   const actorProfile = await buildPortalActorProfile(params.actor).catch(() => null);
-  yield { event: "status", label: "Thinking..." };
+  yield { event: "status", label: attachmentsList.length ? "Inspecting your upload..." : "Thinking..." };
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     let llmOut: Awaited<ReturnType<typeof runSingleAgentStepWithWaterfall>>;
@@ -354,6 +547,8 @@ export async function* runPortalAgentCopilot(params: {
         history: params.history,
         message: cleanMsg,
         toolObservations,
+        images: round === 0 ? attImages : undefined,
+        attachmentText: round === 0 ? attText : undefined,
       });
     } catch (err: any) {
       const fb = await tryLocalPortalFallback(params.actor, cleanMsg, ctx);

@@ -1,0 +1,261 @@
+/**
+ * Hardened Multimodal Attachment Validator for Online Cloud Portal & HQ Relay.
+ *
+ * Security invariants:
+ * - Decodes base64 data URLs and verifies raw magic bytes (PNG, JPEG, WEBP). Rejects SVG/HTML/polyglots.
+ * - Enforces attachment count (<= 4), vision image count (<= 3), and strict total payload byte caps
+ *   (3.5 MB for Online Portal under Vercel Hobby's 4.5 MB limit; 2.5 MB for HQ Relay).
+ * - Sanitizes relayed actor profiles with an explicit field allowlist.
+ */
+
+export interface ValidatedAttachment {
+  kind: "image" | "document" | "pdf";
+  filename: string;
+  size_bytes: number;
+  extracted_text: string;
+  images: string[];
+  local_questions: Array<Record<string, unknown>>;
+  needs_ai_rescue: boolean;
+}
+
+export interface AttachmentMetaSummary {
+  kind: "image" | "document" | "pdf";
+  filename: string;
+  size_bytes: number;
+  question_count: number;
+  image_count: number;
+}
+
+export type ValidateAttachmentsResult =
+  | {
+      ok: true;
+      attachments: ValidatedAttachment[];
+      images: string[];
+      combinedText: string;
+      localQuestions: Array<Record<string, unknown>>;
+      meta: AttachmentMetaSummary[];
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+const MAX_ATTACHMENTS = 4;
+const MAX_VISION_IMAGES = 3;
+const MAX_SINGLE_IMAGE_BYTES = 2_400_000;
+const MAX_EXTRACTED_TEXT_CHARS = 24000;
+const DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i;
+
+const IMPORT_VERB_RE = /\b(add|import|extract|load|insert|create|generate|convert|turn|put|save|push|parse|make)\b/i;
+const IMPORT_TARGET_RE = /\b(question|questions|exam|quiz|test|bank|section|mcq|multiple[\s-]?choice|assessment|paper)\b/i;
+const QA_ONLY_RE = /\b(solve|explain|summarize|summarise|answer\s+(?:this|question\s*\d+|#\d+)|what\s+does|describe|read\s+this|check\s+this|help\s+me\s+understand)\b/i;
+
+export function sanitizeFilename(raw: unknown): string {
+  const base = String(raw || "upload")
+    .replace(/\\/g, "/")
+    .split("/")
+    .pop() || "upload";
+  const clean = base.replace(/[^a-zA-Z0-9._ -]/g, "_").replace(/^[ .]+|[ .]+$/g, "");
+  return clean.slice(0, 120) || "upload";
+}
+
+function sniffImageMagic(buf: Buffer): "png" | "jpeg" | "webp" | null {
+  if (!buf || buf.length < 12) return null;
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return "png";
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return "jpeg";
+  }
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return "webp";
+  }
+  return null;
+}
+
+export function validateDataUrlImage(raw: unknown): { ok: true; dataUrl: string } | { ok: false; error: string } {
+  const s = String(raw || "").trim();
+  const m = DATA_URL_RE.exec(s);
+  if (!m) {
+    return { ok: false, error: "Invalid image format. Upload a PNG, JPG, or WEBP image." };
+  }
+  const b64 = m[2].replace(/\s+/g, "");
+  if (!b64 || b64.length % 4 === 1) {
+    return { ok: false, error: "Malformed image encoding." };
+  }
+  const buf = Buffer.from(b64, "base64");
+  if (!buf.length) {
+    return { ok: false, error: "Empty image data." };
+  }
+  if (buf.length > MAX_SINGLE_IMAGE_BYTES) {
+    return { ok: false, error: "Image is too large after compression." };
+  }
+  if (!sniffImageMagic(buf)) {
+    return { ok: false, error: "Image header verification failed. Disguised or unsupported files are blocked." };
+  }
+  return { ok: true, dataUrl: s };
+}
+
+export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_000): ValidateAttachmentsResult {
+  if (raw == null || (Array.isArray(raw) && raw.length === 0)) {
+    return { ok: true, attachments: [], images: [], combinedText: "", localQuestions: [], meta: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: "Attachments must be an array." };
+  }
+  if (raw.length > MAX_ATTACHMENTS) {
+    return { ok: false, error: `You can attach up to ${MAX_ATTACHMENTS} files per message.` };
+  }
+
+  const attachments: ValidatedAttachment[] = [];
+  const allImages: string[] = [];
+  const textParts: string[] = [];
+  const localQuestions: Array<Record<string, unknown>> = [];
+  const meta: AttachmentMetaSummary[] = [];
+  let totalBytes = 0;
+
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return { ok: false, error: "Invalid attachment object." };
+    }
+    const obj = item as Record<string, unknown>;
+    const rawKind = String(obj.kind || "document").trim().toLowerCase();
+    const kind: "image" | "document" | "pdf" =
+      rawKind === "image" || rawKind === "pdf" ? rawKind : "document";
+    const filename = sanitizeFilename(obj.filename);
+    const rawText = String(obj.extracted_text || "").trim();
+    if (rawText.length > maxTotalBytes) {
+      return { ok: false, error: "Attachment payload exceeds the maximum size limit." };
+    }
+    const extractedText = rawText.slice(0, MAX_EXTRACTED_TEXT_CHARS);
+    totalBytes += Buffer.byteLength(extractedText, "utf8");
+
+    const rawImgs = Array.isArray(obj.images) ? obj.images : [];
+    const validImgs: string[] = [];
+    for (const rawImg of rawImgs) {
+      if (allImages.length >= MAX_VISION_IMAGES) break;
+      const check = validateDataUrlImage(rawImg);
+      if (!check.ok) {
+        return { ok: false, error: check.error };
+      }
+      totalBytes += check.dataUrl.length;
+      validImgs.push(check.dataUrl);
+      allImages.push(check.dataUrl);
+    }
+
+    const rawQs = Array.isArray(obj.local_questions) ? obj.local_questions : [];
+    const cleanQs: Array<Record<string, unknown>> = [];
+    for (const rq of rawQs.slice(0, 100)) {
+      if (!rq || typeof rq !== "object" || Array.isArray(rq)) continue;
+      const qObj = rq as Record<string, unknown>;
+      const qTxt = String(qObj.question || "").trim();
+      const o1 = String(qObj.option1 || "").trim();
+      const o2 = String(qObj.option2 || "").trim();
+      if (!qTxt || (!o1 && !o2)) continue;
+      cleanQs.push({
+        section: String(qObj.section || "Section A").trim().slice(0, 80) || "Section A",
+        question: qTxt.slice(0, 2000),
+        option1: o1.slice(0, 600),
+        option2: o2.slice(0, 600),
+        option3: String(qObj.option3 || "").trim().slice(0, 600),
+        option4: String(qObj.option4 || "").trim().slice(0, 600),
+        answer: String(qObj.answer || "A").trim().toUpperCase().slice(0, 1) || "A",
+        explanation: String(qObj.explanation || "").trim().slice(0, 1000),
+        mandatory: Boolean(qObj.mandatory),
+      });
+    }
+    totalBytes += Buffer.byteLength(JSON.stringify(cleanQs), "utf8");
+    if (totalBytes > maxTotalBytes) {
+      return { ok: false, error: "Combined attachments exceed the maximum request size limit." };
+    }
+
+    if (extractedText) {
+      textParts.push(`--- File: ${filename} ---\n${extractedText}`);
+    }
+    localQuestions.push(...cleanQs);
+
+    const sizeBytes = Number(obj.size_bytes) > 0 ? Number(obj.size_bytes) : Buffer.byteLength(extractedText, "utf8");
+    attachments.push({
+      kind,
+      filename,
+      size_bytes: Math.min(10_000_000, Math.max(0, Math.floor(sizeBytes))),
+      extracted_text: extractedText,
+      images: validImgs,
+      local_questions: cleanQs,
+      needs_ai_rescue: Boolean(obj.needs_ai_rescue),
+    });
+    meta.push({
+      kind,
+      filename,
+      size_bytes: Math.min(10_000_000, Math.max(0, Math.floor(sizeBytes))),
+      question_count: cleanQs.length,
+      image_count: validImgs.length,
+    });
+  }
+
+  return {
+    ok: true,
+    attachments,
+    images: allImages.slice(0, MAX_VISION_IMAGES),
+    combinedText: textParts.join("\n\n").slice(0, MAX_EXTRACTED_TEXT_CHARS),
+    localQuestions: localQuestions.slice(0, 100),
+    meta,
+  };
+}
+
+export function isQuestionImportIntent(message: string, attachments: ValidatedAttachment[]): boolean {
+  if (!attachments.length) return false;
+  const msg = String(message || "").trim();
+  if (!msg) return true;
+  const hasVerb = IMPORT_VERB_RE.test(msg);
+  const hasTarget = IMPORT_TARGET_RE.test(msg);
+  if (hasVerb && hasTarget) return true;
+  if (QA_ONLY_RE.test(msg) && !hasVerb) return false;
+  if (attachments.some((a) => a.local_questions.length > 0) && hasVerb) return true;
+  return false;
+}
+
+export function sanitizeRelayedActorProfile(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const p = raw as Record<string, unknown>;
+  const strList = (val: unknown, max = 16): string[] =>
+    Array.isArray(val)
+      ? val
+          .map((x) => String(x || "").trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, max)
+      : [];
+
+  return {
+    role: String(p.role || "").toLowerCase() === "admin" ? "admin" : "teacher",
+    display_name: String(p.display_name || "").trim().slice(0, 80),
+    first_name: String(p.first_name || "").trim().slice(0, 40),
+    school_name: String(p.school_name || "").trim().slice(0, 100),
+    current_term: String(p.current_term || "").trim().slice(0, 40),
+    current_session: String(p.current_session || "").trim().slice(0, 40),
+    assigned_classes: strList(p.assigned_classes, 16),
+    form_class: String(p.form_class || "").trim().slice(0, 40),
+    subjects: strList(p.subjects, 16),
+    exam_count: Math.max(0, Math.min(10000, Number(p.exam_count || 0) || 0)),
+    active_exam_count: Math.max(0, Math.min(10000, Number(p.active_exam_count || 0) || 0)),
+    pending_approvals: Math.max(0, Math.min(10000, Number(p.pending_approvals || 0) || 0)),
+  };
+}

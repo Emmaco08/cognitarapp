@@ -521,3 +521,228 @@ def test_copilot_history_strips_base64_images_and_marks_executed_card():
     assert loaded is not None
     assert loaded["messages"][0]["patch"]["persisted_state"] == "applied"
     conn.close()
+
+
+def _make_tiny_png_with_trailing_junk() -> bytes:
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    img = Image.new("RGB", (32, 32), color=(40, 40, 40))
+    img.save(buf, format="PNG")
+    return buf.getvalue() + b"POLYGLOT_MARKER_<script>alert(1)</script>"
+
+
+def _make_zip_bytes(entries: dict) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_upload_rejects_svg_polyglot_xxe_zipbomb_and_oversize():
+    import base64
+    import io
+    from app import app
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    proxy = _NoCloseConn(conn)
+    orig_csrf = app.config.get("WTF_CSRF_ENABLED", True)
+    app.config["WTF_CSRF_ENABLED"] = False
+    with patch("cognitara.routes.copilot.get_db_connection", return_value=proxy):
+        try:
+            with app.test_client() as client:
+                # Student gets hard 403
+                with client.session_transaction() as sess:
+                    sess["student_id"] = 101
+                    sess["role"] = "Student"
+                r_stu = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(b"hello"), "notes.txt")},
+                    content_type="multipart/form-data",
+                )
+                assert r_stu.status_code == 403
+
+                # Teacher session
+                with client.session_transaction() as sess:
+                    sess.clear()
+                    sess["teacher_id"] = 10
+                    sess["username"] = "ada"
+                    sess["role"] = "Teacher"
+
+                # 1. Disguised SVG renamed .png -> 400
+                r_svg = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(b'<svg onload="alert(1)"></svg>'), "diagram.png")},
+                    content_type="multipart/form-data",
+                )
+                assert r_svg.status_code == 400
+
+                # 2. Fake .docx containing XXE DOCTYPE -> 400
+                xxe_docx = _make_zip_bytes({
+                    "word/document.xml": '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><w:document/>'
+                })
+                r_xxe = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(xxe_docx), "exam.docx")},
+                    content_type="multipart/form-data",
+                )
+                assert r_xxe.status_code == 400
+
+                # 3. Zip-bomb > 250 entries -> 400
+                many_entries = {f"word/f{i}.xml": "<x/>" for i in range(260)}
+                r_many = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(_make_zip_bytes(many_entries)), "bomb.docx")},
+                    content_type="multipart/form-data",
+                )
+                assert r_many.status_code == 400
+
+                # 4. Zip-bomb uncompressed > 30 MB -> 400
+                huge_zip = _make_zip_bytes({"word/document.xml": b"A" * (31 * 1024 * 1024)})
+                r_huge = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(huge_zip), "huge.docx")},
+                    content_type="multipart/form-data",
+                )
+                assert r_huge.status_code == 400
+
+                # 5. Oversized > 6 MB fake JPEG -> 400
+                big_jpg = b"\xff\xd8\xff\xe0" + (b"\x00" * (6 * 1024 * 1024 + 1024))
+                r_big = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(big_jpg), "photo.jpg")},
+                    content_type="multipart/form-data",
+                )
+                assert r_big.status_code == 400
+
+                # 6. Valid PNG with polyglot trailing payload -> 200, re-encoded cleanly without polyglot tail
+                poly_png = _make_tiny_png_with_trailing_junk()
+                r_ok = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(poly_png), "board.png")},
+                    content_type="multipart/form-data",
+                )
+                assert r_ok.status_code == 200
+                data = r_ok.get_json()
+                assert data["ok"] is True
+                assert data["attachment"]["kind"] == "image"
+                imgs = data["attachment"]["images"]
+                assert len(imgs) == 1 and imgs[0].startswith("data:image/")
+                _, _, b64_part = imgs[0].partition(",")
+                decoded = base64.b64decode(b64_part)
+                assert b"POLYGLOT_MARKER" not in decoded
+                assert b"<script>" not in decoded
+        finally:
+            app.config["WTF_CSRF_ENABLED"] = orig_csrf
+            conn.close()
+
+
+def test_upload_csv_and_extract_questions_returns_add_patch():
+    import io
+    from app import app
+    from tests.test_global_agentic_copilot import _build_copilot_db
+
+    conn = _build_copilot_db()
+    proxy = _NoCloseConn(conn)
+    orig_csrf = app.config.get("WTF_CSRF_ENABLED", True)
+    app.config["WTF_CSRF_ENABLED"] = False
+
+    csv_content = (
+        "question,option1,option2,option3,option4,answer,explanation\n"
+        "SI unit of force?,Newton,Joule,Watt,Ohm,A,Force is measured in Newtons.\n"
+        "Speed of light?,3e8 m/s,3e6 m/s,300 m/s,1500 m/s,A,c = 3e8 m/s.\n"
+        "Formula for momentum?,mv,ma,mg,mgh,A,p = mv.\n"
+    ).encode("utf-8")
+
+    with patch("cognitara.routes.copilot.get_db_connection", return_value=proxy):
+        try:
+            with app.test_client() as client:
+                with client.session_transaction() as sess:
+                    sess["teacher_id"] = 10
+                    sess["username"] = "ada"
+                    sess["role"] = "Teacher"
+
+                r_up = client.post(
+                    "/api/copilot/upload",
+                    data={"file": (io.BytesIO(csv_content), "physics_bank.csv")},
+                    content_type="multipart/form-data",
+                )
+                assert r_up.status_code == 200
+                att = r_up.get_json()["attachment"]
+                assert len(att["local_questions"]) == 3
+
+                r_chat = client.post(
+                    "/api/copilot/chat",
+                    json={
+                        "message": "Add these questions to SS 2 Physics",
+                        "attachments": [att],
+                    },
+                )
+                assert r_chat.status_code == 200
+                payload = r_chat.get_json()
+                assert payload["ok"] is True
+                patch_obj = payload.get("question_patch")
+                assert patch_obj is not None
+                add_ops = [op for op in patch_obj.get("ops", []) if op.get("op") == "add"]
+                assert len(add_ops) == 3
+                assert add_ops[0]["question"]["question"] == "SI unit of force?"
+        finally:
+            app.config["WTF_CSRF_ENABLED"] = orig_csrf
+            conn.close()
+
+
+def test_ts_attachment_validator_rejects_invalid_magic_bytes_and_oversize():
+    ts_res = json.loads(
+        _run_ts_probe(
+            """
+            import { validateOnlineAttachments, isQuestionImportIntent, sanitizeRelayedActorProfile } from "./copilot-uploads";
+
+            const svgAsPng = "data:image/png;base64," + Buffer.from("<svg onload=alert(1)></svg>").toString("base64");
+            const rBadMagic = validateOnlineAttachments([{ kind: "image", filename: "bad.png", images: [svgAsPng] }]);
+
+            const validPngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+            const goodPng = "data:image/png;base64," + validPngHeader.toString("base64");
+            const rGood = validateOnlineAttachments([{ kind: "image", filename: "ok.png", images: [goodPng] }]);
+
+            const rTooMany = validateOnlineAttachments([
+              { kind: "document", filename: "1.txt", extracted_text: "a" },
+              { kind: "document", filename: "2.txt", extracted_text: "b" },
+              { kind: "document", filename: "3.txt", extracted_text: "c" },
+              { kind: "document", filename: "4.txt", extracted_text: "d" },
+              { kind: "document", filename: "5.txt", extracted_text: "e" },
+            ]);
+
+            const hugeText = "A".repeat(3600000);
+            const rOversize = validateOnlineAttachments([{ kind: "document", filename: "big.txt", extracted_text: hugeText }]);
+
+            const impYes = isQuestionImportIntent("Add these questions to SS 2 Physics", rGood.ok ? rGood.attachments : []);
+            const impNo = isQuestionImportIntent("Solve question 3 in this photo", rGood.ok ? rGood.attachments : []);
+            const cleanProf = sanitizeRelayedActorProfile({ display_name: "Mrs. Ada", role: "teacher", assigned_classes: ["SS 2"], secret: "drop" });
+
+            console.log(JSON.stringify({
+              badOk: rBadMagic.ok,
+              goodOk: rGood.ok,
+              goodImgs: rGood.ok ? rGood.images.length : 0,
+              tooManyOk: rTooMany.ok,
+              oversizeOk: rOversize.ok,
+              impYes,
+              impNo,
+              hasSecret: cleanProf ? ("secret" in cleanProf) : true,
+            }));
+            """
+        )
+    )
+    assert ts_res["badOk"] is False
+    assert ts_res["goodOk"] is True and ts_res["goodImgs"] == 1
+    assert ts_res["tooManyOk"] is False
+    assert ts_res["oversizeOk"] is False
+    assert ts_res["impYes"] is True
+    assert ts_res["impNo"] is False
+    assert ts_res["hasSecret"] is False
+

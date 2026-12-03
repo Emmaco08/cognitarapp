@@ -37,6 +37,11 @@ from cognitara.services.copilot_history import (
     verify_thread_owner,
 )
 from cognitara.services.copilot_tools import ActorContext, build_actor_profile, execute_write_action
+from cognitara.services.copilot_uploads import (
+    validate_and_process_upload,
+    validate_attachment_payloads,
+    validate_client_pdf_upload,
+)
 
 copilot_bp = Blueprint("copilot", __name__)
 
@@ -231,6 +236,46 @@ def api_copilot_feedback():
             pass
 
 
+@copilot_bp.route("/api/copilot/upload", methods=["POST"])
+def api_copilot_upload():
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn, check_origin=True)
+        if err:
+            return err
+        if not _allow_rate(f"upload:{actor.role}:{actor.user_id}", limit=30, window_sec=60):
+            return jsonify({"ok": False, "error": "rate_limited", "message": "Too many file uploads. Wait a moment."}), 429
+
+        # Mode 1: Multipart file upload (Photo, DOCX, XLSX, CSV, TXT)
+        if "file" in request.files:
+            up = request.files["file"]
+            fname = str(up.filename or "upload").strip()
+            raw = up.read(10 * 1024 * 1024 + 1024)
+            try:
+                att = validate_and_process_upload(fname, raw, content_type=str(up.mimetype or ""))
+                return jsonify({"ok": True, "attachment": att}), 200
+            except ValueError as ve:
+                return jsonify({"ok": False, "error": "invalid_upload", "message": str(ve)}), 400
+            except Exception as exc:
+                return jsonify({"ok": False, "error": "parse_failed", "message": f"Could not read file: {exc}"}), 400
+
+        # Mode 2: JSON payload from client-side vendored pdf.js extractor
+        body = request.get_json(silent=True) or {}
+        if body.get("kind") == "pdf" or "page_images" in body or "extracted_text" in body:
+            try:
+                att = validate_client_pdf_upload(body)
+                return jsonify({"ok": True, "attachment": att}), 200
+            except ValueError as ve:
+                return jsonify({"ok": False, "error": "invalid_upload", "message": str(ve)}), 400
+
+        return jsonify({"ok": False, "error": "missing_file", "message": "Attach a photo or supported document."}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @copilot_bp.route("/api/copilot/chat", methods=["POST"])
 def api_copilot_chat():
     conn = get_db_connection()
@@ -243,7 +288,16 @@ def api_copilot_chat():
         return err
 
     body = request.get_json(silent=True) or {}
+    raw_attachments = body.get("attachments")
+    try:
+        validated_atts = validate_attachment_payloads(raw_attachments)
+    except ValueError as ve:
+        conn.close()
+        return jsonify({"ok": False, "error": "invalid_attachment", "message": str(ve)}), 400
+
     message = str(body.get("message") or "").strip()[:1500]
+    if not message and validated_atts["attachments"]:
+        message = "Extract questions from the attached file."
     history = body.get("history") if isinstance(body.get("history"), list) else []
     page_context = body.get("page_context") if isinstance(body.get("page_context"), dict) else {}
     req_thread_id = str(body.get("thread_id") or "").strip()
@@ -277,6 +331,7 @@ def api_copilot_chat():
                 th_id,
                 prompt=message,
                 payload=payload,
+                attachments_meta=validated_atts["meta"],
                 replace_message_id=regenerate_message_id,
             )
             payload["thread_id"] = saved["thread_id"]
@@ -296,6 +351,7 @@ def api_copilot_chat():
                     history=history,
                     page_context=page_context,
                     ai_ctx=ai_ctx,
+                    validated_attachments=validated_atts,
                 ):
                     if ev.get("event") == "done" and isinstance(ev.get("payload"), dict):
                         ev["payload"] = _persist_done_payload(ev["payload"])
@@ -323,6 +379,7 @@ def api_copilot_chat():
             history=history,
             page_context=page_context,
             ai_ctx=ai_ctx,
+            validated_attachments=validated_atts,
         ):
             if ev.get("event") == "done":
                 final_payload = _persist_done_payload(ev.get("payload"))

@@ -14,6 +14,7 @@ import {
   isSameOriginRequest,
   verifyPortalThreadOwner,
 } from "@/lib/copilot-history";
+import { validateOnlineAttachments } from "@/lib/copilot-uploads";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -50,7 +51,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, message: "Invalid JSON payload." }, { status: 400 });
   }
 
-  const message = String(body.message || "").trim().slice(0, 1500);
+  const attRes = validateOnlineAttachments(body.attachments, 3_500_000);
+  if (!attRes.ok) {
+    return NextResponse.json({ ok: false, error: "invalid_attachment", message: attRes.error }, { status: 400 });
+  }
+
+  let message = String(body.message || "").trim().slice(0, 1500);
+  if (!message && attRes.attachments.length) {
+    message = "Extract questions from the attached file.";
+  }
   if (!message) {
     return NextResponse.json({ ok: false, message: "Enter a message for Copilot." }, { status: 400 });
   }
@@ -108,6 +117,7 @@ export async function POST(req: NextRequest) {
         threadId: thId,
         prompt: message,
         payload,
+        attachmentsMeta: attRes.meta as unknown as Array<Record<string, unknown>>,
         replaceMessageId: regenerateMessageId,
       });
       return {
@@ -129,7 +139,14 @@ export async function POST(req: NextRequest) {
     const stream = new ReadableStream({
       async start(controller) {
         try {
-          for await (const ev of runPortalAgentCopilot({ actor, message, history, pageContext, pool })) {
+          for await (const ev of runPortalAgentCopilot({
+            actor,
+            message,
+            history,
+            pageContext,
+            pool,
+            validatedAttachments: attRes,
+          })) {
             if (ev.event === "done" && ev.payload) {
               const enriched = await persistDone(ev.payload);
               controller.enqueue(encoder.encode(`${JSON.stringify({ event: "done", payload: enriched })}\n`));
@@ -156,7 +173,14 @@ export async function POST(req: NextRequest) {
   }
 
   let finalPayload: Record<string, unknown> | null = null;
-  for await (const ev of runPortalAgentCopilot({ actor, message, history, pageContext, pool })) {
+  for await (const ev of runPortalAgentCopilot({
+    actor,
+    message,
+    history,
+    pageContext,
+    pool,
+    validatedAttachments: attRes,
+  })) {
     if (ev.event === "done") finalPayload = await persistDone(ev.payload);
   }
   if (!finalPayload) {
