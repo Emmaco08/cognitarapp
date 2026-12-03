@@ -1,0 +1,1449 @@
+"""
+CogniTara Global Agentic Copilot - Offline Studio SQLite Read Tools & Confirmed Write Executors.
+
+Enforces strict server-side RBAC:
+  - Admin: full read and confirmed write access across regular school tables.
+  - Teacher: exams where exam.teacher_id == teacher_id OR (exam.teacher_id IS NULL AND exam.class IN assigned_classes);
+    students/results/analytics strictly scoped to assigned classes or students who attempted accessible exams.
+  - Students/guests: never permitted.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import sqlite3
+import statistics
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Sequence, Set
+
+from werkzeug.security import generate_password_hash
+
+from cognitara.services.ai_question_copilot import resolve_stored_answer_letter
+
+
+@dataclass(frozen=True)
+class ActorContext:
+    role: str  # "admin" or "teacher"
+    user_id: int
+    username: str
+    display_name: str = ""
+
+
+READ_TOOL_META: Dict[str, Dict[str, Any]] = {
+    "get_school_overview": {
+        "roles": ("admin", "teacher"),
+        "label": "Checking school overview...",
+        "description": "Counts of exams, students, teachers, completed attempts, average score, and recent warnings.",
+    },
+    "list_exams": {
+        "roles": ("admin", "teacher"),
+        "label": "Listing exams...",
+        "description": "Lists accessible exams with class, active/deactivated state, duration, question count, attempt count, and average score. Optional args: class_name, query, active_only.",
+    },
+    "get_exam_results_summary": {
+        "roles": ("admin", "teacher"),
+        "label": "Checking exam results...",
+        "description": "Exam-level stats (attempt count, average, median, high, low, pass rate, top 5 and bottom 5 students). Args: exam_id or exam_name.",
+    },
+    "get_exam_item_difficulty": {
+        "roles": ("admin", "teacher"),
+        "label": "Analyzing per-question difficulty...",
+        "description": "Per-question accuracy, wrong rate, most common wrong option, and average time spent sorted hardest-first (or easiest-first with order='easiest'). Args: exam_id or exam_name, order.",
+    },
+    "get_exam_questions": {
+        "roles": ("admin", "teacher"),
+        "label": "Reading exam questions...",
+        "description": "Loads questions, options A-D, answers, and explanations for an exam or section. Args: exam_id or exam_name, section_id (optional), limit (default 30).",
+    },
+    "search_students": {
+        "roles": ("admin", "teacher"),
+        "label": "Searching students...",
+        "description": "Searches accessible students by query (name/username), class_name, or status. Args: query, class_name, status.",
+    },
+    "get_student_performance": {
+        "roles": ("admin", "teacher"),
+        "label": "Checking student performance...",
+        "description": "Detailed exam history, average vs class average, best/worst subjects, and warnings for one student. Args: student_id or student_name.",
+    },
+    "get_class_analytics": {
+        "roles": ("admin", "teacher"),
+        "label": "Analyzing class performance...",
+        "description": "Class-level average score, pass rate, and weakest exams. Optional args: class_name.",
+    },
+    "list_pending_students": {
+        "roles": ("admin",),
+        "label": "Checking pending student approvals...",
+        "description": "Lists pending student registrations awaiting admin approval. Optional arg: class_name.",
+    },
+    "list_teachers": {
+        "roles": ("admin",),
+        "label": "Checking teachers directory...",
+        "description": "Lists teachers, assigned classes, form class, and exam counts.",
+    },
+    "get_warning_logs": {
+        "roles": ("admin", "teacher"),
+        "label": "Reviewing integrity warning logs...",
+        "description": "Recent anti-cheat warnings. Optional args: exam_id, student_name, limit.",
+    },
+    "get_audit_logs": {
+        "roles": ("admin",),
+        "label": "Checking audit logs...",
+        "description": "Recent administrative audit log entries. Optional arg: limit.",
+    },
+    "get_live_attempts": {
+        "roles": ("admin", "teacher"),
+        "label": "Checking live exam attempts...",
+        "description": "Currently in-progress or paused student attempts. Optional arg: exam_id.",
+    },
+}
+
+WRITE_ACTION_META: Dict[str, Dict[str, Any]] = {
+    "toggle_exam_active": {"roles": ("admin", "teacher"), "reversible": True},
+    "deactivate_exam": {"roles": ("admin",), "reversible": True},
+    "reactivate_exam": {"roles": ("admin",), "reversible": True},
+    "toggle_result_release": {"roles": ("admin", "teacher"), "reversible": True},
+    "create_exam": {"roles": ("admin", "teacher"), "reversible": True},
+    "pause_or_resume_attempt": {"roles": ("admin", "teacher"), "reversible": True},
+    "approve_pending_students": {"roles": ("admin",), "reversible": False},
+    "reject_pending_student": {"roles": ("admin",), "reversible": False},
+    "reset_student_attempt": {"roles": ("admin",), "reversible": False},
+    "add_class": {"roles": ("admin",), "reversible": True},
+    "create_student": {"roles": ("admin",), "reversible": True},
+    "create_teacher": {"roles": ("admin",), "reversible": True},
+    "toggle_online_portal": {"roles": ("admin",), "reversible": True},
+    "navigate": {"roles": ("admin", "teacher"), "reversible": False},
+}
+
+
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> Set[str]:
+    if not _table_exists(conn, table_name):
+        return set()
+    return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()}
+
+
+def _write_audit(conn: sqlite3.Connection, actor: ActorContext, action: str) -> None:
+    if not _table_exists(conn, "audit_logs"):
+        return
+    try:
+        conn.execute(
+            "INSERT INTO audit_logs (user_role, username, action) VALUES (?, ?, ?)",
+            (actor.role, actor.username, f"[Copilot] {action}"[:240]),
+        )
+    except Exception:
+        pass
+
+
+def _parse_class_csv(raw: Any) -> List[str]:
+    text = str(raw or "").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            arr = json.loads(text)
+            if isinstance(arr, list):
+                return [str(x).strip() for x in arr if str(x).strip()]
+        except Exception:
+            pass
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def get_teacher_assigned_classes(conn: sqlite3.Connection, teacher_id: int) -> List[str]:
+    """Return deduplicated list of classes assigned to a teacher."""
+    seen: List[str] = []
+    seen_low: Set[str] = set()
+
+    def _add(val: str) -> None:
+        clean = val.strip()
+        if clean and clean.lower() not in seen_low:
+            seen_low.add(clean.lower())
+            seen.append(clean)
+
+    cols = _table_columns(conn, "teachers")
+    if cols:
+        select_cols = [c for c in ("class", "teaching_classes", "class_teacher_of") if c in cols]
+        if select_cols:
+            row = conn.execute(
+                f"SELECT {', '.join(select_cols)} FROM teachers WHERE id = ?",
+                (teacher_id,),
+            ).fetchone()
+            if row:
+                d = dict(row)
+                for col in select_cols:
+                    for item in _parse_class_csv(d.get(col)):
+                        _add(item)
+
+    if _table_exists(conn, "teacher_class_assignments"):
+        tca_cols = _table_columns(conn, "teacher_class_assignments")
+        if "teacher_id" in tca_cols and "class_name" in tca_cols:
+            rows = conn.execute(
+                "SELECT class_name FROM teacher_class_assignments WHERE teacher_id = ?",
+                (teacher_id,),
+            ).fetchall()
+            for r in rows:
+                _add(str(r[0] or ""))
+
+    return seen
+
+
+def can_actor_access_exam(conn: sqlite3.Connection, actor: ActorContext, exam_row: Dict[str, Any]) -> bool:
+    """
+    Exact RBAC policy from spec Section 6.3:
+      - Admin: always True.
+      - Teacher: exam.teacher_id == teacher_id OR (exam.teacher_id IS NULL AND exam.class IN assigned_classes).
+      - Another teacher's exam is strictly denied.
+    """
+    if actor.role == "admin":
+        return True
+    if actor.role != "teacher":
+        return False
+    tid = exam_row.get("teacher_id")
+    if tid is not None:
+        try:
+            return int(tid) == int(actor.user_id)
+        except Exception:
+            return False
+    assigned = {c.lower() for c in get_teacher_assigned_classes(conn, actor.user_id)}
+    exam_cls = str(exam_row.get("class") or "").strip().lower()
+    return bool(exam_cls and exam_cls in assigned)
+
+
+def _get_accessible_exams(conn: sqlite3.Connection, actor: ActorContext) -> List[Dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM exams ORDER BY id DESC").fetchall()
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        if can_actor_access_exam(conn, actor, d):
+            out.append(d)
+    return out
+
+
+def _resolve_exam_for_actor(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    exam_id: Any = None,
+    exam_name: Any = None,
+) -> Dict[str, Any]:
+    if exam_id is not None and str(exam_id).strip() != "":
+        try:
+            eid = int(exam_id)
+        except Exception:
+            raise ValueError("Invalid exam_id.")
+        row = conn.execute("SELECT * FROM exams WHERE id = ?", (eid,)).fetchone()
+        if not row:
+            raise ValueError(f"Exam #{eid} was not found.")
+        d = dict(row)
+        if not can_actor_access_exam(conn, actor, d):
+            raise PermissionError("You do not have permission to access this exam.")
+        return d
+
+    query = str(exam_name or "").strip().lower()
+    accessible = _get_accessible_exams(conn, actor)
+    if not accessible:
+        raise ValueError("No accessible exams found.")
+    if not query:
+        return accessible[0]
+
+    exact = [e for e in accessible if str(e.get("name") or "").strip().lower() == query]
+    if exact:
+        return exact[0]
+    partial = [
+        e for e in accessible
+        if query in str(e.get("name") or "").lower()
+        or query in f"{e.get('class', '')} {e.get('name', '')} {e.get('subject_tag', '')}".lower()
+    ]
+    if partial:
+        return partial[0]
+
+    # Check if an inaccessible exam matches to give a clean permission denial instead of silent miss
+    if actor.role == "teacher":
+        other = conn.execute(
+            "SELECT * FROM exams WHERE LOWER(name) LIKE ? LIMIT 1",
+            (f"%{query}%",),
+        ).fetchone()
+        if other and not can_actor_access_exam(conn, actor, dict(other)):
+            raise PermissionError("You do not have permission to access that exam.")
+    raise ValueError(f"No accessible exam matching '{exam_name}' was found.")
+
+
+def _get_accessible_students(conn: sqlite3.Connection, actor: ActorContext) -> List[Dict[str, Any]]:
+    rows = [dict(r) for r in conn.execute("SELECT * FROM students ORDER BY class ASC, full_name ASC, username ASC").fetchall()]
+    if actor.role == "admin":
+        return rows
+    assigned = {c.lower() for c in get_teacher_assigned_classes(conn, actor.user_id)}
+    accessible_exam_ids = [int(e["id"]) for e in _get_accessible_exams(conn, actor)]
+    attempted_sids: Set[int] = set()
+    if accessible_exam_ids and _table_exists(conn, "scores"):
+        marks = ",".join("?" for _ in accessible_exam_ids)
+        for sr in conn.execute(f"SELECT DISTINCT student_id FROM scores WHERE exam_id IN ({marks})", accessible_exam_ids).fetchall():
+            if sr[0] is not None:
+                attempted_sids.add(int(sr[0]))
+    out: List[Dict[str, Any]] = []
+    for s in rows:
+        cls_low = str(s.get("class") or "").strip().lower()
+        if (cls_low and cls_low in assigned) or int(s["id"]) in attempted_sids:
+            out.append(s)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 13 Read Tools
+# ---------------------------------------------------------------------------
+
+def run_read_tool(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    tool_name: str,
+    args: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Execute a role-validated read-only database tool against SQLite."""
+    meta = READ_TOOL_META.get(tool_name)
+    if not meta:
+        raise ValueError(f"Unknown read tool: {tool_name}")
+    if actor.role not in meta["roles"]:
+        raise PermissionError(f"Tool '{tool_name}' requires admin access.")
+
+    params = args or {}
+
+    if tool_name == "get_school_overview":
+        return _tool_school_overview(conn, actor)
+    if tool_name == "list_exams":
+        return _tool_list_exams(conn, actor, params)
+    if tool_name == "get_exam_results_summary":
+        return _tool_exam_results_summary(conn, actor, params)
+    if tool_name == "get_exam_item_difficulty":
+        return _tool_exam_item_difficulty(conn, actor, params)
+    if tool_name == "get_exam_questions":
+        return _tool_exam_questions(conn, actor, params)
+    if tool_name == "search_students":
+        return _tool_search_students(conn, actor, params)
+    if tool_name == "get_student_performance":
+        return _tool_student_performance(conn, actor, params)
+    if tool_name == "get_class_analytics":
+        return _tool_class_analytics(conn, actor, params)
+    if tool_name == "list_pending_students":
+        return _tool_list_pending_students(conn, params)
+    if tool_name == "list_teachers":
+        return _tool_list_teachers(conn)
+    if tool_name == "get_warning_logs":
+        return _tool_warning_logs(conn, actor, params)
+    if tool_name == "get_audit_logs":
+        return _tool_audit_logs(conn, params)
+    if tool_name == "get_live_attempts":
+        return _tool_live_attempts(conn, actor, params)
+
+    raise ValueError(f"Unhandled read tool: {tool_name}")
+
+
+def _tool_school_overview(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
+    exams = _get_accessible_exams(conn, actor)
+    exam_ids = [int(e["id"]) for e in exams]
+    students = _get_accessible_students(conn, actor)
+
+    active_exams = sum(1 for e in exams if int(e.get("active") or 0) == 1 and int(e.get("deactivated") or 0) == 0)
+    deactivated_exams = sum(1 for e in exams if int(e.get("deactivated") or 0) == 1)
+
+    completed_attempts = 0
+    in_progress = 0
+    avg_score = 0.0
+    if exam_ids and _table_exists(conn, "scores"):
+        marks = ",".join("?" for _ in exam_ids)
+        row = conn.execute(
+            f"""
+            SELECT
+                SUM(CASE WHEN submitted = 1 THEN 1 ELSE 0 END) AS comp,
+                SUM(CASE WHEN submitted = 0 AND status = 'in_progress' THEN 1 ELSE 0 END) AS live,
+                AVG(CASE WHEN submitted = 1 THEN percentage END) AS avg_pct
+            FROM scores WHERE exam_id IN ({marks})
+            """,
+            exam_ids,
+        ).fetchone()
+        if row:
+            completed_attempts = int(row["comp"] or 0)
+            in_progress = int(row["live"] or 0)
+            avg_score = round(float(row["avg_pct"] or 0.0), 1)
+
+    warnings_count = 0
+    if exam_ids and _table_exists(conn, "warning_logs"):
+        marks = ",".join("?" for _ in exam_ids)
+        warnings_count = int(
+            conn.execute(f"SELECT COUNT(*) FROM warning_logs WHERE exam_id IN ({marks})", exam_ids).fetchone()[0] or 0
+        )
+
+    out: Dict[str, Any] = {
+        "scope": "school" if actor.role == "admin" else "teacher",
+        "total_exams": len(exams),
+        "active_exams": active_exams,
+        "inactive_exams": max(0, len(exams) - active_exams - deactivated_exams),
+        "deactivated_exams": deactivated_exams,
+        "approved_students": sum(1 for s in students if str(s.get("status") or "approved") == "approved"),
+        "completed_attempts": completed_attempts,
+        "live_in_progress_attempts": in_progress,
+        "average_score_pct": avg_score,
+        "warnings_logged": warnings_count,
+    }
+    if actor.role == "admin":
+        pending_count = 0
+        if _table_exists(conn, "pending_registrations"):
+            pending_count = int(
+                conn.execute("SELECT COUNT(*) FROM pending_registrations WHERE status = 'pending'").fetchone()[0] or 0
+            )
+        teachers_count = int(conn.execute("SELECT COUNT(*) FROM teachers").fetchone()[0] or 0) if _table_exists(conn, "teachers") else 0
+        out["pending_student_approvals"] = pending_count
+        out["total_teachers"] = teachers_count
+    else:
+        out["assigned_classes"] = get_teacher_assigned_classes(conn, actor.user_id)
+    return out
+
+
+def _tool_list_exams(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    cls_filter = str(params.get("class_name") or "").strip().lower()
+    query = str(params.get("query") or "").strip().lower()
+    active_only = bool(params.get("active_only"))
+
+    exams = _get_accessible_exams(conn, actor)
+    results: List[Dict[str, Any]] = []
+    for e in exams:
+        if cls_filter and str(e.get("class") or "").strip().lower() != cls_filter:
+            continue
+        if active_only and not (int(e.get("active") or 0) == 1 and int(e.get("deactivated") or 0) == 0):
+            continue
+        if query and query not in f"{e.get('name', '')} {e.get('class', '')} {e.get('subject_tag', '')}".lower():
+            continue
+
+        eid = int(e["id"])
+        q_cnt = int(conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+        att_row = conn.execute(
+            "SELECT COUNT(*) AS cnt, AVG(percentage) AS avg_pct FROM scores WHERE exam_id = ? AND submitted = 1",
+            (eid,),
+        ).fetchone()
+        results.append({
+            "id": eid,
+            "name": str(e.get("name") or ""),
+            "class": str(e.get("class") or ""),
+            "subject_tag": str(e.get("subject_tag") or "General"),
+            "duration": int(e.get("duration") or 30),
+            "active": bool(int(e.get("active") or 0)),
+            "deactivated": bool(int(e.get("deactivated") or 0)),
+            "question_count": q_cnt,
+            "completed_attempts": int(att_row["cnt"] or 0) if att_row else 0,
+            "avg_score_pct": round(float(att_row["avg_pct"] or 0.0), 1) if att_row and att_row["avg_pct"] is not None else None,
+        })
+        if len(results) >= 30:
+            break
+    return {"exams": results, "total_matched": len(results)}
+
+
+def _tool_exam_results_summary(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    exam = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"))
+    eid = int(exam["id"])
+    rows = conn.execute(
+        """
+        SELECT sc.id, sc.student_id, sc.score, sc.total, sc.percentage, sc.warnings_count,
+               st.full_name, st.username, st.class AS student_class
+        FROM scores sc
+        LEFT JOIN students st ON st.id = sc.student_id
+        WHERE sc.exam_id = ? AND sc.submitted = 1
+        ORDER BY sc.percentage DESC, sc.score DESC
+        """,
+        (eid,),
+    ).fetchall()
+    pcts = [float(r["percentage"] or 0.0) for r in rows]
+    passed = sum(1 for p in pcts if p >= 50.0)
+    grade_dist = {"A (75+)": 0, "B (65-74)": 0, "C (55-64)": 0, "D (45-54)": 0, "F (<45)": 0}
+    for p in pcts:
+        if p >= 75:
+            grade_dist["A (75+)"] += 1
+        elif p >= 65:
+            grade_dist["B (65-74)"] += 1
+        elif p >= 55:
+            grade_dist["C (55-64)"] += 1
+        elif p >= 45:
+            grade_dist["D (45-54)"] += 1
+        else:
+            grade_dist["F (<45)"] += 1
+
+    def _fmt(r: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "student_id": r["student_id"],
+            "name": str(r["full_name"] or r["username"] or f"Student #{r['student_id']}"),
+            "class": str(r["student_class"] or ""),
+            "score": int(r["score"] or 0),
+            "total": int(r["total"] or 0),
+            "percentage": round(float(r["percentage"] or 0.0), 1),
+            "warnings": int(r["warnings_count"] or 0),
+        }
+
+    return {
+        "exam_id": eid,
+        "exam_name": str(exam.get("name") or ""),
+        "class": str(exam.get("class") or ""),
+        "completed_attempts": len(rows),
+        "average_pct": round(sum(pcts) / len(pcts), 1) if pcts else 0.0,
+        "median_pct": round(statistics.median(pcts), 1) if pcts else 0.0,
+        "highest_pct": round(max(pcts), 1) if pcts else 0.0,
+        "lowest_pct": round(min(pcts), 1) if pcts else 0.0,
+        "pass_rate_pct": round((passed / len(pcts)) * 100.0, 1) if pcts else 0.0,
+        "grade_distribution": grade_dist,
+        "top_students": [_fmt(r) for r in rows[:5]],
+        "struggling_students": [_fmt(r) for r in list(reversed(rows[-5:]))] if rows else [],
+    }
+
+
+def _tool_exam_item_difficulty(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    exam = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"))
+    eid = int(exam["id"])
+    order = str(params.get("order") or "hardest").strip().lower()
+
+    q_rows = conn.execute(
+        """
+        SELECT id, section_id, question, option1, option2, option3, option4, answer, display_order
+        FROM questions
+        WHERE exam_id = ?
+        ORDER BY COALESCE(section_id, 0) ASC, display_order ASC, id ASC
+        """,
+        (eid,),
+    ).fetchall()
+
+    completed_attempts = int(
+        conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ? AND submitted = 1", (eid,)).fetchone()[0] or 0
+    )
+
+    resp_by_q: Dict[int, List[Dict[str, Any]]] = {}
+    if _table_exists(conn, "exam_question_responses"):
+        for rr in conn.execute(
+            """
+            SELECT question_id, user_answer, is_correct, time_spent
+            FROM exam_question_responses
+            WHERE exam_id = ?
+            """,
+            (eid,),
+        ).fetchall():
+            qid = int(rr["question_id"])
+            resp_by_q.setdefault(qid, []).append(dict(rr))
+
+    items: List[Dict[str, Any]] = []
+    for idx, q in enumerate(q_rows, start=1):
+        qid = int(q["id"])
+        resps = resp_by_q.get(qid, [])
+        attempts = len(resps)
+        if attempts == 0:
+            continue
+        correct_cnt = sum(1 for r in resps if int(r.get("is_correct") or 0) == 1)
+        wrong_cnt = attempts - correct_cnt
+        acc_pct = round((correct_cnt / attempts) * 100.0, 1)
+        wrong_pct = round((wrong_cnt / attempts) * 100.0, 1)
+
+        wrong_counts: Dict[str, int] = {}
+        for r in resps:
+            if int(r.get("is_correct") or 0) == 0:
+                ans = str(r.get("user_answer") or "").strip() or "(Blank)"
+                wrong_counts[ans] = wrong_counts.get(ans, 0) + 1
+        top_wrong = max(wrong_counts.items(), key=lambda kv: kv[1])[0] if wrong_counts else None
+
+        times = [float(r["time_spent"]) for r in resps if r.get("time_spent") is not None and float(r["time_spent"]) > 0]
+        avg_time = round(sum(times) / len(times), 1) if times else None
+
+        o1, o2, o3, o4 = str(q["option1"] or ""), str(q["option2"] or ""), str(q["option3"] or ""), str(q["option4"] or "")
+        items.append({
+            "question_index": idx,
+            "question_id": qid,
+            "section_id": q["section_id"],
+            "question_text": str(q["question"] or "")[:240],
+            "correct_answer_letter": resolve_stored_answer_letter(str(q["answer"] or ""), o1, o2, o3, o4),
+            "correct_answer_text": str(q["answer"] or ""),
+            "attempts": attempts,
+            "correct_count": correct_cnt,
+            "wrong_count": wrong_cnt,
+            "accuracy_pct": acc_pct,
+            "wrong_pct": wrong_pct,
+            "most_common_wrong_option": top_wrong,
+            "avg_time_sec": avg_time,
+        })
+
+    if order == "easiest":
+        items.sort(key=lambda x: (-x["accuracy_pct"], -x["attempts"], x["question_index"]))
+    else:
+        items.sort(key=lambda x: (x["accuracy_pct"], -x["attempts"], x["question_index"]))
+
+    result: Dict[str, Any] = {
+        "exam_id": eid,
+        "exam_name": str(exam.get("name") or ""),
+        "class": str(exam.get("class") or ""),
+        "completed_attempts": completed_attempts,
+        "analyzed_questions": len(items),
+        "items": items[:30],
+    }
+    if not items:
+        result["item_data_unavailable_reason"] = (
+            "No per-question student responses are recorded for this exam yet."
+            if completed_attempts == 0
+            else "Summary scores exist, but per-question response logs were not captured for this exam."
+        )
+    return result
+
+
+def _tool_exam_questions(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    exam = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"))
+    eid = int(exam["id"])
+    sec_id = params.get("section_id")
+    limit = max(1, min(30, int(params.get("limit") or 30)))
+
+    if sec_id is not None and str(sec_id).strip() != "":
+        rows = conn.execute(
+            """
+            SELECT id, section_id, question, option1, option2, option3, option4, answer, explanation, image
+            FROM questions
+            WHERE exam_id = ? AND section_id = ?
+            ORDER BY display_order ASC, id ASC
+            LIMIT ?
+            """,
+            (eid, int(sec_id), limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT id, section_id, question, option1, option2, option3, option4, answer, explanation, image
+            FROM questions
+            WHERE exam_id = ?
+            ORDER BY COALESCE(section_id, 0) ASC, display_order ASC, id ASC
+            LIMIT ?
+            """,
+            (eid, limit),
+        ).fetchall()
+
+    out = []
+    for idx, r in enumerate(rows, start=1):
+        o1, o2, o3, o4 = str(r["option1"] or ""), str(r["option2"] or ""), str(r["option3"] or ""), str(r["option4"] or "")
+        out.append({
+            "index": idx,
+            "id": int(r["id"]),
+            "section_id": r["section_id"],
+            "question": str(r["question"] or "")[:280],
+            "A": o1[:120],
+            "B": o2[:120],
+            "C": o3[:120],
+            "D": o4[:120],
+            "answer": resolve_stored_answer_letter(str(r["answer"] or ""), o1, o2, o3, o4),
+            "explanation": str(r["explanation"] or "")[:180],
+            "has_image": bool(r["image"]),
+        })
+    return {"exam_id": eid, "exam_name": str(exam.get("name") or ""), "questions": out}
+
+
+def _tool_search_students(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    q = str(params.get("query") or "").strip().lower()
+    cls_filter = str(params.get("class_name") or "").strip().lower()
+    status_filter = str(params.get("status") or "").strip().lower()
+
+    students = _get_accessible_students(conn, actor)
+    matched = []
+    for s in students:
+        if cls_filter and str(s.get("class") or "").strip().lower() != cls_filter:
+            continue
+        if status_filter and str(s.get("status") or "approved").strip().lower() != status_filter:
+            continue
+        hay = f"{s.get('full_name', '')} {s.get('username', '')} {s.get('class', '')}".lower()
+        if q and q not in hay:
+            continue
+        sid = int(s["id"])
+        sc = conn.execute(
+            "SELECT COUNT(*) AS cnt, AVG(percentage) AS avg_pct FROM scores WHERE student_id = ? AND submitted = 1",
+            (sid,),
+        ).fetchone()
+        matched.append({
+            "id": sid,
+            "full_name": str(s.get("full_name") or s.get("username") or ""),
+            "username": str(s.get("username") or ""),
+            "class": str(s.get("class") or ""),
+            "specialisation": str(s.get("specialisation") or "General"),
+            "status": str(s.get("status") or "approved"),
+            "exams_taken": int(sc["cnt"] or 0) if sc else 0,
+            "average_pct": round(float(sc["avg_pct"] or 0.0), 1) if sc and sc["avg_pct"] is not None else None,
+        })
+        if len(matched) >= 30:
+            break
+    return {"students": matched, "count": len(matched)}
+
+
+def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    accessible = _get_accessible_students(conn, actor)
+    sid = params.get("student_id")
+    sname = str(params.get("student_name") or "").strip().lower()
+
+    target: Optional[Dict[str, Any]] = None
+    if sid is not None and str(sid).strip() != "":
+        for s in accessible:
+            if int(s["id"]) == int(sid):
+                target = s
+                break
+        if not target:
+            exists = conn.execute("SELECT id FROM students WHERE id = ?", (int(sid),)).fetchone()
+            if exists and actor.role == "teacher":
+                raise PermissionError("You do not have permission to view this student.")
+            raise ValueError(f"Student #{sid} not found.")
+    elif sname:
+        for s in accessible:
+            if sname in f"{s.get('full_name', '')} {s.get('username', '')}".lower():
+                target = s
+                break
+        if not target:
+            raise ValueError(f"No accessible student matching '{params.get('student_name')}' was found.")
+    else:
+        raise ValueError("Provide student_id or student_name.")
+
+    tid = int(target["id"])
+    exam_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor)}
+    rows = conn.execute(
+        """
+        SELECT sc.exam_id, sc.score, sc.total, sc.percentage, sc.warnings_count, sc.end_time,
+               e.name AS exam_name, e.subject_tag
+        FROM scores sc
+        LEFT JOIN exams e ON e.id = sc.exam_id
+        WHERE sc.student_id = ? AND sc.submitted = 1
+        ORDER BY sc.id DESC
+        """,
+        (tid,),
+    ).fetchall()
+    history = []
+    for r in rows:
+        if actor.role == "teacher" and int(r["exam_id"]) not in exam_ids:
+            continue
+        history.append({
+            "exam_id": int(r["exam_id"]),
+            "exam_name": str(r["exam_name"] or f"Exam #{r['exam_id']}"),
+            "subject": str(r["subject_tag"] or "General"),
+            "score": int(r["score"] or 0),
+            "total": int(r["total"] or 0),
+            "percentage": round(float(r["percentage"] or 0.0), 1),
+            "warnings": int(r["warnings_count"] or 0),
+        })
+    pcts = [h["percentage"] for h in history]
+    cls_name = str(target.get("class") or "")
+    class_avg_row = conn.execute(
+        """
+        SELECT AVG(sc.percentage) AS avg_pct
+        FROM scores sc
+        JOIN students st ON st.id = sc.student_id
+        WHERE sc.submitted = 1 AND st.class = ?
+        """,
+        (cls_name,),
+    ).fetchone()
+    return {
+        "student_id": tid,
+        "full_name": str(target.get("full_name") or target.get("username") or ""),
+        "username": str(target.get("username") or ""),
+        "class": cls_name,
+        "exams_taken": len(history),
+        "average_pct": round(sum(pcts) / len(pcts), 1) if pcts else 0.0,
+        "class_average_pct": round(float(class_avg_row["avg_pct"] or 0.0), 1) if class_avg_row and class_avg_row["avg_pct"] is not None else None,
+        "best_pct": max(pcts) if pcts else None,
+        "lowest_pct": min(pcts) if pcts else None,
+        "history": history[:20],
+    }
+
+
+def _tool_class_analytics(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    cls_filter = str(params.get("class_name") or "").strip().lower()
+    exams = _get_accessible_exams(conn, actor)
+    by_class: Dict[str, Dict[str, Any]] = {}
+    for e in exams:
+        cname = str(e.get("class") or "Unassigned").strip() or "Unassigned"
+        if cls_filter and cname.lower() != cls_filter:
+            continue
+        eid = int(e["id"])
+        rows = conn.execute("SELECT percentage FROM scores WHERE exam_id = ? AND submitted = 1", (eid,)).fetchall()
+        pcts = [float(r[0] or 0.0) for r in rows]
+        bucket = by_class.setdefault(cname, {"class": cname, "exams": [], "all_pcts": []})
+        avg_e = round(sum(pcts) / len(pcts), 1) if pcts else None
+        bucket["exams"].append({"exam_id": eid, "name": str(e.get("name") or ""), "attempts": len(pcts), "avg_pct": avg_e})
+        bucket["all_pcts"].extend(pcts)
+
+    summary = []
+    for cname, b in sorted(by_class.items()):
+        all_p = b["all_pcts"]
+        passed = sum(1 for p in all_p if p >= 50.0)
+        weakest = sorted([x for x in b["exams"] if x["avg_pct"] is not None], key=lambda x: x["avg_pct"])[:3]
+        summary.append({
+            "class": cname,
+            "exam_count": len(b["exams"]),
+            "completed_attempts": len(all_p),
+            "average_pct": round(sum(all_p) / len(all_p), 1) if all_p else 0.0,
+            "pass_rate_pct": round((passed / len(all_p)) * 100.0, 1) if all_p else 0.0,
+            "weakest_exams": weakest,
+        })
+    return {"classes": summary[:20]}
+
+
+def _tool_list_pending_students(conn: sqlite3.Connection, params: Dict[str, Any]) -> Dict[str, Any]:
+    if not _table_exists(conn, "pending_registrations"):
+        return {"pending_students": [], "count": 0}
+    cls_filter = str(params.get("class_name") or "").strip().lower()
+    rows = conn.execute(
+        """
+        SELECT id, username, full_name, email, class, specialisation, registered_at
+        FROM pending_registrations
+        WHERE status = 'pending'
+        ORDER BY id DESC
+        LIMIT 30
+        """
+    ).fetchall()
+    out = []
+    for r in rows:
+        if cls_filter and str(r["class"] or "").strip().lower() != cls_filter:
+            continue
+        out.append({
+            "id": int(r["id"]),
+            "username": str(r["username"] or ""),
+            "full_name": str(r["full_name"] or ""),
+            "email": str(r["email"] or ""),
+            "class": str(r["class"] or ""),
+            "specialisation": str(r["specialisation"] or "General"),
+            "registered_at": str(r["registered_at"] or ""),
+        })
+    return {"pending_students": out, "count": len(out)}
+
+
+def _tool_list_teachers(conn: sqlite3.Connection) -> Dict[str, Any]:
+    if not _table_exists(conn, "teachers"):
+        return {"teachers": [], "count": 0}
+    rows = conn.execute("SELECT * FROM teachers ORDER BY id ASC LIMIT 30").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        tid = int(d["id"])
+        ecnt = int(conn.execute("SELECT COUNT(*) FROM exams WHERE teacher_id = ?", (tid,)).fetchone()[0] or 0)
+        out.append({
+            "id": tid,
+            "username": str(d.get("username") or ""),
+            "full_name": str(d.get("full_name") or d.get("username") or ""),
+            "teaching_classes": get_teacher_assigned_classes(conn, tid),
+            "class_teacher_of": str(d.get("class_teacher_of") or ""),
+            "exam_count": ecnt,
+        })
+    return {"teachers": out, "count": len(out)}
+
+
+def _tool_warning_logs(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    if not _table_exists(conn, "warning_logs"):
+        return {"warnings": [], "count": 0}
+    limit = max(1, min(30, int(params.get("limit") or 20)))
+    accessible_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor)}
+    exam_filter = params.get("exam_id")
+    if exam_filter is not None and str(exam_filter).strip() != "":
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=exam_filter)
+        accessible_ids = {int(exam["id"])}
+    student_q = str(params.get("student_name") or "").strip().lower()
+
+    rows = conn.execute(
+        "SELECT id, student_id, student_name, exam_id, exam_name, warning_message, warning_count, timestamp FROM warning_logs ORDER BY id DESC LIMIT 100"
+    ).fetchall()
+    out = []
+    for r in rows:
+        if actor.role == "teacher" and int(r["exam_id"] or 0) not in accessible_ids:
+            continue
+        if exam_filter is not None and str(exam_filter).strip() != "" and int(r["exam_id"] or 0) not in accessible_ids:
+            continue
+        if student_q and student_q not in str(r["student_name"] or "").lower():
+            continue
+        out.append({
+            "id": int(r["id"]),
+            "student_name": str(r["student_name"] or ""),
+            "exam_id": r["exam_id"],
+            "exam_name": str(r["exam_name"] or ""),
+            "message": str(r["warning_message"] or ""),
+            "warning_count": int(r["warning_count"] or 1),
+            "timestamp": str(r["timestamp"] or ""),
+        })
+        if len(out) >= limit:
+            break
+    return {"warnings": out, "count": len(out)}
+
+
+def _tool_audit_logs(conn: sqlite3.Connection, params: Dict[str, Any]) -> Dict[str, Any]:
+    if not _table_exists(conn, "audit_logs"):
+        return {"logs": [], "count": 0}
+    limit = max(1, min(30, int(params.get("limit") or 20)))
+    rows = conn.execute(
+        "SELECT id, user_role, username, action, timestamp FROM audit_logs ORDER BY id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return {
+        "logs": [
+            {
+                "id": int(r["id"]),
+                "user_role": str(r["user_role"] or ""),
+                "username": str(r["username"] or ""),
+                "action": str(r["action"] or ""),
+                "timestamp": str(r["timestamp"] or ""),
+            }
+            for r in rows
+        ],
+        "count": len(rows),
+    }
+
+
+def _tool_live_attempts(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
+    if not _table_exists(conn, "scores"):
+        return {"live_attempts": [], "count": 0}
+    accessible_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor)}
+    exam_filter = params.get("exam_id")
+    if exam_filter is not None and str(exam_filter).strip() != "":
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=exam_filter)
+        accessible_ids = {int(exam["id"])}
+
+    rows = conn.execute(
+        """
+        SELECT sc.id, sc.student_id, sc.exam_id, sc.current_progress, sc.warnings_count,
+               sc.is_paused, sc.resume_requested, sc.remaining_time,
+               st.full_name, st.username, e.name AS exam_name
+        FROM scores sc
+        LEFT JOIN students st ON st.id = sc.student_id
+        LEFT JOIN exams e ON e.id = sc.exam_id
+        WHERE sc.submitted = 0 AND sc.status = 'in_progress'
+        ORDER BY sc.id DESC
+        LIMIT 50
+        """
+    ).fetchall()
+    out = []
+    for r in rows:
+        if int(r["exam_id"] or 0) not in accessible_ids:
+            continue
+        out.append({
+            "attempt_id": int(r["id"]),
+            "student_id": r["student_id"],
+            "student_name": str(r["full_name"] or r["username"] or ""),
+            "exam_id": int(r["exam_id"]),
+            "exam_name": str(r["exam_name"] or ""),
+            "progress": str(r["current_progress"] or ""),
+            "warnings_count": int(r["warnings_count"] or 0),
+            "is_paused": bool(int(r["is_paused"] or 0)),
+            "resume_requested": bool(int(r["resume_requested"] or 0)),
+            "remaining_time_sec": int(r["remaining_time"] or 0),
+        })
+        if len(out) >= 30:
+            break
+    return {"live_attempts": out, "count": len(out)}
+
+
+# ---------------------------------------------------------------------------
+# 14 Confirmed Write Actions + Atomic Undo
+# ---------------------------------------------------------------------------
+
+def execute_write_action(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    action_type: str,
+    params: Optional[Dict[str, Any]] = None,
+    undo: bool = False,
+    undo_payload: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Execute a server-validated confirmed write action (or its Undo) against SQLite."""
+    meta = WRITE_ACTION_META.get(action_type)
+    if not meta:
+        raise ValueError(f"Unsupported action: {action_type}")
+    if actor.role not in meta["roles"]:
+        raise PermissionError(f"Action '{action_type}' requires admin permissions.")
+
+    p = params or {}
+    up = undo_payload or {}
+
+    if action_type == "toggle_exam_active":
+        return _exec_toggle_exam_active(conn, actor, p, undo, up)
+    if action_type in ("deactivate_exam", "reactivate_exam"):
+        return _exec_deactivate_or_reactivate_exam(conn, actor, action_type, p, undo, up)
+    if action_type == "toggle_result_release":
+        return _exec_toggle_result_release(conn, actor, p, undo, up)
+    if action_type == "create_exam":
+        return _exec_create_exam(conn, actor, p, undo, up)
+    if action_type == "pause_or_resume_attempt":
+        return _exec_pause_or_resume_attempt(conn, actor, p, undo, up)
+    if action_type == "approve_pending_students":
+        return _exec_approve_pending_students(conn, actor, p)
+    if action_type == "reject_pending_student":
+        return _exec_reject_pending_student(conn, actor, p)
+    if action_type == "reset_student_attempt":
+        return _exec_reset_student_attempt(conn, actor, p)
+    if action_type == "add_class":
+        return _exec_add_class(conn, actor, p, undo, up)
+    if action_type == "create_student":
+        return _exec_create_student(conn, actor, p, undo, up)
+    if action_type == "create_teacher":
+        return _exec_create_teacher(conn, actor, p, undo, up)
+    if action_type == "toggle_online_portal":
+        return {"ok": False, "message": "Online portal access toggles are available in the Online Cloud Portal."}
+    if action_type == "navigate":
+        return {"ok": True, "message": "Ready to navigate.", "href": str(p.get("href") or "/")}
+
+    raise ValueError(f"Unhandled write action: {action_type}")
+
+
+def _exec_toggle_exam_active(
+    conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
+) -> Dict[str, Any]:
+    if undo:
+        eid = int(up["exam_id"])
+        prev_active = int(up["prev_active"])
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        conn.execute("UPDATE exams SET active = ? WHERE id = ?", (prev_active, eid))
+        _write_audit(conn, actor, f"Undid exam status change on '{exam['name']}' (active={prev_active})")
+        conn.commit()
+        return {"ok": True, "message": f"Restored '{exam['name']}' to {'active' if prev_active else 'inactive'}.", "refresh_hint": "exams"}
+
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    eid = int(exam["id"])
+    prev_active = int(exam.get("active") or 0)
+    target = 1 if bool(p.get("active", not prev_active)) else 0
+    conn.execute("UPDATE exams SET active = ? WHERE id = ?", (target, eid))
+    _write_audit(conn, actor, f"{'Activated' if target else 'Stopped'} exam '{exam['name']}' (#{eid})")
+    conn.commit()
+    return {
+        "ok": True,
+        "message": f"{'Activated' if target else 'Stopped'} '{exam['name']}'.",
+        "undo_payload": {"exam_id": eid, "prev_active": prev_active},
+        "refresh_hint": "exams",
+    }
+
+
+def _exec_deactivate_or_reactivate_exam(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    action_type: str,
+    p: Dict[str, Any],
+    undo: bool,
+    up: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Safe Undo Parity (Spec Section 6.2):
+    Updates active/deactivated flags ONLY without auto-submitting or altering live student attempts.
+    """
+    if undo:
+        eid = int(up["exam_id"])
+        prev_active = int(up["prev_active"])
+        prev_deact = int(up["prev_deactivated"])
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        conn.execute("UPDATE exams SET active = ?, deactivated = ? WHERE id = ?", (prev_active, prev_deact, eid))
+        _write_audit(conn, actor, f"Undid deactivate/reactivate on '{exam['name']}' (#{eid})")
+        conn.commit()
+        return {"ok": True, "message": f"Restored '{exam['name']}' to its previous status.", "refresh_hint": "exams"}
+
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    eid = int(exam["id"])
+    prev_active = int(exam.get("active") or 0)
+    prev_deact = int(exam.get("deactivated") or 0)
+    live_cnt = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM scores WHERE exam_id = ? AND submitted = 0 AND status = 'in_progress'",
+            (eid,),
+        ).fetchone()[0]
+        or 0
+    )
+
+    if action_type == "deactivate_exam":
+        conn.execute("UPDATE exams SET active = 0, deactivated = 1 WHERE id = ?", (eid,))
+        note = str(p.get("note") or "").strip()[:240]
+        if note and _table_exists(conn, "exam_deactivation_notes"):
+            try:
+                conn.execute(
+                    "INSERT INTO exam_deactivation_notes (exam_id, note, admin_username) VALUES (?, ?, ?)",
+                    (eid, note, actor.username),
+                )
+            except Exception:
+                pass
+        _write_audit(conn, actor, f"Deactivated exam '{exam['name']}' (#{eid}, live untouched={live_cnt})")
+        conn.commit()
+        msg = f"Deactivated '{exam['name']}'."
+        if live_cnt:
+            msg += f" {live_cnt} live attempt(s) were left untouched."
+        return {
+            "ok": True,
+            "message": msg,
+            "live_attempts_untouched": live_cnt,
+            "undo_payload": {"exam_id": eid, "prev_active": prev_active, "prev_deactivated": prev_deact},
+            "refresh_hint": "exams",
+        }
+
+    # reactivate_exam
+    conn.execute("UPDATE exams SET deactivated = 0 WHERE id = ?", (eid,))
+    _write_audit(conn, actor, f"Reactivated exam '{exam['name']}' (#{eid})")
+    conn.commit()
+    return {
+        "ok": True,
+        "message": f"Reactivated '{exam['name']}'.",
+        "undo_payload": {"exam_id": eid, "prev_active": prev_active, "prev_deactivated": prev_deact},
+        "refresh_hint": "exams",
+    }
+
+
+def _exec_toggle_result_release(
+    conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
+) -> Dict[str, Any]:
+    if actor.role == "teacher" and _table_exists(conn, "school_settings"):
+        s_cols = _table_columns(conn, "school_settings")
+        if "allow_teacher_release" in s_cols:
+            row = conn.execute("SELECT allow_teacher_release FROM school_settings WHERE id = 1").fetchone()
+            if row and int(row[0] or 0) == 0:
+                raise PermissionError("School settings do not allow teachers to toggle result release.")
+
+    e_cols = _table_columns(conn, "exams")
+    if "results_released" not in e_cols:
+        raise ValueError("Result release toggle is not enabled in this database schema.")
+
+    if undo:
+        eid = int(up["exam_id"])
+        prev_rel = int(up["prev_released"])
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        conn.execute("UPDATE exams SET results_released = ? WHERE id = ?", (prev_rel, eid))
+        if "results_released" in _table_columns(conn, "scores"):
+            conn.execute("UPDATE scores SET results_released = ? WHERE exam_id = ?", (prev_rel, eid))
+        _write_audit(conn, actor, f"Undid result release change on '{exam['name']}'")
+        conn.commit()
+        return {"ok": True, "message": f"Restored result visibility for '{exam['name']}'.", "refresh_hint": "results"}
+
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    eid = int(exam["id"])
+    prev_rel = int(exam.get("results_released") if exam.get("results_released") is not None else 1)
+    target = 1 if bool(p.get("released", not prev_rel)) else 0
+    conn.execute("UPDATE exams SET results_released = ? WHERE id = ?", (target, eid))
+    if "results_released" in _table_columns(conn, "scores"):
+        conn.execute("UPDATE scores SET results_released = ? WHERE exam_id = ?", (target, eid))
+    _write_audit(conn, actor, f"{'Released' if target else 'Hid'} results for '{exam['name']}'")
+    conn.commit()
+    return {
+        "ok": True,
+        "message": f"{'Released' if target else 'Hid'} results for '{exam['name']}'.",
+        "undo_payload": {"exam_id": eid, "prev_released": prev_rel},
+        "refresh_hint": "results",
+    }
+
+
+def _exec_create_exam(
+    conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
+) -> Dict[str, Any]:
+    if undo:
+        eid = int(up["exam_id"])
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+        if att_cnt > 0:
+            return {"ok": False, "message": "Cannot undo exam creation because students already attempted it."}
+        conn.execute("DELETE FROM questions WHERE exam_id = ?", (eid,))
+        conn.execute("DELETE FROM exam_sections WHERE exam_id = ?", (eid,))
+        conn.execute("DELETE FROM exams WHERE id = ?", (eid,))
+        _write_audit(conn, actor, f"Undid creation of empty exam '{exam['name']}' (#{eid})")
+        conn.commit()
+        return {"ok": True, "message": f"Removed newly created exam '{exam['name']}'.", "refresh_hint": "exams"}
+
+    name = str(p.get("name") or "").strip()[:140]
+    class_name = str(p.get("class_name") or p.get("class") or "").strip()[:60]
+    if not name or not class_name:
+        raise ValueError("Exam name and class_name are required.")
+    duration = max(5, min(360, int(p.get("duration") or 30)))
+    subject_tag = str(p.get("subject_tag") or "General").strip()[:60] or "General"
+    spec = str(p.get("specialisation") or "General").strip()[:60] or "General"
+    calc = str(p.get("calculator_type") or "none").strip().lower()
+    if calc not in ("none", "simple", "advanced"):
+        calc = "none"
+    max_warn = max(1, min(20, int(p.get("max_warnings") or 5)))
+    teacher_id = actor.user_id if actor.role == "teacher" else (int(p["teacher_id"]) if p.get("teacher_id") else None)
+
+    cur = conn.execute(
+        """
+        INSERT INTO exams (name, class, duration, active, teacher_id, calculator_type, max_warnings, subject_tag, specialisation_tag)
+        VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
+        """,
+        (name, class_name, duration, teacher_id, calc, max_warn, subject_tag, spec),
+    )
+    eid = int(cur.lastrowid)
+    sec_cur = conn.execute(
+        "INSERT INTO exam_sections (exam_id, section_name, section_order, active) VALUES (?, 'Section A', 1, 1)",
+        (eid,),
+    )
+    sec_id = int(sec_cur.lastrowid)
+    _write_audit(conn, actor, f"Created exam '{name}' (#{eid}) for {class_name}")
+    conn.commit()
+    href = f"/teacher/exam_section/{sec_id}/questions"
+    return {
+        "ok": True,
+        "message": f"Created '{name}' ({class_name}, {duration} min) with Section A.",
+        "exam_id": eid,
+        "section_id": sec_id,
+        "href": href,
+        "undo_payload": {"exam_id": eid},
+        "refresh_hint": "exams",
+    }
+
+
+def _exec_pause_or_resume_attempt(
+    conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
+) -> Dict[str, Any]:
+    if undo:
+        snapshots = up.get("snapshots") or []
+        for s in snapshots:
+            conn.execute("UPDATE scores SET is_paused = ? WHERE id = ?", (int(s["prev_paused"]), int(s["id"])))
+        _write_audit(conn, actor, f"Undid pause/resume on {len(snapshots)} attempt(s)")
+        conn.commit()
+        return {"ok": True, "message": f"Restored pause state on {len(snapshots)} attempt(s).", "refresh_hint": "support"}
+
+    pause_flag = 1 if str(p.get("mode") or "pause").strip().lower() == "pause" else 0
+    attempt_id = p.get("attempt_id")
+    targets = []
+    if attempt_id:
+        row = conn.execute("SELECT id, exam_id, is_paused FROM scores WHERE id = ? AND submitted = 0", (int(attempt_id),)).fetchone()
+        if not row:
+            raise ValueError("Live attempt not found.")
+        _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"])
+        targets = [dict(row)]
+    else:
+        exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+        rows = conn.execute(
+            "SELECT id, exam_id, is_paused FROM scores WHERE exam_id = ? AND submitted = 0 AND status = 'in_progress'",
+            (int(exam["id"]),),
+        ).fetchall()
+        targets = [dict(r) for r in rows]
+
+    if not targets:
+        return {"ok": True, "message": "No live in-progress attempts matched.", "undo_payload": {"snapshots": []}}
+
+    snaps = [{"id": int(t["id"]), "prev_paused": int(t.get("is_paused") or 0)} for t in targets]
+    for t in targets:
+        conn.execute(
+            "UPDATE scores SET is_paused = ?, paused_by = ? WHERE id = ?",
+            (pause_flag, actor.username if pause_flag else None, int(t["id"])),
+        )
+    _write_audit(conn, actor, f"{'Paused' if pause_flag else 'Resumed'} {len(targets)} live attempt(s)")
+    conn.commit()
+    return {
+        "ok": True,
+        "message": f"{'Paused' if pause_flag else 'Resumed'} {len(targets)} live attempt(s).",
+        "undo_payload": {"snapshots": snaps},
+        "refresh_hint": "support",
+    }
+
+
+def _exec_approve_pending_students(conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any]) -> Dict[str, Any]:
+    if not _table_exists(conn, "pending_registrations"):
+        return {"ok": True, "approved_count": 0, "message": "No pending student registrations."}
+
+    ids = p.get("pending_ids") or ([] if not p.get("pending_id") else [p.get("pending_id")])
+    cls_filter = str(p.get("class_name") or "").strip().lower()
+    rows = conn.execute("SELECT * FROM pending_registrations WHERE status = 'pending'").fetchall()
+
+    selected = []
+    id_set = {int(x) for x in ids if str(x).isdigit()}
+    for r in rows:
+        d = dict(r)
+        if id_set and int(d["id"]) not in id_set:
+            continue
+        if cls_filter and str(d.get("class") or "").strip().lower() != cls_filter:
+            continue
+        selected.append(d)
+
+    approved = 0
+    for d in selected:
+        existing = conn.execute("SELECT id FROM students WHERE username = ?", (d["username"],)).fetchone()
+        if existing:
+            conn.execute("UPDATE students SET status = 'approved', approved_at = CURRENT_TIMESTAMP WHERE id = ?", (existing[0],))
+        else:
+            conn.execute(
+                """
+                INSERT INTO students (username, password, class, photo, status, approved_at, email, full_name, specialisation)
+                VALUES (?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP, ?, ?, ?)
+                """,
+                (
+                    d["username"],
+                    d["password"],
+                    d.get("class") or "",
+                    d.get("photo") or "default.png",
+                    d.get("email") or "",
+                    d.get("full_name") or d["username"],
+                    d.get("specialisation") or "General",
+                ),
+            )
+        conn.execute("DELETE FROM pending_registrations WHERE id = ?", (d["id"],))
+        approved += 1
+
+    _write_audit(conn, actor, f"Approved {approved} pending student registration(s)")
+    conn.commit()
+    return {
+        "ok": True,
+        "approved_count": approved,
+        "message": f"Approved {approved} pending student(s)." if approved else "No matching pending students found.",
+        "refresh_hint": "approvals",
+    }
+
+
+def _exec_reject_pending_student(conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any]) -> Dict[str, Any]:
+    if not _table_exists(conn, "pending_registrations"):
+        raise ValueError("No pending registrations table found.")
+    pid = p.get("pending_id")
+    uname = str(p.get("username") or "").strip()
+    row = None
+    if pid:
+        row = conn.execute("SELECT * FROM pending_registrations WHERE id = ? AND status = 'pending'", (int(pid),)).fetchone()
+    elif uname:
+        row = conn.execute("SELECT * FROM pending_registrations WHERE LOWER(username) = LOWER(?) AND status = 'pending'", (uname,)).fetchone()
+    if not row:
+        raise ValueError("Pending student registration not found.")
+    conn.execute("DELETE FROM pending_registrations WHERE id = ?", (row["id"],))
+    _write_audit(conn, actor, f"Rejected pending registration '{row['username']}'")
+    conn.commit()
+    return {"ok": True, "message": f"Rejected pending registration for {row['full_name'] or row['username']}.", "refresh_hint": "approvals"}
+
+
+def _exec_reset_student_attempt(conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any]) -> Dict[str, Any]:
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    eid = int(exam["id"])
+    sid = p.get("student_id")
+    if not sid and p.get("student_name"):
+        q = f"%{str(p['student_name']).strip()}%"
+        srow = conn.execute("SELECT id, full_name, username FROM students WHERE full_name LIKE ? OR username LIKE ? LIMIT 1", (q, q)).fetchone()
+        if srow:
+            sid = int(srow["id"])
+    if not sid:
+        raise ValueError("Specify student_id or student_name to reset an attempt.")
+    sid = int(sid)
+    sc = conn.execute("SELECT id FROM scores WHERE student_id = ? AND exam_id = ?", (sid, eid)).fetchone()
+    if not sc:
+        raise ValueError("No exam attempt found for that student and exam.")
+    if _table_exists(conn, "exam_question_responses"):
+        conn.execute("DELETE FROM exam_question_responses WHERE attempt_id = ?", (sc["id"],))
+    conn.execute("DELETE FROM scores WHERE id = ?", (sc["id"],))
+    _write_audit(conn, actor, f"Reset attempt for student #{sid} on exam '{exam['name']}' (#{eid})")
+    conn.commit()
+    return {"ok": True, "message": f"Reset attempt on '{exam['name']}'. The student can retake it now.", "refresh_hint": "attempts"}
+
+
+def _exec_add_class(
+    conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
+) -> Dict[str, Any]:
+    if not _table_exists(conn, "classes"):
+        raise ValueError("Classes table is not initialized.")
+    if undo:
+        cname = str(up.get("class_name") or "").strip()
+        stu_cnt = int(conn.execute("SELECT COUNT(*) FROM students WHERE class = ?", (cname,)).fetchone()[0] or 0)
+        if stu_cnt > 0:
+            return {"ok": False, "message": f"Cannot undo removing '{cname}' because {stu_cnt} student(s) are enrolled in it."}
+        conn.execute("DELETE FROM classes WHERE name = ?", (cname,))
+        _write_audit(conn, actor, f"Undid adding class '{cname}'")
+        conn.commit()
+        return {"ok": True, "message": f"Removed class '{cname}'.", "refresh_hint": "settings"}
+
+    cname = str(p.get("class_name") or "").strip()[:50]
+    if not cname:
+        raise ValueError("class_name is required.")
+    existing = conn.execute("SELECT id FROM classes WHERE LOWER(name) = LOWER(?)", (cname,)).fetchone()
+    if existing:
+        return {"ok": True, "message": f"Class '{cname}' already exists."}
+    cat = str(p.get("level_category") or "Secondary").strip()[:40] or "Secondary"
+    max_ord = conn.execute("SELECT COALESCE(MAX(display_order), 0) FROM classes").fetchone()[0]
+    conn.execute(
+        "INSERT INTO classes (name, display_order, level_category, active) VALUES (?, ?, ?, 1)",
+        (cname, int(max_ord or 0) + 10, cat),
+    )
+    _write_audit(conn, actor, f"Added class '{cname}'")
+    conn.commit()
+    return {"ok": True, "message": f"Added class '{cname}'.", "undo_payload": {"class_name": cname}, "refresh_hint": "settings"}
+
+
+def _exec_create_student(
+    conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
+) -> Dict[str, Any]:
+    if undo:
+        sid = int(up["student_id"])
+        att = int(conn.execute("SELECT COUNT(*) FROM scores WHERE student_id = ?", (sid,)).fetchone()[0] or 0)
+        if att > 0:
+            return {"ok": False, "message": "Cannot undo student creation because they already have exam attempts."}
+        conn.execute("DELETE FROM students WHERE id = ?", (sid,))
+        _write_audit(conn, actor, f"Undid creating student #{sid}")
+        conn.commit()
+        return {"ok": True, "message": "Removed newly created student.", "refresh_hint": "students"}
+
+    full_name = str(p.get("full_name") or "").strip()[:120]
+    username = str(p.get("username") or "").strip().lower()[:60]
+    class_name = str(p.get("class_name") or p.get("class") or "").strip()[:60]
+    if not full_name or not username or not class_name:
+        raise ValueError("full_name, username, and class_name are required.")
+    if conn.execute("SELECT id FROM students WHERE LOWER(username) = ?", (username,)).fetchone():
+        raise ValueError(f"Student username '{username}' already exists.")
+    temp_pw = str(p.get("password") or "").strip() or f"CT-{secrets.token_hex(3).upper()}"
+    spec = str(p.get("specialisation") or "General").strip()[:60] or "General"
+    email = str(p.get("email") or "").strip()[:120]
+    cur = conn.execute(
+        """
+        INSERT INTO students (username, password, class, status, approved_at, email, full_name, specialisation)
+        VALUES (?, ?, ?, 'approved', CURRENT_TIMESTAMP, ?, ?, ?)
+        """,
+        (username, generate_password_hash(temp_pw), class_name, email, full_name, spec),
+    )
+    sid = int(cur.lastrowid)
+    _write_audit(conn, actor, f"Created student '{full_name}' ({username}) in {class_name}")
+    conn.commit()
+    return {
+        "ok": True,
+        "student_id": sid,
+        "username": username,
+        "temp_password": temp_pw,
+        "message": f"Created student {full_name} (@{username}, {class_name}). Temporary password: {temp_pw}",
+        "undo_payload": {"student_id": sid},
+        "refresh_hint": "students",
+    }
+
+
+def _exec_create_teacher(
+    conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any], undo: bool, up: Dict[str, Any]
+) -> Dict[str, Any]:
+    if undo:
+        tid = int(up["teacher_id"])
+        ex_cnt = int(conn.execute("SELECT COUNT(*) FROM exams WHERE teacher_id = ?", (tid,)).fetchone()[0] or 0)
+        if ex_cnt > 0:
+            return {"ok": False, "message": "Cannot undo teacher creation because they already own exams."}
+        conn.execute("DELETE FROM teachers WHERE id = ?", (tid,))
+        _write_audit(conn, actor, f"Undid creating teacher #{tid}")
+        conn.commit()
+        return {"ok": True, "message": "Removed newly created teacher.", "refresh_hint": "teachers"}
+
+    full_name = str(p.get("full_name") or "").strip()[:120]
+    username = str(p.get("username") or "").strip().lower()[:60]
+    if not full_name or not username:
+        raise ValueError("full_name and username are required.")
+    if conn.execute("SELECT id FROM teachers WHERE LOWER(username) = ?", (username,)).fetchone():
+        raise ValueError(f"Teacher username '{username}' already exists.")
+    classes_raw = p.get("teaching_classes") or p.get("classes") or []
+    classes_list = [str(c).strip() for c in classes_raw if str(c).strip()] if isinstance(classes_raw, list) else _parse_class_csv(classes_raw)
+    primary_cls = classes_list[0] if classes_list else ""
+    temp_pw = str(p.get("password") or "").strip() or f"CT-{secrets.token_hex(3).upper()}"
+
+    cur = conn.execute(
+        """
+        INSERT INTO teachers (username, full_name, password, class, teaching_classes, class_teacher_of)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            username,
+            full_name,
+            generate_password_hash(temp_pw),
+            primary_cls,
+            ",".join(classes_list),
+            str(p.get("class_teacher_of") or "").strip()[:60],
+        ),
+    )
+    tid = int(cur.lastrowid)
+    _write_audit(conn, actor, f"Created teacher '{full_name}' ({username})")
+    conn.commit()
+    return {
+        "ok": True,
+        "teacher_id": tid,
+        "username": username,
+        "temp_password": temp_pw,
+        "message": f"Created teacher {full_name} (@{username}). Temporary password: {temp_pw}",
+        "undo_payload": {"teacher_id": tid},
+        "refresh_hint": "teachers",
+    }

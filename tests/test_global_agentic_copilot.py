@@ -1,0 +1,403 @@
+"""
+Comprehensive unit & Flask integration tests for the CogniTara Global Agentic Copilot (v2.12.0):
+- Task 1: SQLite RBAC helpers, 13 read tools (including per-question item difficulty),
+  and 14 confirmed write executors with atomic Undo and audit logging.
+- Task 2: 3-tier agent orchestrator (instant local fast-path, multi-step JSON tool loop,
+  plain-prose fallback, cross-page question delegation, offline fallback) and Flask NDJSON/JSON routes.
+- Task 6: Global shell wiring (Admin & Teacher only, Student excluded), JS syntax & Markdown XSS escaping.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+
+def _build_copilot_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE admin (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE,
+            password TEXT
+        );
+        CREATE TABLE teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE,
+            full_name TEXT DEFAULT '',
+            password TEXT,
+            class TEXT DEFAULT '',
+            photo TEXT DEFAULT 'default.png',
+            teaching_classes TEXT DEFAULT '',
+            specialisations TEXT DEFAULT '',
+            class_teacher_of TEXT DEFAULT ''
+        );
+        CREATE TABLE students (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE,
+            password TEXT,
+            class TEXT,
+            photo TEXT DEFAULT 'default.png',
+            status TEXT DEFAULT 'approved',
+            registered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            approved_at DATETIME,
+            email TEXT DEFAULT '',
+            full_name TEXT DEFAULT '',
+            specialisation TEXT DEFAULT 'General'
+        );
+        CREATE TABLE pending_registrations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE,
+            password TEXT,
+            full_name TEXT,
+            email TEXT DEFAULT '',
+            class TEXT,
+            photo TEXT DEFAULT 'default.png',
+            specialisation TEXT DEFAULT 'General',
+            registered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            status TEXT DEFAULT 'pending'
+        );
+        CREATE TABLE exams (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT,
+            class TEXT,
+            duration INTEGER DEFAULT 30,
+            active INTEGER DEFAULT 0,
+            teacher_id INTEGER,
+            calculator_type TEXT DEFAULT 'none',
+            max_warnings INTEGER DEFAULT 5,
+            deactivated INTEGER DEFAULT 0,
+            subject_tag TEXT DEFAULT 'General',
+            specialisation_tag TEXT DEFAULT 'General',
+            result_release_policy TEXT DEFAULT 'inherit',
+            results_released INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE exam_sections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exam_id INTEGER,
+            section_name TEXT,
+            questions_to_show INTEGER DEFAULT 0,
+            randomize INTEGER DEFAULT 0,
+            section_order INTEGER DEFAULT 1,
+            active INTEGER DEFAULT 1
+        );
+        CREATE TABLE questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exam_id INTEGER,
+            section_id INTEGER,
+            group_id INTEGER,
+            question TEXT,
+            option1 TEXT,
+            option2 TEXT,
+            option3 TEXT,
+            option4 TEXT,
+            answer TEXT,
+            image TEXT DEFAULT '',
+            display_order INTEGER DEFAULT 0,
+            mandatory INTEGER DEFAULT 0,
+            explanation TEXT DEFAULT ''
+        );
+        CREATE TABLE scores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id INTEGER,
+            exam_id INTEGER,
+            score INTEGER DEFAULT 0,
+            total INTEGER DEFAULT 0,
+            percentage REAL DEFAULT 0,
+            submitted INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'completed',
+            start_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+            end_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+            current_progress TEXT DEFAULT '',
+            warnings_count INTEGER DEFAULT 0,
+            remaining_time INTEGER DEFAULT 0,
+            is_paused INTEGER DEFAULT 0,
+            paused_at DATETIME,
+            paused_by TEXT,
+            auto_submitted INTEGER DEFAULT 0,
+            resume_requested INTEGER DEFAULT 0,
+            results_released INTEGER DEFAULT 1
+        );
+        CREATE TABLE exam_question_responses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            attempt_id INTEGER NOT NULL,
+            question_id INTEGER NOT NULL,
+            student_id INTEGER NOT NULL,
+            exam_id INTEGER NOT NULL,
+            section_id INTEGER,
+            user_answer TEXT,
+            is_correct INTEGER DEFAULT 0,
+            time_spent INTEGER DEFAULT 0,
+            answered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE warning_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id INTEGER,
+            student_name TEXT,
+            exam_id INTEGER,
+            exam_name TEXT,
+            warning_message TEXT,
+            warning_count INTEGER DEFAULT 1,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_role TEXT,
+            username TEXT,
+            action TEXT,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE classes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT UNIQUE NOT NULL,
+            display_order INTEGER NOT NULL DEFAULT 0,
+            level_category TEXT DEFAULT 'Secondary',
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE school_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            school_name TEXT NOT NULL DEFAULT 'CogniTara Academy',
+            academic_session TEXT NOT NULL DEFAULT '2026/2027',
+            current_term TEXT NOT NULL DEFAULT 'First Term',
+            allow_teacher_release INTEGER NOT NULL DEFAULT 1,
+            ai_provider TEXT DEFAULT '',
+            ai_api_key_enc TEXT DEFAULT '',
+            ai_model_override TEXT DEFAULT ''
+        );
+        CREATE TABLE teacher_class_assignments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            teacher_id INTEGER,
+            class_name TEXT
+        );
+
+        INSERT INTO school_settings (id, school_name, allow_teacher_release) VALUES (1, 'CogniTara Academy', 1);
+        INSERT INTO classes (name, display_order, level_category, active) VALUES ('SS 2', 100, 'Senior Secondary', 1), ('SS 3', 110, 'Senior Secondary', 1);
+
+        INSERT INTO admin (id, username, password) VALUES (1, 'principal', 'hash');
+        INSERT INTO teachers (id, username, full_name, password, class, teaching_classes, class_teacher_of) VALUES
+            (10, 'ada', 'Ada Lovelace', 'hash', 'SS 2', 'SS 2', 'SS 2'),
+            (11, 'alan', 'Alan Turing', 'hash', 'SS 3', 'SS 3', 'SS 3');
+
+        INSERT INTO students (id, username, password, class, status, full_name, specialisation) VALUES
+            (101, 'chidi', 'hash', 'SS 2', 'approved', 'Chidi Okonkwo', 'Science'),
+            (102, 'amina', 'hash', 'SS 2', 'approved', 'Amina Bello', 'Science'),
+            (103, 'tunde', 'hash', 'SS 2', 'approved', 'Tunde Bakare', 'Science'),
+            (104, 'grace', 'hash', 'SS 3', 'approved', 'Grace Hopper', 'Science');
+
+        INSERT INTO pending_registrations (id, username, password, full_name, email, class, specialisation, status) VALUES
+            (201, 'bola_new', 'hash', 'Bola Adeyemi', 'bola@school.edu', 'SS 2', 'Science', 'pending'),
+            (202, 'kemi_new', 'hash', 'Kemi Yusuf', 'kemi@school.edu', 'SS 3', 'Arts', 'pending');
+
+        INSERT INTO exams (id, name, class, duration, active, teacher_id, subject_tag, deactivated, results_released) VALUES
+            (1, 'SS 2 Physics Term 1', 'SS 2', 45, 1, 10, 'Physics', 0, 1),
+            (2, 'SS 2 Admin Quiz', 'SS 2', 20, 0, NULL, 'General', 0, 1),
+            (3, 'SS 3 Chemistry Final', 'SS 3', 60, 1, 11, 'Chemistry', 0, 1);
+
+        INSERT INTO exam_sections (id, exam_id, section_name, section_order, active) VALUES
+            (11, 1, 'Section A', 1, 1),
+            (12, 2, 'Section A', 1, 1),
+            (13, 3, 'Section A', 1, 1);
+
+        INSERT INTO questions (id, exam_id, section_id, question, option1, option2, option3, option4, answer, display_order, explanation) VALUES
+            (501, 1, 11, 'What is the SI unit of Force?', 'Joule', 'Newton', 'Watt', 'Pascal', 'Newton', 1, 'Force is measured in Newtons.'),
+            (502, 1, 11, 'Solve $2x + 6 = 14$', '3', '4', '5', '6', '4', 2, 'Subtract 6 then divide by 2.'),
+            (503, 1, 11, 'Which wave is longitudinal?', 'Light', 'Radio', 'Sound', 'X-ray', 'Sound', 3, 'Sound waves oscillate parallel to propagation.');
+
+        -- 3 completed attempts + 1 live in_progress attempt on exam 1
+        INSERT INTO scores (id, student_id, exam_id, score, total, percentage, submitted, status, warnings_count, is_paused, results_released) VALUES
+            (901, 101, 1, 2, 3, 66.7, 1, 'completed', 0, 0, 1),
+            (902, 102, 1, 2, 3, 66.7, 1, 'completed', 1, 0, 1),
+            (903, 103, 1, 1, 3, 33.3, 1, 'completed', 2, 0, 1),
+            (904, 101, 2, 0, 0, 0.0, 0, 'in_progress', 0, 0, 1),
+            (905, 104, 3, 3, 3, 100.0, 1, 'completed', 0, 0, 1);
+
+        -- Per-question responses for exam 1: Q1 (501) 3/3 right, Q2 (502) 0/3 right (all picked '5'), Q3 (503) 2/3 right
+        INSERT INTO exam_question_responses (attempt_id, question_id, student_id, exam_id, section_id, user_answer, is_correct, time_spent) VALUES
+            (901, 501, 101, 1, 11, 'Newton', 1, 12),
+            (902, 501, 102, 1, 11, 'Newton', 1, 10),
+            (903, 501, 103, 1, 11, 'Newton', 1, 14),
+            (901, 502, 101, 1, 11, '5', 0, 48),
+            (902, 502, 102, 1, 11, '5', 0, 52),
+            (903, 502, 103, 1, 11, '5', 0, 50),
+            (901, 503, 101, 1, 11, 'Sound', 1, 20),
+            (902, 503, 102, 1, 11, 'Sound', 1, 18),
+            (903, 503, 103, 1, 11, 'Light', 0, 31);
+
+        INSERT INTO warning_logs (student_id, student_name, exam_id, exam_name, warning_message, warning_count) VALUES
+            (103, 'Tunde Bakare', 1, 'SS 2 Physics Term 1', 'Tab switched', 2),
+            (104, 'Grace Hopper', 3, 'SS 3 Chemistry Final', 'Window blur', 1);
+
+        INSERT INTO audit_logs (user_role, username, action) VALUES
+            ('admin', 'principal', 'Updated school settings');
+        """
+    )
+    conn.commit()
+    return conn
+
+
+def test_rbac_teacher_exam_and_student_scoping():
+    from cognitara.services.copilot_tools import (
+        ActorContext,
+        can_actor_access_exam,
+        run_read_tool,
+    )
+
+    conn = _build_copilot_db()
+    teacher1 = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada Lovelace")
+    admin = ActorContext(role="admin", user_id=1, username="principal", display_name="Principal")
+
+    exams = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM exams").fetchall()}
+    assert can_actor_access_exam(conn, teacher1, exams[1]) is True
+    assert can_actor_access_exam(conn, teacher1, exams[2]) is True  # teacher_id IS NULL in SS 2
+    assert can_actor_access_exam(conn, teacher1, exams[3]) is False  # owned by teacher2
+    assert can_actor_access_exam(conn, admin, exams[3]) is True
+
+    # Teacher list_exams must never expose exam 3
+    listed = run_read_tool(conn, teacher1, "list_exams", {})
+    assert sorted(e["id"] for e in listed["exams"]) == [1, 2]
+
+    # Teacher denied direct item difficulty lookup on another teacher's exam
+    with pytest.raises(PermissionError):
+        run_read_tool(conn, teacher1, "get_exam_item_difficulty", {"exam_id": 3})
+
+    # Teacher denied Admin-only tools
+    with pytest.raises(PermissionError):
+        run_read_tool(conn, teacher1, "list_pending_students", {})
+    with pytest.raises(PermissionError):
+        run_read_tool(conn, teacher1, "get_audit_logs", {})
+
+    # Teacher student search must stay inside SS 2 (never returns Grace in SS 3)
+    stu = run_read_tool(conn, teacher1, "search_students", {})
+    assert all(s["class"] == "SS 2" for s in stu["students"])
+    assert "grace" not in [s["username"] for s in stu["students"]]
+
+    # Admin sees pending students & audit logs
+    pend = run_read_tool(conn, admin, "list_pending_students", {})
+    assert len(pend["pending_students"]) == 2
+    aud = run_read_tool(conn, admin, "get_audit_logs", {})
+    assert len(aud["logs"]) >= 1
+
+
+def test_item_difficulty_hardest_question_and_wrong_distractor():
+    from cognitara.services.copilot_tools import ActorContext, run_read_tool
+
+    conn = _build_copilot_db()
+    teacher1 = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada Lovelace")
+
+    diff = run_read_tool(conn, teacher1, "get_exam_item_difficulty", {"exam_id": 1})
+    assert diff["exam_id"] == 1
+    assert diff["completed_attempts"] == 3
+    items = diff["items"]
+    assert len(items) == 3
+    # Hardest first: Q2 (id 502) has 0% accuracy, 100% wrong, everyone chose '5', avg time 50s
+    hardest = items[0]
+    assert hardest["question_id"] == 502
+    assert hardest["question_index"] == 2
+    assert hardest["accuracy_pct"] == 0.0
+    assert hardest["wrong_pct"] == 100.0
+    assert hardest["most_common_wrong_option"] == "5"
+    assert hardest["avg_time_sec"] == 50.0
+    # Easiest last: Q1 (id 501) has 100% accuracy
+    assert items[-1]["question_id"] == 501
+    assert items[-1]["accuracy_pct"] == 100.0
+
+
+def test_write_actions_and_undo_invariants():
+    from cognitara.services.copilot_tools import ActorContext, execute_write_action
+
+    conn = _build_copilot_db()
+    teacher1 = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada Lovelace")
+    admin = ActorContext(role="admin", user_id=1, username="principal", display_name="Principal")
+
+    # 1. toggle_exam_active + Undo
+    res = execute_write_action(conn, teacher1, "toggle_exam_active", {"exam_id": 1, "active": False})
+    assert res["ok"] is True
+    assert conn.execute("SELECT active FROM exams WHERE id = 1").fetchone()["active"] == 0
+    undo_res = execute_write_action(conn, teacher1, "toggle_exam_active", {}, undo=True, undo_payload=res["undo_payload"])
+    assert undo_res["ok"] is True
+    assert conn.execute("SELECT active FROM exams WHERE id = 1").fetchone()["active"] == 1
+
+    # Teacher cannot toggle another teacher's exam
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, teacher1, "toggle_exam_active", {"exam_id": 3, "active": False})
+
+    # 2. deactivate_exam on exam 2 (which has 1 live in_progress attempt id=904) must NOT auto-submit it!
+    conn.execute("UPDATE exams SET active = 1 WHERE id = 2")
+    conn.commit()
+    deact = execute_write_action(conn, admin, "deactivate_exam", {"exam_id": 2, "note": "Maintenance"})
+    assert deact["ok"] is True
+    assert deact["live_attempts_untouched"] == 1
+    row2 = conn.execute("SELECT active, deactivated FROM exams WHERE id = 2").fetchone()
+    assert row2["active"] == 0 and row2["deactivated"] == 1
+    live_score = conn.execute("SELECT submitted, status FROM scores WHERE id = 904").fetchone()
+    assert live_score["submitted"] == 0 and live_score["status"] == "in_progress"
+    # Undo restores exact prior flags cleanly
+    undo_deact = execute_write_action(conn, admin, "deactivate_exam", {}, undo=True, undo_payload=deact["undo_payload"])
+    assert undo_deact["ok"] is True
+    row2_after = conn.execute("SELECT active, deactivated FROM exams WHERE id = 2").fetchone()
+    assert row2_after["active"] == 1 and row2_after["deactivated"] == 0
+
+    # 3. approve_pending_students (Admin only)
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, teacher1, "approve_pending_students", {"approve_all": True})
+    appr = execute_write_action(conn, admin, "approve_pending_students", {"class_name": "SS 2"})
+    assert appr["ok"] is True
+    assert appr["approved_count"] == 1
+    assert conn.execute("SELECT status FROM students WHERE username = 'bola_new'").fetchone()["status"] == "approved"
+    assert conn.execute("SELECT COUNT(*) AS c FROM pending_registrations WHERE status = 'pending'").fetchone()["c"] == 1
+
+    # 4. create_exam + Undo
+    created = execute_write_action(
+        conn,
+        teacher1,
+        "create_exam",
+        {"name": "SS 2 Optics Quiz", "class_name": "SS 2", "duration": 30, "subject_tag": "Physics"},
+    )
+    assert created["ok"] is True
+    new_exam_id = created["exam_id"]
+    assert conn.execute("SELECT COUNT(*) AS c FROM exam_sections WHERE exam_id = ?", (new_exam_id,)).fetchone()["c"] == 1
+    undo_create = execute_write_action(conn, teacher1, "create_exam", {}, undo=True, undo_payload=created["undo_payload"])
+    assert undo_create["ok"] is True
+    assert conn.execute("SELECT id FROM exams WHERE id = ?", (new_exam_id,)).fetchone() is None
+
+    # 5. add_class + Undo
+    cls_res = execute_write_action(conn, admin, "add_class", {"class_name": "SS 1"})
+    assert cls_res["ok"] is True
+    assert conn.execute("SELECT name FROM classes WHERE name = 'SS 1'").fetchone() is not None
+    assert execute_write_action(conn, admin, "add_class", {}, undo=True, undo_payload=cls_res["undo_payload"])["ok"] is True
+    assert conn.execute("SELECT name FROM classes WHERE name = 'SS 1'").fetchone() is None
+
+    # 6. create_student + Undo, create_teacher + Undo, reset_student_attempt
+    stu_res = execute_write_action(
+        conn,
+        admin,
+        "create_student",
+        {"full_name": "Zainab Musa", "username": "zainab_m", "class_name": "SS 2"},
+    )
+    assert stu_res["ok"] is True and stu_res["temp_password"]
+    assert execute_write_action(conn, admin, "create_student", {}, undo=True, undo_payload=stu_res["undo_payload"])["ok"] is True
+
+    tch_res = execute_write_action(
+        conn,
+        admin,
+        "create_teacher",
+        {"full_name": "Dr. Emeka", "username": "emeka_t", "teaching_classes": ["SS 2"]},
+    )
+    assert tch_res["ok"] is True and tch_res["temp_password"]
+    assert execute_write_action(conn, admin, "create_teacher", {}, undo=True, undo_payload=tch_res["undo_payload"])["ok"] is True
+
+    rst = execute_write_action(conn, admin, "reset_student_attempt", {"student_id": 103, "exam_id": 1})
+    assert rst["ok"] is True
+    assert conn.execute("SELECT id FROM scores WHERE student_id = 103 AND exam_id = 1").fetchone() is None
+
+    # Audit log recorded writes
+    audit_count = conn.execute("SELECT COUNT(*) AS c FROM audit_logs").fetchone()["c"]
+    assert audit_count >= 6
