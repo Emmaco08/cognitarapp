@@ -15,6 +15,22 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.11.3",
+    date: "December 3, 2026",
+    title: "Copilot Companion Pane (All-New AI Question Copilot Experience)",
+    summary:
+      "The AI Question Copilot has been rebuilt as a docked companion pane inspired by Microsoft 365 Copilot. It sits beside your questions instead of covering them, keeps a running conversation, and shows every proposed change as a clear before and after card that you tick, apply and undo without leaving the page.",
+    newItems: [
+      "Docked Copilot pane on Live Exam Sections, Smart Document Import and Bulk Import: your questions stay visible and update in place, with changed cards briefly highlighted after Apply.",
+      "Chat-style conversation with starter cards, a prompt menu and follow-up suggestions, plus a Stop button while Copilot is thinking.",
+      "Answer audit summary with Correct, Wrong and Unclear counts, flagged questions first and verified answers folded away.",
+    ],
+    improvedItems: [
+      "Clear before and after previews for answers, options, wording and explanations with rendered KaTeX math.",
+      "Esc closes the pane, focus stays in the message box, and the layout adapts to phones as a full-screen sheet in Light and Dark mode.",
+    ],
+  },
+  {
     version: "v2.11.2",
     date: "December 3, 2026",
     title: "Hybrid AI Question Copilot (Prompt-to-Edit, Answer Auditing, Diff Review & 1-Click Undo)",
