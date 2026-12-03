@@ -401,3 +401,229 @@ def test_write_actions_and_undo_invariants():
     # Audit log recorded writes
     audit_count = conn.execute("SELECT COUNT(*) AS c FROM audit_logs").fetchone()["c"]
     assert audit_count >= 6
+
+
+# ---------------------------------------------------------------------------
+# Task 2: 3-Tier Agent Loop, Plain-Prose Fallback, Cross-Page Question Ops & Flask NDJSON Routes
+# ---------------------------------------------------------------------------
+
+
+def test_parse_agent_step_handles_plain_prose_and_code_fences():
+    from cognitara.services.ai_agent_copilot import parse_agent_step
+
+    # Plain prose fallback (pins Review Focus #3)
+    prose = "Photosynthesis converts light energy into chemical energy ($6\\text{CO}_2 + 6\\text{H}_2\\text{O}$)."
+    s1 = parse_agent_step(prose)
+    assert s1["type"] == "final"
+    assert "Photosynthesis" in s1["reply_markdown"]
+
+    # Wrapped <think> + fenced JSON with LaTeX backslash
+    raw = '<think>need difficulty</think>\n```json\n{"type": "tool_calls", "calls": [{"tool": "get_exam_item_difficulty", "args": {"exam_id": 1}}]}\n```'
+    s2 = parse_agent_step(raw)
+    assert s2["type"] == "tool_calls"
+    assert s2["calls"][0]["tool"] == "get_exam_item_difficulty"
+
+
+def test_agent_multi_step_tool_loop_and_offline_fallback():
+    from cognitara.services.ai_agent_copilot import run_agent_copilot_stream
+    from cognitara.services.copilot_tools import ActorContext
+
+    conn = _build_copilot_db()
+    teacher1 = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada Lovelace")
+
+    call_count = {"n": 0}
+
+    def fake_llm_step(**kwargs):
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            return {
+                "provider": "nvidia",
+                "provider_label": "NVIDIA NIM",
+                "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+                "step": {"type": "tool_calls", "calls": [{"tool": "get_exam_item_difficulty", "args": {"exam_id": 1}}]},
+            }
+        # Confirm tool observation was fed back into step 2!
+        obs = kwargs.get("tool_observations") or []
+        assert any(o.get("tool") == "get_exam_item_difficulty" for o in obs)
+        return {
+            "provider": "nvidia",
+            "provider_label": "NVIDIA NIM",
+            "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "step": {
+                "type": "final",
+                "reply_markdown": "Question 2 was the most difficult (0% accuracy; every student picked **5**).",
+                "followups": ["Fix Q2 distractors"],
+            },
+        }
+
+    with patch("cognitara.services.ai_agent_copilot._call_agent_llm_step", side_effect=fake_llm_step):
+        events = list(
+            run_agent_copilot_stream(
+                conn=conn,
+                actor=teacher1,
+                message="What is the most difficult question?",
+                history=[],
+                page_context={"exam_id": 1, "page_type": "exam_results"},
+                ai_ctx={"byok_provider": "nvidia", "byok_key": "nvapi-fake"},
+            )
+        )
+
+    statuses = [e for e in events if e.get("event") == "status"]
+    dones = [e for e in events if e.get("event") == "done"]
+    assert len(statuses) >= 1
+    assert len(dones) == 1
+    payload = dones[0]["payload"]
+    assert payload["ok"] is True
+    assert "Question 2" in payload["reply_markdown"]
+    assert payload["tool_trace"][0]["tool"] == "get_exam_item_difficulty"
+
+    # Offline fallback when AI fails completely still answers hardest question locally!
+    with patch("cognitara.services.ai_agent_copilot._call_agent_llm_step", side_effect=RuntimeError("No internet")):
+        offline_events = list(
+            run_agent_copilot_stream(
+                conn=conn,
+                actor=teacher1,
+                message="What is the most difficult question?",
+                history=[],
+                page_context={"exam_id": 1},
+                ai_ctx={},
+            )
+        )
+    off_done = [e for e in offline_events if e.get("event") == "done"][0]["payload"]
+    assert off_done["ok"] is True
+    assert off_done["mode"] == "local"
+    assert "502" in json.dumps(off_done) or "2x + 6 = 14" in off_done["reply_markdown"]
+
+
+def test_agent_cross_page_question_delegation():
+    from cognitara.services.ai_agent_copilot import run_agent_copilot_stream
+    from cognitara.services.copilot_tools import ActorContext
+
+    conn = _build_copilot_db()
+    teacher1 = ActorContext(role="teacher", user_id=10, username="ada", display_name="Ada Lovelace")
+
+    def fake_delegate(**kwargs):
+        return {
+            "provider": "nvidia",
+            "provider_label": "NVIDIA NIM",
+            "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "step": {
+                "type": "delegate_question_copilot",
+                "prompt": "remove all explanations",
+                "target_mode": "live",
+                "exam_id": 1,
+            },
+        }
+
+    with patch("cognitara.services.ai_agent_copilot._call_agent_llm_step", side_effect=fake_delegate):
+        events = list(
+            run_agent_copilot_stream(
+                conn=conn,
+                actor=teacher1,
+                message="Remove all explanations from SS 2 Physics Term 1",
+                history=[],
+                page_context={"page_type": "exam_results", "exam_id": 1},
+                ai_ctx={"byok_provider": "nvidia", "byok_key": "nvapi-fake"},
+            )
+        )
+
+    payload = [e for e in events if e.get("event") == "done"][0]["payload"]
+    assert payload["ok"] is True
+    qpatch = payload["question_patch"]
+    assert qpatch is not None
+    assert qpatch["target_mode"] == "live"
+    assert qpatch["target_exam_id"] == 1
+    assert qpatch["target_section_id"] == 11
+    assert len(qpatch["ops"]) == 3
+
+
+def test_flask_copilot_routes_auth_ndjson_and_execute(tmp_path):
+    import os
+    from flask import Flask
+    from cognitara.routes.copilot import copilot_bp
+
+    db_file = tmp_path / "copilot_flask_test.db"
+    mem = _build_copilot_db()
+    disk = sqlite3.connect(str(db_file))
+    mem.backup(disk)
+    disk.close()
+    mem.close()
+
+    def _get_conn():
+        c = sqlite3.connect(str(db_file))
+        c.row_factory = sqlite3.Row
+        return c
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    app.register_blueprint(copilot_bp)
+    client = app.test_client()
+
+    with patch("cognitara.routes.copilot.get_db_connection", side_effect=_get_conn):
+        # 1. Guest rejected (401)
+        r_guest = client.post("/api/copilot/chat", json={"message": "hi"})
+        assert r_guest.status_code == 401
+
+        # 2. Student session rejected (403/401) - pins Review Focus #1
+        with client.session_transaction() as sess:
+            sess["student_id"] = 101
+            sess["role"] = "Student"
+        r_stu = client.post("/api/copilot/chat", json={"message": "give me answers"})
+        assert r_stu.status_code in (401, 403)
+        r_stu_exec = client.post("/api/copilot/execute", json={"action_type": "toggle_exam_active", "params": {"exam_id": 1}})
+        assert r_stu_exec.status_code in (401, 403)
+
+        # 3. Teacher NDJSON stream & JSON fallback
+        with client.session_transaction() as sess:
+            sess.clear()
+            sess["teacher_id"] = 10
+            sess["username"] = "ada"
+            sess["role"] = "Teacher"
+
+        with patch("cognitara.services.ai_agent_copilot._call_agent_llm_step", side_effect=RuntimeError("offline")):
+            r_nd = client.post(
+                "/api/copilot/chat",
+                json={"message": "What is the most difficult question?", "page_context": {"exam_id": 1}},
+                headers={"Accept": "application/x-ndjson"},
+            )
+            assert r_nd.status_code == 200
+            assert "application/x-ndjson" in r_nd.content_type
+            lines = [json.loads(line) for line in r_nd.get_data(as_text=True).strip().splitlines() if line.strip()]
+            assert lines[-1]["event"] == "done"
+            assert lines[-1]["payload"]["ok"] is True
+
+            r_json = client.post(
+                "/api/copilot/chat",
+                json={"message": "What is the most difficult question?", "page_context": {"exam_id": 1}},
+                headers={"Accept": "application/json"},
+            )
+            assert r_json.status_code == 200
+            assert r_json.get_json()["ok"] is True
+
+        # 4. Teacher blocked from admin-only write action (403)
+        r_forbid = client.post(
+            "/api/copilot/execute",
+            json={"action_type": "approve_pending_students", "params": {"approve_all": True}},
+        )
+        assert r_forbid.status_code == 403
+
+        # 5. Admin executes toggle_exam_active + Undo
+        with client.session_transaction() as sess:
+            sess.clear()
+            sess["admin_id"] = 1
+            sess["username"] = "principal"
+            sess["role"] = "Admin"
+
+        r_exec = client.post(
+            "/api/copilot/execute",
+            json={"action_type": "toggle_exam_active", "params": {"exam_id": 1, "active": False}},
+        )
+        assert r_exec.status_code == 200
+        j = r_exec.get_json()
+        assert j["ok"] is True and j["undo_payload"]["prev_active"] == 1
+
+        r_undo = client.post(
+            "/api/copilot/execute",
+            json={"action_type": "toggle_exam_active", "undo": True, "undo_payload": j["undo_payload"]},
+        )
+        assert r_undo.status_code == 200 and r_undo.get_json()["ok"] is True
