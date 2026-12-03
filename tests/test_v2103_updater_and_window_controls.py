@@ -28,17 +28,24 @@ UPDATER_DIST = DESKTOP_DIR / "dist" / "main" / "updater.js"
 
 def test_version_and_abi_invariants():
     pkg = json.loads((DESKTOP_DIR / "package.json").read_text(encoding="utf-8"))
-    assert pkg["version"] == "2.10.3"
+    ver = pkg["version"]
+    assert ver == "2.11.0"
 
     after_pack = (DESKTOP_DIR / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
     assert 'const ENGINE_RUNTIME_ABI = "py311-v2";' in after_pack
 
     releases_ts = (REPO_ROOT / "web" / "lib" / "releases.ts").read_text(encoding="utf-8")
-    assert 'version: "2.10.3"' in releases_ts
-    assert 'tag: "v2.10.3"' in releases_ts
+    assert f'version: "{ver}"' in releases_ts
+    assert f'tag: "v{ver}"' in releases_ts
 
     site_content = (REPO_ROOT / "web" / "lib" / "site-content.ts").read_text(encoding="utf-8")
-    assert 'version: "v2.10.3"' in site_content
+    assert f'version: "v{ver}"' in site_content
+
+    cargo_toml = (DESKTOP_DIR / "setup" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
+    assert f'version = "{ver}"' in cargo_toml
+
+    license_guard = (REPO_ROOT / "cognitara" / "security" / "license_guard.py").read_text(encoding="utf-8")
+    assert f'"app_version": "{ver}"' in license_guard
 
 
 def test_window_chrome_source_guards():

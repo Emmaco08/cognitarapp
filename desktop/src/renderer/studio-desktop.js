@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.10.3",
+    version: "2.11.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -4219,21 +4219,21 @@
     dockDismissedForKey = null;
     if (!bridge) {
       var base = state.updateState || {
-        currentVersion: "2.10.2",
-        availableVersion: "2.10.3",
-        releaseTitle: "CogniTara Studio 2.10.3",
+        currentVersion: "2.10.3",
+        availableVersion: "2.11.0",
+        releaseTitle: "CogniTara Studio 2.11.0",
         updateMode: "delta",
-        patchSizeBytes: 4.3 * 1024 * 1024
+        patchSizeBytes: 5.1 * 1024 * 1024
       };
       renderUpdateState(Object.assign({}, base, {
         status: "downloading",
         updateMode: "delta",
-        patchSizeBytes: base.patchSizeBytes || (4.3 * 1024 * 1024),
+        patchSizeBytes: base.patchSizeBytes || (5.1 * 1024 * 1024),
         autoUpdating: true,
         percent: 58.4,
         bytesPerSecond: 2.6 * 1024 * 1024,
-        transferred: 2.5 * 1024 * 1024,
-        total: base.patchSizeBytes || (4.3 * 1024 * 1024),
+        transferred: 3.0 * 1024 * 1024,
+        total: base.patchSizeBytes || (5.1 * 1024 * 1024),
         error: undefined
       }));
       return;
@@ -4268,15 +4268,15 @@
     uinstDemoTimers.forEach(clearTimeout);
     uinstDemoTimers = [];
     var base = Object.assign({
-      currentVersion: "2.10.2",
-      availableVersion: "2.10.3",
+      currentVersion: "2.10.3",
+      availableVersion: "2.11.0",
       updateMode: "delta",
-      patchSizeBytes: 4.3 * 1024 * 1024
+      patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
     var timeline = [
       [0, 10, "Preparing update...", "Checking files and verifying backup safety"],
       [550, 24, "Stopping local exam server...", "Closing active connections cleanly"],
-      [1150, 42, "Extracting delta patch...", "Unpacking 4.3 MB updated application files"],
+      [1150, 42, "Extracting delta patch...", "Unpacking 5.1 MB updated application files"],
       [1850, 68, "Verifying file integrity...", "Checking SHA-256 checksums (24 / 36 files)"],
       [2550, 88, "Applying updated files...", "Updating desktop shell without touching exam data"],
       [3250, 96, "Relaunching CogniTara Studio...", "Starting CogniTara Studio v" + base.availableVersion]
@@ -4293,12 +4293,12 @@
     });
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
-        fromVersion: base.currentVersion || "2.10.2",
-        toVersion: base.availableVersion || "2.10.3",
+        fromVersion: base.currentVersion || "2.10.3",
+        toVersion: base.availableVersion || "2.11.0",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
-        patchSizeBytes: base.patchSizeBytes || (4.3 * 1024 * 1024),
+        patchSizeBytes: base.patchSizeBytes || (5.1 * 1024 * 1024),
         completedAt: Date.now()
       });
     }, REDUCED ? 60 : 3950));
@@ -5754,12 +5754,12 @@
       if (!updParam) return;
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
-        currentVersion: "2.10.2",
-        availableVersion: "2.10.3",
-        releaseTitle: "CogniTara Studio 2.10.3",
+        currentVersion: "2.10.3",
+        availableVersion: "2.11.0",
+        releaseTitle: "CogniTara Studio 2.11.0",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
-        patchSizeBytes: 4.3 * 1024 * 1024,
+        patchSizeBytes: 5.1 * 1024 * 1024,
         forced: false
       };
       if (updParam === "downloading") {
@@ -5768,8 +5768,8 @@
           autoUpdateEnabled: true,
           percent: isNaN(customPct) ? 68.4 : customPct,
           bytesPerSecond: 2.4 * 1024 * 1024,
-          transferred: 2.9 * 1024 * 1024,
-          total: 4.3 * 1024 * 1024
+          transferred: 3.5 * 1024 * 1024,
+          total: 5.1 * 1024 * 1024
         }));
       } else if (updParam === "autoupdating") {
         state.settings.autoUpdate = true;
@@ -5779,8 +5779,8 @@
           autoUpdating: true,
           percent: isNaN(customPct) ? 58.0 : customPct,
           bytesPerSecond: 2.2 * 1024 * 1024,
-          transferred: 2.5 * 1024 * 1024,
-          total: 4.3 * 1024 * 1024
+          transferred: 3.0 * 1024 * 1024,
+          total: 5.1 * 1024 * 1024
         }));
       } else if (updParam === "reminder") {
         state.settings.autoUpdate = false;
@@ -5796,8 +5796,8 @@
           autoUpdateEnabled: false,
           percent: isNaN(customPct) ? 64.2 : customPct,
           bytesPerSecond: 2.5 * 1024 * 1024,
-          transferred: 2.8 * 1024 * 1024,
-          total: 4.3 * 1024 * 1024
+          transferred: 3.3 * 1024 * 1024,
+          total: 5.1 * 1024 * 1024
         });
         renderUpdateState(dlState);
         openUpdateReminderModal(dlState);
@@ -5805,8 +5805,8 @@
         var rdyState = Object.assign({}, baseDelta, {
           status: "downloaded",
           autoUpdateEnabled: false,
-          transferred: 4.3 * 1024 * 1024,
-          total: 4.3 * 1024 * 1024,
+          transferred: 5.1 * 1024 * 1024,
+          total: 5.1 * 1024 * 1024,
           percent: 100
         });
         renderUpdateState(rdyState);
@@ -5815,14 +5815,14 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.10.3",
-          releaseTitle: "CogniTara Studio 2.10.3 Delta Update",
+          minRequiredVersion: "2.11.0",
+          releaseTitle: "CogniTara Studio 2.11.0 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.10.3 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.11.0 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
-          transferred: isForcedDl ? 2.3 * 1024 * 1024 : 0,
-          total: isForcedDl ? 4.3 * 1024 * 1024 : 0
+          transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
+          total: isForcedDl ? 5.1 * 1024 * 1024 : 0
         }));
       } else if (updParam === "available") {
         state.settings.autoUpdate = true;
@@ -5835,8 +5835,8 @@
           status: "downloaded",
           autoUpdateEnabled: true,
           autoUpdating: true,
-          transferred: 4.3 * 1024 * 1024,
-          total: 4.3 * 1024 * 1024,
+          transferred: 5.1 * 1024 * 1024,
+          total: 5.1 * 1024 * 1024,
           percent: 100
         }));
       } else if (updParam === "installing" || updParam === "installing-elevated") {
@@ -5854,12 +5854,12 @@
         renderInstallOverlay(instState, true);
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
-          fromVersion: "2.10.2",
-          toVersion: "2.10.3",
+          fromVersion: "2.10.3",
+          toVersion: "2.11.0",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",
-          patchSizeBytes: 4.3 * 1024 * 1024,
+          patchSizeBytes: 5.1 * 1024 * 1024,
           completedAt: Date.now()
         });
       } else if (updParam === "install-error") {

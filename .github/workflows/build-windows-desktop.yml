@@ -116,6 +116,8 @@ jobs:
             tests/test_portal_merge_online.py `
             tests/test_v290_full_scale.py `
             tests/test_v210_delta_and_portal_sync.py `
+            tests/test_v2102_fixes.py `
+            tests/test_document_question_importer.py `
             -v
 
       - name: Run Rust unit tests for custom setup app
@@ -413,18 +415,18 @@ jobs:
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $patchMb = [Math]::Round((Get-Item $patchZip).Length / 1MB, 2)
           $notes = @'
-          CogniTara Studio __VER__ - Windows Startup & Updater Reliability, Clean Cloud Import Sync, Mobile Exam UI & AI Section CSV Import
+          CogniTara Studio __VER__ - Zero-Cost Smart Document-to-Questions Importer & NVIDIA Nemotron 3.5 AI Rescue
 
           ### Downloads
           - **Recommended Direct Installer (New Machines):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes.
           - **Small Differential Update Channel (Existing Installations):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Downloaded automatically inside CogniTara Studio to apply only changed app files silently in-place without re-downloading the full installer.
           - **Runtime Differential Fallback:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically when upgrading across native runtime ABI versions).
 
-          ### What's New & Fixed in __VER__
-          - **Fixed Windows Warnings & Startup Crash:** Resolved the `C:\Program` File Name Warning (PowerShell `Start-Process` space-splitting during elevated `Program Files` updates, with automatic self-healing cleanup on upgrade) and eliminated the `wsgi.py` `[Errno 22] Invalid argument` PyInstaller popup via safe stdio guards, pipe draining, and `disable_windowed_traceback=True`.
-          - **Clean Cloud-to-PC Import Sync:** Importing online exams, questions, accounts, and scores now acknowledges all delta entities and advances the cloud sync watermark using Postgres server time so pending counts reset cleanly to 0.
-          - **AI-Ready Section CSV Import & KaTeX Previews:** Upgraded per-section CSV import (offline and online) to full `/teacher/import_exam` parity with Copy AI Prompt (Gemini / ChatGPT), drag-and-drop + Paste CSV tabs, and live KaTeX 2x2 rendered previews.
-          - **Mobile Exam Room Overhaul & Reliable Auto-Updater:** Compact sticky mobile exam header with bottom-sheet Question Navigator, plus hardened in-app update discovery and Program Files delta patching (~__PATCH_MB__ MB for future releases).
+          ### What's New & Improved in __VER__
+          - **Zero-Cost Offline Smart Document Importer:** Upload Word (`.docx` with OMML math equations, bold answer detection, and embedded diagrams), digital PDF (via vendored offline `pdf.js`), Excel (`.xlsx`), CSV, TXT, or RTF directly into any exam section or the bulk Import Exam page with instant KaTeX math preview.
+          - **Multi-Provider Free AI Rescue (Scans & Photos):** Automatically extracts questions, options, sections, and KaTeX equations from scanned PDFs and phone photos via NVIDIA NIM (`Nemotron 3.5 Lightning 30B` + `Nemotron 3.5 Super VL 120B` Vision OCR with automatic failover), Google Gemini, Groq, or OpenRouter.
+          - **School BYOK AI Settings:** School admins can optionally connect their own free NVIDIA NIM, Gemini, Groq, or OpenRouter API key in School Settings (encrypted at rest) for higher rate limits and direct offline-to-cloud OCR.
+          - **Cleaner Studio Hero Card & Reliable Single-Download Delta Updates:** Removed the redundant status pill from the CogniTara Studio hero card while preserving the ~__PATCH_MB__ MB single-download delta updater and Portrait Installation Card UI.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

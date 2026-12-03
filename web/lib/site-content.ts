@@ -15,6 +15,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.11.0",
+    date: "December 3, 2026",
+    title: "Zero-Cost Smart Document-to-Questions Importer (PDF, Word, Excel, Photos) & NVIDIA Nemotron 3.5 AI Rescue",
+    summary:
+      "Teachers can now upload typed Word (.docx), digital PDF, Excel (.xlsx), CSV, TXT, RTF, scanned PDFs, or phone photos of exam papers and load every question straight into the question bank with live KaTeX math preview. Local documents parse 100% offline for free, while scans and photos use multi-provider free AI Rescue powered by NVIDIA Nemotron 3.5 Lightning & Super VL 120B, Gemini, Groq, and OpenRouter.",
+    newItems: [
+      "Zero-Cost Offline Smart Document Importer: Upload Word (.docx with OMML math equations, bold answer detection, and embedded diagrams), digital PDF (via vendored offline pdf.js), Excel (.xlsx), CSV, TXT, or RTF directly into any exam section or the bulk Import Exam page.",
+      "Multi-Provider Free AI Rescue for Scans & Photos: Automatically extracts questions, options, sections, and KaTeX formulas from scanned PDFs and phone photos using NVIDIA NIM (Nemotron 3.5 Lightning 30B + Super VL 120B Vision OCR), Google Gemini, Groq, or OpenRouter.",
+      "Optional School BYOK AI Settings: School admins can connect their own free NVIDIA NIM, Gemini, Groq, or OpenRouter API key in School Settings (encrypted at rest) for higher rate limits and direct offline-to-cloud OCR.",
+    ],
+    improvedItems: [
+      "Upgraded NVIDIA NIM defaults to live Nemotron 3.5 Lightning 30B (text) and Nemotron 3.5 Super VL 120B (vision OCR) with automatic failover to Nemotron 3 Nano Omni 30B and Bolt E4B, plus 3-5x faster extraction via non-thinking JSON mode and LaTeX-safe JSON repair.",
+      "Cleaned up the CogniTara Studio Desktop server hero card by removing the redundant status pill for a calmer, more focused workspace.",
+    ],
+    fixedItems: [
+      "Fixed NVIDIA NIM HTTP 404 errors caused by retired NVIDIA catalog endpoints by automatically remapping legacy model IDs to live Nemotron 3.5 models across web, cloud portal, and offline Studio.",
+    ],
+  },
+  {
     version: "v2.10.3",
     date: "November 30, 2026",
     title: "True Single-Download Delta Updater, Redesigned Update UI, Portrait Installation Card & Reliable Window Controls",
