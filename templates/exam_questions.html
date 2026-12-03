@@ -807,8 +807,8 @@
             </div>
             <div class="eq-head__actions">
                 <a href="/teacher/exam/{{ section.exam_id }}/settings" class="btn-back"><i class="fas fa-arrow-left"></i> Back to Settings</a>
-                <button type="button" class="btn-secondary-eq" id="openLiveAiCopilotBtn" onclick="openLiveAiCopilot()">
-                    <i class="fas fa-magic"></i> AI Copilot
+                <button type="button" class="btn-secondary-eq ct-cop-headbtn" id="openLiveAiCopilotBtn" onclick="openLiveAiCopilot()">
+                    <svg class="ct-cop-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.3L19 10.2l-5.1 1.9L12 17.4l-1.9-5.3L5 10.2l5.1-1.9L12 3z"/><path d="M19 3l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/></svg> Copilot
                 </button>
                 <button type="button" class="btn-secondary-eq" onclick="openCsvModal()">
                     <i class="fas fa-file-import"></i> Smart Import (PDF / Word / CSV)
@@ -1533,20 +1533,59 @@
 
         var secCopilotCtrl = null;
 
+        async function syncLiveQuestionsDom(meta) {
+            meta = meta || {};
+            try {
+                const resp = await fetch(window.location.href, { headers: { 'Accept': 'text/html' }, cache: 'no-store' });
+                if (!resp.ok) throw new Error('reload failed');
+                const html = await resp.text();
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const freshList = doc.getElementById('questionsList');
+                const freshCount = doc.getElementById('liveQuestionCount');
+                const list = document.getElementById('questionsList');
+                const cnt = document.getElementById('liveQuestionCount');
+                if (!freshList || !list) throw new Error('missing list');
+                list.innerHTML = freshList.innerHTML;
+                if (cnt && freshCount) cnt.textContent = freshCount.textContent;
+                if (typeof renderMathInElement !== 'undefined') {
+                    renderMathInElement(list, {
+                        delimiters: [
+                            {left: '$$', right: '$$', display: true},
+                            {left: '$', right: '$', display: false},
+                            {left: '\\(', right: '\\)', display: false},
+                            {left: '\\[', right: '\\]', display: true}
+                        ],
+                        throwOnError: false
+                    });
+                }
+                const cards = Array.from(list.querySelectorAll('.question-card[data-question-id]'));
+                const ids = (meta.updatedIds || []).map(String);
+                let flash = cards.filter(c => ids.indexOf(String(c.getAttribute('data-question-id'))) !== -1);
+                if (meta.added) flash = flash.concat(cards.slice(-meta.added));
+                flash.forEach(c => {
+                    c.style.animation = 'none';
+                    void c.offsetWidth;
+                    c.style.animation = 'ct-cop-flash 1400ms ease-out 1';
+                    c.classList.add('ct-cop-flash');
+                });
+                if (flash[0]) flash[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } catch (err) {
+                window.location.reload();
+            }
+        }
+
         function openLiveAiCopilot() {
             if (!window.CogniTaraAiCopilot) return;
             window.CogniTaraAiCopilot.openSavedModal({
                 sectionId: {{ section.id }},
                 sectionName: {{ section.section_name|tojson }},
                 examName: '',
-                onApplied: function(freshList) {
+                onApplied: function(freshList, meta) {
                     var cnt = document.getElementById('liveQuestionCount');
                     if (cnt && Array.isArray(freshList)) {
                         cnt.textContent = freshList.length + (freshList.length === 1 ? ' question' : ' questions');
                     }
-                },
-                onCloseAfterMutation: function() {
-                    window.location.reload();
+                    syncLiveQuestionsDom(meta);
                 }
             });
         }

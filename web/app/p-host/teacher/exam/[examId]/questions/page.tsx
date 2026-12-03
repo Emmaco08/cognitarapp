@@ -520,10 +520,11 @@ function TeacherExamQuestionsInner() {
               <button
                 type="button"
                 className="es-btn es-btn--secondary"
-                onClick={() => setCopilotOpen(true)}
+                aria-pressed={copilotOpen}
+                onClick={() => setCopilotOpen((v) => !v)}
               >
                 <CtIco name="i-sparkle" className="ct-ico--sm" />
-                AI Copilot
+                Copilot
               </button>
               <button
                 type="button"
@@ -622,7 +623,7 @@ function TeacherExamQuestionsInner() {
                     onClick={() => setCopilotOpen(true)}
                   >
                     <CtIco name="i-sparkle" className="ct-ico--sm" />
-                    AI Copilot
+                    Copilot
                   </button>
                   <button
                     type="button"
