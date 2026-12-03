@@ -15,6 +15,23 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.12.0",
+    date: "December 3, 2026",
+    title: "Global Agentic Copilot (All Pages, Live Analytics, Admin & Teacher Tasks, Gemini Monochrome UI)",
+    summary:
+      "CogniTara Copilot is now available on every Teacher and Admin page across both Offline Studio and the Online Cloud Portal from a single animated Prism Star button in the top bar (Ctrl+J / Cmd+J). Ask general questions, analyze live exam results and item difficulty ('What was the most difficult question?'), edit exam banks across pages, or confirm Admin and Teacher actions with 1-click Undo inside a calm, Gemini-inspired monochrome workspace.",
+    newItems: [
+      "Global Copilot topbar button with bespoke animated 4-state Prism Star emblem on all Teacher and Admin screens (strictly excluded from Student and Exam pages), with docked 420px and expandable 680px wide modes plus a full-screen mobile sheet.",
+      "General AI chat and live school analytics with 13 read-only tools: ask about the hardest questions, top wrong distractors, exam score distributions, student profiles, class analytics, warning logs, pending approvals, and active attempts with formatted Markdown tables and KaTeX math.",
+      "14 confirmed Agentic Admin and Teacher write actions (approve pending students, toggle exam activation, release results, create exams, pause or resume attempts, update school settings, add teachers, students, or classes, and cross-page question edits) with clear confirmation cards, strict Teacher RBAC, and atomic 1-click Undo.",
+    ],
+    improvedItems: [
+      "Live NDJSON tool-progress streaming, persistent conversation threads across Admin PJAX and Online Cloud Portal route transitions, and honorific-aware personal greetings.",
+      "Calm Gemini-inspired monochrome Light and Dark interface with max 3 context-aware starters, sculptural pill composer, and compact docked topbar layout.",
+      "Ships as a tiny ~4.8 MB delta patch for existing v2.11.x Studio installations with unchanged Python runtime ABI (py311-v2).",
+    ],
+  },
+  {
     version: "v2.11.3",
     date: "December 3, 2026",
     title: "Copilot Companion Pane (All-New AI Question Copilot Experience)",
