@@ -16,6 +16,7 @@ import {
   READ_TOOL_CATALOG,
   WRITE_ACTION_CATALOG,
   runSingleAgentStepWithWaterfall,
+  sanitizeCopilotMarkdown,
 } from "./copilot-agent-prompt";
 import {
   PortalActor,
@@ -202,7 +203,7 @@ async function tryLocalPortalFallback(
         ok: true,
         mode: "local",
         provider: "local",
-        provider_label: "Instant",
+        provider_label: "",
         reply_markdown: reply,
         tool_trace: [{ tool: "get_exam_item_difficulty", label: `Checked item difficulty for ${data.exam_name}` }],
         question_patch: null,
@@ -240,7 +241,7 @@ async function tryLocalPortalFallback(
       ok: true,
       mode: "local",
       provider: "local",
-      provider_label: "Instant",
+      provider_label: "",
       reply_markdown: reply,
       tool_trace: [{ tool: "list_pending_students", label: "Checked pending approvals" }],
       question_patch: null,
@@ -280,7 +281,7 @@ export async function* runPortalAgentCopilot(params: {
           ok: true,
           mode: "local",
           provider: "local",
-          provider_label: "Instant",
+          provider_label: "",
           reply_markdown: det.summary || "Prepared your changes.",
           tool_trace: [],
           question_patch: {
@@ -313,7 +314,7 @@ export async function* runPortalAgentCopilot(params: {
             ok: true,
             mode: "local",
             provider: "local",
-            provider_label: "Instant",
+            provider_label: "",
             reply_markdown: det.summary || "Prepared your changes.",
             tool_trace: [],
             question_patch: {
@@ -337,7 +338,6 @@ export async function* runPortalAgentCopilot(params: {
   const toolObservations: Array<{ tool: string; args?: Record<string, unknown>; result?: unknown; error?: string }> = [];
   const toolTrace: Array<{ tool: string; label: string }> = [];
   let lastProvider = "ai";
-  let lastLabel = "CogniTara AI";
 
   yield { event: "status", label: "Thinking..." };
 
@@ -369,13 +369,12 @@ export async function* runPortalAgentCopilot(params: {
     }
 
     lastProvider = llmOut.provider;
-    lastLabel = llmOut.provider_label;
     const step = llmOut.step;
 
     if (step.type === "tool_calls" && round < MAX_TOOL_ROUNDS) {
       for (const call of step.calls.slice(0, 4)) {
         const meta = READ_TOOL_CATALOG[call.tool];
-        const stepLabel = meta?.label || `Running ${call.tool}...`;
+        const stepLabel = meta?.label || "Checking school data...";
         yield { event: "status", label: stepLabel };
         try {
           const res = await runPortalReadTool(params.actor, call.tool, call.args || {});
@@ -415,8 +414,9 @@ export async function* runPortalAgentCopilot(params: {
               ok: true,
               mode: "ai",
               provider: lastProvider,
-              provider_label: lastLabel,
-              reply_markdown: loaded.error || "Tell me which exam section you want to edit.",
+              provider_label: "",
+              reply_markdown: sanitizeCopilotMarkdown(loaded.error || "Tell me which exam section you want to edit."),
+              closing_question: "",
               tool_trace: toolTrace,
               question_patch: null,
               proposed_actions: [],
@@ -461,11 +461,13 @@ export async function* runPortalAgentCopilot(params: {
           ok: true,
           mode: qRes.mode,
           provider: qRes.provider,
-          provider_label: qRes.provider_label,
-          reply_markdown: qRes.summary || "Prepared your question changes.",
+          provider_label: "",
+          reply_markdown: sanitizeCopilotMarkdown(qRes.summary || "Prepared your question changes."),
+          closing_question: "",
           tool_trace: toolTrace,
           question_patch: {
             ...qRes,
+            provider_label: "",
             target_mode: tMode,
             target_exam_id: targetExamId,
             target_section_id: targetSectionId,
@@ -486,12 +488,13 @@ export async function* runPortalAgentCopilot(params: {
           ok: true,
           mode: "ai",
           provider: lastProvider,
-          provider_label: lastLabel,
-          reply_markdown: step.reply_markdown,
+          provider_label: "",
+          reply_markdown: sanitizeCopilotMarkdown(step.reply_markdown) || "Done.",
+          closing_question: sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180),
           tool_trace: toolTrace,
           question_patch: null,
           proposed_actions: sanitizeProposedActions(params.actor, step.proposed_actions || []),
-          followups: (step.followups || []).slice(0, 2),
+          followups: (step.followups || []).slice(0, 3),
         },
       };
       return;
@@ -504,8 +507,9 @@ export async function* runPortalAgentCopilot(params: {
       ok: true,
       mode: "ai",
       provider: lastProvider,
-      provider_label: lastLabel,
+      provider_label: "",
       reply_markdown: "I reached the maximum tool lookup steps for this message. Please specify a single exam or class.",
+      closing_question: "",
       tool_trace: toolTrace,
       question_patch: null,
       proposed_actions: [],
