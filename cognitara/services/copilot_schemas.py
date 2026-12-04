@@ -832,11 +832,11 @@ _NEW_EXAM_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 _HISTORY_CREATED_EXAM_RE = re.compile(
-    r"Created\s+exam\s+['\"]([^'\"]{2,90})['\"](?:\s*\(ID\s*#?(\d+))?",
+    r"Created\s+(?:exam\s+)?['\"]([^'\"]{2,90})['\"](?:[^\n]{0,40}\(ID\s*#?(\d+))?",
     re.IGNORECASE,
 )
 _HISTORY_DUPLICATED_EXAM_RE = re.compile(
-    r"Duplicated\s+exam[^'\"]*['\"]([^'\"]{2,90})['\"](?:\s*\(ID\s*#?(\d+))?",
+    r"Duplicated\s+(?:exam\s+)?[^\n]{0,80}?(?:as|into)\s+['\"]([^'\"]{2,90})['\"](?:[^\n]{0,40}\(ID\s*#?(\d+))?",
     re.IGNORECASE,
 )
 _SECRET_PATTERNS: Tuple[Tuple[re.Pattern, str], ...] = (

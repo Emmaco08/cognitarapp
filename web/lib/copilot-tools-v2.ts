@@ -874,6 +874,11 @@ export async function executePortalV2WriteAction(
     return {
       ok: true,
       exam_id: newEid,
+      section_id: defaultSec ?? null,
+      created_exam_id: newEid,
+      created_exam_name: newName,
+      created_section_id: defaultSec ?? null,
+      created_section_name: "Section A",
       copied_questions: (srcQs as any[]).length,
       href: actor.role === "admin" ? "/admin/exams-management" : `/teacher/exam/${newEid}/questions`,
       message: `Duplicated '${src.name}' as '${newName}' (${targetCls}, ${(srcQs as any[]).length} question(s), inactive).`,

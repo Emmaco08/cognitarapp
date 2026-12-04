@@ -58,12 +58,14 @@ export async function POST(req: NextRequest) {
   }
 
   const feedback = String(body.feedback || "").trim().toLowerCase();
+  const reasons = Array.isArray(body.reasons) ? body.reasons.map((x) => String(x || "")) : [];
+  const comment = String(body.comment || "");
   try {
-    const ok = await updatePortalMessageFeedback(actor, messageId, feedback);
-    if (!ok) {
+    const res = await updatePortalMessageFeedback(actor, messageId, feedback, { reasons, comment });
+    if (!res.ok) {
       return NextResponse.json({ ok: false, error: "not_found", message: "Message not found." }, { status: 404 });
     }
-    return NextResponse.json({ ok: true }, { status: 200 });
+    return NextResponse.json({ ok: true, revision: res.message?.revision ?? 1 }, { status: 200 });
   } catch (err: any) {
     return NextResponse.json({ ok: false, message: String(err?.message || "Invalid feedback.") }, { status: 400 });
   }

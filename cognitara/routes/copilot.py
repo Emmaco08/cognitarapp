@@ -31,6 +31,7 @@ from cognitara.services.copilot_history import (
     delete_thread,
     get_thread_with_messages,
     list_threads,
+    load_thread_history_for_agent,
     update_message_card_state,
     update_message_feedback,
     update_thread,
@@ -266,8 +267,10 @@ def api_copilot_feedback():
                 return jsonify({"ok": False, "error": "not_found", "message": "Message card not found."}), 404
             return jsonify({"ok": True}), 200
         feedback = str(body.get("feedback") or "").strip().lower()
+        reasons = body.get("reasons") if isinstance(body.get("reasons"), list) else []
+        comment = str(body.get("comment") or "")
         try:
-            ok = update_message_feedback(conn, actor, message_id, feedback)
+            ok = update_message_feedback(conn, actor, message_id, feedback, reasons=reasons, comment=comment)
         except ValueError as ve:
             return jsonify({"ok": False, "message": str(ve)}), 400
         if not ok:
@@ -351,7 +354,7 @@ def api_copilot_chat():
     message = str(body.get("message") or "").strip()[:1500]
     if not message and validated_atts["attachments"]:
         message = "Extract questions from the attached file."
-    history = body.get("history") if isinstance(body.get("history"), list) else []
+    client_history = body.get("history") if isinstance(body.get("history"), list) else []
     page_context = dict(body.get("page_context")) if isinstance(body.get("page_context"), dict) else {}
     page_context.setdefault("platform", "offline")
     req_thread_id = str(body.get("thread_id") or "").strip()
@@ -363,11 +366,18 @@ def api_copilot_chat():
 
     # Strict ownership check before invoking the agent if thread_id is provided
     verified_thread = None
+    history = client_history[-20:]
     if req_thread_id:
         verified_thread = verify_thread_owner(conn, actor, req_thread_id)
         if not verified_thread:
             conn.close()
             return jsonify({"ok": False, "error": "not_found", "message": "Conversation thread not found."}), 404
+        try:
+            server_hist = load_thread_history_for_agent(conn, actor, verified_thread["id"], limit=10)
+            if server_hist:
+                history = server_hist
+        except Exception:
+            pass
 
     from cognitara.routes.teacher import _get_offline_ai_context
 
@@ -391,6 +401,7 @@ def api_copilot_chat():
             payload["thread_id"] = saved["thread_id"]
             payload["thread_title"] = saved["thread_title"]
             payload["message_id"] = saved["id"]
+            payload["revision"] = saved.get("revision", 1)
         except Exception:
             pass
         return payload
@@ -483,6 +494,11 @@ def api_copilot_execute():
         result = execute_write_action(conn, actor, action_type, params, undo=undo, undo_payload=undo_payload)
         if message_id and isinstance(result, dict) and result.get("ok"):
             try:
+                result_meta = {
+                    k: result[k]
+                    for k in ("created_exam_id", "created_exam_name", "created_section_id", "created_section_name")
+                    if result.get(k) not in (None, "")
+                }
                 update_message_card_state(
                     conn,
                     actor,
@@ -491,6 +507,7 @@ def api_copilot_execute():
                     state="undone" if undo else "applied",
                     action_index=action_index,
                     message=str(result.get("message") or ""),
+                    result_meta=result_meta or None,
                 )
             except Exception:
                 pass

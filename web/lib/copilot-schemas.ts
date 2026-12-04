@@ -820,8 +820,8 @@ const ANAPHORIC_EXAM_RE =
   /\b(?:the\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:told\s+you\s+to\s+create|created|made|set\s+up|asked\s+(?:you\s+)?to\s+create)|(?:recently|newly|just)\s+created\s+exam|that\s+(?:new\s+)?exam|this\s+(?:new\s+)?exam|the\s+new\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:created|made)|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+(?:into|to|in)\s+it\b|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+there\b)/i;
 const EXPLICIT_NEW_EXAM_RE = /\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+exam\b|\bto\s+(?:a\s+)?new\s+exam\b/i;
 const NEW_EXAM_NAME_RE = /\b(?:create|make|start)\s+(?:a\s+)?new\s+exam\s+(?:called|named|titled)\s+['"]?([^'",.!?\n]{2,80})/i;
-const HISTORY_CREATED_EXAM_RE = /Created\s+exam\s+['"]([^'"]{2,90})['"](?:\s*\(ID\s*#?(\d+))?/i;
-const HISTORY_DUPLICATED_EXAM_RE = /Duplicated\s+exam[^'"]*['"]([^'"]{2,90})['"](?:\s*\(ID\s*#?(\d+))?/i;
+const HISTORY_CREATED_EXAM_RE = /Created\s+(?:exam\s+)?['"]([^'"]{2,90})['"](?:[^\n]{0,40}\(ID\s*#?(\d+))?/i;
+const HISTORY_DUPLICATED_EXAM_RE = /Duplicated\s+(?:exam\s+)?[^\n]{0,80}?(?:as|into)\s+['"]([^'"]{2,90})['"](?:[^\n]{0,40}\(ID\s*#?(\d+))?/i;
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/data:[a-zA-Z0-9/+.-]+;base64,[A-Za-z0-9+/=\s]{16,}/gi, "[attachment-redacted]"],

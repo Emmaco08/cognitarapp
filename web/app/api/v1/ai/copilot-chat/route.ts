@@ -247,7 +247,7 @@ export async function POST(req: NextRequest) {
         ? (body.page_context as Record<string, unknown>)
         : {};
     const history = Array.isArray(body.history)
-      ? (body.history as Array<{ role: string; content: string }>).slice(-10)
+      ? (body.history as Array<{ role: string; content: string }>).slice(-20)
       : [];
     const toolObservations: ToolObservation[] = Array.isArray(body.tool_observations)
       ? (body.tool_observations as Array<Record<string, unknown>>).slice(0, 20).map((o) => ({

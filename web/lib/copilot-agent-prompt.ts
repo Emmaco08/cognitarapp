@@ -1242,8 +1242,8 @@ export async function runSingleAgentStepWithWaterfall(params: {
   );
 
   const history: Array<{ role: "user" | "assistant"; content: string }> = [];
-  for (const h of (params.history || []).slice(-10)) {
-    const content = String(h?.content || "").trim().slice(0, 1200);
+  for (const h of (params.history || []).slice(-20)) {
+    const content = String(h?.content || "").trim().slice(0, 1400);
     if (!content) continue;
     history.push({
       role: h?.role === "assistant" ? "assistant" : "user",

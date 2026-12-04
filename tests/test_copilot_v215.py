@@ -191,3 +191,290 @@ def test_sanitize_feedback_text_strips_base64_and_secrets():
     assert "gsk_abcdef" not in cleaned
     assert "SuperSecret123" not in cleaned
     assert len(cleaned) <= 240
+
+
+# ---------------------------------------------------------------------------
+# Task 2: Multi-Turn Action Memory, Revision Bump, Smart Titles & Upload Target
+# ---------------------------------------------------------------------------
+
+
+def _make_v215_db(tmp_path):
+    import sqlite3
+
+    db_path = tmp_path / "v215_test.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE admins (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT, full_name TEXT DEFAULT ''
+        );
+        CREATE TABLE teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT,
+            class TEXT DEFAULT '', classes TEXT DEFAULT '', teaching_classes TEXT DEFAULT '',
+            class_teacher_of TEXT DEFAULT '', full_name TEXT DEFAULT ''
+        );
+        CREATE TABLE teacher_classes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id INTEGER NOT NULL,
+            class_name TEXT NOT NULL, specialisation TEXT DEFAULT 'General'
+        );
+        CREATE TABLE students (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT,
+            class TEXT, status TEXT DEFAULT 'approved', email TEXT DEFAULT '',
+            full_name TEXT DEFAULT '', specialisation TEXT DEFAULT 'General'
+        );
+        CREATE TABLE exams (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, class TEXT, duration INTEGER DEFAULT 30,
+            active INTEGER DEFAULT 0, teacher_id INTEGER, specialisation TEXT DEFAULT 'General',
+            subject_tag TEXT DEFAULT 'General', specialisation_tag TEXT DEFAULT 'General',
+            max_warnings INTEGER DEFAULT 5, calculator_type TEXT DEFAULT 'none',
+            deactivated INTEGER DEFAULT 0, results_released INTEGER DEFAULT 1,
+            result_release_policy TEXT DEFAULT 'inherit'
+        );
+        CREATE TABLE exam_sections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, section_name TEXT NOT NULL,
+            questions_to_show INTEGER DEFAULT 0, randomize INTEGER DEFAULT 1,
+            section_order INTEGER DEFAULT 0, active INTEGER DEFAULT 1
+        );
+        CREATE TABLE questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER, section_id INTEGER,
+            question TEXT, option1 TEXT, option2 TEXT, option3 TEXT, option4 TEXT,
+            answer TEXT, explanation TEXT DEFAULT '', display_order INTEGER DEFAULT 0,
+            mandatory INTEGER DEFAULT 0, image_data TEXT DEFAULT ''
+        );
+        CREATE TABLE scores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER, exam_id INTEGER,
+            score INTEGER DEFAULT 0, total INTEGER DEFAULT 0, submitted INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'completed', percentage REAL DEFAULT 0.0, warnings_count INTEGER DEFAULT 0
+        );
+        CREATE TABLE audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_role TEXT, username TEXT, action TEXT,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE school_settings (
+            id INTEGER PRIMARY KEY, school_name TEXT DEFAULT 'Maitrebuilder School',
+            academic_session TEXT DEFAULT '2026/2027', current_term TEXT DEFAULT 'First Term',
+            allow_teacher_release INTEGER DEFAULT 1, allow_student_review INTEGER DEFAULT 1
+        );
+        CREATE TABLE classes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, display_order INTEGER DEFAULT 0
+        );
+        """
+    )
+    conn.execute("INSERT OR IGNORE INTO school_settings (id, school_name) VALUES (1, 'Maitrebuilder School')")
+    conn.execute("INSERT OR IGNORE INTO classes (name, display_order) VALUES ('Grade 11', 1)")
+    conn.execute(
+        "INSERT INTO teachers (username, password, class, classes, teaching_classes, class_teacher_of, full_name) "
+        "VALUES ('makinde', 'hash', 'Grade 11', 'Grade 11', 'Grade 11', 'Grade 11', 'Mrs Makinde')"
+    )
+    tid = int(conn.execute("SELECT id FROM teachers WHERE username = 'makinde'").fetchone()["id"])
+    conn.execute("INSERT INTO teacher_classes (teacher_id, class_name) VALUES (?, 'Grade 11')", (tid,))
+    conn.execute("INSERT INTO admins (username, password, full_name) VALUES ('principal', 'hash', 'Dr. Okafor')")
+    aid = int(conn.execute("SELECT id FROM admins WHERE username = 'principal'").fetchone()["id"])
+    conn.commit()
+    return conn, tid, aid
+
+
+def test_create_exam_returns_created_ids_and_upload_targets_it_from_history(tmp_path):
+    from cognitara.services.copilot_tools import ActorContext, execute_write_action
+    from cognitara.services.copilot_history import (
+        append_or_replace_message,
+        create_thread,
+        load_thread_history_for_agent,
+        update_message_card_state,
+    )
+    from cognitara.services.ai_agent_copilot import run_agent_copilot_stream
+
+    conn, tid, _ = _make_v215_db(tmp_path)
+    actor = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+
+    res = execute_write_action(
+        conn,
+        actor,
+        "create_exam",
+        {"name": "CogniTara", "class_name": "Grade 11", "duration": 45, "subject_tag": "Chemistry"},
+    )
+    assert res["ok"] is True
+    assert res["created_exam_id"] == res["exam_id"]
+    assert res["created_exam_name"] == "CogniTara"
+    assert res["created_section_id"] == res["section_id"]
+    assert res["created_section_name"] == "Section A"
+
+    th = create_thread(conn, actor, title="New conversation")
+    saved = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="Create an exam called CogniTara for Grade 11",
+        payload={
+            "reply_markdown": "I staged an exam creation card for **CogniTara**.",
+            "thread_title": "CogniTara Exam Creation",
+            "proposed_actions": [
+                {
+                    "action_type": "create_exam",
+                    "title": "Create exam CogniTara",
+                    "params": {"name": "CogniTara", "class_name": "Grade 11"},
+                }
+            ],
+            "followups": [],
+        },
+    )
+    update_message_card_state(
+        conn,
+        actor,
+        saved["id"],
+        card_kind="action",
+        state="applied",
+        action_index=0,
+        message=f"Created exam 'CogniTara' (ID {res['created_exam_id']}, Section A).",
+    )
+
+    hist = load_thread_history_for_agent(conn, actor, th["id"], limit=10)
+    assert len(hist) >= 2
+    assert "Created exam 'CogniTara'" in hist[-1]["content"]
+
+    local_qs = [
+        {
+            "question": "What is the atomic number of Carbon?",
+            "option1": "4",
+            "option2": "6",
+            "option3": "8",
+            "option4": "12",
+            "answer": "B",
+            "explanation": "Carbon has 6 protons.",
+        }
+    ]
+    csv_att = {
+        "kind": "document",
+        "filename": "1000362901.csv",
+        "mime_type": "text/csv",
+        "needs_ai_rescue": False,
+    }
+    validated_atts = {
+        "attachments": [csv_att],
+        "images": [],
+        "combined_text": "",
+        "local_questions": local_qs,
+        "meta": [{"filename": "1000362901.csv", "kind": "document"}],
+    }
+    done = None
+    for ev in run_agent_copilot_stream(
+        conn=conn,
+        actor=actor,
+        message="Add these questions to the exam i just told you to create",
+        history=hist,
+        page_context={"route": "/teacher", "page_type": "dashboard"},
+        ai_ctx={},
+        validated_attachments=validated_atts,
+    ):
+        if ev.get("event") == "done":
+            done = ev["payload"]
+
+    assert done is not None and done["ok"] is True
+    patch = done["question_patch"]
+    assert patch["target_exam_id"] == res["created_exam_id"]
+    assert patch["exam_name"] == "CogniTara"
+    assert patch["target_section_id"] == res["created_section_id"]
+    assert "or create a new exam" not in done["reply_markdown"].lower()
+    assert "cognitara" in done["reply_markdown"].lower()
+    assert done["followup_mode"] in ("cards", "yes_no")
+    assert 1 <= len(done["followups"]) <= 2
+    assert all("daily briefing" not in (f["label"] if isinstance(f, dict) else str(f)).lower() for f in done["followups"])
+    conn.close()
+
+
+def test_greeting_first_title_auto_upgrades_on_turn_two_unless_locked(tmp_path):
+    from cognitara.services.copilot_tools import ActorContext
+    from cognitara.services.copilot_history import (
+        append_or_replace_message,
+        create_thread,
+        get_thread_with_messages,
+        rename_thread,
+    )
+
+    conn, tid, _ = _make_v215_db(tmp_path)
+    actor = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+    th = create_thread(conn, actor, title="New conversation")
+
+    s1 = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="hi",
+        payload={"reply_markdown": "Hello Mrs Makinde! How can I help?", "thread_title": "hi", "followups": []},
+    )
+    assert s1["thread_title"] == "General conversation"
+
+    s2 = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="who is ronaldo",
+        payload={
+            "reply_markdown": "Cristiano Ronaldo is a Portuguese footballer.",
+            "thread_title": "Cristiano Ronaldo Career Overview",
+            "followup_mode": "cards",
+            "followups": [
+                {"label": "Explore Ronaldo's trophies", "prompt": "Explore Ronaldo's trophies"},
+                {"label": "Compare Ronaldo and Messi", "prompt": "Compare Ronaldo and Messi"},
+            ],
+        },
+    )
+    assert s2["thread_title"] == "Cristiano Ronaldo Career Overview"
+
+    assert rename_thread(conn, actor, th["id"], "My Custom Football Chat") is True
+    s3 = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="what about his goals?",
+        payload={"reply_markdown": "Over 900 career goals.", "thread_title": "Should Not Overwrite", "followups": []},
+    )
+    assert s3["thread_title"] == "My Custom Football Chat"
+    loaded = get_thread_with_messages(conn, actor, th["id"])
+    assert loaded["thread"]["title"] == "My Custom Football Chat"
+    assert loaded["messages"][1]["followup_mode"] == "cards"
+    conn.close()
+
+
+def test_regenerate_increments_revision_and_resets_feedback(tmp_path):
+    from cognitara.services.copilot_tools import ActorContext
+    from cognitara.services.copilot_history import (
+        append_or_replace_message,
+        create_thread,
+        get_thread_with_messages,
+        update_message_feedback,
+    )
+
+    conn, tid, _ = _make_v215_db(tmp_path)
+    actor = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+    th = create_thread(conn, actor)
+    s1 = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="Explain Newton's first law",
+        payload={"reply_markdown": "First answer.", "thread_title": "Newton's First Law", "followups": []},
+    )
+    assert s1["revision"] == 1
+    assert update_message_feedback(
+        conn, actor, s1["id"], "down", reasons=["wrong_answer"], comment="Too brief"
+    ) is True
+
+    s2 = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="Explain Newton's first law",
+        payload={"reply_markdown": "Improved answer.", "followups": []},
+        replace_message_id=s1["id"],
+    )
+    assert s2["id"] == s1["id"]
+    assert s2["revision"] == 2
+    loaded = get_thread_with_messages(conn, actor, th["id"])
+    msg = loaded["messages"][0]
+    assert msg["revision"] == 2
+    assert msg["feedback"] == ""
+    assert msg["feedback_reasons"] == []
+    assert msg["feedback_comment"] == ""
+    conn.close()

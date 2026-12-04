@@ -491,7 +491,73 @@ async function runTask4Tests(
     assert.equal(doneGen.question_patch?.target_exam_id, 11);
     assert.equal(doneGen.question_patch?.ops?.length, 1);
     assert.equal(doneGen.question_patch?.ops?.[0]?.op, "add");
-    assert.ok(doneGen.followups.length >= 2);
+    assert.ok(doneGen.followups.length >= 1 && doneGen.followups.length <= 2);
+
+    // 5. v2.15.0 Task 2: Upload with anaphoric prompt resolves recently created exam from history
+    const doneUpload = await collect(
+      runPortalAgentCopilot({
+        actor: teacher,
+        message: "Add these questions to the exam i just told you to create",
+        history: [
+          { role: "user", content: "Create an exam called CogniTara for Grade 11" },
+          { role: "assistant", content: "Done.\n[Completed action: create_exam -> Created exam 'CogniTara' (ID 100042, Section A)]" },
+        ],
+        pageContext: { route: "/teacher", platform: "online" },
+        pool: [],
+        validatedAttachments: {
+          attachments: [
+            {
+              kind: "document",
+              filename: "chem.csv",
+              mime_type: "text/csv",
+              size_bytes: 120,
+              needs_ai_rescue: false,
+            } as any,
+          ],
+          images: [],
+          combinedText: "",
+          localQuestions: [
+            {
+              question: "Atomic number of Carbon?",
+              option1: "4",
+              option2: "6",
+              option3: "8",
+              option4: "12",
+              answer: "B",
+              explanation: "Carbon has 6 protons.",
+            },
+          ],
+        },
+        testOverrides: {
+          buildActorProfile: async () => ({
+            display_name: "Mrs Makinde",
+            username: "makinde",
+            role: "teacher",
+            school_name: "Maitrebuilder",
+            current_term: "First Term",
+            academic_session: "2026/2027",
+            assigned_classes: ["Grade 11"],
+            form_class: "Grade 11",
+            subjects: ["Chemistry"],
+            exam_count: 2,
+            active_exam_count: 0,
+            pending_approvals_count: 0,
+            accessible_exams: [
+              { id: 11, name: "Older Exam", class_name: "Grade 11", subject_tag: "Chemistry", active: false, sections: [{ id: 101, name: "Section A" }] },
+              { id: 100042, name: "CogniTara", class_name: "Grade 11", subject_tag: "Chemistry", active: false, sections: [{ id: 300042, name: "Section A" }] },
+            ],
+          }),
+        },
+      })
+    );
+    assert.equal(doneUpload.ok, true);
+    assert.equal(doneUpload.question_patch?.target_exam_id, 100042);
+    assert.equal(doneUpload.question_patch?.exam_name, "CogniTara");
+    assert.equal(doneUpload.question_patch?.target_section_id, 300042);
+    assert.ok(!String(doneUpload.reply_markdown || "").toLowerCase().includes("or create a new exam"));
+    assert.ok(String(doneUpload.reply_markdown || "").toLowerCase().includes("cognitara"));
+    assert.ok(doneUpload.followup_mode === "cards" || doneUpload.followup_mode === "yes_no");
+    assert.ok(doneUpload.followups.length >= 1 && doneUpload.followups.length <= 2);
   });
 }
 

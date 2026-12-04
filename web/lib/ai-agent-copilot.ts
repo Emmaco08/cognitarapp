@@ -29,8 +29,10 @@ import {
   READ_TOOL_SCHEMAS,
   WRITE_ACTION_SCHEMAS,
   detectTeacherAdminOnlyRequest,
-  ensureFollowups,
   isEmptyLookupNarration,
+  normalizeFollowupsV2,
+  normalizeThreadTitle,
+  resolveTargetExamFromContext,
 } from "./copilot-schemas";
 import {
   CopilotForbiddenError,
@@ -363,20 +365,24 @@ async function tryLocalPortalFallback(
         reply = lines.join("\n");
       }
       const trace = [{ tool: "get_exam_item_difficulty", label: `Checked item difficulty for ${data.exam_name}` }];
+      const fup = normalizeFollowupsV2({
+        role: actor.role,
+        rawFollowups: ["Summarize exam results", "Show exam questions"],
+        pageContext,
+        toolTrace: trace,
+      });
       return {
         ok: true,
         mode: "local",
         provider: "local",
         provider_label: "",
         reply_markdown: reply,
+        closing_question: fup.closing_question,
+        followup_mode: fup.followup_mode,
         tool_trace: trace,
         question_patch: null,
         proposed_actions: [],
-        followups: ensureFollowups({
-          role: actor.role,
-          toolTrace: trace,
-          modelFollowups: ["Summarize exam results", "Show exam questions"],
-        }),
+        followups: fup.followups,
       };
     } catch {
       return null;
@@ -406,22 +412,25 @@ async function tryLocalPortalFallback(
         ]
       : [];
     const trace = [{ tool: "list_pending_students", label: "Checked pending approvals" }];
+    const fup = normalizeFollowupsV2({
+      role: actor.role,
+      rawFollowups: ["Show active exams", "Find at-risk students"],
+      pageContext,
+      toolTrace: trace,
+      stagedActions: actions,
+    });
     return {
       ok: true,
       mode: "local",
       provider: "local",
       provider_label: "",
       reply_markdown: reply,
+      closing_question: fup.closing_question,
+      followup_mode: fup.followup_mode,
       tool_trace: trace,
       question_patch: null,
       proposed_actions: actions,
-      followups: ensureFollowups({
-        role: actor.role,
-        pageContext,
-        toolTrace: trace,
-        stagedActions: actions,
-        modelFollowups: ["Show active exams", "Give me a daily briefing"],
-      }),
+      followups: fup.followups,
     };
   }
 
@@ -434,12 +443,18 @@ function matchPortalTargetExam(
   actorProfile: Record<string, any> | null,
   explicitExamId?: number,
   explicitExamName?: string,
-  explicitSectionId?: number
-): { exam_id: number | null; exam_name: string; section_id: number | null; section_name: string } {
-  const ctxExamId = explicitExamId || (pageContext.exam_id ? Number(pageContext.exam_id) : null);
+  explicitSectionId?: number,
+  history?: Array<{ role: string; content: string }>
+): {
+  mode: "existing" | "new" | "unspecified";
+  exam_id: number | null;
+  exam_name: string;
+  section_id: number | null;
+  section_name: string;
+  requested_new_name: string;
+} {
   const ctxSecId = explicitSectionId || (pageContext.section_id ? Number(pageContext.section_id) : null);
   const accessible = Array.isArray(actorProfile?.accessible_exams) ? actorProfile!.accessible_exams : [];
-  const lowMsg = `${explicitExamName || ""} ${message || ""}`.trim().toLowerCase();
 
   if (explicitExamId) {
     const exactId = accessible.find((e: any) => Number(e.id) === Number(explicitExamId));
@@ -447,72 +462,60 @@ function matchPortalTargetExam(
       const secs = Array.isArray(exactId.sections) ? exactId.sections : [];
       const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
       return {
+        mode: "existing",
         exam_id: Number(exactId.id) || null,
         exam_name: String(exactId.name || ""),
         section_id: Number(secMatch.id) || ctxSecId,
         section_name: String(secMatch.name || "Section A"),
+        requested_new_name: "",
       };
     }
   }
 
-  let best: any = null;
-  let bestScore = 0;
-  for (const ex of accessible) {
-    const ename = String(ex?.name || "").trim().toLowerCase();
-    const eclass = String(ex?.class_name || ex?.class || "").trim().toLowerCase();
-    const esub = String(ex?.subject_tag || "").trim().toLowerCase();
-    let score = 0;
-    if (ename && lowMsg.includes(ename)) {
-      score += ename.length + 10;
-    } else if (ename) {
-      const words = ename.split(/\W+/).filter((w) => w.length >= 3);
-      score += words.filter((w) => lowMsg.includes(w)).length * 4;
+  const combinedPrompt = `${explicitExamName || ""} ${message || ""}`.trim();
+  const resolved = resolveTargetExamFromContext({
+    prompt: combinedPrompt,
+    history: history || [],
+    accessibleExams: accessible,
+    pageContext,
+  });
+  if (resolved.mode === "existing" && resolved.exam_id) {
+    if (ctxSecId) {
+      const matchEx = accessible.find((e: any) => Number(e.id) === Number(resolved.exam_id));
+      if (matchEx && Array.isArray(matchEx.sections)) {
+        const secMatch = matchEx.sections.find((s: any) => Number(s.id) === ctxSecId);
+        if (secMatch) {
+          resolved.section_id = Number(secMatch.id) || ctxSecId;
+          resolved.section_name = String(secMatch.name || "Section A");
+        }
+      }
     }
-    if (eclass && lowMsg.includes(eclass)) score += 6;
-    if (esub && esub !== "general" && lowMsg.includes(esub)) score += 5;
-    if (score > bestScore) {
-      bestScore = score;
-      best = ex;
-    }
+    return resolved;
   }
-  if (best && bestScore >= 4) {
-    const secs = Array.isArray(best.sections) ? best.sections : [];
-    const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
-    return {
-      exam_id: Number(best.id) || null,
-      exam_name: String(best.name || ""),
-      section_id: Number(secMatch.id) || null,
-      section_name: String(secMatch.name || "Section A"),
-    };
+
+  if (resolved.mode === "new") {
+    return resolved;
   }
-  if (ctxExamId) {
-    const ex = accessible.find((e: any) => Number(e.id) === ctxExamId);
-    if (ex) {
-      const secs = Array.isArray(ex.sections) ? ex.sections : [];
-      const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
-      return {
-        exam_id: Number(ex.id) || ctxExamId,
-        exam_name: String(ex.name || pageContext.exam_name || ""),
-        section_id: Number(secMatch.id) || ctxSecId,
-        section_name: String(secMatch.name || pageContext.section_name || "Section A"),
-      };
-    }
-  }
+
   if (accessible.length) {
     const ex0 = accessible[0];
     const firstSec = Array.isArray(ex0.sections) && ex0.sections.length ? ex0.sections[0] : {};
     return {
+      mode: "unspecified",
       exam_id: Number(ex0.id) || null,
       exam_name: String(ex0.name || ""),
       section_id: Number(firstSec.id) || null,
       section_name: String(firstSec.name || "Section A"),
+      requested_new_name: "",
     };
   }
   return {
-    exam_id: ctxExamId,
+    mode: "unspecified",
+    exam_id: pageContext.exam_id ? Number(pageContext.exam_id) : null,
     exam_name: String(pageContext.exam_name || ""),
     section_id: ctxSecId,
     section_name: "Section A",
+    requested_new_name: "",
   };
 }
 
@@ -565,6 +568,12 @@ export async function* runPortalAgentCopilot(params: {
   if (params.actor.role === "teacher" && attachmentsList.length === 0) {
     const adminRefusal = detectTeacherAdminOnlyRequest(cleanMsg);
     if (adminRefusal) {
+      const fup = normalizeFollowupsV2({
+        role: "teacher",
+        contextHint: "rbac_refusal",
+        pageContext: ctx,
+        deniedAttempts: [{ name: "admin_only", reason: adminRefusal }],
+      });
       yield {
         event: "done",
         payload: {
@@ -573,16 +582,13 @@ export async function* runPortalAgentCopilot(params: {
           provider: "rbac_guard",
           provider_label: "",
           reply_markdown: adminRefusal,
-          closing_question: "Would you like to check your own classes, exams, or live attempts instead?",
+          closing_question: fup.closing_question,
+          followup_mode: fup.followup_mode,
+          thread_title: "Admin Access Required",
           tool_trace: [],
           question_patch: null,
           proposed_actions: [],
-          followups: ensureFollowups({
-            role: "teacher",
-            pageContext: ctx,
-            deniedAttempts: [{ name: "admin_only", reason: adminRefusal }],
-            replyMarkdown: adminRefusal,
-          }),
+          followups: fup.followups,
         },
       };
       return;
@@ -623,6 +629,13 @@ export async function* runPortalAgentCopilot(params: {
 
     extracted = extracted.slice(0, 100);
     if (!extracted.length) {
+      const fup = normalizeFollowupsV2({
+        role: params.actor.role,
+        followupMode: "cards",
+        rawFollowups: ["Summarize this file", "Explain what is in this image"],
+        contextHint: "upload",
+        pageContext: ctx,
+      });
       yield {
         event: "done",
         payload: {
@@ -632,21 +645,27 @@ export async function* runPortalAgentCopilot(params: {
           provider_label: "",
           reply_markdown:
             "I could not detect any multiple-choice questions in that upload. Try a clearer photo or a structured DOCX, XLSX, or CSV file.",
-          closing_question: "Would you like me to summarize the uploaded file instead?",
+          closing_question: fup.closing_question,
+          followup_mode: fup.followup_mode,
+          thread_title: "Uploaded File Review",
           tool_trace: [],
           question_patch: null,
           proposed_actions: [],
-          followups: ensureFollowups({
-            role: params.actor.role,
-            pageContext: ctx,
-            modelFollowups: ["Summarize this file", "Explain what is in this image"],
-          }),
+          followups: fup.followups,
         },
       };
       return;
     }
 
-    const targetMeta = matchPortalTargetExam(cleanMsg, ctx, actorProfile as any);
+    const targetMeta = matchPortalTargetExam(
+      cleanMsg,
+      ctx,
+      actorProfile as any,
+      undefined,
+      undefined,
+      undefined,
+      params.history
+    );
     const tMode = stagedQs.length ? "staged" : "live";
     const ops = extracted.map((q) => {
       const rawAns = String(q.answer || "A").trim().toUpperCase().slice(0, 1);
@@ -667,6 +686,42 @@ export async function* runPortalAgentCopilot(params: {
       };
     });
     const filenames = attachmentsList.slice(0, 3).map((a) => a.filename).join(", ");
+    let summary = "";
+    let thTitle = "Uploaded Exam Questions";
+    if (targetMeta.mode === "existing" && targetMeta.exam_id) {
+      summary = `Extracted **${ops.length}** question(s) from ${filenames} for **${targetMeta.exam_name}** (${targetMeta.section_name || "Section A"}). Review them below and click **Add ${ops.length} question${ops.length === 1 ? "" : "s"}**.`;
+      thTitle = normalizeThreadTitle(`Questions for ${targetMeta.exam_name}`);
+    } else if (targetMeta.mode === "new") {
+      const reqName = String(targetMeta.requested_new_name || "").trim();
+      const namePart = reqName ? ` called **${reqName}**` : "";
+      summary = `Extracted **${ops.length}** question(s) from ${filenames} ready for a new exam${namePart}. Review them below and click **Create & Add**.`;
+      thTitle = normalizeThreadTitle(reqName ? `New Exam ${reqName}` : "Extract Questions for New Exam");
+    } else {
+      summary = `Extracted **${ops.length}** question(s) from ${filenames}. Choose a target exam and section below (or create a new exam) to review and add them.`;
+    }
+    const fup = normalizeFollowupsV2({
+      role: params.actor.role,
+      followupMode: "cards",
+      rawFollowups: ["Add explanations to these", "Check answers for accuracy"],
+      contextHint: "upload",
+      pageContext: ctx,
+    });
+    const patchObj: Record<string, unknown> = {
+      summary: `Ready to add ${ops.length} extracted question(s)`,
+      ops,
+      source_mode: "upload",
+      target_mode: tMode,
+      target_exam_id: targetMeta.exam_id,
+      target_section_id: targetMeta.section_id,
+      exam_name: targetMeta.exam_name,
+      section_name: targetMeta.section_name,
+      provider: usedProvider,
+      provider_label: "",
+    };
+    if (targetMeta.mode === "new") {
+      patchObj.default_target = "__new__";
+      patchObj.requested_new_name = targetMeta.requested_new_name;
+    }
     yield {
       event: "done",
       payload: {
@@ -674,29 +729,14 @@ export async function* runPortalAgentCopilot(params: {
         mode: usedMode,
         provider: usedProvider,
         provider_label: "",
-        reply_markdown: sanitizeCopilotMarkdown(
-          `Extracted **${ops.length}** question(s) from ${filenames}. Choose a target exam and section below (or create a new exam) to review and add them.`
-        ),
-        closing_question: "Want me to clean up formulas or add explanations before saving?",
+        reply_markdown: sanitizeCopilotMarkdown(summary),
+        closing_question: fup.closing_question,
+        followup_mode: fup.followup_mode,
+        thread_title: thTitle,
         tool_trace: [{ tool: "upload_extract", label: `Extracted ${ops.length} question(s) from upload` }],
-        question_patch: {
-          summary: `Ready to add ${ops.length} extracted question(s)`,
-          ops,
-          source_mode: "upload",
-          target_mode: tMode,
-          target_exam_id: targetMeta.exam_id,
-          target_section_id: targetMeta.section_id,
-          exam_name: targetMeta.exam_name,
-          section_name: targetMeta.section_name,
-          provider: usedProvider,
-          provider_label: "",
-        },
+        question_patch: patchObj,
         proposed_actions: [],
-        followups: ensureFollowups({
-          role: params.actor.role,
-          pageContext: ctx,
-          modelFollowups: ["Add explanations to these", "Check answers for accuracy"],
-        }),
+        followups: fup.followups,
       },
     };
     return;
@@ -707,6 +747,13 @@ export async function* runPortalAgentCopilot(params: {
     const norm = normalizeCopilotQuestions(stagedQs, String(ctx.section_name || "Section A"));
     const det = tryRunDeterministicCopilot(cleanMsg, norm);
     if (det) {
+      const fup = normalizeFollowupsV2({
+        role: params.actor.role,
+        followupMode: "cards",
+        rawFollowups: ["Check answers for accuracy", "Add explanations to these questions"],
+        contextHint: "upload",
+        pageContext: { ...ctx, page_type: "questions" },
+      });
       yield {
         event: "done",
         payload: {
@@ -715,6 +762,8 @@ export async function* runPortalAgentCopilot(params: {
           provider: "local",
           provider_label: "",
           reply_markdown: det.summary || "Prepared your changes.",
+          closing_question: fup.closing_question,
+          followup_mode: fup.followup_mode,
           tool_trace: [],
           question_patch: {
             ...det,
@@ -727,7 +776,7 @@ export async function* runPortalAgentCopilot(params: {
             section_name: String(ctx.section_name || "Staged questions"),
           },
           proposed_actions: [],
-          followups: ensureFollowups({ role: params.actor.role, pageContext: { ...ctx, page_type: "questions" } }),
+          followups: fup.followups,
         },
       };
       return;
@@ -742,6 +791,13 @@ export async function* runPortalAgentCopilot(params: {
       const norm = normalizeCopilotQuestions(loaded.data.questions, loaded.data.section_name);
       const det = tryRunDeterministicCopilot(cleanMsg, norm);
       if (det) {
+        const fup = normalizeFollowupsV2({
+          role: params.actor.role,
+          followupMode: "cards",
+          rawFollowups: ["Audit exam readiness", "Add explanations to all questions"],
+          contextHint: "upload",
+          pageContext: { ...ctx, page_type: "questions" },
+        });
         yield {
           event: "done",
           payload: {
@@ -750,6 +806,8 @@ export async function* runPortalAgentCopilot(params: {
             provider: "local",
             provider_label: "",
             reply_markdown: det.summary || "Prepared your changes.",
+            closing_question: fup.closing_question,
+            followup_mode: fup.followup_mode,
             tool_trace: [],
             question_patch: {
               ...det,
@@ -762,7 +820,7 @@ export async function* runPortalAgentCopilot(params: {
               section_name: loaded.data.section_name,
             },
             proposed_actions: [],
-            followups: ensureFollowups({ role: params.actor.role, pageContext: { ...ctx, page_type: "questions" } }),
+            followups: fup.followups,
           },
         };
         return;
@@ -818,7 +876,8 @@ export async function* runPortalAgentCopilot(params: {
       actorProfile as any,
       spec.exam_id,
       spec.exam_name,
-      spec.section_id
+      spec.section_id,
+      params.history
     );
     const tMode = stagedQs.length ? "staged" : "live";
     const ops = genRes.questions.slice(0, 25).map((q) => ({
@@ -836,35 +895,53 @@ export async function* runPortalAgentCopilot(params: {
       },
     }));
     const trace = [...toolTrace, { tool: "generate_exam_questions", label: `Generated ${ops.length} question(s) on ${topic}` }];
+    let genReply = "";
+    if (targetMeta.mode === "existing" && targetMeta.exam_id) {
+      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}** for **${targetMeta.exam_name}** (${targetMeta.section_name || "Section A"}). Review them below and click **Apply** to save.`;
+    } else if (targetMeta.mode === "new") {
+      const reqName = String(targetMeta.requested_new_name || "").trim();
+      const namePart = reqName ? ` called **${reqName}**` : "";
+      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}** for a new exam${namePart}. Review them below and click **Create & Add**.`;
+    } else {
+      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}**. Review them below, choose a target exam and section (or create a new exam), and click **Apply** to save.`;
+    }
+    const fup = normalizeFollowupsV2({
+      role: params.actor.role,
+      followupMode: "cards",
+      rawFollowups: ["Make these questions harder", "Generate 5 more on this topic"],
+      contextHint: "generated",
+      pageContext: { ...ctx, page_type: "questions" },
+      toolTrace: trace,
+    });
+    const patchObj: Record<string, unknown> = {
+      summary: `Generated ${ops.length} question(s) on ${topic}`,
+      ops,
+      source_mode: "generated",
+      target_mode: tMode,
+      target_exam_id: targetMeta.exam_id,
+      target_section_id: targetMeta.section_id,
+      exam_name: targetMeta.exam_name,
+      section_name: targetMeta.section_name,
+      provider: "ai",
+      provider_label: "",
+    };
+    if (targetMeta.mode === "new") {
+      patchObj.default_target = "__new__";
+      patchObj.requested_new_name = targetMeta.requested_new_name;
+    }
     return {
       ok: true,
       mode: "ai",
       provider: "ai",
       provider_label: "",
-      reply_markdown: sanitizeCopilotMarkdown(
-        `Generated **${ops.length}** original multiple-choice question(s) on **${topic}**. Review them below, choose a target exam and section (or create a new exam), and click **Apply** to save.`
-      ),
-      closing_question: "Would you like me to adjust difficulty or generate more questions on this topic?",
+      reply_markdown: sanitizeCopilotMarkdown(genReply),
+      closing_question: fup.closing_question,
+      followup_mode: fup.followup_mode,
+      thread_title: normalizeThreadTitle(`${topic} Questions`),
       tool_trace: trace,
-      question_patch: {
-        summary: `Generated ${ops.length} question(s) on ${topic}`,
-        ops,
-        source_mode: "generated",
-        target_mode: tMode,
-        target_exam_id: targetMeta.exam_id,
-        target_section_id: targetMeta.section_id,
-        exam_name: targetMeta.exam_name,
-        section_name: targetMeta.section_name,
-        provider: "ai",
-        provider_label: "",
-      },
+      question_patch: patchObj,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
-      followups: ensureFollowups({
-        role: params.actor.role,
-        pageContext: { ...ctx, page_type: "questions" },
-        toolTrace: trace,
-        modelFollowups: ["Make these questions harder", "Generate 5 more on this topic", "Audit exam readiness"],
-      }),
+      followups: fup.followups,
     };
   };
 
@@ -894,21 +971,23 @@ export async function* runPortalAgentCopilot(params: {
         spec.exam_name || (ctx.exam_name ? String(ctx.exam_name) : undefined)
       );
       if (loaded.error || !loaded.data) {
+        const fup = normalizeFollowupsV2({
+          role: params.actor.role,
+          pageContext: { ...ctx, page_type: "questions" },
+          toolTrace,
+        });
         return {
           ok: true,
           mode: "ai",
           provider: lastProvider,
           provider_label: "",
           reply_markdown: sanitizeCopilotMarkdown(loaded.error || "Tell me which exam section you want to edit."),
-          closing_question: "",
+          closing_question: fup.closing_question,
+          followup_mode: fup.followup_mode,
           tool_trace: toolTrace,
           question_patch: null,
           proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
-          followups: ensureFollowups({
-            role: params.actor.role,
-            pageContext: { ...ctx, page_type: "questions" },
-            toolTrace,
-          }),
+          followups: fup.followups,
         };
       }
       rawQs = loaded.data.questions;
@@ -939,13 +1018,21 @@ export async function* runPortalAgentCopilot(params: {
 
     const { model: _omitModel, ...qResNoModel } = qRes as unknown as Record<string, unknown>;
     const qProv = qRes.mode === "local" ? "local" : "ai";
+    const fup = normalizeFollowupsV2({
+      role: params.actor.role,
+      followupMode: "cards",
+      rawFollowups: ["Audit exam readiness", "Add explanations to all questions"],
+      pageContext: { ...ctx, page_type: "questions" },
+      toolTrace,
+    });
     return {
       ok: true,
       mode: qRes.mode,
       provider: qProv,
       provider_label: "",
       reply_markdown: sanitizeCopilotMarkdown(qRes.summary || "Prepared your question changes."),
-      closing_question: "",
+      closing_question: fup.closing_question,
+      followup_mode: fup.followup_mode,
       tool_trace: toolTrace,
       question_patch: {
         ...qResNoModel,
@@ -958,12 +1045,7 @@ export async function* runPortalAgentCopilot(params: {
         section_name: sectionName,
       },
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
-      followups: ensureFollowups({
-        role: params.actor.role,
-        pageContext: { ...ctx, page_type: "questions" },
-        toolTrace,
-        modelFollowups: ["Audit exam readiness", "Add explanations to all questions"],
-      }),
+      followups: fup.followups,
     };
   };
 
@@ -1218,7 +1300,25 @@ export async function* runPortalAgentCopilot(params: {
           synthesizeFallbackReply({ actor: params.actor, stagedActions, deniedAttempts, toolObservations });
         const finalReply = enforceRbacRefusalReply(params.actor.role, rawReply, deniedAttempts, stagedActions);
         const closingQ = sanitizeCopilotMarkdown(String(finishCallArgs.closing_question || "")).slice(0, 180);
-        const modelFups = Array.isArray(finishCallArgs.followups) ? finishCallArgs.followups.map(String) : [];
+        const rawFMode = String(finishCallArgs.followup_mode || "").trim().toLowerCase();
+        const thTitle = sanitizeCopilotMarkdown(String(finishCallArgs.thread_title || "")).slice(0, 72);
+        const ctxHint =
+          deniedAttempts.length && !stagedActions.length
+            ? "rbac_refusal"
+            : !toolTrace.length && !stagedActions.length
+              ? "general"
+              : "";
+        const fup = normalizeFollowupsV2({
+          role: params.actor.role,
+          followupMode: finalReply === rawReply ? rawFMode : "",
+          closingQuestion: finalReply === rawReply ? closingQ : "",
+          rawFollowups: finishCallArgs.followups,
+          contextHint: ctxHint,
+          pageContext: ctx,
+          toolTrace,
+          stagedActions,
+          deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+        });
         yield {
           event: "done",
           payload: {
@@ -1227,19 +1327,13 @@ export async function* runPortalAgentCopilot(params: {
             provider: lastProvider,
             provider_label: "",
             reply_markdown: finalReply,
-            closing_question: closingQ,
+            closing_question: fup.closing_question,
+            followup_mode: fup.followup_mode,
+            thread_title: thTitle,
             tool_trace: toolTrace,
             question_patch: null,
             proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
-            followups: ensureFollowups({
-              role: params.actor.role,
-              pageContext: ctx,
-              toolTrace,
-              stagedActions,
-              deniedAttempts: deniedAttempts.map((d) => ({ action_type: d.target, reason: d.reason })),
-              replyMarkdown: finalReply,
-              modelFollowups: modelFups,
-            }),
+            followups: fup.followups,
           },
         };
         return;
@@ -1295,6 +1389,23 @@ export async function* runPortalAgentCopilot(params: {
       }
 
       const guardedReply = enforceRbacRefusalReply(params.actor.role, cleanReply, deniedAttempts, stagedActions);
+      const ctxHint =
+        deniedAttempts.length && !stagedActions.length
+          ? "rbac_refusal"
+          : !toolTrace.length && !stagedActions.length
+            ? "general"
+            : "";
+      const fup = normalizeFollowupsV2({
+        role: params.actor.role,
+        followupMode: guardedReply === cleanReply ? step.followup_mode || "" : "",
+        closingQuestion: guardedReply === cleanReply ? sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180) : "",
+        rawFollowups: step.followups || [],
+        contextHint: ctxHint,
+        pageContext: ctx,
+        toolTrace,
+        stagedActions,
+        deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+      });
       yield {
         event: "done",
         payload: {
@@ -1303,20 +1414,13 @@ export async function* runPortalAgentCopilot(params: {
           provider: lastProvider,
           provider_label: "",
           reply_markdown: guardedReply,
-          closing_question:
-            guardedReply === cleanReply ? sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180) : "",
+          closing_question: fup.closing_question,
+          followup_mode: fup.followup_mode,
+          thread_title: sanitizeCopilotMarkdown(step.thread_title || "").slice(0, 72),
           tool_trace: toolTrace,
           question_patch: null,
           proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
-          followups: ensureFollowups({
-            role: params.actor.role,
-            pageContext: ctx,
-            toolTrace,
-            stagedActions,
-            deniedAttempts: deniedAttempts.map((d) => ({ action_type: d.target, reason: d.reason })),
-            replyMarkdown: guardedReply,
-            modelFollowups: step.followups || [],
-          }),
+          followups: fup.followups,
         },
       };
       return;
@@ -1330,6 +1434,13 @@ export async function* runPortalAgentCopilot(params: {
     deniedAttempts,
     toolObservations,
   });
+  const safeFup = normalizeFollowupsV2({
+    role: params.actor.role,
+    pageContext: ctx,
+    toolTrace,
+    stagedActions,
+    deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+  });
   yield {
     event: "done",
     payload: {
@@ -1338,18 +1449,12 @@ export async function* runPortalAgentCopilot(params: {
       provider: lastProvider,
       provider_label: "",
       reply_markdown: safeReply,
-      closing_question: "",
+      closing_question: safeFup.closing_question,
+      followup_mode: safeFup.followup_mode,
       tool_trace: toolTrace,
       question_patch: null,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
-      followups: ensureFollowups({
-        role: params.actor.role,
-        pageContext: ctx,
-        toolTrace,
-        stagedActions,
-        deniedAttempts: deniedAttempts.map((d) => ({ action_type: d.target, reason: d.reason })),
-        replyMarkdown: safeReply,
-      }),
+      followups: safeFup.followups,
     },
   };
 }

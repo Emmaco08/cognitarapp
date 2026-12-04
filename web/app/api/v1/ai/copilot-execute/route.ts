@@ -61,6 +61,10 @@ export async function POST(req: NextRequest) {
   try {
     const res = await executePortalWriteAction(actor, actionType, params, undo, undoPayload);
     if (messageId && res && res.ok) {
+      const resultMeta: Record<string, unknown> = {};
+      for (const k of ["created_exam_id", "created_exam_name", "created_section_id", "created_section_name"] as const) {
+        if (res[k] !== undefined && res[k] !== null && res[k] !== "") resultMeta[k] = res[k];
+      }
       await updatePortalMessageCardState({
         actor,
         messageId,
@@ -68,6 +72,7 @@ export async function POST(req: NextRequest) {
         state: undo ? "undone" : "applied",
         actionIndex,
         message: String(res.message || ""),
+        resultMeta: Object.keys(resultMeta).length ? resultMeta : undefined,
       }).catch(() => {});
     }
     return NextResponse.json(res, { status: 200 });

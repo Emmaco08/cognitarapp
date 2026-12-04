@@ -68,6 +68,11 @@ export async function ensurePortalCopilotSchema(): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_portal_copilot_messages_thread
         ON portal_copilot_messages (thread_id, turn_index ASC)
       `;
+      await sql`ALTER TABLE portal_copilot_threads ADD COLUMN IF NOT EXISTS title_locked BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS followup_mode TEXT NOT NULL DEFAULT 'cards'`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS feedback_reasons_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS feedback_comment TEXT NOT NULL DEFAULT ''`;
     })().catch((err) => {
       _portalCopilotV213Ready = null;
       throw err;

@@ -17,11 +17,18 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from cognitara.services.copilot_schemas import (
+    ALLOWED_FEEDBACK_REASONS,
+    is_generic_thread_title,
+    normalize_thread_title,
+    sanitize_feedback_text,
+)
 from cognitara.services.copilot_tools import ActorContext
 
 MAX_THREADS_PER_USER = 100
 MAX_MESSAGES_PER_THREAD = 80
 _THREAD_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
+_ALLOWED_REASONS_SET = set(ALLOWED_FEEDBACK_REASONS)
 
 
 def _utc_now_iso() -> str:
@@ -34,17 +41,32 @@ def _valid_id(raw: Any) -> Optional[str]:
 
 
 def auto_title_from_prompt(prompt: str) -> str:
-    clean = re.sub(r"\s+", " ", str(prompt or "")).strip()
-    clean = re.sub(r"^[?!.,;:\-\s]+|[?!.,;:\-\s]+$", "", clean)
-    if not clean:
-        return "New conversation"
-    words = clean.split(" ")
-    title = " ".join(words[:7])
-    if len(title) > 58:
-        title = title[:55].rstrip() + "..."
-    elif len(words) > 7:
-        title = title + "..."
-    return title
+    return normalize_thread_title("", fallback_prompt=prompt)
+
+
+def _normalize_stored_followups(raw: Any) -> List[Dict[str, str]]:
+    """Normalize both legacy string[] and v2.15.0 {label, prompt}[] follow-ups cleanly (max 2)."""
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, str]] = []
+    seen = set()
+    for item in raw:
+        if isinstance(item, dict):
+            lbl = str(item.get("label") or item.get("text") or item.get("prompt") or "").strip()[:84]
+            prm = str(item.get("prompt") or item.get("label") or "").strip()[:180]
+        else:
+            lbl = str(item or "").strip()[:84]
+            prm = lbl
+        if not lbl:
+            continue
+        k = lbl.lower()
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"label": lbl, "prompt": prm or lbl})
+        if len(out) >= 2:
+            break
+    return out
 
 
 def _strip_heavy_base64(obj: Any) -> Any:
@@ -70,6 +92,14 @@ def _strip_heavy_base64(obj: Any) -> Any:
     return obj
 
 
+def _table_columns_set(conn: sqlite3.Connection, table_name: str) -> set:
+    try:
+        rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+        return {str(r[1]) for r in rows}
+    except Exception:
+        return set()
+
+
 def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
     conn.execute(
         """
@@ -79,6 +109,7 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
             actor_id INTEGER NOT NULL,
             title TEXT NOT NULL,
             pinned INTEGER NOT NULL DEFAULT 0,
+            title_locked INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
@@ -98,12 +129,28 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
             actions_json TEXT NOT NULL DEFAULT '[]',
             patch_json TEXT NOT NULL DEFAULT '',
             followups_json TEXT NOT NULL DEFAULT '[]',
+            followup_mode TEXT NOT NULL DEFAULT 'cards',
             feedback TEXT NOT NULL DEFAULT '',
+            feedback_reasons_json TEXT NOT NULL DEFAULT '[]',
+            feedback_comment TEXT NOT NULL DEFAULT '',
+            revision INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
             FOREIGN KEY (thread_id) REFERENCES copilot_threads(id) ON DELETE CASCADE
         )
         """
     )
+    t_cols = _table_columns_set(conn, "copilot_threads")
+    if "title_locked" not in t_cols:
+        conn.execute("ALTER TABLE copilot_threads ADD COLUMN title_locked INTEGER NOT NULL DEFAULT 0")
+    m_cols = _table_columns_set(conn, "copilot_messages")
+    if "revision" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+    if "followup_mode" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN followup_mode TEXT NOT NULL DEFAULT 'cards'")
+    if "feedback_reasons_json" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN feedback_reasons_json TEXT NOT NULL DEFAULT '[]'")
+    if "feedback_comment" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN feedback_comment TEXT NOT NULL DEFAULT ''")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_copilot_threads_owner ON copilot_threads(actor_role, actor_id, pinned DESC, updated_at DESC)"
     )
@@ -142,7 +189,7 @@ def verify_thread_owner(conn: sqlite3.Connection, actor: ActorContext, thread_id
         return None
     row = conn.execute(
         """
-        SELECT id, title, pinned, created_at, updated_at
+        SELECT id, title, pinned, COALESCE(title_locked, 0) AS title_locked, created_at, updated_at
         FROM copilot_threads
         WHERE id = ? AND actor_role = ? AND actor_id = ?
         LIMIT 1
@@ -155,6 +202,7 @@ def verify_thread_owner(conn: sqlite3.Connection, actor: ActorContext, thread_id
         "id": str(row["id"]),
         "title": str(row["title"]),
         "pinned": bool(row["pinned"]),
+        "title_locked": bool(row["title_locked"]),
         "created_at": str(row["created_at"]),
         "updated_at": str(row["updated_at"]),
     }
@@ -220,8 +268,8 @@ def create_thread(conn: sqlite3.Connection, actor: ActorContext, title: str = ""
     clean_title = str(title or "").strip()[:80] or "New conversation"
     conn.execute(
         """
-        INSERT INTO copilot_threads (id, actor_role, actor_id, title, pinned, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 0, ?, ?)
+        INSERT INTO copilot_threads (id, actor_role, actor_id, title, pinned, title_locked, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 0, 0, ?, ?)
         """,
         (tid, actor.role, int(actor.user_id), clean_title, now, now),
     )
@@ -231,6 +279,7 @@ def create_thread(conn: sqlite3.Connection, actor: ActorContext, title: str = ""
         "id": tid,
         "title": clean_title,
         "pinned": False,
+        "title_locked": False,
         "message_count": 0,
         "preview": "",
         "created_at": now,
@@ -248,25 +297,36 @@ def update_thread(
     existing = verify_thread_owner(conn, actor, thread_id)
     if not existing:
         return None
-    next_title = str(title).strip()[:80] if title is not None and str(title).strip() else existing["title"]
+    renamed = title is not None and bool(str(title).strip())
+    next_title = str(title).strip()[:80] if renamed else existing["title"]
     next_pinned = int(bool(pinned)) if pinned is not None else int(existing["pinned"])
+    next_locked = 1 if (renamed or existing.get("title_locked")) else 0
     now = _utc_now_iso()
     conn.execute(
         """
         UPDATE copilot_threads
-        SET title = ?, pinned = ?, updated_at = ?
+        SET title = ?, pinned = ?, title_locked = ?, updated_at = ?
         WHERE id = ? AND actor_role = ? AND actor_id = ?
         """,
-        (next_title, next_pinned, now, existing["id"], actor.role, int(actor.user_id)),
+        (next_title, next_pinned, next_locked, now, existing["id"], actor.role, int(actor.user_id)),
     )
     conn.commit()
     return {
         "id": existing["id"],
         "title": next_title,
         "pinned": bool(next_pinned),
+        "title_locked": bool(next_locked),
         "created_at": existing["created_at"],
         "updated_at": now,
     }
+
+
+def rename_thread(conn: sqlite3.Connection, actor: ActorContext, thread_id: str, title: str) -> bool:
+    """Explicit manual thread rename (locks title against AI auto-upgrades)."""
+    clean = str(title or "").strip()
+    if not clean:
+        return False
+    return update_thread(conn, actor, thread_id, title=clean) is not None
 
 
 def delete_thread(conn: sqlite3.Connection, actor: ActorContext, thread_id: str) -> bool:
@@ -299,7 +359,11 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
         """
         SELECT id, turn_index, prompt, reply_markdown, closing_question,
                attachments_json, tool_trace_json, actions_json, patch_json,
-               followups_json, feedback, created_at
+               followups_json, COALESCE(followup_mode, 'cards') AS followup_mode,
+               feedback, COALESCE(feedback_reasons_json, '[]') AS feedback_reasons_json,
+               COALESCE(feedback_comment, '') AS feedback_comment,
+               COALESCE(revision, 1) AS revision,
+               created_at
         FROM copilot_messages
         WHERE thread_id = ?
         ORDER BY turn_index ASC, created_at ASC
@@ -310,6 +374,15 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
     messages = []
     for r in rows:
         patch_obj = _safe_json_load(r["patch_json"], None) if r["patch_json"] else None
+        raw_fups = _safe_json_load(r["followups_json"], [])
+        norm_fups = _normalize_stored_followups(raw_fups)
+        f_mode = str(r["followup_mode"] or "cards").strip().lower()
+        if f_mode not in ("cards", "yes_no", "none"):
+            f_mode = "cards"
+        if not norm_fups:
+            f_mode = "none"
+        raw_reasons = _safe_json_load(r["feedback_reasons_json"], [])
+        reasons = [str(x) for x in raw_reasons if str(x) in _ALLOWED_REASONS_SET] if isinstance(raw_reasons, list) else []
         messages.append(
             {
                 "id": str(r["id"]),
@@ -321,13 +394,86 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
                 "tool_trace": _safe_json_load(r["tool_trace_json"], []),
                 "actions": _safe_json_load(r["actions_json"], []),
                 "patch": patch_obj,
-                "followups": _safe_json_load(r["followups_json"], []),
+                "followup_mode": f_mode,
+                "followups": norm_fups,
                 "feedback": str(r["feedback"] or ""),
+                "feedback_reasons": reasons,
+                "feedback_comment": str(r["feedback_comment"] or ""),
+                "revision": int(r["revision"] or 1),
                 "created_at": str(r["created_at"] or ""),
                 "historical": True,
             }
         )
     return {"thread": th, "messages": messages}
+
+
+def load_thread_history_for_agent(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    thread_id: str,
+    limit: int = 10,
+) -> List[Dict[str, str]]:
+    """
+    Build up to `limit` prior conversation turns (up to 2*limit user/assistant entries)
+    for the LLM and upload target resolver, explicitly annotating confirmed action and patch outcomes.
+    """
+    th = verify_thread_owner(conn, actor, thread_id)
+    if not th:
+        return []
+    lim = max(1, min(20, int(limit or 10)))
+    rows = conn.execute(
+        """
+        SELECT prompt, reply_markdown, actions_json, patch_json
+        FROM copilot_messages
+        WHERE thread_id = ?
+        ORDER BY turn_index DESC, created_at DESC
+        LIMIT ?
+        """,
+        (th["id"], lim),
+    ).fetchall()
+    rows = list(reversed(rows))
+    history: List[Dict[str, str]] = []
+    for r in rows:
+        p_txt = str(r["prompt"] or "").strip()[:1200]
+        if p_txt:
+            history.append({"role": "user", "content": p_txt})
+        reply_parts: List[str] = []
+        r_md = str(r["reply_markdown"] or "").strip()[:900]
+        if r_md:
+            reply_parts.append(r_md)
+        actions = _safe_json_load(r["actions_json"], [])
+        if isinstance(actions, list):
+            for a in actions:
+                if not isinstance(a, dict):
+                    continue
+                st = str(a.get("persisted_state") or "").strip().lower()
+                atype = str(a.get("action_type") or "action").strip()
+                pmsg = str(a.get("persisted_message") or "").strip()
+                meta = a.get("result_meta") if isinstance(a.get("result_meta"), dict) else {}
+                if st == "applied":
+                    if atype in ("create_exam", "duplicate_exam") and meta.get("created_exam_name"):
+                        ceid = meta.get("created_exam_id")
+                        csec = meta.get("created_section_name") or "Section A"
+                        id_part = f" (ID {ceid}, {csec})" if ceid else f" ({csec})"
+                        verb = "Created exam" if atype == "create_exam" else "Duplicated exam as"
+                        reply_parts.append(f"[Completed action: {atype} -> {verb} '{meta['created_exam_name']}'{id_part}]")
+                    elif pmsg:
+                        reply_parts.append(f"[Completed action: {atype} -> {pmsg}]")
+                    else:
+                        reply_parts.append(f"[Completed action: {atype} -> {a.get('title') or 'Applied'}]")
+                elif st == "undone":
+                    reply_parts.append(f"[Undone action: {atype}]")
+        patch = _safe_json_load(r["patch_json"], None) if r["patch_json"] else None
+        if isinstance(patch, dict) and str(patch.get("persisted_state") or "").strip().lower() == "applied":
+            pmsg = str(patch.get("persisted_message") or patch.get("summary") or "Questions applied").strip()
+            ex_name = str(patch.get("exam_name") or "").strip()
+            if ex_name and ex_name.lower() not in pmsg.lower():
+                reply_parts.append(f"[Applied questions to '{ex_name}': {pmsg}]")
+            else:
+                reply_parts.append(f"[Applied questions: {pmsg}]")
+        if reply_parts:
+            history.append({"role": "assistant", "content": "\n".join(reply_parts)[:1400]})
+    return history
 
 
 def append_or_replace_message(
@@ -347,24 +493,35 @@ def append_or_replace_message(
     now = _utc_now_iso()
     clean_atts = _strip_heavy_base64(attachments_meta or [])
     clean_trace = list(payload.get("tool_trace") or [])[:12]
-    clean_actions = _strip_heavy_base64(list(payload.get("proposed_actions") or [])[:4])
+    clean_actions = _strip_heavy_base64(list(payload.get("proposed_actions") or [])[:6])
     clean_patch = _strip_heavy_base64(copy.deepcopy(payload.get("question_patch"))) if payload.get("question_patch") else None
-    clean_followups = [str(x).strip()[:90] for x in (payload.get("followups") or []) if str(x).strip()][:3]
+    clean_followups = _normalize_stored_followups(payload.get("followups") or [])
+    raw_mode = str(payload.get("followup_mode") or "").strip().lower()
+    if raw_mode in ("cards", "yes_no", "none"):
+        f_mode = raw_mode
+    else:
+        f_mode = "cards" if clean_followups else "none"
+    if not clean_followups:
+        f_mode = "none"
     reply_md = str(payload.get("reply_markdown") or "")[:32000]
     closing_q = str(payload.get("closing_question") or "")[:180]
+    ai_title_raw = str(payload.get("thread_title") or "").strip()
 
     rep_id = _valid_id(replace_message_id)
     if rep_id:
         existing_msg = conn.execute(
-            "SELECT id, turn_index FROM copilot_messages WHERE id = ? AND thread_id = ? LIMIT 1",
+            "SELECT id, turn_index, COALESCE(revision, 1) AS revision FROM copilot_messages WHERE id = ? AND thread_id = ? LIMIT 1",
             (rep_id, th["id"]),
         ).fetchone()
         if existing_msg:
+            next_rev = int(existing_msg["revision"] or 1) + 1
             conn.execute(
                 """
                 UPDATE copilot_messages
                 SET reply_markdown = ?, closing_question = ?, tool_trace_json = ?,
-                    actions_json = ?, patch_json = ?, followups_json = ?, feedback = ''
+                    actions_json = ?, patch_json = ?, followups_json = ?, followup_mode = ?,
+                    feedback = '', feedback_reasons_json = '[]', feedback_comment = '',
+                    revision = ?
                 WHERE id = ? AND thread_id = ?
                 """,
                 (
@@ -374,13 +531,15 @@ def append_or_replace_message(
                     json.dumps(clean_actions, ensure_ascii=False),
                     json.dumps(clean_patch, ensure_ascii=False) if clean_patch is not None else "",
                     json.dumps(clean_followups, ensure_ascii=False),
+                    f_mode,
+                    next_rev,
                     rep_id,
                     th["id"],
                 ),
             )
             conn.execute("UPDATE copilot_threads SET updated_at = ? WHERE id = ?", (now, th["id"]))
             conn.commit()
-            return {"id": rep_id, "thread_id": th["id"], "thread_title": th["title"]}
+            return {"id": rep_id, "thread_id": th["id"], "thread_title": th["title"], "revision": next_rev}
 
     max_idx = int(
         conn.execute("SELECT COALESCE(MAX(turn_index), 0) FROM copilot_messages WHERE thread_id = ?", (th["id"],)).fetchone()[0]
@@ -392,8 +551,9 @@ def append_or_replace_message(
         INSERT INTO copilot_messages (
             id, thread_id, turn_index, prompt, reply_markdown, closing_question,
             attachments_json, tool_trace_json, actions_json, patch_json,
-            followups_json, feedback, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+            followups_json, followup_mode, feedback, feedback_reasons_json,
+            feedback_comment, revision, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 1, ?)
         """,
         (
             mid,
@@ -407,6 +567,7 @@ def append_or_replace_message(
             json.dumps(clean_actions, ensure_ascii=False),
             json.dumps(clean_patch, ensure_ascii=False) if clean_patch is not None else "",
             json.dumps(clean_followups, ensure_ascii=False),
+            f_mode,
             now,
         ),
     )
@@ -426,17 +587,31 @@ def append_or_replace_message(
         )
 
     new_title = th["title"]
-    if max_idx == 0 and th["title"] in ("New conversation", ""):
-        new_title = auto_title_from_prompt(prompt)
+    if not th.get("title_locked"):
+        cand_title = normalize_thread_title(ai_title_raw, fallback_prompt=prompt)
+        if max_idx == 0 and is_generic_thread_title(th["title"]):
+            new_title = cand_title
+        elif is_generic_thread_title(th["title"]) and not is_generic_thread_title(cand_title):
+            new_title = cand_title
+        elif max_idx == 1 and ai_title_raw and not is_generic_thread_title(ai_title_raw):
+            new_title = normalize_thread_title(ai_title_raw, fallback_prompt=prompt)
     conn.execute(
         "UPDATE copilot_threads SET title = ?, updated_at = ? WHERE id = ?",
         (new_title, now, th["id"]),
     )
     conn.commit()
-    return {"id": mid, "thread_id": th["id"], "thread_title": new_title}
+    return {"id": mid, "thread_id": th["id"], "thread_title": new_title, "revision": 1}
 
 
-def update_message_feedback(conn: sqlite3.Connection, actor: ActorContext, message_id: str, feedback: str) -> bool:
+def update_message_feedback(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    message_id: str,
+    feedback: str,
+    *,
+    reasons: Optional[List[str]] = None,
+    comment: Optional[str] = None,
+) -> bool:
     ensure_copilot_history_tables(conn)
     mid = _valid_id(message_id)
     if not mid:
@@ -455,7 +630,26 @@ def update_message_feedback(conn: sqlite3.Connection, actor: ActorContext, messa
     ).fetchone()
     if not row:
         return False
-    conn.execute("UPDATE copilot_messages SET feedback = ? WHERE id = ?", (fb, mid))
+    if fb == "down":
+        clean_reasons: List[str] = []
+        seen_r = set()
+        for r in (reasons or []):
+            rk = str(r or "").strip().lower()
+            if rk in _ALLOWED_REASONS_SET and rk not in seen_r:
+                seen_r.add(rk)
+                clean_reasons.append(rk)
+        clean_comment = sanitize_feedback_text(str(comment or ""), max_len=600)
+    else:
+        clean_reasons = []
+        clean_comment = ""
+    conn.execute(
+        """
+        UPDATE copilot_messages
+        SET feedback = ?, feedback_reasons_json = ?, feedback_comment = ?
+        WHERE id = ?
+        """,
+        (fb, json.dumps(clean_reasons, ensure_ascii=False), clean_comment, mid),
+    )
     conn.commit()
     return True
 
@@ -469,6 +663,7 @@ def update_message_card_state(
     state: str,
     action_index: int = 0,
     message: str = "",
+    result_meta: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """Persist final execution status ('applied'|'undone'|'cancelled') onto a stored message row."""
     ensure_copilot_history_tables(conn)
@@ -491,6 +686,8 @@ def update_message_card_state(
         if isinstance(patch, dict):
             patch["persisted_state"] = state
             patch["persisted_message"] = str(message or "")[:240]
+            if isinstance(result_meta, dict) and result_meta:
+                patch["result_meta"] = _strip_heavy_base64(result_meta)
             conn.execute("UPDATE copilot_messages SET patch_json = ? WHERE id = ?", (json.dumps(patch, ensure_ascii=False), mid))
             conn.commit()
             return True
@@ -499,6 +696,8 @@ def update_message_card_state(
     if isinstance(actions, list) and 0 <= action_index < len(actions) and isinstance(actions[action_index], dict):
         actions[action_index]["persisted_state"] = state
         actions[action_index]["persisted_message"] = str(message or "")[:240]
+        if isinstance(result_meta, dict) and result_meta:
+            actions[action_index]["result_meta"] = _strip_heavy_base64(result_meta)
         conn.execute("UPDATE copilot_messages SET actions_json = ? WHERE id = ?", (json.dumps(actions, ensure_ascii=False), mid))
         conn.commit()
         return True

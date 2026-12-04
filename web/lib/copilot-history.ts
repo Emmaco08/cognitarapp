@@ -11,10 +11,19 @@ import { NextRequest } from "next/server";
 import { getSql } from "./db";
 import { ensurePortalCopilotSchema } from "./portal-schema";
 import { PortalActor } from "./copilot-tools";
+import {
+  ALLOWED_FEEDBACK_REASONS,
+  FollowupItem,
+  FollowupMode,
+  isGenericThreadTitle,
+  normalizeThreadTitle,
+  sanitizeFeedbackText,
+} from "./copilot-schemas";
 
 const MAX_THREADS_PER_USER = 100;
 const MAX_MESSAGES_PER_THREAD = 80;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ALLOWED_REASONS_SET = new Set<string>(ALLOWED_FEEDBACK_REASONS);
 
 export function isSameOriginRequest(req: NextRequest): boolean {
   const reqHost = String(req.headers.get("x-forwarded-host") || req.headers.get("host") || req.nextUrl.host || "")
@@ -50,16 +59,32 @@ function validUuid(raw: unknown): string | null {
 }
 
 export function autoTitleFromPrompt(prompt: string): string {
-  const clean = String(prompt || "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[?!.,;:\-\s]+|[?!.,;:\-\s]+$/g, "");
-  if (!clean) return "New conversation";
-  const words = clean.split(" ");
-  let title = words.slice(0, 7).join(" ");
-  if (title.length > 58) title = `${title.slice(0, 55).trimEnd()}...`;
-  else if (words.length > 7) title = `${title}...`;
-  return title;
+  return normalizeThreadTitle("", prompt);
+}
+
+function normalizeStoredFollowups(raw: unknown): FollowupItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FollowupItem[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    let lbl = "";
+    let prm = "";
+    if (item && typeof item === "object") {
+      const obj = item as Record<string, unknown>;
+      lbl = String(obj.label || obj.text || obj.prompt || "").trim().slice(0, 84);
+      prm = String(obj.prompt || obj.label || "").trim().slice(0, 180);
+    } else {
+      lbl = String(item || "").trim().slice(0, 84);
+      prm = lbl;
+    }
+    if (!lbl) continue;
+    const k = lbl.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ label: lbl, prompt: prm || lbl });
+    if (out.length >= 2) break;
+  }
+  return out;
 }
 
 function stripHeavyBase64(obj: unknown): unknown {
@@ -112,13 +137,20 @@ async function pruneOldThreads(actor: PortalActor): Promise<void> {
 export async function verifyPortalThreadOwner(
   actor: PortalActor,
   threadId: unknown
-): Promise<{ id: string; title: string; pinned: boolean; created_at: string; updated_at: string } | null> {
+): Promise<{
+  id: string;
+  title: string;
+  pinned: boolean;
+  title_locked: boolean;
+  created_at: string;
+  updated_at: string;
+} | null> {
   await ensurePortalCopilotSchema();
   const tid = validUuid(threadId);
   if (!tid) return null;
   const sql = getSql();
   const rows = (await sql`
-    SELECT id, title, pinned, created_at, updated_at
+    SELECT id, title, pinned, COALESCE(title_locked, FALSE) AS title_locked, created_at, updated_at
     FROM portal_copilot_threads
     WHERE id = ${tid}::uuid
       AND school_id = ${actor.schoolId}::uuid
@@ -132,6 +164,7 @@ export async function verifyPortalThreadOwner(
     id: String(r.id),
     title: String(r.title || "New conversation"),
     pinned: Boolean(r.pinned),
+    title_locked: Boolean(r.title_locked),
     created_at: new Date(r.created_at).toISOString(),
     updated_at: new Date(r.updated_at).toISOString(),
   };
@@ -195,9 +228,9 @@ export async function createPortalThread(actor: PortalActor, title = "") {
   const sql = getSql();
   const cleanTitle = String(title || "").trim().slice(0, 80) || "New conversation";
   const rows = (await sql`
-    INSERT INTO portal_copilot_threads (school_id, actor_role, actor_local_id, title, pinned)
-    VALUES (${actor.schoolId}::uuid, ${actor.role}, ${actor.localId}, ${cleanTitle}, FALSE)
-    RETURNING id, title, pinned, created_at, updated_at
+    INSERT INTO portal_copilot_threads (school_id, actor_role, actor_local_id, title, pinned, title_locked)
+    VALUES (${actor.schoolId}::uuid, ${actor.role}, ${actor.localId}, ${cleanTitle}, FALSE, FALSE)
+    RETURNING id, title, pinned, title_locked, created_at, updated_at
   `) as Array<Record<string, any>>;
   await pruneOldThreads(actor);
   const r = rows[0];
@@ -205,6 +238,7 @@ export async function createPortalThread(actor: PortalActor, title = "") {
     id: String(r.id),
     title: String(r.title),
     pinned: Boolean(r.pinned),
+    title_locked: Boolean(r.title_locked),
     message_count: 0,
     preview: "",
     created_at: new Date(r.created_at).toISOString(),
@@ -220,19 +254,18 @@ export async function updatePortalThread(
   const existing = await verifyPortalThreadOwner(actor, threadId);
   if (!existing) return null;
   const sql = getSql();
-  const nextTitle =
-    patch.title !== undefined && String(patch.title).trim()
-      ? String(patch.title).trim().slice(0, 80)
-      : existing.title;
+  const renamed = patch.title !== undefined && Boolean(String(patch.title).trim());
+  const nextTitle = renamed ? String(patch.title).trim().slice(0, 80) : existing.title;
   const nextPinned = patch.pinned !== undefined ? Boolean(patch.pinned) : existing.pinned;
+  const nextLocked = renamed || existing.title_locked;
   const rows = (await sql`
     UPDATE portal_copilot_threads
-    SET title = ${nextTitle}, pinned = ${nextPinned}, updated_at = NOW()
+    SET title = ${nextTitle}, pinned = ${nextPinned}, title_locked = ${nextLocked}, updated_at = NOW()
     WHERE id = ${existing.id}::uuid
       AND school_id = ${actor.schoolId}::uuid
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
-    RETURNING id, title, pinned, created_at, updated_at
+    RETURNING id, title, pinned, title_locked, created_at, updated_at
   `) as Array<Record<string, any>>;
   if (!rows.length) return null;
   const r = rows[0];
@@ -240,9 +273,16 @@ export async function updatePortalThread(
     id: String(r.id),
     title: String(r.title),
     pinned: Boolean(r.pinned),
+    title_locked: Boolean(r.title_locked),
     created_at: new Date(r.created_at).toISOString(),
     updated_at: new Date(r.updated_at).toISOString(),
   };
+}
+
+export async function renamePortalThread(actor: PortalActor, threadId: string, title: string): Promise<boolean> {
+  const clean = String(title || "").trim();
+  if (!clean) return false;
+  return Boolean(await updatePortalThread(actor, threadId, { title: clean }));
 }
 
 export async function deletePortalThread(actor: PortalActor, threadId: string): Promise<boolean> {
@@ -266,29 +306,110 @@ export async function getPortalThreadWithMessages(actor: PortalActor, threadId: 
   const rows = (await sql`
     SELECT id, turn_index, prompt, reply_markdown, closing_question,
            attachments_json, tool_trace_json, actions_json, patch_json,
-           followups_json, feedback, created_at
+           followups_json, COALESCE(followup_mode, 'cards') AS followup_mode,
+           feedback, COALESCE(feedback_reasons_json, '[]'::jsonb) AS feedback_reasons_json,
+           COALESCE(feedback_comment, '') AS feedback_comment,
+           COALESCE(revision, 1) AS revision,
+           created_at
     FROM portal_copilot_messages
     WHERE thread_id = ${thread.id}::uuid AND school_id = ${actor.schoolId}::uuid
     ORDER BY turn_index ASC, created_at ASC
     LIMIT ${MAX_MESSAGES_PER_THREAD}
   `) as Array<Record<string, any>>;
 
-  const messages = rows.map((r) => ({
-    id: String(r.id),
-    turn_index: Number(r.turn_index || 0),
-    prompt: String(r.prompt || ""),
-    reply_markdown: String(r.reply_markdown || ""),
-    closing_question: String(r.closing_question || ""),
-    attachments: Array.isArray(r.attachments_json) ? r.attachments_json : [],
-    tool_trace: Array.isArray(r.tool_trace_json) ? r.tool_trace_json : [],
-    actions: Array.isArray(r.actions_json) ? r.actions_json : [],
-    patch: r.patch_json && typeof r.patch_json === "object" ? r.patch_json : null,
-    followups: Array.isArray(r.followups_json) ? r.followups_json : [],
-    feedback: String(r.feedback || ""),
-    created_at: new Date(r.created_at).toISOString(),
-    historical: true,
-  }));
+  const messages = rows.map((r) => {
+    const normFups = normalizeStoredFollowups(r.followups_json);
+    const rawMode = String(r.followup_mode || "cards").trim().toLowerCase();
+    let fMode: FollowupMode = rawMode === "yes_no" || rawMode === "none" ? rawMode : "cards";
+    if (!normFups.length) fMode = "none";
+    const rawReasons = Array.isArray(r.feedback_reasons_json) ? r.feedback_reasons_json : [];
+    const reasons = rawReasons.map((x: unknown) => String(x)).filter((x: string) => ALLOWED_REASONS_SET.has(x));
+    return {
+      id: String(r.id),
+      turn_index: Number(r.turn_index || 0),
+      prompt: String(r.prompt || ""),
+      reply_markdown: String(r.reply_markdown || ""),
+      closing_question: String(r.closing_question || ""),
+      attachments: Array.isArray(r.attachments_json) ? r.attachments_json : [],
+      tool_trace: Array.isArray(r.tool_trace_json) ? r.tool_trace_json : [],
+      actions: Array.isArray(r.actions_json) ? r.actions_json : [],
+      patch: r.patch_json && typeof r.patch_json === "object" ? r.patch_json : null,
+      followup_mode: fMode,
+      followups: normFups,
+      feedback: String(r.feedback || ""),
+      feedback_reasons: reasons,
+      feedback_comment: String(r.feedback_comment || ""),
+      revision: Number(r.revision || 1),
+      created_at: new Date(r.created_at).toISOString(),
+      historical: true,
+    };
+  });
   return { thread, messages };
+}
+
+export async function loadPortalThreadHistoryForAgent(
+  actor: PortalActor,
+  threadId: string,
+  limit = 10
+): Promise<Array<{ role: string; content: string }>> {
+  const th = await verifyPortalThreadOwner(actor, threadId);
+  if (!th) return [];
+  const lim = Math.max(1, Math.min(20, Number(limit) || 10));
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT prompt, reply_markdown, actions_json, patch_json
+    FROM portal_copilot_messages
+    WHERE thread_id = ${th.id}::uuid AND school_id = ${actor.schoolId}::uuid
+    ORDER BY turn_index DESC, created_at DESC
+    LIMIT ${lim}
+  `) as Array<Record<string, any>>;
+
+  const chronological = [...rows].reverse();
+  const history: Array<{ role: string; content: string }> = [];
+  for (const r of chronological) {
+    const pTxt = String(r.prompt || "").trim().slice(0, 1200);
+    if (pTxt) history.push({ role: "user", content: pTxt });
+    const parts: string[] = [];
+    const rMd = String(r.reply_markdown || "").trim().slice(0, 900);
+    if (rMd) parts.push(rMd);
+    const actions = Array.isArray(r.actions_json) ? r.actions_json : [];
+    for (const a of actions) {
+      if (!a || typeof a !== "object") continue;
+      const st = String(a.persisted_state || "").trim().toLowerCase();
+      const atype = String(a.action_type || "action").trim();
+      const pmsg = String(a.persisted_message || "").trim();
+      const meta = a.result_meta && typeof a.result_meta === "object" ? (a.result_meta as Record<string, any>) : {};
+      if (st === "applied") {
+        if ((atype === "create_exam" || atype === "duplicate_exam") && meta.created_exam_name) {
+          const ceid = meta.created_exam_id;
+          const csec = meta.created_section_name || "Section A";
+          const idPart = ceid ? ` (ID ${ceid}, ${csec})` : ` (${csec})`;
+          const verb = atype === "create_exam" ? "Created exam" : "Duplicated exam as";
+          parts.push(`[Completed action: ${atype} -> ${verb} '${meta.created_exam_name}'${idPart}]`);
+        } else if (pmsg) {
+          parts.push(`[Completed action: ${atype} -> ${pmsg}]`);
+        } else {
+          parts.push(`[Completed action: ${atype} -> ${a.title || "Applied"}]`);
+        }
+      } else if (st === "undone") {
+        parts.push(`[Undone action: ${atype}]`);
+      }
+    }
+    const patch = r.patch_json && typeof r.patch_json === "object" ? (r.patch_json as Record<string, any>) : null;
+    if (patch && String(patch.persisted_state || "").trim().toLowerCase() === "applied") {
+      const pmsg = String(patch.persisted_message || patch.summary || "Questions applied").trim();
+      const exName = String(patch.exam_name || "").trim();
+      if (exName && !pmsg.toLowerCase().includes(exName.toLowerCase())) {
+        parts.push(`[Applied questions to '${exName}': ${pmsg}]`);
+      } else {
+        parts.push(`[Applied questions: ${pmsg}]`);
+      }
+    }
+    if (parts.length) {
+      history.push({ role: "assistant", content: parts.join("\n").slice(0, 1400) });
+    }
+  }
+  return history;
 }
 
 export async function appendOrReplacePortalMessage(params: {
@@ -298,7 +419,7 @@ export async function appendOrReplacePortalMessage(params: {
   payload: Record<string, unknown>;
   attachmentsMeta?: Array<Record<string, unknown>>;
   replaceMessageId?: string | null;
-}): Promise<{ id: string; thread_id: string; thread_title: string }> {
+}): Promise<{ id: string; thread_id: string; thread_title: string; revision: number }> {
   const th = await verifyPortalThreadOwner(params.actor, params.threadId);
   if (!th) throw new Error("Conversation thread not found.");
 
@@ -306,14 +427,21 @@ export async function appendOrReplacePortalMessage(params: {
   const cleanAtts = stripHeavyBase64(params.attachmentsMeta || []);
   const cleanTrace = Array.isArray(params.payload.tool_trace) ? params.payload.tool_trace.slice(0, 12) : [];
   const cleanActions = stripHeavyBase64(
-    Array.isArray(params.payload.proposed_actions) ? params.payload.proposed_actions.slice(0, 4) : []
+    Array.isArray(params.payload.proposed_actions) ? params.payload.proposed_actions.slice(0, 6) : []
   );
   const cleanPatch = params.payload.question_patch ? stripHeavyBase64(params.payload.question_patch) : null;
-  const cleanFollowups = Array.isArray(params.payload.followups)
-    ? (params.payload.followups as unknown[]).map((x) => String(x || "").trim().slice(0, 90)).filter(Boolean).slice(0, 3)
-    : [];
+  const cleanFollowups = normalizeStoredFollowups(params.payload.followups);
+  const rawMode = String(params.payload.followup_mode || "").trim().toLowerCase();
+  let fMode: FollowupMode =
+    rawMode === "cards" || rawMode === "yes_no" || rawMode === "none"
+      ? (rawMode as FollowupMode)
+      : cleanFollowups.length
+        ? "cards"
+        : "none";
+  if (!cleanFollowups.length) fMode = "none";
   const replyMd = String(params.payload.reply_markdown || "").slice(0, 32000);
   const closingQ = String(params.payload.closing_question || "").slice(0, 180);
+  const aiTitleRaw = String(params.payload.thread_title || "").trim();
 
   const repId = validUuid(params.replaceMessageId);
   if (repId) {
@@ -325,15 +453,19 @@ export async function appendOrReplacePortalMessage(params: {
           actions_json = ${JSON.stringify(cleanActions)}::jsonb,
           patch_json = ${cleanPatch ? JSON.stringify(cleanPatch) : null}::jsonb,
           followups_json = ${JSON.stringify(cleanFollowups)}::jsonb,
-          feedback = ''
+          followup_mode = ${fMode},
+          feedback = '',
+          feedback_reasons_json = '[]'::jsonb,
+          feedback_comment = '',
+          revision = COALESCE(revision, 1) + 1
       WHERE id = ${repId}::uuid
         AND thread_id = ${th.id}::uuid
         AND school_id = ${params.actor.schoolId}::uuid
-      RETURNING id
+      RETURNING id, revision
     `) as Array<Record<string, any>>;
     if (upd.length) {
       await sql`UPDATE portal_copilot_threads SET updated_at = NOW() WHERE id = ${th.id}::uuid`;
-      return { id: repId, thread_id: th.id, thread_title: th.title };
+      return { id: repId, thread_id: th.id, thread_title: th.title, revision: Number(upd[0].revision || 2) };
     }
   }
 
@@ -348,7 +480,8 @@ export async function appendOrReplacePortalMessage(params: {
   const ins = (await sql`
     INSERT INTO portal_copilot_messages (
       thread_id, school_id, turn_index, prompt, reply_markdown, closing_question,
-      attachments_json, tool_trace_json, actions_json, patch_json, followups_json, feedback
+      attachments_json, tool_trace_json, actions_json, patch_json,
+      followups_json, followup_mode, feedback, feedback_reasons_json, feedback_comment, revision
     ) VALUES (
       ${th.id}::uuid, ${params.actor.schoolId}::uuid, ${maxIdx + 1},
       ${String(params.prompt || "").slice(0, 2000)}, ${replyMd}, ${closingQ},
@@ -357,7 +490,11 @@ export async function appendOrReplacePortalMessage(params: {
       ${JSON.stringify(cleanActions)}::jsonb,
       ${cleanPatch ? JSON.stringify(cleanPatch) : null}::jsonb,
       ${JSON.stringify(cleanFollowups)}::jsonb,
-      ''
+      ${fMode},
+      '',
+      '[]'::jsonb,
+      '',
+      1
     )
     RETURNING id
   `) as Array<Record<string, any>>;
@@ -375,40 +512,92 @@ export async function appendOrReplacePortalMessage(params: {
     `;
   }
 
-  const nextTitle = maxIdx === 0 && (th.title === "New conversation" || !th.title) ? autoTitleFromPrompt(params.prompt) : th.title;
+  let nextTitle = th.title;
+  if (!th.title_locked) {
+    const candTitle = normalizeThreadTitle(aiTitleRaw, params.prompt);
+    if (maxIdx === 0 && isGenericThreadTitle(th.title)) {
+      nextTitle = candTitle;
+    } else if (isGenericThreadTitle(th.title) && !isGenericThreadTitle(candTitle)) {
+      nextTitle = candTitle;
+    } else if (maxIdx === 1 && aiTitleRaw && !isGenericThreadTitle(aiTitleRaw)) {
+      nextTitle = normalizeThreadTitle(aiTitleRaw, params.prompt);
+    }
+  }
   await sql`
     UPDATE portal_copilot_threads
     SET title = ${nextTitle}, updated_at = NOW()
     WHERE id = ${th.id}::uuid
   `;
-  return { id: String(ins[0].id), thread_id: th.id, thread_title: nextTitle };
+  return { id: String(ins[0].id), thread_id: th.id, thread_title: nextTitle, revision: 1 };
 }
 
 export async function updatePortalMessageFeedback(
   actor: PortalActor,
   messageId: string,
-  feedback: string
-): Promise<boolean> {
+  feedback: string,
+  opts?: { reasons?: string[]; comment?: string }
+): Promise<{
+  ok: boolean;
+  message?: {
+    id: string;
+    thread_id: string;
+    prompt: string;
+    reply_markdown: string;
+    tool_trace_json: unknown[];
+    revision: number;
+    reasons: string[];
+    comment: string;
+  };
+}> {
   await ensurePortalCopilotSchema();
   const mid = validUuid(messageId);
-  if (!mid) return false;
+  if (!mid) return { ok: false };
   const fb = String(feedback || "").trim().toLowerCase();
   if (fb !== "up" && fb !== "down" && fb !== "") {
     throw new Error("feedback must be 'up', 'down', or empty.");
   }
+  const cleanReasons: string[] = [];
+  if (fb === "down" && Array.isArray(opts?.reasons)) {
+    const seen = new Set<string>();
+    for (const r of opts!.reasons) {
+      const rk = String(r || "").trim().toLowerCase();
+      if (ALLOWED_REASONS_SET.has(rk) && !seen.has(rk)) {
+        seen.add(rk);
+        cleanReasons.push(rk);
+      }
+    }
+  }
+  const cleanComment = fb === "down" ? sanitizeFeedbackText(String(opts?.comment || ""), 600) : "";
+
   const sql = getSql();
   const rows = (await sql`
     UPDATE portal_copilot_messages m
-    SET feedback = ${fb}
+    SET feedback = ${fb},
+        feedback_reasons_json = ${JSON.stringify(cleanReasons)}::jsonb,
+        feedback_comment = ${cleanComment}
     FROM portal_copilot_threads t
     WHERE m.id = ${mid}::uuid
       AND m.thread_id = t.id
       AND t.school_id = ${actor.schoolId}::uuid
       AND t.actor_role = ${actor.role}
       AND t.actor_local_id = ${actor.localId}
-    RETURNING m.id
+    RETURNING m.id, m.thread_id, m.prompt, m.reply_markdown, m.tool_trace_json, COALESCE(m.revision, 1) AS revision
   `) as Array<Record<string, any>>;
-  return rows.length > 0;
+  if (!rows.length) return { ok: false };
+  const r = rows[0];
+  return {
+    ok: true,
+    message: {
+      id: String(r.id),
+      thread_id: String(r.thread_id),
+      prompt: String(r.prompt || ""),
+      reply_markdown: String(r.reply_markdown || ""),
+      tool_trace_json: Array.isArray(r.tool_trace_json) ? r.tool_trace_json : [],
+      revision: Number(r.revision || 1),
+      reasons: cleanReasons,
+      comment: cleanComment,
+    },
+  };
 }
 
 export async function updatePortalMessageCardState(params: {
@@ -418,6 +607,7 @@ export async function updatePortalMessageCardState(params: {
   state: "applied" | "undone" | "cancelled";
   actionIndex?: number;
   message?: string;
+  resultMeta?: Record<string, unknown>;
 }): Promise<boolean> {
   await ensurePortalCopilotSchema();
   const mid = validUuid(params.messageId);
@@ -437,22 +627,29 @@ export async function updatePortalMessageCardState(params: {
   const r = rows[0];
   if (params.cardKind === "patch") {
     if (!r.patch_json || typeof r.patch_json !== "object") return false;
-    const nextPatch = {
+    const nextPatch: Record<string, unknown> = {
       ...(r.patch_json as Record<string, unknown>),
       persisted_state: params.state,
       persisted_message: String(params.message || "").slice(0, 240),
     };
+    if (params.resultMeta && Object.keys(params.resultMeta).length) {
+      nextPatch.result_meta = stripHeavyBase64(params.resultMeta);
+    }
     await sql`UPDATE portal_copilot_messages SET patch_json = ${JSON.stringify(nextPatch)}::jsonb WHERE id = ${mid}::uuid`;
     return true;
   }
   const actions = Array.isArray(r.actions_json) ? [...r.actions_json] : [];
   const idx = Number(params.actionIndex || 0);
   if (idx < 0 || idx >= actions.length || !actions[idx] || typeof actions[idx] !== "object") return false;
-  actions[idx] = {
+  const nextAct: Record<string, unknown> = {
     ...(actions[idx] as Record<string, unknown>),
     persisted_state: params.state,
     persisted_message: String(params.message || "").slice(0, 240),
   };
+  if (params.resultMeta && Object.keys(params.resultMeta).length) {
+    nextAct.result_meta = stripHeavyBase64(params.resultMeta);
+  }
+  actions[idx] = nextAct;
   await sql`UPDATE portal_copilot_messages SET actions_json = ${JSON.stringify(actions)}::jsonb WHERE id = ${mid}::uuid`;
   return true;
 }

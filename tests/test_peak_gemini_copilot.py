@@ -95,7 +95,7 @@ def test_parser_recovers_unescaped_newlines_and_quotes_py_and_ts():
     assert "\u2014" not in md2 and "\u2013" not in md2
     assert not md2.endswith('"}')
 
-    # Valid JSON with closing_question and up to 3 followups
+    # Valid JSON with closing_question and up to 2 followups (v2.15.0 Gemini cap)
     valid_3 = json.dumps({
         "type": "final",
         "reply_markdown": "Your class averaged **72%**.",
@@ -105,7 +105,7 @@ def test_parser_recovers_unescaped_newlines_and_quotes_py_and_ts():
     })
     step3 = parse_agent_step(valid_3)
     assert step3["closing_question"] == "Want to see the hardest questions?"
-    assert len(step3["followups"]) == 3
+    assert len(step3["followups"]) == 2
 
     # Verify TypeScript parity via Node 22
     ts_out = _run_ts_probe(

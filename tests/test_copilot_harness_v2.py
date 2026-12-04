@@ -786,8 +786,12 @@ def test_harness_v2_dedup_forced_synthesis_and_rbac_post_guard(monkeypatch):
     assert done_rbac["proposed_actions"] == []
     assert "administrator" in done_rbac["reply_markdown"].lower()
     assert "click confirm" not in done_rbac["reply_markdown"].lower()
-    assert 2 <= len(done_rbac["followups"]) <= 3
-    assert all("pending student" not in f.lower() and "audit log" not in f.lower() for f in done_rbac["followups"])
+    assert 1 <= len(done_rbac["followups"]) <= 2
+    assert all(
+        "pending student" not in (f["label"] if isinstance(f, dict) else str(f)).lower()
+        and "audit log" not in (f["label"] if isinstance(f, dict) else str(f)).lower()
+        for f in done_rbac["followups"]
+    )
 
 
 def test_harness_v2_tool_unsupported_fallback_and_question_generation(monkeypatch):

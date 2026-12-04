@@ -818,6 +818,11 @@ def execute_v2_write_action(
         return {
             "ok": True,
             "exam_id": new_eid,
+            "section_id": default_sec,
+            "created_exam_id": new_eid,
+            "created_exam_name": new_name,
+            "created_section_id": default_sec,
+            "created_section_name": "Section A",
             "copied_questions": len(q_rows),
             "message": f"Duplicated '{src['name']}' as '{new_name}' ({target_cls}, {len(q_rows)} question(s), inactive).",
             "undo_payload": sign_copilot_undo_payload(secret, actor, "duplicate_exam", {"exam_id": new_eid}),

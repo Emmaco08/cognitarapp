@@ -13,6 +13,7 @@ import {
   appendOrReplacePortalMessage,
   createPortalThread,
   isSameOriginRequest,
+  loadPortalThreadHistoryForAgent,
   verifyPortalThreadOwner,
 } from "@/lib/copilot-history";
 import { validateOnlineAttachments } from "@/lib/copilot-uploads";
@@ -83,8 +84,8 @@ export async function POST(req: NextRequest) {
   if (!message) {
     return NextResponse.json({ ok: false, message: "Enter a message for Copilot." }, { status: 400 });
   }
-  const history = Array.isArray(body.history)
-    ? (body.history as Array<{ role: string; content: string }>).slice(-10)
+  const clientHistory = Array.isArray(body.history)
+    ? (body.history as Array<{ role: string; content: string }>).slice(-20)
     : [];
   const pageContext =
     body.page_context && typeof body.page_context === "object" && !Array.isArray(body.page_context)
@@ -102,10 +103,15 @@ export async function POST(req: NextRequest) {
   };
 
   let verifiedThread: { id: string; title: string } | null = null;
+  let history = clientHistory;
   if (reqThreadId) {
     verifiedThread = await verifyPortalThreadOwner(actor, reqThreadId);
     if (!verifiedThread) {
       return NextResponse.json({ ok: false, error: "not_found", message: "Conversation thread not found." }, { status: 404 });
+    }
+    const serverHist = await loadPortalThreadHistoryForAgent(actor, verifiedThread.id, 10).catch(() => []);
+    if (serverHist.length) {
+      history = serverHist;
     }
   }
 
@@ -145,6 +151,7 @@ export async function POST(req: NextRequest) {
         thread_id: saved.thread_id,
         thread_title: saved.thread_title,
         message_id: saved.id,
+        revision: saved.revision,
       };
     } catch {
       return payload;
