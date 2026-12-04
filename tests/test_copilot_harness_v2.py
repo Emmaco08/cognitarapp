@@ -956,3 +956,24 @@ def test_offline_js_option_b_features():
     proc = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
     assert proc.returncode == 0, f"node --check failed: {proc.stderr}"
 
+
+def test_online_tsx_option_b_parity():
+    """Task 7: Online Cloud Portal GlobalCopilotDrawer.tsx 1-to-1 Option B parity with Offline JS."""
+    import re
+
+    tsx_path = REPO_ROOT / "web/components/portal/GlobalCopilotDrawer.tsx"
+    src = tsx_path.read_text(encoding="utf-8")
+
+    for cmd in ("/brief", "/readiness", "/at-risk", "/generate", "/invigilate", "/compare", "/approvals", "/promote"):
+        assert cmd in src, f"Missing slash command {cmd} in Online TSX"
+
+    assert 'source_mode === "generated"' in src, "Online TSX must handle source_mode === 'generated' in isUploadAddPatch"
+    assert "Review generated questions" in src, "Online TSX must show 'Review generated questions' header for AI-generated MCQs"
+    assert "Smart workflows" in src, "Online TSX '+' popover must include 'Smart workflows' section"
+    assert 'platform: "online"' in src, "Online TSX page_context must send platform: 'online'"
+    assert "ct-cop-slash" in src, "Online TSX must render .ct-cop-slash palette"
+    assert 'role="listbox"' in src and "aria-selected" in src, "Online TSX slash palette must be keyboard-accessible listbox"
+    assert "ArrowDown" in src and "ArrowUp" in src, "Online TSX slash palette must support ArrowUp/ArrowDown keyboard nav"
+    assert "nvidia nim" not in src.lower() and "groq" not in src.lower()
+    assert not re.search(r"[\u2013\u2014]|&[mn]dash;|&#821[12];|&#x201[34];", src), "Banned long dash found in Online TSX"
+

@@ -227,6 +227,13 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
     </>
   ),
+  alert: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <line x1="12" y1="8" x2="12" y2="12" />
+      <line x1="12" y1="16" x2="12.01" y2="16" />
+    </>
+  ),
   arrowRight: (
     <>
       <line x1="5" y1="12" x2="19" y2="12" />
@@ -598,7 +605,11 @@ function groupThreadsByDate(threads: HistoryThreadItem[]): Array<{ label: string
 function isUploadAddPatch(qp?: QuestionPatchData | null): boolean {
   if (!qp || !Array.isArray(qp.ops) || !qp.ops.length) return false;
   if (qp.target_mode === "staged") return false;
-  return qp.source_mode === "upload" || qp.ops.every((op) => op.op === "add");
+  return (
+    qp.source_mode === "upload" ||
+    qp.source_mode === "generated" ||
+    qp.ops.every((op) => op.op === "add")
+  );
 }
 
 function buildDefaultTargetChoice(qp: QuestionPatchData | null | undefined, profile: ActorProfile | null): TargetChoice {
@@ -629,6 +640,7 @@ function normalizePortalPath(pathname: string): string {
 function inferRouteContext(pathname: string) {
   const path = normalizePortalPath(pathname);
   const ctx: {
+    platform: "online";
     route: string;
     page_type: string;
     exam_id: number | null;
@@ -636,6 +648,7 @@ function inferRouteContext(pathname: string) {
     student_id: number | null;
     class_name: string;
   } = {
+    platform: "online",
     route: path,
     page_type: "general",
     exam_id: null,
@@ -673,6 +686,72 @@ function inferRouteContext(pathname: string) {
   return ctx;
 }
 
+interface SlashCommandItem {
+  cmd: string;
+  title: string;
+  desc: string;
+  mode: "send" | "fill";
+  prompt?: string;
+  template?: string;
+  roles: Array<"admin" | "teacher">;
+  ico: keyof typeof ICONS;
+}
+
+const SLASH_COMMANDS: SlashCommandItem[] = [
+  { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
+  { cmd: "/readiness", title: "Exam readiness check", desc: "Audit question quality, answer keys, duplicates, and pacing", mode: "fill", template: "Run a readiness check on ", roles: ["admin", "teacher"], ico: "shield" },
+  { cmd: "/at-risk", title: "At-risk students", desc: "Find struggling students below the pass threshold", mode: "send", prompt: "Which students are currently at risk and need extra help?", roles: ["admin", "teacher"], ico: "users" },
+  { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["admin", "teacher"], ico: "edit" },
+  { cmd: "/invigilate", title: "Live invigilation", desc: "Check live exam sessions, resume requests, and warnings", mode: "send", prompt: "How many students are taking exams right now and are there any resume requests or warnings?", roles: ["admin", "teacher"], ico: "alert" },
+  { cmd: "/compare", title: "Compare classes", desc: "Side-by-side class performance and average scores", mode: "send", prompt: "Compare performance across classes", roles: ["admin", "teacher"], ico: "chart" },
+  { cmd: "/approvals", title: "Pending student approvals", desc: "Review students waiting for registration approval", mode: "send", prompt: "Show all pending student approvals", roles: ["admin"], ico: "users" },
+  { cmd: "/promote", title: "Promote class students", desc: "Stage a bulk class promotion with Undo support", mode: "fill", template: "Promote all students in ", roles: ["admin"], ico: "arrowRight" },
+];
+
+function getSlashCommandsForRole(role: "admin" | "teacher", queryText: string): SlashCommandItem[] {
+  const q = String(queryText || "").trim().toLowerCase();
+  return SLASH_COMMANDS.filter((item) => {
+    if (!item.roles.includes(role)) return false;
+    if (!q || q === "/") return true;
+    const needle = q.startsWith("/") ? q : `/${q}`;
+    return item.cmd.startsWith(needle) || item.title.toLowerCase().includes(q.replace(/^\//, ""));
+  });
+}
+
+interface SmartWorkflowItem {
+  ico: keyof typeof ICONS;
+  label: string;
+  mode: "send" | "fill";
+  value: string;
+}
+
+function getSmartWorkflowsForRole(role: "admin" | "teacher"): SmartWorkflowItem[] {
+  const list: SmartWorkflowItem[] = [
+    { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
+    { ico: "shield", label: "Exam readiness check", mode: "fill", value: "Run a readiness check on " },
+    { ico: "users", label: "Find at-risk students", mode: "send", value: "Which students are currently at risk and need extra help?" },
+    { ico: "edit", label: "Generate MCQ questions", mode: "fill", value: "Generate 5 multiple-choice questions on " },
+  ];
+  if (role === "admin") {
+    list.push({ ico: "users", label: "Pending approvals", mode: "send", value: "Show all pending student approvals" });
+  }
+  return list;
+}
+
+function expandSlashPrompt(rawText: string): string {
+  const t = String(rawText || "").trim();
+  if (!t.startsWith("/")) return t;
+  const parts = t.split(/\s+/);
+  const head = parts[0].toLowerCase();
+  const rest = parts.slice(1).join(" ").trim();
+  const found = SLASH_COMMANDS.find((item) => item.cmd === head);
+  if (!found) return t;
+  if (found.mode === "send") {
+    return rest ? `${found.prompt || t} (${rest})` : found.prompt || t;
+  }
+  return rest ? `${found.template || ""}${rest}` : (found.template || t).trim();
+}
+
 interface StarterItem {
   ico: keyof typeof ICONS;
   label: string;
@@ -689,41 +768,45 @@ function getContextStarters(
     return [
       { ico: "shield", label: "Check if every answer key is correct", prompt: "Check if every answer key is correct" },
       { ico: "chart", label: "Which question is the hardest or unclear?", prompt: "Which question is the hardest or unclear?" },
-      { ico: "edit", label: "Remove all explanations", prompt: "Remove all explanations" },
+      { ico: "edit", label: "Generate 5 more questions matching this exam", prompt: "Generate 5 more multiple-choice questions matching this exam" },
+      { ico: "spark", label: "Remove all explanations", prompt: "Remove all explanations" },
     ];
   }
   if (pageType === "results" || pageType === "exam_results") {
     return [
       { ico: "chart", label: "What is the most difficult question?", prompt: "What is the most difficult question?" },
       { ico: "spark", label: "Summarize student performance and weak spots", prompt: "Summarize student performance and weak spots" },
-      { ico: "users", label: "Which students need extra help?", prompt: "Which students need extra help?" },
+      { ico: "users", label: "Find at-risk students who need extra help", prompt: "Which students are currently at risk and need extra help?" },
+      { ico: "shield", label: "Compare performance across classes", prompt: "Compare performance across classes" },
     ];
   }
   if (role === "admin") {
     const pendTxt =
       profile && profile.pending_approvals_count > 0
         ? `Review ${profile.pending_approvals_count} pending student ${profile.pending_approvals_count === 1 ? "approval" : "approvals"}`
-        : "Show pending approvals and active exams";
+        : "Show pending student approvals";
     return [
+      { ico: "spark", label: "Give me a daily briefing", prompt: "Give me a daily briefing" },
       { ico: "users", label: pendTxt, prompt: pendTxt },
       { ico: "chart", label: "Compare performance across all classes", prompt: "Compare performance across all classes" },
-      { ico: "shield", label: "Check recent warning and audit logs", prompt: "Check recent warning and audit logs" },
+      { ico: "shield", label: "Find at-risk students across the school", prompt: "Which students are currently at risk and need extra help?" },
     ];
   }
   const firstClass = profile?.assigned_classes?.[0] || "";
   const firstSubj = profile?.subjects?.[0] || "";
-  const draftLbl =
+  const genLbl =
     firstClass && firstSubj
-      ? `Draft 5 ${firstClass} ${firstSubj} questions`
-      : "Draft 5 practice questions on linear equations";
+      ? `Generate 5 ${firstClass} ${firstSubj} MCQ questions`
+      : "Generate 5 practice MCQ questions on linear equations";
   return [
+    { ico: "spark", label: "Give me my daily briefing", prompt: "Give me a daily briefing" },
+    { ico: "shield", label: "Check readiness of my exams", prompt: "Run a readiness check on my exams" },
     {
-      ico: "chart",
-      label: firstClass ? `Summarize ${firstClass} exam results` : "Summarize my exam results and scores",
-      prompt: firstClass ? `Summarize ${firstClass} exam results and scores` : "Summarize my exam results and scores",
+      ico: "users",
+      label: firstClass ? `Find at-risk students in ${firstClass}` : "Find at-risk students in my classes",
+      prompt: firstClass ? `Which students are currently at risk in ${firstClass}?` : "Which students are currently at risk and need extra help?",
     },
-    { ico: "spark", label: "Which question did students miss most?", prompt: "Which question did students miss most?" },
-    { ico: "edit", label: draftLbl, prompt: draftLbl },
+    { ico: "edit", label: genLbl, prompt: genLbl },
   ];
 }
 
@@ -1020,6 +1103,8 @@ export function GlobalCopilotDrawer() {
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [popOpen, setPopOpen] = useState(false);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
   const [histOpen, setHistOpen] = useState(false);
   const [histLoading, setHistLoading] = useState(false);
   const [histQuery, setHistQuery] = useState("");
@@ -1030,6 +1115,12 @@ export function GlobalCopilotDrawer() {
   const [exportTurnId, setExportTurnId] = useState<number | null>(null);
   const [speakingTurnId, setSpeakingTurnId] = useState<number | null>(null);
   const [openCount, setOpenCount] = useState(0);
+
+  const slashItems = useMemo(() => {
+    if (!shellMeta || slashDismissed || !/^\/[^\s]*$/.test(input)) return [];
+    return getSlashCommandsForRole(shellMeta.role, input);
+  }, [shellMeta, slashDismissed, input]);
+  const slashOpen = slashItems.length > 0;
 
   const seqRef = useRef(0);
   const busyRef = useRef(false);
@@ -1330,13 +1421,20 @@ export function GlobalCopilotDrawer() {
     [histQuery, loadProfileAndThreads]
   );
 
-  // Close quick-prompt / export popovers on outside click
   useEffect(() => {
-    if (!popOpen && exportTurnId == null) return;
+    if (slashIndex >= slashItems.length) {
+      setSlashIndex(0);
+    }
+  }, [slashIndex, slashItems.length]);
+
+  // Close quick-prompt / slash / export popovers on outside click
+  useEffect(() => {
+    if (!popOpen && !slashOpen && exportTurnId == null) return;
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (popOpen && footRef.current && target && !footRef.current.contains(target)) {
+      if ((popOpen || slashOpen) && footRef.current && target && !footRef.current.contains(target)) {
         setPopOpen(false);
+        setSlashDismissed(true);
       }
       if (exportTurnId != null && target && !target.closest(".ct-cop-toolbar")) {
         setExportTurnId(null);
@@ -1344,7 +1442,7 @@ export function GlobalCopilotDrawer() {
     };
     document.addEventListener("mousedown", onMouseDown);
     return () => document.removeEventListener("mousedown", onMouseDown);
-  }, [popOpen, exportTurnId]);
+  }, [popOpen, slashOpen, exportTurnId]);
 
   // Sync body docking classes
   useEffect(() => {
@@ -1389,7 +1487,9 @@ export function GlobalCopilotDrawer() {
         return;
       }
       if (e.key === "Escape" && open) {
-        if (histOpen) {
+        if (slashOpen) {
+          setSlashDismissed(true);
+        } else if (histOpen) {
           setHistOpen(false);
         } else if (popOpen) {
           setPopOpen(false);
@@ -1403,7 +1503,7 @@ export function GlobalCopilotDrawer() {
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [shellMeta, open, histOpen, popOpen, exportTurnId, toggle, setOpen]);
+  }, [shellMeta, open, slashOpen, histOpen, popOpen, exportTurnId, toggle, setOpen]);
 
   const routeCtx = useMemo(() => inferRouteContext(pathname), [pathname]);
 
@@ -1581,16 +1681,35 @@ export function GlobalCopilotDrawer() {
     [speakingTurnId, stopSpeaking]
   );
 
+  const fillComposerTemplate = useCallback((tpl: string) => {
+    setPopOpen(false);
+    setSlashDismissed(true);
+    setInput(tpl);
+    window.setTimeout(() => {
+      try {
+        const el = inputRef.current;
+        if (el) {
+          el.focus({ preventScroll: true });
+          const endPos = tpl.length;
+          el.setSelectionRange(endPos, endPos);
+        }
+      } catch {
+        // ignore
+      }
+    }, 0);
+  }, []);
+
   /* ---- Send Prompt / Regenerate ---- */
   const sendPrompt = useCallback(
     async (rawText: string, regenTurn?: CopilotTurn) => {
       const atts = regenTurn ? [] : pendingAttsRef.current.slice();
-      let clean = String(rawText || "").trim();
+      let clean = expandSlashPrompt(String(rawText || "").trim());
       if (!clean && atts.length) clean = "Extract questions from the attached file.";
       if ((!clean && !atts.length) || busyRef.current || !shellMeta) return;
 
       stopSpeaking();
       setPopOpen(false);
+      setSlashDismissed(true);
       setExportTurnId(null);
       if (!regenTurn) {
         setInput("");
@@ -1849,6 +1968,21 @@ export function GlobalCopilotDrawer() {
       loadProfileAndThreads,
       histQuery,
     ]
+  );
+
+  const applySlashChoice = useCallback(
+    (item: SlashCommandItem | undefined) => {
+      if (!item) return;
+      setSlashDismissed(true);
+      setPopOpen(false);
+      if (item.mode === "send") {
+        setInput("");
+        void sendPrompt(item.prompt || item.cmd);
+      } else {
+        fillComposerTemplate(item.template || `${item.cmd} `);
+      }
+    },
+    [sendPrompt, fillComposerTemplate]
   );
 
   // Consume openWithPrompt requests (from StagedQuestionCopilotBar or page buttons)
@@ -2236,6 +2370,7 @@ export function GlobalCopilotDrawer() {
       ? "exam_questions"
       : routeCtx.page_type;
   const starters = getContextStarters(shellMeta.role, activePageType, Boolean(pageBinding), profile);
+  const smartWorkflows = getSmartWorkflowsForRole(shellMeta.role);
   const greetingName = extractGreetingName(profile?.display_name || shellMeta.username, shellMeta.firstName);
   const profileSub = buildProfileSubtitle(profile);
   const histGroups = groupThreadsByDate(threads);
@@ -2926,6 +3061,38 @@ export function GlobalCopilotDrawer() {
             }}
           />
 
+          {slashOpen ? (
+            <div className="ct-cop-slash" role="region" aria-label="Slash commands">
+              <div className="ct-cop-slash__head">
+                <span>Slash commands</span>
+                <span className="ct-cop-slash__hint">Enter to pick &middot; Esc</span>
+              </div>
+              <div className="ct-cop-slash__list" role="listbox">
+                {slashItems.map((item, idx) => {
+                  const active = idx === slashIndex;
+                  return (
+                    <button
+                      key={item.cmd}
+                      type="button"
+                      className="ct-cop-slash__item"
+                      role="option"
+                      aria-selected={active}
+                      data-active={active ? "true" : "false"}
+                      onMouseEnter={() => setSlashIndex(idx)}
+                      onClick={() => applySlashChoice(item)}
+                    >
+                      <span className="ct-cop-slash__cmd">{item.cmd}</span>
+                      <span className="ct-cop-slash__body">
+                        <span className="ct-cop-slash__title">{item.title}</span>
+                        <span className="ct-cop-slash__desc">{item.desc}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {popOpen ? (
             <div className="ct-cop-pop" role="menu">
               <div className="ct-cop-pop__group">Attach</div>
@@ -2951,6 +3118,22 @@ export function GlobalCopilotDrawer() {
                 <CopIcon name="file" sm />
                 <span>Upload file (PDF, DOCX, XLSX, CSV, TXT)</span>
               </button>
+              <div className="ct-cop-pop__div" />
+              <div className="ct-cop-pop__group">Smart workflows</div>
+              {smartWorkflows.map((wf) => (
+                <button
+                  key={wf.label}
+                  type="button"
+                  className="ct-cop-pop__item"
+                  onClick={() => {
+                    if (wf.mode === "fill") fillComposerTemplate(wf.value);
+                    else void sendPrompt(wf.value);
+                  }}
+                >
+                  <CopIcon name={wf.ico} sm />
+                  <span>{wf.label}</span>
+                </button>
+              ))}
               <div className="ct-cop-pop__div" />
               <div className="ct-cop-pop__group">Quick prompts</div>
               {starters.map((st) => (
@@ -3013,10 +3196,13 @@ export function GlobalCopilotDrawer() {
             <button
               type="button"
               className="ct-cop-plusbtn"
-              title="Attach photo, file, or quick prompt"
-              aria-label="Attach or quick prompts"
+              title="Attach photo, file, or smart workflow"
+              aria-label="Attach or smart workflows"
               aria-expanded={popOpen}
-              onClick={() => setPopOpen((v) => !v)}
+              onClick={() => {
+                setSlashDismissed(true);
+                setPopOpen((v) => !v);
+              }}
             >
               <CopIcon name="plus" />
             </button>
@@ -3026,8 +3212,38 @@ export function GlobalCopilotDrawer() {
               className="ct-cop-composer__input"
               rows={1}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setInput(nextVal);
+                setSlashDismissed(false);
+                if (/^\/[^\s]*$/.test(nextVal)) {
+                  setPopOpen(false);
+                }
+              }}
               onKeyDown={(e) => {
+                if (slashOpen && slashItems.length > 0) {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setSlashIndex((cur) => (cur + 1) % slashItems.length);
+                    return;
+                  }
+                  if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setSlashIndex((cur) => (cur - 1 + slashItems.length) % slashItems.length);
+                    return;
+                  }
+                  if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                    e.preventDefault();
+                    applySlashChoice(slashItems[slashIndex] || slashItems[0]);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSlashDismissed(true);
+                    return;
+                  }
+                }
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   if (!busy && canSend) void sendPrompt(input);
@@ -3048,7 +3264,7 @@ export function GlobalCopilotDrawer() {
                   void handleFilesSelected(imgs);
                 }
               }}
-              placeholder="Ask Copilot anything..."
+              placeholder="Ask Copilot anything, or type / for commands..."
               aria-label="Message Copilot"
             />
             {busy ? (
@@ -3126,7 +3342,15 @@ function QuestionPatchBlock({
   const sel = turn.selected || ops.map(() => true);
   const selCount = sel.filter(Boolean).length;
   const isAddCard = isUploadAddPatch(qp);
-  const targetTitle = isAddCard
+  const isGeneratedCard = qp.source_mode === "generated";
+  const cardHeading = isGeneratedCard
+    ? `${ops.length} ${ops.length === 1 ? "generated question" : "generated questions"}`
+    : isAddCard
+    ? `${ops.length} ${ops.length === 1 ? "extracted question" : "extracted questions"}`
+    : `${ops.length} ${ops.length === 1 ? "proposed change" : "proposed changes"}`;
+  const targetTitle = isGeneratedCard
+    ? "Review generated questions"
+    : isAddCard
     ? "Review extracted questions"
     : `${qp.exam_name ? `${qp.exam_name} \u00b7 ` : ""}${qp.section_name || "Questions"}`;
 
@@ -3250,15 +3474,16 @@ function QuestionPatchBlock({
           <div className="ct-cop-card" role="group" aria-label="Proposed question changes">
             <div className="ct-cop-card__head">
               <div>
-                <div className="ct-cop-card__title">
-                  {ops.length}{" "}
-                  {isAddCard
-                    ? ops.length === 1
-                      ? "extracted question"
-                      : "extracted questions"
-                    : ops.length === 1
-                    ? "proposed change"
-                    : "proposed changes"}
+                <div
+                  className="ct-cop-card__title"
+                  style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+                >
+                  <span>{cardHeading}</span>
+                  {isGeneratedCard ? (
+                    <span className="ct-cop-card__badge">Generated</span>
+                  ) : qp.source_mode === "upload" ? (
+                    <span className="ct-cop-card__badge">Extracted</span>
+                  ) : null}
                 </div>
                 <div className="ct-cop-card__sub">{targetTitle}</div>
               </div>
