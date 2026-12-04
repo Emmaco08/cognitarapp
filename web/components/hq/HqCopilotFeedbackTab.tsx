@@ -277,10 +277,10 @@ export function HqCopilotFeedbackTab({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search school, prompt, or comment..."
+          placeholder="Search school, prompt, or note..."
           style={{
             marginLeft: "auto",
-            minWidth: 220,
+            minWidth: 248,
             padding: "6px 10px",
             borderRadius: 8,
             border: "1px solid var(--border)",
@@ -415,11 +415,11 @@ export function HqCopilotFeedbackTab({
       </div>
 
       {selected ? (
-        <div className="drawer-bg" onClick={() => setSelected(null)}>
-          <div
-            className="drawer-panel"
+        <div className="hq-drawer-bg" onClick={() => setSelected(null)}>
+          <aside
+            className="hq-drawer"
             onClick={(e) => e.stopPropagation()}
-            style={{ display: "grid", gap: 16, alignContent: "start" }}
+            aria-label="Copilot feedback details"
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
               <div>
@@ -576,7 +576,7 @@ export function HqCopilotFeedbackTab({
                 Delete
               </button>
             </div>
-          </div>
+          </aside>
         </div>
       ) : null}
     </div>
