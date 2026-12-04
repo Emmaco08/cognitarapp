@@ -53,6 +53,8 @@
     volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
     pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+    memory: '<path d="M12 2a7 7 0 0 0-7 7c0 2.7 1.5 5 3.7 6.2L9 19h6l.3-3.8C17.5 14 19 11.7 19 9a7 7 0 0 0-7-7z"/><line x1="9" y1="22" x2="15" y2="22"/>',
+    print: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
   };
 
   var DISLIKE_REASONS = [
@@ -210,9 +212,25 @@
       maths.push(m);
       return "\u0000MATH" + idx + "\u0000";
     });
+    // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management"
+    s = s.replace(/\[([^\]\n]{1,120})\]\s+(\/[A-Za-z0-9_\-\/?=&.%#]+)/g, "[$1]($2)");
+    var links = [];
+    s = s.replace(/\[([^\]\n]{1,120})\]\(([^)\s\n]+)\)/g, function (_, rawLabel, rawHref) {
+      var unescapedHref = String(rawHref || "").replace(/&amp;/g, "&");
+      var safe = safeRelativeHref(unescapedHref);
+      var idx = links.length;
+      if (safe) {
+        var safeAttr = escHtml(safe);
+        links.push('<a class="ct-cop-md__link" href="' + safeAttr + '" data-cop-nav="' + safeAttr + '">' + rawLabel + "</a>");
+      } else {
+        links.push(rawLabel);
+      }
+      return "\u0000LINK" + idx + "\u0000";
+    });
     s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
     s = s.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
     s = s.replace(/(^|[^\*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    s = s.replace(/\u0000LINK(\d+)\u0000/g, function (_, i) { return links[Number(i)]; });
     s = s.replace(/\u0000MATH(\d+)\u0000/g, function (_, i) { return maths[Number(i)]; });
     s = s.replace(/\u0000CODE(\d+)\u0000/g, function (_, i) { return codes[Number(i)]; });
     return s;
@@ -267,7 +285,12 @@
       if (!trimmed) { i++; continue; }
       var bMatch = trimmed.match(/^\u0000BLOCK(\d+)\u0000$/);
       if (bMatch) { html.push(blocks[Number(bMatch[1])]); i++; continue; }
-      var hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (/^(\-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        html.push('<hr class="ct-cop-md__hr">');
+        i++;
+        continue;
+      }
+      var hMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
       if (hMatch) {
         var lvl = hMatch[1].length;
         html.push("<h" + lvl + ">" + formatInlineMd(escHtml(hMatch[2])) + "</h" + lvl + ">");
@@ -334,7 +357,7 @@
       while (
         i < lines.length &&
         lines[i].trim() &&
-        !/^(#{1,3}\s+|[-*+]\s+|\d+\.\s+|>\s?|\u0000BLOCK\d+\u0000$)/.test(lines[i].trim())
+        !/^(#{1,6}\s+|(\-{3,}|\*{3,}|_{3,})$|[-*+]\s+|\d+\.\s+|>\s?|\u0000BLOCK\d+\u0000$)/.test(lines[i].trim())
       ) {
         if (lines[i].indexOf("|") !== -1 && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) break;
         pLines.push(formatInlineMd(escHtml(lines[i].trim())));
@@ -645,25 +668,71 @@
 
   function inferRouteContext() {
     var path = (window.location && window.location.pathname) || "/";
-    var ctx = { platform: "offline", route: path, page_type: "general", exam_id: null, section_id: null, student_id: null, class_name: "" };
+    var search = (window.location && window.location.search) || "";
+    var ctx = {
+      platform: "offline",
+      route: path,
+      page_type: "general",
+      exam_id: null,
+      section_id: null,
+      student_id: null,
+      ce_exam_id: null,
+      ce_section_id: null,
+      class_name: "",
+    };
+    try {
+      var clsQ = search.match(/[?&](?:class|class_name)=([^&]+)/i);
+      if (clsQ) ctx.class_name = decodeURIComponent(clsQ[1].replace(/\+/g, " "));
+    } catch (e) {}
+
+    var mCeSec = path.match(/\/common[-_]entrance\/section\/(\d+)/i) || path.match(/\/ce_section\/(\d+)/i);
+    if (mCeSec) { ctx.page_type = "common_entrance"; ctx.ce_section_id = Number(mCeSec[1]); }
+    var mCeEx = path.match(/\/common[-_]entrance\/exam\/(\d+)/i) || path.match(/\/ce_exam\/(\d+)/i);
+    if (mCeEx) { ctx.page_type = "common_entrance"; ctx.ce_exam_id = Number(mCeEx[1]); }
+
     var mSec = path.match(/\/exam_section\/(\d+)/);
     if (mSec) { ctx.page_type = "exam_questions"; ctx.section_id = Number(mSec[1]); }
-    var mExRes = path.match(/\/exam\/(\d+)\/(?:results|analytics)/) || path.match(/\/exam_results\/(\d+)/);
+
+    var mExAn = path.match(/\/exam\/(\d+)\/analytics/);
+    if (mExAn) { ctx.page_type = "exam_analytics"; ctx.exam_id = Number(mExAn[1]); }
+    var mExRes = path.match(/\/exam\/(\d+)\/results/) || path.match(/\/exam_results\/(\d+)/);
     if (mExRes) { ctx.page_type = "exam_results"; ctx.exam_id = Number(mExRes[1]); }
-    var mEx = path.match(/\/exam(?:_details|_preview)?\/(\d+)/);
-    if (mEx && !ctx.exam_id) { ctx.exam_id = Number(mEx[1]); }
-    var mStu = path.match(/\/student(?:_profile)?\/(\d+)/);
+    var mExSet = path.match(/\/exam\/(\d+)\/(?:settings|edit)/) || path.match(/\/edit_exam\/(\d+)/);
+    if (mExSet) { ctx.page_type = "exam_settings"; ctx.exam_id = Number(mExSet[1]); }
+    var mEx = path.match(/\/exam(?:_details|_preview|_test_run)?\/(\d+)/);
+    if (mEx && !ctx.exam_id) {
+      ctx.exam_id = Number(mEx[1]);
+      if (ctx.page_type === "general") ctx.page_type = path.indexOf("preview") !== -1 ? "exam_preview" : "exam_settings";
+    }
+    var mStu = path.match(/\/(?:student|student_profile|edit_student)\/(\d+)/);
     if (mStu) { ctx.page_type = "student_profile"; ctx.student_id = Number(mStu[1]); }
-    if (path.indexOf("pending_students") !== -1) ctx.page_type = "approvals";
-    else if (path.indexOf("results") !== -1 || path.indexOf("analytics") !== -1) ctx.page_type = ctx.page_type === "general" ? "results" : ctx.page_type;
-    else if (path.indexOf("import_exam") !== -1) ctx.page_type = "import_exam";
-    else if (path.indexOf("warning_logs") !== -1 || path.indexOf("audit") !== -1) ctx.page_type = "logs";
-    else if (path.indexOf("exams-management") !== -1) ctx.page_type = "exam_control";
+
+    var low = path.toLowerCase();
+    if (ctx.page_type === "general") {
+      if (low.indexOf("common-entrance") !== -1 || low.indexOf("common_entrance") !== -1 || low.indexOf("/ce/") !== -1) ctx.page_type = "common_entrance";
+      else if (low.indexOf("pending_students") !== -1 || low.indexOf("pending-students") !== -1) ctx.page_type = "approvals";
+      else if (low.indexOf("technical_support") !== -1 || low.indexOf("technical-support") !== -1 || low.indexOf("live-support") !== -1) ctx.page_type = "live_support";
+      else if (low.indexOf("import_exam") !== -1 || low.indexOf("import-exam") !== -1) ctx.page_type = "import_exam";
+      else if (low.indexOf("add_exam") !== -1 || low.indexOf("create_exam") !== -1 || low.indexOf("create-exam") !== -1) ctx.page_type = "create_exam";
+      else if (low.indexOf("exams-management") !== -1 || low.indexOf("exams_management") !== -1 || low.indexOf("manage_exams") !== -1) ctx.page_type = "exam_control";
+      else if (low.indexOf("class_analytics") !== -1 || low.indexOf("class-analytics") !== -1) ctx.page_type = "class_analytics";
+      else if (low.indexOf("school_analytics") !== -1 || low.indexOf("school-analytics") !== -1) ctx.page_type = "school_analytics";
+      else if (low.indexOf("school_settings") !== -1 || low.indexOf("school-settings") !== -1) ctx.page_type = "school_settings";
+      else if (low.indexOf("warning_logs") !== -1 || low.indexOf("audit") !== -1) ctx.page_type = "logs";
+      else if (low.indexOf("teachers") !== -1 || low.indexOf("edit_teacher") !== -1) ctx.page_type = "teachers";
+      else if (low.indexOf("students") !== -1 || low.indexOf("progression") !== -1 || low.indexOf("promot") !== -1) ctx.page_type = "students";
+      else if (low.indexOf("analytics") !== -1) ctx.page_type = "exam_analytics";
+      else if (low.indexOf("results") !== -1) ctx.page_type = "results";
+      else if (low === "/admin" || low === "/admin/" || low === "/teacher" || low === "/teacher/" || low.indexOf("dashboard") !== -1) ctx.page_type = "dashboard";
+    }
     return ctx;
   }
 
   var SLASH_COMMANDS = [
     { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
+    { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["admin", "teacher"], ico: "layers" },
+    { cmd: "/doctor", title: "Item & distractor doctor", desc: "Analyze item accuracy, discrimination, and dead distractors", mode: "fill", template: "Run the item and distractor doctor on ", roles: ["admin", "teacher"], ico: "shield" },
+    { cmd: "/remarks", title: "Report card remarks", desc: "Draft concise report card remarks for a student or class", mode: "fill", template: "Draft report card remarks for ", roles: ["admin", "teacher"], ico: "edit" },
     { cmd: "/readiness", title: "Exam readiness check", desc: "Audit question quality, answer keys, duplicates, and pacing", mode: "fill", template: "Run a readiness check on ", roles: ["admin", "teacher"], ico: "shield" },
     { cmd: "/at-risk", title: "At-risk students", desc: "Find struggling students below the pass threshold", mode: "send", prompt: "Which students are currently at risk and need extra help?", roles: ["admin", "teacher"], ico: "users" },
     { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["admin", "teacher"], ico: "edit" },
@@ -688,9 +757,10 @@
     var r = role === "admin" ? "admin" : "teacher";
     var workflows = [
       { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
-      { ico: "shield", label: "Exam readiness check", mode: "fill", value: "Run a readiness check on " },
+      { ico: "layers", label: "Exam blueprint builder", mode: "fill", value: "Build an exam blueprint with Bloom's balance for " },
+      { ico: "shield", label: "Item & distractor doctor", mode: "fill", value: "Run the item and distractor doctor on " },
+      { ico: "edit", label: "Draft report card remarks", mode: "fill", value: "Draft report card remarks for " },
       { ico: "users", label: "Find at-risk students", mode: "send", value: "Which students are currently at risk and need extra help?" },
-      { ico: "edit", label: "Generate MCQ questions", mode: "fill", value: "Generate 5 multiple-choice questions on " },
     ];
     if (r === "admin") {
       workflows.push({ ico: "users", label: "Pending approvals", mode: "send", value: "Show all pending student approvals" });
@@ -724,12 +794,12 @@
         { ico: "spark", label: "Remove all explanations", prompt: "Remove all explanations" },
       ];
     }
-    if (pageType === "results" || pageType === "exam_results") {
+    if (pageType === "results" || pageType === "exam_results" || pageType === "exam_analytics") {
       return [
-        { ico: "chart", label: "What is the most difficult question?", prompt: "What is the most difficult question?" },
-        { ico: "spark", label: "Summarize student performance and weak spots", prompt: "Summarize student performance and weak spots" },
+        { ico: "shield", label: "Run item & distractor doctor on this exam", prompt: "Run the item and distractor doctor on this exam" },
+        { ico: "edit", label: "Draft report card remarks for this class", prompt: "Draft report card remarks for this class" },
         { ico: "users", label: "Find at-risk students who need extra help", prompt: "Which students are currently at risk and need extra help?" },
-        { ico: "shield", label: "Compare performance across classes", prompt: "Compare performance across classes" },
+        { ico: "chart", label: "Compare performance across classes", prompt: "Compare performance across classes" },
       ];
     }
     if (role === "admin") {
@@ -770,6 +840,13 @@
     histOpen: false,
     histLoading: false,
     histQuery: "",
+    memOpen: false,
+    memLoading: false,
+    memEnabled: true,
+    memories: [],
+    memError: "",
+    memDraftCat: "general",
+    memDraftText: "",
     threads: [],
     threadId: null,
     profile: null,
@@ -836,7 +913,7 @@
     try {
       window.sessionStorage.setItem(
         storageKey(),
-        JSON.stringify({ wide: state.wide, threadId: state.threadId || null })
+        JSON.stringify({ open: Boolean(state.open), wide: state.wide, threadId: state.threadId || null })
       );
     } catch (e) {}
   }
@@ -851,6 +928,28 @@
         if (data.threadId) state.threadId = String(data.threadId);
       }
     } catch (e) {}
+  }
+
+  function navigateFromCopilot(rawHref) {
+    var safe = safeRelativeHref(rawHref);
+    if (!safe) return false;
+    var isMobile = typeof window.innerWidth === "number" && window.innerWidth <= 900;
+    if (isMobile) {
+      closePane();
+      saveSession();
+    }
+    if (window.CTPjax && typeof window.CTPjax.navigate === "function") {
+      try {
+        window.CTPjax.navigate(safe);
+        return true;
+      } catch (e) {}
+    }
+    if (window.location && typeof window.location.assign === "function") {
+      window.location.assign(safe);
+    } else if (window.location) {
+      window.location.href = safe;
+    }
+    return true;
   }
 
   function showToast(msg, tone) {
@@ -1053,6 +1152,17 @@
           actions: (Array.isArray(m.actions) ? m.actions : []).map(function (a) {
             return Object.assign({ state: a.persisted_state || "readonly", resultMsg: a.persisted_message || "", resultMeta: a.result_meta || null }, a);
           }),
+          input_card: m.input_card || null,
+          inputValues: {},
+          inputCardState: (m.input_card && m.input_card.persisted_state) || "readonly",
+          inputCardMsg: (m.input_card && m.input_card.persisted_message) || "",
+          inputCardError: "",
+          inputCardHref: "",
+          inputCardUndo: null,
+          visual_blocks: Array.isArray(m.visual_blocks) ? m.visual_blocks : [],
+          printable_card: m.printable_card || null,
+          memory_events: Array.isArray(m.memory_events) ? m.memory_events : [],
+          post_followups: Array.isArray(m.post_followups) ? m.post_followups : [],
           followup_mode: normF.mode,
           followups: normF.items,
           feedback: m.feedback || "",
@@ -1068,6 +1178,165 @@
       renderHistoryPanel();
       renderPane(true);
     } catch (e) {}
+  }
+
+  /* ---- 3-Tier Permanent Memory Manager (/api/copilot/memories) ---- */
+  async function loadMemories() {
+    state.memLoading = true;
+    state.memError = "";
+    renderMemoryDrawer();
+    try {
+      var res = await window.fetch("/api/copilot/memories", { credentials: "same-origin" });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        state.memError = (data && data.message) || "Could not load saved memories.";
+      } else {
+        state.memEnabled = data.memory_enabled !== false;
+        state.memories = Array.isArray(data.memories) ? data.memories : [];
+      }
+    } catch (e) {
+      state.memError = "Could not load saved memories.";
+    } finally {
+      state.memLoading = false;
+      renderMemoryDrawer();
+    }
+  }
+
+  async function toggleMemoryEnabled(enabled) {
+    state.memEnabled = Boolean(enabled);
+    renderMemoryDrawer();
+    try {
+      var res = await window.fetch("/api/copilot/memories", {
+        method: "PATCH",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ memory_enabled: state.memEnabled }),
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (res.ok && data && data.ok) {
+        state.memEnabled = Boolean(data.memory_enabled);
+        showToast(state.memEnabled ? "Copilot memory turned on." : "Copilot memory paused.", "ok");
+      }
+    } catch (e) {}
+    renderMemoryDrawer();
+  }
+
+  async function addManualMemory() {
+    var txt = String(state.memDraftText || "").trim();
+    if (!txt) {
+      state.memError = "Enter a preference to remember.";
+      renderMemoryDrawer();
+      return;
+    }
+    state.memError = "";
+    try {
+      var res = await window.fetch("/api/copilot/memories", {
+        method: "POST",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ category: state.memDraftCat || "general", content: txt }),
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        state.memError = (data && data.message) || "Could not save memory.";
+      } else {
+        state.memDraftText = "";
+        showToast("Saved preference to memory.", "ok");
+        await loadMemories();
+        return;
+      }
+    } catch (e) {
+      state.memError = "Could not save memory.";
+    }
+    renderMemoryDrawer();
+  }
+
+  async function deleteMemoryById(mid, onDone) {
+    if (!mid) return;
+    try {
+      var res = await window.fetch("/api/copilot/memories?id=" + encodeURIComponent(mid), {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      });
+      if (res.ok) {
+        state.memories = (state.memories || []).filter(function (m) { return String(m.id) !== String(mid); });
+        if (typeof onDone === "function") onDone();
+        renderMemoryDrawer();
+        showToast("Removed saved preference.", "ok");
+      }
+    } catch (e) {}
+  }
+
+  async function clearAllMemories() {
+    try {
+      var res = await window.fetch("/api/copilot/memories?all=1", {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      });
+      if (res.ok) {
+        state.memories = [];
+        renderMemoryDrawer();
+        showToast("Cleared all saved preferences.", "ok");
+      }
+    } catch (e) {}
+  }
+
+  function renderMemoryDrawer() {
+    if (!rootEl) return;
+    var el = rootEl.querySelector("#ctCopMemDrawer");
+    if (!el) return;
+    if (!state.memOpen) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    var cats = ["general", "grading", "formatting", "curriculum", "workflow"];
+    var listHtml = "";
+    if (state.memLoading && !state.memories.length) {
+      listHtml = '<div class="ct-cop-hist__empty">Loading saved preferences...</div>';
+    } else if (!state.memories.length) {
+      listHtml = '<div class="ct-cop-hist__empty">No saved preferences yet. Tell Copilot "Remember I prefer..." or add one above.</div>';
+    } else {
+      listHtml =
+        '<div class="ct-cop-mem-list">' +
+        state.memories.map(function (m) {
+          return (
+            '<div class="ct-cop-mem-item">' +
+            '  <div class="ct-cop-mem-item__main">' +
+            '    <span class="ct-cop-mem-cat">' + escHtml(m.category || "general") + "</span>" +
+            '    <span class="ct-cop-mem-item__txt">' + escHtml(m.content || "") + "</span>" +
+            "  </div>" +
+            '  <button type="button" class="ct-cop-mem-item__del" data-cop-act="del-mem" data-mid="' + escHtml(m.id) + '" aria-label="Delete memory">Remove</button>' +
+            "</div>"
+          );
+        }).join("") +
+        "</div>";
+    }
+    el.innerHTML =
+      '<div class="ct-cop-mem-drawer__head">' +
+      '  <h3 class="ct-cop-mem-drawer__title">Copilot Memory</h3>' +
+      '  <div style="display:flex;gap:6px;align-items:center">' +
+      (state.memories.length > 1 ? '<button type="button" class="ct-cop-mem-item__del" data-cop-act="clear-all-mem">Clear all</button>' : "") +
+      '    <button type="button" class="ct-cop-iconbtn" data-cop-act="close-mem" aria-label="Close memory manager">' + icoSvg("close", "ct-cop-ico--sm") + "</button>" +
+      "  </div>" +
+      "</div>" +
+      '<div class="ct-cop-mem-drawer__body">' +
+      '  <label class="ct-cop-mem-toggle">' +
+      '    <span class="ct-cop-mem-toggle__meta"><strong>Remember preferences across chats</strong><span class="ct-cop-mem-toggle__sub">Applies to future conversations for your account only.</span></span>' +
+      '    <input type="checkbox" data-cop-mem-toggle="1"' + (state.memEnabled ? " checked" : "") + " />" +
+      "  </label>" +
+      '  <div class="ct-cop-mem-form">' +
+      '    <div class="ct-cop-mem-form__row">' +
+      '      <select class="ct-cop-formcard__input" data-cop-mem-cat="1" style="max-width:130px" aria-label="Memory category">' +
+      cats.map(function (c) {
+        return '<option value="' + c + '"' + (state.memDraftCat === c ? " selected" : "") + ">" + c.charAt(0).toUpperCase() + c.slice(1) + "</option>";
+      }).join("") +
+      "      </select>" +
+      '      <input type="text" id="ctCopMemInput" class="ct-cop-formcard__input" data-cop-mem-input="1" maxlength="200" placeholder="e.g. Never add explanations unless I ask" value="' + escHtml(state.memDraftText || "") + '" aria-label="New memory preference" />' +
+      '      <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="add-mem">Save</button>' +
+      "    </div>" +
+      (state.memError ? '<div class="ct-cop-formcard__err" style="margin:0">' + escHtml(state.memError) + "</div>" : "") +
+      "  </div>" +
+      listHtml +
+      "</div>";
   }
 
   async function togglePinThread(tid, currentlyPinned) {
@@ -1297,6 +1566,7 @@
       "    </div>" +
       '    <div class="ct-cop-hist__list" id="ctCopHistList"></div>' +
       "  </section>" +
+      '  <section class="ct-cop-mem-drawer" id="ctCopMemDrawer" hidden aria-label="Copilot Memory"></section>' +
       '  <header class="ct-cop-dhead">' +
       '    <button type="button" class="ct-cop-iconbtn" data-cop-act="toggle-hist" title="Chat history" aria-label="Chat history">' + icoSvg("menu", "ct-cop-ico--sm") + "</button>" +
       '    <div class="ct-cop-dhead__brand">' +
@@ -1305,6 +1575,7 @@
       '      <span class="ct-cop-dhead__ctx" id="ctCopCtxChip"></span>' +
       "    </div>" +
       '    <div class="ct-cop-dhead__actions">' +
+      '      <button type="button" class="ct-cop-iconbtn" data-cop-act="toggle-mem" title="Copilot Memory" aria-label="Copilot Memory">' + icoSvg("memory", "ct-cop-ico--sm") + "</button>" +
       '      <button type="button" class="ct-cop-iconbtn" data-cop-act="new" title="New chat" aria-label="New chat">' + icoSvg("newChat", "ct-cop-ico--sm") + "</button>" +
       '      <button type="button" class="ct-cop-iconbtn ct-cop-iconbtn--wide" id="ctCopWideBtn" data-cop-act="wide" title="Expand panel" aria-label="Expand panel">' + icoSvg("expand", "ct-cop-ico--sm") + "</button>" +
       '      <button type="button" class="ct-cop-iconbtn" data-cop-act="close" title="Close (Esc)" aria-label="Close Copilot">' + icoSvg("close", "ct-cop-ico--sm") + "</button>" +
@@ -1335,57 +1606,59 @@
     scrollEl = rootEl.querySelector("#ctCopScroll");
     inputEl = rootEl.querySelector("#ctCopInput");
 
-    inputEl.addEventListener("input", function () {
-      autosizeInput();
-      syncSlashMenu();
-      syncComposerButtons();
-    });
-    inputEl.addEventListener("keydown", function (e) {
-      if (state.slashOpen && state.slashItems.length) {
-        if (e.key === "ArrowDown") {
+    if (inputEl) {
+      inputEl.addEventListener("input", function () {
+        autosizeInput();
+        syncSlashMenu();
+        syncComposerButtons();
+      });
+      inputEl.addEventListener("keydown", function (e) {
+        if (state.slashOpen && state.slashItems.length) {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            state.slashIndex = (state.slashIndex + 1) % state.slashItems.length;
+            renderSlashMenu();
+            return;
+          }
+          if (e.key === "ArrowUp") {
+            e.preventDefault();
+            state.slashIndex = (state.slashIndex - 1 + state.slashItems.length) % state.slashItems.length;
+            renderSlashMenu();
+            return;
+          }
+          if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+            e.preventDefault();
+            applySlashChoice(state.slashItems[state.slashIndex] || state.slashItems[0]);
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            closeSlashMenu();
+            return;
+          }
+        }
+        if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
-          state.slashIndex = (state.slashIndex + 1) % state.slashItems.length;
-          renderSlashMenu();
-          return;
+          if (!state.busy && !state.uploading) sendPrompt(inputEl.value);
         }
-        if (e.key === "ArrowUp") {
+      });
+      inputEl.addEventListener("paste", function (e) {
+        var items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        var imgs = [];
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].kind === "file" && items[i].type && items[i].type.indexOf("image/") === 0) {
+            var f = items[i].getAsFile();
+            if (f) imgs.push(f);
+          }
+        }
+        if (imgs.length) {
           e.preventDefault();
-          state.slashIndex = (state.slashIndex - 1 + state.slashItems.length) % state.slashItems.length;
-          renderSlashMenu();
-          return;
+          uploadFiles(imgs);
         }
-        if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-          e.preventDefault();
-          applySlashChoice(state.slashItems[state.slashIndex] || state.slashItems[0]);
-          return;
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          closeSlashMenu();
-          return;
-        }
-      }
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        if (!state.busy && !state.uploading) sendPrompt(inputEl.value);
-      }
-    });
-    inputEl.addEventListener("paste", function (e) {
-      var items = e.clipboardData && e.clipboardData.items;
-      if (!items) return;
-      var imgs = [];
-      for (var i = 0; i < items.length; i++) {
-        if (items[i].kind === "file" && items[i].type && items[i].type.indexOf("image/") === 0) {
-          var f = items[i].getAsFile();
-          if (f) imgs.push(f);
-        }
-      }
-      if (imgs.length) {
-        e.preventDefault();
-        uploadFiles(imgs);
-      }
-    });
+      });
+    }
 
     var photoInput = rootEl.querySelector("#ctCopPhotoInput");
     var fileInput = rootEl.querySelector("#ctCopFileInput");
@@ -1757,7 +2030,7 @@
         '<div class="ct-cop-done"><div class="ct-cop-done__left"><span class="ct-cop-done__dot">' +
         icoSvg("check", "ct-cop-ico--sm") +
         "</span><span>" + escHtml(turn.doneMsg || "Applied changes.") + '</span></div><div style="display:flex;gap:6px">' +
-        (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '">Open</a>' : "") +
+        (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '" data-cop-nav="' + escHtml(doneHref) + '">Open</a>' : "") +
         (turn.patchUndo ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-patch" data-turn="' + turn.id + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
         "</div></div>"
       );
@@ -1802,6 +2075,8 @@
     ops.forEach(function (op, idx) {
       var on = sel[idx] !== false;
       var kindLbl = op.op === "remove" ? "Remove" : op.op === "add" ? "New" : op.category === "answer_fix" ? "Answer fix" : "Edit";
+      var bloomLvl = (op.question && op.question.bloom_level) || op.bloom_level || "";
+      var bloomHtml = bloomLvl ? '<span class="ct-cop-bloom-pill">' + escHtml(bloomLvl) + "</span>" : "";
       var deltaHtml = "";
       if (op.op === "update" && op.patch) {
         var rows = [];
@@ -1821,7 +2096,7 @@
         '<input type="checkbox" class="ct-cop-check" data-cop-chk="' + turn.id + ":" + idx + '"' + (on ? " checked" : "") + '>' +
         '<span class="ct-cop-change__body"><span class="ct-cop-change__meta">' +
         (op.op !== "add" ? '<span class="ct-cop-qtag">Q' + escHtml(op.index) + "</span>" : '<span class="ct-cop-qtag">#' + (idx + 1) + "</span>") +
-        '<span class="ct-cop-kind">' + escHtml(kindLbl) + "</span></span>" +
+        '<span class="ct-cop-kind">' + escHtml(kindLbl) + "</span>" + bloomHtml + "</span>" +
         (op.reason ? '<span class="ct-cop-change__reason">' + escHtml(op.reason) + "</span>" : "") +
         deltaHtml + "</span></label>"
       );
@@ -1850,7 +2125,7 @@
         out.push(
           '<div class="ct-cop-action"><div class="ct-cop-action__done"><span class="ct-cop-action__title">' +
           escHtml(a.title || "Open page") +
-          '</span><a class="ct-cop-btn" href="' + escHtml(href) + '">Open ' + icoSvg("arrowRight", "ct-cop-ico--sm") + "</a></div></div>"
+          '</span><a class="ct-cop-btn" href="' + escHtml(href) + '" data-cop-nav="' + escHtml(href) + '">Open ' + icoSvg("arrowRight", "ct-cop-ico--sm") + "</a></div></div>"
         );
         return;
       }
@@ -1868,7 +2143,7 @@
         out.push(
           '<div class="ct-cop-action"><div class="ct-cop-action__done"><div class="ct-cop-action__done-left"><span class="ct-cop-done__dot">' +
           icoSvg("check", "ct-cop-ico--sm") + "</span><span>" + escHtml(a.resultMsg || "Done.") + '</span></div><div style="display:flex;gap:6px">' +
-          (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '">Open</a>' : "") +
+          (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '" data-cop-nav="' + escHtml(doneHref) + '">Open</a>' : "") +
           (a.undo_payload ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-action" data-turn="' + turn.id + '" data-aidx="' + idx + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
           "</div></div></div>"
         );
@@ -1895,15 +2170,338 @@
     return out.join("");
   }
 
-  /* ---- Gemini 2-Mode Follow-Ups (Rendered ABOVE Toolbar, Max 2) ---- */
+  /* ---- Pending Interactive Card Guard (Prevents Confirm + Follow-Up Collision) ---- */
+  function hasPendingInteractiveCard(t) {
+    if (!t || t.historical) return false;
+    if (t.input_card && t.inputCardState !== "done" && t.inputCardState !== "cancelled" && t.inputCardState !== "undone" && t.inputCardState !== "readonly") {
+      return true;
+    }
+    if (t.question_patch && Array.isArray(t.question_patch.ops) && t.question_patch.ops.length && (t.patchState === "pending" || t.patchState === "applying")) {
+      return true;
+    }
+    var acts = t.actions || [];
+    for (var i = 0; i < acts.length; i++) {
+      var a = acts[i];
+      if (a && a.action_type !== "navigate" && (a.state === "pending" || a.state === "running")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /* ---- Inline Quick-Form Card (input_card) ---- */
+  function initInputCardValues(turn, card) {
+    var vals = {};
+    if (card && Array.isArray(card.fields)) {
+      card.fields.forEach(function (f) {
+        if (f && f.name) vals[f.name] = f.value != null ? String(f.value) : "";
+      });
+    }
+    turn.inputValues = vals;
+  }
+
+  function renderInputCardHtml(t) {
+    var card = t.input_card;
+    if (!card || !Array.isArray(card.fields) || !card.fields.length) return "";
+    if (t.historical || t.inputCardState === "readonly") {
+      var stLbl = t.inputCardState === "applied" || t.inputCardState === "done" ? "Completed" : t.inputCardState === "undone" ? "Undone" : t.inputCardState === "cancelled" ? "Cancelled" : "Form";
+      return (
+        '<div class="ct-cop-formcard"><div class="ct-cop-formcard__done"><span>' +
+        escHtml(t.inputCardMsg || card.title || "Action form") +
+        '</span><span class="ct-cop-readonly-pill">' + escHtml(stLbl) + "</span></div></div>"
+      );
+    }
+    if (t.inputCardState === "done") {
+      var doneHref = safeRelativeHref(t.inputCardHref);
+      return (
+        '<div class="ct-cop-formcard"><div class="ct-cop-formcard__done">' +
+        '<div class="ct-cop-done__left"><span class="ct-cop-done__dot">' + icoSvg("check", "ct-cop-ico--sm") + "</span><span>" + escHtml(t.inputCardMsg || "Done.") + "</span></div>" +
+        '<div style="display:flex;gap:6px">' +
+        (doneHref ? '<a class="ct-cop-btn" href="' + escHtml(doneHref) + '" data-cop-nav="' + escHtml(doneHref) + '">Open</a>' : "") +
+        (t.inputCardUndo ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-input-card" data-turn="' + t.id + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo</button>" : "") +
+        "</div></div></div>"
+      );
+    }
+    if (t.inputCardState === "undone" || t.inputCardState === "cancelled") {
+      return '<div class="ct-cop-note"><span>' + escHtml(t.inputCardState === "undone" ? (t.inputCardMsg || "Action undone.") : ("Cancelled: " + (card.title || "form"))) + "</span></div>";
+    }
+
+    var vals = t.inputValues || {};
+    var fieldsHtml = card.fields.map(function (f, fi) {
+      var fname = String(f.name || "");
+      var fval = Object.prototype.hasOwnProperty.call(vals, fname) ? vals[fname] : (f.value != null ? String(f.value) : "");
+      var isFull = card.fields.length === 1 || (fi === 0 && card.fields.length % 2 === 1);
+      var fieldCls = "ct-cop-formcard__field" + (isFull ? " ct-cop-formcard__field--full" : "");
+      var reqMark = f.required ? " *" : "";
+      var controlHtml = "";
+      if (f.type === "select" && Array.isArray(f.options) && f.options.length) {
+        controlHtml =
+          '<select class="ct-cop-formcard__input" data-cop-ic-field="' + escHtml(fname) + '" data-turn="' + t.id + '">' +
+          '<option value="">Select ' + escHtml(f.label || fname) + "</option>" +
+          f.options.map(function (opt) {
+            var ov = typeof opt === "object" ? String(opt.value || opt.label || "") : String(opt);
+            var ol = typeof opt === "object" ? String(opt.label || opt.value || "") : String(opt);
+            return '<option value="' + escHtml(ov) + '"' + (ov === fval ? " selected" : "") + ">" + escHtml(ol) + "</option>";
+          }).join("") +
+          "</select>";
+      } else {
+        var inpType = f.type === "number" ? "number" : "text";
+        var extra = (f.min != null ? ' min="' + escHtml(f.min) + '"' : "") + (f.max != null ? ' max="' + escHtml(f.max) + '"' : "");
+        controlHtml =
+          '<input type="' + inpType + '" class="ct-cop-formcard__input" data-cop-ic-field="' + escHtml(fname) + '" data-turn="' + t.id + '"' +
+          extra + ' placeholder="' + escHtml(f.placeholder || "") + '" value="' + escHtml(fval) + '" />';
+      }
+      return (
+        '<label class="' + fieldCls + '">' +
+        '<span class="ct-cop-formcard__label">' + escHtml((f.label || fname) + reqMark) + "</span>" +
+        controlHtml +
+        "</label>"
+      );
+    }).join("");
+
+    return (
+      '<div class="ct-cop-formcard" role="group" aria-label="' + escHtml(card.title || "Action details") + '">' +
+      '  <div class="ct-cop-formcard__head">' +
+      '    <h4 class="ct-cop-formcard__title">' + escHtml(card.title || "Complete details") + "</h4>" +
+      (card.subtitle ? '<p class="ct-cop-formcard__sub">' + escHtml(card.subtitle) + "</p>" : "") +
+      "  </div>" +
+      '  <div class="ct-cop-formcard__grid">' + fieldsHtml + "</div>" +
+      (t.inputCardError ? '<div class="ct-cop-formcard__err">' + escHtml(t.inputCardError) + "</div>" : "") +
+      '  <div class="ct-cop-formcard__foot">' +
+      '    <button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="cancel-input-card" data-turn="' + t.id + '">Cancel</button>' +
+      '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="submit-input-card" data-turn="' + t.id + '"' + (t.inputCardState === "running" ? " disabled" : "") + ">" +
+      icoSvg("check", "ct-cop-ico--sm") + escHtml(t.inputCardState === "running" ? "Running..." : (card.submit_label || "Confirm")) +
+      "    </button>" +
+      "  </div>" +
+      "</div>"
+    );
+  }
+
+  /* ---- Monochrome Generative UI Visual Blocks ---- */
+  function renderVisualBlocksHtml(t) {
+    var blocks = Array.isArray(t.visual_blocks) ? t.visual_blocks : [];
+    if (!blocks.length) return "";
+    var out = ['<div class="ct-cop-vis-wrap">'];
+    blocks.slice(0, 2).forEach(function (b) {
+      if (!b || !b.type) return;
+      if (b.type === "kpi_strip" && Array.isArray(b.items) && b.items.length) {
+        out.push(
+          '<div class="ct-cop-vis-kpi">' +
+          (b.title ? '<div class="ct-cop-vis-head">' + escHtml(b.title) + "</div>" : "") +
+          '<div class="ct-cop-vis-kpi__grid">' +
+          b.items.slice(0, 4).map(function (it) {
+            return (
+              '<div class="ct-cop-vis-kpi__card">' +
+              '<span class="ct-cop-vis-kpi__val">' + escHtml(it.value != null ? it.value : "-") + "</span>" +
+              '<span class="ct-cop-vis-kpi__lbl">' + escHtml(it.label || "") + "</span>" +
+              "</div>"
+            );
+          }).join("") +
+          "</div></div>"
+        );
+      } else if (b.type === "bar_chart" && Array.isArray(b.rows) && b.rows.length) {
+        var unit = String(b.unit || "");
+        out.push(
+          '<div class="ct-cop-vis-bar">' +
+          (b.title ? '<div class="ct-cop-vis-head">' + escHtml(b.title) + "</div>" : "") +
+          '<div class="ct-cop-vis-bar__list">' +
+          b.rows.slice(0, 6).map(function (r) {
+            var val = Number(r.value || 0);
+            var max = Math.max(1, Number(r.max || 100));
+            var pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));
+            return (
+              '<div class="ct-cop-vis-bar__row">' +
+              '<div class="ct-cop-vis-bar__top"><span class="ct-cop-vis-bar__lbl">' + escHtml(r.label || "") + '</span><span class="ct-cop-vis-bar__val">' + escHtml(String(val) + unit) + "</span></div>" +
+              '<div class="ct-cop-vis-bar__track"><div class="ct-cop-vis-bar__fill" style="width:' + pct + '%"></div></div>' +
+              "</div>"
+            );
+          }).join("") +
+          "</div></div>"
+        );
+      } else if (b.type === "readiness_ring") {
+        var score = Math.max(0, Math.min(100, Math.round(Number(b.score || 0))));
+        var r = 27;
+        var circ = 2 * Math.PI * r;
+        var dashOffset = circ * (1 - score / 100);
+        var checks = Array.isArray(b.checks) ? b.checks.slice(0, 5) : [];
+        out.push(
+          '<div class="ct-cop-vis-ring">' +
+          (b.title ? '<div class="ct-cop-vis-head">' + escHtml(b.title) + "</div>" : "") +
+          '<div class="ct-cop-vis-ring__body">' +
+          '<svg class="ct-cop-vis-ring__svg" viewBox="0 0 68 68" aria-label="Readiness score ' + score + ' out of 100">' +
+          '<circle class="ct-cop-vis-ring__track" cx="34" cy="34" r="' + r + '"></circle>' +
+          '<circle class="ct-cop-vis-ring__prog" cx="34" cy="34" r="' + r + '" stroke-dasharray="' + circ.toFixed(2) + '" stroke-dashoffset="' + dashOffset.toFixed(2) + '"></circle>' +
+          '<text class="ct-cop-vis-ring__num" x="34" y="39" text-anchor="middle">' + score + "</text>" +
+          "</svg>" +
+          '<ul class="ct-cop-vis-ring__checks">' +
+          checks.map(function (c) {
+            return '<li><span class="ct-cop-vis-ring__badge">' + (c.ok ? "OK" : "!") + "</span><span>" + escHtml(c.label || "") + "</span></li>";
+          }).join("") +
+          "</ul></div></div>"
+        );
+      }
+    });
+    out.push("</div>");
+    return out.length > 2 ? out.join("") : "";
+  }
+
+  /* ---- Printable Exam Paper & Marking Scheme (HTML-escaped + KaTeX trust: false) ---- */
+  function buildPrintableExamHtml(card, includeAnswers) {
+    var c = card || {};
+    var title = String(c.exam_name || "Examination Paper");
+    var modeTitle = includeAnswers ? (title + " - Marking Scheme") : title;
+    var metaBits = [];
+    if (c.class_name) metaBits.push("Class: " + c.class_name);
+    if (c.subject) metaBits.push("Subject: " + c.subject);
+    if (c.duration) metaBits.push("Duration: " + c.duration + " min");
+    if (c.total_questions != null) metaBits.push(String(c.total_questions) + " Questions");
+
+    var sectionsHtml = (Array.isArray(c.sections) ? c.sections : []).map(function (sec) {
+      var qsHtml = (Array.isArray(sec.questions) ? sec.questions : []).map(function (q, qi) {
+        var num = q.index != null ? q.index : (qi + 1);
+        var opts = [
+          ["A", q.option1],
+          ["B", q.option2],
+          ["C", q.option3],
+          ["D", q.option4],
+        ].filter(function (pair) { return String(pair[1] || "").trim() !== ""; });
+        var ansBlock = "";
+        if (includeAnswers) {
+          ansBlock =
+            '<div class="ans"><strong>Answer: ' + escHtml(q.answer_letter || "A") + "</strong>" +
+            (q.explanation ? ' <span class="exp">(' + escHtml(q.explanation) + ")</span>" : "") +
+            "</div>";
+        }
+        return (
+          '<div class="q">' +
+          '<div class="q-stem"><strong>' + escHtml(num) + ".</strong> " + escHtml(q.question || "") + "</div>" +
+          '<ol class="opts">' +
+          opts.map(function (pair) {
+            return '<li><span class="opt-l">' + escHtml(pair[0]) + ".</span> " + escHtml(pair[1] || "") + "</li>";
+          }).join("") +
+          "</ol>" +
+          ansBlock +
+          "</div>"
+        );
+      }).join("");
+      return (
+        '<section class="sec">' +
+        '<h2 class="sec-h">' + escHtml(sec.section_name || "Section A") + "</h2>" +
+        qsHtml +
+        "</section>"
+      );
+    }).join("");
+
+    var studentMeta = includeAnswers
+      ? '<div class="key-banner">OFFICIAL MARKING SCHEME - FOR STAFF USE ONLY</div>'
+      : '<div class="stu-box"><span>Student Name: ______________________________</span><span>Date: _______________</span></div>';
+
+    return (
+      "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+      "<title>" + escHtml(modeTitle) + "</title>" +
+      '<link rel="stylesheet" href="/static/vendor/katex/katex.min.css">' +
+      "<style>" +
+      "@page { margin: 18mm; }" +
+      "body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #111; background: #fff; margin: 0; padding: 24px; line-height: 1.5; }" +
+      ".paper { max-width: 820px; margin: 0 auto; }" +
+      ".noprint { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }" +
+      ".noprint button { border: 1px solid #111; background: #111; color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }" +
+      "@media print { .noprint { display: none !important; } body { padding: 0; } }" +
+      ".hdr { border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 14px; }" +
+      ".hdr h1 { margin: 0 0 4px; font-size: 20px; }" +
+      ".hdr .meta { font-size: 13px; color: #444; }" +
+      ".stu-box { display: flex; justify-content: space-between; gap: 16px; border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; font-size: 13px; }" +
+      ".key-banner { border: 1px solid #111; background: #f4f4f5; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 16px; }" +
+      ".sec { margin-bottom: 18px; }" +
+      ".sec-h { font-size: 15px; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin: 0 0 10px; }" +
+      ".q { margin-bottom: 14px; page-break-inside: avoid; }" +
+      ".q-stem { margin-bottom: 6px; font-size: 14px; }" +
+      ".opts { list-style: none; padding: 0 0 0 18px; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; font-size: 13.5px; }" +
+      ".opt-l { font-weight: 600; }" +
+      ".ans { margin-top: 6px; padding: 6px 10px; background: #f4f4f5; border-left: 3px solid #111; font-size: 13px; }" +
+      ".exp { color: #444; }" +
+      "</style></head><body><div class=\"paper\">" +
+      '<div class="noprint"><button type="button" onclick="window.print()">Print / Save PDF</button></div>' +
+      '<header class="hdr"><h1>' + escHtml(modeTitle) + '</h1><div class="meta">' + escHtml(metaBits.join(" · ")) + "</div></header>" +
+      studentMeta +
+      sectionsHtml +
+      "</div>" +
+      '<script src="/static/vendor/katex/katex.min.js"></script>' +
+      '<script src="/static/vendor/katex/contrib/auto-render.min.js"></script>' +
+      "<script>(function(){try{if(window.renderMathInElement){window.renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false,trust: false});}}catch(e){}})();</script>" +
+      "</body></html>"
+    );
+  }
+
+  function openPrintableExamWindow(card, includeAnswers) {
+    if (!card) return;
+    var html = buildPrintableExamHtml(card, Boolean(includeAnswers));
+    var win = window.open("", "_blank", "noopener,noreferrer");
+    if (!win) {
+      showToast("Pop-up blocked. Allow pop-ups to print this exam paper.", "bad");
+      return;
+    }
+    try {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    } catch (e) {}
+  }
+
+  function renderPrintableCardHtml(t) {
+    var card = t.printable_card;
+    if (!card || !card.exam_name) return "";
+    var subBits = [];
+    if (card.class_name) subBits.push(card.class_name);
+    if (card.subject) subBits.push(card.subject);
+    subBits.push(String(card.total_questions || 0) + " questions");
+    if (card.duration) subBits.push(String(card.duration) + " min");
+    return (
+      '<div class="ct-cop-printcard" role="group" aria-label="Printable exam paper">' +
+      '  <div class="ct-cop-printcard__meta">' +
+      '    <h4 class="ct-cop-printcard__title">' + escHtml(card.exam_name) + "</h4>" +
+      '    <span class="ct-cop-printcard__sub">' + escHtml(subBits.join(" · ")) + "</span>" +
+      "  </div>" +
+      '  <div class="ct-cop-printcard__acts">' +
+      '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="print-paper" data-turn="' + t.id + '">' + icoSvg("print", "ct-cop-ico--sm") + "Print / Save PDF (Question Paper)</button>" +
+      '    <button type="button" class="ct-cop-btn" data-cop-act="print-key" data-turn="' + t.id + '">' + icoSvg("print", "ct-cop-ico--sm") + "Print Marking Scheme</button>" +
+      "  </div>" +
+      "</div>"
+    );
+  }
+
+  function renderMemoryEventsHtml(t) {
+    var evs = Array.isArray(t.memory_events) ? t.memory_events : [];
+    if (!evs.length) return "";
+    return evs.map(function (ev, idx) {
+      if (!ev || !ev.content) return "";
+      if (ev.undone) {
+        return '<div class="ct-cop-mem-pill"><span class="ct-cop-mem-pill__txt">Memory undone.</span></div>';
+      }
+      var prefix = ev.type === "deleted" ? "Removed from memory: " : "Saved to memory: ";
+      return (
+        '<div class="ct-cop-mem-pill">' +
+        icoSvg("memory", "ct-cop-ico--sm") +
+        '<span class="ct-cop-mem-pill__txt">' + escHtml(prefix + ev.content) + "</span>" +
+        (ev.type === "saved" && ev.memory_id
+          ? '<button type="button" class="ct-cop-mem-pill__btn" data-cop-act="undo-mem" data-turn="' + t.id + '" data-aidx="' + idx + '" data-mid="' + escHtml(ev.memory_id) + '">Undo</button>'
+          : "") +
+        '<button type="button" class="ct-cop-mem-pill__btn" data-cop-act="open-mem">Manage</button>' +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  /* ---- Gemini 2-Mode Follow-Ups (Rendered ABOVE Toolbar, Max 2, Hidden While Card Pending) ---- */
   function renderFollowupsAboveToolbarHtml(t, isLast) {
-    if (!isLast) return "";
-    var norm = normalizeTurnFollowups(t.followups, t.followup_mode);
+    if (!isLast || hasPendingInteractiveCard(t)) return "";
+    var postList = Array.isArray(t.post_followups) && t.post_followups.length ? t.post_followups : null;
+    var norm = postList ? normalizeTurnFollowups(postList, "cards") : normalizeTurnFollowups(t.followups, t.followup_mode);
     var items = norm.items;
     var mode = norm.mode;
     var html = [];
     if (mode === "yes_no" && items.length) {
-      if (t.closing_question) {
+      if (t.closing_question && !postList) {
         html.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
       }
       var f0 = items[0];
@@ -1916,7 +2514,7 @@
       );
       return html.join("");
     }
-    if (t.closing_question) {
+    if (t.closing_question && !postList) {
       html.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
     }
     if (mode === "cards" && items.length) {
@@ -2120,8 +2718,12 @@
         );
       }
       if (!t.streaming) {
+        parts.push(renderVisualBlocksHtml(t));
+        parts.push(renderPrintableCardHtml(t));
+        parts.push(renderInputCardHtml(t));
         parts.push(renderQuestionPatchHtml(t));
         parts.push(renderActionsHtml(t));
+        parts.push(renderMemoryEventsHtml(t));
         parts.push(renderFollowupsAboveToolbarHtml(t, isLast));
         parts.push(renderToolbarHtml(t));
         parts.push(renderDislikeFeedbackBoxHtml(t));
@@ -2283,26 +2885,9 @@
       .slice(-10)
       .reduce(function (acc, t) {
         acc.push({ role: "user", content: t.prompt });
-        var replyParts = [];
-        if (t.reply_markdown) replyParts.push(String(t.reply_markdown).slice(0, 900));
-        (t.actions || []).forEach(function (a) {
-          if (a && (a.state === "done" || a.state === "applied")) {
-            var meta = a.resultMeta || a.result_meta || {};
-            if ((a.action_type === "create_exam" || a.action_type === "duplicate_exam") && meta.created_exam_name) {
-              var idPart = meta.created_exam_id
-                ? " (ID " + meta.created_exam_id + ", " + (meta.created_section_name || "Section A") + ")"
-                : " (" + (meta.created_section_name || "Section A") + ")";
-              var verb = a.action_type === "create_exam" ? "Created exam" : "Duplicated exam as";
-              replyParts.push("[Completed action: " + a.action_type + " -> " + verb + " '" + meta.created_exam_name + "'" + idPart + "]");
-            } else if (a.resultMsg) {
-              replyParts.push("[Completed action: " + (a.action_type || "action") + " -> " + a.resultMsg + "]");
-            }
-          }
-        });
-        if (t.question_patch && t.patchState === "applied" && t.doneMsg) {
-          replyParts.push("[Applied questions: " + t.doneMsg + "]");
+        if (t.reply_markdown) {
+          acc.push({ role: "assistant", content: String(t.reply_markdown).slice(0, 1200) });
         }
-        if (replyParts.length) acc.push({ role: "assistant", content: replyParts.join("\n").slice(0, 1400) });
         return acc;
       }, []);
 
@@ -2319,6 +2904,17 @@
       turn.tool_trace = [];
       turn.question_patch = null;
       turn.actions = [];
+      turn.input_card = null;
+      turn.inputValues = {};
+      turn.inputCardState = "pending";
+      turn.inputCardError = "";
+      turn.inputCardMsg = "";
+      turn.inputCardHref = "";
+      turn.inputCardUndo = null;
+      turn.visual_blocks = [];
+      turn.printable_card = null;
+      turn.memory_events = [];
+      turn.post_followups = [];
       turn.followup_mode = "none";
       turn.followups = [];
       turn.feedback = "";
@@ -2347,6 +2943,17 @@
         selected: [],
         patchState: "pending",
         actions: [],
+        input_card: null,
+        inputValues: {},
+        inputCardState: "pending",
+        inputCardError: "",
+        inputCardMsg: "",
+        inputCardHref: "",
+        inputCardUndo: null,
+        visual_blocks: [],
+        printable_card: null,
+        memory_events: [],
+        post_followups: [],
         followup_mode: "none",
         followups: [],
         feedback: "",
@@ -2446,6 +3053,18 @@
       turn.actions = (finalPayload.proposed_actions || []).map(function (a) {
         return Object.assign({ state: "pending" }, a);
       });
+      turn.visual_blocks = Array.isArray(finalPayload.visual_blocks) ? finalPayload.visual_blocks : [];
+      turn.printable_card = finalPayload.printable_card || null;
+      turn.memory_events = Array.isArray(finalPayload.memory_events) ? finalPayload.memory_events : [];
+      turn.post_followups = Array.isArray(finalPayload.post_followups) ? finalPayload.post_followups : [];
+      if (finalPayload.input_card && Array.isArray(finalPayload.input_card.fields)) {
+        turn.input_card = finalPayload.input_card;
+        turn.inputCardState = "pending";
+        turn.inputCardError = "";
+        initInputCardValues(turn, finalPayload.input_card);
+      } else {
+        turn.input_card = null;
+      }
       if (finalPayload.thread_id) state.threadId = finalPayload.thread_id;
       if (finalPayload.message_id) turn.messageId = finalPayload.message_id;
       if (finalPayload.thread_id && finalPayload.thread_title) {
@@ -2562,6 +3181,77 @@
     showToast("Thanks! Feedback sent to CogniTara.", "ok");
   }
 
+  async function submitInputCard(turn, isUndo) {
+    var card = turn && turn.input_card;
+    if (!card || turn.historical) return;
+    var vals = turn.inputValues || {};
+    var params = Object.assign({}, card.preset_params || {});
+    if (!isUndo) {
+      var missing = [];
+      (card.fields || []).forEach(function (f) {
+        if (!f || !f.name) return;
+        var raw = Object.prototype.hasOwnProperty.call(vals, f.name) ? vals[f.name] : (f.value != null ? String(f.value) : "");
+        var cleanV = String(raw == null ? "" : raw).trim();
+        if (f.required && !cleanV) {
+          missing.push(f.label || f.name);
+        } else if (cleanV !== "") {
+          params[f.name] = f.type === "number" ? Number(cleanV) : cleanV;
+        }
+      });
+      if (missing.length) {
+        turn.inputCardError = "Please fill in: " + missing.join(", ") + ".";
+        renderPane(false);
+        return;
+      }
+    }
+    turn.inputCardState = "running";
+    turn.inputCardError = "";
+    renderPane(false);
+    try {
+      var res = await window.fetch("/api/copilot/execute", {
+        method: "POST",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          action_type: card.action_type,
+          params: isUndo ? {} : params,
+          undo: Boolean(isUndo),
+          undo_payload: isUndo ? turn.inputCardUndo || {} : {},
+          message_id: turn.messageId || undefined,
+          thread_id: state.threadId || undefined,
+          card_kind: "input_card",
+          action_index: 0,
+        }),
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || "Action failed.");
+      if (isUndo) {
+        turn.inputCardState = "undone";
+        turn.inputCardMsg = data.message || "Action undone.";
+        turn.inputCardUndo = null;
+        turn.post_followups = [];
+      } else {
+        turn.inputCardState = "done";
+        turn.inputCardMsg = data.message || "Done.";
+        turn.inputCardUndo = data.undo_payload || null;
+        turn.inputCardHref = safeRelativeHref(data.href) || "";
+        if (Array.isArray(data.post_followups) && data.post_followups.length) {
+          turn.post_followups = data.post_followups;
+        }
+      }
+      showToast(turn.inputCardMsg, "ok");
+      renderPane(true);
+      state.welcome = null;
+      loadProfileAndThreads(state.histQuery, true);
+      if (data.refresh_hint && window.CTPjax && typeof window.CTPjax.refresh === "function") {
+        try { window.CTPjax.refresh(); } catch (e) {}
+      }
+    } catch (err) {
+      turn.inputCardState = isUndo ? "done" : "pending";
+      turn.inputCardError = (err && err.message) || "Action failed.";
+      renderPane(false);
+    }
+  }
+
   async function runConfirmedAction(turn, aIdx, isUndo) {
     var action = turn && turn.actions && turn.actions[aIdx];
     if (!action || turn.historical) return;
@@ -2578,6 +3268,7 @@
           undo: Boolean(isUndo),
           undo_payload: isUndo ? action.undo_payload || {} : {},
           message_id: turn.messageId || undefined,
+          thread_id: state.threadId || undefined,
           card_kind: "action",
           action_index: aIdx,
         }),
@@ -2593,6 +3284,9 @@
         action.resultMsg = data.message || "Done.";
         action.undo_payload = data.undo_payload || null;
         if (data.href) action.href = safeRelativeHref(data.href) || "";
+        if (Array.isArray(data.post_followups) && data.post_followups.length) {
+          turn.post_followups = data.post_followups;
+        }
         if (data.created_exam_id || data.created_exam_name) {
           action.resultMeta = {
             created_exam_id: data.created_exam_id,
@@ -2604,7 +3298,7 @@
       }
       showToast(action.resultMsg, "ok");
       renderPane(false);
-      if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "toggle_exam_active"].indexOf(action.action_type) !== -1) {
+      if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "rename_exam_section", "delete_exam_section", "toggle_exam_active"].indexOf(action.action_type) !== -1) {
         state.welcome = null;
         loadProfileAndThreads(state.histQuery, true);
       }
@@ -2674,6 +3368,7 @@
             undo: true,
             undo_payload: turn.patchUndo,
             message_id: turn.messageId || undefined,
+            thread_id: state.threadId || undefined,
             card_kind: "patch",
           };
         } else {
@@ -2702,6 +3397,7 @@
             undo: false,
             undo_payload: {},
             message_id: turn.messageId || undefined,
+            thread_id: state.threadId || undefined,
             card_kind: "patch",
           };
         }
@@ -2722,6 +3418,9 @@
           turn.patchUndo = exData.undo_payload || null;
           turn.patchHref = safeRelativeHref(exData.href) || "";
           turn.doneMsg = exData.message || "Added questions.";
+          if (Array.isArray(exData.post_followups) && exData.post_followups.length) {
+            turn.post_followups = exData.post_followups;
+          }
           loadProfileAndThreads(state.histQuery, true);
         }
         showToast(turn.doneMsg, "ok");
@@ -2818,6 +3517,15 @@
 
   /* ---- Click / Change / Input Event Delegation ---- */
   function handleRootClick(e) {
+    var navEl = e.target.closest("[data-cop-nav]");
+    if (navEl) {
+      var navHref = navEl.getAttribute("data-cop-nav") || navEl.getAttribute("href");
+      if (navHref && safeRelativeHref(navHref)) {
+        e.preventDefault();
+        navigateFromCopilot(navHref);
+        return;
+      }
+    }
     var slashBtn = e.target.closest("[data-cop-slash-idx]");
     if (slashBtn) {
       e.preventDefault();
@@ -2851,10 +3559,38 @@
     var aIdx = Number(actEl.getAttribute("data-aidx") || 0);
 
     if (act === "close") closePane();
-    else if (act === "toggle-hist") {
-      state.histOpen = !state.histOpen;
+    else if (act === "toggle-mem" || act === "open-mem") {
+      state.memOpen = act === "open-mem" ? true : !state.memOpen;
+      state.histOpen = false;
       state.popOpen = false;
       closeSlashMenu();
+      renderHistoryPanel();
+      if (state.memOpen) loadMemories();
+      else renderMemoryDrawer();
+    } else if (act === "close-mem") {
+      state.memOpen = false;
+      renderMemoryDrawer();
+    } else if (act === "add-mem") {
+      addManualMemory();
+    } else if (act === "del-mem") {
+      deleteMemoryById(actEl.getAttribute("data-mid"));
+    } else if (act === "clear-all-mem") {
+      clearAllMemories();
+    } else if (act === "undo-mem") {
+      var tMem = findTurn(turnId);
+      var midUndo = actEl.getAttribute("data-mid");
+      deleteMemoryById(midUndo, function () {
+        if (tMem && Array.isArray(tMem.memory_events) && tMem.memory_events[aIdx]) {
+          tMem.memory_events[aIdx].undone = true;
+          renderPane(false);
+        }
+      });
+    } else if (act === "toggle-hist") {
+      state.histOpen = !state.histOpen;
+      state.memOpen = false;
+      state.popOpen = false;
+      closeSlashMenu();
+      renderMemoryDrawer();
       if (state.histOpen) loadProfileAndThreads(state.histQuery, !state.profileLoaded);
       else renderHistoryPanel();
     } else if (act === "close-hist") {
@@ -2878,12 +3614,14 @@
       state.busy = false;
       state.popOpen = false;
       state.histOpen = false;
+      state.memOpen = false;
       state.exportTurnId = null;
       state.emblemState = "idle";
       state.welcomeRot = (state.welcomeRot || 0) + 1;
       if (state.welcome) state.welcome.greeting_lead = getLocalGreetingLead(state.welcomeRot);
       saveSession();
       renderHistoryPanel();
+      renderMemoryDrawer();
       renderPane(false);
       loadWelcomePersonalization(true);
       if (inputEl) { try { inputEl.focus(); } catch (err) {} }
@@ -2979,6 +3717,23 @@
       renderPane(false);
     } else if (act === "speak") {
       toggleSpeakTurn(findTurn(turnId));
+    } else if (act === "print-paper") {
+      var tPr1 = findTurn(turnId);
+      if (tPr1 && tPr1.printable_card) openPrintableExamWindow(tPr1.printable_card, false);
+    } else if (act === "print-key") {
+      var tPr2 = findTurn(turnId);
+      if (tPr2 && tPr2.printable_card) openPrintableExamWindow(tPr2.printable_card, true);
+    } else if (act === "submit-input-card") {
+      submitInputCard(findTurn(turnId), false);
+    } else if (act === "undo-input-card") {
+      submitInputCard(findTurn(turnId), true);
+    } else if (act === "cancel-input-card") {
+      var tIcCan = findTurn(turnId);
+      if (tIcCan && tIcCan.input_card) {
+        tIcCan.inputCardState = "cancelled";
+        persistCardState(tIcCan.messageId, "input_card", "cancelled", 0, "Cancelled: " + (tIcCan.input_card.title || "form"));
+        renderPane(false);
+      }
     } else if (act === "confirm-action") {
       runConfirmedAction(findTurn(turnId), aIdx, false);
     } else if (act === "undo-action") {
@@ -3012,6 +3767,26 @@
   }
 
   function handleRootChange(e) {
+    var memTog = e.target.closest("[data-cop-mem-toggle]");
+    if (memTog) {
+      toggleMemoryEnabled(Boolean(memTog.checked));
+      return;
+    }
+    var memCat = e.target.closest("[data-cop-mem-cat]");
+    if (memCat) {
+      state.memDraftCat = String(memCat.value || "general");
+      return;
+    }
+    var icSel = e.target.closest("select[data-cop-ic-field]");
+    if (icSel) {
+      var tIc = findTurn(icSel.getAttribute("data-turn"));
+      var fKey = icSel.getAttribute("data-cop-ic-field");
+      if (tIc && fKey) {
+        if (!tIc.inputValues) tIc.inputValues = {};
+        tIc.inputValues[fKey] = icSel.value;
+      }
+      return;
+    }
     var chk = e.target.closest("[data-cop-chk]");
     if (chk) {
       var parts = String(chk.getAttribute("data-cop-chk") || "").split(":");
@@ -3053,6 +3828,21 @@
   }
 
   function handleRootInput(e) {
+    var memInp = e.target.closest("input[data-cop-mem-input]");
+    if (memInp) {
+      state.memDraftText = String(memInp.value || "").slice(0, 200);
+      return;
+    }
+    var icInp = e.target.closest("input[data-cop-ic-field]");
+    if (icInp) {
+      var tIc = findTurn(icInp.getAttribute("data-turn"));
+      var fKey = icInp.getAttribute("data-cop-ic-field");
+      if (tIc && fKey) {
+        if (!tIc.inputValues) tIc.inputValues = {};
+        tIc.inputValues[fKey] = icInp.value;
+      }
+      return;
+    }
     var fbComment = e.target.closest("textarea[data-cop-fb-comment]");
     if (fbComment) {
       var tFb = findTurn(fbComment.getAttribute("data-turn"));
@@ -3074,6 +3864,7 @@
     ensureDom();
     state.open = true;
     state.popOpen = false;
+    saveSession();
     renderPane(false);
     if (!state.profileLoaded) {
       loadProfileAndThreads("", true).then(function () {
@@ -3098,8 +3889,11 @@
     state.open = false;
     state.popOpen = false;
     state.histOpen = false;
+    state.memOpen = false;
     state.exportTurnId = null;
+    saveSession();
     renderHistoryPanel();
+    renderMemoryDrawer();
     syncBodyDockClasses();
   }
 
@@ -3188,6 +3982,7 @@
           e.stopPropagation();
           if (state.slashOpen) { closeSlashMenu(); }
           else if (state.popOpen) { state.popOpen = false; renderPane(false); }
+          else if (state.memOpen) { state.memOpen = false; renderMemoryDrawer(); }
           else if (state.histOpen) { state.histOpen = false; renderHistoryPanel(); }
           else closePane();
         }
@@ -3220,8 +4015,14 @@
     open: openPane,
     close: closePane,
     toggle: togglePane,
+    isOpen: function () { return Boolean(state.open); },
+    navigateFromCopilot: navigateFromCopilot,
     renderMarkdownSafe: renderMarkdownSafe,
     safeRelativeHref: safeRelativeHref,
+    buildPrintableExamHtml: buildPrintableExamHtml,
+    openPrintableExamWindow: openPrintableExamWindow,
+    inferRouteContext: inferRouteContext,
+    SLASH_COMMANDS: SLASH_COMMANDS,
     prismEmblemHtml: prismEmblemHtml,
     registerPageContext: function (binding) {
       if (binding) pushPageBinding(Object.assign({ route: window.location.pathname }, binding));
