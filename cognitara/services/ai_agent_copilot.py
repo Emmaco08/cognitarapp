@@ -1565,12 +1565,17 @@ def _generate_exam_questions_with_ai(
     model_override = str(ai_ctx.get("byok_model") or "").strip()
 
     if provider and api_key:
+        exp_rule = (
+            "true (include a concise 1-sentence explanation for each item)"
+            if inc_exp
+            else 'false (set explanation to empty string "" for EVERY item)'
+        )
         prompt_lines = [
             f"Generate exactly {cnt} multiple-choice question(s) on the topic: {clean_topic}.",
             f"Target class / grade level: {class_name}." if class_name else "",
             f"Subject: {subject}." if subject else "",
             f"Difficulty level: {diff}.",
-            f"include_explanations={'true (include a concise 1-sentence explanation for each item)' if inc_exp else 'false (set explanation to empty string \"\" for EVERY item)'}.",
+            f"include_explanations={exp_rule}.",
             (
                 "Bloom cognitive split (set bloom_level on each item accordingly): "
                 + ", ".join(f"{k}={v}" for k, v in clean_bloom.items())
