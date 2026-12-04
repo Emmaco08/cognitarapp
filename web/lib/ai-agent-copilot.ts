@@ -46,7 +46,9 @@ import {
   runPortalReadTool,
   safeRelativeHref,
   validatePortalStagedAction,
+  validatePortalStagedPlan,
 } from "./copilot-tools";
+import { CopilotInputCardError } from "./copilot-tools-v2";
 import { ValidatedAttachment, isQuestionImportIntent } from "./copilot-uploads";
 
 const MAX_TOOL_ROUNDS = 5;
@@ -1036,6 +1038,7 @@ export async function* runPortalAgentCopilot(params: {
   const toolTrace: Array<{ tool: string; label: string }> = [];
   const stagedActions: StagedCard[] = [];
   let stagedInputCard: Record<string, unknown> | null = null;
+  let stagedPlanCard: Record<string, unknown> | null = null;
   const deniedAttempts: Array<{ target: string; reason: string }> = [];
 
   const collectEdtechExtras = (qPatch?: Record<string, unknown> | null) => {
@@ -1526,6 +1529,65 @@ export async function* runPortalAgentCopilot(params: {
           continue;
         }
 
+        if (tname === "stage_plan") {
+          madeFreshProgress = true;
+          try {
+            const pCardObj = await validatePortalStagedPlan(params.actor, targs, {
+              workingState: wsLive,
+              memories: permanentMemories as any,
+            });
+            stagedPlanCard = pCardObj as unknown as Record<string, unknown>;
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: "stage_plan",
+              args: targs,
+              result: {
+                status: "PENDING_USER_CONFIRMATION",
+                executed: false,
+                staged_plan: true,
+                title: pCardObj.title,
+                step_count: pCardObj.steps.length,
+              },
+            });
+          } catch (exc: any) {
+            if (exc instanceof CopilotInputCardError && exc.inputCard) {
+              stagedInputCard = exc.inputCard as unknown as Record<string, unknown>;
+              toolObservations.push({
+                round,
+                call_id: cid,
+                tool: "stage_plan",
+                args: targs,
+                result: {
+                  input_card_staged: true,
+                  executed: false,
+                  action_type: stagedInputCard.action_type || "create_exam",
+                  missing_fields: exc.missingFields || [],
+                },
+              });
+            } else if (exc instanceof CopilotForbiddenError || Number(exc?.status) === 403) {
+              const reason = String(exc?.message || "Admin permission required.");
+              deniedAttempts.push({ target: "stage_plan", reason });
+              toolObservations.push({
+                round,
+                call_id: cid,
+                tool: "stage_plan",
+                args: targs,
+                error: `Permission denied: ${reason}`,
+              });
+            } else {
+              toolObservations.push({
+                round,
+                call_id: cid,
+                tool: "stage_plan",
+                args: targs,
+                error: String(exc?.message || "Could not stage plan."),
+              });
+            }
+          }
+          continue;
+        }
+
         if (tname === "stage_action") {
           const atype = String(targs.action_type || "").trim();
           const aparams =
@@ -1912,9 +1974,39 @@ export async function* runPortalAgentCopilot(params: {
             tool_trace: toolTrace,
             question_patch: null,
             input_card: stagedInputCard,
+            plan_card: null,
             visual_blocks: visualBlocks,
             printable_card: printableCard,
             proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+            memory_events: memoryEvents,
+            working_state_patch: wsPatchAccum,
+            followups: [],
+          },
+        };
+        return;
+      }
+
+      if (stagedPlanCard && !ranNewRead && !generateCallArgs && !parallelCallArgs && !delegateCallArgs && !finishCallArgs) {
+        const { visualBlocks, printableCard } = collectEdtechExtras();
+        const pSteps = Array.isArray((stagedPlanCard as any).steps) ? (stagedPlanCard as any).steps : [];
+        yield {
+          event: "done",
+          payload: {
+            ok: true,
+            mode: "ai",
+            provider: lastProvider,
+            provider_label: "",
+            reply_markdown: `Ready to run **${String(stagedPlanCard.title || "Multi-Step Plan")}** (${pSteps.length} steps). Review the steps below and click **Run All Steps**.`,
+            closing_question: "",
+            followup_mode: "none",
+            thread_title: normalizeThreadTitle(String(stagedPlanCard.title || ""), cleanMsg),
+            tool_trace: toolTrace,
+            question_patch: null,
+            input_card: null,
+            plan_card: stagedPlanCard,
+            visual_blocks: visualBlocks,
+            printable_card: printableCard,
+            proposed_actions: [],
             memory_events: memoryEvents,
             working_state_patch: wsPatchAccum,
             followups: [],
@@ -1928,7 +2020,8 @@ export async function* runPortalAgentCopilot(params: {
           .filter((a) => a.action_type === "navigate")
           .map((a) => String((a.params || {}).href || ""))
           .filter(Boolean);
-        const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate") || Boolean(stagedInputCard);
+        const hasNonNav =
+          stagedActions.some((a) => a.action_type !== "navigate") || Boolean(stagedInputCard) || Boolean(stagedPlanCard);
         const rawReply =
           sanitizeCopilotMarkdown(
             String(finishCallArgs.reply_markdown || finishCallArgs.reply || step.assistant_text || ""),
@@ -1978,7 +2071,7 @@ export async function* runPortalAgentCopilot(params: {
               toolTrace,
               stagedActions: finalActions,
               deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
-              hasPendingCards: Boolean(stagedInputCard),
+              hasPendingCards: Boolean(stagedInputCard || stagedPlanCard),
               workingState: wsLive,
               actorProfile: actorProfile as any,
               recentPrompts: recentUserPrompts,
@@ -2000,6 +2093,7 @@ export async function* runPortalAgentCopilot(params: {
             tool_trace: toolTrace,
             question_patch: null,
             input_card: stagedInputCard,
+            plan_card: stagedPlanCard,
             visual_blocks: visualBlocks,
             printable_card: printableCard,
             proposed_actions: finalActions.slice(0, MAX_PROPOSED_ACTIONS),
@@ -2043,14 +2137,15 @@ export async function* runPortalAgentCopilot(params: {
         .filter((a) => a.action_type === "navigate")
         .map((a) => String((a.params || {}).href || ""))
         .filter(Boolean);
-      const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate") || Boolean(stagedInputCard);
+      const hasNonNav =
+        stagedActions.some((a) => a.action_type !== "navigate") || Boolean(stagedInputCard) || Boolean(stagedPlanCard);
       const rawCleanReply = sanitizeCopilotMarkdown(step.reply_markdown, {
         hasPendingActions: hasNonNav,
         navigateHrefs: navHrefs,
       });
       const cleanReply =
         (!rawCleanReply || /^i could not generate a response/i.test(rawCleanReply)) &&
-        (toolObservations.length > 0 || stagedActions.length > 0 || deniedAttempts.length > 0 || Boolean(stagedInputCard))
+        (toolObservations.length > 0 || stagedActions.length > 0 || deniedAttempts.length > 0 || Boolean(stagedInputCard) || Boolean(stagedPlanCard))
           ? stagedInputCard && !stagedActions.length
             ? "Fill in the details below to continue."
             : synthesizeFallbackReply({
@@ -2069,6 +2164,7 @@ export async function* runPortalAgentCopilot(params: {
         toolObservations.length === 0 &&
         stagedActions.length === 0 &&
         !stagedInputCard &&
+        !stagedPlanCard &&
         deniedAttempts.length === 0 &&
         isEmptyLookupNarration(cleanReply)
       ) {
@@ -2109,7 +2205,7 @@ export async function* runPortalAgentCopilot(params: {
             toolTrace,
             stagedActions: finalActionsF,
             deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
-            hasPendingCards: Boolean(stagedInputCard),
+            hasPendingCards: Boolean(stagedInputCard || stagedPlanCard),
             workingState: wsLive,
             actorProfile: actorProfile as any,
             recentPrompts: recentUserPromptsFinal,
@@ -2131,6 +2227,7 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: toolTrace,
           question_patch: null,
           input_card: stagedInputCard,
+          plan_card: stagedPlanCard,
           visual_blocks: visualBlocks,
           printable_card: printableCard,
           proposed_actions: finalActionsF.slice(0, MAX_PROPOSED_ACTIONS),
@@ -2172,7 +2269,7 @@ export async function* runPortalAgentCopilot(params: {
         toolTrace,
         stagedActions: safeActions,
         deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
-        hasPendingCards: Boolean(stagedInputCard),
+        hasPendingCards: Boolean(stagedInputCard || stagedPlanCard),
         workingState: wsLive,
         actorProfile: actorProfile as any,
         recentPrompts: recentUserPromptsSafe,
@@ -2194,6 +2291,7 @@ export async function* runPortalAgentCopilot(params: {
       tool_trace: toolTrace,
       question_patch: null,
       input_card: stagedInputCard,
+      plan_card: stagedPlanCard,
       visual_blocks: visualBlocks,
       printable_card: printableCard,
       proposed_actions: safeActions.slice(0, MAX_PROPOSED_ACTIONS),

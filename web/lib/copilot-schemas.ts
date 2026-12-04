@@ -724,7 +724,41 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     description: "Admin-only (Offline Studio): rename a Common Entrance exam section in place. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
     params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
   },
+  execute_plan: {
+    roles: ["admin", "teacher"],
+    reversible: true,
+    cautionary: true,
+    description: "Execute a validated 2-5 step multi-step plan card atomically with $prev_exam linking, rollback on mid-plan error, and composite Undo.",
+    params_doc: "{title: str, steps: [{action_type: str, title: str, params: dict}]}",
+  },
 };
+
+export const PLAN_STEP_ACTION_ALLOWLIST = new Set<string>([
+  "create_exam",
+  "add_exam_section",
+  "rename_exam_section",
+  "update_exam_section",
+  "delete_exam_section",
+  "toggle_section_active",
+  "update_exam_settings",
+  "toggle_exam_active",
+  "toggle_result_release",
+  "bulk_edit_exam_questions",
+  "bulk_toggle_exams",
+  "bulk_release_results",
+  "duplicate_exam",
+  "promote_students",
+  "create_question_group",
+  "move_questions_between_sections",
+  "delete_exam_questions",
+  "create_student",
+  "create_teacher",
+  "add_class",
+  "update_school_settings",
+  "toggle_online_portal",
+  "approve_pending_students",
+  "update_grading_scale",
+]);
 
 function platformAllows(meta: { platform?: "offline" | "online" }, platform: string): boolean {
   const req = String(meta.platform || "").trim().toLowerCase();
@@ -825,7 +859,13 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
 
 function stageActionDeclaration(role: AgentRole, platform: string = "online"): Record<string, unknown> {
   const allowedActions = Object.entries(WRITE_ACTION_SCHEMAS)
-    .filter(([name, meta]) => name !== "insert_questions_to_exam" && meta.roles.includes(role) && platformAllows(meta, platform))
+    .filter(
+      ([name, meta]) =>
+        name !== "insert_questions_to_exam" &&
+        name !== "execute_plan" &&
+        meta.roles.includes(role) &&
+        platformAllows(meta, platform)
+    )
     .map(([name]) => name);
 
   const actionHints = allowedActions
@@ -867,6 +907,49 @@ function stageActionDeclaration(role: AgentRole, platform: string = "online"): R
         },
       },
       required: ["action_type", "title", "params"],
+    },
+  };
+}
+
+function stagePlanDeclaration(role: AgentRole, platform: string = "online"): Record<string, unknown> {
+  const allowedPlanSteps = Array.from(PLAN_STEP_ACTION_ALLOWLIST).filter((name) => {
+    const meta = WRITE_ACTION_SCHEMAS[name];
+    return Boolean(meta && meta.roles.includes(role) && platformAllows(meta, platform));
+  });
+  return {
+    name: "stage_plan",
+    description:
+      "Stage a single unified Multi-Step Plan Card for a compound 2-to-5 step workflow " +
+      "(for example: create an exam, add sections, and update duration/calculator settings in one approval). " +
+      "Steps execute sequentially when the user clicks 'Run All Steps', roll back automatically if any step fails, " +
+      "and support 1-click Undo All. In steps after create_exam or duplicate_exam, pass exam_id='$prev_exam' to target the newly created exam.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short clear plan title (e.g. 'Set up SS 2 Physics Mid-Term')." },
+        summary: { type: "string", description: "Optional 1-line overview of what the plan achieves." },
+        steps: {
+          type: "array",
+          description: "2 to 5 ordered action steps.",
+          items: {
+            type: "object",
+            properties: {
+              action_type: {
+                type: "string",
+                enum: allowedPlanSteps,
+                description: "Permitted write action name for this step.",
+              },
+              title: { type: "string", description: "Short step label." },
+              params: {
+                type: "object",
+                description: "Parameters for this step (use exam_id='$prev_exam' after create_exam).",
+              },
+            },
+            required: ["action_type", "title", "params"],
+          },
+        },
+      },
+      required: ["title", "steps"],
     },
   };
 }
@@ -1015,6 +1098,7 @@ export function buildGeminiToolDeclarations(
     }
   }
   decls.push(stageActionDeclaration(role, platform));
+  decls.push(stagePlanDeclaration(role, platform));
   decls.push(editExamQuestionsDeclaration());
   decls.push(generateExamQuestionsDeclaration());
   decls.push(generateParallelExamFormsDeclaration());

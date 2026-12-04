@@ -654,8 +654,9 @@ def api_copilot_execute():
     undo_payload = body.get("undo_payload") if isinstance(body.get("undo_payload"), dict) else {}
     message_id = str(body.get("message_id") or "").strip()
     thread_id = str(body.get("thread_id") or "").strip()
-    card_kind = str(body.get("card_kind") or ("patch" if action_type == "insert_questions_to_exam" else "action")).strip()
-    if card_kind not in ("patch", "input_card", "action"):
+    default_ck = "patch" if action_type == "insert_questions_to_exam" else ("plan" if action_type == "execute_plan" else "action")
+    card_kind = str(body.get("card_kind") or default_ck).strip()
+    if card_kind not in ("patch", "input_card", "plan", "action"):
         card_kind = "action"
     try:
         action_index = int(body.get("action_index") or 0)

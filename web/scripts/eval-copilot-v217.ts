@@ -510,11 +510,171 @@ async function runTask2Checks() {
   console.log("EVAL_COPILOT_V217_TASK2_OK");
 }
 
+async function runTask3Checks() {
+  const { executePortalPlanAction, validatePortalStagedPlan } = await import("../lib/copilot-tools-v2");
+  class TestForbidden extends Error {}
+  class TestBadReq extends Error {}
+  const fakeSecret = Buffer.from("test-plan-secret-key-217");
+  const mockHelpers: any = {
+    getAccessibleExams: async () => fakeProfile.accessible_exams,
+    getAccessibleStudents: async () => [],
+    getTeacherAssignedClasses: async () => ["Grade 11", "Grade 12", "Grade 9"],
+    resolvePortalExamForActor: async () => fakeProfile.accessible_exams[1],
+    audit: async () => {},
+    parseBool: (v: unknown, d = false) => (typeof v === "boolean" ? v : d),
+    requirePositiveInt: (v: unknown) => Number(v),
+    requireUuid: (v: unknown) => String(v),
+    safeRelativeHref: (v: unknown) => String(v || ""),
+    getUndoSecret: () => fakeSecret,
+    ForbiddenError: TestForbidden,
+    BadRequestError: TestBadReq,
+  };
+
+  // 1. Validate rejects admin-only step for teacher
+  await assert.rejects(
+    () =>
+      validatePortalStagedPlan(
+        teacherActor,
+        {
+          title: "Illegal Plan",
+          steps: [
+            { action_type: "create_exam", params: { name: "Physics", class_name: "Grade 11" } },
+            { action_type: "create_teacher", params: { full_name: "Evil", username: "evil" } },
+          ],
+        },
+        mockHelpers
+      ),
+    TestForbidden
+  );
+
+  // 2. Validate rejects >5 steps and <2 steps
+  await assert.rejects(
+    () =>
+      validatePortalStagedPlan(
+        teacherActor,
+        { title: "Single", steps: [{ action_type: "create_exam", params: { name: "P", class_name: "Grade 11" } }] },
+        mockHelpers
+      ),
+    TestBadReq
+  );
+
+  // 3. Execute plan links $prev_exam, records composite Undo, and undoes in reverse order
+  const snapshots = new Map<string, any>();
+  const callLog: Array<{ mode: string; action: string; params: any }> = [];
+  const execMock = async (_actor: any, atype: string, sp: any, undo: boolean, up: any) => {
+    callLog.push({ mode: undo ? "undo" : "exec", action: atype, params: undo ? up : sp });
+    if (undo) return { ok: true, message: `Undid ${atype}` };
+    if (atype === "create_exam") {
+      return {
+        ok: true,
+        created_exam_id: 777,
+        created_exam_name: sp.name,
+        message: `Created ${sp.name}`,
+        undo_payload: { exam_id: 777, step: 1 },
+      };
+    }
+    if (atype === "add_exam_section") {
+      assert.equal(sp.exam_id, 777, "$prev_exam must resolve to newly created exam ID 777");
+      return {
+        ok: true,
+        exam_id: 777,
+        created_section_id: 888,
+        created_section_name: sp.section_name,
+        message: `Added ${sp.section_name}`,
+        undo_payload: { section_id: 888, step: 2 },
+      };
+    }
+    return { ok: true, message: "OK", undo_payload: { step: 3 } };
+  };
+
+  const res = await executePortalPlanAction({
+    actor: teacherActor,
+    actionParams: {
+      title: "Setup Physics Exam",
+      steps: [
+        { action_type: "create_exam", title: "Create Physics", params: { name: "Physics Midterm", class_name: "Grade 11" } },
+        { action_type: "add_exam_section", title: "Add Optics", params: { exam_id: "$prev_exam", section_name: "Optics" } },
+      ],
+    },
+    undo: false,
+    undoPayload: {},
+    helpers: mockHelpers,
+    execStepFn: execMock,
+    saveSnapshotFn: async (_a, _at, data) => {
+      snapshots.set("snap_1", data);
+      return "snap_1";
+    },
+    consumeSnapshotFn: async (_a, sid) => {
+      const v = snapshots.get(sid) || null;
+      snapshots.delete(sid);
+      return v;
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.completed_count, 2);
+  assert.equal(res.created_exam_id, 777);
+  assert.ok(res.undo_payload);
+
+  // Composite Undo runs in reverse order (add_exam_section first, then create_exam)
+  const undoRes = await executePortalPlanAction({
+    actor: teacherActor,
+    actionParams: {},
+    undo: true,
+    undoPayload: res.undo_payload as Record<string, unknown>,
+    helpers: mockHelpers,
+    execStepFn: execMock,
+    consumeSnapshotFn: async (_a, sid) => {
+      const v = snapshots.get(sid) || null;
+      snapshots.delete(sid);
+      return v;
+    },
+  });
+  assert.equal(undoRes.ok, true);
+  assert.equal(undoRes.undone_count, 2);
+  const undoCalls = callLog.filter((c) => c.mode === "undo").map((c) => c.action);
+  assert.deepEqual(undoCalls, ["add_exam_section", "create_exam"]);
+
+  // 4. Mid-plan failure automatically rolls back Step 1
+  const rolledBackActions: string[] = [];
+  await assert.rejects(
+    () =>
+      executePortalPlanAction({
+        actor: teacherActor,
+        actionParams: {
+          title: "Failing Plan",
+          steps: [
+            { action_type: "create_exam", title: "Create Orphan", params: { name: "Orphan", class_name: "Grade 11" } },
+            { action_type: "add_exam_section", title: "Boom", params: { exam_id: "$prev_exam", section_name: "" } },
+          ],
+        },
+        undo: false,
+        undoPayload: {},
+        helpers: mockHelpers,
+        execStepFn: async (_a, atype, _sp, undo) => {
+          if (undo) {
+            rolledBackActions.push(atype);
+            return { ok: true };
+          }
+          if (atype === "create_exam") {
+            return { ok: true, created_exam_id: 999, undo_payload: { exam_id: 999 } };
+          }
+          throw new Error("Empty section name");
+        },
+      }),
+    /Rolled back 1 completed step/
+  );
+  assert.deepEqual(rolledBackActions, ["create_exam"]);
+
+  console.log("EVAL_COPILOT_V217_TASK3_OK");
+}
+
 (async () => {
   await runTask1Checks();
   await runTask2Checks();
+  await runTask3Checks();
 })().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
 

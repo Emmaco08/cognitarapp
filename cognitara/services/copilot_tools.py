@@ -152,10 +152,12 @@ class ActorContext:
 
 from cognitara.services.copilot_schemas import READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS
 from cognitara.services.copilot_tools_v2 import (
+    execute_plan_action as _execute_plan_v2_impl,
     execute_v2_write_action as _execute_v2_write_action,
     run_v2_read_tool as _run_v2_read_tool,
     sign_copilot_undo_payload as _sign_v2_undo_impl,
     validate_staged_action_params as _validate_staged_v2_impl,
+    validate_staged_plan as _validate_staged_plan_v2_impl,
     verify_copilot_undo_payload as _verify_v2_undo_impl,
 )
 
@@ -450,6 +452,24 @@ def validate_staged_action_params(
         actor,
         action_type,
         params or {},
+        _v2_helpers(),
+        working_state=working_state,
+        memories=memories,
+    )
+
+
+def validate_staged_plan(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    plan_spec: Optional[Dict[str, Any]] = None,
+    *,
+    working_state: Optional[Dict[str, Any]] = None,
+    memories: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    return _validate_staged_plan_v2_impl(
+        conn,
+        actor,
+        plan_spec or {},
         _v2_helpers(),
         working_state=working_state,
         memories=memories,
@@ -1137,6 +1157,8 @@ def execute_write_action(
         return _exec_deactivate_or_reactivate_exam(conn, actor, action_type, p, undo, up)
     if action_type == "toggle_result_release":
         return _exec_toggle_result_release(conn, actor, p, undo, up)
+    if action_type == "execute_plan":
+        return _execute_plan_v2_impl(conn, actor, p, undo, up, _v2_helpers(), execute_write_action)
     if action_type == "create_exam":
         return _exec_create_exam(conn, actor, p, undo, up)
     if action_type == "insert_questions_to_exam":

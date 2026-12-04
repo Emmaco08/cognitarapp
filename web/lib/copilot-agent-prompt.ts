@@ -135,6 +135,8 @@ const INTERNAL_TOOL_NAMES = Array.from(
     ...Object.keys(READ_TOOL_CATALOG),
     ...Object.keys(WRITE_ACTION_CATALOG),
     "stage_action",
+    "stage_plan",
+    "execute_plan",
     "generate_exam_questions",
     "generate_parallel_exam_forms",
     "finish_response",

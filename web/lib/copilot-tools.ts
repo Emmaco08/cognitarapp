@@ -15,10 +15,12 @@ import { resolveStoredAnswerLetter } from "./ai-question-copilot";
 import { AgentRole, READ_TOOL_CATALOG, WRITE_ACTION_CATALOG } from "./copilot-agent-prompt";
 import { READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS } from "./copilot-schemas";
 import {
+  executePortalPlanAction,
   executePortalV2WriteAction,
   PortalV2Helpers,
   runPortalV2ReadTool,
   signV2UndoPayload,
+  validatePortalStagedPlan as validatePortalStagedPlanV2,
   validatePortalV2StagedAction,
   verifyV2UndoPayload,
 } from "./copilot-tools-v2";
@@ -496,6 +498,14 @@ export async function validatePortalStagedAction(
   opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> | null }
 ): Promise<{ params: Record<string, unknown>; details: string[] }> {
   return validatePortalV2StagedAction(actor, actionType, params, makePortalV2Helpers(), opts);
+}
+
+export async function validatePortalStagedPlan(
+  actor: PortalActor,
+  planSpec: Record<string, unknown> = {},
+  opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> | null }
+) {
+  return validatePortalStagedPlanV2(actor, planSpec, makePortalV2Helpers(), opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -1201,6 +1211,17 @@ export async function executePortalWriteAction(
       action: `[Copilot] ${action}`,
       details,
     });
+
+  if (actionType === "execute_plan") {
+    return executePortalPlanAction({
+      actor,
+      actionParams: params,
+      undo,
+      undoPayload,
+      helpers: makePortalV2Helpers(audit),
+      execStepFn: executePortalWriteAction,
+    });
+  }
 
   const v2Res = await executePortalV2WriteAction(
     actor,

@@ -9,7 +9,8 @@ import crypto from "node:crypto";
 import { getSql } from "./db";
 import { finalizePortalAttempt } from "./portal-grading";
 import { hashWerkzeugPassword } from "./werkzeug-password";
-import { WRITE_ACTION_SCHEMAS, nextProgressionClass } from "./copilot-schemas";
+import { PLAN_STEP_ACTION_ALLOWLIST, WRITE_ACTION_SCHEMAS, nextProgressionClass } from "./copilot-schemas";
+import { consumePortalUndoSnapshot, savePortalUndoSnapshot } from "./copilot-memory";
 import {
   runPortalClassRemediationPlan,
   runPortalExamIntegrityForensics,
@@ -73,11 +74,11 @@ export function buildPostConfirmFollowups(
   const examName = String(res.created_exam_name || res.exam_name || "").trim();
   const secName = String(res.updated_section_name || res.created_section_name || res.section_name || "").trim();
 
-  if (actionType === "create_exam" || actionType === "duplicate_exam") {
+  if (actionType === "create_exam" || actionType === "duplicate_exam" || actionType === "execute_plan") {
     const target = examName || "this exam";
     return [
       { label: `Generate 10 questions for ${target}`, prompt: `Generate 10 multiple-choice questions for ${target}` },
-      { label: "Build a balanced blueprint", prompt: `/blueprint for ${target}` },
+      { label: `Run readiness audit on ${target}`, prompt: `Run a pre-exam readiness audit on ${target}` },
     ];
   }
   if (actionType === "insert_questions_to_exam") {
@@ -2731,4 +2732,308 @@ export async function validatePortalV2StagedAction(
 
   return { params: p, details };
 }
+
+function usesPrevExamRef(params: Record<string, unknown>): boolean {
+  for (const k of ["exam_id", "exam_name", "source_exam_id", "source_exam_name"]) {
+    if (String(params[k] ?? "").trim() === "$prev_exam") return true;
+  }
+  return false;
+}
+
+export interface StagedPlanStep {
+  index: number;
+  action_type: string;
+  title: string;
+  details: string[];
+  params: Record<string, unknown>;
+  reversible: boolean;
+  cautionary: boolean;
+}
+
+export interface StagedPlanCard {
+  plan_id: string;
+  title: string;
+  summary: string;
+  steps: StagedPlanStep[];
+  reversible: boolean;
+  cautionary: boolean;
+  state: "pending" | "applied" | "undone" | "cancelled";
+}
+
+export async function validatePortalStagedPlan(
+  actor: PortalActor,
+  planSpec: Record<string, unknown>,
+  h: PortalV2Helpers,
+  opts?: { workingState?: Record<string, unknown> | null; memories?: Array<Record<string, unknown>> | null }
+): Promise<StagedPlanCard> {
+  const rawSteps = Array.isArray(planSpec?.steps) ? planSpec.steps : [];
+  if (rawSteps.length < 2 || rawSteps.length > 5) {
+    throw new h.BadRequestError("A multi-step plan must contain between 2 and 5 steps.");
+  }
+  const planTitle = String(planSpec?.title || "Multi-Step Plan").trim().slice(0, 120) || "Multi-Step Plan";
+  const planSummary = String(planSpec?.summary || "").trim().slice(0, 260);
+
+  const validatedSteps: StagedPlanStep[] = [];
+  let hasPriorCreateExam = false;
+  let allReversible = true;
+  let anyCautionary = false;
+
+  for (let idx = 0; idx < rawSteps.length; idx++) {
+    const rawSt = rawSteps[idx] as Record<string, unknown>;
+    if (!rawSt || typeof rawSt !== "object") {
+      throw new h.BadRequestError(`Step ${idx + 1} must be an object.`);
+    }
+    const atype = String(rawSt.action_type || "").trim();
+    const stitle = String(rawSt.title || atype.replace(/_/g, " ")).trim().slice(0, 100);
+    const sparams =
+      rawSt.params && typeof rawSt.params === "object" && !Array.isArray(rawSt.params)
+        ? { ...(rawSt.params as Record<string, unknown>) }
+        : {};
+
+    if (!PLAN_STEP_ACTION_ALLOWLIST.has(atype)) {
+      throw new h.ForbiddenError(`Action '${atype}' is not permitted inside a multi-step plan.`);
+    }
+    const meta = WRITE_ACTION_SCHEMAS[atype];
+    if (!meta) throw new h.BadRequestError(`Unsupported plan step action: ${atype}`);
+    if (!meta.roles.includes(actor.role)) {
+      throw new h.ForbiddenError(`Step ${idx + 1} ('${atype}') requires School Administrator access.`);
+    }
+
+    let cleanP: Record<string, unknown>;
+    let stepDetails: string[];
+    if (usesPrevExamRef(sparams)) {
+      if (!hasPriorCreateExam) {
+        throw new h.BadRequestError(`Step ${idx + 1} references '$prev_exam' without an earlier exam creation step.`);
+      }
+      stepDetails = ["Target: Newly created exam from previous step"];
+      if (atype === "add_exam_section") {
+        const sname = String(sparams.section_name || "").trim();
+        if (!sname) throw new h.BadRequestError(`Step ${idx + 1} (add_exam_section) requires a non-empty section_name.`);
+        stepDetails.push(`New section: ${sname}`);
+      } else if (atype === "rename_exam_section") {
+        const nname = String(sparams.new_name || "").trim();
+        if (!nname) throw new h.BadRequestError(`Step ${idx + 1} (rename_exam_section) requires a non-empty new_name.`);
+        stepDetails.push(`Rename: ${String(sparams.section_name || "Section A")} -> ${nname}`);
+      } else if (atype === "update_exam_settings") {
+        if (sparams.duration !== undefined) stepDetails.push(`Duration: ${sparams.duration} min`);
+        if (sparams.calculator_type) stepDetails.push(`Calculator: ${String(sparams.calculator_type)}`);
+      } else if (atype === "bulk_edit_exam_questions") {
+        const op = String(sparams.operation || "").trim().toLowerCase();
+        if (!["remove_explanations", "shuffle_options", "strip_numbering", "mark_mandatory", "unmark_mandatory", "remove_duplicates"].includes(op)) {
+          throw new h.BadRequestError(`Step ${idx + 1} has invalid bulk operation '${op}'.`);
+        }
+        stepDetails.push(`Operation: ${op.replace(/_/g, " ")}`);
+      }
+      cleanP = sparams;
+    } else {
+      const v = await validatePortalV2StagedAction(actor, atype, sparams, h, opts);
+      cleanP = v.params;
+      stepDetails = v.details;
+    }
+
+    if (atype === "create_exam" || atype === "duplicate_exam") hasPriorCreateExam = true;
+    if (!meta.reversible) allReversible = false;
+    if (meta.cautionary) anyCautionary = true;
+
+    validatedSteps.push({
+      index: idx,
+      action_type: atype,
+      title: stitle,
+      details: stepDetails.slice(0, 5),
+      params: cleanP,
+      reversible: Boolean(meta.reversible),
+      cautionary: Boolean(meta.cautionary),
+    });
+  }
+
+  return {
+    plan_id: `plan_${crypto.randomBytes(6).toString("hex")}`,
+    title: planTitle,
+    summary: planSummary,
+    steps: validatedSteps,
+    reversible: allReversible,
+    cautionary: anyCautionary,
+    state: "pending",
+  };
+}
+
+export async function executePortalPlanAction(params: {
+  actor: PortalActor;
+  actionParams: Record<string, unknown>;
+  undo: boolean;
+  undoPayload: Record<string, unknown>;
+  helpers: PortalV2Helpers;
+  execStepFn: (
+    actor: PortalActor,
+    actionType: string,
+    stepParams: Record<string, unknown>,
+    undo: boolean,
+    undoPayload: Record<string, unknown>
+  ) => Promise<Record<string, unknown>>;
+  saveSnapshotFn?: typeof savePortalUndoSnapshot;
+  consumeSnapshotFn?: typeof consumePortalUndoSnapshot;
+}): Promise<Record<string, unknown>> {
+  const {
+    actor,
+    actionParams,
+    undo,
+    undoPayload,
+    helpers: h,
+    execStepFn,
+    saveSnapshotFn = savePortalUndoSnapshot,
+    consumeSnapshotFn = consumePortalUndoSnapshot,
+  } = params;
+  const secret = h.getUndoSecret();
+
+  if (undo) {
+    verifyV2UndoPayload(secret, actor, "execute_plan", undoPayload, h.ForbiddenError);
+    const snapId = String(undoPayload.snapshot_id || "").trim();
+    const planTitle = String(undoPayload.title || "Multi-Step Plan").trim();
+    const snap = snapId ? await consumeSnapshotFn(actor, snapId, "execute_plan") : null;
+    const stepsToUndo = Array.isArray((snap as any)?.steps) ? ((snap as any).steps as Array<Record<string, any>>) : [];
+    if (!stepsToUndo.length) {
+      throw new h.BadRequestError("Composite Undo snapshot expired or was already undone.");
+    }
+    let undoneCnt = 0;
+    for (let i = stepsToUndo.length - 1; i >= 0; i--) {
+      const item = stepsToUndo[i];
+      const stAtype = String(item.action_type || "").trim();
+      const stUp = item.undo_payload && typeof item.undo_payload === "object" ? (item.undo_payload as Record<string, unknown>) : {};
+      if (!stAtype || !Object.keys(stUp).length) continue;
+      await execStepFn(actor, stAtype, {}, true, stUp);
+      undoneCnt += 1;
+    }
+    await h.audit(`Undid multi-step plan '${planTitle}' (${undoneCnt} step(s))`);
+    return {
+      ok: true,
+      undone_count: undoneCnt,
+      message: `Undid all ${undoneCnt} step(s) in '${planTitle}'.`,
+      refresh_hint: "exams",
+    };
+  }
+
+  const planTitle = String(actionParams.title || "Multi-Step Plan").trim().slice(0, 120) || "Multi-Step Plan";
+  const rawSteps = Array.isArray(actionParams.steps) ? actionParams.steps : [];
+  if (rawSteps.length < 2 || rawSteps.length > 5) {
+    throw new h.BadRequestError("A multi-step plan must contain between 2 and 5 steps.");
+  }
+
+  for (let idx = 0; idx < rawSteps.length; idx++) {
+    const st = rawSteps[idx] as Record<string, unknown>;
+    if (!st || typeof st !== "object") throw new h.BadRequestError(`Step ${idx + 1} must be an object.`);
+    const atype = String(st.action_type || "").trim();
+    if (!PLAN_STEP_ACTION_ALLOWLIST.has(atype)) {
+      throw new h.ForbiddenError(`Action '${atype}' is not permitted inside a multi-step plan.`);
+    }
+    const meta = WRITE_ACTION_SCHEMAS[atype];
+    if (!meta || !meta.roles.includes(actor.role)) {
+      throw new h.ForbiddenError(`Step ${idx + 1} ('${atype}') requires School Administrator access.`);
+    }
+  }
+
+  const completedUndos: Array<{ action_type: string; title: string; undo_payload: Record<string, unknown> }> = [];
+  const stepResults: Array<{ index: number; action_type: string; title: string; message: string }> = [];
+  let lastExamId: number | null = null;
+  let lastExamName = "";
+  let lastSectionId: number | null = null;
+  let lastSectionName = "";
+
+  for (let idx = 0; idx < rawSteps.length; idx++) {
+    const st = rawSteps[idx] as Record<string, unknown>;
+    const atype = String(st.action_type || "").trim();
+    const stitle = String(st.title || atype.replace(/_/g, " ")).trim();
+    const sp =
+      st.params && typeof st.params === "object" && !Array.isArray(st.params)
+        ? { ...(st.params as Record<string, unknown>) }
+        : {};
+
+    for (const ek of ["exam_id", "source_exam_id"]) {
+      if (String(sp[ek] ?? "").trim() === "$prev_exam") {
+        if (!lastExamId) throw new h.BadRequestError(`Step ${idx + 1} requires a prior created exam.`);
+        sp[ek] = lastExamId;
+      }
+    }
+    for (const nk of ["exam_name", "source_exam_name"]) {
+      if (String(sp[nk] ?? "").trim() === "$prev_exam") {
+        if (lastExamId && !sp.exam_id) sp.exam_id = lastExamId;
+        if (lastExamName) sp[nk] = lastExamName;
+      }
+    }
+    if (String(sp.section_id ?? "").trim() === "$prev_section" && lastSectionId) {
+      sp.section_id = lastSectionId;
+    }
+
+    let res: Record<string, unknown>;
+    try {
+      res = await execStepFn(actor, atype, sp, false, {});
+      if (!res || !res.ok) {
+        throw new Error(String(res?.message || `Step ${idx + 1} failed.`));
+      }
+    } catch (exc: any) {
+      let rolledBack = 0;
+      for (let rIdx = completedUndos.length - 1; rIdx >= 0; rIdx--) {
+        const prev = completedUndos[rIdx];
+        try {
+          if (prev.undo_payload && Object.keys(prev.undo_payload).length) {
+            await execStepFn(actor, prev.action_type, {}, true, prev.undo_payload);
+            rolledBack += 1;
+          }
+        } catch {
+          // best-effort rollback of remaining prior steps
+        }
+      }
+      throw new h.BadRequestError(
+        `Plan stopped at step ${idx + 1} (${stitle}): ${exc?.message || "Step failed"}. Rolled back ${rolledBack} completed step(s).`
+      );
+    }
+
+    stepResults.push({
+      index: idx,
+      action_type: atype,
+      title: stitle,
+      message: String(res.message || "Done."),
+    });
+    if (res.undo_payload && typeof res.undo_payload === "object") {
+      completedUndos.push({
+        action_type: atype,
+        title: stitle,
+        undo_payload: res.undo_payload as Record<string, unknown>,
+      });
+    }
+
+    const candEid = res.created_exam_id ?? res.exam_id;
+    const candEname = res.created_exam_name ?? res.exam_name;
+    if (candEid != null && Number.isFinite(Number(candEid))) lastExamId = Number(candEid);
+    if (candEname) lastExamName = String(candEname);
+    const candSid = res.created_section_id ?? res.updated_section_id ?? res.section_id;
+    const candSname = res.created_section_name ?? res.updated_section_name ?? res.section_name;
+    if (candSid != null && Number.isFinite(Number(candSid))) lastSectionId = Number(candSid);
+    if (candSname) lastSectionName = String(candSname);
+  }
+
+  let undoTok: Record<string, unknown> | undefined;
+  if (completedUndos.length) {
+    const snapId = await saveSnapshotFn(actor, "execute_plan", { title: planTitle, steps: completedUndos });
+    undoTok = signV2UndoPayload(secret, actor, "execute_plan", {
+      snapshot_id: snapId,
+      step_count: completedUndos.length,
+      title: planTitle,
+    });
+  }
+
+  await h.audit(`Executed multi-step plan '${planTitle}' (${stepResults.length} step(s))`);
+  return {
+    ok: true,
+    completed_count: stepResults.length,
+    executed_steps: stepResults,
+    message: `Completed all ${stepResults.length} step(s) in '${planTitle}'.`,
+    ...(lastExamId ? { exam_id: lastExamId, created_exam_id: lastExamId } : {}),
+    ...(lastExamName ? { exam_name: lastExamName, created_exam_name: lastExamName } : {}),
+    ...(lastSectionId ? { section_id: lastSectionId } : {}),
+    ...(lastSectionName ? { section_name: lastSectionName } : {}),
+    ...(undoTok ? { undo_payload: undoTok } : {}),
+    refresh_hint: "exams",
+  };
+}
+
 

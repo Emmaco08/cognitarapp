@@ -133,6 +133,7 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
             actions_json TEXT NOT NULL DEFAULT '[]',
             patch_json TEXT NOT NULL DEFAULT '',
             input_card_json TEXT NOT NULL DEFAULT '',
+            plan_card_json TEXT NOT NULL DEFAULT '',
             visual_blocks_json TEXT NOT NULL DEFAULT '[]',
             printable_card_json TEXT NOT NULL DEFAULT '',
             memory_events_json TEXT NOT NULL DEFAULT '[]',
@@ -177,6 +178,8 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE copilot_messages ADD COLUMN feedback_comment TEXT NOT NULL DEFAULT ''")
     if "input_card_json" not in m_cols:
         conn.execute("ALTER TABLE copilot_messages ADD COLUMN input_card_json TEXT NOT NULL DEFAULT ''")
+    if "plan_card_json" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN plan_card_json TEXT NOT NULL DEFAULT ''")
     if "visual_blocks_json" not in m_cols:
         conn.execute("ALTER TABLE copilot_messages ADD COLUMN visual_blocks_json TEXT NOT NULL DEFAULT '[]'")
     if "printable_card_json" not in m_cols:
@@ -394,6 +397,7 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
         SELECT id, turn_index, prompt, reply_markdown, closing_question,
                attachments_json, tool_trace_json, actions_json, patch_json,
                COALESCE(input_card_json, '') AS input_card_json,
+               COALESCE(plan_card_json, '') AS plan_card_json,
                COALESCE(visual_blocks_json, '[]') AS visual_blocks_json,
                COALESCE(printable_card_json, '') AS printable_card_json,
                COALESCE(memory_events_json, '[]') AS memory_events_json,
@@ -414,6 +418,7 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
     for r in rows:
         patch_obj = _safe_json_load(r["patch_json"], None) if r["patch_json"] else None
         input_card_obj = _safe_json_load(r["input_card_json"], None) if r["input_card_json"] else None
+        plan_card_obj = _safe_json_load(r["plan_card_json"], None) if r["plan_card_json"] else None
         printable_obj = _safe_json_load(r["printable_card_json"], None) if r["printable_card_json"] else None
         raw_fups = _safe_json_load(r["followups_json"], [])
         norm_fups = _normalize_stored_followups(raw_fups)
@@ -436,6 +441,7 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
                 "actions": _safe_json_load(r["actions_json"], []),
                 "patch": patch_obj,
                 "input_card": input_card_obj,
+                "plan_card": plan_card_obj,
                 "visual_blocks": _safe_json_load(r["visual_blocks_json"], []),
                 "printable_card": printable_obj,
                 "memory_events": _safe_json_load(r["memory_events_json"], []),
@@ -509,6 +515,7 @@ def append_or_replace_message(
     clean_actions = _strip_heavy_base64(list(payload.get("proposed_actions") or [])[:6])
     clean_patch = _strip_heavy_base64(copy.deepcopy(payload.get("question_patch"))) if payload.get("question_patch") else None
     clean_input_card = _strip_heavy_base64(copy.deepcopy(payload.get("input_card"))) if payload.get("input_card") else None
+    clean_plan_card = _strip_heavy_base64(copy.deepcopy(payload.get("plan_card"))) if payload.get("plan_card") else None
     clean_visuals = _strip_heavy_base64(list(payload.get("visual_blocks") or [])[:4])
     clean_printable = _strip_heavy_base64(copy.deepcopy(payload.get("printable_card"))) if payload.get("printable_card") else None
     clean_mem_events = _strip_heavy_base64(list(payload.get("memory_events") or [])[:6])
@@ -537,7 +544,7 @@ def append_or_replace_message(
                 """
                 UPDATE copilot_messages
                 SET reply_markdown = ?, closing_question = ?, tool_trace_json = ?,
-                    actions_json = ?, patch_json = ?, input_card_json = ?,
+                    actions_json = ?, patch_json = ?, input_card_json = ?, plan_card_json = ?,
                     visual_blocks_json = ?, printable_card_json = ?,
                     memory_events_json = ?, post_followups_json = ?,
                     followups_json = ?, followup_mode = ?,
@@ -552,6 +559,7 @@ def append_or_replace_message(
                     json.dumps(clean_actions, ensure_ascii=False),
                     json.dumps(clean_patch, ensure_ascii=False) if clean_patch is not None else "",
                     json.dumps(clean_input_card, ensure_ascii=False) if clean_input_card is not None else "",
+                    json.dumps(clean_plan_card, ensure_ascii=False) if clean_plan_card is not None else "",
                     json.dumps(clean_visuals, ensure_ascii=False),
                     json.dumps(clean_printable, ensure_ascii=False) if clean_printable is not None else "",
                     json.dumps(clean_mem_events, ensure_ascii=False),
@@ -577,11 +585,11 @@ def append_or_replace_message(
         INSERT INTO copilot_messages (
             id, thread_id, turn_index, prompt, reply_markdown, closing_question,
             attachments_json, tool_trace_json, actions_json, patch_json,
-            input_card_json, visual_blocks_json, printable_card_json,
+            input_card_json, plan_card_json, visual_blocks_json, printable_card_json,
             memory_events_json, post_followups_json,
             followups_json, followup_mode, feedback, feedback_reasons_json,
             feedback_comment, revision, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 1, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 1, ?)
         """,
         (
             mid,
@@ -595,6 +603,7 @@ def append_or_replace_message(
             json.dumps(clean_actions, ensure_ascii=False),
             json.dumps(clean_patch, ensure_ascii=False) if clean_patch is not None else "",
             json.dumps(clean_input_card, ensure_ascii=False) if clean_input_card is not None else "",
+            json.dumps(clean_plan_card, ensure_ascii=False) if clean_plan_card is not None else "",
             json.dumps(clean_visuals, ensure_ascii=False),
             json.dumps(clean_printable, ensure_ascii=False) if clean_printable is not None else "",
             json.dumps(clean_mem_events, ensure_ascii=False),
@@ -706,7 +715,9 @@ def update_message_card_state(
         return False
     row = conn.execute(
         """
-        SELECT m.id, m.thread_id, m.actions_json, m.patch_json, COALESCE(m.input_card_json, '') AS input_card_json
+        SELECT m.id, m.thread_id, m.actions_json, m.patch_json,
+               COALESCE(m.input_card_json, '') AS input_card_json,
+               COALESCE(m.plan_card_json, '') AS plan_card_json
         FROM copilot_messages m
         JOIN copilot_threads t ON t.id = m.thread_id
         WHERE m.id = ? AND t.actor_role = ? AND t.actor_id = ?
@@ -746,7 +757,7 @@ def update_message_card_state(
                 ws_patch["active_section_id"] = sid
             if sname:
                 ws_patch["active_section_name"] = str(sname).strip()[:80]
-            if action_type in ("create_exam", "duplicate_exam") and ename:
+            if action_type in ("create_exam", "duplicate_exam", "execute_plan") and ename:
                 ws_patch["append_created_exam"] = {
                     "id": eid,
                     "name": str(ename).strip()[:120],
@@ -810,6 +821,27 @@ def update_message_card_state(
                 conn.execute("UPDATE copilot_messages SET input_card_json = ? WHERE id = ?", (json.dumps(icard, ensure_ascii=False), mid))
             conn.commit()
             _sync_working_state(str(icard.get("action_type") or ""), result_meta, message)
+            return True
+        return False
+
+    if card_kind == "plan":
+        pcard = _safe_json_load(row["plan_card_json"], None)
+        if isinstance(pcard, dict):
+            pcard["state"] = state
+            pcard["persisted_state"] = state
+            pcard["status_message"] = str(message or "")[:240]
+            pcard["persisted_message"] = str(message or "")[:240]
+            if isinstance(result_meta, dict) and result_meta:
+                pcard["result_meta"] = _strip_heavy_base64(result_meta)
+            if clean_post is not None:
+                conn.execute(
+                    "UPDATE copilot_messages SET plan_card_json = ?, post_followups_json = ? WHERE id = ?",
+                    (json.dumps(pcard, ensure_ascii=False), json.dumps(clean_post, ensure_ascii=False), mid),
+                )
+            else:
+                conn.execute("UPDATE copilot_messages SET plan_card_json = ? WHERE id = ?", (json.dumps(pcard, ensure_ascii=False), mid))
+            conn.commit()
+            _sync_working_state("execute_plan", result_meta, message or str(pcard.get("title") or "Multi-step plan"))
             return True
         return False
 

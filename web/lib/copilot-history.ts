@@ -306,7 +306,7 @@ export async function getPortalThreadWithMessages(actor: PortalActor, threadId: 
   const rows = (await sql`
     SELECT id, turn_index, prompt, reply_markdown, closing_question,
            attachments_json, tool_trace_json, actions_json, patch_json,
-           input_card_json, COALESCE(visual_blocks_json, '[]'::jsonb) AS visual_blocks_json,
+           input_card_json, plan_card_json, COALESCE(visual_blocks_json, '[]'::jsonb) AS visual_blocks_json,
            printable_card_json, COALESCE(memory_events_json, '[]'::jsonb) AS memory_events_json,
            COALESCE(post_followups_json, '[]'::jsonb) AS post_followups_json,
            followups_json, COALESCE(followup_mode, 'cards') AS followup_mode,
@@ -338,6 +338,7 @@ export async function getPortalThreadWithMessages(actor: PortalActor, threadId: 
       actions: Array.isArray(r.actions_json) ? r.actions_json : [],
       patch: r.patch_json && typeof r.patch_json === "object" ? r.patch_json : null,
       input_card: r.input_card_json && typeof r.input_card_json === "object" ? r.input_card_json : null,
+      plan_card: r.plan_card_json && typeof r.plan_card_json === "object" ? r.plan_card_json : null,
       visual_blocks: Array.isArray(r.visual_blocks_json) ? r.visual_blocks_json : [],
       printable_card: r.printable_card_json && typeof r.printable_card_json === "object" ? r.printable_card_json : null,
       memory_events: Array.isArray(r.memory_events_json) ? r.memory_events_json : [],
@@ -402,6 +403,7 @@ export async function appendOrReplacePortalMessage(params: {
   );
   const cleanPatch = params.payload.question_patch ? stripHeavyBase64(params.payload.question_patch) : null;
   const cleanInputCard = params.payload.input_card ? stripHeavyBase64(params.payload.input_card) : null;
+  const cleanPlanCard = params.payload.plan_card ? stripHeavyBase64(params.payload.plan_card) : null;
   const cleanVisuals = stripHeavyBase64(
     Array.isArray(params.payload.visual_blocks) ? params.payload.visual_blocks.slice(0, 4) : []
   );
@@ -433,6 +435,7 @@ export async function appendOrReplacePortalMessage(params: {
           actions_json = ${JSON.stringify(cleanActions)}::jsonb,
           patch_json = ${cleanPatch ? JSON.stringify(cleanPatch) : null}::jsonb,
           input_card_json = ${cleanInputCard ? JSON.stringify(cleanInputCard) : null}::jsonb,
+          plan_card_json = ${cleanPlanCard ? JSON.stringify(cleanPlanCard) : null}::jsonb,
           visual_blocks_json = ${JSON.stringify(cleanVisuals)}::jsonb,
           printable_card_json = ${cleanPrintable ? JSON.stringify(cleanPrintable) : null}::jsonb,
           memory_events_json = ${JSON.stringify(cleanMemEvents)}::jsonb,
@@ -466,7 +469,7 @@ export async function appendOrReplacePortalMessage(params: {
     INSERT INTO portal_copilot_messages (
       thread_id, school_id, turn_index, prompt, reply_markdown, closing_question,
       attachments_json, tool_trace_json, actions_json, patch_json,
-      input_card_json, visual_blocks_json, printable_card_json,
+      input_card_json, plan_card_json, visual_blocks_json, printable_card_json,
       memory_events_json, post_followups_json,
       followups_json, followup_mode, feedback, feedback_reasons_json, feedback_comment, revision
     ) VALUES (
@@ -477,6 +480,7 @@ export async function appendOrReplacePortalMessage(params: {
       ${JSON.stringify(cleanActions)}::jsonb,
       ${cleanPatch ? JSON.stringify(cleanPatch) : null}::jsonb,
       ${cleanInputCard ? JSON.stringify(cleanInputCard) : null}::jsonb,
+      ${cleanPlanCard ? JSON.stringify(cleanPlanCard) : null}::jsonb,
       ${JSON.stringify(cleanVisuals)}::jsonb,
       ${cleanPrintable ? JSON.stringify(cleanPrintable) : null}::jsonb,
       ${JSON.stringify(cleanMemEvents)}::jsonb,
@@ -595,7 +599,7 @@ export async function updatePortalMessageFeedback(
 export async function updatePortalMessageCardState(params: {
   actor: PortalActor;
   messageId: string;
-  cardKind: "action" | "patch" | "input_card";
+  cardKind: "action" | "patch" | "input_card" | "plan";
   state: "applied" | "undone" | "cancelled";
   actionIndex?: number;
   message?: string;
@@ -607,7 +611,7 @@ export async function updatePortalMessageCardState(params: {
   if (!mid) return false;
   const sql = getSql();
   const rows = (await sql`
-    SELECT m.id, m.thread_id, m.actions_json, m.patch_json, m.input_card_json
+    SELECT m.id, m.thread_id, m.actions_json, m.patch_json, m.input_card_json, m.plan_card_json
     FROM portal_copilot_messages m
     JOIN portal_copilot_threads t ON t.id = m.thread_id
     WHERE m.id = ${mid}::uuid
@@ -638,7 +642,7 @@ export async function updatePortalMessageCardState(params: {
       if (ename) wsPatch.active_exam_name = String(ename).trim().slice(0, 120);
       if (sid) wsPatch.active_section_id = sid;
       if (sname) wsPatch.active_section_name = String(sname).trim().slice(0, 80);
-      if ((actionType === "create_exam" || actionType === "duplicate_exam") && ename) {
+      if ((actionType === "create_exam" || actionType === "duplicate_exam" || actionType === "execute_plan") && ename) {
         wsPatch.append_created_exam = {
           id: eid ?? null,
           name: String(ename).trim().slice(0, 120),
@@ -717,6 +721,32 @@ export async function updatePortalMessageCardState(params: {
       await sql`UPDATE portal_copilot_messages SET input_card_json = ${JSON.stringify(nextCard)}::jsonb WHERE id = ${mid}::uuid`;
     }
     await syncWorkingState(String(nextCard.action_type || ""), params.resultMeta as any, params.message);
+    return true;
+  }
+
+  if (params.cardKind === "plan") {
+    if (!r.plan_card_json || typeof r.plan_card_json !== "object") return false;
+    const nextPlan: Record<string, any> = {
+      ...(r.plan_card_json as Record<string, unknown>),
+      state: params.state,
+      persisted_state: params.state,
+      status_message: String(params.message || "").slice(0, 240),
+      persisted_message: String(params.message || "").slice(0, 240),
+    };
+    if (params.resultMeta && Object.keys(params.resultMeta).length) {
+      nextPlan.result_meta = stripHeavyBase64(params.resultMeta);
+    }
+    if (cleanPost) {
+      await sql`
+        UPDATE portal_copilot_messages
+        SET plan_card_json = ${JSON.stringify(nextPlan)}::jsonb,
+            post_followups_json = ${JSON.stringify(cleanPost)}::jsonb
+        WHERE id = ${mid}::uuid
+      `;
+    } else {
+      await sql`UPDATE portal_copilot_messages SET plan_card_json = ${JSON.stringify(nextPlan)}::jsonb WHERE id = ${mid}::uuid`;
+    }
+    await syncWorkingState("execute_plan", params.resultMeta as any, params.message || String(nextPlan.title || "Multi-step plan"));
     return true;
   }
 

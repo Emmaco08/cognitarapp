@@ -91,6 +91,8 @@ _INTERNAL_TOOL_NAMES = tuple(
         + list(WRITE_ACTION_META.keys())
         + [
             "stage_action",
+            "stage_plan",
+            "execute_plan",
             "generate_exam_questions",
             "generate_parallel_exam_forms",
             "finish_response",
@@ -2706,6 +2708,7 @@ def run_agent_copilot_stream(
     tool_trace: List[Dict[str, str]] = []
     staged_actions: List[Dict[str, Any]] = []
     staged_input_card: Optional[Dict[str, Any]] = None
+    staged_plan_card: Optional[Dict[str, Any]] = None
     denied_attempts: List[Dict[str, str]] = []
 
     def _collect_edtech_extras(q_patch: Optional[Dict[str, Any]] = None) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -3171,6 +3174,67 @@ def run_agent_copilot_stream(
                     parallel_args = targs
                     continue
 
+                if tname == "stage_plan":
+                    from cognitara.services.copilot_tools import validate_staged_plan
+                    from cognitara.services.copilot_tools_v2 import MissingActionFieldsError
+
+                    made_fresh_progress = True
+                    try:
+                        p_card_obj = validate_staged_plan(
+                            conn,
+                            actor,
+                            targs,
+                            working_state=ws_live,
+                            memories=permanent_memories,
+                        )
+                        staged_plan_card = p_card_obj
+                        tool_observations.append({
+                            "round": _round,
+                            "call_id": cid,
+                            "tool": "stage_plan",
+                            "args": targs,
+                            "result": {
+                                "status": "PENDING_USER_CONFIRMATION",
+                                "executed": False,
+                                "staged_plan": True,
+                                "title": p_card_obj["title"],
+                                "step_count": len(p_card_obj["steps"]),
+                            },
+                        })
+                    except MissingActionFieldsError as mfe:
+                        if getattr(mfe, "input_card", None):
+                            staged_input_card = mfe.input_card
+                        tool_observations.append({
+                            "round": _round,
+                            "call_id": cid,
+                            "tool": "stage_plan",
+                            "args": targs,
+                            "result": {
+                                "input_card_staged": True,
+                                "executed": False,
+                                "action_type": (staged_input_card or {}).get("action_type") or "create_exam",
+                                "missing_fields": getattr(mfe, "missing_fields", []),
+                            },
+                        })
+                    except PermissionError as pe:
+                        denied_attempts.append({"action_type": "stage_plan", "reason": str(pe)})
+                        tool_observations.append({
+                            "round": _round,
+                            "call_id": cid,
+                            "tool": "stage_plan",
+                            "args": targs,
+                            "error": f"Permission denied: {pe}",
+                        })
+                    except Exception as pexc:
+                        tool_observations.append({
+                            "round": _round,
+                            "call_id": cid,
+                            "tool": "stage_plan",
+                            "args": targs,
+                            "error": str(pexc),
+                        })
+                    continue
+
                 if tname == "stage_action":
                     atype = str(targs.get("action_type") or "").strip()
                     aparams = targs.get("params") if isinstance(targs.get("params"), dict) else {}
@@ -3499,9 +3563,38 @@ def run_agent_copilot_stream(
                         "tool_trace": tool_trace,
                         "question_patch": None,
                         "input_card": staged_input_card,
+                        "plan_card": None,
                         "visual_blocks": v_blocks,
                         "printable_card": p_card,
                         "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
+                        "memory_events": memory_events,
+                        "working_state_patch": ws_patch_accum,
+                        "followups": [],
+                    },
+                }
+                return
+
+            if staged_plan_card is not None and not ran_new_read and generate_args is None and parallel_args is None and delegate_args is None and finish_args is None:
+                v_blocks, p_card = _collect_edtech_extras()
+                p_steps = staged_plan_card.get("steps") or []
+                yield {
+                    "event": "done",
+                    "payload": {
+                        "ok": True,
+                        "mode": "ai",
+                        "provider": last_provider,
+                        "provider_label": "",
+                        "reply_markdown": f"Ready to run **{staged_plan_card['title']}** ({len(p_steps)} steps). Review the steps below and click **Run All Steps**.",
+                        "closing_question": "",
+                        "followup_mode": "none",
+                        "thread_title": normalize_thread_title(str(staged_plan_card.get("title") or ""), fallback_prompt=clean_msg),
+                        "tool_trace": tool_trace,
+                        "question_patch": None,
+                        "input_card": None,
+                        "plan_card": staged_plan_card,
+                        "visual_blocks": v_blocks,
+                        "printable_card": p_card,
+                        "proposed_actions": [],
                         "memory_events": memory_events,
                         "working_state_patch": ws_patch_accum,
                         "followups": [],
@@ -3515,7 +3608,7 @@ def run_agent_copilot_stream(
                     for a in staged_actions
                     if a.get("action_type") == "navigate"
                 ]
-                has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions) or bool(staged_input_card)
+                has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions) or bool(staged_input_card) or bool(staged_plan_card)
                 raw_reply = (
                     sanitize_copilot_markdown(
                         str(finish_args.get("reply_markdown") or finish_args.get("reply") or step.get("assistant_text") or ""),
@@ -3555,7 +3648,7 @@ def run_agent_copilot_stream(
                         tool_trace=tool_trace,
                         staged_actions=final_actions,
                         denied_attempts=denied_attempts,
-                        has_pending_cards=bool(staged_input_card),
+                        has_pending_cards=bool(staged_input_card or staged_plan_card),
                         working_state=ws_live,
                         actor_profile=actor_profile,
                         recent_prompts=recent_user_prompts,
@@ -3578,6 +3671,7 @@ def run_agent_copilot_stream(
                         "tool_trace": tool_trace,
                         "question_patch": None,
                         "input_card": staged_input_card,
+                        "plan_card": staged_plan_card,
                         "visual_blocks": v_blocks,
                         "printable_card": p_card,
                         "proposed_actions": final_actions[:MAX_PROPOSED_ACTIONS],
@@ -3621,7 +3715,7 @@ def run_agent_copilot_stream(
                 for a in staged_actions
                 if a.get("action_type") == "navigate"
             ]
-            has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions) or bool(staged_input_card)
+            has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions) or bool(staged_input_card) or bool(staged_plan_card)
             raw_reply_md = sanitize_copilot_markdown(
                 str(step.get("reply_markdown") or ""),
                 has_pending_actions=has_non_nav,
@@ -3629,7 +3723,7 @@ def run_agent_copilot_stream(
             )
             if (
                 (not raw_reply_md or re.match(r"^i could not generate a response", raw_reply_md, re.I))
-                and (tool_observations or staged_actions or denied_attempts or staged_input_card)
+                and (tool_observations or staged_actions or denied_attempts or staged_input_card or staged_plan_card)
             ):
                 reply_md = (
                     "Fill in the details below to continue."
@@ -3648,6 +3742,7 @@ def run_agent_copilot_stream(
                 and not tool_observations
                 and not staged_actions
                 and not staged_input_card
+                and not staged_plan_card
                 and not denied_attempts
                 and is_empty_lookup_narration(reply_md)
             ):
@@ -3681,7 +3776,7 @@ def run_agent_copilot_stream(
                     tool_trace=tool_trace,
                     staged_actions=final_actions_f,
                     denied_attempts=denied_attempts,
-                    has_pending_cards=bool(staged_input_card),
+                    has_pending_cards=bool(staged_input_card or staged_plan_card),
                     working_state=ws_live,
                     actor_profile=actor_profile,
                     recent_prompts=recent_user_prompts,
@@ -3704,6 +3799,7 @@ def run_agent_copilot_stream(
                     "tool_trace": tool_trace,
                     "question_patch": None,
                     "input_card": staged_input_card,
+                    "plan_card": staged_plan_card,
                     "visual_blocks": v_blocks,
                     "printable_card": p_card,
                     "proposed_actions": final_actions_f[:MAX_PROPOSED_ACTIONS],
@@ -3737,7 +3833,7 @@ def run_agent_copilot_stream(
             tool_trace=tool_trace,
             staged_actions=safe_actions,
             denied_attempts=denied_attempts,
-            has_pending_cards=bool(staged_input_card),
+            has_pending_cards=bool(staged_input_card or staged_plan_card),
             working_state=ws_live,
             actor_profile=actor_profile,
             recent_prompts=recent_user_prompts_safe,
@@ -3760,6 +3856,7 @@ def run_agent_copilot_stream(
             "tool_trace": tool_trace,
             "question_patch": None,
             "input_card": staged_input_card,
+            "plan_card": staged_plan_card,
             "visual_blocks": v_blocks,
             "printable_card": p_card,
             "proposed_actions": safe_actions[:MAX_PROPOSED_ACTIONS],

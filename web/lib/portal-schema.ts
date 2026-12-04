@@ -75,6 +75,7 @@ export async function ensurePortalCopilotSchema(): Promise<void> {
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS feedback_reasons_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS feedback_comment TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS input_card_json JSONB`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS plan_card_json JSONB`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS visual_blocks_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS printable_card_json JSONB`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS memory_events_json JSONB NOT NULL DEFAULT '[]'::jsonb`;

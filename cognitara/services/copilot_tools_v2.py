@@ -393,11 +393,11 @@ def build_post_confirm_followups(action_type: str, result: Optional[Dict[str, An
     ename = str(res.get("created_exam_name") or res.get("exam_name") or "").strip()
     sname = str(res.get("updated_section_name") or res.get("created_section_name") or res.get("section_name") or "").strip()
 
-    if action_type in ("create_exam", "duplicate_exam"):
+    if action_type in ("create_exam", "duplicate_exam", "execute_plan"):
         target = ename or "this exam"
         return [
             {"label": f"Add questions to {target}"[:80], "prompt": f"Generate 5 original questions for {target}"},
-            {"label": f"Build a blueprint for {target}"[:80], "prompt": f"/blueprint {target}"},
+            {"label": f"Run readiness audit on {target}"[:80], "prompt": f"Run a pre-exam readiness audit on {target}"},
         ]
 
     if action_type == "insert_questions_to_exam":
@@ -2916,4 +2916,297 @@ def validate_staged_action_params(
         details.append(f"Progression: {from_cls} -> {to_cls}")
 
     return p, details
+
+
+def _uses_prev_exam_ref(params: Dict[str, Any]) -> bool:
+    for k in ("exam_id", "exam_name", "source_exam_id", "source_exam_name"):
+        v = str(params.get(k) or "").strip()
+        if v == "$prev_exam":
+            return True
+    return False
+
+
+def validate_staged_plan(
+    conn: sqlite3.Connection,
+    actor: Any,
+    plan_spec: Dict[str, Any],
+    helpers: Dict[str, Any],
+    *,
+    working_state: Optional[Dict[str, Any]] = None,
+    memories: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Validate a 2-to-5 step multi-step plan before staging:
+      - Enforces strict allowlist & role RBAC on EVERY step (never leaks Admin actions to Teachers).
+      - Propagates MissingActionFieldsError if Step 1 create_exam is missing required name/class.
+      - Allows '$prev_exam' placeholders on steps following create_exam or duplicate_exam.
+    """
+    import uuid as _uuid
+    from cognitara.services.copilot_schemas import PLAN_STEP_ACTION_ALLOWLIST
+
+    spec = plan_spec if isinstance(plan_spec, dict) else {}
+    raw_steps = spec.get("steps") if isinstance(spec.get("steps"), list) else []
+    if len(raw_steps) < 2 or len(raw_steps) > 5:
+        raise ValueError("A multi-step plan must contain between 2 and 5 steps.")
+
+    plan_title = str(spec.get("title") or "Multi-Step Plan").strip()[:120] or "Multi-Step Plan"
+    plan_summary = str(spec.get("summary") or "").strip()[:260]
+    allow_set = set(PLAN_STEP_ACTION_ALLOWLIST)
+
+    validated_steps: List[Dict[str, Any]] = []
+    has_prior_create_exam = False
+    all_reversible = True
+    any_cautionary = False
+
+    for idx, raw_st in enumerate(raw_steps):
+        if not isinstance(raw_st, dict):
+            raise ValueError(f"Step {idx + 1} must be an object.")
+        atype = str(raw_st.get("action_type") or "").strip()
+        stitle = str(raw_st.get("title") or atype.replace("_", " ").title()).strip()[:100]
+        sparams = dict(raw_st.get("params") or {}) if isinstance(raw_st.get("params"), dict) else {}
+
+        if atype not in allow_set:
+            raise PermissionError(f"Action '{atype}' is not permitted inside a multi-step plan.")
+        meta = WRITE_ACTION_SCHEMAS.get(atype)
+        if not meta:
+            raise ValueError(f"Unsupported plan step action: {atype}")
+        if actor.role not in meta["roles"]:
+            raise PermissionError(f"Step {idx + 1} ('{atype}') requires School Administrator access.")
+
+        uses_prev = _uses_prev_exam_ref(sparams)
+        if uses_prev:
+            if not has_prior_create_exam:
+                raise ValueError(f"Step {idx + 1} references '$prev_exam' without an earlier exam creation step.")
+            # Validate non-exam required fields on deferred '$prev_exam' steps
+            step_details: List[str] = ["Target: Newly created exam from previous step"]
+            if atype == "add_exam_section":
+                sname = str(sparams.get("section_name") or "").strip()
+                if not sname:
+                    raise ValueError(f"Step {idx + 1} (add_exam_section) requires a non-empty section_name.")
+                step_details.append(f"New section: {sname}")
+            elif atype == "rename_exam_section":
+                nname = str(sparams.get("new_name") or "").strip()
+                if not nname:
+                    raise ValueError(f"Step {idx + 1} (rename_exam_section) requires a non-empty new_name.")
+                step_details.append(f"Rename: {sparams.get('section_name') or 'Section A'} -> {nname}")
+            elif atype == "update_exam_settings":
+                if sparams.get("duration") is not None:
+                    step_details.append(f"Duration: {sparams['duration']} min")
+                if sparams.get("calculator_type"):
+                    step_details.append(f"Calculator: {sparams['calculator_type']}")
+            elif atype == "bulk_edit_exam_questions":
+                op = str(sparams.get("operation") or "").strip().lower()
+                if op not in ("remove_explanations", "shuffle_options", "strip_numbering", "mark_mandatory", "unmark_mandatory", "remove_duplicates"):
+                    raise ValueError(f"Step {idx + 1} has invalid bulk operation '{op}'.")
+                step_details.append(f"Operation: {op.replace('_', ' ')}")
+            clean_p = sparams
+        else:
+            clean_p, step_details = validate_staged_action_params(
+                conn,
+                actor,
+                atype,
+                sparams,
+                helpers,
+                working_state=working_state,
+                memories=memories,
+            )
+
+        if atype in ("create_exam", "duplicate_exam"):
+            has_prior_create_exam = True
+        if not bool(meta.get("reversible")):
+            all_reversible = False
+        if bool(meta.get("cautionary")):
+            any_cautionary = True
+
+        validated_steps.append({
+            "index": idx,
+            "action_type": atype,
+            "title": stitle,
+            "details": step_details[:5],
+            "params": clean_p,
+            "reversible": bool(meta.get("reversible")),
+            "cautionary": bool(meta.get("cautionary")),
+        })
+
+    return {
+        "plan_id": f"plan_{_uuid.uuid4().hex[:12]}",
+        "title": plan_title,
+        "summary": plan_summary,
+        "steps": validated_steps,
+        "reversible": all_reversible,
+        "cautionary": any_cautionary,
+        "state": "pending",
+    }
+
+
+def execute_plan_action(
+    conn: sqlite3.Connection,
+    actor: Any,
+    params: Dict[str, Any],
+    undo: bool,
+    undo_payload: Dict[str, Any],
+    helpers: Dict[str, Any],
+    exec_step_fn: Any,
+) -> Dict[str, Any]:
+    """
+    Execute a 2-to-5 step plan sequentially with '$prev_exam' / '$prev_section' linking,
+    automatic rollback of prior completed steps on mid-plan error, and HMAC-signed composite Undo.
+    """
+    from cognitara.services.copilot_schemas import PLAN_STEP_ACTION_ALLOWLIST
+    from cognitara.services.copilot_memory import consume_undo_snapshot, save_undo_snapshot
+
+    secret = helpers["get_undo_hmac_secret"]()
+    _write_audit = helpers["write_audit"]
+
+    if undo:
+        verify_copilot_undo_payload(secret, actor, "execute_plan", undo_payload)
+        snap_id = str(undo_payload.get("snapshot_id") or "").strip()
+        plan_title = str(undo_payload.get("title") or "Multi-Step Plan").strip()
+        snap = consume_undo_snapshot(conn, actor, snap_id, "execute_plan") if snap_id else None
+        steps_to_undo = list(snap.get("steps") or []) if isinstance(snap, dict) else []
+        if not steps_to_undo:
+            raise ValueError("Composite Undo snapshot expired or was already undone.")
+        undone_cnt = 0
+        for item in reversed(steps_to_undo):
+            st_atype = str(item.get("action_type") or "").strip()
+            st_up = item.get("undo_payload") if isinstance(item.get("undo_payload"), dict) else {}
+            if not st_atype or not st_up:
+                continue
+            exec_step_fn(conn, actor, st_atype, {}, undo=True, undo_payload=st_up)
+            undone_cnt += 1
+        _write_audit(conn, actor, f"Undid multi-step plan '{plan_title}' ({undone_cnt} step(s))")
+        conn.commit()
+        return {
+            "ok": True,
+            "undone_count": undone_cnt,
+            "message": f"Undid all {undone_cnt} step(s) in '{plan_title}'.",
+            "refresh_hint": "exams",
+        }
+
+    plan_title = str(params.get("title") or "Multi-Step Plan").strip()[:120] or "Multi-Step Plan"
+    raw_steps = params.get("steps") if isinstance(params.get("steps"), list) else []
+    if len(raw_steps) < 2 or len(raw_steps) > 5:
+        raise ValueError("A multi-step plan must contain between 2 and 5 steps.")
+
+    allow_set = set(PLAN_STEP_ACTION_ALLOWLIST)
+    for idx, st in enumerate(raw_steps):
+        if not isinstance(st, dict):
+            raise ValueError(f"Step {idx + 1} must be an object.")
+        atype = str(st.get("action_type") or "").strip()
+        if atype not in allow_set:
+            raise PermissionError(f"Action '{atype}' is not permitted inside a multi-step plan.")
+        meta = WRITE_ACTION_SCHEMAS.get(atype)
+        if not meta or actor.role not in meta["roles"]:
+            raise PermissionError(f"Step {idx + 1} ('{atype}') requires School Administrator access.")
+
+    completed_undos: List[Dict[str, Any]] = []
+    step_results: List[Dict[str, Any]] = []
+    last_exam_id: Optional[int] = None
+    last_exam_name: str = ""
+    last_section_id: Optional[int] = None
+    last_section_name: str = ""
+
+    for idx, st in enumerate(raw_steps):
+        atype = str(st.get("action_type") or "").strip()
+        stitle = str(st.get("title") or atype.replace("_", " ").title()).strip()
+        sp = dict(st.get("params") or {}) if isinstance(st.get("params"), dict) else {}
+
+        # Substitute $prev_exam and $prev_section placeholders
+        for ek in ("exam_id", "source_exam_id"):
+            if str(sp.get(ek) or "").strip() == "$prev_exam":
+                if not last_exam_id:
+                    raise ValueError(f"Step {idx + 1} requires a prior created exam.")
+                sp[ek] = last_exam_id
+        for nk in ("exam_name", "source_exam_name"):
+            if str(sp.get(nk) or "").strip() == "$prev_exam":
+                if last_exam_id and not sp.get("exam_id"):
+                    sp["exam_id"] = last_exam_id
+                if last_exam_name:
+                    sp[nk] = last_exam_name
+        if str(sp.get("section_id") or "").strip() == "$prev_section" and last_section_id:
+            sp["section_id"] = last_section_id
+
+        try:
+            res = exec_step_fn(conn, actor, atype, sp, undo=False, undo_payload={})
+            if not isinstance(res, dict) or not res.get("ok"):
+                raise ValueError(str((res or {}).get("message") or f"Step {idx + 1} failed."))
+        except Exception as exc:
+            rolled_back = 0
+            for prev in reversed(completed_undos):
+                try:
+                    if prev.get("undo_payload"):
+                        exec_step_fn(conn, actor, prev["action_type"], {}, undo=True, undo_payload=prev["undo_payload"])
+                        rolled_back += 1
+                except Exception:
+                    pass
+            conn.commit()
+            raise ValueError(
+                f"Plan stopped at step {idx + 1} ({stitle}): {exc}. Rolled back {rolled_back} completed step(s)."
+            )
+
+        step_results.append({
+            "index": idx,
+            "action_type": atype,
+            "title": stitle,
+            "message": str(res.get("message") or "Done."),
+        })
+        if res.get("undo_payload"):
+            completed_undos.append({
+                "action_type": atype,
+                "title": stitle,
+                "undo_payload": res["undo_payload"],
+            })
+
+        cand_eid = res.get("created_exam_id") or res.get("exam_id")
+        cand_ename = res.get("created_exam_name") or res.get("exam_name")
+        if cand_eid:
+            try:
+                last_exam_id = int(cand_eid)
+            except Exception:
+                pass
+        if cand_ename:
+            last_exam_name = str(cand_ename)
+        cand_sid = res.get("created_section_id") or res.get("updated_section_id") or res.get("section_id")
+        cand_sname = res.get("created_section_name") or res.get("updated_section_name") or res.get("section_name")
+        if cand_sid:
+            try:
+                last_section_id = int(cand_sid)
+            except Exception:
+                pass
+        if cand_sname:
+            last_section_name = str(cand_sname)
+
+    undo_tok: Optional[Dict[str, Any]] = None
+    if completed_undos:
+        snap_id = save_undo_snapshot(conn, actor, "execute_plan", {"title": plan_title, "steps": completed_undos})
+        undo_tok = sign_copilot_undo_payload(
+            secret,
+            actor,
+            "execute_plan",
+            {"snapshot_id": snap_id, "step_count": len(completed_undos), "title": plan_title},
+        )
+
+    _write_audit(conn, actor, f"Executed multi-step plan '{plan_title}' ({len(step_results)} step(s))")
+    conn.commit()
+    out: Dict[str, Any] = {
+        "ok": True,
+        "completed_count": len(step_results),
+        "executed_steps": step_results,
+        "message": f"Completed all {len(step_results)} step(s) in '{plan_title}'.",
+        "refresh_hint": "exams",
+    }
+    if last_exam_id:
+        out["exam_id"] = last_exam_id
+        out["created_exam_id"] = last_exam_id
+    if last_exam_name:
+        out["exam_name"] = last_exam_name
+        out["created_exam_name"] = last_exam_name
+    if last_section_id:
+        out["section_id"] = last_section_id
+    if last_section_name:
+        out["section_name"] = last_section_name
+    if undo_tok:
+        out["undo_payload"] = undo_tok
+    return out
+
 
