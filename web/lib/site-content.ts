@@ -15,6 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.15.0",
+    date: "December 4, 2026",
+    title: "Copilot UX Polish, True Multi-Turn Memory, Dynamic AI Personalization & Developer HQ Feedback Loop",
+    summary:
+      "CogniTara Copilot is now sharper, more personal, and genuinely context-aware across Offline Studio and the Online Cloud Portal: exact two-pattern follow-ups placed above the reply toolbar, 10-turn action-annotated conversation memory that auto-targets recently created exams on upload, dynamic time-of-day and AI-personalized greetings and starters with matched icons, smart descriptive chat history titles, unmistakable active Like/Dislike pills with an optional inline reason prompt, and a dedicated Developer HQ feedback console.",
+    newItems: [
+      "Two-pattern AI follow-ups directly above the reply toolbar (maximum 2): side-by-side exploration cards under 'To explore this further:' or a direct closing question with a right-aligned Yes quick-reply pill, always tailored to the current conversation.",
+      "True 10-turn action-annotated multi-turn memory: creating an exam in one turn and uploading a question photo or document in the next automatically targets that newly created exam and section instead of asking to create another exam.",
+      "Dynamic time-of-day and AI-personalized empty-state greetings and live-state starters with matched monochrome icons, paired with a clean single-line 'Ask Copilot' composer and removal of static profile subtitle clutter.",
+      "Smart descriptive 3 to 6 word AI chat history titles that automatically upgrade generic greeting-first chats while respecting manual renames.",
+      "Unmistakable high-contrast active Like/Dislike feedback pills ('Helpful' and 'Disliked') with an optional inline 'What went wrong?' reason prompt and a dedicated Developer HQ (/hq) Copilot feedback triage console unifying Online Cloud Portal and Offline Studio reports.",
+    ],
+    improvedItems: [
+      "Offline Studio feedback syncs non-blockingly to Developer HQ via a durable SQLite outbox authenticated with Ed25519 Cloud-Lease verification, with automatic email, token, and secret redaction before storage.",
+      "Immediate accessible-exam profile refresh and synthetic target injection after exam creation so newly created exams appear immediately in question target selectors. Ships as a small delta update with unchanged Python runtime ABI (py311-v2).",
+    ],
+    fixedItems: [
+      "Fixed Copilot forgetting an exam created moments earlier when a teacher immediately uploads a question image or document and asks to add it to that exam.",
+      "Eliminated unrelated hardcoded follow-up prompts on general-knowledge or casual chat turns.",
+    ],
+  },
+  {
     version: "v2.14.0",
     date: "December 4, 2026",
     title: "Copilot Harness v2 & Full-App Agentic Suite (Native Tool Calling, 21 Read Tools, 32 Confirmed Actions, Topic-to-MCQ Generation & Slash Commands)",
