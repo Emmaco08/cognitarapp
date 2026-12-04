@@ -15,6 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.16.0",
+    date: "December 4, 2026",
+    title: "Copilot Perfection, 3-Tier Memory, Generative UI & Deep EdTech Suite",
+    summary:
+      "A flagship upgrade to CogniTara Global Copilot across Offline Studio and the Online Cloud Portal: 3-tier persistent memory with an in-drawer Memory Manager, inline Quick-Forms for missing fields, monochrome visual telemetry blocks, one-click printable exam papers and marking schemes, Psychometric Item & Distractor Doctor, Bloom blueprint authoring, explanations omitted by default, full section and bulk question-bank controls with Undo, and automatic drawer dismissal when opening pages on mobile.",
+    newItems: [
+      "3-Tier Memory Engine: account-scoped Permanent User Memory (manageable in the new Memory Manager drawer with instant Undo pills), Structured Working Chat Memory across multi-turn workflows, and 30-minute server-side Undo Snapshots for bulk question edits.",
+      "Inline Quick-Form cards when key details such as an exam title or username are missing, paired with automatic suppression of conflicting follow-ups while a form or Confirm card is pending and tailored post-confirm next steps once executed.",
+      "Monochrome Generative UI visual blocks (KPI metric strips, horizontal Bloom/difficulty bar charts, and SVG Exam Readiness Score rings) plus one-click Printable Exam Paper and Marking Scheme export with KaTeX math rendering.",
+      "Psychometric Item & Distractor Doctor (accuracy, top/bottom quartile discrimination index, dead distractor detection with a 5-attempt low-sample guard), /blueprint Bloom taxonomy generation pills, and deep contextual welcome starters across 40+ routes.",
+      "Dedicated section management actions (rename, update, delete with Undo), bulk question-bank maintenance (strip numbering, remove explanations, shuffle options with safe answer-key remapping, mark mandatory, remove duplicates), Admin student/teacher cleanup guards, and Offline Admin Common Entrance read/write tools.",
+    ],
+    improvedItems: [
+      "Explanations are now omitted by default on generated and extracted questions and offered as a clean follow-up step, unless explicitly requested or saved in Permanent Memory.",
+      "Rich Markdown rendering now supports h1-h6 headings, horizontal dividers, and clickable safe relative links while stripping internal staging labels, emojis, and raw route artifacts. Ships as a fast delta update with unchanged Python runtime ABI (py311-v2).",
+    ],
+    fixedItems: [
+      "Fixed asking Copilot to rename a section (such as Section A) misrouting into question editing instead of renaming the section in place.",
+      "Fixed mobile navigation links and Open buttons leaving the Copilot overlay open over the destination page; mobile now routes cleanly and closes Copilot automatically.",
+    ],
+  },
+  {
     version: "v2.15.0",
     date: "December 4, 2026",
     title: "Copilot UX Polish, True Multi-Turn Memory, Dynamic AI Personalization & Developer HQ Feedback Loop",
