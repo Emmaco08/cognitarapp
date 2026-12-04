@@ -615,237 +615,256 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       await ensurePortalCopilotSchema();
       const nowIso = new Date().toISOString();
 
-      // 7a. copilot_memories
-      const deskMemsRaw = querySqliteTable(
-        db,
-        "SELECT id, actor_role, actor_id, category, content, source, active, created_at, updated_at, deleted_at FROM copilot_memories"
-      );
-      const deskMemsFallback =
-        deskMemsRaw.length > 0
-          ? deskMemsRaw
-          : querySqliteTable(
-              db,
-              "SELECT id, actor_role, actor_id, category, content, source, active, created_at, updated_at FROM copilot_memories"
-            );
-      if (deskMemsFallback.length > 0) {
-        const cloudMemsRaw = (await sql`
-          SELECT id, actor_role, actor_local_id, category, content, source, active, created_at, updated_at, deleted_at
-          FROM portal_copilot_memories
-          WHERE school_id = ${schoolId}::uuid
-        `) as Array<Record<string, any>>;
-        const cloudMems = cloudMemsRaw.map((r) => ({
-          id: toSyncUuid(r.id),
-          actor_role: String(r.actor_role || "teacher"),
-          actor_local_id: Number(r.actor_local_id || 0),
-          category: normalizeCategory(r.category),
-          content: String(r.content || ""),
-          source: String(r.source || "auto"),
-          active: Boolean(r.active),
-          created_at: r.created_at ? new Date(r.created_at).toISOString() : nowIso,
-          updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
-          deleted_at: r.deleted_at ? new Date(r.deleted_at).toISOString() : null,
-        }));
-        const deskMems = deskMemsFallback
-          .map((r) => {
-            const aid = Number(r.actor_id || 0);
-            if (!Number.isInteger(aid) || aid <= 0) return null;
-            const delAt = r.deleted_at ? String(r.deleted_at).trim() : null;
-            const { cleaned, error } = scrubMemoryContent(r.content);
-            if (error && !delAt) return null;
-            return {
-              id: toSyncUuid(r.id),
-              actor_role: String(r.actor_role || "").toLowerCase() === "admin" ? "admin" : "teacher",
-              actor_local_id: aid,
-              category: normalizeCategory(r.category),
-              content: cleaned || String(r.content || "").slice(0, 180),
-              source: ["auto", "explicit", "manual"].includes(String(r.source || "").toLowerCase())
-                ? String(r.source).toLowerCase()
-                : "auto",
-              active: delAt ? false : Boolean(Number(r.active ?? 1)),
-              created_at: String(r.created_at || nowIso),
-              updated_at: String(r.updated_at || nowIso),
-              deleted_at: delAt,
-            };
-          })
-          .filter(Boolean) as Array<Record<string, any>>;
-        const winners = mergeCopilotRecordsLww(cloudMems, deskMems, ["id"]);
-        for (const w of winners) {
-          await sql`
-            INSERT INTO portal_copilot_memories (
-              id, school_id, actor_role, actor_local_id, category, content, source, active, created_at, updated_at, deleted_at
-            ) VALUES (
-              ${w.id}::uuid, ${schoolId}::uuid, ${w.actor_role}, ${w.actor_local_id},
-              ${w.category}, ${w.content}, ${w.source}, ${Boolean(w.active && !w.deleted_at)},
-              ${w.created_at}::timestamptz, ${w.updated_at}::timestamptz,
-              ${w.deleted_at ? w.deleted_at : null}::timestamptz
-            )
-            ON CONFLICT (id) DO UPDATE SET
-              category = EXCLUDED.category,
-              content = EXCLUDED.content,
-              source = EXCLUDED.source,
-              active = EXCLUDED.active,
-              updated_at = EXCLUDED.updated_at,
-              deleted_at = EXCLUDED.deleted_at
-          `;
+      // 7a. copilot_memories (tenant-isolated LWW upsert)
+      try {
+        const deskMemsRaw = querySqliteTable(
+          db,
+          "SELECT id, actor_role, actor_id, category, content, source, active, created_at, updated_at, deleted_at FROM copilot_memories"
+        );
+        const deskMemsFallback =
+          deskMemsRaw.length > 0
+            ? deskMemsRaw
+            : querySqliteTable(
+                db,
+                "SELECT id, actor_role, actor_id, category, content, source, active, created_at, updated_at FROM copilot_memories"
+              );
+        if (deskMemsFallback.length > 0) {
+          const cloudMemsRaw = (await sql`
+            SELECT id, actor_role, actor_local_id, category, content, source, active, created_at, updated_at, deleted_at
+            FROM portal_copilot_memories
+            WHERE school_id = ${schoolId}::uuid
+          `) as Array<Record<string, any>>;
+          const cloudMems = cloudMemsRaw.map((r) => ({
+            id: toSyncUuid(r.id, schoolId),
+            actor_role: String(r.actor_role || "teacher"),
+            actor_local_id: Number(r.actor_local_id || 0),
+            category: normalizeCategory(r.category),
+            content: String(r.content || ""),
+            source: String(r.source || "auto"),
+            active: Boolean(r.active),
+            created_at: r.created_at ? new Date(r.created_at).toISOString() : nowIso,
+            updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
+            deleted_at: r.deleted_at ? new Date(r.deleted_at).toISOString() : null,
+          }));
+          const deskMems = deskMemsFallback
+            .map((r) => {
+              const aid = Number(r.actor_id || 0);
+              if (!Number.isInteger(aid) || aid <= 0) return null;
+              const delAt = r.deleted_at ? String(r.deleted_at).trim() : null;
+              const { cleaned, error } = scrubMemoryContent(r.content);
+              if (error && !delAt) return null;
+              return {
+                id: toSyncUuid(r.id, schoolId),
+                actor_role: String(r.actor_role || "").toLowerCase() === "admin" ? "admin" : "teacher",
+                actor_local_id: aid,
+                category: normalizeCategory(r.category),
+                content: cleaned || String(r.content || "").slice(0, 180),
+                source: ["auto", "explicit", "manual"].includes(String(r.source || "").toLowerCase())
+                  ? String(r.source).toLowerCase()
+                  : "auto",
+                active: delAt ? false : Boolean(Number(r.active ?? 1)),
+                created_at: String(r.created_at || nowIso),
+                updated_at: String(r.updated_at || nowIso),
+                deleted_at: delAt,
+              };
+            })
+            .filter(Boolean) as Array<Record<string, any>>;
+          const winners = mergeCopilotRecordsLww(cloudMems, deskMems, ["id"]);
+          for (const w of winners) {
+            await sql`
+              INSERT INTO portal_copilot_memories (
+                id, school_id, actor_role, actor_local_id, category, content, source, active, created_at, updated_at, deleted_at
+              ) VALUES (
+                ${w.id}::uuid, ${schoolId}::uuid, ${w.actor_role}, ${w.actor_local_id},
+                ${w.category}, ${w.content}, ${w.source}, ${Boolean(w.active && !w.deleted_at)},
+                ${w.created_at}::timestamptz, ${w.updated_at}::timestamptz,
+                ${w.deleted_at ? w.deleted_at : null}::timestamptz
+              )
+              ON CONFLICT (id) DO UPDATE SET
+                category = EXCLUDED.category,
+                content = EXCLUDED.content,
+                source = EXCLUDED.source,
+                active = EXCLUDED.active,
+                updated_at = EXCLUDED.updated_at,
+                deleted_at = EXCLUDED.deleted_at
+              WHERE portal_copilot_memories.school_id = ${schoolId}::uuid
+            `;
+          }
         }
+      } catch {
+        // Non-fatal: table absent or malformed row in legacy Desktop DB
       }
 
       // 7b. copilot_actor_prefs
-      const deskPrefsRaw = querySqliteTable(
-        db,
-        "SELECT actor_role, actor_id, memory_enabled, updated_at FROM copilot_actor_prefs"
-      );
-      if (deskPrefsRaw.length > 0) {
-        const cloudPrefsRaw = (await sql`
-          SELECT actor_role, actor_local_id, memory_enabled, updated_at
-          FROM portal_copilot_actor_prefs
-          WHERE school_id = ${schoolId}::uuid
-        `) as Array<Record<string, any>>;
-        const cloudPrefs = cloudPrefsRaw.map((r) => ({
-          actor_role: String(r.actor_role || "teacher"),
-          actor_local_id: Number(r.actor_local_id || 0),
-          memory_enabled: Boolean(r.memory_enabled),
-          updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
-        }));
-        const deskPrefs = deskPrefsRaw
-          .map((r) => {
-            const aid = Number(r.actor_id || 0);
-            if (!Number.isInteger(aid) || aid <= 0) return null;
-            return {
-              actor_role: String(r.actor_role || "").toLowerCase() === "admin" ? "admin" : "teacher",
-              actor_local_id: aid,
-              memory_enabled: Boolean(Number(r.memory_enabled ?? 1)),
-              updated_at: String(r.updated_at || nowIso),
-            };
-          })
-          .filter(Boolean) as Array<Record<string, any>>;
-        const winners = mergeCopilotRecordsLww(cloudPrefs, deskPrefs, ["actor_role", "actor_local_id"]);
-        for (const w of winners) {
-          await sql`
-            INSERT INTO portal_copilot_actor_prefs (school_id, actor_role, actor_local_id, memory_enabled, updated_at)
-            VALUES (${schoolId}::uuid, ${w.actor_role}, ${w.actor_local_id}, ${Boolean(w.memory_enabled)}, ${w.updated_at}::timestamptz)
-            ON CONFLICT (school_id, actor_role, actor_local_id) DO UPDATE SET
-              memory_enabled = EXCLUDED.memory_enabled,
-              updated_at = EXCLUDED.updated_at
-          `;
+      try {
+        const deskPrefsRaw = querySqliteTable(
+          db,
+          "SELECT actor_role, actor_id, memory_enabled, updated_at FROM copilot_actor_prefs"
+        );
+        if (deskPrefsRaw.length > 0) {
+          const cloudPrefsRaw = (await sql`
+            SELECT actor_role, actor_local_id, memory_enabled, updated_at
+            FROM portal_copilot_actor_prefs
+            WHERE school_id = ${schoolId}::uuid
+          `) as Array<Record<string, any>>;
+          const cloudPrefs = cloudPrefsRaw.map((r) => ({
+            actor_role: String(r.actor_role || "teacher"),
+            actor_local_id: Number(r.actor_local_id || 0),
+            memory_enabled: Boolean(r.memory_enabled),
+            updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
+          }));
+          const deskPrefs = deskPrefsRaw
+            .map((r) => {
+              const aid = Number(r.actor_id || 0);
+              if (!Number.isInteger(aid) || aid <= 0) return null;
+              return {
+                actor_role: String(r.actor_role || "").toLowerCase() === "admin" ? "admin" : "teacher",
+                actor_local_id: aid,
+                memory_enabled: Boolean(Number(r.memory_enabled ?? 1)),
+                updated_at: String(r.updated_at || nowIso),
+              };
+            })
+            .filter(Boolean) as Array<Record<string, any>>;
+          const winners = mergeCopilotRecordsLww(cloudPrefs, deskPrefs, ["actor_role", "actor_local_id"]);
+          for (const w of winners) {
+            await sql`
+              INSERT INTO portal_copilot_actor_prefs (school_id, actor_role, actor_local_id, memory_enabled, updated_at)
+              VALUES (${schoolId}::uuid, ${w.actor_role}, ${w.actor_local_id}, ${Boolean(w.memory_enabled)}, ${w.updated_at}::timestamptz)
+              ON CONFLICT (school_id, actor_role, actor_local_id) DO UPDATE SET
+                memory_enabled = EXCLUDED.memory_enabled,
+                updated_at = EXCLUDED.updated_at
+            `;
+          }
         }
+      } catch {
+        // Non-fatal: table absent in legacy Desktop DB
       }
 
-      // 7c. copilot_school_playbooks
-      const deskPbsRaw = querySqliteTable(
-        db,
-        "SELECT id, category, content, active, created_at, updated_at, deleted_at FROM copilot_school_playbooks"
-      );
-      if (deskPbsRaw.length > 0) {
-        const cloudPbsRaw = (await sql`
-          SELECT id, category, content, active, created_at, updated_at, deleted_at
-          FROM portal_copilot_school_playbooks
-          WHERE school_id = ${schoolId}::uuid
-        `) as Array<Record<string, any>>;
-        const cloudPbs = cloudPbsRaw.map((r) => ({
-          id: toSyncUuid(r.id),
-          category: normalizeCategory(r.category),
-          content: String(r.content || ""),
-          active: Boolean(r.active),
-          created_at: r.created_at ? new Date(r.created_at).toISOString() : nowIso,
-          updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
-          deleted_at: r.deleted_at ? new Date(r.deleted_at).toISOString() : null,
-        }));
-        const deskPbs = deskPbsRaw
-          .map((r) => {
-            const delAt = r.deleted_at ? String(r.deleted_at).trim() : null;
-            const { cleaned, error } = scrubMemoryContent(r.content);
-            if (error && !delAt) return null;
-            return {
-              id: toSyncUuid(r.id),
-              category: normalizeCategory(r.category),
-              content: cleaned || String(r.content || "").slice(0, 180),
-              active: delAt ? false : Boolean(Number(r.active ?? 1)),
-              created_at: String(r.created_at || nowIso),
-              updated_at: String(r.updated_at || nowIso),
-              deleted_at: delAt,
-            };
-          })
-          .filter(Boolean) as Array<Record<string, any>>;
-        const winners = mergeCopilotRecordsLww(cloudPbs, deskPbs, ["id"]);
-        for (const w of winners) {
-          await sql`
-            INSERT INTO portal_copilot_school_playbooks (
-              id, school_id, category, content, active, created_at, updated_at, deleted_at
-            ) VALUES (
-              ${w.id}::uuid, ${schoolId}::uuid, ${w.category}, ${w.content},
-              ${Boolean(w.active && !w.deleted_at)},
-              ${w.created_at}::timestamptz, ${w.updated_at}::timestamptz,
-              ${w.deleted_at ? w.deleted_at : null}::timestamptz
-            )
-            ON CONFLICT (id) DO UPDATE SET
-              category = EXCLUDED.category,
-              content = EXCLUDED.content,
-              active = EXCLUDED.active,
-              updated_at = EXCLUDED.updated_at,
-              deleted_at = EXCLUDED.deleted_at
-          `;
+      // 7c. copilot_school_playbooks (tenant-isolated LWW upsert)
+      try {
+        const deskPbsRaw = querySqliteTable(
+          db,
+          "SELECT id, category, content, active, created_at, updated_at, deleted_at FROM copilot_school_playbooks"
+        );
+        if (deskPbsRaw.length > 0) {
+          const cloudPbsRaw = (await sql`
+            SELECT id, category, content, active, created_at, updated_at, deleted_at
+            FROM portal_copilot_school_playbooks
+            WHERE school_id = ${schoolId}::uuid
+          `) as Array<Record<string, any>>;
+          const cloudPbs = cloudPbsRaw.map((r) => ({
+            id: toSyncUuid(r.id, schoolId),
+            category: normalizeCategory(r.category),
+            content: String(r.content || ""),
+            active: Boolean(r.active),
+            created_at: r.created_at ? new Date(r.created_at).toISOString() : nowIso,
+            updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
+            deleted_at: r.deleted_at ? new Date(r.deleted_at).toISOString() : null,
+          }));
+          const deskPbs = deskPbsRaw
+            .map((r) => {
+              const delAt = r.deleted_at ? String(r.deleted_at).trim() : null;
+              const { cleaned, error } = scrubMemoryContent(r.content);
+              if (error && !delAt) return null;
+              return {
+                id: toSyncUuid(r.id, schoolId),
+                category: normalizeCategory(r.category),
+                content: cleaned || String(r.content || "").slice(0, 180),
+                active: delAt ? false : Boolean(Number(r.active ?? 1)),
+                created_at: String(r.created_at || nowIso),
+                updated_at: String(r.updated_at || nowIso),
+                deleted_at: delAt,
+              };
+            })
+            .filter(Boolean) as Array<Record<string, any>>;
+          const winners = mergeCopilotRecordsLww(cloudPbs, deskPbs, ["id"]);
+          for (const w of winners) {
+            await sql`
+              INSERT INTO portal_copilot_school_playbooks (
+                id, school_id, category, content, active, created_at, updated_at, deleted_at
+              ) VALUES (
+                ${w.id}::uuid, ${schoolId}::uuid, ${w.category}, ${w.content},
+                ${Boolean(w.active && !w.deleted_at)},
+                ${w.created_at}::timestamptz, ${w.updated_at}::timestamptz,
+                ${w.deleted_at ? w.deleted_at : null}::timestamptz
+              )
+              ON CONFLICT (id) DO UPDATE SET
+                category = EXCLUDED.category,
+                content = EXCLUDED.content,
+                active = EXCLUDED.active,
+                updated_at = EXCLUDED.updated_at,
+                deleted_at = EXCLUDED.deleted_at
+              WHERE portal_copilot_school_playbooks.school_id = ${schoolId}::uuid
+            `;
+          }
         }
+      } catch {
+        // Non-fatal: table absent in legacy Desktop DB
       }
 
-      // 7d. copilot_saved_prompts
-      const deskSpsRaw = querySqliteTable(
-        db,
-        "SELECT id, actor_role, actor_id, title, prompt, created_at, updated_at, deleted_at FROM copilot_saved_prompts"
-      );
-      if (deskSpsRaw.length > 0) {
-        const cloudSpsRaw = (await sql`
-          SELECT id, actor_role, actor_local_id, title, prompt, created_at, updated_at, deleted_at
-          FROM portal_copilot_saved_prompts
-          WHERE school_id = ${schoolId}::uuid
-        `) as Array<Record<string, any>>;
-        const cloudSps = cloudSpsRaw.map((r) => ({
-          id: toSyncUuid(r.id),
-          actor_role: String(r.actor_role || "teacher"),
-          actor_local_id: Number(r.actor_local_id || 0),
-          title: String(r.title || ""),
-          prompt: String(r.prompt || ""),
-          created_at: r.created_at ? new Date(r.created_at).toISOString() : nowIso,
-          updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
-          deleted_at: r.deleted_at ? new Date(r.deleted_at).toISOString() : null,
-        }));
-        const deskSps = deskSpsRaw
-          .map((r) => {
-            const aid = Number(r.actor_id || 0);
-            if (!Number.isInteger(aid) || aid <= 0) return null;
-            const delAt = r.deleted_at ? String(r.deleted_at).trim() : null;
-            const { title, prompt, error } = scrubSavedPrompt(r.title, r.prompt);
-            if (error && !delAt) return null;
-            return {
-              id: toSyncUuid(r.id),
-              actor_role: String(r.actor_role || "").toLowerCase() === "admin" ? "admin" : "teacher",
-              actor_local_id: aid,
-              title: title || String(r.title || "").slice(0, 80),
-              prompt: prompt || String(r.prompt || "").slice(0, 600),
-              created_at: String(r.created_at || nowIso),
-              updated_at: String(r.updated_at || nowIso),
-              deleted_at: delAt,
-            };
-          })
-          .filter(Boolean) as Array<Record<string, any>>;
-        const winners = mergeCopilotRecordsLww(cloudSps, deskSps, ["id"]);
-        for (const w of winners) {
-          await sql`
-            INSERT INTO portal_copilot_saved_prompts (
-              id, school_id, actor_role, actor_local_id, title, prompt, created_at, updated_at, deleted_at
-            ) VALUES (
-              ${w.id}::uuid, ${schoolId}::uuid, ${w.actor_role}, ${w.actor_local_id},
-              ${w.title}, ${w.prompt},
-              ${w.created_at}::timestamptz, ${w.updated_at}::timestamptz,
-              ${w.deleted_at ? w.deleted_at : null}::timestamptz
-            )
-            ON CONFLICT (id) DO UPDATE SET
-              title = EXCLUDED.title,
-              prompt = EXCLUDED.prompt,
-              updated_at = EXCLUDED.updated_at,
-              deleted_at = EXCLUDED.deleted_at
-          `;
+      // 7d. copilot_saved_prompts (tenant-isolated LWW upsert)
+      try {
+        const deskSpsRaw = querySqliteTable(
+          db,
+          "SELECT id, actor_role, actor_id, title, prompt, created_at, updated_at, deleted_at FROM copilot_saved_prompts"
+        );
+        if (deskSpsRaw.length > 0) {
+          const cloudSpsRaw = (await sql`
+            SELECT id, actor_role, actor_local_id, title, prompt, created_at, updated_at, deleted_at
+            FROM portal_copilot_saved_prompts
+            WHERE school_id = ${schoolId}::uuid
+          `) as Array<Record<string, any>>;
+          const cloudSps = cloudSpsRaw.map((r) => ({
+            id: toSyncUuid(r.id, schoolId),
+            actor_role: String(r.actor_role || "teacher"),
+            actor_local_id: Number(r.actor_local_id || 0),
+            title: String(r.title || ""),
+            prompt: String(r.prompt || ""),
+            created_at: r.created_at ? new Date(r.created_at).toISOString() : nowIso,
+            updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : nowIso,
+            deleted_at: r.deleted_at ? new Date(r.deleted_at).toISOString() : null,
+          }));
+          const deskSps = deskSpsRaw
+            .map((r) => {
+              const aid = Number(r.actor_id || 0);
+              if (!Number.isInteger(aid) || aid <= 0) return null;
+              const delAt = r.deleted_at ? String(r.deleted_at).trim() : null;
+              const { title, prompt, error } = scrubSavedPrompt(r.title, r.prompt);
+              if (error && !delAt) return null;
+              return {
+                id: toSyncUuid(r.id, schoolId),
+                actor_role: String(r.actor_role || "").toLowerCase() === "admin" ? "admin" : "teacher",
+                actor_local_id: aid,
+                title: title || String(r.title || "").slice(0, 80),
+                prompt: prompt || String(r.prompt || "").slice(0, 600),
+                created_at: String(r.created_at || nowIso),
+                updated_at: String(r.updated_at || nowIso),
+                deleted_at: delAt,
+              };
+            })
+            .filter(Boolean) as Array<Record<string, any>>;
+          const winners = mergeCopilotRecordsLww(cloudSps, deskSps, ["id"]);
+          for (const w of winners) {
+            await sql`
+              INSERT INTO portal_copilot_saved_prompts (
+                id, school_id, actor_role, actor_local_id, title, prompt, created_at, updated_at, deleted_at
+              ) VALUES (
+                ${w.id}::uuid, ${schoolId}::uuid, ${w.actor_role}, ${w.actor_local_id},
+                ${w.title}, ${w.prompt},
+                ${w.created_at}::timestamptz, ${w.updated_at}::timestamptz,
+                ${w.deleted_at ? w.deleted_at : null}::timestamptz
+              )
+              ON CONFLICT (id) DO UPDATE SET
+                title = EXCLUDED.title,
+                prompt = EXCLUDED.prompt,
+                updated_at = EXCLUDED.updated_at,
+                deleted_at = EXCLUDED.deleted_at
+              WHERE portal_copilot_saved_prompts.school_id = ${schoolId}::uuid
+            `;
+          }
         }
+      } catch {
+        // Non-fatal: table absent in legacy Desktop DB
       }
     } catch {
       // Non-fatal: older Desktop databases without Copilot memory tables still sync cleanly

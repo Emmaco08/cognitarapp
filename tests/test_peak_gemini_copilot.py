@@ -716,6 +716,7 @@ def test_ts_attachment_validator_rejects_invalid_magic_bytes_and_oversize():
               { kind: "document", filename: "3.txt", extracted_text: "c" },
               { kind: "document", filename: "4.txt", extracted_text: "d" },
               { kind: "document", filename: "5.txt", extracted_text: "e" },
+              { kind: "document", filename: "6.txt", extracted_text: "f" },
             ]);
 
             const hugeText = "A".repeat(3600000);
@@ -792,9 +793,9 @@ def test_shared_css_mirror_byte_identical_and_v213_cache_busted():
         "templates/import_exam.html",
     ):
         txt = (repo_root / rel).read_text(encoding="utf-8")
-        assert "cognitara-ai-copilot.js') }}?v=2.16.0" in txt, f"Missing ?v=2.16.0 JS cache buster in {rel}"
+        assert "cognitara-ai-copilot.js') }}?v=2.17.0" in txt, f"Missing ?v=2.17.0 JS cache buster in {rel}"
     layout_txt = (repo_root / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
-    assert "cognitara-teacher-studio.css?v=2.16.0" in layout_txt, "Missing ?v=2.16.0 CSS cache buster in web/app/p-host/layout.tsx"
+    assert "cognitara-teacher-studio.css?v=2.17.0" in layout_txt, "Missing ?v=2.17.0 CSS cache buster in web/app/p-host/layout.tsx"
 
 
 def test_zero_vendor_badges_and_dual_stack_v5_parity():

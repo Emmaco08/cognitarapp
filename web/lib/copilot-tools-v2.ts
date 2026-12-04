@@ -326,13 +326,14 @@ export interface PortalV2Helpers {
 // 7 New Read Tools (Neon Postgres)
 // ---------------------------------------------------------------------------
 
-const V2_READ_TOOL_NAMES = new Set([
+export const V2_READ_TOOL_NAMES = new Set([
   "get_daily_briefing",
   "get_exam_readiness_audit",
   "get_at_risk_students",
   "get_unreleased_results",
   "get_exam_sections",
-  "get_school_settings_summary",
+  "get_student_progression",
+  "get_school_settings",
   "get_teacher_workload",
   "get_exam_item_doctor",
   "export_exam_paper",
@@ -1080,7 +1081,7 @@ async function resolvePortalLiveAttempts(
 // 16 New Confirmed Write Actions + Unified HMAC Undo (Neon Postgres)
 // ---------------------------------------------------------------------------
 
-const V2_WRITE_ACTION_NAMES = new Set([
+export const V2_WRITE_ACTION_NAMES = new Set([
   "bulk_toggle_exams",
   "bulk_release_results",
   "duplicate_exam",
@@ -1094,6 +1095,7 @@ const V2_WRITE_ACTION_NAMES = new Set([
   "extend_attempt_time",
   "approve_resume_request",
   "force_submit_attempt",
+  "reset_attempt_warnings",
   "reset_student_password",
   "update_student",
   "delete_student",
@@ -1884,10 +1886,20 @@ export async function executePortalV2WriteAction(
       `;
     }
 
+    const verb =
+      actionKind === "graduate" || toCls.toLowerCase() === "graduated"
+        ? "Graduated"
+        : actionKind === "retain"
+          ? "Retained"
+          : "Promoted";
     const msgOut =
       candidates.length === 1
-        ? `Promoted **${candidates[0].full_name}** from '${fromCls}' to '${toCls}'.`
-        : `Promoted ${movedIds.length} student(s) from '${fromCls}' to '${toCls}'.`;
+        ? verb === "Retained"
+          ? `Retained **${candidates[0].full_name}** in '${fromCls}'.`
+          : `${verb} **${candidates[0].full_name}** from '${fromCls}' to '${toCls}'.`
+        : verb === "Retained"
+          ? `Retained ${movedIds.length} student(s) in '${fromCls}'.`
+          : `${verb} ${movedIds.length} student(s) from '${fromCls}' to '${toCls}'.`;
     await h.audit(msgOut.replace(/\*\*/g, ""));
     return {
       ok: true,
@@ -3326,7 +3338,14 @@ export async function validatePortalV2StagedAction(
       } catch (e: any) {
         throw new h.BadRequestError(e?.message || "Invalid PNG diagram payload.");
       }
-    } else if (!String(p.diagram_type || "").trim()) {
+    } else if (String(p.diagram_type || "").trim()) {
+      const rendered = renderStemDiagramSvg(
+        String(p.diagram_type || "coordinate_graph"),
+        String(p.title || "STEM Diagram"),
+        p.spec && typeof p.spec === "object" && !Array.isArray(p.spec) ? (p.spec as Record<string, unknown>) : {}
+      );
+      p.diagram_svg = rendered.svg;
+    } else {
       throw new h.BadRequestError("Provide a PNG image_data URI or diagram_type to attach.");
     }
     p.exam_id = eid;
@@ -3505,8 +3524,8 @@ export async function executePortalPlanAction(params: {
       const stAtype = String(item.action_type || "").trim();
       const stUp = item.undo_payload && typeof item.undo_payload === "object" ? (item.undo_payload as Record<string, unknown>) : {};
       if (!stAtype || !Object.keys(stUp).length) continue;
-      await execStepFn(actor, stAtype, {}, true, stUp);
-      undoneCnt += 1;
+      const ures = await execStepFn(actor, stAtype, {}, true, stUp);
+      if (ures && ures.ok) undoneCnt += 1;
     }
     await h.audit(`Undid multi-step plan '${planTitle}' (${undoneCnt} step(s))`);
     return {
@@ -3552,24 +3571,27 @@ export async function executePortalPlanAction(params: {
         ? { ...(st.params as Record<string, unknown>) }
         : {};
 
-    for (const ek of ["exam_id", "source_exam_id"]) {
-      if (String(sp[ek] ?? "").trim() === "$prev_exam") {
-        if (!lastExamId) throw new h.BadRequestError(`Step ${idx + 1} requires a prior created exam.`);
-        sp[ek] = lastExamId;
-      }
-    }
-    for (const nk of ["exam_name", "source_exam_name"]) {
-      if (String(sp[nk] ?? "").trim() === "$prev_exam") {
-        if (lastExamId && !sp.exam_id) sp.exam_id = lastExamId;
-        if (lastExamName) sp[nk] = lastExamName;
-      }
-    }
-    if (String(sp.section_id ?? "").trim() === "$prev_section" && lastSectionId) {
-      sp.section_id = lastSectionId;
-    }
-
     let res: Record<string, unknown>;
     try {
+      for (const ek of ["exam_id", "source_exam_id"]) {
+        if (String(sp[ek] ?? "").trim() === "$prev_exam") {
+          if (!lastExamId) throw new Error(`Step ${idx + 1} requires a prior created exam.`);
+          sp[ek] = lastExamId;
+        }
+      }
+      for (const nk of ["exam_name", "source_exam_name"]) {
+        if (String(sp[nk] ?? "").trim() === "$prev_exam") {
+          if (!lastExamId && !lastExamName) throw new Error(`Step ${idx + 1} requires a prior created exam.`);
+          const idKey = nk === "source_exam_name" ? "source_exam_id" : "exam_id";
+          if (lastExamId && !sp[idKey]) sp[idKey] = lastExamId;
+          if (lastExamName) sp[nk] = lastExamName;
+        }
+      }
+      if (String(sp.section_id ?? "").trim() === "$prev_section") {
+        if (!lastSectionId) throw new Error(`Step ${idx + 1} requires a prior created section.`);
+        sp.section_id = lastSectionId;
+      }
+
       res = await execStepFn(actor, atype, sp, false, {});
       if (!res || !res.ok) {
         throw new Error(String(res?.message || `Step ${idx + 1} failed.`));
@@ -3580,8 +3602,8 @@ export async function executePortalPlanAction(params: {
         const prev = completedUndos[rIdx];
         try {
           if (prev.undo_payload && Object.keys(prev.undo_payload).length) {
-            await execStepFn(actor, prev.action_type, {}, true, prev.undo_payload);
-            rolledBack += 1;
+            const rres = await execStepFn(actor, prev.action_type, {}, true, prev.undo_payload);
+            if (rres && rres.ok) rolledBack += 1;
           }
         } catch {
           // best-effort rollback of remaining prior steps

@@ -1107,6 +1107,7 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             else "- Dashboard: /teacher\n"
             "- Exam Control Center: /teacher/exams-management\n"
             "- Create Exam: /teacher/create_exam\n"
+            "- Smart Document Importer: /teacher/import_exam\n"
             "- Live Technical Support: /teacher/technical_support\n"
             "- Class Analytics: /teacher/analytics\n"
             "- Student Progression: /teacher/progression"
@@ -2052,6 +2053,16 @@ def resolve_target_exam_from_context(
                     return _pick_exam_result(by_id[rid], explicit_match=False)
             except (TypeError, ValueError):
                 pass
+
+    # 9. Unique class_name match in prompt (only when unambiguous - never guesses across 2+ exams in the same class)
+    if p_low and exams:
+        class_matches = []
+        for e in exams:
+            cname = str(e.get("class_name") or e.get("class") or "").strip().lower()
+            if len(cname) >= 2 and re.search(rf"(?:^|\b){re.escape(cname)}(?:$|\b)", p_low):
+                class_matches.append(e)
+        if len(class_matches) == 1:
+            return _pick_exam_result(class_matches[0], explicit_match=False)
 
     return {
         "mode": "unspecified",

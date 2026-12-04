@@ -945,6 +945,49 @@ async function runTask6Checks() {
   console.log("EVAL_COPILOT_V217_TASK6_OK");
 }
 
+async function runReviewFixesChecks() {
+  const { toSyncUuid } = await import("../lib/copilot-memory");
+  const { V2_READ_TOOL_NAMES, V2_WRITE_ACTION_NAMES } = await import("../lib/copilot-tools-v2");
+  const { buildAppKnowledgeBlock } = await import("../lib/copilot-schemas");
+  const { normLetter, parseQidKey, resolveCorrectLetter } = await import("../lib/copilot-forensics");
+
+  // C1: Legacy non-UUID IDs must produce distinct UUIDs across different schools
+  const uSchoolA = toSyncUuid("mem_legacy_001", "11111111-1111-4111-8111-111111111111");
+  const uSchoolB = toSyncUuid("mem_legacy_001", "22222222-2222-4222-8222-222222222222");
+  assert.notEqual(uSchoolA, uSchoolB, "Tenant-scoped toSyncUuid must differ across schools");
+
+  // I3: Forensics option-text matching must resolve 'Carbon dioxide' -> Option A (not 'C') and parse 'q101' keys
+  const qRow = {
+    id: 101,
+    question: "Which gas is absorbed during photosynthesis?",
+    option1: "Carbon dioxide",
+    option2: "Oxygen",
+    option3: "Nitrogen",
+    option4: "Argon",
+    answer: "Carbon dioxide",
+  };
+  assert.equal(normLetter("Carbon dioxide", qRow), "A");
+  assert.equal(normLetter("Oxygen", qRow), "B");
+  assert.equal(normLetter("Argon", qRow), "D");
+  assert.equal(normLetter("Unknown gas", qRow), "");
+  assert.equal(resolveCorrectLetter(qRow), "A");
+  assert.equal(parseQidKey("q101"), 101);
+  assert.equal(parseQidKey("101"), 101);
+  assert.equal(parseQidKey("bad"), 0);
+
+  // I5: V2 tool/action sets include get_student_progression, get_school_settings, reset_attempt_warnings
+  assert.ok(V2_READ_TOOL_NAMES.has("get_student_progression"));
+  assert.ok(V2_READ_TOOL_NAMES.has("get_school_settings"));
+  assert.ok(!V2_READ_TOOL_NAMES.has("get_school_settings_summary"));
+  assert.ok(V2_WRITE_ACTION_NAMES.has("reset_attempt_warnings"));
+
+  // M3: Offline & Online route catalogs list accurate import paths
+  assert.ok(buildAppKnowledgeBlock("teacher", "offline").includes("/teacher/import_exam"));
+  assert.ok(buildAppKnowledgeBlock("teacher", "online").includes("/teacher/import-exam"));
+
+  console.log("EVAL_COPILOT_V217_REVIEW_FIXES_OK");
+}
+
 (async () => {
   await runTask1Checks();
   await runTask2Checks();
@@ -952,6 +995,7 @@ async function runTask6Checks() {
   await runTask4Checks();
   await runTask5Checks();
   await runTask6Checks();
+  await runReviewFixesChecks();
 })().catch((err) => {
   console.error(err);
   process.exit(1);

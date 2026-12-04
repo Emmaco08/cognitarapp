@@ -575,14 +575,70 @@
     return s.trim();
   }
 
+  var SAFE_SVG_TAGS = {
+    svg: 1, g: 1, rect: 1, circle: 1, ellipse: 1, line: 1,
+    polyline: 1, polygon: 1, path: 1, text: 1, tspan: 1, title: 1
+  };
+  var SAFE_SVG_ATTRS = {
+    xmlns: 1, viewbox: 1, width: 1, height: 1, x: 1, y: 1, x1: 1, y1: 1, x2: 1, y2: 1,
+    cx: 1, cy: 1, r: 1, rx: 1, ry: 1, d: 1, points: 1, fill: 1, stroke: 1,
+    "stroke-width": 1, "stroke-dasharray": 1, "stroke-linecap": 1, "stroke-linejoin": 1,
+    opacity: 1, "fill-opacity": 1, "stroke-opacity": 1, "font-family": 1, "font-size": 1,
+    "font-weight": 1, "text-anchor": 1, "dominant-baseline": 1, dx: 1, dy: 1,
+    transform: 1, role: 1, "aria-label": 1, "class": 1
+  };
+
   function sanitizeDiagramSvg(svgStr) {
     var s = String(svgStr || "").trim();
-    if (!/^<svg\b/i.test(s) || !/<\/svg>\s*$/i.test(s)) return "";
-    s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
-    s = s.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "");
-    s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-    s = s.replace(/javascript:/gi, "");
-    return s;
+    if (!s || !/^<svg\b/i.test(s) || typeof window === "undefined" || typeof window.DOMParser === "undefined") {
+      return "";
+    }
+    try {
+      var parser = new window.DOMParser();
+      var doc = parser.parseFromString(s, "image/svg+xml");
+      if (!doc || doc.getElementsByTagName("parsererror").length > 0) return "";
+      var root = doc.documentElement;
+      if (!root || String(root.localName || root.tagName || "").toLowerCase() !== "svg") return "";
+
+      function cleanNode(node) {
+        var children = Array.prototype.slice.call(node.childNodes || []);
+        for (var i = 0; i < children.length; i++) {
+          var ch = children[i];
+          if (ch.nodeType === 1) {
+            var tag = String(ch.localName || ch.tagName || "").toLowerCase();
+            if (!SAFE_SVG_TAGS[tag]) {
+              node.removeChild(ch);
+              continue;
+            }
+            var attrs = Array.prototype.slice.call(ch.attributes || []);
+            for (var a = 0; a < attrs.length; a++) {
+              var aname = String(attrs[a].name || "").toLowerCase();
+              var aval = String(attrs[a].value || "");
+              if (!SAFE_SVG_ATTRS[aname] || /(?:javascript|vbscript|data):/i.test(aval) || /expression\s*\(/i.test(aval)) {
+                ch.removeAttribute(attrs[a].name);
+              }
+            }
+            cleanNode(ch);
+          } else if (ch.nodeType !== 3) {
+            node.removeChild(ch);
+          }
+        }
+      }
+
+      var rootAttrs = Array.prototype.slice.call(root.attributes || []);
+      for (var ra = 0; ra < rootAttrs.length; ra++) {
+        var rname = String(rootAttrs[ra].name || "").toLowerCase();
+        var rval = String(rootAttrs[ra].value || "");
+        if (!SAFE_SVG_ATTRS[rname] || /(?:javascript|vbscript|data):/i.test(rval) || /expression\s*\(/i.test(rval)) {
+          root.removeAttribute(rootAttrs[ra].name);
+        }
+      }
+      if (!root.getAttribute("xmlns")) root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      cleanNode(root);
+      return new window.XMLSerializer().serializeToString(root);
+    } catch (e) {
+      return "";
+    }
   }
 
   function rasterizeSvgToPngDataUri(svgStr) {
@@ -1450,6 +1506,20 @@
     } catch (e) {}
   }
 
+  function renderSavedPromptsListHtml() {
+    var savedList = Array.isArray(state.savedPrompts) ? state.savedPrompts : [];
+    return savedList.length
+      ? savedList.map(function (sp) {
+          return (
+            '<div class="ct-cop-sp-row">' +
+            '  <button type="button" class="ct-cop-sp-item" data-cop-act="use-saved-prompt" data-sp-prompt="' + escHtml(sp.prompt || "") + '" title="' + escHtml(sp.prompt || "") + '">' + escHtml(sp.title || sp.prompt || "Saved prompt") + "</button>" +
+            '  <button type="button" class="ct-cop-sp-del" data-cop-act="del-saved-prompt" data-spid="' + escHtml(sp.id) + '" aria-label="Delete saved prompt">&times;</button>' +
+            "</div>"
+          );
+        }).join("")
+      : '<div class="ct-cop-sp-empty">Save prompts you reuse often.</div>';
+  }
+
   async function loadSavedPrompts() {
     if (state.savedPromptsLoading) return;
     state.savedPromptsLoading = true;
@@ -1462,7 +1532,14 @@
       }
     } catch (e) {} finally {
       state.savedPromptsLoading = false;
-      if (state.popOpen) renderPane(false);
+      if (state.popOpen && rootEl) {
+        var spListEl = rootEl.querySelector("#ctCopPopHost .ct-cop-sp-list");
+        if (spListEl) {
+          spListEl.innerHTML = renderSavedPromptsListHtml();
+        } else {
+          renderPane(false);
+        }
+      }
     }
   }
 
@@ -2377,12 +2454,14 @@
       : "";
 
     var passageHtml = "";
-    if (qp.passage_group && (qp.passage_group.title || qp.passage_group.passage || qp.passage_group.content)) {
+    var pgTitle = qp.passage_group ? (qp.passage_group.group_name || qp.passage_group.title || "") : "";
+    var pgBody = qp.passage_group ? (qp.passage_group.group_content || qp.passage_group.passage || qp.passage_group.content || "") : "";
+    if (qp.passage_group && (pgTitle || pgBody)) {
       passageHtml =
         '<div class="ct-cop-qrev__passage">' +
         '  <span class="ct-cop-qrev__passage-lbl">Linked comprehension passage</span>' +
-        (qp.passage_group.title ? '  <div class="ct-cop-qrev__passage-title">' + escHtml(qp.passage_group.title) + "</div>" : "") +
-        '  <div class="ct-cop-qrev__passage-body">' + escHtml(qp.passage_group.passage || qp.passage_group.content || "") + "</div>" +
+        (pgTitle ? '  <div class="ct-cop-qrev__passage-title">' + escHtml(pgTitle) + "</div>" : "") +
+        '  <div class="ct-cop-qrev__passage-body">' + escHtml(pgBody) + "</div>" +
         "</div>";
     }
 
@@ -2823,6 +2902,26 @@
   }
 
   /* ---- Printable Exam Paper, Marking Scheme & Reteach Sheet (HTML-escaped + KaTeX trust: false) ---- */
+  function normalizeReteachTiers(rawTiers) {
+    if (Array.isArray(rawTiers)) return rawTiers;
+    if (rawTiers && typeof rawTiers === "object") {
+      return [
+        { label: "Needs Reteach (<50%)", students: Array.isArray(rawTiers.needs_reteach) ? rawTiers.needs_reteach : [] },
+        { label: "Borderline (50-69%)", students: Array.isArray(rawTiers.borderline) ? rawTiers.borderline : [] },
+        { label: "Extension (70%+)", students: Array.isArray(rawTiers.extension) ? rawTiers.extension : [] },
+      ];
+    }
+    return [];
+  }
+
+  function normalizeReteachItems(card) {
+    if (!card) return [];
+    if (Array.isArray(card.top_missed_items) && card.top_missed_items.length) return card.top_missed_items;
+    if (Array.isArray(card.remediation_items) && card.remediation_items.length) return card.remediation_items;
+    if (Array.isArray(card.focus_items) && card.focus_items.length) return card.focus_items;
+    return [];
+  }
+
   function buildPrintableExamHtml(card, includeAnswers) {
     var c = card || {};
     if (c.kind === "reteach_sheet") {
@@ -2830,24 +2929,41 @@
       var rtMeta = [];
       if (c.exam_name) rtMeta.push("Exam: " + c.exam_name);
       if (c.class_name) rtMeta.push("Class: " + c.class_name);
-      var tiersHtml = (Array.isArray(c.tiers) ? c.tiers : []).map(function (tier) {
+      if (c.subtitle && !rtMeta.length) rtMeta.push(c.subtitle);
+      var normTiers = normalizeReteachTiers(c.tiers);
+      var tiersHtml = normTiers.map(function (tier) {
         var stus = Array.isArray(tier.students) ? tier.students : [];
         return (
           '<div class="tier"><h3>' + escHtml(tier.label || "Group") + " (" + stus.length + ")</h3>" +
           (stus.length
-            ? '<ul class="stu-list">' + stus.map(function (s) { return "<li>" + escHtml(typeof s === "object" ? (s.name || s.label || "") : String(s || "")) + "</li>"; }).join("") + "</ul>"
+            ? '<ul class="stu-list">' + stus.map(function (s) {
+                if (typeof s === "object" && s) {
+                  var sName = s.student_name || s.name || s.label || "";
+                  var sScore = s.score_pct != null ? " (" + s.score_pct + "%)" : "";
+                  return "<li>" + escHtml(sName + sScore) + "</li>";
+                }
+                return "<li>" + escHtml(String(s || "")) + "</li>";
+              }).join("") + "</ul>"
             : '<p class="muted">No students in this tier.</p>') +
           "</div>"
         );
       }).join("");
-      var focusHtml = (Array.isArray(c.focus_items) ? c.focus_items : []).map(function (it, idx) {
+      var normItems = normalizeReteachItems(c);
+      var focusHtml = normItems.map(function (it, idx) {
         var qNum = it.index != null ? it.index : (idx + 1);
-        var accTxt = it.accuracy_pct != null ? " (" + escHtml(it.accuracy_pct) + "% accuracy)" : "";
+        var rateTxt = it.miss_rate_pct != null
+          ? " (Missed by " + escHtml(it.miss_rate_pct) + "%)"
+          : (it.accuracy_pct != null ? " (" + escHtml(it.accuracy_pct) + "% accuracy)" : "");
+        var ansLet = it.correct_option || it.answer_letter || "";
+        var ansTxt = it.correct_text || it.answer_text || "";
+        var trapTxt = it.dominant_wrong_option
+          ? " | Common distractor: " + escHtml(it.dominant_wrong_option) + (it.dominant_wrong_text ? " (" + escHtml(it.dominant_wrong_text) + ")" : "")
+          : "";
         return (
           '<div class="q">' +
-          '<div class="q-stem"><strong>Q' + escHtml(qNum) + ".</strong> " + escHtml(it.question || "") + '<span class="muted">' + accTxt + "</span></div>" +
-          (it.answer_letter || it.answer_text
-            ? '<div class="ans"><strong>Correct Answer: ' + escHtml(it.answer_letter || "") + "</strong>" + (it.answer_text ? " " + escHtml(it.answer_text) : "") + "</div>"
+          '<div class="q-stem"><strong>Q' + escHtml(qNum) + ".</strong> " + escHtml(it.question || "") + '<span class="muted">' + rateTxt + "</span></div>" +
+          (ansLet || ansTxt || trapTxt
+            ? '<div class="ans"><strong>Correct Answer: ' + escHtml(ansLet) + "</strong>" + (ansTxt ? " " + escHtml(ansTxt) : "") + (trapTxt ? '<span class="muted">' + trapTxt + "</span>" : "") + "</div>"
             : "") +
           "</div>"
         );
@@ -3003,7 +3119,8 @@
       var rtBits = [];
       if (card.class_name) rtBits.push(card.class_name);
       if (card.exam_name) rtBits.push(card.exam_name);
-      if (Array.isArray(card.focus_items) && card.focus_items.length) rtBits.push(card.focus_items.length + " priority items");
+      var rtItems = normalizeReteachItems(card);
+      if (rtItems.length) rtBits.push(rtItems.length + " priority items");
       return (
         '<div class="ct-cop-printcard" role="group" aria-label="Printable reteach sheet">' +
         '  <div class="ct-cop-printcard__meta">' +

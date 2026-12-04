@@ -1145,6 +1145,7 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
           "- Dashboard: /teacher",
           "- Exam Control Center: /teacher/exams-management",
           "- Create Exam: /teacher/create_exam",
+          "- Smart Document Importer: /teacher/import_exam",
           "- Live Technical Support: /teacher/technical_support",
           "- Class Analytics: /teacher/analytics",
           "- Student Progression: /teacher/progression",
@@ -2023,6 +2024,16 @@ export function resolveTargetExamFromContext(params: {
   for (let i = recentCreated.length - 1; i >= 0; i--) {
     const rid = Number(recentCreated[i]?.id);
     if (Number.isInteger(rid) && byId.has(rid)) return pickExamResult(byId.get(rid)!, false);
+  }
+
+  if (pLow && exams.length) {
+    const classMatches = exams.filter((e) => {
+      const cname = String(e.class_name || e.class || "").trim().toLowerCase();
+      return cname.length >= 2 && new RegExp(`(?:^|\\b)${escRe(cname)}(?:$|\\b)`).test(pLow);
+    });
+    if (classMatches.length === 1) {
+      return pickExamResult(classMatches[0], false);
+    }
   }
 
   return {

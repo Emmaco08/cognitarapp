@@ -2235,6 +2235,8 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 6px;
@@ -2242,7 +2244,7 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
 .ct-cop-card__list {
   display: flex;
   flex-direction: column;
-  max-height: 360px;
+  max-height: 460px;
   overflow-y: auto;
 }
 .ct-cop-root label.ct-cop-change,
@@ -5440,10 +5442,14 @@ html[data-theme="dark"] .ct-cop-dropzone {
 }
 
 /* Saved Prompts inside + Menu */
+.ct-cop-pop > * {
+  flex-shrink: 0;
+}
 .ct-cop-sp-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 0 0 auto;
   max-height: 170px;
   overflow-y: auto;
 }

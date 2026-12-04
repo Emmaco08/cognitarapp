@@ -485,8 +485,45 @@ def render_stem_diagram_png_data_uri(
         draw.text((536, 102), "S", fill=ink, font=font)
         draw.text((100, 220), _plain(clean_spec.get("eq_price") or "P*", 16), fill=muted, font=font)
         draw.text((352, 376), _plain(clean_spec.get("eq_qty") or "Q*", 16), fill=muted, font=font)
+    elif dtype == "bar_histogram":
+        raw_bars = clean_spec.get("bars") if isinstance(clean_spec.get("bars"), list) else [{"label": "A", "value": 4}, {"label": "B", "value": 7}, {"label": "C", "value": 5}]
+        bars = [b for b in raw_bars[:10] if isinstance(b, dict)]
+        if not bars:
+            bars = [{"label": "A", "value": 4}, {"label": "B", "value": 7}]
+        max_v = max([_safe_float(b.get("value"), 1) for b in bars] + [1.0])
+        draw.line([(105, 360), (630, 360)], fill=ink, width=2)
+        draw.line([(105, 360), (105, 85)], fill=ink, width=2)
+        slot = max(36, int(490 / max(len(bars), 1)))
+        bw = max(20, int(slot * 0.62))
+        for idx, b in enumerate(bars):
+            val = max(0.0, _safe_float(b.get("value"), 0.0))
+            bh = int((val / max_v) * 245)
+            bx = 122 + idx * slot
+            draw.rectangle([bx, 360 - bh, bx + bw, 360], fill=(232, 232, 235), outline=ink, width=2)
+            draw.text((bx + 2, max(66, 342 - bh)), _plain(f"{val:g}", 10), fill=ink, font=font)
+            draw.text((bx, 370), _plain(b.get("label") or f"#{idx + 1}", 10), fill=muted, font=font)
+    elif dtype == "circuit_series_parallel":
+        # Clean monochrome rectangular circuit loop with battery + resistor blocks
+        mode = str(clean_spec.get("mode") or "series").strip().lower()
+        draw.rectangle([150, 120, 570, 330], outline=ink, width=3)
+        # Battery gap on left vertical wire
+        draw.rectangle([142, 200, 158, 250], fill=(255, 255, 255))
+        draw.line([(128, 212), (172, 212)], fill=ink, width=4)
+        draw.line([(138, 234), (162, 234)], fill=ink, width=2)
+        draw.text((86, 214), _plain(clean_spec.get("voltage") or "12 V", 12), fill=ink, font=font)
+        if mode == "parallel":
+            draw.line([(250, 225), (470, 225)], fill=ink, width=2)
+            draw.rectangle([315, 106, 405, 134], fill=(255, 255, 255), outline=ink, width=2)
+            draw.text((346, 114), "R1", fill=ink, font=font)
+            draw.rectangle([315, 211, 405, 239], fill=(255, 255, 255), outline=ink, width=2)
+            draw.text((346, 219), "R2", fill=ink, font=font)
+        else:
+            draw.rectangle([235, 106, 325, 134], fill=(255, 255, 255), outline=ink, width=2)
+            draw.text((266, 114), "R1", fill=ink, font=font)
+            draw.rectangle([395, 106, 485, 134], fill=(255, 255, 255), outline=ink, width=2)
+            draw.text((426, 114), "R2", fill=ink, font=font)
     else:
-        # Coordinate graph / bar / circuit generic crisp axes + curve
+        # Coordinate graph crisp axes + curve
         ox, oy, sc = 360, 235, 34
         for gx in range(-6, 7):
             draw.line([(ox + gx * sc, 65), (ox + gx * sc, 405)], fill=grid, width=1)

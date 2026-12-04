@@ -1968,10 +1968,19 @@ def execute_v2_write_action(
                     )
                 except Exception:
                     pass
+        verb = "Graduated" if (action_kind == "graduate" or to_cls.lower() == "graduated") else ("Retained" if action_kind == "retain" else "Promoted")
         if len(rows) == 1:
-            msg_out = f"Promoted **{rows[0]['full_name']}** from '{from_cls}' to '{to_cls}'."
+            msg_out = (
+                f"Retained **{rows[0]['full_name']}** in '{from_cls}'."
+                if verb == "Retained"
+                else f"{verb} **{rows[0]['full_name']}** from '{from_cls}' to '{to_cls}'."
+            )
         else:
-            msg_out = f"Promoted {len(moved_ids)} student(s) from '{from_cls}' to '{to_cls}'."
+            msg_out = (
+                f"Retained {len(moved_ids)} student(s) in '{from_cls}'."
+                if verb == "Retained"
+                else f"{verb} {len(moved_ids)} student(s) from '{from_cls}' to '{to_cls}'."
+            )
         _write_audit(conn, actor, msg_out.replace("**", ""))
         conn.commit()
         return {
@@ -3128,6 +3137,7 @@ def execute_v2_write_action(
         import os as _os
         import uuid as _uuid
         from cognitara.services.copilot_diagrams import render_stem_diagram_png_data_uri, validate_png_data_uri
+        from cognitara.services.copilot_memory import consume_undo_snapshot, save_undo_snapshot
 
         def _images_dir() -> str:
             env_dir = str(_os.environ.get("COGNITARA_STATIC_IMAGES_DIR") or "").strip()
@@ -3141,10 +3151,18 @@ def execute_v2_write_action(
             qid = _require_int(undo_payload.get("question_id"), "question_id")
             prev_img = str(undo_payload.get("prev_image") or "")
             created_fname = str(undo_payload.get("created_filename") or "")
+            snap_id = str(undo_payload.get("snapshot_id") or "").strip()
+            prev_img_data = ""
+            if snap_id:
+                snap = consume_undo_snapshot(conn, actor, snap_id, action_type)
+                if isinstance(snap, dict):
+                    prev_img_data = str(snap.get("prev_image_data") or "")
             _resolve_exam_for_actor(conn, actor, exam_id=eid)
             q_cols = _table_columns(conn, "questions")
             if "image" in q_cols:
                 conn.execute("UPDATE questions SET image = ? WHERE id = ? AND exam_id = ?", (prev_img, qid, eid))
+            if "image_data" in q_cols:
+                conn.execute("UPDATE questions SET image_data = ? WHERE id = ? AND exam_id = ?", (prev_img_data, qid, eid))
             if created_fname and created_fname.startswith("copilot_diag_") and created_fname.endswith(".png"):
                 try:
                     fpath = _os.path.join(_images_dir(), _os.path.basename(created_fname))
@@ -3162,10 +3180,12 @@ def execute_v2_write_action(
         qid = _require_int(params.get("question_id"), "question_id")
         q_cols = _table_columns(conn, "questions")
         img_col_sel = ", COALESCE(image, '') AS image" if "image" in q_cols else ", '' AS image"
-        qrow = conn.execute(f"SELECT id{img_col_sel} FROM questions WHERE id = ? AND exam_id = ?", (qid, eid)).fetchone()
+        img_data_sel = ", COALESCE(image_data, '') AS image_data" if "image_data" in q_cols else ", '' AS image_data"
+        qrow = conn.execute(f"SELECT id{img_col_sel}{img_data_sel} FROM questions WHERE id = ? AND exam_id = ?", (qid, eid)).fetchone()
         if not qrow:
             raise ValueError(f"Question #{qid} does not belong to '{ename}'.")
         prev_img = str(qrow["image"] or "")
+        prev_img_data = str(qrow["image_data"] or "")
 
         raw_img = str(params.get("image_data") or "").strip()
         if raw_img:
@@ -3188,6 +3208,7 @@ def execute_v2_write_action(
         with open(fpath, "wb") as fh:
             fh.write(png_bytes)
 
+        snap_id = save_undo_snapshot(conn, actor, action_type, {"prev_image_data": prev_img_data})
         if "image" in q_cols:
             conn.execute("UPDATE questions SET image = ? WHERE id = ? AND exam_id = ?", (fname, qid, eid))
         if "image_data" in q_cols:
@@ -3206,7 +3227,7 @@ def execute_v2_write_action(
                 secret,
                 actor,
                 action_type,
-                {"exam_id": eid, "question_id": qid, "prev_image": prev_img, "created_filename": fname},
+                {"exam_id": eid, "question_id": qid, "prev_image": prev_img, "created_filename": fname, "snapshot_id": snap_id},
             ),
             "refresh_hint": "questions",
         }
@@ -3772,8 +3793,9 @@ def execute_plan_action(
             st_up = item.get("undo_payload") if isinstance(item.get("undo_payload"), dict) else {}
             if not st_atype or not st_up:
                 continue
-            exec_step_fn(conn, actor, st_atype, {}, undo=True, undo_payload=st_up)
-            undone_cnt += 1
+            ures = exec_step_fn(conn, actor, st_atype, {}, undo=True, undo_payload=st_up)
+            if isinstance(ures, dict) and ures.get("ok"):
+                undone_cnt += 1
         _write_audit(conn, actor, f"Undid multi-step plan '{plan_title}' ({undone_cnt} step(s))")
         conn.commit()
         return {
@@ -3811,22 +3833,27 @@ def execute_plan_action(
         stitle = str(st.get("title") or atype.replace("_", " ").title()).strip()
         sp = dict(st.get("params") or {}) if isinstance(st.get("params"), dict) else {}
 
-        # Substitute $prev_exam and $prev_section placeholders
-        for ek in ("exam_id", "source_exam_id"):
-            if str(sp.get(ek) or "").strip() == "$prev_exam":
-                if not last_exam_id:
-                    raise ValueError(f"Step {idx + 1} requires a prior created exam.")
-                sp[ek] = last_exam_id
-        for nk in ("exam_name", "source_exam_name"):
-            if str(sp.get(nk) or "").strip() == "$prev_exam":
-                if last_exam_id and not sp.get("exam_id"):
-                    sp["exam_id"] = last_exam_id
-                if last_exam_name:
-                    sp[nk] = last_exam_name
-        if str(sp.get("section_id") or "").strip() == "$prev_section" and last_section_id:
-            sp["section_id"] = last_section_id
-
         try:
+            # Substitute $prev_exam and $prev_section placeholders inside rollback-protected block
+            for ek in ("exam_id", "source_exam_id"):
+                if str(sp.get(ek) or "").strip() == "$prev_exam":
+                    if not last_exam_id:
+                        raise ValueError(f"Step {idx + 1} requires a prior created exam.")
+                    sp[ek] = last_exam_id
+            for nk in ("exam_name", "source_exam_name"):
+                if str(sp.get(nk) or "").strip() == "$prev_exam":
+                    if not last_exam_id and not last_exam_name:
+                        raise ValueError(f"Step {idx + 1} requires a prior created exam.")
+                    id_key = "source_exam_id" if nk == "source_exam_name" else "exam_id"
+                    if last_exam_id and not sp.get(id_key):
+                        sp[id_key] = last_exam_id
+                    if last_exam_name:
+                        sp[nk] = last_exam_name
+            if str(sp.get("section_id") or "").strip() == "$prev_section":
+                if not last_section_id:
+                    raise ValueError(f"Step {idx + 1} requires a prior created section.")
+                sp["section_id"] = last_section_id
+
             res = exec_step_fn(conn, actor, atype, sp, undo=False, undo_payload={})
             if not isinstance(res, dict) or not res.get("ok"):
                 raise ValueError(str((res or {}).get("message") or f"Step {idx + 1} failed."))
@@ -3835,8 +3862,9 @@ def execute_plan_action(
             for prev in reversed(completed_undos):
                 try:
                     if prev.get("undo_payload"):
-                        exec_step_fn(conn, actor, prev["action_type"], {}, undo=True, undo_payload=prev["undo_payload"])
-                        rolled_back += 1
+                        rres = exec_step_fn(conn, actor, prev["action_type"], {}, undo=True, undo_payload=prev["undo_payload"])
+                        if isinstance(rres, dict) and rres.get("ok"):
+                            rolled_back += 1
                 except Exception:
                     pass
             conn.commit()

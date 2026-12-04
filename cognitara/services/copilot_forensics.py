@@ -27,29 +27,37 @@ def _table_columns(conn: sqlite3.Connection, name: str) -> set:
     return {str(r["name"]) for r in conn.execute(f"PRAGMA table_info({name})").fetchall()}
 
 
-def _norm_letter(raw: Any) -> str:
-    s = str(raw or "").strip().upper()
+def _norm_letter(raw: Any, q_row: Optional[Dict[str, Any]] = None) -> str:
+    s = str(raw or "").strip()
     if not s:
         return ""
-    if s in ("A", "B", "C", "D"):
-        return s
-    if s in ("1", "2", "3", "4"):
-        return ("A", "B", "C", "D")[int(s) - 1]
-    if s[0] in ("A", "B", "C", "D") and (len(s) == 1 or s[1] in (".", ")", " ", ":")):
-        return s[0]
-    return s[:1] if s[:1] in ("A", "B", "C", "D") else ""
+    if q_row is not None:
+        s_low = " ".join(s.lower().split())
+        for idx, key in enumerate(("option1", "option2", "option3", "option4")):
+            opt = " ".join(str(q_row.get(key) or "").strip().lower().split())
+            if opt and opt == s_low:
+                return ("A", "B", "C", "D")[idx]
+    su = s.upper()
+    if su in ("A", "B", "C", "D"):
+        return su
+    if su in ("1", "2", "3", "4"):
+        return ("A", "B", "C", "D")[int(su) - 1]
+    if len(su) >= 2 and su[0] in ("A", "B", "C", "D") and su[1] in (".", ")", " ", ":"):
+        return su[0]
+    return ""
 
 
 def _resolve_correct_letter(q_row: Dict[str, Any]) -> str:
     ans = str(q_row.get("answer") or "").strip()
-    letter = _norm_letter(ans)
-    if letter:
-        return letter
-    ans_low = ans.lower()
+    if not ans:
+        return "A"
+    ans_low = " ".join(ans.lower().split())
     for idx, key in enumerate(("option1", "option2", "option3", "option4")):
-        if str(q_row.get(key) or "").strip().lower() == ans_low and ans_low:
+        opt = " ".join(str(q_row.get(key) or "").strip().lower().split())
+        if opt and opt == ans_low:
             return ("A", "B", "C", "D")[idx]
-    return "A"
+    letter = _norm_letter(ans)
+    return letter or "A"
 
 
 def _option_text(q_row: Dict[str, Any], letter: str) -> str:
@@ -266,7 +274,14 @@ def run_exam_integrity_forensics(
         (eid,),
     ).fetchall()
 
-    # Load per-question responses if available
+    # Load per-question responses if available (resolve full-text user answers via question options)
+    q_opt_map: Dict[int, Dict[str, Any]] = {}
+    if _table_exists(conn, "questions"):
+        for qr in conn.execute(
+            "SELECT id, option1, option2, option3, option4, answer FROM questions WHERE exam_id = ?",
+            (eid,),
+        ).fetchall():
+            q_opt_map[int(qr["id"])] = dict(qr)
     resp_by_attempt: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
     if score_rows and _table_exists(conn, "exam_question_responses"):
         r_cols = _table_columns(conn, "exam_question_responses")
@@ -282,9 +297,11 @@ def run_exam_integrity_forensics(
             [eid] + att_ids,
         ).fetchall()
         for rr in r_rows:
+            qid_val = int(rr["question_id"])
+            ua_letter = _norm_letter(rr["user_answer"], q_opt_map.get(qid_val))
             resp_by_attempt[int(rr["attempt_id"])].append({
-                "question_id": int(rr["question_id"]),
-                "user_answer": str(rr["user_answer"] or ""),
+                "question_id": qid_val,
+                "user_answer": ua_letter or str(rr["user_answer"] or ""),
                 "is_correct": bool(int(rr["is_correct"] or 0)),
                 "time_spent": rr["time_spent"],
             })
@@ -384,7 +401,7 @@ def run_class_remediation_plan(
         for rr in r_rows:
             qid = int(rr["question_id"] or 0)
             if qid in q_map:
-                by_q[qid].append({"user_answer": _norm_letter(rr["user_answer"]), "is_correct": bool(int(rr["is_correct"] or 0))})
+                by_q[qid].append({"user_answer": _norm_letter(rr["user_answer"], q_map[qid]), "is_correct": bool(int(rr["is_correct"] or 0))})
 
         for qid, qd in q_map.items():
             resps = by_q.get(qid, [])
@@ -529,7 +546,7 @@ def run_student_exam_script(
         for rr in rows:
             qd = dict(rr)
             corr = _resolve_correct_letter(qd)
-            ua = _norm_letter(qd.get("user_answer"))
+            ua = _norm_letter(qd.get("user_answer"), qd)
             ok_flag = bool(int(qd.get("is_correct") or 0))
             rec = {
                 "question_id": int(qd["question_id"]),

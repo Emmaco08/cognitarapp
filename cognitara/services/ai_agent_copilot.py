@@ -982,7 +982,7 @@ def _call_direct_byok_step(
     if not provider or not api_key:
         raise RuntimeError("No local BYOK AI key configured.")
 
-    imgs = [u for u in (images or []) if isinstance(u, str) and u.startswith("data:image/")][:3]
+    imgs = [u for u in (images or []) if isinstance(u, str) and u.startswith("data:image/")][:5]
     has_vision = bool(imgs)
     tmode = tool_choice_mode if tool_choice_mode in ("auto", "required", "none") else "auto"
     obs_list = list(tool_observations or [])
@@ -1426,8 +1426,8 @@ def _call_cloud_relay_step(
             break
 
     relay_imgs: List[str] = []
-    img_budget = 2_100_000
-    for u in (images or [])[:3]:
+    img_budget = 2_400_000
+    for u in (images or [])[:5]:
         if isinstance(u, str) and u.startswith("data:image/") and len(u) <= img_budget:
             relay_imgs.append(u)
             img_budget -= len(u)
@@ -3467,7 +3467,11 @@ def run_agent_copilot_stream(
                     mem_id_arg = str(targs.get("memory_id") or "").strip()
                     query_arg = str(targs.get("query") or "").strip()
                     if q_or_id:
-                        if q_or_id.startswith("mem_"):
+                        if q_or_id.startswith("mem_") or re.match(
+                            r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                            q_or_id,
+                            re.IGNORECASE,
+                        ):
                             mem_id_arg = mem_id_arg or q_or_id
                         else:
                             query_arg = query_arg or q_or_id

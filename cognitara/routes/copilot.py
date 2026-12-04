@@ -316,7 +316,9 @@ def api_copilot_feedback():
             if action_idx < 0 or action_idx > 20:
                 return jsonify({"ok": False, "message": "Invalid action_index."}), 400
             raw_ck = str(cs.get("card_kind") or "").strip().lower()
-            ck = raw_ck if raw_ck in ("patch", "input_card") else "action"
+            if raw_ck == "plan_card":
+                raw_ck = "plan"
+            ck = raw_ck if raw_ck in ("patch", "input_card", "plan") else "action"
             ok = update_message_card_state(
                 conn,
                 actor,
@@ -795,7 +797,9 @@ def api_copilot_execute():
     message_id = str(body.get("message_id") or "").strip()
     thread_id = str(body.get("thread_id") or "").strip()
     default_ck = "patch" if action_type == "insert_questions_to_exam" else ("plan" if action_type == "execute_plan" else "action")
-    card_kind = str(body.get("card_kind") or default_ck).strip()
+    card_kind = str(body.get("card_kind") or default_ck).strip().lower()
+    if card_kind == "plan_card":
+        card_kind = "plan"
     if card_kind not in ("patch", "input_card", "plan", "action"):
         card_kind = "action"
     try:

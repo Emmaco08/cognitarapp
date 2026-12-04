@@ -36,6 +36,9 @@ interface ActionItem {
 }
 
 interface PassageGroupData {
+  group_name?: string;
+  group_content?: string;
+  instruction_text?: string;
   title?: string;
   passage?: string;
   content?: string;
@@ -210,6 +213,7 @@ interface PrintableQuestionItem {
 interface PrintableCardData {
   kind?: string;
   title?: string;
+  subtitle?: string;
   exam_id?: number;
   exam_name: string;
   class_name?: string;
@@ -220,19 +224,56 @@ interface PrintableCardData {
   include_answers_default?: boolean;
   sections?: Array<{
     section_id?: number | null;
-    section_name: string;
-    questions: PrintableQuestionItem[];
+    section_name?: string;
+    name?: string;
+    questions?: PrintableQuestionItem[];
+    items?: string[];
   }>;
-  tiers?: Array<{
-    label: string;
-    students: Array<string | { name?: string; label?: string }>;
-  }>;
+  tiers?:
+    | Array<{
+        label: string;
+        students: Array<string | { student_name?: string; name?: string; label?: string; score_pct?: number }>;
+      }>
+    | {
+        needs_reteach?: Array<string | { student_name?: string; name?: string; label?: string; score_pct?: number }>;
+        borderline?: Array<string | { student_name?: string; name?: string; label?: string; score_pct?: number }>;
+        extension?: Array<string | { student_name?: string; name?: string; label?: string; score_pct?: number }>;
+      };
   focus_items?: Array<{
     index?: number;
     question: string;
     accuracy_pct?: number;
+    miss_rate_pct?: number;
     answer_letter?: string;
     answer_text?: string;
+    correct_option?: string;
+    correct_text?: string;
+    dominant_wrong_option?: string;
+    dominant_wrong_text?: string;
+  }>;
+  top_missed_items?: Array<{
+    index?: number;
+    question: string;
+    accuracy_pct?: number;
+    miss_rate_pct?: number;
+    answer_letter?: string;
+    answer_text?: string;
+    correct_option?: string;
+    correct_text?: string;
+    dominant_wrong_option?: string;
+    dominant_wrong_text?: string;
+  }>;
+  remediation_items?: Array<{
+    index?: number;
+    question: string;
+    accuracy_pct?: number;
+    miss_rate_pct?: number;
+    answer_letter?: string;
+    answer_text?: string;
+    correct_option?: string;
+    correct_text?: string;
+    dominant_wrong_option?: string;
+    dominant_wrong_text?: string;
   }>;
   worked_plan?: string[];
 }
@@ -828,7 +869,7 @@ async function parseFileForCopilotOnline(file: File): Promise<PendingAttachment>
     filename: name,
     size_bytes: file.size || parsed.rawText.length,
     extracted_text: (parsed.rawText || "").slice(0, 24000),
-    images: (parsed.imagesForAi || []).slice(0, 3),
+    images: (parsed.imagesForAi || []).slice(0, 5),
     local_questions: (parsed.questions || []).slice(0, 100).map((q) => ({
       section: q.section || "Section A",
       question: q.question,
@@ -1070,14 +1111,109 @@ function markdownToPlainText(md: string): string {
   return s.trim();
 }
 
+const SAFE_SVG_TAGS = new Set([
+  "svg",
+  "g",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "path",
+  "text",
+  "tspan",
+  "title",
+]);
+
+const SAFE_SVG_ATTRS = new Set([
+  "xmlns",
+  "viewbox",
+  "width",
+  "height",
+  "x",
+  "y",
+  "x1",
+  "y1",
+  "x2",
+  "y2",
+  "cx",
+  "cy",
+  "r",
+  "rx",
+  "ry",
+  "d",
+  "points",
+  "fill",
+  "stroke",
+  "stroke-width",
+  "stroke-dasharray",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "opacity",
+  "fill-opacity",
+  "stroke-opacity",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "text-anchor",
+  "dominant-baseline",
+  "dx",
+  "dy",
+  "transform",
+  "role",
+  "aria-label",
+  "class",
+]);
+
 function sanitizeDiagramSvg(svgStr: string): string {
-  let s = String(svgStr || "").trim();
-  if (!/^<svg\b/i.test(s) || !/<\/svg>\s*$/i.test(s)) return "";
-  s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
-  s = s.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "");
-  s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-  s = s.replace(/javascript:/gi, "");
-  return s;
+  const s = String(svgStr || "").trim();
+  if (!s || !/^<svg\b/i.test(s) || typeof window === "undefined" || typeof window.DOMParser === "undefined") {
+    return "";
+  }
+  try {
+    const parser = new window.DOMParser();
+    const doc = parser.parseFromString(s, "image/svg+xml");
+    if (!doc || doc.getElementsByTagName("parsererror").length > 0) return "";
+    const root = doc.documentElement;
+    if (!root || String(root.localName || root.tagName || "").toLowerCase() !== "svg") return "";
+
+    const stripUnsafeAttrs = (el: Element) => {
+      const attrs = Array.from(el.attributes || []);
+      for (const attr of attrs) {
+        const aname = String(attr.name || "").toLowerCase();
+        const aval = String(attr.value || "");
+        if (!SAFE_SVG_ATTRS.has(aname) || /(?:javascript|vbscript|data):/i.test(aval) || /expression\s*\(/i.test(aval)) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    };
+
+    const cleanNode = (node: Node) => {
+      const children = Array.from(node.childNodes || []);
+      for (const ch of children) {
+        if (ch.nodeType === 1) {
+          const el = ch as Element;
+          const tag = String(el.localName || el.tagName || "").toLowerCase();
+          if (!SAFE_SVG_TAGS.has(tag)) {
+            node.removeChild(ch);
+            continue;
+          }
+          stripUnsafeAttrs(el);
+          cleanNode(el);
+        } else if (ch.nodeType !== 3) {
+          node.removeChild(ch);
+        }
+      }
+    };
+
+    stripUnsafeAttrs(root);
+    if (!root.getAttribute("xmlns")) root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    cleanNode(root);
+    return new window.XMLSerializer().serializeToString(root);
+  } catch {
+    return "";
+  }
 }
 
 function rasterizeSvgToPngDataUri(svgStr: string): Promise<string> {
@@ -1274,35 +1410,82 @@ function hasPendingInteractiveCard(t: CopilotTurn): boolean {
   return false;
 }
 
+function normalizeReteachTiers(
+  rawTiers: PrintableCardData["tiers"]
+): Array<{
+  label: string;
+  students: Array<string | { student_name?: string; name?: string; label?: string; score_pct?: number }>;
+}> {
+  if (Array.isArray(rawTiers)) return rawTiers;
+  if (rawTiers && typeof rawTiers === "object") {
+    return [
+      { label: "Needs Reteach (<50%)", students: Array.isArray(rawTiers.needs_reteach) ? rawTiers.needs_reteach : [] },
+      { label: "Borderline (50-69%)", students: Array.isArray(rawTiers.borderline) ? rawTiers.borderline : [] },
+      { label: "Extension (70%+)", students: Array.isArray(rawTiers.extension) ? rawTiers.extension : [] },
+    ];
+  }
+  return [];
+}
+
+function normalizeReteachItems(card?: PrintableCardData | null) {
+  if (!card) return [];
+  if (Array.isArray(card.top_missed_items) && card.top_missed_items.length) return card.top_missed_items;
+  if (Array.isArray(card.remediation_items) && card.remediation_items.length) return card.remediation_items;
+  if (Array.isArray(card.focus_items) && card.focus_items.length) return card.focus_items;
+  return [];
+}
+
 function buildPrintableExamHtml(card: PrintableCardData, includeAnswers: boolean): string {
   if (card?.kind === "reteach_sheet") {
     const rtTitle = String(card.title || `${card.exam_name || "Class"} Reteach Sheet`);
     const rtMeta: string[] = [];
     if (card.exam_name) rtMeta.push(`Exam: ${card.exam_name}`);
     if (card.class_name) rtMeta.push(`Class: ${card.class_name}`);
-    const tiersHtml = (Array.isArray(card.tiers) ? card.tiers : [])
+    if (card.subtitle && !rtMeta.length) rtMeta.push(card.subtitle);
+    const normTiers = normalizeReteachTiers(card.tiers);
+    const tiersHtml = normTiers
       .map((tier) => {
         const stus = Array.isArray(tier.students) ? tier.students : [];
         return (
           `<div class="tier"><h3>${escapeHtml(tier.label || "Group")} (${stus.length})</h3>` +
           (stus.length
             ? `<ul class="stu-list">${stus
-                .map((s) => `<li>${escapeHtml(typeof s === "object" ? String(s?.name || s?.label || "") : String(s || ""))}</li>`)
+                .map((s) => {
+                  if (typeof s === "object" && s) {
+                    const sName = String(s.student_name || s.name || s.label || "");
+                    const sScore = s.score_pct != null ? ` (${s.score_pct}%)` : "";
+                    return `<li>${escapeHtml(sName + sScore)}</li>`;
+                  }
+                  return `<li>${escapeHtml(String(s || ""))}</li>`;
+                })
                 .join("")}</ul>`
             : `<p class="muted">No students in this tier.</p>`) +
           `</div>`
         );
       })
       .join("");
-    const focusHtml = (Array.isArray(card.focus_items) ? card.focus_items : [])
+    const normItems = normalizeReteachItems(card);
+    const focusHtml = normItems
       .map((it, idx) => {
         const qNum = it.index != null ? it.index : idx + 1;
-        const accTxt = it.accuracy_pct != null ? ` (${escapeHtml(String(it.accuracy_pct))}% accuracy)` : "";
+        const rateTxt =
+          it.miss_rate_pct != null
+            ? ` (Missed by ${escapeHtml(String(it.miss_rate_pct))}%)`
+            : it.accuracy_pct != null
+            ? ` (${escapeHtml(String(it.accuracy_pct))}% accuracy)`
+            : "";
+        const ansLet = it.correct_option || it.answer_letter || "";
+        const ansTxt = it.correct_text || it.answer_text || "";
+        const trapTxt = it.dominant_wrong_option
+          ? ` | Common distractor: ${escapeHtml(it.dominant_wrong_option)}${
+              it.dominant_wrong_text ? ` (${escapeHtml(it.dominant_wrong_text)})` : ""
+            }`
+          : "";
         return (
           `<div class="q">` +
-          `<div class="q-stem"><strong>Q${escapeHtml(String(qNum))}.</strong> ${escapeHtml(it.question || "")}<span class="muted">${accTxt}</span></div>` +
-          (it.answer_letter || it.answer_text
-            ? `<div class="ans"><strong>Correct Answer: ${escapeHtml(it.answer_letter || "")}</strong>${it.answer_text ? ` ${escapeHtml(it.answer_text)}` : ""}</div>`
+          `<div class="q-stem"><strong>Q${escapeHtml(String(qNum))}.</strong> ${escapeHtml(it.question || "")}<span class="muted">${rateTxt}</span></div>` +
+          (ansLet || ansTxt || trapTxt
+            ? `<div class="ans"><strong>Correct Answer: ${escapeHtml(ansLet)}</strong>${ansTxt ? ` ${escapeHtml(ansTxt)}` : ""}${trapTxt ? `<span class="muted">${trapTxt}</span>` : ""}</div>`
             : "") +
           `</div>`
         );
@@ -3692,7 +3875,14 @@ export function GlobalCopilotDrawer() {
           return;
         }
         const params: Record<string, unknown> = { questions: selectedQs };
-        if (qp.passage_group && (qp.passage_group.title || qp.passage_group.passage || qp.passage_group.content)) {
+        if (
+          qp.passage_group &&
+          (qp.passage_group.group_name ||
+            qp.passage_group.title ||
+            qp.passage_group.group_content ||
+            qp.passage_group.passage ||
+            qp.passage_group.content)
+        ) {
           params.passage_group = qp.passage_group;
         }
         if (tc.examId === "__new__") {
@@ -4657,15 +4847,16 @@ export function GlobalCopilotDrawer() {
                                         {t.printable_card.title || `${t.printable_card.exam_name} Reteach Sheet`}
                                       </h4>
                                       <span className="ct-cop-printcard__sub">
-                                        {[
-                                          t.printable_card.class_name,
-                                          t.printable_card.exam_name,
-                                          Array.isArray(t.printable_card.focus_items)
-                                            ? `${t.printable_card.focus_items.length} priority items`
-                                            : "",
-                                        ]
-                                          .filter(Boolean)
-                                          .join(" \u00b7 ")}
+                                        {(() => {
+                                          const rtItems = normalizeReteachItems(t.printable_card);
+                                          return [
+                                            t.printable_card.class_name,
+                                            t.printable_card.exam_name,
+                                            rtItems.length > 0 ? `${rtItems.length} priority items` : "",
+                                          ]
+                                            .filter(Boolean)
+                                            .join(" \u00b7 ");
+                                        })()}
                                       </span>
                                     </div>
                                     <div className="ct-cop-printcard__acts">
@@ -6270,18 +6461,24 @@ function QuestionPatchBlock({
               </>
             ) : null}
 
-            {qp.passage_group &&
-            (qp.passage_group.title || qp.passage_group.passage || qp.passage_group.content) ? (
-              <div className="ct-cop-qrev__passage">
-                <span className="ct-cop-qrev__passage-lbl">Linked comprehension passage</span>
-                {qp.passage_group.title ? (
-                  <div className="ct-cop-qrev__passage-title">{qp.passage_group.title}</div>
-                ) : null}
-                <div className="ct-cop-qrev__passage-body">
-                  {qp.passage_group.passage || qp.passage_group.content || ""}
+            {(() => {
+              const pgTitle = qp.passage_group
+                ? qp.passage_group.group_name || qp.passage_group.title || ""
+                : "";
+              const pgBody = qp.passage_group
+                ? qp.passage_group.group_content || qp.passage_group.passage || qp.passage_group.content || ""
+                : "";
+              if (!qp.passage_group || (!pgTitle && !pgBody)) return null;
+              return (
+                <div className="ct-cop-qrev__passage">
+                  <span className="ct-cop-qrev__passage-lbl">Linked comprehension passage</span>
+                  {pgTitle ? <div className="ct-cop-qrev__passage-title">{pgTitle}</div> : null}
+                  <div className="ct-cop-qrev__passage-body">
+                    <MathText text={escapeHtml(pgBody)} />
+                  </div>
                 </div>
-              </div>
-            ) : null}
+              );
+            })()}
 
             <div className="ct-cop-card__list">
               {ops.map((op, idx) => {

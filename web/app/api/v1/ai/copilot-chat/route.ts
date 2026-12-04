@@ -280,7 +280,7 @@ export async function POST(req: NextRequest) {
     const validatedImages: string[] = [];
     if (Array.isArray(body.images)) {
       let totalImgBytes = 0;
-      for (const rawImg of body.images.slice(0, 3)) {
+      for (const rawImg of body.images.slice(0, 5)) {
         const chk = validateDataUrlImage(rawImg);
         if (!chk.ok) {
           return NextResponse.json({ ok: false, error: "invalid_image", message: chk.error }, { status: 400 });

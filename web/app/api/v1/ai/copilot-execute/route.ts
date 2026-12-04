@@ -48,13 +48,13 @@ export async function POST(req: NextRequest) {
   const threadId = String(body.thread_id || "").trim();
   const defaultCardKind =
     actionType === "insert_questions_to_exam" ? "patch" : actionType === "execute_plan" ? "plan" : "action";
-  const rawCardKind = String(body.card_kind || defaultCardKind).trim();
+  const rawCardKind = String(body.card_kind || defaultCardKind).trim().toLowerCase();
   const cardKind: "action" | "patch" | "input_card" | "plan" =
     rawCardKind === "patch"
       ? "patch"
       : rawCardKind === "input_card"
         ? "input_card"
-        : rawCardKind === "plan"
+        : rawCardKind === "plan" || rawCardKind === "plan_card"
           ? "plan"
           : "action";
   const actionIndex = Number(body.action_index || 0);

@@ -8,27 +8,43 @@
 import { getSql } from "./db";
 import type { PortalActor } from "./copilot-tools";
 
-function normLetter(raw: unknown): string {
-  const s = String(raw || "").trim().toUpperCase();
-  if (!s) return "";
-  if (s === "A" || s === "B" || s === "C" || s === "D") return s;
-  if (s === "1" || s === "2" || s === "3" || s === "4") return ["A", "B", "C", "D"][Number(s) - 1];
-  if ("ABCD".includes(s[0]) && (s.length === 1 || [".", ")", " ", ":"].includes(s[1]))) return s[0];
-  return "ABCD".includes(s[0]) ? s[0] : "";
+export function parseQidKey(qk: string): number {
+  const cleaned = String(qk || "").trim().replace(/^q/i, "");
+  const n = Number(cleaned);
+  return Number.isInteger(n) && n > 0 ? n : 0;
 }
 
-function resolveCorrectLetter(q: Record<string, any>): string {
+export function normLetter(raw: unknown, qRow?: Record<string, any> | null): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (qRow) {
+    const sLow = s.toLowerCase().replace(/\s+/g, " ");
+    const keys = ["option1", "option2", "option3", "option4"];
+    for (let i = 0; i < keys.length; i++) {
+      const opt = String(qRow[keys[i]] || "").trim().toLowerCase().replace(/\s+/g, " ");
+      if (opt && opt === sLow) return ["A", "B", "C", "D"][i];
+    }
+  }
+  const su = s.toUpperCase();
+  if (su === "A" || su === "B" || su === "C" || su === "D") return su;
+  if (su === "1" || su === "2" || su === "3" || su === "4") return ["A", "B", "C", "D"][Number(su) - 1];
+  if (su.length >= 2 && "ABCD".includes(su[0]) && [".", ")", " ", ":"].includes(su[1])) return su[0];
+  return "";
+}
+
+export function resolveCorrectLetter(q: Record<string, any>): string {
   const ans = String(q.answer || "").trim();
-  const l = normLetter(ans);
-  if (l) return l;
-  const low = ans.toLowerCase();
+  if (!ans) return "A";
+  const low = ans.toLowerCase().replace(/\s+/g, " ");
   const keys = ["option1", "option2", "option3", "option4"];
   for (let i = 0; i < keys.length; i++) {
-    if (low && String(q[keys[i]] || "").trim().toLowerCase() === low) {
+    const opt = String(q[keys[i]] || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (opt && opt === low) {
       return ["A", "B", "C", "D"][i];
     }
   }
-  return "A";
+  const l = normLetter(ans);
+  return l || "A";
 }
 
 function optionText(q: Record<string, any>, letter: string): string {
@@ -266,8 +282,11 @@ export async function runPortalExamIntegrityForensics(
   ]);
 
   const corrByQid = new Map<number, string>();
+  const qById = new Map<number, Record<string, any>>();
   for (const q of qRows as Array<Record<string, any>>) {
-    corrByQid.set(Number(q.local_id), resolveCorrectLetter(q));
+    const lid = Number(q.local_id);
+    qById.set(lid, q);
+    corrByQid.set(lid, resolveCorrectLetter(q));
   }
 
   const sids = Array.from(
@@ -294,9 +313,12 @@ export async function runPortalExamIntegrityForensics(
     const ansObj = r.answers_json && typeof r.answers_json === "object" ? (r.answers_json as Record<string, any>) : {};
     const responses: ForensicsAttemptInput["responses"] = [];
     for (const [qk, val] of Object.entries(ansObj)) {
-      const qid = Number(qk);
-      if (!Number.isInteger(qid) || qid <= 0) continue;
-      const ua = normLetter(typeof val === "object" && val ? (val as any).answer ?? (val as any).selected : val);
+      const qid = parseQidKey(qk);
+      if (qid <= 0) continue;
+      const ua = normLetter(
+        typeof val === "object" && val ? (val as any).answer ?? (val as any).selected : val,
+        qById.get(qid)
+      );
       const corr = corrByQid.get(qid) || "";
       responses.push({
         question_id: qid,
@@ -381,10 +403,13 @@ export async function runPortalClassRemediationPlan(
 
     const ansObj = r.answers_json && typeof r.answers_json === "object" ? (r.answers_json as Record<string, any>) : {};
     for (const [qk, val] of Object.entries(ansObj)) {
-      const qid = Number(qk);
+      const qid = parseQidKey(qk);
       const qd = qMap.get(qid);
       if (!qd) continue;
-      const ua = normLetter(typeof val === "object" && val ? (val as any).answer ?? (val as any).selected : val);
+      const ua = normLetter(
+        typeof val === "object" && val ? (val as any).answer ?? (val as any).selected : val,
+        qd
+      );
       const corr = resolveCorrectLetter(qd);
       const arr = byQ.get(qid) || [];
       arr.push({ ua, ok: Boolean(ua && ua === corr) });
@@ -538,8 +563,11 @@ export async function runPortalStudentExamScript(
   const missed: Array<Record<string, any>> = [];
   for (const q of qRows as Array<Record<string, any>>) {
     const qid = Number(q.local_id);
-    const rawVal = ansObj[String(qid)];
-    const ua = normLetter(typeof rawVal === "object" && rawVal ? (rawVal as any).answer ?? (rawVal as any).selected : rawVal);
+    const rawVal = ansObj[String(qid)] ?? ansObj[`q${qid}`] ?? ansObj[`Q${qid}`];
+    const ua = normLetter(
+      typeof rawVal === "object" && rawVal ? (rawVal as any).answer ?? (rawVal as any).selected : rawVal,
+      q
+    );
     const corr = resolveCorrectLetter(q);
     const okFlag = Boolean(ua && ua === corr);
     const rec = {

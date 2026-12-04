@@ -93,14 +93,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // RFC 4122 NAMESPACE_URL bytes (6ba7b811-9dad-11d1-80b4-00c04fd430c8) matching Python uuid.NAMESPACE_URL
 const UUID_NAMESPACE_URL_BYTES = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
 
-export function toSyncUuid(rawId: unknown): string {
+export function toSyncUuid(rawId: unknown, schoolScope = ""): string {
   const s = String(rawId || "").trim();
   if (UUID_RE.test(s)) return s.toLowerCase();
   if (!s) return crypto.randomUUID();
+  const scopePrefix = String(schoolScope || "").trim().toLowerCase();
+  const seed = scopePrefix ? `cognitara-copilot:${scopePrefix}:${s}` : `cognitara-copilot:${s}`;
   const hash = crypto
     .createHash("sha1")
     .update(UUID_NAMESPACE_URL_BYTES)
-    .update(`cognitara-copilot:${s}`, "utf8")
+    .update(seed, "utf8")
     .digest();
   hash[6] = (hash[6] & 0x0f) | 0x50; // version 5
   hash[8] = (hash[8] & 0x3f) | 0x80; // RFC 4122 variant
