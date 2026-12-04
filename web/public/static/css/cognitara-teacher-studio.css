@@ -2509,6 +2509,7 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   bottom: calc(100% + 6px);
   border-radius: 16px;
   background: var(--cop-surface);
+  border: 1px solid var(--cop-line-2);
   box-shadow: var(--cop-shadow-pop);
   padding: 6px;
   display: flex;
@@ -2533,7 +2534,7 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   width: 100%;
   border: 0;
   background: transparent;
-  color: var(--cop-ink-2);
+  color: var(--cop-ink);
   font-family: inherit;
   font-size: 13px;
   text-align: left;
@@ -3206,7 +3207,7 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
 }
 .ct-cop-foot {
   position: relative;
-  z-index: 2;
+  z-index: 12;
   border-top: 0;
   background: transparent;
 }
@@ -3596,6 +3597,9 @@ html[data-theme="dark"] .ct-cop-ambient__grain {
   text-align: center;
   padding: 20px;
   pointer-events: none;
+}
+.ct-cop-dropzone[hidden] {
+  display: none !important;
 }
 html[data-theme="dark"] .ct-cop-dropzone {
   background: rgba(17, 17, 16, 0.92);

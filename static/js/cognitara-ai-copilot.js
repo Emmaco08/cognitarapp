@@ -540,14 +540,14 @@
     var role = (btn && btn.getAttribute("data-ct-copilot-role")) || (document.body && document.body.classList.contains("ad-studio") ? "admin" : "teacher");
     var user = (btn && btn.getAttribute("data-ct-copilot-user")) || (role === "admin" ? "Administrator" : "Teacher");
     var school = (btn && btn.getAttribute("data-ct-copilot-school")) || "CogniTara";
-    var nameParts = String(user || school).trim().split(/\s+/).filter(Boolean);
+    var rawName = (state.profile && (state.profile.display_name || state.profile.first_name)) || user || school;
+    var nameParts = String(rawName).trim().split(/\s+/).filter(Boolean);
     var honorificRe = /^(dr|mr|mrs|ms|miss|prof|rev|engr|chief|pastor|alhaji|alhaja|mallam|sir|lady)\.?$/i;
     var first = (nameParts.length >= 2 && honorificRe.test(nameParts[0]))
       ? (nameParts[0] + " " + nameParts[1])
       : (nameParts[0] || school);
-    if (state.profile) {
-      if (state.profile.first_name) first = state.profile.first_name;
-      if (state.profile.school_name) school = state.profile.school_name;
+    if (state.profile && state.profile.school_name) {
+      school = state.profile.school_name;
     }
     return { role: role, user: user, firstName: first, school: school };
   }
@@ -556,11 +556,13 @@
     var p = state.profile;
     if (!p) return "";
     var bits = [];
+    var sess = p.academic_session || p.current_session || "";
+    var pend = p.pending_approvals_count != null ? Number(p.pending_approvals_count) : Number(p.pending_approvals || 0);
     if (p.role === "admin") {
       if (p.school_name) bits.push(p.school_name);
-      if (p.current_term || p.current_session) bits.push([p.current_term, p.current_session].filter(Boolean).join(" "));
+      if (p.current_term || sess) bits.push([p.current_term, sess].filter(Boolean).join(" "));
       if (p.exam_count != null) bits.push(p.exam_count + (p.exam_count === 1 ? " exam" : " exams"));
-      if (p.pending_approvals > 0) bits.push(p.pending_approvals + " pending");
+      if (pend > 0) bits.push(pend + " pending");
     } else {
       var cls = (p.assigned_classes || []).slice(0, 3);
       if (cls.length) bits.push(cls.join(", "));
@@ -608,8 +610,9 @@
       ];
     }
     if (role === "admin") {
-      var pendTxt = p && p.pending_approvals > 0
-        ? "Review " + p.pending_approvals + " pending student approval" + (p.pending_approvals === 1 ? "" : "s")
+      var pendCnt = p ? (p.pending_approvals_count != null ? Number(p.pending_approvals_count) : Number(p.pending_approvals || 0)) : 0;
+      var pendTxt = pendCnt > 0
+        ? "Review " + pendCnt + " pending student approval" + (pendCnt === 1 ? "" : "s")
         : "Show pending approvals and active exams";
       return [
         { ico: "users", label: pendTxt, prompt: pendTxt },
@@ -1305,7 +1308,8 @@
     var classOpts = ((state.profile && (state.profile.assigned_classes && state.profile.assigned_classes.length ? state.profile.assigned_classes : state.profile.available_classes)) || []);
 
     var examOptionsHtml = exams.map(function (ex) {
-      return '<option value="' + escHtml(ex.id) + '"' + (String(ex.id) === tc.examId ? " selected" : "") + ">" + escHtml(ex.name + " (" + ex.class + ")") + "</option>";
+      var clsLbl = ex.class_name || ex.class || "";
+      return '<option value="' + escHtml(ex.id) + '"' + (String(ex.id) === tc.examId ? " selected" : "") + ">" + escHtml(ex.name + (clsLbl ? " (" + clsLbl + ")" : "")) + "</option>";
     }).join("") + '<option value="__new__"' + (tc.examId === "__new__" ? " selected" : "") + ">+ Create new exam...</option>";
 
     var out = ['<div class="ct-cop-target">'];

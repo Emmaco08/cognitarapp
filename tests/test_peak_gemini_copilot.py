@@ -746,3 +746,85 @@ def test_ts_attachment_validator_rejects_invalid_magic_bytes_and_oversize():
     assert ts_res["impNo"] is False
     assert ts_res["hasSecret"] is False
 
+
+
+def test_zero_banned_long_dashes_in_v213_files():
+    """Guardrail: zero literal em-dash (U+2014), en-dash (U+2013), or HTML dash entities across v2.13.0 files."""
+    files = [
+        "cognitara/services/ai_agent_copilot.py",
+        "cognitara/services/copilot_tools.py",
+        "cognitara/services/copilot_history.py",
+        "cognitara/services/copilot_uploads.py",
+        "cognitara/routes/copilot.py",
+        "static/css/cognitara-teacher-studio.css",
+        "static/js/cognitara-ai-copilot.js",
+        "web/lib/copilot-agent-prompt.ts",
+        "web/lib/ai-agent-copilot.ts",
+        "web/lib/copilot-tools.ts",
+        "web/lib/copilot-history.ts",
+        "web/lib/copilot-uploads.ts",
+        "web/app/api/v1/ai/copilot-agent/route.ts",
+        "web/app/api/v1/ai/copilot-chat/route.ts",
+        "web/app/api/v1/ai/copilot-execute/route.ts",
+        "web/app/api/v1/ai/copilot-threads/route.ts",
+        "web/app/api/v1/ai/copilot-threads/[threadId]/route.ts",
+        "web/app/api/v1/ai/copilot-feedback/route.ts",
+        "web/components/portal/GlobalCopilotDrawer.tsx",
+    ]
+    repo_root = Path(__file__).resolve().parents[1]
+    offenders = []
+    for rel in files:
+        text = (repo_root / rel).read_text(encoding="utf-8")
+        if "\u2014" in text or "\u2013" in text or "&mdash;" in text or "&ndash;" in text:
+            offenders.append(rel)
+    assert not offenders, f"Found banned long dashes in: {offenders}"
+
+
+def test_shared_css_mirror_byte_identical_and_v213_cache_busted():
+    repo_root = Path(__file__).resolve().parents[1]
+    css_offline = (repo_root / "static/css/cognitara-teacher-studio.css").read_bytes()
+    css_online = (repo_root / "web/public/static/css/cognitara-teacher-studio.css").read_bytes()
+    assert css_offline == css_online, "Offline and Online studio CSS mirrors drifted!"
+
+    for rel in (
+        "templates/_ct_shell.html",
+        "templates/exam_questions.html",
+        "templates/import_exam.html",
+    ):
+        txt = (repo_root / rel).read_text(encoding="utf-8")
+        assert "cognitara-ai-copilot.js') }}?v=2.13.0" in txt, f"Missing ?v=2.13.0 JS cache buster in {rel}"
+    layout_txt = (repo_root / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
+    assert "cognitara-teacher-studio.css?v=2.13.0" in layout_txt, "Missing ?v=2.13.0 CSS cache buster in web/app/p-host/layout.tsx"
+
+
+def test_zero_vendor_badges_and_dual_stack_v5_parity():
+    repo_root = Path(__file__).resolve().parents[1]
+    offline_js = (repo_root / "static/js/cognitara-ai-copilot.js").read_text(encoding="utf-8")
+    online_tsx = (repo_root / "web/components/portal/GlobalCopilotDrawer.tsx").read_text(encoding="utf-8")
+
+    for label, src in (("Offline JS", offline_js), ("Online TSX", online_tsx)):
+        assert "ct-cop-ai__src" not in src, f"Vendor badge class leaked in {label}"
+        assert "nvidia nim" not in src.lower(), f"NVIDIA NIM string leaked in {label}"
+        for required_cls in (
+            "ct-cop-ambient",
+            "ct-cop-hist",
+            "ct-cop-toolbar",
+            "ct-cop-followups--gemini",
+            "ct-cop-followup--reply",
+            "ct-cop-closing-q",
+            "ct-cop-att-strip",
+            "ct-cop-dropzone",
+            "ct-cop-target",
+            "ct-cop-card--readonly",
+            "ct-cop-action--readonly",
+            "ct-cop-greet__sub",
+        ):
+            assert required_cls in src, f"Missing v5 parity class {required_cls} in {label}"
+
+
+def test_permissions_policy_microphone_stays_locked_both_stacks():
+    repo_root = Path(__file__).resolve().parents[1]
+    flask_init = (repo_root / "cognitara/__init__.py").read_text(encoding="utf-8")
+    next_cfg = (repo_root / "web/next.config.ts").read_text(encoding="utf-8")
+    assert "microphone=()" in flask_init
+    assert "microphone=()" in next_cfg
