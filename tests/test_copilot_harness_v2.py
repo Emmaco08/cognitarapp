@@ -932,3 +932,27 @@ def test_copilot_v214_css_and_cache_buster():
     layout_txt = (REPO_ROOT / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
     assert "cognitara-teacher-studio.css?v=2.14.0" in layout_txt, "Missing ?v=2.14.0 in web/app/p-host/layout.tsx"
 
+
+def test_offline_js_option_b_features():
+    """Task 6: Offline Studio JS slash command palette, Smart Workflows, generated question picker, and platform='offline'."""
+    import re
+    import subprocess
+
+    js_path = REPO_ROOT / "static/js/cognitara-ai-copilot.js"
+    src = js_path.read_text(encoding="utf-8")
+
+    for cmd in ("/brief", "/readiness", "/at-risk", "/generate", "/invigilate", "/compare", "/approvals", "/promote"):
+        assert cmd in src, f"Missing slash command {cmd} in Offline JS"
+
+    assert 'source_mode === "generated"' in src, "Offline JS must handle source_mode === 'generated' in isUploadAddPatch"
+    assert "Review generated questions" in src, "Offline JS must show 'Review generated questions' header for AI-generated MCQs"
+    assert "Smart workflows" in src, "Offline JS '+' popover must include 'Smart workflows' section"
+    assert 'platform: "offline"' in src, "Offline JS page_context must send platform: 'offline'"
+    assert "ct-cop-slash" in src, "Offline JS must render .ct-cop-slash palette"
+    assert "ArrowDown" in src and "ArrowUp" in src, "Offline JS slash palette must support ArrowUp/ArrowDown keyboard nav"
+    assert "nvidia nim" not in src.lower() and "groq" not in src.lower()
+    assert not re.search(r"[\u2013\u2014]|&[mn]dash;|&#821[12];|&#x201[34];", src), "Banned long dash found in Offline JS"
+
+    proc = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
+    assert proc.returncode == 0, f"node --check failed: {proc.stderr}"
+

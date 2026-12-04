@@ -577,7 +577,7 @@
 
   function inferRouteContext() {
     var path = (window.location && window.location.pathname) || "/";
-    var ctx = { route: path, page_type: "general", exam_id: null, section_id: null, student_id: null, class_name: "" };
+    var ctx = { platform: "offline", route: path, page_type: "general", exam_id: null, section_id: null, student_id: null, class_name: "" };
     var mSec = path.match(/\/exam_section\/(\d+)/);
     if (mSec) { ctx.page_type = "exam_questions"; ctx.section_id = Number(mSec[1]); }
     var mExRes = path.match(/\/exam\/(\d+)\/(?:results|analytics)/) || path.match(/\/exam_results\/(\d+)/);
@@ -594,42 +594,98 @@
     return ctx;
   }
 
+  var SLASH_COMMANDS = [
+    { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
+    { cmd: "/readiness", title: "Exam readiness check", desc: "Audit question quality, answer keys, duplicates, and pacing", mode: "fill", template: "Run a readiness check on ", roles: ["admin", "teacher"], ico: "shield" },
+    { cmd: "/at-risk", title: "At-risk students", desc: "Find struggling students below the pass threshold", mode: "send", prompt: "Which students are currently at risk and need extra help?", roles: ["admin", "teacher"], ico: "users" },
+    { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["admin", "teacher"], ico: "edit" },
+    { cmd: "/invigilate", title: "Live invigilation", desc: "Check live exam sessions, resume requests, and warnings", mode: "send", prompt: "How many students are taking exams right now and are there any resume requests or warnings?", roles: ["admin", "teacher"], ico: "alert" },
+    { cmd: "/compare", title: "Compare classes", desc: "Side-by-side class performance and average scores", mode: "send", prompt: "Compare performance across classes", roles: ["admin", "teacher"], ico: "chart" },
+    { cmd: "/approvals", title: "Pending student approvals", desc: "Review students waiting for registration approval", mode: "send", prompt: "Show all pending student approvals", roles: ["admin"], ico: "users" },
+    { cmd: "/promote", title: "Promote class students", desc: "Stage a bulk class promotion with Undo support", mode: "fill", template: "Promote all students in ", roles: ["admin"], ico: "arrowRight" },
+  ];
+
+  function getSlashCommandsForRole(role, queryText) {
+    var r = role === "admin" ? "admin" : "teacher";
+    var q = String(queryText || "").trim().toLowerCase();
+    return SLASH_COMMANDS.filter(function (item) {
+      if (item.roles.indexOf(r) === -1) return false;
+      if (!q || q === "/") return true;
+      var needle = q.charAt(0) === "/" ? q : "/" + q;
+      return item.cmd.indexOf(needle) === 0 || item.title.toLowerCase().indexOf(q.replace(/^\//, "")) !== -1;
+    });
+  }
+
+  function getSmartWorkflowsForRole(role) {
+    var r = role === "admin" ? "admin" : "teacher";
+    var workflows = [
+      { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
+      { ico: "shield", label: "Exam readiness check", mode: "fill", value: "Run a readiness check on " },
+      { ico: "users", label: "Find at-risk students", mode: "send", value: "Which students are currently at risk and need extra help?" },
+      { ico: "edit", label: "Generate MCQ questions", mode: "fill", value: "Generate 5 multiple-choice questions on " },
+    ];
+    if (r === "admin") {
+      workflows.push({ ico: "users", label: "Pending approvals", mode: "send", value: "Show all pending student approvals" });
+    }
+    return workflows;
+  }
+
+  function expandSlashPrompt(rawText) {
+    var t = String(rawText || "").trim();
+    if (t.charAt(0) !== "/") return t;
+    var parts = t.split(/\s+/);
+    var head = parts[0].toLowerCase();
+    var rest = parts.slice(1).join(" ").trim();
+    for (var i = 0; i < SLASH_COMMANDS.length; i++) {
+      var item = SLASH_COMMANDS[i];
+      if (item.cmd === head) {
+        if (item.mode === "send") return rest ? item.prompt + " (" + rest + ")" : item.prompt;
+        return rest ? item.template + rest : item.template.trim();
+      }
+    }
+    return t;
+  }
+
   function getContextStarters(role, pageType, hasQuestions) {
     var p = state.profile;
     if (hasQuestions || pageType === "exam_questions" || pageType === "import_exam") {
       return [
         { ico: "shield", label: "Check if every answer key is correct", prompt: "Check if every answer key is correct" },
         { ico: "chart", label: "Which question is the hardest or unclear?", prompt: "Which question is the hardest or unclear?" },
-        { ico: "edit", label: "Remove all explanations", prompt: "Remove all explanations" },
+        { ico: "edit", label: "Generate 5 more questions matching this exam", prompt: "Generate 5 more multiple-choice questions matching this exam" },
+        { ico: "spark", label: "Remove all explanations", prompt: "Remove all explanations" },
       ];
     }
     if (pageType === "results" || pageType === "exam_results") {
       return [
         { ico: "chart", label: "What is the most difficult question?", prompt: "What is the most difficult question?" },
         { ico: "spark", label: "Summarize student performance and weak spots", prompt: "Summarize student performance and weak spots" },
-        { ico: "users", label: "Which students need extra help?", prompt: "Which students need extra help?" },
+        { ico: "users", label: "Find at-risk students who need extra help", prompt: "Which students are currently at risk and need extra help?" },
+        { ico: "shield", label: "Compare performance across classes", prompt: "Compare performance across classes" },
       ];
     }
     if (role === "admin") {
       var pendCnt = p ? (p.pending_approvals_count != null ? Number(p.pending_approvals_count) : Number(p.pending_approvals || 0)) : 0;
       var pendTxt = pendCnt > 0
         ? "Review " + pendCnt + " pending student approval" + (pendCnt === 1 ? "" : "s")
-        : "Show pending approvals and active exams";
+        : "Show pending student approvals";
       return [
+        { ico: "spark", label: "Give me a daily briefing", prompt: "Give me a daily briefing" },
         { ico: "users", label: pendTxt, prompt: pendTxt },
         { ico: "chart", label: "Compare performance across all classes", prompt: "Compare performance across all classes" },
-        { ico: "shield", label: "Check recent warning and audit logs", prompt: "Check recent warning and audit logs" },
+        { ico: "shield", label: "Find at-risk students across the school", prompt: "Which students are currently at risk and need extra help?" },
       ];
     }
     var firstClass = p && p.assigned_classes && p.assigned_classes[0] ? p.assigned_classes[0] : "";
     var firstSubj = p && p.subjects && p.subjects[0] ? p.subjects[0] : "";
-    var draftLbl = firstClass && firstSubj
-      ? "Draft 5 " + firstClass + " " + firstSubj + " questions"
-      : "Draft 5 practice questions on linear equations";
+    var genLbl = firstClass && firstSubj
+      ? "Generate 5 " + firstClass + " " + firstSubj + " MCQ questions"
+      : "Generate 5 practice MCQ questions on linear equations";
     return [
-      { ico: "chart", label: firstClass ? "Summarize " + firstClass + " exam results" : "Summarize my exam results and scores", prompt: firstClass ? "Summarize " + firstClass + " exam results and scores" : "Summarize my exam results and scores" },
-      { ico: "spark", label: "Which question did students miss most?", prompt: "Which question did students miss most?" },
-      { ico: "edit", label: draftLbl, prompt: draftLbl },
+      { ico: "spark", label: "Give me my daily briefing", prompt: "Give me a daily briefing" },
+      { ico: "shield", label: "Check readiness of my exams", prompt: "Run a readiness check on my exams" },
+      { ico: "users", label: firstClass ? "Find at-risk students in " + firstClass : "Find at-risk students in my classes", prompt: firstClass ? "Which students are currently at risk in " + firstClass + "?" : "Which students are currently at risk and need extra help?" },
+      { ico: "edit", label: genLbl, prompt: genLbl },
     ];
   }
 
@@ -640,6 +696,9 @@
     busy: false,
     emblemState: "idle",
     popOpen: false,
+    slashOpen: false,
+    slashItems: [],
+    slashIndex: 0,
     histOpen: false,
     histLoading: false,
     histQuery: "",
@@ -1143,11 +1202,12 @@
       '  <div class="ct-cop-foot" id="ctCopFoot">' +
       '    <input type="file" id="ctCopPhotoInput" accept="image/png,image/jpeg,image/webp" multiple hidden />' +
       '    <input type="file" id="ctCopFileInput" accept=".pdf,.docx,.xlsx,.csv,.txt" multiple hidden />' +
+      '    <div id="ctCopSlashHost"></div>' +
       '    <div id="ctCopPopHost"></div>' +
       '    <div id="ctCopAttStrip"></div>' +
       '    <div class="ct-cop-capsule">' +
-      '      <button type="button" class="ct-cop-plusbtn" data-cop-act="pop" title="Attach photo, file, or quick prompt" aria-label="Attach or quick prompts">' + icoSvg("plus") + "</button>" +
-      '      <textarea id="ctCopInput" class="ct-cop-composer__input" rows="1" placeholder="Ask Copilot anything..." aria-label="Message Copilot"></textarea>' +
+      '      <button type="button" class="ct-cop-plusbtn" data-cop-act="pop" title="Attach photo, file, or smart workflow" aria-label="Attach or smart workflows">' + icoSvg("plus") + "</button>" +
+      '      <textarea id="ctCopInput" class="ct-cop-composer__input" rows="1" placeholder="Ask Copilot anything, or type / for commands..." aria-label="Message Copilot"></textarea>' +
       '      <button type="button" id="ctCopSendBtn" class="ct-cop-send" data-cop-act="send" aria-label="Send message">' + icoSvg("send") + "</button>" +
       "    </div>" +
       '    <p class="ct-cop-disclaimer">Copilot can make mistakes. Actions wait for your confirmation.</p>' +
@@ -1165,9 +1225,35 @@
 
     inputEl.addEventListener("input", function () {
       autosizeInput();
+      syncSlashMenu();
       syncComposerButtons();
     });
     inputEl.addEventListener("keydown", function (e) {
+      if (state.slashOpen && state.slashItems.length) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          state.slashIndex = (state.slashIndex + 1) % state.slashItems.length;
+          renderSlashMenu();
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          state.slashIndex = (state.slashIndex - 1 + state.slashItems.length) % state.slashItems.length;
+          renderSlashMenu();
+          return;
+        }
+        if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+          e.preventDefault();
+          applySlashChoice(state.slashItems[state.slashIndex] || state.slashItems[0]);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          closeSlashMenu();
+          return;
+        }
+      }
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (!state.busy && !state.uploading) sendPrompt(inputEl.value);
@@ -1275,11 +1361,105 @@
     }
   }
 
-  /* ---- Extracted-Questions Target Picker Helpers ---- */
+  function closeSlashMenu() {
+    if (!state.slashOpen && !state.slashItems.length) return;
+    state.slashOpen = false;
+    state.slashItems = [];
+    state.slashIndex = 0;
+    renderSlashMenu();
+  }
+
+  function renderSlashMenu() {
+    var host = rootEl && rootEl.querySelector("#ctCopSlashHost");
+    if (!host) return;
+    if (!state.slashOpen || !state.slashItems.length) {
+      host.innerHTML = "";
+      return;
+    }
+    var itemsHtml = state.slashItems.map(function (item, idx) {
+      var active = idx === state.slashIndex;
+      return (
+        '<button type="button" class="ct-cop-slash__item" role="option" aria-selected="' +
+        (active ? "true" : "false") +
+        '" data-active="' +
+        (active ? "true" : "false") +
+        '" data-cop-slash-idx="' +
+        idx +
+        '">' +
+        '<span class="ct-cop-slash__cmd">' + escHtml(item.cmd) + "</span>" +
+        '<span class="ct-cop-slash__body">' +
+        '<span class="ct-cop-slash__title">' + escHtml(item.title) + "</span>" +
+        '<span class="ct-cop-slash__desc">' + escHtml(item.desc) + "</span>" +
+        "</span></button>"
+      );
+    }).join("");
+    host.innerHTML =
+      '<div class="ct-cop-slash" role="region" aria-label="Slash commands">' +
+      '<div class="ct-cop-slash__head"><span>Slash commands</span><span class="ct-cop-slash__hint">Enter to pick · Esc</span></div>' +
+      '<div class="ct-cop-slash__list" role="listbox">' +
+      itemsHtml +
+      "</div></div>";
+  }
+
+  function syncSlashMenu() {
+    if (!inputEl) return;
+    var val = String(inputEl.value || "");
+    if (/^\/[^\s]*$/.test(val)) {
+      var meta = getShellMeta();
+      var matches = getSlashCommandsForRole(meta.role, val);
+      if (matches.length) {
+        state.slashOpen = true;
+        state.slashItems = matches;
+        if (state.slashIndex >= matches.length) state.slashIndex = 0;
+        if (state.popOpen) {
+          state.popOpen = false;
+          var popHost = rootEl && rootEl.querySelector("#ctCopPopHost");
+          if (popHost) popHost.innerHTML = "";
+          var plusBtn = rootEl && rootEl.querySelector(".ct-cop-plusbtn");
+          if (plusBtn) plusBtn.setAttribute("aria-expanded", "false");
+        }
+        renderSlashMenu();
+        return;
+      }
+    }
+    closeSlashMenu();
+  }
+
+  function fillComposerTemplate(tpl) {
+    closeSlashMenu();
+    state.popOpen = false;
+    renderPane(false);
+    if (!inputEl) return;
+    inputEl.value = String(tpl || "");
+    autosizeInput();
+    syncComposerButtons();
+    try {
+      inputEl.focus({ preventScroll: true });
+      var endPos = inputEl.value.length;
+      inputEl.setSelectionRange(endPos, endPos);
+    } catch (e) {}
+  }
+
+  function applySlashChoice(item) {
+    if (!item) return;
+    closeSlashMenu();
+    if (item.mode === "send") {
+      if (inputEl) { inputEl.value = ""; autosizeInput(); }
+      sendPrompt(item.prompt);
+    } else {
+      fillComposerTemplate(item.template);
+    }
+  }
+
+  /* ---- Extracted & Generated Questions Target Picker Helpers ---- */
   function isUploadAddPatch(qp) {
     if (!qp || !Array.isArray(qp.ops) || !qp.ops.length) return false;
     if (qp.target_mode === "staged") return false;
-    return qp.source_mode === "upload" || qp.ops.every(function (op) { return op.op === "add"; });
+    return (
+      qp.source_mode === "upload" ||
+      qp.source_mode === "generated" ||
+      qp.ops.every(function (op) { return op.op === "add"; })
+    );
   }
 
   function ensureTargetSelection(turn) {
@@ -1447,14 +1627,27 @@
     var sel = turn.selected || ops.map(function () { return true; });
     var selCount = sel.filter(Boolean).length;
     var isAddCard = isUploadAddPatch(qp);
-    var targetTitle = isAddCard
+    var isGeneratedCard = qp.source_mode === "generated";
+    var cardHeading = isGeneratedCard
+      ? ops.length + (ops.length === 1 ? " generated question" : " generated questions")
+      : isAddCard
+      ? ops.length + (ops.length === 1 ? " extracted question" : " extracted questions")
+      : ops.length + (ops.length === 1 ? " proposed change" : " proposed changes");
+    var targetTitle = isGeneratedCard
+      ? "Review generated questions"
+      : isAddCard
       ? "Review extracted questions"
       : (qp.exam_name ? qp.exam_name + " · " : "") + (qp.section_name || "Questions");
+    var badgeHtml = isGeneratedCard
+      ? '<span class="ct-cop-card__badge">Generated</span>'
+      : qp.source_mode === "upload"
+      ? '<span class="ct-cop-card__badge">Extracted</span>'
+      : "";
 
     parts.push(
       '<div class="ct-cop-card" role="group" aria-label="Proposed question changes">' +
-      '<div class="ct-cop-card__head"><div><div class="ct-cop-card__title">' +
-      ops.length + (isAddCard ? (ops.length === 1 ? " extracted question" : " extracted questions") : (ops.length === 1 ? " proposed change" : " proposed changes")) +
+      '<div class="ct-cop-card__head"><div><div class="ct-cop-card__title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+      "<span>" + escHtml(cardHeading) + "</span>" + badgeHtml +
       '</div><div class="ct-cop-card__sub">' + escHtml(targetTitle) + '</div></div>' +
       '<button type="button" class="ct-cop-card__toggle" data-cop-act="toggle-all" data-turn="' + turn.id + '">' +
       (selCount === ops.length ? "Clear all" : "Select all") +
@@ -1743,12 +1936,19 @@
     var popHost = rootEl.querySelector("#ctCopPopHost");
     if (popHost) {
       if (state.popOpen) {
+        var workflowsPop = getSmartWorkflowsForRole(meta.role);
         var startersPop = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
         popHost.innerHTML =
           '<div class="ct-cop-pop" role="menu">' +
           '<div class="ct-cop-pop__group">Attach</div>' +
           '<button type="button" class="ct-cop-pop__item" data-cop-act="pick-photo">' + icoSvg("photo", "ct-cop-ico--sm") + "<span>Upload photo or take picture</span></button>" +
           '<button type="button" class="ct-cop-pop__item" data-cop-act="pick-file">' + icoSvg("file", "ct-cop-ico--sm") + "<span>Upload file (PDF, DOCX, XLSX, CSV, TXT)</span></button>" +
+          '<div class="ct-cop-pop__div"></div>' +
+          '<div class="ct-cop-pop__group">Smart workflows</div>' +
+          workflowsPop.map(function (wf) {
+            var attr = wf.mode === "fill" ? 'data-cop-fill="' + escHtml(wf.value) + '"' : 'data-cop-prompt="' + escHtml(wf.value) + '"';
+            return '<button type="button" class="ct-cop-pop__item" ' + attr + ">" + icoSvg(wf.ico, "ct-cop-ico--sm") + "<span>" + escHtml(wf.label) + "</span></button>";
+          }).join("") +
           '<div class="ct-cop-pop__div"></div>' +
           '<div class="ct-cop-pop__group">Quick prompts</div>' +
           startersPop.map(function (st) {
@@ -1760,6 +1960,7 @@
       }
     }
 
+    renderSlashMenu();
     renderAttachmentStrip();
 
     if (state.open !== renderPane._wasOpen) {
@@ -1840,12 +2041,13 @@
 
   /* ---- Send Prompt / Regenerate ---- */
   async function sendPrompt(rawText, regenTurn) {
-    var clean = String(rawText || "").trim();
+    var clean = expandSlashPrompt(String(rawText || "").trim());
     var atts = regenTurn ? [] : state.pendingAttachments.slice();
     if (!clean && atts.length) clean = "Extract questions from the attached file.";
     if ((!clean && !atts.length) || state.busy) return;
 
     stopSpeaking();
+    closeSlashMenu();
     state.popOpen = false;
     state.exportTurnId = null;
     if (!regenTurn) {
@@ -2303,6 +2505,19 @@
 
   /* ---- Click / Change / Input Event Delegation ---- */
   function handleRootClick(e) {
+    var slashBtn = e.target.closest("[data-cop-slash-idx]");
+    if (slashBtn) {
+      e.preventDefault();
+      var sIdx = Number(slashBtn.getAttribute("data-cop-slash-idx") || 0);
+      applySlashChoice(state.slashItems[sIdx]);
+      return;
+    }
+    var fillBtn = e.target.closest("[data-cop-fill]");
+    if (fillBtn) {
+      e.preventDefault();
+      fillComposerTemplate(fillBtn.getAttribute("data-cop-fill"));
+      return;
+    }
     var promptBtn = e.target.closest("[data-cop-prompt]");
     if (promptBtn) {
       e.preventDefault();
@@ -2312,6 +2527,7 @@
     var actEl = e.target.closest("[data-cop-act]");
     if (!actEl) {
       var dirty = false;
+      if (state.slashOpen && !e.target.closest(".ct-cop-slash") && e.target !== inputEl) { closeSlashMenu(); }
       if (state.popOpen && !e.target.closest(".ct-cop-pop")) { state.popOpen = false; dirty = true; }
       if (state.exportTurnId != null && !e.target.closest(".ct-cop-export-pop")) { state.exportTurnId = null; dirty = true; }
       if (dirty) renderPane(false);
@@ -2325,6 +2541,7 @@
     else if (act === "toggle-hist") {
       state.histOpen = !state.histOpen;
       state.popOpen = false;
+      closeSlashMenu();
       if (state.histOpen) loadProfileAndThreads(state.histQuery, !state.profileLoaded);
       else renderHistoryPanel();
     } else if (act === "close-hist") {
@@ -2341,6 +2558,7 @@
     } else if (act === "new") {
       if (state.abortCtrl) { try { state.abortCtrl.abort(); } catch (err) {} }
       stopSpeaking();
+      closeSlashMenu();
       state.threadId = null;
       state.turns = [];
       state.pendingAttachments = [];
@@ -2358,6 +2576,7 @@
       saveSession();
       renderPane(false);
     } else if (act === "pop") {
+      closeSlashMenu();
       state.popOpen = !state.popOpen;
       renderPane(false);
     } else if (act === "pick-photo") {
@@ -2527,6 +2746,7 @@
 
   function closePane() {
     stopSpeaking();
+    closeSlashMenu();
     state.open = false;
     state.popOpen = false;
     state.histOpen = false;
@@ -2618,7 +2838,9 @@
         if (e.key === "Escape" && state.open) {
           e.preventDefault();
           e.stopPropagation();
-          if (state.histOpen) { state.histOpen = false; renderHistoryPanel(); }
+          if (state.slashOpen) { closeSlashMenu(); }
+          else if (state.popOpen) { state.popOpen = false; renderPane(false); }
+          else if (state.histOpen) { state.histOpen = false; renderHistoryPanel(); }
           else closePane();
         }
       },
