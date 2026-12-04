@@ -29,7 +29,8 @@ export const ADMIN_ONLY_CAPABILITY_SUMMARY: readonly string[] = [
   "Viewing school-wide totals across classes you are not assigned to",
   "Listing all teachers or inspecting teacher workload across the school",
   "Viewing or approving/rejecting pending student registrations",
-  "Creating, editing, promoting, or resetting passwords for students or teachers",
+  "Creating, editing, deleting, or resetting passwords for students or teachers",
+  "Promoting students who are NOT in the teacher's assigned Form Class (class_teacher_of)",
   "Adding or deleting school classes",
   "Changing school settings (school name, term, session, result release policy, max warnings)",
   "Toggling Online Cloud Portal access flags",
@@ -364,6 +365,54 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
       },
     },
   },
+  get_student_exam_script: {
+    roles: ["admin", "teacher"],
+    label: "Inspecting student exam script...",
+    description:
+      "Loads a student's question-by-question answers, missed questions, chosen wrong options, and correct keys on an accessible exam.",
+    parameters: {
+      type: "object",
+      properties: {
+        student_id: { type: "integer", description: "Optional numeric student ID." },
+        student_name: { type: "string", description: "Student full name or username." },
+        exam_id: { type: "integer", description: "Optional numeric exam ID." },
+        exam_name: { type: "string", description: "Exam title if exam_id is unknown." },
+      },
+    },
+  },
+  get_exam_integrity_forensics: {
+    roles: ["admin", "teacher"],
+    label: "Running Exam Integrity Forensics...",
+    description:
+      "Non-invasive post-exam integrity analysis: scans identical wrong-answer collusion pairs (>= 3 cohort, >= 60% overlap), rapid guessing, speed anomalies, prior-exam score spikes, and integrity warnings to produce composite 0-100 risk scores.",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_id: { type: "integer", description: "Target exam ID." },
+        exam_name: { type: "string", description: "Target exam title if ID is unknown." },
+      },
+    },
+  },
+  get_class_remediation_plan: {
+    roles: ["admin", "teacher"],
+    label: "Building class remediation & reteach plan...",
+    description:
+      "Segments graded students into mastery tiers (Needs Reteach <50%, Borderline 50-69%, Extension >=70%), diagnoses top missed questions and dominant wrong distractors, and prepares a 1-click Printable Reteach Sheet.",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_id: { type: "integer", description: "Target exam ID." },
+        exam_name: { type: "string", description: "Target exam title if ID is unknown." },
+      },
+    },
+  },
+  get_principal_executive_digest: {
+    roles: ["admin"],
+    label: "Preparing Principal Executive Digest...",
+    description:
+      "Admin-only (/principal): school-wide executive digest covering total students, pending approvals, active/total exams, class pass-rate rankings, and integrity warning totals.",
+    parameters: { type: "object", properties: {} },
+  },
 };
 
 export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
@@ -572,11 +621,12 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     params_doc: "{teacher_id?: int, teacher_name?: str, full_name?: str, teaching_classes?: str[], class_teacher_of?: str, reset_password?: bool}",
   },
   promote_students: {
-    roles: ["admin"],
+    roles: ["admin", "teacher"],
     reversible: true,
     cautionary: true,
-    description: "Admin-only: bulk promote approved students from one class to the next. Params: {from_class: str, to_class: str, student_ids?: int[]}.",
-    params_doc: "{from_class: str, to_class: str, student_ids?: int[]}",
+    description:
+      "Promote, retain, or graduate student(s) to the next class (Admins: any class; Form Teachers: strictly students in their assigned form class / class_teacher_of). Supports a single student by student_name/student_id or bulk from_class -> to_class (auto-computes next class when to_class is omitted).",
+    params_doc: "{student_id?: int, student_name?: str, from_class?: str, to_class?: str, student_ids?: int[], action?: 'promote'|'retain'|'graduate'}",
   },
   update_school_settings: {
     roles: ["admin"],
@@ -754,8 +804,8 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
     const adminLines = ADMIN_ONLY_CAPABILITY_SUMMARY.map((item) => `  * ${item}`).join("\n");
     rbacRules = [
       "ROLE PERMISSION BOUNDARY (SIGNED-IN AS TEACHER - NOT AN ADMINISTRATOR):",
-      "- You CAN inspect and manage ONLY this teacher's own exams (and unassigned exams in their assigned classes), including starting/stopping single or multiple exams (bulk_toggle_exams), releasing results if allowed by school policy, editing exam settings, adding/renaming/updating/deleting sections, running bulk question edits, duplicating or deleting empty exams they own, auditing/editing/generating questions, running Psychometric Item Doctor, exporting printable exam papers, invigilating live attempts on their exams (pause, resume, approve resume, extend time, reset warnings, force-submit), and viewing analytics, progression, and at-risk students in their assigned classes.",
-      "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access (including Common Entrance, deleting students/teachers, or school-wide settings):",
+      "- You CAN inspect and manage ONLY this teacher's own exams (and unassigned exams in their assigned classes), including starting/stopping single or multiple exams (bulk_toggle_exams), releasing results if allowed by school policy, editing exam settings, adding/renaming/updating/deleting sections, running bulk question edits, duplicating or deleting empty exams they own, auditing/editing/generating questions and parallel Form B sets (generate_parallel_exam_forms), running Psychometric Item Doctor, Exam Integrity Forensics (/forensics), Class Remediation & Printable Reteach Sheets (/remediate), inspecting a student's exact exam script (get_student_exam_script), drafting Parent/Guardian Progress Briefings (/brief-parent using student performance + script data), exporting printable exam papers, invigilating live attempts on their exams (pause, resume, approve resume, extend time, reset warnings, force-submit), viewing analytics, progression, and at-risk students in their assigned classes, AND promoting, retaining, or graduating students in their own assigned Form/Class Teacher class via promote_students.",
+      "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access (including Common Entrance, Principal Executive Digest, deleting students/teachers, promoting students outside this teacher's Form Class, or school-wide settings):",
       adminLines,
       "- If a teacher asks for school-wide totals (e.g. 'how many students are in the whole school'), call get_school_overview first, report ONLY the count for their assigned classes clearly labeled as their assigned-class scope, and state plainly that school-wide totals across all classes require Administrator access.",
       "- NEVER say you will fetch, prepare, or perform an Administrator-only task for a teacher. Refuse clearly on the spot and offer a permitted teacher alternative.",
@@ -872,6 +922,30 @@ function generateExamQuestionsDeclaration(): Record<string, unknown> {
   };
 }
 
+function generateParallelExamFormsDeclaration(): Record<string, unknown> {
+  return {
+    name: "generate_parallel_exam_forms",
+    description:
+      "Generate an isomorphic anti-cheat sibling exam form (e.g. Form B or Form C) from an existing exam: preserves topics, section structure, difficulty, and Bloom's levels while rewriting numbers, contexts, and answer distributions into a review card targeting a brand-new sibling exam (explanations OFF by default).",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_id: { type: "integer", description: "Source exam ID." },
+        exam_name: { type: "string", description: "Source exam title if exam_id is unknown." },
+        form_label: { type: "string", description: "Sibling label such as 'Form B' or 'Form C' (default 'Form B')." },
+        count: {
+          type: "integer",
+          description: "Optional number of questions to generate (1-25; defaults to source exam question count capped at 25).",
+        },
+        include_explanations: {
+          type: "boolean",
+          description: "Default false unless user explicitly requested explanations or Permanent Memory requests them.",
+        },
+      },
+    },
+  };
+}
+
 function finishResponseDeclaration(): Record<string, unknown> {
   return {
     name: "finish_response",
@@ -943,6 +1017,7 @@ export function buildGeminiToolDeclarations(
   decls.push(stageActionDeclaration(role, platform));
   decls.push(editExamQuestionsDeclaration());
   decls.push(generateExamQuestionsDeclaration());
+  decls.push(generateParallelExamFormsDeclaration());
   decls.push(finishResponseDeclaration());
   return decls;
 }
@@ -1576,10 +1651,6 @@ const TEACHER_ADMIN_ONLY_RULES: Array<[RegExp, string]> = [
     "creating, editing, listing, or managing teacher accounts",
   ],
   [
-    /\bpromote\b[^.!?\n]{0,40}\b(?:student|students|class|grade|ss\s*\d|jss\s*\d|primary\s*\d|year\s*\d)\b/i,
-    "promoting students across classes",
-  ],
-  [
     /\b(?:change|update|edit|set|modify|rename)\b[^.!?\n]{0,35}\b(?:school\s+(?:name|settings?|term|session|motto)|academic\s+session|current\s+term|result\s+release\s+policy|max\s+warnings?)\b|\b(?:enable|disable|turn\s+(?:on|off)|toggle)\b[^.!?\n]{0,35}\b(?:online\s+(?:cloud\s+)?portal|teacher\s+portal|student\s+portal)\b/i,
     "updating school settings or Online Portal access",
   ],
@@ -1595,6 +1666,10 @@ const TEACHER_ADMIN_ONLY_RULES: Array<[RegExp, string]> = [
   [/\b(?:clear|delete|wipe|purge)\b[^.!?\n]{0,25}\bwarning\s+logs?\b/i, "clearing school warning logs"],
   [/\b(?:deactivate|reactivate|archive|restore)\b[^.!?\n]{0,35}\bexams?\b/i, "deactivating or reactivating exams"],
   [/\breset\b[^.!?\n]{0,35}\b(?:completed\s+)?(?:exam\s+)?attempts?\b/i, "resetting completed student exam attempts"],
+  [
+    /(?:^|\s)\/principal\b|\bprincipal(?:'s)?\s+(?:executive\s+)?(?:digest|report|briefing)\b/i,
+    "viewing the school-wide Principal Executive Digest",
+  ],
 ];
 
 export function detectTeacherAdminOnlyRequest(message: string): string | null {
@@ -1717,5 +1792,58 @@ export function convertUnaskedHowToNavigate<T extends { action_type?: string; ti
     },
   };
 }
+
+export const PROGRESSION_LADDER: Record<string, string> = {
+  "Primary 1": "Primary 2",
+  "Primary 2": "Primary 3",
+  "Primary 3": "Primary 4",
+  "Primary 4": "Primary 5",
+  "Primary 5": "Primary 6",
+  "Primary 6": "JSS 1",
+  "JSS 1": "JSS 2",
+  "JSS 2": "JSS 3",
+  "JSS 3": "SSS 1",
+  "JS 1": "JS 2",
+  "JS 2": "JS 3",
+  "JS 3": "SS 1",
+  "SS 1": "SS 2",
+  "SS 2": "SS 3",
+  "SS 3": "Graduated",
+  "SSS 1": "SSS 2",
+  "SSS 2": "SSS 3",
+  "SSS 3": "Graduated",
+  "Grade 1": "Grade 2",
+  "Grade 2": "Grade 3",
+  "Grade 3": "Grade 4",
+  "Grade 4": "Grade 5",
+  "Grade 5": "Grade 6",
+  "Grade 6": "Grade 7",
+  "Grade 7": "Grade 8",
+  "Grade 8": "Grade 9",
+  "Grade 9": "Grade 10",
+  "Grade 10": "Grade 11",
+  "Grade 11": "Grade 12",
+  "Grade 12": "Graduated",
+  "Year 7": "Year 8",
+  "Year 8": "Year 9",
+  "Year 9": "Year 10",
+  "Year 10": "Year 11",
+  "Year 11": "Year 12",
+  "Year 12": "Graduated",
+};
+
+export function nextProgressionClass(currentClass: string): string {
+  const cur = String(currentClass || "").trim();
+  if (!cur) return "";
+  if (PROGRESSION_LADDER[cur]) return PROGRESSION_LADDER[cur];
+  const low = cur.toLowerCase();
+  for (const [k, v] of Object.entries(PROGRESSION_LADDER)) {
+    if (k.toLowerCase() === low) return v;
+  }
+  const m = /^([A-Za-z ]+?)\s*(\d+)$/.exec(cur);
+  if (m) return `${m[1].trim()} ${Number(m[2]) + 1}`;
+  return "";
+}
+
 
 

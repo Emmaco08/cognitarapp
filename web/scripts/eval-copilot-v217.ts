@@ -5,11 +5,13 @@
 
 import assert from "node:assert/strict";
 import {
+  nextProgressionClass,
   normalizeFollowupsV2,
   resolveTargetExamFromContext,
 } from "../lib/copilot-schemas";
 import { sanitizeCopilotMarkdown } from "../lib/copilot-agent-prompt";
 import { buildPortalVisualBlocksFromObservations } from "../lib/copilot-edtech";
+import { computeForensicsFromAttempts } from "../lib/copilot-forensics";
 import { runPortalAgentCopilot } from "../lib/ai-agent-copilot";
 import type { PortalActor } from "../lib/copilot-tools";
 
@@ -326,7 +328,193 @@ async function runTask1Checks() {
   console.log("EVAL_COPILOT_V217_TASK1_OK");
 }
 
-runTask1Checks().catch((err) => {
+async function runTask2Checks() {
+  // 1. Progression ladder helper
+  assert.equal(nextProgressionClass("Grade 11"), "Grade 12");
+  assert.equal(nextProgressionClass("Grade 12"), "Graduated");
+  assert.equal(nextProgressionClass("JSS 1"), "JSS 2");
+  assert.equal(nextProgressionClass("JSS 3"), "SSS 1");
+  assert.equal(nextProgressionClass("JS 3"), "SS 1");
+  assert.equal(nextProgressionClass("SS 3"), "Graduated");
+
+  // 2. Forensics pure engine: collusion pairs, rapid guesser, speed anomaly, score spike, cohort < 3
+  const fOut = computeForensicsFromAttempts({
+    examId: 10,
+    examName: "Further Mathematics",
+    examClass: "Grade 11",
+    examDurationMin: 45,
+    attempts: [
+      {
+        student_id: 102,
+        student_name: "Alice Collude",
+        percentage: 20,
+        warnings_count: 1,
+        responses: [
+          { question_id: 1, user_answer: "A", is_correct: false, time_spent: 20 },
+          { question_id: 2, user_answer: "B", is_correct: false, time_spent: 20 },
+          { question_id: 3, user_answer: "C", is_correct: false, time_spent: 20 },
+          { question_id: 4, user_answer: "A", is_correct: false, time_spent: 20 },
+          { question_id: 5, user_answer: "B", is_correct: true, time_spent: 20 },
+        ],
+      },
+      {
+        student_id: 103,
+        student_name: "Bob Collude",
+        percentage: 20,
+        warnings_count: 1,
+        responses: [
+          { question_id: 1, user_answer: "A", is_correct: false, time_spent: 22 },
+          { question_id: 2, user_answer: "B", is_correct: false, time_spent: 22 },
+          { question_id: 3, user_answer: "C", is_correct: false, time_spent: 22 },
+          { question_id: 4, user_answer: "A", is_correct: false, time_spent: 22 },
+          { question_id: 5, user_answer: "B", is_correct: true, time_spent: 22 },
+        ],
+      },
+      {
+        student_id: 104,
+        student_name: "Charlie Guesser",
+        percentage: 20,
+        warnings_count: 0,
+        responses: [
+          { question_id: 1, user_answer: "D", is_correct: false, time_spent: 1 },
+          { question_id: 2, user_answer: "C", is_correct: false, time_spent: 2 },
+          { question_id: 3, user_answer: "D", is_correct: false, time_spent: 1 },
+          { question_id: 4, user_answer: "D", is_correct: false, time_spent: 2 },
+          { question_id: 5, user_answer: "B", is_correct: true, time_spent: 2 },
+        ],
+      },
+      {
+        student_id: 105,
+        student_name: "Diana Speed",
+        percentage: 100,
+        warnings_count: 4,
+        responses: [
+          { question_id: 1, user_answer: "B", is_correct: true, time_spent: 2 },
+          { question_id: 2, user_answer: "A", is_correct: true, time_spent: 2 },
+          { question_id: 3, user_answer: "B", is_correct: true, time_spent: 2 },
+          { question_id: 4, user_answer: "C", is_correct: true, time_spent: 2 },
+          { question_id: 5, user_answer: "B", is_correct: true, time_spent: 2 },
+        ],
+      },
+    ],
+    priorAvgs: { 105: { avg: 45, count: 2 } },
+  });
+  assert.ok(fOut.collusion_pairs.length >= 1, "Expected collusion pair");
+  assert.equal(fOut.collusion_pairs[0].shared_wrong_count, 4);
+  const flaggedByName = Object.fromEntries(fOut.flagged_students.map((f: any) => [f.student_name, f]));
+  assert.ok(flaggedByName["Charlie Guesser"], "Expected rapid guesser flag");
+  assert.ok(flaggedByName["Diana Speed"], "Expected speed/spike flag");
+
+  const smallOut = computeForensicsFromAttempts({
+    examId: 20,
+    examName: "Small Quiz",
+    examClass: "Grade 11",
+    examDurationMin: 20,
+    attempts: [
+      { student_id: 101, student_name: "A", percentage: 80, warnings_count: 0, responses: [] },
+      { student_id: 106, student_name: "B", percentage: 60, warnings_count: 0, responses: [] },
+    ],
+  });
+  assert.deepEqual(smallOut.collusion_pairs, []);
+  assert.ok(Boolean(smallOut.collusion_skipped_reason));
+
+  // 3. Parallel exam forms full stream check (explanations off by default + __new__ target)
+  const formEvents: any[] = [];
+  for await (const ev of runPortalAgentCopilot({
+    actor: teacherActor,
+    message: "/forms Create Form B for CHEMISTRY",
+    pageContext: { page_type: "exams_management" },
+    history: [],
+    pool: [],
+    workingState: {},
+    testOverrides: {
+      buildActorProfile: async () => fakeProfile as any,
+      runReadTool: async (_actor, tool) => {
+        if (tool === "get_exam_questions") {
+          return {
+            exam_id: 10,
+            exam_name: "CHEMISTRY",
+            class: "Grade 11",
+            questions: [
+              { question: "Atomic number of Carbon?", option1: "4", option2: "6", option3: "8", option4: "12", answer: "B" },
+            ],
+          };
+        }
+        return {};
+      },
+      runStep: async () => ({
+        provider: "nvidia" as const,
+        provider_label: "",
+        model: "test",
+        step: {
+          type: "tool_calls" as const,
+          calls: [
+            {
+              call_id: "c1",
+              tool: "generate_parallel_exam_forms",
+              args: { exam_name: "CHEMISTRY", form_label: "Form B", count: 2 },
+            },
+          ],
+        },
+      }),
+      generateQuestions: async () => ({
+        ok: true,
+        provider: "nvidia" as const,
+        questions: [
+          {
+            section: "Section A",
+            question: "What is the atomic number of Oxygen?",
+            option1: "6",
+            option2: "8",
+            option3: "10",
+            option4: "16",
+            answer: "B",
+            answer_detected: true,
+            explanation: "Should be stripped by default.",
+            mandatory: false,
+          },
+          {
+            section: "Section A",
+            question: "What is the atomic number of Nitrogen?",
+            option1: "5",
+            option2: "7",
+            option3: "9",
+            option4: "14",
+            answer: "B",
+            answer_detected: true,
+            explanation: "Should also be stripped.",
+            mandatory: false,
+          },
+        ],
+        errors: [],
+      }),
+    },
+  })) {
+    formEvents.push(ev);
+  }
+  const formDone = formEvents.find((e) => e.event === "done")?.payload;
+  assert.ok(formDone?.ok);
+  assert.equal(formDone.question_patch?.source_mode, "parallel_form");
+  assert.equal(formDone.question_patch?.default_target, "__new__");
+  assert.equal(formDone.question_patch?.requested_new_name, "CHEMISTRY - Form B");
+  assert.equal(formDone.question_patch?.ops?.length, 2);
+  assert.ok(formDone.question_patch.ops.every((o: any) => o.question.explanation === ""));
+
+  // 4. Visual blocks + printable_card harvested from forensics and remediation
+  const fVisuals = buildPortalVisualBlocksFromObservations([
+    { tool: "get_exam_integrity_forensics", result: fOut },
+  ]);
+  assert.ok(fVisuals.some((b: any) => b.type === "kpi_strip"));
+  assert.ok(fVisuals.some((b: any) => b.type === "bar_chart"));
+
+  console.log("EVAL_COPILOT_V217_TASK2_OK");
+}
+
+(async () => {
+  await runTask1Checks();
+  await runTask2Checks();
+})().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+

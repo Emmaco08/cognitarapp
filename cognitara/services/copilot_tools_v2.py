@@ -911,6 +911,50 @@ def run_v2_read_tool(
         out_t.sort(key=lambda x: (-x["exams_created"], -x["questions_authored"], x["full_name"]))
         return {"teachers": out_t, "count": len(out_t)}
 
+    if tool_name == "get_student_exam_script":
+        from cognitara.services.copilot_forensics import run_student_exam_script
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        students = _get_accessible_students(conn, actor)
+        target_stu = None
+        if params.get("student_id"):
+            sid = _require_int(params["student_id"], "student_id")
+            target_stu = next((s for s in students if int(s["id"]) == sid), None)
+        elif params.get("student_name"):
+            q = str(params["student_name"]).strip().lower()
+            exact = [s for s in students if q in (str(s.get("full_name") or "").strip().lower(), str(s.get("username") or "").strip().lower())]
+            if exact:
+                target_stu = exact[0]
+            else:
+                hits = [s for s in students if q in f"{s.get('full_name', '')} {s.get('username', '')}".lower()]
+                if len(hits) == 1:
+                    target_stu = hits[0]
+                elif len(hits) > 1:
+                    names = ", ".join(str(s.get("full_name") or s.get("username")) for s in hits[:5])
+                    raise ValueError(f"Multiple students match '{params['student_name']}': {names}. Specify the full name.")
+        if not target_stu:
+            raise ValueError("Student not found in your accessible classes.")
+        return run_student_exam_script(conn, target_stu, ex)
+
+    if tool_name == "get_exam_integrity_forensics":
+        from cognitara.services.copilot_forensics import run_exam_integrity_forensics
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        return run_exam_integrity_forensics(conn, ex)
+
+    if tool_name == "get_class_remediation_plan":
+        from cognitara.services.copilot_forensics import run_class_remediation_plan
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        return run_class_remediation_plan(conn, ex)
+
+    if tool_name == "get_principal_executive_digest":
+        if actor.role != "admin":
+            raise PermissionError("Principal Executive Digest requires School Administrator access.")
+        from cognitara.services.copilot_forensics import run_principal_executive_digest
+
+        return run_principal_executive_digest(conn)
+
     return None
 
 
@@ -1635,57 +1679,127 @@ def execute_v2_write_action(
         return out
 
     if action_type == "promote_students":
+        from cognitara.services.copilot_schemas import next_progression_class
+
         if undo:
             verify_copilot_undo_payload(secret, actor, "promote_students", undo_payload)
             from_cls = str(undo_payload.get("from_class") or "").strip()
+            prev_status = str(undo_payload.get("prev_status") or "approved").strip() or "approved"
             sids = [int(x) for x in (undo_payload.get("student_ids") or []) if not isinstance(x, bool) and int(x) > 0]
             if sids and from_cls:
                 ph = ",".join("?" for _ in sids)
-                conn.execute(f"UPDATE students SET class = ? WHERE id IN ({ph})", [from_cls] + sids)
+                conn.execute(f"UPDATE students SET class = ?, status = ? WHERE id IN ({ph})", [from_cls, prev_status] + sids)
             _write_audit(conn, actor, f"Undid promoting {len(sids)} student(s) back to '{from_cls}'")
             conn.commit()
             return {"ok": True, "message": f"Restored {len(sids)} student(s) back to '{from_cls}'.", "refresh_hint": "students"}
 
+        # Resolve single student if student_id / student_name supplied
+        raw_sids = list(params.get("student_ids") or []) if isinstance(params.get("student_ids"), list) else []
         from_cls = str(params.get("from_class") or "").strip()[:60]
         to_cls = str(params.get("to_class") or "").strip()[:60]
+        action_kind = str(params.get("action") or "promote").strip().lower()
+        if action_kind not in ("promote", "retain", "graduate"):
+            action_kind = "promote"
+
+        if (params.get("student_id") or params.get("student_name")) and not raw_sids:
+            all_stus = _get_accessible_students(conn, actor)
+            found_stu = None
+            if params.get("student_id"):
+                sid_req = _require_int(params["student_id"], "student_id")
+                found_stu = next((s for s in all_stus if int(s["id"]) == sid_req), None)
+            else:
+                q_stu = str(params.get("student_name") or "").strip().lower()
+                exact = [s for s in all_stus if q_stu in (str(s.get("full_name") or "").strip().lower(), str(s.get("username") or "").strip().lower())]
+                if exact:
+                    found_stu = exact[0]
+                else:
+                    hits = [s for s in all_stus if q_stu in f"{s.get('full_name', '')} {s.get('username', '')}".lower()]
+                    if len(hits) == 1:
+                        found_stu = hits[0]
+                    elif len(hits) > 1:
+                        names = ", ".join(str(s.get("full_name") or s.get("username")) for s in hits[:5])
+                        raise ValueError(f"Multiple students match '{params.get('student_name')}': {names}. Specify the full name.")
+            if not found_stu:
+                raise ValueError("Student not found in your accessible classes.")
+            raw_sids = [int(found_stu["id"])]
+            if not from_cls:
+                from_cls = str(found_stu.get("class") or "").strip()[:60]
+
+        if not from_cls and actor.role == "teacher":
+            t_row = conn.execute("SELECT class_teacher_of FROM teachers WHERE id = ?", (actor.user_id,)).fetchone()
+            if t_row and str(t_row["class_teacher_of"] or "").strip():
+                from_cls = str(t_row["class_teacher_of"]).strip()[:60]
+
+        if actor.role == "teacher":
+            t_row = conn.execute("SELECT class_teacher_of FROM teachers WHERE id = ?", (actor.user_id,)).fetchone()
+            form_cls = str(t_row["class_teacher_of"] or "").strip() if t_row else ""
+            if not form_cls:
+                raise PermissionError(
+                    "You are not currently assigned as a Form/Class Teacher, so promoting students requires their Form Teacher or a School Administrator."
+                )
+            if not from_cls or from_cls.lower() != form_cls.lower():
+                raise PermissionError(
+                    f"You are the Form Teacher for '{form_cls}', not '{from_cls or 'that class'}'. "
+                    f"Only '{from_cls or 'that class'}''s Form Teacher or a School Administrator can promote these students."
+                )
+
+        if action_kind == "graduate":
+            to_cls = "Graduated"
+        elif action_kind == "retain":
+            to_cls = from_cls
+        elif not to_cls or to_cls.lower() in ("next", "next class", "next level"):
+            to_cls = next_progression_class(from_cls)
+
         if not from_cls or not to_cls:
-            raise ValueError("from_class and to_class are required.")
-        if from_cls.lower() == to_cls.lower():
+            raise ValueError("Specify both the student's current class and target next class.")
+        if action_kind == "promote" and from_cls.lower() == to_cls.lower():
             raise ValueError("from_class and to_class must be different classes.")
-        raw_sids = params.get("student_ids") if isinstance(params.get("student_ids"), list) else []
+
         if raw_sids:
             sids = [_require_int(x, "student_id") for x in raw_sids[:200]]
             ph = ",".join("?" for _ in sids)
             rows = conn.execute(
-                f"SELECT id, specialisation FROM students WHERE id IN ({ph}) AND LOWER(class) = LOWER(?) AND (status IS NULL OR status = 'approved')",
+                f"SELECT id, full_name, specialisation FROM students WHERE id IN ({ph}) AND LOWER(class) = LOWER(?) AND (status IS NULL OR status = 'approved')",
                 sids + [from_cls],
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, specialisation FROM students WHERE LOWER(class) = LOWER(?) AND (status IS NULL OR status = 'approved') LIMIT 200",
+                "SELECT id, full_name, specialisation FROM students WHERE LOWER(class) = LOWER(?) AND (status IS NULL OR status = 'approved') LIMIT 200",
                 (from_cls,),
             ).fetchall()
         moved_ids = [int(r["id"]) for r in rows]
         if not moved_ids:
             return {"ok": True, "promoted_count": 0, "message": f"No approved students found in '{from_cls}'.", "refresh_hint": "students"}
         ph = ",".join("?" for _ in moved_ids)
-        conn.execute(f"UPDATE students SET class = ? WHERE id IN ({ph})", [to_cls] + moved_ids)
+        if action_kind == "graduate" or to_cls.lower() == "graduated":
+            conn.execute(f"UPDATE students SET class = 'Graduated', status = 'alumni' WHERE id IN ({ph})", moved_ids)
+        elif action_kind == "promote":
+            conn.execute(f"UPDATE students SET class = ? WHERE id IN ({ph})", [to_cls] + moved_ids)
         if _table_exists(conn, "student_promotions"):
             for r in rows:
                 try:
                     conn.execute(
-                        "INSERT INTO student_promotions (student_id, from_class, to_class, promoted_by, role, promotion_type, specialisation) VALUES (?, ?, ?, ?, ?, 'copilot', ?)",
-                        (int(r["id"]), from_cls, to_cls, actor.username, actor.role, str(r["specialisation"] or "General")),
+                        "INSERT INTO student_promotions (student_id, from_class, to_class, promoted_by, role, promotion_type, specialisation) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (int(r["id"]), from_cls, to_cls, actor.username, actor.role, action_kind, str(r["specialisation"] or "General")),
                     )
                 except Exception:
                     pass
-        _write_audit(conn, actor, f"Promoted {len(moved_ids)} student(s) from '{from_cls}' to '{to_cls}'")
+        if len(rows) == 1:
+            msg_out = f"Promoted **{rows[0]['full_name']}** from '{from_cls}' to '{to_cls}'."
+        else:
+            msg_out = f"Promoted {len(moved_ids)} student(s) from '{from_cls}' to '{to_cls}'."
+        _write_audit(conn, actor, msg_out.replace("**", ""))
         conn.commit()
         return {
             "ok": True,
             "promoted_count": len(moved_ids),
-            "message": f"Promoted {len(moved_ids)} student(s) from '{from_cls}' to '{to_cls}'.",
-            "undo_payload": sign_copilot_undo_payload(secret, actor, "promote_students", {"from_class": from_cls, "to_class": to_cls, "student_ids": moved_ids}),
+            "message": msg_out,
+            "undo_payload": sign_copilot_undo_payload(
+                secret,
+                actor,
+                "promote_students",
+                {"from_class": from_cls, "to_class": to_cls, "student_ids": moved_ids, "prev_status": "approved"},
+            ),
             "refresh_hint": "students",
         }
 
@@ -2716,4 +2830,90 @@ def validate_staged_action_params(
         if p.get("new_name"):
             details.append(f"New copy: {p['new_name']}")
 
+    if action_type == "promote_students":
+        from cognitara.services.copilot_schemas import next_progression_class
+
+        _get_accessible_students = helpers["get_accessible_students"]
+        _require_int = helpers["require_int"]
+
+        raw_sids = list(p.get("student_ids") or []) if isinstance(p.get("student_ids"), list) else []
+        from_cls = str(p.get("from_class") or "").strip()[:60]
+        to_cls = str(p.get("to_class") or "").strip()[:60]
+        action_kind = str(p.get("action") or "promote").strip().lower()
+        if action_kind not in ("promote", "retain", "graduate"):
+            action_kind = "promote"
+        p["action"] = action_kind
+
+        matched_stu_name = ""
+        if (p.get("student_id") or p.get("student_name")) and not raw_sids:
+            all_stus = _get_accessible_students(conn, actor)
+            found_stu = None
+            if p.get("student_id"):
+                sid_req = _require_int(p["student_id"], "student_id")
+                found_stu = next((s for s in all_stus if int(s["id"]) == sid_req), None)
+            else:
+                q_stu = str(p.get("student_name") or "").strip().lower()
+                exact = [
+                    s for s in all_stus
+                    if q_stu in (str(s.get("full_name") or "").strip().lower(), str(s.get("username") or "").strip().lower())
+                ]
+                if exact:
+                    found_stu = exact[0]
+                else:
+                    hits = [
+                        s for s in all_stus
+                        if q_stu in f"{s.get('full_name', '')} {s.get('username', '')}".lower()
+                    ]
+                    if len(hits) == 1:
+                        found_stu = hits[0]
+                    elif len(hits) > 1:
+                        names = ", ".join(str(s.get("full_name") or s.get("username")) for s in hits[:5])
+                        raise ValueError(f"Multiple students match '{p.get('student_name')}': {names}. Specify the full name.")
+            if not found_stu:
+                raise ValueError("Student not found in your accessible classes.")
+            raw_sids = [int(found_stu["id"])]
+            matched_stu_name = str(found_stu.get("full_name") or found_stu.get("username") or "")
+            if not from_cls:
+                from_cls = str(found_stu.get("class") or "").strip()[:60]
+
+        if actor.role == "teacher":
+            t_row = conn.execute("SELECT class_teacher_of FROM teachers WHERE id = ?", (actor.user_id,)).fetchone()
+            form_cls = str(t_row["class_teacher_of"] or "").strip() if t_row else ""
+            if not form_cls:
+                raise PermissionError(
+                    "You are not currently assigned as a Form/Class Teacher, so promoting students requires their Form Teacher or a School Administrator."
+                )
+            if not from_cls:
+                from_cls = form_cls
+            if from_cls.lower() != form_cls.lower():
+                raise PermissionError(
+                    f"You are the Form Teacher for '{form_cls}', not '{from_cls}'. "
+                    f"Only '{from_cls}'s Form Teacher or a School Administrator can promote these students."
+                )
+
+        if action_kind == "graduate":
+            to_cls = "Graduated"
+        elif action_kind == "retain":
+            to_cls = from_cls
+        elif not to_cls or to_cls.lower() in ("next", "next class", "next level"):
+            to_cls = next_progression_class(from_cls)
+
+        if not from_cls or not to_cls:
+            raise ValueError("Specify both the student's current class and target next class.")
+        if action_kind == "promote" and from_cls.lower() == to_cls.lower():
+            raise ValueError("from_class and to_class must be different classes.")
+
+        p["from_class"] = from_cls
+        p["to_class"] = to_cls
+        if raw_sids:
+            p["student_ids"] = [_require_int(x, "student_id") for x in raw_sids[:200]]
+        if matched_stu_name:
+            details.append(f"Student: {matched_stu_name}")
+        elif raw_sids:
+            details.append(f"Students: {len(raw_sids)} selected")
+        else:
+            details.append(f"Scope: All approved students in {from_cls}")
+        details.append(f"Progression: {from_cls} -> {to_cls}")
+
     return p, details
+

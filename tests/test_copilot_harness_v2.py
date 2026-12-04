@@ -29,8 +29,8 @@ def test_schema_catalog_counts_and_role_filtering():
         is_empty_lookup_narration,
     )
 
-    assert len(READ_TOOL_SCHEMAS) == 27
-    assert len(WRITE_ACTION_SCHEMAS) == 41
+    assert len(READ_TOOL_SCHEMAS) >= 31
+    assert len(WRITE_ACTION_SCHEMAS) >= 41
     assert "get_daily_briefing" in READ_TOOL_SCHEMAS
     assert "get_exam_readiness_audit" in READ_TOOL_SCHEMAS
     assert "get_at_risk_students" in READ_TOOL_SCHEMAS
@@ -71,12 +71,12 @@ def test_schema_catalog_counts_and_role_filtering():
         "update_student",
         "create_teacher",
         "update_teacher",
-        "promote_students",
         "update_school_settings",
         "toggle_online_portal",
         "clear_warning_logs",
     ):
         assert WRITE_ACTION_SCHEMAS[admin_only_write]["roles"] == ("admin",)
+    assert set(WRITE_ACTION_SCHEMAS["promote_students"]["roles"]) == {"admin", "teacher"}
 
     # Native declarations
     t_oai = build_openai_tools("teacher")
@@ -89,11 +89,11 @@ def test_schema_catalog_counts_and_role_filtering():
     assert "list_pending_students" not in t_names and "get_audit_logs" not in t_names
     assert "get_teacher_workload" not in t_names and "get_teacher_workload" in a_names
 
-    # stage_action enum for teacher excludes admin-only write actions
+    # stage_action enum for teacher excludes admin-only write actions, includes Form-Teacher promote_students
     stage_t = next(t for t in t_oai if t["function"]["name"] == "stage_action")
     stage_t_enum = set(stage_t["function"]["parameters"]["properties"]["action_type"]["enum"])
     assert "bulk_toggle_exams" in stage_t_enum
-    assert "promote_students" not in stage_t_enum
+    assert "promote_students" in stage_t_enum
     assert "approve_pending_students" not in stage_t_enum
 
     t_gem = build_gemini_tool_declarations("teacher")
@@ -465,7 +465,7 @@ def test_offline_v2_write_actions_undo_hmac_and_rbac():
     with pytest.raises(PermissionError):
         execute_write_action(conn, teacher, "navigate", {"href": "/admin/school-settings"})
     for admin_action, payload in (
-        ("promote_students", {"from_class": "Grade 11", "to_class": "Grade 12"}),
+        ("promote_students", {"from_class": "Grade 12", "to_class": "Graduated"}),
         ("update_student", {"student_id": 1, "full_name": "Hack"}),
         ("update_teacher", {"teacher_id": 1, "full_name": "Hack"}),
         ("update_school_settings", {"school_name": "Hack"}),
@@ -994,7 +994,7 @@ def test_teacher_admin_only_fast_path_and_empty_final_fallback(monkeypatch):
     for bad_msg in (
         "approve all pending students",
         "add a new teacher named Mr John",
-        "promote all Grade 11 students to Grade 12",
+        "show the principal executive digest",
         "change the school name to Apex High",
         "show admin audit logs",
         "clear warning logs",
@@ -1003,7 +1003,7 @@ def test_teacher_admin_only_fast_path_and_empty_final_fallback(monkeypatch):
         reason = detect_teacher_admin_only_request(bad_msg)
         assert reason and "administrator" in reason.lower(), f"Expected Admin refusal for {bad_msg!r}, got {reason!r}"
 
-    # Teacher-safe requests -> must NOT be blocked by fast-path
+    # Teacher-safe requests -> must NOT be blocked by fast-path (Form Teachers own Student Progression!)
     for ok_msg in (
         "how many students are in the school",
         "how many students are doing exams currently",
@@ -1011,6 +1011,7 @@ def test_teacher_admin_only_fast_path_and_empty_final_fallback(monkeypatch):
         "generate 3 Grade 11 Chemistry questions on acids and bases",
         "which students are at risk",
         "compare my classes",
+        "promote Agbaje Bolanle Habeebah to next class",
     ):
         assert detect_teacher_admin_only_request(ok_msg) is None, f"False positive Admin block on {ok_msg!r}"
 

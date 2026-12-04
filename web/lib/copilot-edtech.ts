@@ -384,7 +384,17 @@ export function buildPortalVisualBlocksFromObservations(
     const res = obs.result as Record<string, any>;
     const tool = String(obs.tool || "");
 
-    if (tool === "get_exam_item_doctor" && Array.isArray(res.visual_blocks)) {
+    if (
+      [
+        "get_exam_item_doctor",
+        "get_exam_integrity_forensics",
+        "get_class_remediation_plan",
+        "get_principal_executive_digest",
+        "analyze_syllabus_coverage",
+        "generate_stem_diagram",
+      ].includes(tool) &&
+      Array.isArray(res.visual_blocks)
+    ) {
       for (const b of res.visual_blocks) {
         if (b && typeof b === "object") push(b as Record<string, unknown>);
       }

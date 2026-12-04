@@ -436,6 +436,30 @@ function synthesizeFallbackReply(params: {
         return `Class performance summary:\n\n` + rows.slice(0, 8).map((x: any) => `- **${x.class || x.class_name || x.exam_name || x.name}**: avg **${x.average_percentage ?? x.avg_percentage ?? x.avg_score ?? 0}%**`).join("\n");
       }
     }
+    if (lastGood.tool === "get_student_exam_script") {
+      const st = (r.student || {}) as Record<string, any>;
+      const sname = String(st.full_name || "This student");
+      const ename = String(r.exam_name || "this exam");
+      const missed = Array.isArray(r.missed_questions) ? r.missed_questions : [];
+      return `**${sname}** scored **${Number(r.score || 0)}/${Number(r.total || 0)}** (**${r.percentage ?? 0}%**) on **${ename}** with **${missed.length}** missed question(s).`;
+    }
+    if (lastGood.tool === "get_exam_integrity_forensics") {
+      const ename = String(r.exam_name || "this exam");
+      const pairs = Array.isArray(r.collusion_pairs) ? r.collusion_pairs.length : 0;
+      const flagged = Array.isArray(r.flagged_students) ? r.flagged_students.length : 0;
+      return `Integrity Forensics for **${ename}** (${Number(r.cohort_size || 0)} attempts): **${pairs}** collusion pair(s) and **${flagged}** flagged student(s).`;
+    }
+    if (lastGood.tool === "get_class_remediation_plan") {
+      const ename = String(r.exam_name || "this exam");
+      const tiers = (r.tiers || {}) as Record<string, any>;
+      const nr = Array.isArray(tiers.needs_reteach) ? tiers.needs_reteach.length : 0;
+      const bl = Array.isArray(tiers.borderline) ? tiers.borderline.length : 0;
+      const ex = Array.isArray(tiers.extension) ? tiers.extension.length : 0;
+      return `Remediation plan for **${ename}**: **${nr}** needs reteach, **${bl}** borderline, and **${ex}** extension. A printable reteach sheet is ready below.`;
+    }
+    if (lastGood.tool === "get_principal_executive_digest") {
+      return `School Executive Digest: **${Number(r.total_students || 0)}** student(s), **${Number(r.total_exams || 0)}** exam(s), **${Number(r.total_attempts || 0)}** attempt(s), school average **${r.school_average_percentage ?? 0}%**.`;
+    }
   }
   if (actorProfile && typeof actorProfile === "object" && Number.isFinite(Number(actorProfile.exam_count))) {
     const exCnt = Number(actorProfile.exam_count || 0);
@@ -1019,7 +1043,7 @@ export async function* runPortalAgentCopilot(params: {
     let printableCard: Record<string, unknown> | null = null;
     for (let i = toolObservations.length - 1; i >= 0; i--) {
       const obs = toolObservations[i];
-      if (obs && obs.tool === "export_exam_paper" && !obs.error && obs.result && typeof obs.result === "object") {
+      if (obs && !obs.error && obs.result && typeof obs.result === "object") {
         const pc = (obs.result as Record<string, unknown>).printable_card;
         if (pc && typeof pc === "object") {
           printableCard = pc as Record<string, unknown>;
@@ -1153,6 +1177,124 @@ export async function* runPortalAgentCopilot(params: {
       closing_question: fup.closing_question,
       followup_mode: fup.followup_mode,
       thread_title: normalizeThreadTitle(`${topic} Questions`),
+      tool_trace: trace,
+      question_patch: patchObj,
+      visual_blocks: visualBlocks,
+      printable_card: null,
+      proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      memory_events: memoryEvents,
+      working_state_patch: wsPatchAccum,
+      followups: fup.followups,
+    };
+  };
+
+  const handleGenerateParallelForms = async (spec: {
+    exam_id?: number;
+    exam_name?: string;
+    form_label?: string;
+    count?: number;
+    include_explanations?: boolean;
+  }) => {
+    const formLabel = String(spec.form_label || "Form B").trim().slice(0, 40) || "Form B";
+    let srcData: Record<string, any>;
+    try {
+      srcData = await runReadFn(params.actor, "get_exam_questions", {
+        exam_id: spec.exam_id ?? wsLive.active_exam_id ?? ctx.exam_id,
+        exam_name: spec.exam_name ?? wsLive.active_exam_name ?? ctx.exam_name,
+        limit: 25,
+      });
+    } catch (exc: any) {
+      return { ok: false, message: sanitizeCopilotError(exc?.message || "Could not load source exam questions.") };
+    }
+    const srcName = String(srcData.exam_name || spec.exam_name || "Exam").trim();
+    const srcClass = String(srcData.class || ctx.class_name || "").trim();
+    const srcQs = Array.isArray(srcData.questions) ? srcData.questions : [];
+    const reqCount = spec.count != null
+      ? Math.max(1, Math.min(25, Math.round(Number(spec.count) || 5)))
+      : Math.max(1, Math.min(25, srcQs.length || 5));
+    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories);
+    const sampleStems = srcQs
+      .slice(0, 15)
+      .map((q: any, idx: number) => `${idx + 1}. ${String(q.question || "").slice(0, 160)}`)
+      .join("\n");
+    const parallelInstructions = [
+      `Create ${reqCount} brand-new isomorphic parallel MCQs for '${srcName} - ${formLabel}' matching the exact curriculum level, topic coverage, and difficulty of the source exam below.`,
+      "Change all numbers, scenarios, wording, and distractor positions so NO question copies the source verbatim.",
+      sampleStems ? `Source exam reference items:\n${sampleStems}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const genRes = await genQuestionsFn({
+      pool: params.pool,
+      topic: `${srcName} (${formLabel} parallel version)`,
+      count: reqCount,
+      className: srcClass,
+      subject: srcName,
+      difficulty: "mixed",
+      instructions: parallelInstructions,
+      includeExplanations: incExp,
+      bloomSplit: null,
+    });
+    if (!genRes.ok || !genRes.questions.length) {
+      return {
+        ok: false,
+        message: sanitizeCopilotError(genRes.errors?.[0] || "Could not generate parallel form questions right now."),
+      };
+    }
+    const requestedNewName = `${srcName} - ${formLabel}`.slice(0, 100);
+    const ops = genRes.questions.slice(0, 25).map((q: any) => {
+      const qObj: Record<string, unknown> = {
+        section: String(q.section || "Section A"),
+        question: String(q.question || "").trim(),
+        option1: String(q.option1 || "").trim(),
+        option2: String(q.option2 || "").trim(),
+        option3: String(q.option3 || "").trim(),
+        option4: String(q.option4 || "").trim(),
+        answer: q.answer === "B" || q.answer === "C" || q.answer === "D" ? q.answer : "A",
+        explanation: incExp ? String(q.explanation || "").trim() : "",
+        mandatory: Boolean(q.mandatory),
+      };
+      if (q.bloom_level && ["Remember", "Understand", "Apply", "Analyze"].includes(String(q.bloom_level))) {
+        qObj.bloom_level = String(q.bloom_level);
+      }
+      return { op: "add", question: qObj };
+    });
+    const trace = [...toolTrace, { tool: "generate_parallel_exam_forms", label: `Generated ${ops.length} parallel item(s) for ${requestedNewName}` }];
+    const reply = `Generated **${ops.length}** isomorphic parallel question(s) for **${requestedNewName}** (same blueprint as **${srcName}**, fresh items and shuffled keys). Review them below and click **Create & Add** to save as a separate exam.`;
+    const fup = normalizeFollowupsV2({
+      role: params.actor.role,
+      followupMode: "none",
+      rawFollowups: [],
+      contextHint: "generated",
+      pageContext: { ...ctx, page_type: "questions" },
+      toolTrace: trace,
+      hasPendingCards: true,
+    });
+    const patchObj: Record<string, unknown> = {
+      summary: `Generated ${ops.length} parallel form question(s) for ${requestedNewName}`,
+      ops,
+      source_mode: "parallel_form",
+      target_mode: "live",
+      target_exam_id: null,
+      target_section_id: null,
+      exam_name: "",
+      section_name: "Section A",
+      default_target: "__new__",
+      requested_new_name: requestedNewName,
+      provider: "ai",
+      provider_label: "",
+    };
+    const { visualBlocks } = collectEdtechExtras(patchObj);
+    return {
+      ok: true,
+      mode: "ai",
+      provider: "ai",
+      provider_label: "",
+      reply_markdown: sanitizeCopilotMarkdown(reply),
+      closing_question: fup.closing_question,
+      followup_mode: fup.followup_mode,
+      thread_title: normalizeThreadTitle(`${srcName} ${formLabel}`),
       tool_trace: trace,
       question_patch: patchObj,
       visual_blocks: visualBlocks,
@@ -1335,6 +1477,13 @@ export async function* runPortalAgentCopilot(params: {
       return;
     }
 
+    if (step.type === "generate_parallel_exam_forms") {
+      yield { event: "status", label: "Generating parallel exam form..." };
+      const payload = await handleGenerateParallelForms(step);
+      yield { event: "done", payload };
+      return;
+    }
+
     if (step.type === "delegate_question_copilot") {
       yield { event: "status", label: "Reviewing questions..." };
       const payload = await handleDelegateQuestions(step);
@@ -1349,6 +1498,7 @@ export async function* runPortalAgentCopilot(params: {
       let finishCallArgs: Record<string, unknown> | null = null;
       let delegateCallArgs: Record<string, unknown> | null = null;
       let generateCallArgs: Record<string, unknown> | null = null;
+      let parallelCallArgs: Record<string, unknown> | null = null;
       let madeFreshProgress = false;
       let hadDuplicate = false;
       let ranNewRead = false;
@@ -1369,6 +1519,10 @@ export async function* runPortalAgentCopilot(params: {
         }
         if (tname === "generate_exam_questions") {
           generateCallArgs = targs;
+          continue;
+        }
+        if (tname === "generate_parallel_exam_forms") {
+          parallelCallArgs = targs;
           continue;
         }
 
@@ -1635,6 +1789,8 @@ export async function* runPortalAgentCopilot(params: {
                 "get_exam_readiness_audit",
                 "get_exam_results_summary",
                 "get_exam_item_doctor",
+                "get_exam_integrity_forensics",
+                "get_class_remediation_plan",
                 "export_exam_paper",
               ].includes(tname)
             ) {
@@ -1644,12 +1800,13 @@ export async function* runPortalAgentCopilot(params: {
                 active_section_id: r.section_id,
                 active_section_name: r.section_name || "",
               });
-            } else if (tname === "get_student_performance") {
+            } else if (tname === "get_student_performance" || tname === "get_student_exam_script") {
               const st = r.student && typeof r.student === "object" ? r.student : {};
               await recordWs({
                 active_student_id: st.id ?? r.student_id,
                 active_student_name: st.full_name ?? r.student_name ?? "",
                 active_class: st.class ?? "",
+                ...(r.exam_id ? { active_exam_id: r.exam_id, active_exam_name: r.exam_name || "" } : {}),
               });
             } else if (tname === "list_exams" && Array.isArray(r.exams) && r.exams.length === 1) {
               const exOnly = r.exams[0];
@@ -1671,6 +1828,22 @@ export async function* runPortalAgentCopilot(params: {
           toolObservations.push({ round, call_id: cid, tool: tname, args: targs, error: msg });
           madeFreshProgress = true;
         }
+      }
+
+      if (parallelCallArgs) {
+        yield { event: "status", label: "Generating parallel exam form..." };
+        const payload = await handleGenerateParallelForms({
+          exam_id: parallelCallArgs.exam_id ? Number(parallelCallArgs.exam_id) : undefined,
+          exam_name: parallelCallArgs.exam_name ? String(parallelCallArgs.exam_name) : undefined,
+          form_label: parallelCallArgs.form_label ? String(parallelCallArgs.form_label) : "Form B",
+          count: parallelCallArgs.count != null ? Number(parallelCallArgs.count) : undefined,
+          include_explanations:
+            typeof parallelCallArgs.include_explanations === "boolean"
+              ? parallelCallArgs.include_explanations
+              : undefined,
+        });
+        yield { event: "done", payload };
+        return;
       }
 
       if (generateCallArgs) {
@@ -1712,7 +1885,7 @@ export async function* runPortalAgentCopilot(params: {
         return;
       }
 
-      if (stagedInputCard && !ranNewRead && !generateCallArgs && !delegateCallArgs) {
+      if (stagedInputCard && !ranNewRead && !generateCallArgs && !parallelCallArgs && !delegateCallArgs) {
         const qfIntros: Record<string, string> = {
           create_exam: "Fill in the exam details below and click Create Exam.",
           rename_exam_section: "Choose the section and enter its new name below.",

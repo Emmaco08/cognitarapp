@@ -452,7 +452,14 @@ def build_visual_blocks_from_observations(
         if not isinstance(res, dict):
             continue
 
-        if tool == "get_exam_item_doctor":
+        if tool in (
+            "get_exam_item_doctor",
+            "get_exam_integrity_forensics",
+            "get_class_remediation_plan",
+            "get_principal_executive_digest",
+            "analyze_syllabus_coverage",
+            "generate_stem_diagram",
+        ):
             for b in res.get("visual_blocks") or []:
                 if isinstance(b, dict):
                     _push(b)

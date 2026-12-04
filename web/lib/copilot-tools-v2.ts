@@ -9,7 +9,13 @@ import crypto from "node:crypto";
 import { getSql } from "./db";
 import { finalizePortalAttempt } from "./portal-grading";
 import { hashWerkzeugPassword } from "./werkzeug-password";
-import { WRITE_ACTION_SCHEMAS } from "./copilot-schemas";
+import { WRITE_ACTION_SCHEMAS, nextProgressionClass } from "./copilot-schemas";
+import {
+  runPortalClassRemediationPlan,
+  runPortalExamIntegrityForensics,
+  runPortalPrincipalExecutiveDigest,
+  runPortalStudentExamScript,
+} from "./copilot-forensics";
 import type { PortalActor } from "./copilot-tools";
 
 const UNDO_TTL_SECONDS = 1800;
@@ -768,6 +774,52 @@ export async function runPortalV2ReadTool(
     return { teachers, count: teachers.length };
   }
 
+  if (toolName === "get_student_exam_script") {
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const students = await h.getAccessibleStudents(actor);
+    let targetStu: Record<string, any> | undefined;
+    if (args.student_id) {
+      const sid = Number(args.student_id);
+      targetStu = students.find((s) => Number(s.local_id) === sid);
+    } else if (args.student_name) {
+      const q = String(args.student_name).trim().toLowerCase();
+      targetStu =
+        students.find(
+          (s) =>
+            String(s.full_name || "").trim().toLowerCase() === q ||
+            String(s.username || "").trim().toLowerCase() === q
+        ) || undefined;
+      if (!targetStu) {
+        const hits = students.filter((s) => `${s.full_name || ""} ${s.username || ""}`.toLowerCase().includes(q));
+        if (hits.length === 1) targetStu = hits[0];
+        else if (hits.length > 1) {
+          throw new h.BadRequestError(
+            `Multiple students match '${String(args.student_name)}': ${hits.slice(0, 5).map((s) => s.full_name || s.username).join(", ")}. Specify the full name.`
+          );
+        }
+      }
+    }
+    if (!targetStu) throw new h.BadRequestError("Student not found in your accessible classes.");
+    return runPortalStudentExamScript(actor, targetStu, ex);
+  }
+
+  if (toolName === "get_exam_integrity_forensics") {
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    return runPortalExamIntegrityForensics(actor, ex);
+  }
+
+  if (toolName === "get_class_remediation_plan") {
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    return runPortalClassRemediationPlan(actor, ex);
+  }
+
+  if (toolName === "get_principal_executive_digest") {
+    if (actor.role !== "admin") {
+      throw new h.ForbiddenError("Principal Executive Digest requires School Administrator access.");
+    }
+    return runPortalPrincipalExecutiveDigest(actor);
+  }
+
   return null;
 }
 
@@ -1511,48 +1563,140 @@ export async function executePortalV2WriteAction(
     if (undo) {
       verifyV2UndoPayload(secret, actor, "promote_students", undoPayload, h.ForbiddenError);
       const fromCls = String(undoPayload.from_class || "").trim();
+      const prevStatus = String(undoPayload.prev_status || "approved").trim() || "approved";
       const sids = Array.isArray(undoPayload.student_ids)
         ? undoPayload.student_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
         : [];
       if (sids.length && fromCls) {
         await sql`
-          UPDATE portal_students SET student_class = ${fromCls}, updated_at = NOW()
+          UPDATE portal_students SET student_class = ${fromCls}, status = ${prevStatus}, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ANY(${sids}::int[])
         `;
       }
       await h.audit(`Undid promoting ${sids.length} student(s) back to '${fromCls}'`);
       return { ok: true, message: `Restored ${sids.length} student(s) back to '${fromCls}'.`, refresh_hint: "students" };
     }
-    const fromCls = String(params.from_class || "").trim().slice(0, 60);
-    const toCls = String(params.to_class || "").trim().slice(0, 60);
-    if (!fromCls || !toCls) throw new h.BadRequestError("from_class and to_class are required.");
-    if (fromCls.toLowerCase() === toCls.toLowerCase()) throw new h.BadRequestError("from_class and to_class must be different classes.");
-    const rawSids = Array.isArray(params.student_ids)
+
+    let rawSids = Array.isArray(params.student_ids)
       ? params.student_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 200)
       : [];
-    const updated = rawSids.length
+    let fromCls = String(params.from_class || "").trim().slice(0, 60);
+    let toCls = String(params.to_class || "").trim().slice(0, 60);
+    const rawAction = String(params.action || "promote").trim().toLowerCase();
+    const actionKind = rawAction === "retain" || rawAction === "graduate" ? rawAction : "promote";
+
+    if ((params.student_id || params.student_name) && !rawSids.length) {
+      const allStus = await h.getAccessibleStudents(actor);
+      let found: Record<string, any> | undefined;
+      if (params.student_id) {
+        const sidReq = Number(params.student_id);
+        if (!Number.isInteger(sidReq) || sidReq <= 0) throw new h.BadRequestError("Invalid student_id.");
+        found = allStus.find((s) => Number(s.local_id ?? s.id) === sidReq);
+      } else {
+        const qStu = String(params.student_name || "").trim().toLowerCase();
+        const exact = allStus.filter((s) => {
+          const fn = String(s.full_name || "").trim().toLowerCase();
+          const un = String(s.username || "").trim().toLowerCase();
+          return qStu === fn || qStu === un;
+        });
+        if (exact.length) {
+          found = exact[0];
+        } else {
+          const hits = allStus.filter((s) =>
+            `${s.full_name || ""} ${s.username || ""}`.toLowerCase().includes(qStu)
+          );
+          if (hits.length === 1) {
+            found = hits[0];
+          } else if (hits.length > 1) {
+            const names = hits.slice(0, 5).map((s) => String(s.full_name || s.username)).join(", ");
+            throw new h.BadRequestError(`Multiple students match '${params.student_name}': ${names}. Specify the full name.`);
+          }
+        }
+      }
+      if (!found) throw new h.BadRequestError("Student not found in your accessible classes.");
+      rawSids = [Number(found.local_id ?? found.id)];
+      if (!fromCls) fromCls = String(found.student_class || found.class || "").trim().slice(0, 60);
+    }
+
+    if (actor.role === "teacher") {
+      const tRows = (await sql`
+        SELECT class_teacher_of FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId}
+        LIMIT 1
+      `) as Array<{ class_teacher_of?: string | null }>;
+      const formCls = String(tRows[0]?.class_teacher_of || "").trim();
+      if (!formCls) {
+        throw new h.ForbiddenError(
+          "You are not currently assigned as a Form/Class Teacher, so promoting students requires their Form Teacher or a School Administrator."
+        );
+      }
+      if (!fromCls) fromCls = formCls;
+      if (fromCls.toLowerCase() !== formCls.toLowerCase()) {
+        throw new h.ForbiddenError(
+          `You are the Form Teacher for '${formCls}', not '${fromCls}'. Only '${fromCls}'s Form Teacher or a School Administrator can promote these students.`
+        );
+      }
+    }
+
+    if (actionKind === "graduate") {
+      toCls = "Graduated";
+    } else if (actionKind === "retain") {
+      toCls = fromCls;
+    } else if (!toCls || ["next", "next class", "next level"].includes(toCls.toLowerCase())) {
+      toCls = nextProgressionClass(fromCls);
+    }
+
+    if (!fromCls || !toCls) throw new h.BadRequestError("Specify both the student's current class and target next class.");
+    if (actionKind === "promote" && fromCls.toLowerCase() === toCls.toLowerCase()) {
+      throw new h.BadRequestError("from_class and to_class must be different classes.");
+    }
+
+    const candidates = rawSids.length
       ? ((await sql`
-          UPDATE portal_students SET student_class = ${toCls}, updated_at = NOW()
+          SELECT local_id, full_name FROM portal_students
           WHERE school_id = ${actor.schoolId}::uuid AND LOWER(student_class) = LOWER(${fromCls})
             AND COALESCE(status, 'approved') = 'approved' AND local_id = ANY(${rawSids}::int[])
-          RETURNING local_id
-        `) as any[])
+          LIMIT 200
+        `) as Array<{ local_id: number; full_name: string }>)
       : ((await sql`
-          UPDATE portal_students SET student_class = ${toCls}, updated_at = NOW()
+          SELECT local_id, full_name FROM portal_students
           WHERE school_id = ${actor.schoolId}::uuid AND LOWER(student_class) = LOWER(${fromCls})
             AND COALESCE(status, 'approved') = 'approved'
-          RETURNING local_id
-        `) as any[]);
-    const movedIds = updated.map((r) => Number(r.local_id));
+          LIMIT 200
+        `) as Array<{ local_id: number; full_name: string }>);
+
+    const movedIds = candidates.map((r) => Number(r.local_id));
     if (!movedIds.length) {
       return { ok: true, promoted_count: 0, message: `No approved students found in '${fromCls}'.`, refresh_hint: "students" };
     }
-    await h.audit(`Promoted ${movedIds.length} student(s) from '${fromCls}' to '${toCls}'`);
+
+    if (actionKind === "graduate" || toCls.toLowerCase() === "graduated") {
+      await sql`
+        UPDATE portal_students SET student_class = 'Graduated', status = 'alumni', updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ANY(${movedIds}::int[])
+      `;
+    } else if (actionKind === "promote") {
+      await sql`
+        UPDATE portal_students SET student_class = ${toCls}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ANY(${movedIds}::int[])
+      `;
+    }
+
+    const msgOut =
+      candidates.length === 1
+        ? `Promoted **${candidates[0].full_name}** from '${fromCls}' to '${toCls}'.`
+        : `Promoted ${movedIds.length} student(s) from '${fromCls}' to '${toCls}'.`;
+    await h.audit(msgOut.replace(/\*\*/g, ""));
     return {
       ok: true,
       promoted_count: movedIds.length,
-      message: `Promoted ${movedIds.length} student(s) from '${fromCls}' to '${toCls}'.`,
-      undo_payload: signV2UndoPayload(secret, actor, "promote_students", { from_class: fromCls, to_class: toCls, student_ids: movedIds }),
+      message: msgOut,
+      undo_payload: signV2UndoPayload(secret, actor, "promote_students", {
+        from_class: fromCls,
+        to_class: toCls,
+        student_ids: movedIds,
+        prev_status: "approved",
+      }),
       refresh_hint: "students",
     };
   }
@@ -2493,5 +2637,98 @@ export async function validatePortalV2StagedAction(
     if (p.new_name) details.push(`New copy: ${String(p.new_name)}`);
   }
 
+  if (actionType === "promote_students") {
+    let rawSids = Array.isArray(p.student_ids)
+      ? p.student_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 200)
+      : [];
+    let fromCls = String(p.from_class || "").trim().slice(0, 60);
+    let toCls = String(p.to_class || "").trim().slice(0, 60);
+    const rawAction = String(p.action || "promote").trim().toLowerCase();
+    const actionKind = rawAction === "retain" || rawAction === "graduate" ? rawAction : "promote";
+    p.action = actionKind;
+
+    let matchedStuName = "";
+    if ((p.student_id || p.student_name) && !rawSids.length) {
+      const allStus = await h.getAccessibleStudents(actor);
+      let found: Record<string, any> | undefined;
+      if (p.student_id) {
+        const sidReq = Number(p.student_id);
+        if (!Number.isInteger(sidReq) || sidReq <= 0) throw new h.BadRequestError("Invalid student_id.");
+        found = allStus.find((s) => Number(s.local_id ?? s.id) === sidReq);
+      } else {
+        const qStu = String(p.student_name || "").trim().toLowerCase();
+        const exact = allStus.filter((s) => {
+          const fn = String(s.full_name || "").trim().toLowerCase();
+          const un = String(s.username || "").trim().toLowerCase();
+          return qStu === fn || qStu === un;
+        });
+        if (exact.length) {
+          found = exact[0];
+        } else {
+          const hits = allStus.filter((s) =>
+            `${s.full_name || ""} ${s.username || ""}`.toLowerCase().includes(qStu)
+          );
+          if (hits.length === 1) {
+            found = hits[0];
+          } else if (hits.length > 1) {
+            const names = hits.slice(0, 5).map((s) => String(s.full_name || s.username)).join(", ");
+            throw new h.BadRequestError(`Multiple students match '${p.student_name}': ${names}. Specify the full name.`);
+          }
+        }
+      }
+      if (!found) throw new h.BadRequestError("Student not found in your accessible classes.");
+      rawSids = [Number(found.local_id ?? found.id)];
+      matchedStuName = String(found.full_name || found.username || "");
+      if (!fromCls) fromCls = String(found.student_class || found.class || "").trim().slice(0, 60);
+    }
+
+    if (actor.role === "teacher") {
+      const sql = getSql();
+      const tRows = (await sql`
+        SELECT class_teacher_of FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId}
+        LIMIT 1
+      `) as Array<{ class_teacher_of?: string | null }>;
+      const formCls = String(tRows[0]?.class_teacher_of || "").trim();
+      if (!formCls) {
+        throw new h.ForbiddenError(
+          "You are not currently assigned as a Form/Class Teacher, so promoting students requires their Form Teacher or a School Administrator."
+        );
+      }
+      if (!fromCls) fromCls = formCls;
+      if (fromCls.toLowerCase() !== formCls.toLowerCase()) {
+        throw new h.ForbiddenError(
+          `You are the Form Teacher for '${formCls}', not '${fromCls}'. Only '${fromCls}'s Form Teacher or a School Administrator can promote these students.`
+        );
+      }
+    }
+
+    if (actionKind === "graduate") {
+      toCls = "Graduated";
+    } else if (actionKind === "retain") {
+      toCls = fromCls;
+    } else if (!toCls || ["next", "next class", "next level"].includes(toCls.toLowerCase())) {
+      toCls = nextProgressionClass(fromCls);
+    }
+
+    if (!fromCls || !toCls) throw new h.BadRequestError("Specify both the student's current class and target next class.");
+    if (actionKind === "promote" && fromCls.toLowerCase() === toCls.toLowerCase()) {
+      throw new h.BadRequestError("from_class and to_class must be different classes.");
+    }
+
+    p.from_class = fromCls;
+    p.to_class = toCls;
+    if (rawSids.length) p.student_ids = rawSids;
+    if (matchedStuName) {
+      details.push(`Student: ${matchedStuName}`);
+    } else if (rawSids.length) {
+      details.push(`Students: ${rawSids.length} selected`);
+    } else {
+      details.push(`Scope: All approved students in ${fromCls}`);
+    }
+    details.push(`Progression: ${fromCls} -> ${toCls}`);
+  }
+
   return { params: p, details };
 }
+
