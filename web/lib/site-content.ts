@@ -15,6 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.17.0",
+    date: "December 4, 2026",
+    title: "Teacher & Admin Copilot Perfection, PlanCard Rollback, STEM Diagrams & Clean Topbar",
+    summary:
+      "A major leap in accuracy, teacher empowerment, and visual polish across CogniTara Offline Studio and the Online Cloud Portal: clutter-free Copilot replies with step-by-step How-To guidance and one-tap Yes follow-ups, redesigned Add-Question review cards with KaTeX comprehension passages and 1-tap answer-key switching, Form Teacher student promotion, multi-step PlanCards with automatic rollback and Undo All, monochrome STEM diagrams, Exam Integrity Forensics, tiered Class Remediation Reteach Sheets, School Style Playbooks, Saved Prompts, and a crisp single-row Teacher topbar.",
+    newItems: [
+      "Redesigned Add-Question Review Card: compact destination bar (Adding to: Exam · Section [Change]), linked comprehension passage banner with KaTeX math rendering, full A-D options with 1-tap answer-key switching independent of the inclusion checkbox, inline editor, diagram thumbnails, and sticky action footer.",
+      "Form Teacher Empowerment & Multi-Step PlanCards: Form Teachers can promote, retain, or graduate students scoped strictly to their assigned form class (with Undo), and run 2-to-5 step PlanCards with automatic mid-plan rollback and composite Undo All.",
+      "Monochrome STEM Diagram Engine & 5-Photo Batch Upload: deterministic SVG previews sanitized via strict DOMParser allowlists plus PNG attachment (up to 350 KB) for coordinate graphs, geometry, Venn diagrams, number lines, supply/demand, bar histograms, and series/parallel circuits, alongside 5-photo question extraction with cross-photo stem deduplication.",
+      "Exam Integrity Forensics, Tiered Remediation & Principal Digest: collusion and rapid-guessing scan (/forensics), Class Remediation Reteach Sheets with printable tiered student groups (/remediate), student script inspection, Parent/Guardian progress briefs (/brief-parent), and Principal executive digests (/principal).",
+      "School Style Playbooks & Personal Saved Prompts: school-wide Copilot style rules (Admin-editable, Teacher read-only, always overridden by personal Permanent Memory), personal Saved Prompts in the + popover, and bi-directional Cloud Sync with last-write-wins tombstones.",
+    ],
+    improvedItems: [
+      "Removed redundant per-reply Copilot avatar headers and live-source trace pills for a cleaner reading flow; How-To questions now answer step-by-step first without launching unasked navigation cards, then offer a right-aligned Yes pill above the reply toolbar.",
+      "Rebuilt the Teacher workspace topbar across Desktop 1440, Docked Copilot 1280, and Mobile 390 so every breakpoint shows a single navigation toggle, a non-wrapping profile trigger, and an untruncated breadcrumb. Ships as a fast delta update with unchanged Python runtime ABI (py311-v2).",
+    ],
+    fixedItems: [
+      "Fixed target exam resolution so asking to generate or add questions for a short-named exam (such as Testing) always targets that exact exam instead of drifting to an unrelated subject exam.",
+      "Fixed Quick-Form prompts leaking internal instruction lines or firing redundant follow-ups, and hardened comprehension passage fields, reteach sheet rendering, and multi-tenant Cloud Sync upsert isolation.",
+    ],
+  },
+  {
     version: "v2.16.0",
     date: "December 4, 2026",
     title: "Copilot Perfection, 3-Tier Memory, Generative UI & Deep EdTech Suite",
