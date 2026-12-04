@@ -40,7 +40,13 @@
     photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10.5" r="1.5"/><path d="M21 15l-5-5L5 19"/>',
     file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
     thumbUp: '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>',
+    thumbUpFill: '<path fill="currentColor" stroke="currentColor" stroke-width="1.2" d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>',
     thumbDown: '<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/>',
+    thumbDownFill: '<path fill="currentColor" stroke="currentColor" stroke-width="1.2" d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/>',
+    returnArrow: '<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+    bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
     regen: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
     copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
@@ -49,12 +55,74 @@
     trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
   };
 
+  var DISLIKE_REASONS = [
+    { id: "wrong_answer", label: "Wrong or inaccurate" },
+    { id: "ignored_instructions", label: "Didn't follow instructions" },
+    { id: "forgot_context", label: "Forgot earlier chat" },
+    { id: "tool_action_issue", label: "Wrong exam or action" },
+    { id: "incomplete", label: "Incomplete or cut off" },
+    { id: "formatting_math", label: "Formatting / math issue" },
+  ];
+
+  var LOCAL_TIME_GREETINGS = {
+    early_bird: ["Early bird mode,", "Fresh morning start,", "Up before the bell,", "Good morning,"],
+    morning: ["Good morning,", "Morning focus,", "Ready for today,", "What can I help with,"],
+    afternoon: ["Good afternoon,", "Afternoon check-in,", "How can I help,", "Midday momentum,"],
+    evening: ["Good evening,", "Evening prep,", "Wrapping up today,", "Planning ahead,"],
+    late_night: ["Burning the midnight oil,", "Late-night prep,", "Quiet hours focus,", "Still at it,"],
+  };
+
+  function getLocalGreetingLead(rotIdx) {
+    var h = new Date().getHours();
+    var bucket = h >= 4 && h <= 7 ? "early_bird" : h >= 8 && h <= 11 ? "morning" : h >= 12 && h <= 16 ? "afternoon" : h >= 17 && h <= 20 ? "evening" : "late_night";
+    var list = LOCAL_TIME_GREETINGS[bucket] || LOCAL_TIME_GREETINGS.morning;
+    return list[Math.abs(Number(rotIdx || 0)) % list.length];
+  }
+
+  function greetingEndPunct(lead) {
+    var s = String(lead || "").trim();
+    if (/^(what|how|ready|need|where|which|shall|want)\b/i.test(s)) return "?";
+    return "";
+  }
+
+  function normalizeTurnFollowups(rawFollowups, rawMode) {
+    var list = Array.isArray(rawFollowups) ? rawFollowups : [];
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var lbl = "";
+      var prm = "";
+      if (item && typeof item === "object") {
+        lbl = String(item.label || item.text || item.prompt || "").trim();
+        prm = String(item.prompt || item.label || "").trim();
+      } else {
+        lbl = String(item || "").trim();
+        prm = lbl;
+      }
+      if (!lbl) continue;
+      var key = lbl.toLowerCase();
+      if (seen[key]) continue;
+      seen[key] = true;
+      out.push({ label: lbl, prompt: prm || lbl });
+      if (out.length >= 2) break;
+    }
+    var m = String(rawMode || "").trim().toLowerCase();
+    if (m !== "cards" && m !== "yes_no" && m !== "none") {
+      m = out.length ? "cards" : "none";
+    }
+    if (!out.length) m = "none";
+    if (m === "yes_no" && out.length > 1) out = out.slice(0, 1);
+    return { mode: m, items: out };
+  }
+
   function icoSvg(name, cls) {
+    var key = ICONS[name] ? name : "spark";
     return (
       '<svg class="ct-cop-ico' +
       (cls ? " " + cls : "") +
       '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      (ICONS[name] || "") +
+      (ICONS[key] || "") +
       "</svg>"
     );
   }
@@ -706,6 +774,10 @@
     threadId: null,
     profile: null,
     profileLoaded: false,
+    welcome: null,
+    welcomeRot: 0,
+    welcomeLoading: false,
+    welcomePageKey: "",
     pendingAttachments: [],
     uploading: false,
     dragging: false,
@@ -912,6 +984,37 @@
     }
   }
 
+  async function loadWelcomePersonalization(forceRefresh) {
+    var ctx = getActiveContextPayload();
+    var pKey = String(ctx.page_type || "dashboard") + ":" + String(ctx.exam_id || "");
+    if (!forceRefresh && state.welcome && state.welcomePageKey === pKey) return;
+    if (state.welcomeLoading && !forceRefresh) return;
+    state.welcomeLoading = true;
+    try {
+      var localHour = new Date().getHours();
+      var qs = [
+        "local_hour=" + encodeURIComponent(String(localHour)),
+        "page_type=" + encodeURIComponent(String(ctx.page_type || "dashboard")),
+      ];
+      if (ctx.exam_id) qs.push("exam_id=" + encodeURIComponent(String(ctx.exam_id)));
+      if (forceRefresh) qs.push("refresh=1");
+      var res = await window.fetch("/api/copilot/welcome?" + qs.join("&"), { credentials: "same-origin" });
+      var data = await res.json().catch(function () { return null; });
+      if (res.ok && data && data.ok) {
+        state.welcome = {
+          greeting_lead: String(data.greeting_lead || "").trim(),
+          greeting_name: String(data.greeting_name || "").trim(),
+          starters: Array.isArray(data.starters) ? data.starters.slice(0, 4) : [],
+          source: data.source || "local",
+        };
+        state.welcomePageKey = pKey;
+        if (state.open && !state.turns.length) renderPane(false);
+      }
+    } catch (e) {} finally {
+      state.welcomeLoading = false;
+    }
+  }
+
   async function openHistoryThread(tid) {
     if (!tid) return;
     stopSpeaking();
@@ -931,6 +1034,9 @@
         var tidNum = ++state.seq;
         var patchObj = m.patch || null;
         var pState = patchObj && patchObj.persisted_state ? patchObj.persisted_state : "readonly";
+        var normF = normalizeTurnFollowups(m.followups, m.followup_mode);
+        var reasons = Array.isArray(m.feedback_reasons) ? m.feedback_reasons.slice() : [];
+        var fbComment = String(m.feedback_comment || "");
         return {
           id: tidNum,
           messageId: m.id,
@@ -945,10 +1051,16 @@
           patchState: pState,
           doneMsg: (patchObj && patchObj.persisted_message) || "",
           actions: (Array.isArray(m.actions) ? m.actions : []).map(function (a) {
-            return Object.assign({ state: a.persisted_state || "readonly", resultMsg: a.persisted_message || "" }, a);
+            return Object.assign({ state: a.persisted_state || "readonly", resultMsg: a.persisted_message || "", resultMeta: a.result_meta || null }, a);
           }),
-          followups: Array.isArray(m.followups) ? m.followups.slice(0, 3) : [],
+          followup_mode: normF.mode,
+          followups: normF.items,
           feedback: m.feedback || "",
+          feedbackReasons: reasons,
+          feedbackComment: fbComment,
+          fbFormOpen: false,
+          fbSubmitted: m.feedback === "down",
+          fbSending: false,
           historical: true,
         };
       });
@@ -1207,7 +1319,7 @@
       '    <div id="ctCopAttStrip"></div>' +
       '    <div class="ct-cop-capsule">' +
       '      <button type="button" class="ct-cop-plusbtn" data-cop-act="pop" title="Attach photo, file, or smart workflow" aria-label="Attach or smart workflows">' + icoSvg("plus") + "</button>" +
-      '      <textarea id="ctCopInput" class="ct-cop-composer__input" rows="1" placeholder="Ask Copilot anything, or type / for commands..." aria-label="Message Copilot"></textarea>' +
+      '      <textarea id="ctCopInput" class="ct-cop-composer__input" rows="1" placeholder="Ask Copilot" aria-label="Message Copilot"></textarea>' +
       '      <button type="button" id="ctCopSendBtn" class="ct-cop-send" data-cop-act="send" aria-label="Send message">' + icoSvg("send") + "</button>" +
       "    </div>" +
       '    <p class="ct-cop-disclaimer">Copilot can make mistakes. Actions wait for your confirmation.</p>' +
@@ -1462,22 +1574,54 @@
     );
   }
 
+  function getTargetExamOptionsForPatch(qp) {
+    var exams = ((state.profile && state.profile.accessible_exams) || []).slice();
+    if (qp && qp.target_exam_id) {
+      var hasTgt = exams.some(function (e) { return String(e.id) === String(qp.target_exam_id); });
+      if (!hasTgt) {
+        exams.unshift({
+          id: qp.target_exam_id,
+          name: qp.exam_name || ("Exam #" + qp.target_exam_id),
+          class_name: qp.class_name || "",
+          sections: qp.target_section_id
+            ? [{ id: qp.target_section_id, name: qp.section_name || "Section A" }]
+            : [{ id: "", name: qp.section_name || "Section A" }],
+        });
+      }
+    }
+    return exams;
+  }
+
   function ensureTargetSelection(turn) {
     var qp = turn.question_patch;
     if (!qp || !isUploadAddPatch(qp)) return;
     if (turn.targetChoice) return;
-    var exams = (state.profile && state.profile.accessible_exams) || [];
+    var exams = getTargetExamOptionsForPatch(qp);
+    var defaultClass = (state.profile && state.profile.assigned_classes && state.profile.assigned_classes[0]) || "SS 1";
+    var defaultSubj = (state.profile && state.profile.subjects && state.profile.subjects[0]) || "General";
+
+    if (qp.default_target === "__new__") {
+      turn.targetChoice = {
+        examId: "__new__",
+        sectionId: "",
+        newName: String(qp.requested_new_name || "").trim(),
+        newClass: defaultClass,
+        newDuration: "45",
+        newSubject: defaultSubj,
+        userEdited: false,
+      };
+      return;
+    }
+
     var defaultExamId = qp.target_exam_id ? String(qp.target_exam_id) : (exams[0] ? String(exams[0].id) : "__new__");
     var foundEx = exams.find(function (e) { return String(e.id) === defaultExamId; });
     var defaultSecId = qp.target_section_id
       ? String(qp.target_section_id)
       : (foundEx && foundEx.sections && foundEx.sections[0] ? String(foundEx.sections[0].id) : "");
-    var defaultClass = (state.profile && state.profile.assigned_classes && state.profile.assigned_classes[0]) || "SS 1";
-    var defaultSubj = (state.profile && state.profile.subjects && state.profile.subjects[0]) || "General";
     turn.targetChoice = {
-      examId: foundEx ? String(foundEx.id) : "__new__",
+      examId: foundEx ? String(foundEx.id) : (qp.target_exam_id ? String(qp.target_exam_id) : "__new__"),
       sectionId: defaultSecId,
-      newName: "",
+      newName: String(qp.requested_new_name || "").trim(),
       newClass: defaultClass,
       newDuration: "45",
       newSubject: defaultSubj,
@@ -1490,7 +1634,7 @@
     if (!isUploadAddPatch(qp)) return "";
     ensureTargetSelection(turn);
     var tc = turn.targetChoice;
-    var exams = (state.profile && state.profile.accessible_exams) || [];
+    var exams = getTargetExamOptionsForPatch(qp);
     var selectedExam = exams.find(function (e) { return String(e.id) === tc.examId; });
     var sections = (selectedExam && selectedExam.sections) || [];
     var classOpts = ((state.profile && (state.profile.assigned_classes && state.profile.assigned_classes.length ? state.profile.assigned_classes : state.profile.available_classes)) || []);
@@ -1751,17 +1895,65 @@
     return out.join("");
   }
 
-  /* ---- Gemini Reply Action Toolbar ---- */
+  /* ---- Gemini 2-Mode Follow-Ups (Rendered ABOVE Toolbar, Max 2) ---- */
+  function renderFollowupsAboveToolbarHtml(t, isLast) {
+    if (!isLast) return "";
+    var norm = normalizeTurnFollowups(t.followups, t.followup_mode);
+    var items = norm.items;
+    var mode = norm.mode;
+    var html = [];
+    if (mode === "yes_no" && items.length) {
+      if (t.closing_question) {
+        html.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
+      }
+      var f0 = items[0];
+      html.push(
+        '<div class="ct-cop-fup-yesno">' +
+        '<button type="button" class="ct-cop-fup-pill" data-cop-prompt="' + escHtml(f0.prompt) + '">' +
+        '<span class="ct-cop-fup-pill__arr">' + icoSvg("returnArrow", "ct-cop-ico--sm") + "</span>" +
+        "<span>" + escHtml(f0.label || "Yes") + "</span>" +
+        "</button></div>"
+      );
+      return html.join("");
+    }
+    if (t.closing_question) {
+      html.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
+    }
+    if (mode === "cards" && items.length) {
+      var gridCls = items.length === 1 ? "ct-cop-fup-cards ct-cop-fup-cards--single" : "ct-cop-fup-cards";
+      html.push(
+        '<div class="ct-cop-fup-block">' +
+        '<div class="ct-cop-fup-head">To explore this further:</div>' +
+        '<div class="' + gridCls + '">' +
+        items.map(function (f) {
+          return (
+            '<button type="button" class="ct-cop-fup-card" data-cop-prompt="' + escHtml(f.prompt) + '">' +
+            '<span class="ct-cop-fup-card__txt">' + escHtml(f.label) + "</span>" +
+            '<span class="ct-cop-fup-card__arr">' + icoSvg("returnArrow", "ct-cop-ico--sm") + "</span>" +
+            "</button>"
+          );
+        }).join("") +
+        "</div></div>"
+      );
+    }
+    return html.join("");
+  }
+
+  /* ---- Gemini Reply Action Toolbar (Obvious Active Thumbs Pill) ---- */
   function renderToolbarHtml(t) {
     if (t.status !== "ready" || !t.reply_markdown) return "";
     var hasTable = Boolean(extractMarkdownTablesCsv(t.reply_markdown));
     var exportOpen = state.exportTurnId === t.id;
     var copied = state.copiedTurnId === t.id;
     var speaking = state.speakingTurnId === t.id;
+    var isUp = t.feedback === "up";
+    var isDown = t.feedback === "down";
     return (
       '<div class="ct-cop-toolbar" role="toolbar" aria-label="Reply actions">' +
-      '  <button type="button" class="ct-cop-tbtn" data-cop-act="fb-up" data-turn="' + t.id + '" data-active="' + (t.feedback === "up" ? "true" : "false") + '" title="Good response" aria-label="Good response">' + icoSvg("thumbUp", "ct-cop-ico--sm") + "</button>" +
-      '  <button type="button" class="ct-cop-tbtn" data-cop-act="fb-down" data-turn="' + t.id + '" data-active="' + (t.feedback === "down" ? "true" : "false") + '" title="Bad response" aria-label="Bad response">' + icoSvg("thumbDown", "ct-cop-ico--sm") + "</button>" +
+      '  <button type="button" class="ct-cop-tbtn ct-cop-tbtn--fb" data-cop-act="fb-up" data-turn="' + t.id + '" data-active="' + (isUp ? "true" : "false") + '" aria-pressed="' + (isUp ? "true" : "false") + '" title="' + (isUp ? "Marked helpful" : "Good response") + '" aria-label="Good response">' +
+      icoSvg(isUp ? "thumbUpFill" : "thumbUp", "ct-cop-ico--sm") + '<span class="ct-cop-tbtn__lbl">Helpful</span></button>' +
+      '  <button type="button" class="ct-cop-tbtn ct-cop-tbtn--fb" data-cop-act="fb-down" data-turn="' + t.id + '" data-active="' + (isDown ? "true" : "false") + '" aria-pressed="' + (isDown ? "true" : "false") + '" title="' + (isDown ? "Marked disliked" : "Bad response") + '" aria-label="Bad response">' +
+      icoSvg(isDown ? "thumbDownFill" : "thumbDown", "ct-cop-ico--sm") + '<span class="ct-cop-tbtn__lbl">Disliked</span></button>' +
       '  <button type="button" class="ct-cop-tbtn" data-cop-act="regen" data-turn="' + t.id + '"' + (state.busy ? " disabled" : "") + ' title="Regenerate response" aria-label="Regenerate response">' + icoSvg("regen", "ct-cop-ico--sm") + "</button>" +
       '  <button type="button" class="ct-cop-tbtn" data-cop-act="copy" data-turn="' + t.id + '" data-active="' + (copied ? "true" : "false") + '" title="' + (copied ? "Copied" : "Copy response") + '" aria-label="Copy response">' + icoSvg(copied ? "check" : "copy", "ct-cop-ico--sm") + "</button>" +
       '  <button type="button" class="ct-cop-tbtn" data-cop-act="export-menu" data-turn="' + t.id + '" data-active="' + (exportOpen ? "true" : "false") + '" title="Export reply" aria-label="Export reply">' + icoSvg("download", "ct-cop-ico--sm") + "</button>" +
@@ -1774,6 +1966,45 @@
           (hasTable ? '  <button type="button" class="ct-cop-pop__item" data-cop-act="export-csv" data-turn="' + t.id + '">' + icoSvg("chart", "ct-cop-ico--sm") + "<span>Download Table (.csv)</span></button>" : "") +
           "</div>"
         : "") +
+      "</div>"
+    );
+  }
+
+  function renderDislikeFeedbackBoxHtml(t) {
+    if (t.status !== "ready" || t.feedback !== "down") return "";
+    var selectedReasons = Array.isArray(t.feedbackReasons) ? t.feedbackReasons : [];
+    var comment = String(t.feedbackComment || "");
+    if (!t.fbFormOpen) {
+      return (
+        '<div class="ct-cop-fbstatus">' +
+        '<span>Feedback sent to CogniTara.</span>' +
+        '<button type="button" class="ct-cop-fbstatus__edit" data-cop-act="fb-edit" data-turn="' + t.id + '">Edit reason</button>' +
+        "</div>"
+      );
+    }
+    var chipsHtml = DISLIKE_REASONS.map(function (r) {
+      var on = selectedReasons.indexOf(r.id) !== -1;
+      return (
+        '<button type="button" class="ct-cop-fbchip" data-cop-act="fb-reason" data-turn="' + t.id + '" data-reason="' + escHtml(r.id) + '" data-selected="' + (on ? "true" : "false") + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+        escHtml(r.label) +
+        "</button>"
+      );
+    }).join("");
+    return (
+      '<div class="ct-cop-fbcard" role="region" aria-label="Optional dislike feedback">' +
+      '  <div class="ct-cop-fbcard__head">' +
+      '    <span class="ct-cop-fbcard__title">What went wrong? (optional)</span>' +
+      '    <button type="button" class="ct-cop-fbcard__close" data-cop-act="fb-skip" data-turn="' + t.id + '" aria-label="Close feedback prompt">' + icoSvg("close", "ct-cop-ico--sm") + "</button>" +
+      "  </div>" +
+      '  <div class="ct-cop-fbchips">' + chipsHtml + "</div>" +
+      '  <textarea class="ct-cop-fbcard__input" data-cop-fb-comment="1" data-turn="' + t.id + '" maxlength="600" placeholder="Add details so CogniTara can improve this (optional)...">' + escHtml(comment) + "</textarea>" +
+      '  <div class="ct-cop-fbcard__foot">' +
+      '    <span class="ct-cop-fbcard__hint">Sent to CogniTara team</span>' +
+      '    <div class="ct-cop-fbcard__acts">' +
+      '      <button type="button" class="ct-cop-fbcard__btn" data-cop-act="fb-skip" data-turn="' + t.id + '">Skip</button>' +
+      '      <button type="button" class="ct-cop-fbcard__btn ct-cop-fbcard__btn--primary" data-cop-act="fb-submit" data-turn="' + t.id + '"' + (t.fbSending ? " disabled" : "") + ">" + (t.fbSending ? "Sending..." : "Send feedback") + "</button>" +
+      "    </div>" +
+      "  </div>" +
       "</div>"
     );
   }
@@ -1891,22 +2122,9 @@
       if (!t.streaming) {
         parts.push(renderQuestionPatchHtml(t));
         parts.push(renderActionsHtml(t));
-        if (t.closing_question) {
-          parts.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
-        }
+        parts.push(renderFollowupsAboveToolbarHtml(t, isLast));
         parts.push(renderToolbarHtml(t));
-        if (isLast && t.followups && t.followups.length) {
-          parts.push(
-            '<div class="ct-cop-followups--gemini">' +
-            t.followups.slice(0, 3).map(function (f) {
-              return (
-                '<button type="button" class="ct-cop-followup--reply" data-cop-prompt="' + escHtml(f) + '">' +
-                '<span class="ct-cop-followup__arr" aria-hidden="true">&#8627;</span><span>' + escHtml(f) + "</span></button>"
-              );
-            }).join("") +
-            "</div>"
-          );
-        }
+        parts.push(renderDislikeFeedbackBoxHtml(t));
       }
     }
     parts.push("</div></div>");
@@ -1933,11 +2151,16 @@
       wideBtn.title = state.wide ? "Compact panel" : "Expand panel";
     }
 
+    var activeStarters = (state.welcome && Array.isArray(state.welcome.starters) && state.welcome.starters.length)
+      ? state.welcome.starters.map(function (s) {
+          return { ico: s.icon || s.ico || "spark", label: s.label, prompt: s.prompt || s.label };
+        })
+      : getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
+
     var popHost = rootEl.querySelector("#ctCopPopHost");
     if (popHost) {
       if (state.popOpen) {
         var workflowsPop = getSmartWorkflowsForRole(meta.role);
-        var startersPop = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
         popHost.innerHTML =
           '<div class="ct-cop-pop" role="menu">' +
           '<div class="ct-cop-pop__group">Attach</div>' +
@@ -1951,7 +2174,7 @@
           }).join("") +
           '<div class="ct-cop-pop__div"></div>' +
           '<div class="ct-cop-pop__group">Quick prompts</div>' +
-          startersPop.map(function (st) {
+          activeStarters.map(function (st) {
             return '<button type="button" class="ct-cop-pop__item" data-cop-prompt="' + escHtml(st.prompt) + '">' + icoSvg(st.ico, "ct-cop-ico--sm") + "<span>" + escHtml(st.label) + "</span></button>";
           }).join("") +
           "</div>";
@@ -1969,10 +2192,11 @@
     }
 
     if (!state.turns.length) {
-      var starters = getContextStarters(meta.role, ctx.page_type, Boolean(getActiveBinding()));
       var heroState = state.busy ? "thinking" : "idle";
-      var greetWords = "What can I help with,".split(" ");
-      var subText = buildProfileSubtitle();
+      var rawLead = (state.welcome && state.welcome.greeting_lead) || getLocalGreetingLead(state.welcomeRot);
+      var greetWords = String(rawLead).trim().split(/\s+/).filter(Boolean);
+      var greetName = (state.welcome && state.welcome.greeting_name) || meta.firstName;
+      var endPunct = greetingEndPunct(rawLead);
       var emptyHtml =
         '<div class="ct-cop-empty">' +
         '<div class="ct-cop-hero-orb" data-state="' + heroState + '">' +
@@ -1982,10 +2206,9 @@
         greetWords.map(function (w, wi) {
           return '<span class="ct-cop-greet__w" style="--i:' + wi + '">' + escHtml(w) + (wi < greetWords.length - 1 ? " " : "") + "</span>";
         }).join("") +
-        '<span class="ct-cop-greet__name"><span class="ct-cop-greet__name-txt">' + escHtml(meta.firstName) + "?</span></span></h3>" +
-        '<p class="ct-cop-greet__sub">' + escHtml(subText) + "</p>" +
+        '<span class="ct-cop-greet__name"><span class="ct-cop-greet__name-txt">' + escHtml(greetName) + escHtml(endPunct) + "</span></span></h3>" +
         '<div class="ct-cop-starters">' +
-        starters.map(function (st, si) {
+        activeStarters.map(function (st, si) {
           return (
             '<button type="button" class="ct-cop-starter" style="--i:' + si + '" data-cop-prompt="' + escHtml(st.prompt) + '">' +
             '<span class="ct-cop-starter__ico">' + icoSvg(st.ico) + "</span><span>" + escHtml(st.label) +
@@ -2057,10 +2280,29 @@
 
     var history = state.turns
       .filter(function (t) { return t.status === "ready" && (!regenTurn || t.id !== regenTurn.id); })
-      .slice(-5)
+      .slice(-10)
       .reduce(function (acc, t) {
         acc.push({ role: "user", content: t.prompt });
-        if (t.reply_markdown) acc.push({ role: "assistant", content: t.reply_markdown });
+        var replyParts = [];
+        if (t.reply_markdown) replyParts.push(String(t.reply_markdown).slice(0, 900));
+        (t.actions || []).forEach(function (a) {
+          if (a && (a.state === "done" || a.state === "applied")) {
+            var meta = a.resultMeta || a.result_meta || {};
+            if ((a.action_type === "create_exam" || a.action_type === "duplicate_exam") && meta.created_exam_name) {
+              var idPart = meta.created_exam_id
+                ? " (ID " + meta.created_exam_id + ", " + (meta.created_section_name || "Section A") + ")"
+                : " (" + (meta.created_section_name || "Section A") + ")";
+              var verb = a.action_type === "create_exam" ? "Created exam" : "Duplicated exam as";
+              replyParts.push("[Completed action: " + a.action_type + " -> " + verb + " '" + meta.created_exam_name + "'" + idPart + "]");
+            } else if (a.resultMsg) {
+              replyParts.push("[Completed action: " + (a.action_type || "action") + " -> " + a.resultMsg + "]");
+            }
+          }
+        });
+        if (t.question_patch && t.patchState === "applied" && t.doneMsg) {
+          replyParts.push("[Applied questions: " + t.doneMsg + "]");
+        }
+        if (replyParts.length) acc.push({ role: "assistant", content: replyParts.join("\n").slice(0, 1400) });
         return acc;
       }, []);
 
@@ -2077,8 +2319,14 @@
       turn.tool_trace = [];
       turn.question_patch = null;
       turn.actions = [];
+      turn.followup_mode = "none";
       turn.followups = [];
       turn.feedback = "";
+      turn.feedbackReasons = [];
+      turn.feedbackComment = "";
+      turn.fbFormOpen = false;
+      turn.fbSubmitted = false;
+      turn.fbSending = false;
       turn.error = "";
       turn.historical = false;
     } else {
@@ -2099,8 +2347,14 @@
         selected: [],
         patchState: "pending",
         actions: [],
+        followup_mode: "none",
         followups: [],
         feedback: "",
+        feedbackReasons: [],
+        feedbackComment: "",
+        fbFormOpen: false,
+        fbSubmitted: false,
+        fbSending: false,
         error: "",
         historical: false,
       };
@@ -2186,12 +2440,24 @@
       turn.reply_markdown = finalPayload.reply_markdown || "";
       turn.closing_question = finalPayload.closing_question || "";
       turn.tool_trace = finalPayload.tool_trace || [];
-      turn.followups = (finalPayload.followups || []).slice(0, 3);
+      var normF = normalizeTurnFollowups(finalPayload.followups, finalPayload.followup_mode);
+      turn.followup_mode = normF.mode;
+      turn.followups = normF.items;
       turn.actions = (finalPayload.proposed_actions || []).map(function (a) {
         return Object.assign({ state: "pending" }, a);
       });
       if (finalPayload.thread_id) state.threadId = finalPayload.thread_id;
       if (finalPayload.message_id) turn.messageId = finalPayload.message_id;
+      if (finalPayload.thread_id && finalPayload.thread_title) {
+        var foundTh = false;
+        (state.threads || []).forEach(function (th) {
+          if (th && th.id === finalPayload.thread_id) {
+            th.title = finalPayload.thread_title;
+            foundTh = true;
+          }
+        });
+        if (foundTh) renderHistoryPanel();
+      }
       if (finalPayload.question_patch) {
         turn.question_patch = finalPayload.question_patch;
         turn.selected = (finalPayload.question_patch.ops || []).map(function () { return true; });
@@ -2246,19 +2512,54 @@
     }).catch(function () {});
   }
 
-  async function submitFeedback(turn, val) {
-    if (!turn) return;
-    var next = turn.feedback === val ? "" : val;
-    turn.feedback = next;
-    renderPane(false);
-    if (!turn.messageId) return;
+  async function postFeedbackToServer(turn) {
+    if (!turn || !turn.messageId) return;
+    var ctx = getActiveContextPayload();
     try {
       await window.fetch("/api/copilot/feedback", {
         method: "POST",
         headers: csrfHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ message_id: turn.messageId, feedback: next }),
+        body: JSON.stringify({
+          message_id: turn.messageId,
+          feedback: turn.feedback || "",
+          reasons: turn.feedback === "down" ? (turn.feedbackReasons || []) : [],
+          comment: turn.feedback === "down" ? String(turn.feedbackComment || "") : "",
+          page_type: ctx.page_type || "dashboard",
+        }),
       });
     } catch (e) {}
+  }
+
+  async function submitFeedback(turn, val) {
+    if (!turn) return;
+    var next = turn.feedback === val ? "" : val;
+    turn.feedback = next;
+    if (next === "down") {
+      turn.fbFormOpen = true;
+      turn.fbSubmitted = false;
+      turn.fbSending = false;
+    } else {
+      turn.fbFormOpen = false;
+      turn.fbSubmitted = false;
+      turn.fbSending = false;
+      turn.feedbackReasons = [];
+      turn.feedbackComment = "";
+    }
+    renderPane(next === "down");
+    await postFeedbackToServer(turn);
+    if (next === "up") showToast("Marked helpful. Thanks!", "ok");
+  }
+
+  async function submitDislikeDetails(turn) {
+    if (!turn || turn.feedback !== "down") return;
+    turn.fbSending = true;
+    renderPane(false);
+    await postFeedbackToServer(turn);
+    turn.fbSending = false;
+    turn.fbFormOpen = false;
+    turn.fbSubmitted = true;
+    renderPane(false);
+    showToast("Thanks! Feedback sent to CogniTara.", "ok");
   }
 
   async function runConfirmedAction(turn, aIdx, isUndo) {
@@ -2292,9 +2593,21 @@
         action.resultMsg = data.message || "Done.";
         action.undo_payload = data.undo_payload || null;
         if (data.href) action.href = safeRelativeHref(data.href) || "";
+        if (data.created_exam_id || data.created_exam_name) {
+          action.resultMeta = {
+            created_exam_id: data.created_exam_id,
+            created_exam_name: data.created_exam_name,
+            created_section_id: data.created_section_id,
+            created_section_name: data.created_section_name,
+          };
+        }
       }
       showToast(action.resultMsg, "ok");
       renderPane(false);
+      if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "toggle_exam_active"].indexOf(action.action_type) !== -1) {
+        state.welcome = null;
+        loadProfileAndThreads(state.histQuery, true);
+      }
       if (data.refresh_hint && window.CTPjax && typeof window.CTPjax.refresh === "function") {
         try { window.CTPjax.refresh(); } catch (e) {}
       }
@@ -2567,9 +2880,12 @@
       state.histOpen = false;
       state.exportTurnId = null;
       state.emblemState = "idle";
+      state.welcomeRot = (state.welcomeRot || 0) + 1;
+      if (state.welcome) state.welcome.greeting_lead = getLocalGreetingLead(state.welcomeRot);
       saveSession();
       renderHistoryPanel();
       renderPane(false);
+      loadWelcomePersonalization(true);
       if (inputEl) { try { inputEl.focus(); } catch (err) {} }
     } else if (act === "wide") {
       state.wide = !state.wide;
@@ -2603,6 +2919,31 @@
       submitFeedback(findTurn(turnId), "up");
     } else if (act === "fb-down") {
       submitFeedback(findTurn(turnId), "down");
+    } else if (act === "fb-reason") {
+      var tRsn = findTurn(turnId);
+      var rCode = actEl.getAttribute("data-reason") || "";
+      if (tRsn && rCode) {
+        if (!Array.isArray(tRsn.feedbackReasons)) tRsn.feedbackReasons = [];
+        var rPos = tRsn.feedbackReasons.indexOf(rCode);
+        if (rPos === -1) tRsn.feedbackReasons.push(rCode);
+        else tRsn.feedbackReasons.splice(rPos, 1);
+        renderPane(false);
+      }
+    } else if (act === "fb-skip") {
+      var tSkip = findTurn(turnId);
+      if (tSkip) {
+        tSkip.fbFormOpen = false;
+        tSkip.fbSubmitted = true;
+        renderPane(false);
+      }
+    } else if (act === "fb-edit") {
+      var tEdit = findTurn(turnId);
+      if (tEdit && tEdit.feedback === "down") {
+        tEdit.fbFormOpen = true;
+        renderPane(true);
+      }
+    } else if (act === "fb-submit") {
+      submitDislikeDetails(findTurn(turnId));
     } else if (act === "regen") {
       var tRegen = findTurn(turnId);
       if (tRegen && !state.busy) sendPrompt(tRegen.prompt, tRegen);
@@ -2691,7 +3032,7 @@
       if (field === "exam") {
         tTgt.targetChoice.userEdited = true;
         tTgt.targetChoice.examId = tgt.value;
-        var exams = (state.profile && state.profile.accessible_exams) || [];
+        var exams = getTargetExamOptionsForPatch(tTgt.question_patch);
         var ex = exams.find(function (x) { return String(x.id) === tgt.value; });
         tTgt.targetChoice.sectionId = ex && ex.sections && ex.sections[0] ? String(ex.sections[0].id) : "";
         renderPane(false);
@@ -2712,6 +3053,12 @@
   }
 
   function handleRootInput(e) {
+    var fbComment = e.target.closest("textarea[data-cop-fb-comment]");
+    if (fbComment) {
+      var tFb = findTurn(fbComment.getAttribute("data-turn"));
+      if (tFb) tFb.feedbackComment = String(fbComment.value || "").slice(0, 600);
+      return;
+    }
     var inp = e.target.closest("input[data-cop-new]");
     if (!inp) return;
     var t = findTurn(inp.getAttribute("data-turn"));
@@ -2735,6 +3082,7 @@
         }
       });
     }
+    loadWelcomePersonalization(false);
     if (opts && opts.prompt) {
       sendPrompt(opts.prompt);
     } else if (inputEl) {
@@ -2852,9 +3200,13 @@
       if (window.location.pathname !== lastPath) {
         lastPath = window.location.pathname;
         state.pageBindings = state.pageBindings.filter(function (b) { return b.route && b.route === lastPath; });
+        state.welcomePageKey = "";
       }
       syncTopbarTriggers();
-      if (state.open) renderPane(false);
+      if (state.open) {
+        renderPane(false);
+        if (!state.turns.length) loadWelcomePersonalization(false);
+      }
     });
   }
 
