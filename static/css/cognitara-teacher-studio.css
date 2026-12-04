@@ -1582,6 +1582,21 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
     display: none;
   }
 }
+@media (min-width: 1200px) and (max-width: 1560px) {
+  body.ct-cop-docked .ct-userpill .ct-userpill__name {
+    display: none;
+  }
+  body.ct-cop-docked .ct-userpill {
+    padding: 0 6px 0 4px;
+    gap: 5px;
+  }
+}
+@media (min-width: 1200px) and (max-width: 1480px) {
+  body.ct-cop-docked .ct-crumbs > a,
+  body.ct-cop-docked .ct-crumbs > svg.ct-ico {
+    display: none;
+  }
+}
 @media (min-width: 1720px) {
   body.ct-cop-docked.ct-cop-wide .ct-main {
     padding-right: min(var(--cop-w-wide), calc(100vw - 80px));
@@ -2230,21 +2245,24 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   max-height: 360px;
   overflow-y: auto;
 }
-.ct-cop-root label.ct-cop-change {
+.ct-cop-root label.ct-cop-change,
+.ct-cop-root .ct-cop-change {
   display: flex !important;
   align-items: flex-start;
   gap: 10px;
   margin: 0 !important;
-  padding: 11px 14px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--cop-line);
-  cursor: pointer;
   font-size: 13px !important;
   font-weight: 400 !important;
   color: var(--cop-ink) !important;
   transition: opacity 150ms ease, background-color 140ms ease;
 }
-.ct-cop-root label.ct-cop-change:last-child { border-bottom: 0; }
-.ct-cop-root label.ct-cop-change[data-on="false"] { opacity: 0.48; }
+.ct-cop-root label.ct-cop-change { cursor: pointer; }
+.ct-cop-root label.ct-cop-change:last-child,
+.ct-cop-root .ct-cop-change:last-child { border-bottom: 0; }
+.ct-cop-root label.ct-cop-change[data-on="false"],
+.ct-cop-root .ct-cop-change[data-on="false"] { opacity: 0.48; }
 .ct-cop-root input.ct-cop-check {
   width: 16px !important;
   height: 16px !important;
@@ -2259,7 +2277,7 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 .ct-cop-change__meta {
   display: flex;
@@ -2326,31 +2344,25 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px 2px 4px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--cop-line-2);
   background: var(--cop-surface);
-  font-size: 12px;
+  color: var(--cop-ink-2);
+  font-size: 11.5px;
+  line-height: 1.35;
 }
 .ct-cop-ans--new {
   border-color: var(--cop-cta);
+  background: var(--cop-cta);
+  color: var(--cop-cta-ink);
   font-weight: 600;
 }
 .ct-cop-ans__let {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--cop-well);
-  color: var(--cop-ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10.5px;
+  font-family: var(--cop-mono);
+  font-size: 11px;
   font-weight: 700;
-}
-.ct-cop-ans--new .ct-cop-ans__let {
-  background: var(--cop-cta);
-  color: var(--cop-cta-ink);
+  color: inherit;
 }
 .ct-cop-card__foot {
   display: flex;
@@ -4941,3 +4953,554 @@ html[data-theme="dark"] .ct-cop-dropzone {
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   CogniTara Copilot v2.17.0 - Redesigned Add-Question Card, Multi-Step Plan
+   Cards, Inline STEM Diagrams, 2-Tab Memory/Playbook, Saved Prompts & Dropzone
+   ========================================================================== */
+
+/* Compact 1-line destination bar inside Add-Question card */
+.ct-cop-qrev__dest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--cop-line);
+  background: var(--cop-well);
+  font-size: 12.2px;
+  color: var(--cop-ink-2);
+}
+.ct-cop-qrev__dest-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ct-cop-qrev__dest-txt strong {
+  color: var(--cop-ink);
+  font-weight: 650;
+}
+.ct-cop-qrev__dest-btn {
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-surface);
+  color: var(--cop-ink);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.ct-cop-qrev__dest-btn:hover {
+  background: var(--cop-elev);
+  border-color: var(--cop-line-3);
+}
+
+/* Comprehension passage banner inside Add-Question card */
+.ct-cop-qrev__passage {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--cop-line);
+  background: var(--cop-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ct-cop-qrev__passage-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cop-ink-3);
+}
+.ct-cop-qrev__passage-title {
+  font-size: 12.8px;
+  font-weight: 650;
+  color: var(--cop-ink);
+}
+.ct-cop-qrev__passage-body {
+  font-size: 12.2px;
+  line-height: 1.48;
+  color: var(--cop-ink-2);
+  max-height: 92px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+/* Redesigned Add-Question item with full stem, 4 options A-D, 1-tap answer key & Edit */
+.ct-cop-qitem__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ct-cop-qitem__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.ct-cop-qitem__editbtn {
+  border: 1px solid var(--cop-line-2);
+  background: transparent;
+  color: var(--cop-ink-2);
+  border-radius: 7px;
+  padding: 2px 9px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.ct-cop-qitem__editbtn:hover {
+  background: var(--cop-well);
+  border-color: var(--cop-line-3);
+  color: var(--cop-ink);
+}
+.ct-cop-qitem__stem {
+  font-size: 13.2px;
+  font-weight: 550;
+  line-height: 1.48;
+  color: var(--cop-ink);
+  word-break: break-word;
+}
+.ct-cop-qopts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 2px;
+}
+.ct-cop-qopt {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-canvas);
+  color: var(--cop-ink-2);
+  font-family: inherit;
+  font-size: 12.2px;
+  line-height: 1.38;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.ct-cop-qopt:hover {
+  border-color: var(--cop-line-3);
+  background: var(--cop-well);
+  color: var(--cop-ink);
+}
+.ct-cop-qopt__let {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-surface);
+  color: var(--cop-ink-2);
+  font-family: var(--cop-mono);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.ct-cop-qopt__txt {
+  min-width: 0;
+  flex: 1 1 auto;
+  word-break: break-word;
+}
+.ct-cop-qopt[data-correct="true"] {
+  border-color: var(--cop-cta);
+  background: var(--cop-well);
+  color: var(--cop-ink);
+  font-weight: 600;
+}
+.ct-cop-qopt[data-correct="true"] .ct-cop-qopt__let {
+  border-color: var(--cop-cta);
+  background: var(--cop-cta);
+  color: var(--cop-cta-ink);
+}
+.ct-cop-qitem__exp {
+  font-size: 11.8px;
+  line-height: 1.42;
+  color: var(--cop-ink-3);
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--cop-well);
+  border: 1px solid var(--cop-line);
+}
+.ct-cop-qrev__thumb {
+  margin-top: 4px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--cop-line-2);
+  background: #ffffff;
+  max-width: 260px;
+  overflow: hidden;
+}
+.ct-cop-qrev__thumb svg,
+.ct-cop-qrev__thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Inline Question Editor inside Add-Question card */
+.ct-cop-qedit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+}
+.ct-cop-qedit__lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--cop-ink-2);
+}
+.ct-cop-qedit__inp,
+.ct-cop-qedit__ta {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-surface);
+  color: var(--cop-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 6px 9px;
+  outline: none;
+}
+.ct-cop-qedit__ta {
+  min-height: 58px;
+  resize: vertical;
+  line-height: 1.42;
+}
+.ct-cop-qedit__inp:focus,
+.ct-cop-qedit__ta:focus {
+  border-color: var(--cop-ink);
+}
+.ct-cop-qedit__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.ct-cop-qedit__ansrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ct-cop-qedit__ansbtns {
+  display: inline-flex;
+  gap: 4px;
+}
+.ct-cop-qedit__ansbtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-surface);
+  color: var(--cop-ink-2);
+  font-family: var(--cop-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ct-cop-qedit__ansbtn[data-active="true"] {
+  border-color: var(--cop-cta);
+  background: var(--cop-cta);
+  color: var(--cop-cta-ink);
+}
+.ct-cop-qedit__acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Sticky bottom apply footer for Add-Question card */
+.ct-cop-qrev__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--cop-line);
+  background: var(--cop-surface);
+}
+
+/* Multi-Step Autonomous Plan Card */
+.ct-cop-plancard {
+  margin-top: 10px;
+  border: 1px solid var(--cop-line-2);
+  border-radius: 14px;
+  background: var(--cop-surface);
+  overflow: hidden;
+}
+.ct-cop-plancard__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--cop-line);
+  background: var(--cop-well);
+}
+.ct-cop-plancard__title {
+  margin: 0;
+  font-size: 13.4px;
+  font-weight: 700;
+  color: var(--cop-ink);
+}
+.ct-cop-plancard__sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--cop-ink-3);
+}
+.ct-cop-plancard__steps {
+  list-style: none;
+  margin: 0;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ct-cop-plancard__step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.6px;
+  line-height: 1.42;
+  color: var(--cop-ink);
+}
+.ct-cop-plancard__num {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  color: var(--cop-ink-2);
+  font-family: var(--cop-mono);
+  font-size: 10.8px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.ct-cop-plancard__step[data-status="done"] .ct-cop-plancard__num {
+  border-color: var(--cop-cta);
+  background: var(--cop-cta);
+  color: var(--cop-cta-ink);
+}
+.ct-cop-plancard__step-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ct-cop-plancard__step-note {
+  font-size: 11.5px;
+  color: var(--cop-ink-3);
+}
+.ct-cop-plancard__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--cop-line);
+  background: var(--cop-surface);
+}
+
+/* Inline STEM Diagram Preview Card */
+.ct-cop-diagram {
+  border: 1px solid var(--cop-line-2);
+  border-radius: 13px;
+  background: var(--cop-surface);
+  overflow: hidden;
+}
+.ct-cop-diagram__stage {
+  padding: 10px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--cop-line);
+}
+.ct-cop-diagram__stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 290px;
+}
+.ct-cop-diagram__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--cop-well);
+  font-size: 12px;
+  color: var(--cop-ink-2);
+}
+.ct-cop-diagram__cap {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+/* 2-Tab Memory Manager (My Memory | School Playbook) */
+.ct-cop-mem-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--cop-line);
+  background: var(--cop-well);
+}
+.ct-cop-mem-tab {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cop-ink-2);
+  padding: 7px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.ct-cop-mem-tab[data-active="true"] {
+  background: var(--cop-surface);
+  color: var(--cop-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.ct-cop-mem-ro-note {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--cop-line);
+  background: var(--cop-well);
+  font-size: 11.8px;
+  line-height: 1.45;
+  color: var(--cop-ink-2);
+}
+
+/* 5-File Drag-and-Drop Overlay inside Drawer */
+.ct-cop-dropzone {
+  position: absolute;
+  inset: 12px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  border: 2px dashed var(--cop-ink);
+  background: color-mix(in srgb, var(--cop-surface) 92%, transparent);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.ct-cop-dropzone[hidden] {
+  display: none !important;
+}
+.ct-cop-dropzone__box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  padding: 16px 20px;
+}
+.ct-cop-dropzone__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cop-ink);
+}
+.ct-cop-dropzone__sub {
+  font-size: 12px;
+  color: var(--cop-ink-3);
+}
+
+/* Saved Prompts inside + Menu */
+.ct-cop-sp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+.ct-cop-sp-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ct-cop-sp-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cop-ink);
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 500;
+  padding: 6px 8px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ct-cop-sp-item:hover {
+  background: var(--cop-well);
+}
+.ct-cop-sp-del {
+  border: 0;
+  background: transparent;
+  color: var(--cop-ink-3);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ct-cop-sp-del:hover {
+  background: var(--cop-well);
+  color: var(--cop-ink);
+}
+.ct-cop-sp-empty {
+  padding: 5px 8px;
+  font-size: 11.5px;
+  color: var(--cop-ink-3);
+}
+
+@media (max-width: 560px) {
+  .ct-cop-qopts,
+  .ct-cop-qedit__grid {
+    grid-template-columns: 1fr;
+  }
+  .ct-cop-qrev__foot {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+}
+

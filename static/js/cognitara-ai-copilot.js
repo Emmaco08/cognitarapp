@@ -555,6 +555,67 @@
     };
   }
 
+  /* ---- v2.17 Plain Text Copy & Client STEM SVG -> 720x440 PNG Rasterizer ---- */
+  function markdownToPlainText(md) {
+    var s = String(md || "").replace(/\r\n/g, "\n");
+    s = s.replace(/```[\w-]*\n([\s\S]*?)```/g, "$1");
+    s = s.replace(/^\s*[-*_]{3,}\s*$/gm, "");
+    s = s.replace(/^\s*#{1,6}\s+/gm, "");
+    s = s.replace(/^\s*>\s?/gm, "");
+    s = s.replace(/^\s*[-*+]\s+/gm, "");
+    s = s.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
+    s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+    s = s.replace(/\*\*([^*]+)\*\*/g, "$1");
+    s = s.replace(/__([^_]+)__/g, "$1");
+    s = s.replace(/`([^`]+)`/g, "$1");
+    s = s.replace(/\*([^*\n]+)\*/g, "$1");
+    s = s.replace(/_([^_\n]+)_/g, "$1");
+    s = s.replace(/[ \t]{2,}/g, " ");
+    s = s.replace(/\n{3,}/g, "\n\n");
+    return s.trim();
+  }
+
+  function sanitizeDiagramSvg(svgStr) {
+    var s = String(svgStr || "").trim();
+    if (!/^<svg\b/i.test(s) || !/<\/svg>\s*$/i.test(s)) return "";
+    s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+    s = s.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "");
+    s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    s = s.replace(/javascript:/gi, "");
+    return s;
+  }
+
+  function rasterizeSvgToPngDataUri(svgStr) {
+    var safeSvg = sanitizeDiagramSvg(svgStr);
+    if (!safeSvg || typeof document === "undefined" || typeof window.Image === "undefined") {
+      return Promise.resolve("");
+    }
+    return new Promise(function (resolve) {
+      try {
+        var img = new window.Image();
+        img.onload = function () {
+          try {
+            var canvas = document.createElement("canvas");
+            canvas.width = 720;
+            canvas.height = 440;
+            var ctx2d = canvas.getContext("2d");
+            if (!ctx2d) { resolve(""); return; }
+            ctx2d.fillStyle = "#ffffff";
+            ctx2d.fillRect(0, 0, 720, 440);
+            ctx2d.drawImage(img, 0, 0, 720, 440);
+            resolve(canvas.toDataURL("image/png"));
+          } catch (e) {
+            resolve("");
+          }
+        };
+        img.onerror = function () { resolve(""); };
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(safeSvg);
+      } catch (e) {
+        resolve("");
+      }
+    });
+  }
+
   /* ---- Shared Question Helpers (Backwards Compatible) ---- */
   function resolveAnswerLetter(rawAns, o1, o2, o3, o4) {
     var s = String(rawAns || "").trim();
@@ -733,14 +794,19 @@
     { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
     { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["admin", "teacher"], ico: "layers" },
     { cmd: "/doctor", title: "Item & distractor doctor", desc: "Analyze item accuracy, discrimination, and dead distractors", mode: "fill", template: "Run the item and distractor doctor on ", roles: ["admin", "teacher"], ico: "shield" },
+    { cmd: "/forensics", title: "Exam integrity forensics", desc: "Detect rapid guessing, collusion pairs, and answer anomalies", mode: "fill", template: "Run exam integrity forensics on ", roles: ["admin", "teacher"], ico: "shield" },
+    { cmd: "/forms", title: "Generate Form B", desc: "Create an isomorphic parallel version of an exam", mode: "fill", template: "Generate an isomorphic Form B version of ", roles: ["admin", "teacher"], ico: "layers" },
+    { cmd: "/remediate", title: "Class remediation plan", desc: "Build tiered student groups and a printable reteach sheet", mode: "fill", template: "Build a tiered remediation plan and reteach sheet for ", roles: ["admin", "teacher"], ico: "chart" },
+    { cmd: "/brief-parent", title: "Parent progress summary", desc: "Draft a clear, constructive update for a student's parents", mode: "fill", template: "Draft a parent progress summary for ", roles: ["admin", "teacher"], ico: "users" },
     { cmd: "/remarks", title: "Report card remarks", desc: "Draft concise report card remarks for a student or class", mode: "fill", template: "Draft report card remarks for ", roles: ["admin", "teacher"], ico: "edit" },
     { cmd: "/readiness", title: "Exam readiness check", desc: "Audit question quality, answer keys, duplicates, and pacing", mode: "fill", template: "Run a readiness check on ", roles: ["admin", "teacher"], ico: "shield" },
     { cmd: "/at-risk", title: "At-risk students", desc: "Find struggling students below the pass threshold", mode: "send", prompt: "Which students are currently at risk and need extra help?", roles: ["admin", "teacher"], ico: "users" },
     { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["admin", "teacher"], ico: "edit" },
     { cmd: "/invigilate", title: "Live invigilation", desc: "Check live exam sessions, resume requests, and warnings", mode: "send", prompt: "How many students are taking exams right now and are there any resume requests or warnings?", roles: ["admin", "teacher"], ico: "alert" },
     { cmd: "/compare", title: "Compare classes", desc: "Side-by-side class performance and average scores", mode: "send", prompt: "Compare performance across classes", roles: ["admin", "teacher"], ico: "chart" },
+    { cmd: "/promote", title: "Promote class students", desc: "Stage a student or Form Class promotion with Undo support", mode: "fill", template: "Promote students in ", roles: ["admin", "teacher"], ico: "arrowRight" },
     { cmd: "/approvals", title: "Pending student approvals", desc: "Review students waiting for registration approval", mode: "send", prompt: "Show all pending student approvals", roles: ["admin"], ico: "users" },
-    { cmd: "/promote", title: "Promote class students", desc: "Stage a bulk class promotion with Undo support", mode: "fill", template: "Promote all students in ", roles: ["admin"], ico: "arrowRight" },
+    { cmd: "/principal", title: "Principal executive digest", desc: "School-wide academic health, alerts, and exam velocity", mode: "send", prompt: "Give me the Principal executive digest", roles: ["admin"], ico: "spark" },
   ];
 
   function getSlashCommandsForRole(role, queryText) {
@@ -759,11 +825,13 @@
     var workflows = [
       { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
       { ico: "layers", label: "Exam blueprint builder", mode: "fill", value: "Build an exam blueprint with Bloom's balance for " },
-      { ico: "shield", label: "Item & distractor doctor", mode: "fill", value: "Run the item and distractor doctor on " },
+      { ico: "shield", label: "Exam integrity forensics", mode: "fill", value: "Run exam integrity forensics on " },
+      { ico: "chart", label: "Class remediation & reteach sheet", mode: "fill", value: "Build a tiered remediation plan and reteach sheet for " },
       { ico: "edit", label: "Draft report card remarks", mode: "fill", value: "Draft report card remarks for " },
       { ico: "users", label: "Find at-risk students", mode: "send", value: "Which students are currently at risk and need extra help?" },
     ];
     if (r === "admin") {
+      workflows.push({ ico: "spark", label: "Principal executive digest", mode: "send", value: "Give me the Principal executive digest" });
       workflows.push({ ico: "users", label: "Pending approvals", mode: "send", value: "Show all pending student approvals" });
     }
     return workflows;
@@ -842,12 +910,21 @@
     histLoading: false,
     histQuery: "",
     memOpen: false,
+    memTab: "personal",
     memLoading: false,
     memEnabled: true,
     memories: [],
     memError: "",
     memDraftCat: "general",
     memDraftText: "",
+    playbooks: [],
+    playbooksLoading: false,
+    playbooksError: "",
+    playbookDraftCat: "question_style",
+    playbookDraftText: "",
+    savedPrompts: [],
+    savedPromptsLoaded: false,
+    savedPromptsLoading: false,
     threads: [],
     threadId: null,
     profile: null,
@@ -868,6 +945,29 @@
     pageBindings: [],
     stagedUndoStack: [],
   };
+
+  var MAX_ATTACHMENTS = 5;
+
+  function prependAccessibleExam(examId, examName, className, sectionId, sectionName) {
+    if (!examId) return;
+    if (!state.profile) state.profile = { accessible_exams: [] };
+    if (!Array.isArray(state.profile.accessible_exams)) state.profile.accessible_exams = [];
+    var idStr = String(examId);
+    state.profile.accessible_exams = state.profile.accessible_exams.filter(function (ex) {
+      return String(ex && ex.id) !== idStr;
+    });
+    state.profile.accessible_exams.unshift({
+      id: examId,
+      name: String(examName || ("Exam #" + idStr)),
+      class_name: String(className || ""),
+      sections: [
+        {
+          id: sectionId || "",
+          name: String(sectionName || "Section A"),
+        },
+      ],
+    });
+  }
 
   var _streamTimers = {};
   var _histSearchTimer = null;
@@ -1160,6 +1260,12 @@
           inputCardError: "",
           inputCardHref: "",
           inputCardUndo: null,
+          plan_card: m.plan_card || null,
+          planState: (m.plan_card && m.plan_card.persisted_state) || "readonly",
+          planMsg: (m.plan_card && m.plan_card.persisted_message) || "",
+          planError: "",
+          planHref: "",
+          planUndo: null,
           visual_blocks: Array.isArray(m.visual_blocks) ? m.visual_blocks : [],
           printable_card: m.printable_card || null,
           memory_events: Array.isArray(m.memory_events) ? m.memory_events : [],
@@ -1280,6 +1386,127 @@
     } catch (e) {}
   }
 
+  async function loadPlaybooks() {
+    state.playbooksLoading = true;
+    state.playbooksError = "";
+    renderMemoryDrawer();
+    try {
+      var res = await window.fetch("/api/copilot/playbooks", { credentials: "same-origin" });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        state.playbooksError = (data && data.message) || "Could not load school playbook.";
+      } else {
+        state.playbooks = Array.isArray(data.playbooks) ? data.playbooks : [];
+      }
+    } catch (e) {
+      state.playbooksError = "Could not load school playbook.";
+    } finally {
+      state.playbooksLoading = false;
+      renderMemoryDrawer();
+    }
+  }
+
+  async function addPlaybookRule() {
+    var txt = String(state.playbookDraftText || "").trim();
+    if (!txt) {
+      state.playbooksError = "Enter a school-wide rule to save.";
+      renderMemoryDrawer();
+      return;
+    }
+    state.playbooksError = "";
+    try {
+      var res = await window.fetch("/api/copilot/playbooks", {
+        method: "POST",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ category: state.playbookDraftCat || "question_style", content: txt }),
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        state.playbooksError = (data && data.message) || "Could not save playbook rule.";
+      } else {
+        state.playbookDraftText = "";
+        showToast("Saved school playbook rule.", "ok");
+        await loadPlaybooks();
+        return;
+      }
+    } catch (e) {
+      state.playbooksError = "Could not save playbook rule.";
+    }
+    renderMemoryDrawer();
+  }
+
+  async function deletePlaybookRule(pid) {
+    if (!pid) return;
+    try {
+      var res = await window.fetch("/api/copilot/playbooks?id=" + encodeURIComponent(pid), {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      });
+      if (res.ok) {
+        state.playbooks = (state.playbooks || []).filter(function (p) { return String(p.id) !== String(pid); });
+        renderMemoryDrawer();
+        showToast("Removed playbook rule.", "ok");
+      }
+    } catch (e) {}
+  }
+
+  async function loadSavedPrompts() {
+    if (state.savedPromptsLoading) return;
+    state.savedPromptsLoading = true;
+    try {
+      var res = await window.fetch("/api/copilot/saved-prompts", { credentials: "same-origin" });
+      var data = await res.json().catch(function () { return null; });
+      if (res.ok && data && data.ok) {
+        state.savedPrompts = Array.isArray(data.saved_prompts) ? data.saved_prompts : [];
+        state.savedPromptsLoaded = true;
+      }
+    } catch (e) {} finally {
+      state.savedPromptsLoading = false;
+      if (state.popOpen) renderPane(false);
+    }
+  }
+
+  async function savePromptTemplate(rawPrompt) {
+    var promptTxt = String(rawPrompt || "").trim();
+    if (!promptTxt) {
+      promptTxt = String(window.prompt("Enter prompt template to save:", "") || "").trim();
+    }
+    if (!promptTxt) return;
+    var defaultTitle = promptTxt.slice(0, 44) + (promptTxt.length > 44 ? "..." : "");
+    var titleTxt = String(window.prompt("Short name for this saved prompt:", defaultTitle) || defaultTitle).trim();
+    try {
+      var res = await window.fetch("/api/copilot/saved-prompts", {
+        method: "POST",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ title: titleTxt, prompt: promptTxt }),
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) {
+        showToast((data && data.message) || "Could not save prompt template.", "bad");
+        return;
+      }
+      showToast("Saved prompt template.", "ok");
+      await loadSavedPrompts();
+    } catch (e) {
+      showToast("Could not save prompt template.", "bad");
+    }
+  }
+
+  async function deleteSavedPrompt(spId) {
+    if (!spId) return;
+    try {
+      var res = await window.fetch("/api/copilot/saved-prompts?id=" + encodeURIComponent(spId), {
+        method: "DELETE",
+        headers: csrfHeaders(),
+      });
+      if (res.ok) {
+        state.savedPrompts = (state.savedPrompts || []).filter(function (s) { return String(s.id) !== String(spId); });
+        renderPane(false);
+        showToast("Removed saved prompt.", "ok");
+      }
+    } catch (e) {}
+  }
+
   function renderMemoryDrawer() {
     if (!rootEl) return;
     var el = rootEl.querySelector("#ctCopMemDrawer");
@@ -1289,6 +1516,9 @@
       return;
     }
     el.hidden = false;
+    var meta = getShellMeta();
+    var isAdmin = meta.role === "admin";
+    var tab = state.memTab === "playbook" ? "playbook" : "personal";
     var cats = [
       { value: "general", label: "General" },
       { value: "question_style", label: "Question style" },
@@ -1296,53 +1526,107 @@
       { value: "tone", label: "Tone" },
       { value: "curriculum", label: "Curriculum" },
     ];
-    var listHtml = "";
-    if (state.memLoading && !state.memories.length) {
-      listHtml = '<div class="ct-cop-hist__empty">Loading saved preferences...</div>';
-    } else if (!state.memories.length) {
-      listHtml = '<div class="ct-cop-hist__empty">No saved preferences yet. Tell Copilot "Remember I prefer..." or add one above.</div>';
+    var tabsHtml =
+      '<div class="ct-cop-mem-tabs" role="tablist" aria-label="Memory sections">' +
+      '  <button type="button" role="tab" class="ct-cop-mem-tab" data-cop-act="mem-tab" data-tab="personal" data-active="' + (tab === "personal" ? "true" : "false") + '" aria-selected="' + (tab === "personal" ? "true" : "false") + '">My Memory</button>' +
+      '  <button type="button" role="tab" class="ct-cop-mem-tab" data-cop-act="mem-tab" data-tab="playbook" data-active="' + (tab === "playbook" ? "true" : "false") + '" aria-selected="' + (tab === "playbook" ? "true" : "false") + '">School Playbook</button>' +
+      "</div>";
+
+    var bodyInner = "";
+    if (tab === "playbook") {
+      var pbListHtml = "";
+      if (state.playbooksLoading && !state.playbooks.length) {
+        pbListHtml = '<div class="ct-cop-hist__empty">Loading school playbook...</div>';
+      } else if (!state.playbooks.length) {
+        pbListHtml = '<div class="ct-cop-hist__empty">' +
+          (isAdmin
+            ? "No school playbook rules yet. Add school-wide defaults above (e.g. WAEC difficulty, no explanations by default)."
+            : "No school-wide playbook rules have been configured yet.") +
+          "</div>";
+      } else {
+        pbListHtml =
+          '<div class="ct-cop-mem-list">' +
+          state.playbooks.map(function (pb) {
+            return (
+              '<div class="ct-cop-mem-item">' +
+              '  <div class="ct-cop-mem-item__main">' +
+              '    <span class="ct-cop-mem-cat">' + escHtml(String(pb.category || "question_style").replace(/_/g, " ")) + "</span>" +
+              '    <span class="ct-cop-mem-item__txt">' + escHtml(pb.content || "") + "</span>" +
+              "  </div>" +
+              (isAdmin ? '  <button type="button" class="ct-cop-mem-item__del" data-cop-act="del-playbook" data-pid="' + escHtml(pb.id) + '" aria-label="Remove playbook rule">Remove</button>' : "") +
+              "</div>"
+            );
+          }).join("") +
+          "</div>";
+      }
+      var pbEditorHtml = isAdmin
+        ? '<div class="ct-cop-mem-form">' +
+          '  <div class="ct-cop-mem-form__row">' +
+          '    <select class="ct-cop-formcard__input" data-cop-pb-cat="1" style="max-width:142px" aria-label="Playbook category">' +
+          cats.map(function (c) {
+            return '<option value="' + c.value + '"' + (state.playbookDraftCat === c.value ? " selected" : "") + ">" + c.label + "</option>";
+          }).join("") +
+          "    </select>" +
+          '    <input type="text" id="ctCopPbInput" class="ct-cop-formcard__input" data-cop-pb-input="1" maxlength="240" placeholder="e.g. Follow WAEC style and 45 min default" value="' + escHtml(state.playbookDraftText || "") + '" aria-label="New school playbook rule" />' +
+          '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="add-playbook">Save</button>' +
+          "  </div>" +
+          (state.playbooksError ? '<div class="ct-cop-formcard__err" style="margin:0">' + escHtml(state.playbooksError) + "</div>" : "") +
+          "</div>"
+        : '<div class="ct-cop-mem-ro-note">School Playbook rules are managed by your school administrator and guide all teachers. Any rule in <strong>My Memory</strong> automatically takes priority for your account.</div>';
+      bodyInner = pbEditorHtml + pbListHtml;
     } else {
-      listHtml =
-        '<div class="ct-cop-mem-list">' +
-        state.memories.map(function (m) {
-          return (
-            '<div class="ct-cop-mem-item">' +
-            '  <div class="ct-cop-mem-item__main">' +
-            '    <span class="ct-cop-mem-cat">' + escHtml(String(m.category || "general").replace(/_/g, " ")) + "</span>" +
-            '    <span class="ct-cop-mem-item__txt">' + escHtml(m.content || "") + "</span>" +
-            "  </div>" +
-            '  <button type="button" class="ct-cop-mem-item__del" data-cop-act="del-mem" data-mid="' + escHtml(m.id) + '" aria-label="Delete memory">Remove</button>' +
-            "</div>"
-          );
+      var listHtml = "";
+      if (state.memLoading && !state.memories.length) {
+        listHtml = '<div class="ct-cop-hist__empty">Loading saved preferences...</div>';
+      } else if (!state.memories.length) {
+        listHtml = '<div class="ct-cop-hist__empty">No saved preferences yet. Tell Copilot "Remember I prefer..." or add one above.</div>';
+      } else {
+        listHtml =
+          '<div class="ct-cop-mem-list">' +
+          state.memories.map(function (m) {
+            return (
+              '<div class="ct-cop-mem-item">' +
+              '  <div class="ct-cop-mem-item__main">' +
+              '    <span class="ct-cop-mem-cat">' + escHtml(String(m.category || "general").replace(/_/g, " ")) + "</span>" +
+              '    <span class="ct-cop-mem-item__txt">' + escHtml(m.content || "") + "</span>" +
+              "  </div>" +
+              '  <button type="button" class="ct-cop-mem-item__del" data-cop-act="del-mem" data-mid="' + escHtml(m.id) + '" aria-label="Delete memory">Remove</button>' +
+              "</div>"
+            );
+          }).join("") +
+          "</div>";
+      }
+      bodyInner =
+        '<label class="ct-cop-mem-toggle">' +
+        '  <span class="ct-cop-mem-toggle__meta"><strong>Remember preferences across chats</strong><span class="ct-cop-mem-toggle__sub">Applies to future conversations for your account only.</span></span>' +
+        '  <input type="checkbox" data-cop-mem-toggle="1"' + (state.memEnabled ? " checked" : "") + " />" +
+        "</label>" +
+        '<div class="ct-cop-mem-form">' +
+        '  <div class="ct-cop-mem-form__row">' +
+        '    <select class="ct-cop-formcard__input" data-cop-mem-cat="1" style="max-width:142px" aria-label="Memory category">' +
+        cats.map(function (c) {
+          return '<option value="' + c.value + '"' + (state.memDraftCat === c.value ? " selected" : "") + ">" + c.label + "</option>";
         }).join("") +
-        "</div>";
+        "    </select>" +
+        '    <input type="text" id="ctCopMemInput" class="ct-cop-formcard__input" data-cop-mem-input="1" maxlength="200" placeholder="e.g. Never add explanations unless I ask" value="' + escHtml(state.memDraftText || "") + '" aria-label="New memory preference" />' +
+        '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="add-mem">Save</button>' +
+        "  </div>" +
+        (state.memError ? '<div class="ct-cop-formcard__err" style="margin:0">' + escHtml(state.memError) + "</div>" : "") +
+        "</div>" +
+        listHtml;
     }
+
     el.innerHTML =
       '<div class="ct-cop-mem-drawer__head">' +
       '  <h3 class="ct-cop-mem-drawer__title">Copilot Memory</h3>' +
       '  <div style="display:flex;gap:6px;align-items:center">' +
-      (state.memories.length > 1 ? '<button type="button" class="ct-cop-mem-item__del" data-cop-act="clear-all-mem">Clear all</button>' : "") +
+      (tab === "personal" && state.memories.length > 1 ? '<button type="button" class="ct-cop-mem-item__del" data-cop-act="clear-all-mem">Clear all</button>' : "") +
       '    <button type="button" class="ct-cop-iconbtn" data-cop-act="close-mem" aria-label="Close memory manager">' + icoSvg("close", "ct-cop-ico--sm") + "</button>" +
       "  </div>" +
       "</div>" +
       '<div class="ct-cop-mem-drawer__body">' +
-      '  <label class="ct-cop-mem-toggle">' +
-      '    <span class="ct-cop-mem-toggle__meta"><strong>Remember preferences across chats</strong><span class="ct-cop-mem-toggle__sub">Applies to future conversations for your account only.</span></span>' +
-      '    <input type="checkbox" data-cop-mem-toggle="1"' + (state.memEnabled ? " checked" : "") + " />" +
-      "  </label>" +
-      '  <div class="ct-cop-mem-form">' +
-      '    <div class="ct-cop-mem-form__row">' +
-      '      <select class="ct-cop-formcard__input" data-cop-mem-cat="1" style="max-width:142px" aria-label="Memory category">' +
-      cats.map(function (c) {
-        return '<option value="' + c.value + '"' + (state.memDraftCat === c.value ? " selected" : "") + ">" + c.label + "</option>";
-      }).join("") +
-      "      </select>" +
-      '      <input type="text" id="ctCopMemInput" class="ct-cop-formcard__input" data-cop-mem-input="1" maxlength="200" placeholder="e.g. Never add explanations unless I ask" value="' + escHtml(state.memDraftText || "") + '" aria-label="New memory preference" />' +
-      '      <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="add-mem">Save</button>' +
-      "    </div>" +
-      (state.memError ? '<div class="ct-cop-formcard__err" style="margin:0">' + escHtml(state.memError) + "</div>" : "") +
-      "  </div>" +
-      listHtml +
+      tabsHtml +
+      bodyInner +
       "</div>";
   }
 
@@ -1458,8 +1742,8 @@
   async function uploadFiles(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) return;
-    if (state.pendingAttachments.length >= 4) {
-      showToast("You can attach up to 4 files per message.", "bad");
+    if (state.pendingAttachments.length >= MAX_ATTACHMENTS) {
+      showToast("You can attach up to " + MAX_ATTACHMENTS + " files per message.", "bad");
       return;
     }
     state.popOpen = false;
@@ -1467,7 +1751,7 @@
     renderAttachmentStrip();
     syncComposerButtons();
 
-    var slots = 4 - state.pendingAttachments.length;
+    var slots = MAX_ATTACHMENTS - state.pendingAttachments.length;
     for (var i = 0; i < Math.min(files.length, slots); i++) {
       var f = files[i];
       try {
@@ -1917,14 +2201,31 @@
     var exams = getTargetExamOptionsForPatch(qp);
     var selectedExam = exams.find(function (e) { return String(e.id) === tc.examId; });
     var sections = (selectedExam && selectedExam.sections) || [];
+    var selectedSec = sections.find(function (s) { return String(s.id) === tc.sectionId; }) || sections[0];
     var classOpts = ((state.profile && (state.profile.assigned_classes && state.profile.assigned_classes.length ? state.profile.assigned_classes : state.profile.available_classes)) || []);
+
+    var destSummary = tc.examId === "__new__"
+      ? (String(tc.newName || "").trim() ? "New exam: " + String(tc.newName).trim() : "Create new exam")
+      : (selectedExam ? selectedExam.name : (qp.exam_name || "Selected exam")) + " · " + (selectedSec ? selectedSec.name : (qp.section_name || "Section A"));
+    var showFullPicker = Boolean(turn.targetPickerOpen || tc.examId === "__new__" || !selectedExam);
+
+    var out = [
+      '<div class="ct-cop-qrev__dest">' +
+      '  <span class="ct-cop-qrev__dest-txt">Adding to: <strong>' + escHtml(destSummary) + "</strong></span>" +
+      '  <button type="button" class="ct-cop-qrev__dest-btn" data-cop-act="toggle-target-picker" data-turn="' + turn.id + '">' +
+      (showFullPicker ? "Done" : "Change") +
+      "  </button>" +
+      "</div>"
+    ];
+
+    if (!showFullPicker) return out.join("");
 
     var examOptionsHtml = exams.map(function (ex) {
       var clsLbl = ex.class_name || ex.class || "";
       return '<option value="' + escHtml(ex.id) + '"' + (String(ex.id) === tc.examId ? " selected" : "") + ">" + escHtml(ex.name + (clsLbl ? " (" + clsLbl + ")" : "")) + "</option>";
     }).join("") + '<option value="__new__"' + (tc.examId === "__new__" ? " selected" : "") + ">+ Create new exam...</option>";
 
-    var out = ['<div class="ct-cop-target">'];
+    out.push('<div class="ct-cop-target">');
     out.push('<div class="ct-cop-target__row">');
     out.push(
       '<label class="ct-cop-target__label">Target exam' +
@@ -2052,21 +2353,38 @@
     var selCount = sel.filter(Boolean).length;
     var isAddCard = isUploadAddPatch(qp);
     var isGeneratedCard = qp.source_mode === "generated";
-    var cardHeading = isGeneratedCard
+    var isBankCard = qp.source_mode === "bank";
+    var cardHeading = isBankCard
+      ? ops.length + (ops.length === 1 ? " bank question" : " bank questions")
+      : isGeneratedCard
       ? ops.length + (ops.length === 1 ? " generated question" : " generated questions")
       : isAddCard
       ? ops.length + (ops.length === 1 ? " extracted question" : " extracted questions")
       : ops.length + (ops.length === 1 ? " proposed change" : " proposed changes");
-    var targetTitle = isGeneratedCard
-      ? "Review generated questions"
+    var targetTitle = isBankCard
+      ? "Review selected bank questions"
+      : isGeneratedCard
+      ? "Review generated questions · tap any option to switch key"
       : isAddCard
-      ? "Review extracted questions"
+      ? "Review extracted questions before adding"
       : (qp.exam_name ? qp.exam_name + " · " : "") + (qp.section_name || "Questions");
-    var badgeHtml = isGeneratedCard
+    var badgeHtml = isBankCard
+      ? '<span class="ct-cop-card__badge">Bank</span>'
+      : isGeneratedCard
       ? '<span class="ct-cop-card__badge">Generated</span>'
       : qp.source_mode === "upload"
       ? '<span class="ct-cop-card__badge">Extracted</span>'
       : "";
+
+    var passageHtml = "";
+    if (qp.passage_group && (qp.passage_group.title || qp.passage_group.passage || qp.passage_group.content)) {
+      passageHtml =
+        '<div class="ct-cop-qrev__passage">' +
+        '  <span class="ct-cop-qrev__passage-lbl">Linked comprehension passage</span>' +
+        (qp.passage_group.title ? '  <div class="ct-cop-qrev__passage-title">' + escHtml(qp.passage_group.title) + "</div>" : "") +
+        '  <div class="ct-cop-qrev__passage-body">' + escHtml(qp.passage_group.passage || qp.passage_group.content || "") + "</div>" +
+        "</div>";
+    }
 
     parts.push(
       '<div class="ct-cop-card" role="group" aria-label="Proposed question changes">' +
@@ -2077,13 +2395,93 @@
       (selCount === ops.length ? "Clear all" : "Select all") +
       "</button></div>" +
       renderTargetPickerHtml(turn) +
+      passageHtml +
       '<div class="ct-cop-card__list">'
     );
     ops.forEach(function (op, idx) {
       var on = sel[idx] !== false;
-      var kindLbl = op.op === "remove" ? "Remove" : op.op === "add" ? "New" : op.category === "answer_fix" ? "Answer fix" : "Edit";
+      var kindLbl = op.op === "remove" ? "Remove" : op.op === "add" ? (isBankCard ? "Bank" : "New") : op.category === "answer_fix" ? "Answer fix" : "Edit";
       var bloomLvl = (op.question && op.question.bloom_level) || op.bloom_level || "";
       var bloomHtml = bloomLvl ? '<span class="ct-cop-bloom-pill">' + escHtml(bloomLvl) + "</span>" : "";
+
+      if (op.op === "add" && op.question) {
+        var q = op.question;
+        var curAns = resolveAnswerLetter(q.answer, q.option1, q.option2, q.option3, q.option4);
+        var isEditing = turn.editingIdx === idx;
+        var edDraft = isEditing && turn.editingDraft ? turn.editingDraft : null;
+        var bodyInner = "";
+        if (isEditing && edDraft) {
+          bodyInner =
+            '<div class="ct-cop-qedit">' +
+            '  <label class="ct-cop-qedit__lbl">Question stem<textarea class="ct-cop-qedit__ta" data-cop-qedit="question" data-turn="' + turn.id + '">' + escHtml(edDraft.question || "") + "</textarea></label>" +
+            '  <div class="ct-cop-qedit__grid">' +
+            '    <label class="ct-cop-qedit__lbl">Option A<input type="text" class="ct-cop-qedit__inp" data-cop-qedit="option1" data-turn="' + turn.id + '" value="' + escHtml(edDraft.option1 || "") + '" /></label>' +
+            '    <label class="ct-cop-qedit__lbl">Option B<input type="text" class="ct-cop-qedit__inp" data-cop-qedit="option2" data-turn="' + turn.id + '" value="' + escHtml(edDraft.option2 || "") + '" /></label>' +
+            '    <label class="ct-cop-qedit__lbl">Option C<input type="text" class="ct-cop-qedit__inp" data-cop-qedit="option3" data-turn="' + turn.id + '" value="' + escHtml(edDraft.option3 || "") + '" /></label>' +
+            '    <label class="ct-cop-qedit__lbl">Option D<input type="text" class="ct-cop-qedit__inp" data-cop-qedit="option4" data-turn="' + turn.id + '" value="' + escHtml(edDraft.option4 || "") + '" /></label>' +
+            "  </div>" +
+            '  <div class="ct-cop-qedit__ansrow">' +
+            '    <span class="ct-cop-qedit__lbl" style="margin:0">Correct answer</span>' +
+            '    <div class="ct-cop-qedit__ansbtns">' +
+            LETTERS.map(function (L) {
+              return '<button type="button" class="ct-cop-qedit__ansbtn" data-cop-act="q-edit-ans" data-turn="' + turn.id + '" data-letter="' + L + '" data-active="' + (edDraft.answer === L ? "true" : "false") + '">' + L + "</button>";
+            }).join("") +
+            "    </div>" +
+            "  </div>" +
+            '  <label class="ct-cop-qedit__lbl">Explanation (optional)<input type="text" class="ct-cop-qedit__inp" data-cop-qedit="explanation" data-turn="' + turn.id + '" value="' + escHtml(edDraft.explanation || "") + '" placeholder="Leave blank for no explanation" /></label>' +
+            '  <div class="ct-cop-qedit__acts">' +
+            '    <button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="q-edit-cancel" data-turn="' + turn.id + '">Cancel</button>' +
+            '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="q-edit-save" data-turn="' + turn.id + '" data-qidx="' + idx + '">Save</button>' +
+            "  </div>" +
+            "</div>";
+        } else {
+          var optPairs = [
+            ["A", q.option1],
+            ["B", q.option2],
+            ["C", q.option3],
+            ["D", q.option4],
+          ].filter(function (p) { return String(p[1] || "").trim() !== ""; });
+          var thumbHtml = "";
+          if (q.diagram_svg) {
+            var safeThumbSvg = sanitizeDiagramSvg(q.diagram_svg);
+            if (safeThumbSvg) thumbHtml = '<div class="ct-cop-qrev__thumb">' + safeThumbSvg + "</div>";
+          } else if (q.image_data && String(q.image_data).indexOf("data:image/png;base64,") === 0) {
+            thumbHtml = '<div class="ct-cop-qrev__thumb"><img src="' + escHtml(q.image_data) + '" alt="Question diagram" /></div>';
+          }
+          bodyInner =
+            '<div class="ct-cop-qitem__stem">' + escHtml(q.question || "") + "</div>" +
+            thumbHtml +
+            (optPairs.length
+              ? '<div class="ct-cop-qopts">' +
+                optPairs.map(function (pair) {
+                  var L = pair[0];
+                  var isRight = curAns === L;
+                  return (
+                    '<button type="button" class="ct-cop-qopt" data-correct="' + (isRight ? "true" : "false") + '" data-cop-act="q-set-ans" data-turn="' + turn.id + '" data-qidx="' + idx + '" data-letter="' + L + '" title="Set ' + L + ' as correct answer" aria-pressed="' + (isRight ? "true" : "false") + '">' +
+                    '<span class="ct-cop-qopt__let">' + L + "</span>" +
+                    '<span class="ct-cop-qopt__txt">' + escHtml(pair[1]) + "</span>" +
+                    "</button>"
+                  );
+                }).join("") +
+                "</div>"
+              : '<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Answer</span><span class="ct-cop-ans ct-cop-ans--new"><span class="ct-cop-ans__let">' + escHtml(curAns) + "</span></span></div>") +
+            (q.explanation ? '<div class="ct-cop-qitem__exp"><strong>Note:</strong> ' + escHtml(q.explanation) + "</div>" : "");
+        }
+
+        parts.push(
+          '<div class="ct-cop-change" data-on="' + (on ? "true" : "false") + '">' +
+          '<input type="checkbox" class="ct-cop-check" data-cop-chk="' + turn.id + ":" + idx + '"' + (on ? " checked" : "") + ' aria-label="Include question ' + (idx + 1) + '">' +
+          '<div class="ct-cop-change__body">' +
+          '<div class="ct-cop-qitem__head">' +
+          '<div class="ct-cop-qitem__meta"><span class="ct-cop-qtag">#' + (idx + 1) + '</span><span class="ct-cop-kind">' + escHtml(kindLbl) + "</span>" + bloomHtml + "</div>" +
+          (!isEditing ? '<button type="button" class="ct-cop-qitem__editbtn" data-cop-act="q-edit-open" data-turn="' + turn.id + '" data-qidx="' + idx + '">Edit</button>' : "") +
+          "</div>" +
+          bodyInner +
+          "</div></div>"
+        );
+        return;
+      }
+
       var deltaHtml = "";
       if (op.op === "update" && op.patch) {
         var rows = [];
@@ -2092,24 +2490,19 @@
         if (op.patch.explanation === "") rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__del">Explanation removed</span></div>');
         else if (op.patch.explanation) rows.push('<div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Note</span><span class="ct-cop-delta__add">' + escHtml(op.patch.explanation) + "</span></div>");
         if (rows.length) deltaHtml = '<div class="ct-cop-delta">' + rows.join("") + "</div>";
-      } else if (op.op === "add" && op.question) {
-        deltaHtml =
-          '<div class="ct-cop-delta"><div class="ct-cop-delta__add">' + escHtml(op.question.question) +
-          '</div><div class="ct-cop-delta__row"><span class="ct-cop-delta__key">Answer</span><span class="ct-cop-ans ct-cop-ans--new"><span class="ct-cop-ans__let">' +
-          escHtml(op.question.answer || "A") + "</span></span></div></div>";
       }
       parts.push(
         '<label class="ct-cop-change" data-on="' + (on ? "true" : "false") + '">' +
         '<input type="checkbox" class="ct-cop-check" data-cop-chk="' + turn.id + ":" + idx + '"' + (on ? " checked" : "") + '>' +
         '<span class="ct-cop-change__body"><span class="ct-cop-change__meta">' +
-        (op.op !== "add" ? '<span class="ct-cop-qtag">Q' + escHtml(op.index) + "</span>" : '<span class="ct-cop-qtag">#' + (idx + 1) + "</span>") +
+        '<span class="ct-cop-qtag">Q' + escHtml(op.index) + "</span>" +
         '<span class="ct-cop-kind">' + escHtml(kindLbl) + "</span>" + bloomHtml + "</span>" +
         (op.reason ? '<span class="ct-cop-change__reason">' + escHtml(op.reason) + "</span>" : "") +
         deltaHtml + "</span></label>"
       );
     });
     parts.push(
-      '</div><div class="ct-cop-card__foot"><span class="ct-cop-card__sel">' + selCount + " of " + ops.length + ' selected</span>' +
+      '</div><div class="ct-cop-qrev__foot"><span class="ct-cop-card__sel">' + selCount + " of " + ops.length + ' selected</span>' +
       '<div class="ct-cop-card__btns">' +
       '<button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="discard-patch" data-turn="' + turn.id + '">Discard</button>' +
       '<button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="apply-patch" data-turn="' + turn.id + '"' +
@@ -2181,6 +2574,9 @@
   function hasPendingInteractiveCard(t) {
     if (!t || t.historical) return false;
     if (t.input_card && t.inputCardState !== "done" && t.inputCardState !== "cancelled" && t.inputCardState !== "undone" && t.inputCardState !== "readonly") {
+      return true;
+    }
+    if (t.plan_card && Array.isArray(t.plan_card.steps) && t.plan_card.steps.length && (t.planState === "pending" || t.planState === "running")) {
       return true;
     }
     if (t.question_patch && Array.isArray(t.question_patch.ops) && t.question_patch.ops.length && (t.patchState === "pending" || t.patchState === "applying")) {
@@ -2284,12 +2680,73 @@
     );
   }
 
+  /* ---- Multi-Step Autonomous Plan Card (plan_card) ---- */
+  function renderPlanCardHtml(t) {
+    var plan = t.plan_card;
+    if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) return "";
+    if (t.historical || t.planState === "readonly") {
+      var stLbl = t.planState === "applied" || t.planState === "done" ? "Completed" : t.planState === "undone" ? "Undone" : t.planState === "cancelled" ? "Cancelled" : "Plan";
+      return (
+        '<div class="ct-cop-plancard"><div class="ct-cop-plancard__head">' +
+        '  <div><h4 class="ct-cop-plancard__title">' + escHtml(plan.title || "Multi-step plan") + "</h4>" +
+        '  <p class="ct-cop-plancard__sub">' + escHtml(t.planMsg || (plan.steps.length + " step(s)")) + "</p></div>" +
+        '  <span class="ct-cop-readonly-pill">' + escHtml(stLbl) + "</span>" +
+        "</div></div>"
+      );
+    }
+    if (t.planState === "done") {
+      var pHref = safeRelativeHref(t.planHref);
+      return (
+        '<div class="ct-cop-plancard"><div class="ct-cop-formcard__done">' +
+        '  <div class="ct-cop-done__left"><span class="ct-cop-done__dot">' + icoSvg("check", "ct-cop-ico--sm") + "</span><span>" + escHtml(t.planMsg || "All plan steps completed.") + "</span></div>" +
+        '  <div style="display:flex;gap:6px">' +
+        (pHref ? '<a class="ct-cop-btn" href="' + escHtml(pHref) + '" data-cop-nav="' + escHtml(pHref) + '">Open</a>' : "") +
+        (t.planUndo ? '<button type="button" class="ct-cop-btn" data-cop-act="undo-plan" data-turn="' + t.id + '">' + icoSvg("undo", "ct-cop-ico--sm") + "Undo All</button>" : "") +
+        "  </div></div></div>"
+      );
+    }
+    if (t.planState === "undone" || t.planState === "cancelled") {
+      return '<div class="ct-cop-note"><span>' + escHtml(t.planState === "undone" ? (t.planMsg || "Plan undone.") : ("Cancelled: " + (plan.title || "plan"))) + "</span></div>";
+    }
+    var stepsHtml = plan.steps.map(function (st, si) {
+      var stTitle = st.title || st.label || st.action_type || ("Step " + (si + 1));
+      var stNote = st.summary || (Array.isArray(st.details) && st.details.length ? st.details[0] : "");
+      return (
+        '<li class="ct-cop-plancard__step" data-status="' + (t.planState === "running" ? "running" : "pending") + '">' +
+        '  <span class="ct-cop-plancard__num">' + (si + 1) + "</span>" +
+        '  <div class="ct-cop-plancard__step-meta">' +
+        '    <span>' + escHtml(stTitle) + "</span>" +
+        (stNote ? '<span class="ct-cop-plancard__step-note">' + escHtml(stNote) + "</span>" : "") +
+        "  </div>" +
+        "</li>"
+      );
+    }).join("");
+    return (
+      '<div class="ct-cop-plancard" role="group" aria-label="' + escHtml(plan.title || "Execution plan") + '">' +
+      '  <div class="ct-cop-plancard__head">' +
+      '    <div><h4 class="ct-cop-plancard__title">' + escHtml(plan.title || "Multi-step plan") + "</h4>" +
+      (plan.subtitle ? '<p class="ct-cop-plancard__sub">' + escHtml(plan.subtitle) + "</p>" : '<p class="ct-cop-plancard__sub">' + plan.steps.length + " linked steps with full Undo</p>") +
+      "    </div>" +
+      '    <span class="ct-cop-card__badge">Plan</span>' +
+      "  </div>" +
+      '  <ol class="ct-cop-plancard__steps">' + stepsHtml + "</ol>" +
+      (t.planError ? '<div class="ct-cop-formcard__err">' + escHtml(t.planError) + "</div>" : "") +
+      '  <div class="ct-cop-plancard__foot">' +
+      '    <button type="button" class="ct-cop-btn ct-cop-btn--ghost" data-cop-act="cancel-plan" data-turn="' + t.id + '">Cancel</button>' +
+      '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="run-plan" data-turn="' + t.id + '"' + (t.planState === "running" ? " disabled" : "") + ">" +
+      icoSvg("check", "ct-cop-ico--sm") + escHtml(t.planState === "running" ? "Running steps..." : "Approve & Run") +
+      "    </button>" +
+      "  </div>" +
+      "</div>"
+    );
+  }
+
   /* ---- Monochrome Generative UI Visual Blocks ---- */
   function renderVisualBlocksHtml(t) {
     var blocks = Array.isArray(t.visual_blocks) ? t.visual_blocks : [];
     if (!blocks.length) return "";
     var out = ['<div class="ct-cop-vis-wrap">'];
-    blocks.slice(0, 2).forEach(function (b) {
+    blocks.slice(0, 3).forEach(function (b, bIdx) {
       if (!b || !b.type) return;
       if (b.type === "kpi_strip" && Array.isArray(b.items) && b.items.length) {
         out.push(
@@ -2346,15 +2803,97 @@
           }).join("") +
           "</ul></div></div>"
         );
+      } else if (b.type === "diagram_preview" && b.svg) {
+        var safeSvg = sanitizeDiagramSvg(b.svg);
+        if (safeSvg) {
+          out.push(
+            '<div class="ct-cop-diagram" role="figure" aria-label="' + escHtml(b.caption || b.title || "STEM diagram") + '">' +
+            '  <div class="ct-cop-diagram__stage">' + safeSvg + "</div>" +
+            '  <div class="ct-cop-diagram__foot">' +
+            '    <span class="ct-cop-diagram__cap">' + escHtml(b.caption || b.title || "Monochrome STEM diagram") + "</span>" +
+            '    <button type="button" class="ct-cop-btn" data-cop-act="dl-diagram" data-turn="' + t.id + '" data-bidx="' + bIdx + '">' + icoSvg("download", "ct-cop-ico--sm") + "Download PNG</button>" +
+            "  </div>" +
+            "</div>"
+          );
+        }
       }
     });
     out.push("</div>");
     return out.length > 2 ? out.join("") : "";
   }
 
-  /* ---- Printable Exam Paper & Marking Scheme (HTML-escaped + KaTeX trust: false) ---- */
+  /* ---- Printable Exam Paper, Marking Scheme & Reteach Sheet (HTML-escaped + KaTeX trust: false) ---- */
   function buildPrintableExamHtml(card, includeAnswers) {
     var c = card || {};
+    if (c.kind === "reteach_sheet") {
+      var rtTitle = String(c.title || ((c.exam_name || "Class") + " Reteach Sheet"));
+      var rtMeta = [];
+      if (c.exam_name) rtMeta.push("Exam: " + c.exam_name);
+      if (c.class_name) rtMeta.push("Class: " + c.class_name);
+      var tiersHtml = (Array.isArray(c.tiers) ? c.tiers : []).map(function (tier) {
+        var stus = Array.isArray(tier.students) ? tier.students : [];
+        return (
+          '<div class="tier"><h3>' + escHtml(tier.label || "Group") + " (" + stus.length + ")</h3>" +
+          (stus.length
+            ? '<ul class="stu-list">' + stus.map(function (s) { return "<li>" + escHtml(typeof s === "object" ? (s.name || s.label || "") : String(s || "")) + "</li>"; }).join("") + "</ul>"
+            : '<p class="muted">No students in this tier.</p>') +
+          "</div>"
+        );
+      }).join("");
+      var focusHtml = (Array.isArray(c.focus_items) ? c.focus_items : []).map(function (it, idx) {
+        var qNum = it.index != null ? it.index : (idx + 1);
+        var accTxt = it.accuracy_pct != null ? " (" + escHtml(it.accuracy_pct) + "% accuracy)" : "";
+        return (
+          '<div class="q">' +
+          '<div class="q-stem"><strong>Q' + escHtml(qNum) + ".</strong> " + escHtml(it.question || "") + '<span class="muted">' + accTxt + "</span></div>" +
+          (it.answer_letter || it.answer_text
+            ? '<div class="ans"><strong>Correct Answer: ' + escHtml(it.answer_letter || "") + "</strong>" + (it.answer_text ? " " + escHtml(it.answer_text) : "") + "</div>"
+            : "") +
+          "</div>"
+        );
+      }).join("");
+      var planHtml = (Array.isArray(c.worked_plan) ? c.worked_plan : []).map(function (step) {
+        return "<li>" + escHtml(step) + "</li>";
+      }).join("");
+      return (
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+        "<title>" + escHtml(rtTitle) + "</title>" +
+        '<link rel="stylesheet" href="/static/vendor/katex/katex.min.css">' +
+        "<style>" +
+        "@page { margin: 16mm; }" +
+        "body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #111; background: #fff; margin: 0; padding: 24px; line-height: 1.5; }" +
+        ".paper { max-width: 820px; margin: 0 auto; }" +
+        ".noprint { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }" +
+        ".noprint button { border: 1px solid #111; background: #111; color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }" +
+        "@media print { .noprint { display: none !important; } body { padding: 0; } }" +
+        ".hdr { border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 16px; }" +
+        ".hdr h1 { margin: 0 0 4px; font-size: 20px; }" +
+        ".hdr .meta { font-size: 13px; color: #444; }" +
+        ".sec { margin-bottom: 18px; }" +
+        ".sec-h { font-size: 15px; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin: 0 0 10px; }" +
+        ".tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }" +
+        ".tier { border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; page-break-inside: avoid; }" +
+        ".tier h3 { margin: 0 0 6px; font-size: 13.5px; }" +
+        ".stu-list { margin: 0; padding-left: 16px; font-size: 12.8px; }" +
+        ".q { margin-bottom: 12px; page-break-inside: avoid; }" +
+        ".q-stem { margin-bottom: 4px; font-size: 13.8px; }" +
+        ".ans { margin-top: 4px; padding: 5px 9px; background: #f4f4f5; border-left: 3px solid #111; font-size: 12.8px; }" +
+        ".muted { color: #555; font-size: 12.5px; }" +
+        ".plan-list { margin: 0; padding-left: 18px; font-size: 13.5px; }" +
+        "</style></head><body><div class=\"paper\">" +
+        '<div class="noprint"><button type="button" onclick="window.print()">Print / Save PDF</button></div>' +
+        '<header class="hdr"><h1>' + escHtml(rtTitle) + '</h1><div class="meta">' + escHtml(rtMeta.join(" · ")) + "</div></header>" +
+        (tiersHtml ? '<section class="sec"><h2 class="sec-h">Tiered Student Groups</h2><div class="tiers">' + tiersHtml + "</div></section>" : "") +
+        (focusHtml ? '<section class="sec"><h2 class="sec-h">Priority Misconceptions to Reteach</h2>' + focusHtml + "</section>" : "") +
+        (planHtml ? '<section class="sec"><h2 class="sec-h">Worked Reteach Lesson Steps</h2><ol class="plan-list">' + planHtml + "</ol></section>" : "") +
+        "</div>" +
+        '<script src="/static/vendor/katex/katex.min.js"></script>' +
+        '<script src="/static/vendor/katex/contrib/auto-render.min.js"></script>' +
+        "<script>(function(){try{if(window.renderMathInElement){window.renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false,trust: false});}}catch(e){}})();</script>" +
+        "</body></html>"
+      );
+    }
+
     var title = String(c.exam_name || "Examination Paper");
     var modeTitle = includeAnswers ? (title + " - Marking Scheme") : title;
     var metaBits = [];
@@ -2445,7 +2984,7 @@
     var html = buildPrintableExamHtml(card, Boolean(includeAnswers));
     var win = window.open("", "_blank");
     if (!win) {
-      showToast("Pop-up blocked. Allow pop-ups to print this exam paper.", "bad");
+      showToast("Pop-up blocked. Allow pop-ups to print this sheet.", "bad");
       return;
     }
     try { win.opener = null; } catch (e) {}
@@ -2458,7 +2997,26 @@
 
   function renderPrintableCardHtml(t) {
     var card = t.printable_card;
-    if (!card || !card.exam_name) return "";
+    if (!card) return "";
+    if (card.kind === "reteach_sheet") {
+      var rtTitle = card.title || ((card.exam_name || "Class") + " Reteach Sheet");
+      var rtBits = [];
+      if (card.class_name) rtBits.push(card.class_name);
+      if (card.exam_name) rtBits.push(card.exam_name);
+      if (Array.isArray(card.focus_items) && card.focus_items.length) rtBits.push(card.focus_items.length + " priority items");
+      return (
+        '<div class="ct-cop-printcard" role="group" aria-label="Printable reteach sheet">' +
+        '  <div class="ct-cop-printcard__meta">' +
+        '    <h4 class="ct-cop-printcard__title">' + escHtml(rtTitle) + "</h4>" +
+        '    <span class="ct-cop-printcard__sub">' + escHtml(rtBits.join(" · ")) + "</span>" +
+        "  </div>" +
+        '  <div class="ct-cop-printcard__acts">' +
+        '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="print-paper" data-turn="' + t.id + '">' + icoSvg("print", "ct-cop-ico--sm") + "Print / Save PDF (Reteach Sheet)</button>" +
+        "  </div>" +
+        "</div>"
+      );
+    }
+    if (!card.exam_name) return "";
     var subBits = [];
     if (card.class_name) subBits.push(card.class_name);
     if (card.subject) subBits.push(card.subject);
@@ -2568,6 +3126,7 @@
         : "") +
       (exportOpen
         ? '<div class="ct-cop-export-pop" role="menu">' +
+          '  <button type="button" class="ct-cop-pop__item" data-cop-act="copy-plain" data-turn="' + t.id + '">' + icoSvg("copy", "ct-cop-ico--sm") + "<span>Copy plain text</span></button>" +
           '  <button type="button" class="ct-cop-pop__item" data-cop-act="export-md" data-turn="' + t.id + '">' + icoSvg("file", "ct-cop-ico--sm") + "<span>Download Markdown (.md)</span></button>" +
           (hasTable ? '  <button type="button" class="ct-cop-pop__item" data-cop-act="export-csv" data-turn="' + t.id + '">' + icoSvg("chart", "ct-cop-ico--sm") + "<span>Download Table (.csv)</span></button>" : "") +
           "</div>"
@@ -2683,7 +3242,6 @@
   }
 
   function renderTurnHtml(t, isLast, now) {
-    var embState = t.status === "thinking" ? "thinking" : isLast && state.emblemState === "done" ? "done" : "idle";
     var parts = [];
     parts.push('<div class="ct-cop-turn" data-turn-id="' + t.id + '"' + (t.historical ? "" : motionAttr(_firstSeen, t.id, ENTER_WINDOW_MS, now, "data-enter")) + ">");
     if (t.attachmentsMeta && t.attachmentsMeta.length) {
@@ -2698,7 +3256,6 @@
     parts.push('<div class="ct-cop-user">' + escHtml(t.prompt) + "</div>");
     var revealAttr = (t.status === "thinking" || t.historical || t.streaming) ? "" : motionAttr(_revealSeen, t.id, REVEAL_WINDOW_MS, now, "data-reveal");
     parts.push('<div class="ct-cop-ai"' + revealAttr + ">");
-    parts.push('<div class="ct-cop-ai__head">' + prismEmblemHtml("sm", embState) + '<span class="ct-cop-ai__who">Copilot</span></div>');
     if (t.status === "thinking") {
       parts.push(renderThinkingHtml(t));
     } else if (t.status === "stopped") {
@@ -2709,14 +3266,6 @@
         '</span><button type="button" class="ct-cop-btn" data-cop-prompt="' + escHtml(t.prompt) + '">Retry</button></div>'
       );
     } else {
-      if (t.tool_trace && t.tool_trace.length) {
-        parts.push(
-          '<details class="ct-cop-trace"><summary>Checked ' + t.tool_trace.length + (t.tool_trace.length === 1 ? " live source" : " live sources") +
-          '</summary><ul class="ct-cop-trace__list">' +
-          t.tool_trace.map(function (tr) { return "<li>" + escHtml(tr.label || tr.tool) + "</li>"; }).join("") +
-          "</ul></details>"
-        );
-      }
       var mdToShow = t.streaming ? (t.visibleMd || "") : (t.reply_markdown || "");
       if (mdToShow) {
         parts.push(
@@ -2729,6 +3278,7 @@
         parts.push(renderVisualBlocksHtml(t));
         parts.push(renderPrintableCardHtml(t));
         parts.push(renderInputCardHtml(t));
+        parts.push(renderPlanCardHtml(t));
         parts.push(renderQuestionPatchHtml(t));
         parts.push(renderActionsHtml(t));
         parts.push(renderMemoryEventsHtml(t));
@@ -2771,11 +3321,29 @@
     if (popHost) {
       if (state.popOpen) {
         var workflowsPop = getSmartWorkflowsForRole(meta.role);
+        var savedList = Array.isArray(state.savedPrompts) ? state.savedPrompts : [];
+        var savedPromptsHtml =
+          '<div class="ct-cop-pop__div"></div>' +
+          '<div class="ct-cop-pop__group">Saved prompts</div>' +
+          '<div class="ct-cop-sp-list">' +
+          (savedList.length
+            ? savedList.map(function (sp) {
+                return (
+                  '<div class="ct-cop-sp-row">' +
+                  '  <button type="button" class="ct-cop-sp-item" data-cop-act="use-saved-prompt" data-sp-prompt="' + escHtml(sp.prompt || "") + '" title="' + escHtml(sp.prompt || "") + '">' + escHtml(sp.title || sp.prompt || "Saved prompt") + "</button>" +
+                  '  <button type="button" class="ct-cop-sp-del" data-cop-act="del-saved-prompt" data-spid="' + escHtml(sp.id) + '" aria-label="Delete saved prompt">&times;</button>' +
+                  "</div>"
+                );
+              }).join("")
+            : '<div class="ct-cop-sp-empty">Save prompts you reuse often.</div>') +
+          "</div>" +
+          '<button type="button" class="ct-cop-pop__item" data-cop-act="save-prompt">' + icoSvg("plus", "ct-cop-ico--sm") + "<span>Save current prompt...</span></button>";
         popHost.innerHTML =
           '<div class="ct-cop-pop" role="menu">' +
-          '<div class="ct-cop-pop__group">Attach</div>' +
+          '<div class="ct-cop-pop__group">Attach (up to 5)</div>' +
           '<button type="button" class="ct-cop-pop__item" data-cop-act="pick-photo">' + icoSvg("photo", "ct-cop-ico--sm") + "<span>Upload photo or take picture</span></button>" +
           '<button type="button" class="ct-cop-pop__item" data-cop-act="pick-file">' + icoSvg("file", "ct-cop-ico--sm") + "<span>Upload file (PDF, DOCX, XLSX, CSV, TXT)</span></button>" +
+          savedPromptsHtml +
           '<div class="ct-cop-pop__div"></div>' +
           '<div class="ct-cop-pop__group">Smart workflows</div>' +
           workflowsPop.map(function (wf) {
@@ -2919,6 +3487,15 @@
       turn.inputCardMsg = "";
       turn.inputCardHref = "";
       turn.inputCardUndo = null;
+      turn.plan_card = null;
+      turn.planState = "pending";
+      turn.planError = "";
+      turn.planMsg = "";
+      turn.planHref = "";
+      turn.planUndo = null;
+      turn.editingIdx = -1;
+      turn.editingDraft = null;
+      turn.targetPickerOpen = false;
       turn.visual_blocks = [];
       turn.printable_card = null;
       turn.memory_events = [];
@@ -2958,6 +3535,15 @@
         inputCardMsg: "",
         inputCardHref: "",
         inputCardUndo: null,
+        plan_card: null,
+        planState: "pending",
+        planError: "",
+        planMsg: "",
+        planHref: "",
+        planUndo: null,
+        editingIdx: -1,
+        editingDraft: null,
+        targetPickerOpen: false,
         visual_blocks: [],
         printable_card: null,
         memory_events: [],
@@ -3073,6 +3659,13 @@
       } else {
         turn.input_card = null;
       }
+      if (finalPayload.plan_card && Array.isArray(finalPayload.plan_card.steps) && finalPayload.plan_card.steps.length) {
+        turn.plan_card = finalPayload.plan_card;
+        turn.planState = "pending";
+        turn.planError = "";
+      } else {
+        turn.plan_card = null;
+      }
       if (finalPayload.thread_id) state.threadId = finalPayload.thread_id;
       if (finalPayload.message_id) turn.messageId = finalPayload.message_id;
       if (finalPayload.thread_id && finalPayload.thread_title) {
@@ -3089,6 +3682,9 @@
         turn.question_patch = finalPayload.question_patch;
         turn.selected = (finalPayload.question_patch.ops || []).map(function () { return true; });
         turn.patchState = "pending";
+        turn.editingIdx = -1;
+        turn.editingDraft = null;
+        turn.targetPickerOpen = false;
         turn.targetChoice = null;
         ensureTargetSelection(turn);
       }
@@ -3245,6 +3841,15 @@
         if (Array.isArray(data.post_followups) && data.post_followups.length) {
           turn.post_followups = data.post_followups;
         }
+        if (data.created_exam_id) {
+          prependAccessibleExam(
+            data.created_exam_id,
+            data.created_exam_name || params.name,
+            params.class_name || "",
+            data.created_section_id,
+            data.created_section_name || "Section A"
+          );
+        }
       }
       showToast(turn.inputCardMsg, "ok");
       renderPane(true);
@@ -3260,6 +3865,66 @@
     }
   }
 
+  async function runPlanCard(turn, isUndo) {
+    var plan = turn && turn.plan_card;
+    if (!plan || turn.historical) return;
+    turn.planState = "running";
+    turn.planError = "";
+    renderPane(false);
+    try {
+      var res = await window.fetch("/api/copilot/execute", {
+        method: "POST",
+        headers: csrfHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          action_type: "execute_plan",
+          params: isUndo ? {} : { title: plan.title || "Multi-step plan", steps: plan.steps || [] },
+          undo: Boolean(isUndo),
+          undo_payload: isUndo ? turn.planUndo || {} : {},
+          message_id: turn.messageId || undefined,
+          thread_id: state.threadId || undefined,
+          card_kind: "plan_card",
+          action_index: 0,
+        }),
+      });
+      var data = await res.json().catch(function () { return null; });
+      if (!res.ok || !data || !data.ok) throw new Error((data && data.message) || "Plan execution failed.");
+      if (isUndo) {
+        turn.planState = "undone";
+        turn.planMsg = data.message || "Plan undone.";
+        turn.planUndo = null;
+        turn.post_followups = [];
+      } else {
+        turn.planState = "done";
+        turn.planMsg = data.message || "Plan completed.";
+        turn.planUndo = data.undo_payload || null;
+        turn.planHref = safeRelativeHref(data.href) || "";
+        if (Array.isArray(data.post_followups) && data.post_followups.length) {
+          turn.post_followups = data.post_followups;
+        }
+        if (data.created_exam_id) {
+          prependAccessibleExam(
+            data.created_exam_id,
+            data.created_exam_name || "",
+            "",
+            data.created_section_id,
+            data.created_section_name || "Section A"
+          );
+        }
+      }
+      showToast(turn.planMsg, "ok");
+      renderPane(true);
+      state.welcome = null;
+      loadProfileAndThreads(state.histQuery, true);
+      if (data.refresh_hint && window.CTPjax && typeof window.CTPjax.refresh === "function") {
+        try { window.CTPjax.refresh(); } catch (e) {}
+      }
+    } catch (err) {
+      turn.planState = isUndo ? "done" : "pending";
+      turn.planError = (err && err.message) || "Plan execution failed.";
+      renderPane(false);
+    }
+  }
+
   async function runConfirmedAction(turn, aIdx, isUndo) {
     var action = turn && turn.actions && turn.actions[aIdx];
     if (!action || turn.historical) return;
@@ -3267,12 +3932,17 @@
     action.errorMsg = "";
     renderPane(false);
     try {
+      var sendParams = isUndo ? {} : Object.assign({}, action.params || {});
+      if (!isUndo && action.action_type === "attach_question_diagram" && !sendParams.image_data && sendParams.diagram_svg) {
+        var pngUri = await rasterizeSvgToPngDataUri(sendParams.diagram_svg);
+        if (pngUri) sendParams.image_data = pngUri;
+      }
       var res = await window.fetch("/api/copilot/execute", {
         method: "POST",
         headers: csrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action_type: action.action_type,
-          params: isUndo ? {} : action.params || {},
+          params: sendParams,
           undo: Boolean(isUndo),
           undo_payload: isUndo ? action.undo_payload || {} : {},
           message_id: turn.messageId || undefined,
@@ -3302,6 +3972,15 @@
             created_section_id: data.created_section_id,
             created_section_name: data.created_section_name,
           };
+          if (data.created_exam_id) {
+            prependAccessibleExam(
+              data.created_exam_id,
+              data.created_exam_name || (sendParams && sendParams.name) || "",
+              (sendParams && sendParams.class_name) || "",
+              data.created_section_id,
+              data.created_section_name || "Section A"
+            );
+          }
         }
       }
       showToast(action.resultMsg, "ok");
@@ -3381,12 +4060,21 @@
           };
         } else {
           var selectedQs = [];
-          (qp.ops || []).forEach(function (op, idx) {
-            if (turn.selected && turn.selected[idx] === false) return;
-            if (op.op === "add" && op.question) selectedQs.push(op.question);
-          });
+          for (var qpi = 0; qpi < (qp.ops || []).length; qpi++) {
+            var opItem = qp.ops[qpi];
+            if (turn.selected && turn.selected[qpi] === false) continue;
+            if (opItem.op === "add" && opItem.question) {
+              var qCopy = Object.assign({}, opItem.question);
+              if (!qCopy.image_data && qCopy.diagram_svg) {
+                var qPng = await rasterizeSvgToPngDataUri(qCopy.diagram_svg);
+                if (qPng) qCopy.image_data = qPng;
+              }
+              selectedQs.push(qCopy);
+            }
+          }
           if (!selectedQs.length) throw new Error("Select at least one question to add.");
           var params = { questions: selectedQs };
+          if (qp.passage_group) params.passage_group = qp.passage_group;
           if (tc.examId === "__new__") {
             if (!String(tc.newName || "").trim()) throw new Error("Enter a name for the new exam.");
             params.create_exam = {
@@ -3428,6 +4116,15 @@
           turn.doneMsg = exData.message || "Added questions.";
           if (Array.isArray(exData.post_followups) && exData.post_followups.length) {
             turn.post_followups = exData.post_followups;
+          }
+          if (exData.created_exam_id) {
+            prependAccessibleExam(
+              exData.created_exam_id,
+              exData.created_exam_name || (tc && tc.newName) || "",
+              (tc && tc.newClass) || "",
+              exData.section_id || exData.created_section_id,
+              exData.created_section_name || "Section A"
+            );
           }
           loadProfileAndThreads(state.histQuery, true);
         }
@@ -3573,7 +4270,14 @@
       state.popOpen = false;
       closeSlashMenu();
       renderHistoryPanel();
-      if (state.memOpen) loadMemories();
+      if (state.memOpen) {
+        loadMemories();
+        loadPlaybooks();
+      } else renderMemoryDrawer();
+    } else if (act === "mem-tab") {
+      var nextTab = actEl.getAttribute("data-tab") === "playbook" ? "playbook" : "personal";
+      state.memTab = nextTab;
+      if (nextTab === "playbook") loadPlaybooks();
       else renderMemoryDrawer();
     } else if (act === "close-mem") {
       state.memOpen = false;
@@ -3584,6 +4288,10 @@
       deleteMemoryById(actEl.getAttribute("data-mid"));
     } else if (act === "clear-all-mem") {
       clearAllMemories();
+    } else if (act === "add-playbook") {
+      addPlaybookRule();
+    } else if (act === "del-playbook") {
+      deletePlaybookRule(actEl.getAttribute("data-pid"));
     } else if (act === "undo-mem") {
       var tMem = findTurn(turnId);
       var midUndo = actEl.getAttribute("data-mid");
@@ -3640,7 +4348,21 @@
     } else if (act === "pop") {
       closeSlashMenu();
       state.popOpen = !state.popOpen;
+      if (state.popOpen && !state.savedPromptsLoaded) loadSavedPrompts();
       renderPane(false);
+    } else if (act === "save-prompt") {
+      state.popOpen = false;
+      renderPane(false);
+      savePromptTemplate(inputEl ? inputEl.value : "");
+    } else if (act === "use-saved-prompt") {
+      var spPrompt = actEl.getAttribute("data-sp-prompt") || "";
+      state.popOpen = false;
+      renderPane(false);
+      fillComposerTemplate(spPrompt);
+    } else if (act === "del-saved-prompt") {
+      e.stopPropagation();
+      e.preventDefault();
+      deleteSavedPrompt(actEl.getAttribute("data-spid"));
     } else if (act === "pick-photo") {
       state.popOpen = false;
       renderPane(false);
@@ -3706,6 +4428,14 @@
           }
         }, 1600);
       }
+    } else if (act === "copy-plain") {
+      var tCp = findTurn(turnId);
+      state.exportTurnId = null;
+      if (tCp && tCp.reply_markdown) {
+        copyTextToClipboard(markdownToPlainText(tCp.reply_markdown));
+        showToast("Copied plain text.", "ok");
+      }
+      renderPane(false);
     } else if (act === "export-menu") {
       var numTid = Number(turnId);
       state.exportTurnId = state.exportTurnId === numTid ? null : numTid;
@@ -3723,6 +4453,21 @@
         if (csv) downloadBlob("copilot-table.csv", csv, "text/csv;charset=utf-8");
       }
       renderPane(false);
+    } else if (act === "dl-diagram") {
+      var tDiag = findTurn(turnId);
+      var bIdx = Number(actEl.getAttribute("data-bidx") || 0);
+      var blk = tDiag && Array.isArray(tDiag.visual_blocks) ? tDiag.visual_blocks[bIdx] : null;
+      if (blk && blk.svg) {
+        rasterizeSvgToPngDataUri(blk.svg).then(function (pngUri) {
+          if (!pngUri) { showToast("Could not export PNG diagram.", "bad"); return; }
+          var a = document.createElement("a");
+          a.href = pngUri;
+          a.download = "cognitara-diagram.png";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        });
+      }
     } else if (act === "speak") {
       toggleSpeakTurn(findTurn(turnId));
     } else if (act === "print-paper") {
@@ -3740,6 +4485,91 @@
       if (tIcCan && tIcCan.input_card) {
         tIcCan.inputCardState = "cancelled";
         persistCardState(tIcCan.messageId, "input_card", "cancelled", 0, "Cancelled: " + (tIcCan.input_card.title || "form"));
+        renderPane(false);
+      }
+    } else if (act === "run-plan") {
+      runPlanCard(findTurn(turnId), false);
+    } else if (act === "undo-plan") {
+      runPlanCard(findTurn(turnId), true);
+    } else if (act === "cancel-plan") {
+      var tPlCan = findTurn(turnId);
+      if (tPlCan && tPlCan.plan_card) {
+        tPlCan.planState = "cancelled";
+        persistCardState(tPlCan.messageId, "plan_card", "cancelled", 0, "Cancelled: " + (tPlCan.plan_card.title || "plan"));
+        renderPane(false);
+      }
+    } else if (act === "toggle-target-picker") {
+      e.stopPropagation();
+      e.preventDefault();
+      var tTp = findTurn(turnId);
+      if (tTp) {
+        tTp.targetPickerOpen = !tTp.targetPickerOpen;
+        renderPane(false);
+      }
+    } else if (act === "q-set-ans") {
+      e.stopPropagation();
+      e.preventDefault();
+      var tQa = findTurn(turnId);
+      var qIdxA = Number(actEl.getAttribute("data-qidx") || -1);
+      var newLet = String(actEl.getAttribute("data-letter") || "").toUpperCase();
+      if (tQa && tQa.question_patch && Array.isArray(tQa.question_patch.ops) && tQa.question_patch.ops[qIdxA] && tQa.question_patch.ops[qIdxA].question && LETTERS.indexOf(newLet) !== -1) {
+        tQa.question_patch.ops[qIdxA].question.answer = newLet;
+        renderPane(false);
+      }
+    } else if (act === "q-edit-open") {
+      e.stopPropagation();
+      e.preventDefault();
+      var tQe = findTurn(turnId);
+      var qIdxE = Number(actEl.getAttribute("data-qidx") || -1);
+      if (tQe && tQe.question_patch && Array.isArray(tQe.question_patch.ops) && tQe.question_patch.ops[qIdxE] && tQe.question_patch.ops[qIdxE].question) {
+        var qObj = tQe.question_patch.ops[qIdxE].question;
+        tQe.editingIdx = qIdxE;
+        tQe.editingDraft = {
+          question: String(qObj.question || ""),
+          option1: String(qObj.option1 || ""),
+          option2: String(qObj.option2 || ""),
+          option3: String(qObj.option3 || ""),
+          option4: String(qObj.option4 || ""),
+          answer: resolveAnswerLetter(qObj.answer, qObj.option1, qObj.option2, qObj.option3, qObj.option4),
+          explanation: String(qObj.explanation || ""),
+        };
+        renderPane(false);
+      }
+    } else if (act === "q-edit-ans") {
+      e.stopPropagation();
+      e.preventDefault();
+      var tQea = findTurn(turnId);
+      var edLet = String(actEl.getAttribute("data-letter") || "").toUpperCase();
+      if (tQea && tQea.editingDraft && LETTERS.indexOf(edLet) !== -1) {
+        tQea.editingDraft.answer = edLet;
+        renderPane(false);
+      }
+    } else if (act === "q-edit-cancel") {
+      e.stopPropagation();
+      e.preventDefault();
+      var tQec = findTurn(turnId);
+      if (tQec) {
+        tQec.editingIdx = -1;
+        tQec.editingDraft = null;
+        renderPane(false);
+      }
+    } else if (act === "q-edit-save") {
+      e.stopPropagation();
+      e.preventDefault();
+      var tQes = findTurn(turnId);
+      var qIdxS = Number(actEl.getAttribute("data-qidx") || -1);
+      if (tQes && tQes.editingDraft && tQes.question_patch && Array.isArray(tQes.question_patch.ops) && tQes.question_patch.ops[qIdxS] && tQes.question_patch.ops[qIdxS].question) {
+        var dstQ = tQes.question_patch.ops[qIdxS].question;
+        var dr = tQes.editingDraft;
+        if (String(dr.question || "").trim()) dstQ.question = String(dr.question).trim();
+        dstQ.option1 = String(dr.option1 || "").trim();
+        dstQ.option2 = String(dr.option2 || "").trim();
+        dstQ.option3 = String(dr.option3 || "").trim();
+        dstQ.option4 = String(dr.option4 || "").trim();
+        dstQ.answer = LETTERS.indexOf(dr.answer) !== -1 ? dr.answer : dstQ.answer;
+        dstQ.explanation = String(dr.explanation || "").trim();
+        tQes.editingIdx = -1;
+        tQes.editingDraft = null;
         renderPane(false);
       }
     } else if (act === "confirm-action") {
@@ -3785,6 +4615,11 @@
       state.memDraftCat = String(memCat.value || "general");
       return;
     }
+    var pbCat = e.target.closest("[data-cop-pb-cat]");
+    if (pbCat) {
+      state.playbookDraftCat = String(pbCat.value || "question_style");
+      return;
+    }
     var icSel = e.target.closest("select[data-cop-ic-field]");
     if (icSel) {
       var tIc = findTurn(icSel.getAttribute("data-turn"));
@@ -3822,6 +4657,7 @@
       } else if (field === "section") {
         tTgt.targetChoice.userEdited = true;
         tTgt.targetChoice.sectionId = tgt.value;
+        renderPane(false);
       }
       return;
     }
@@ -3839,6 +4675,20 @@
     var memInp = e.target.closest("input[data-cop-mem-input]");
     if (memInp) {
       state.memDraftText = String(memInp.value || "").slice(0, 200);
+      return;
+    }
+    var pbInp = e.target.closest("input[data-cop-pb-input]");
+    if (pbInp) {
+      state.playbookDraftText = String(pbInp.value || "").slice(0, 240);
+      return;
+    }
+    var qEdInp = e.target.closest("[data-cop-qedit]");
+    if (qEdInp) {
+      var tQed = findTurn(qEdInp.getAttribute("data-turn"));
+      var qEdKey = qEdInp.getAttribute("data-cop-qedit");
+      if (tQed && tQed.editingDraft && qEdKey) {
+        tQed.editingDraft[qEdKey] = String(qEdInp.value || "");
+      }
       return;
     }
     var icInp = e.target.closest("input[data-cop-ic-field]");
@@ -3978,10 +4828,16 @@
     document.addEventListener(
       "keydown",
       function (e) {
-        if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "j") {
+        if ((e.ctrlKey || e.metaKey) && (String(e.key || "").toLowerCase() === "j" || String(e.key || "").toLowerCase() === "k")) {
           if (document.getElementById("ctCopilotTopbarBtn")) {
             e.preventDefault();
-            togglePane();
+            e.stopImmediatePropagation();
+            if (String(e.key || "").toLowerCase() === "k") {
+              if (!state.open) openPane();
+              else if (inputEl) { try { inputEl.focus({ preventScroll: true }); } catch (err) {} }
+            } else {
+              togglePane();
+            }
           }
           return;
         }
@@ -4026,6 +4882,8 @@
     isOpen: function () { return Boolean(state.open); },
     navigateFromCopilot: navigateFromCopilot,
     renderMarkdownSafe: renderMarkdownSafe,
+    markdownToPlainText: markdownToPlainText,
+    rasterizeSvgToPngDataUri: rasterizeSvgToPngDataUri,
     safeRelativeHref: safeRelativeHref,
     buildPrintableExamHtml: buildPrintableExamHtml,
     openPrintableExamWindow: openPrintableExamWindow,

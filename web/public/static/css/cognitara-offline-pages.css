@@ -28,6 +28,9 @@
   padding: 0 !important;
   flex: none;
 }
+.pt-offline-root .ct-topbar .ct-topbar__menu {
+  display: none !important;
+}
 .ct-sidebar__close {
   display: none;
   margin-left: auto;
@@ -41,13 +44,16 @@
     padding: 0 12px !important;
     gap: 8px !important;
   }
-  .pt-offline-root .ct-topbar__menu {
+  .pt-offline-root .ct-topbar .ct-topbar__menu {
     display: inline-grid !important;
     place-items: center !important;
     width: 36px !important;
     height: 36px !important;
     padding: 0 !important;
     flex: none !important;
+  }
+  .pt-offline-root .ct-topbar .ct-topbar__collapse {
+    display: none !important;
   }
   .pt-offline-root .ct-sidebar {
     position: fixed !important;

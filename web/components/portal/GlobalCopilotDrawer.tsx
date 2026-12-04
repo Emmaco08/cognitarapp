@@ -35,6 +35,13 @@ interface ActionItem {
   undo_payload?: Record<string, unknown> | null;
 }
 
+interface PassageGroupData {
+  title?: string;
+  passage?: string;
+  content?: string;
+  group_type?: string;
+}
+
 interface QuestionPatchData extends CopilotResponsePayload {
   target_mode?: "staged" | "live";
   source_mode?: string;
@@ -45,6 +52,24 @@ interface QuestionPatchData extends CopilotResponsePayload {
   class_name?: string;
   default_target?: string;
   requested_new_name?: string;
+  passage_group?: PassageGroupData | null;
+  persisted_state?: string;
+  persisted_message?: string;
+}
+
+interface PlanCardStep {
+  action_type: string;
+  title?: string;
+  label?: string;
+  summary?: string;
+  details?: string[];
+  params?: Record<string, unknown>;
+}
+
+interface PlanCardData {
+  title: string;
+  subtitle?: string;
+  steps: PlanCardStep[];
   persisted_state?: string;
   persisted_message?: string;
 }
@@ -158,7 +183,7 @@ interface InputCardData {
 }
 
 interface VisualBlockData {
-  type: "kpi_strip" | "bar_chart" | "readiness_ring";
+  type: "kpi_strip" | "bar_chart" | "readiness_ring" | "diagram_preview";
   title?: string;
   items?: Array<{ label: string; value: string | number }>;
   unit?: string;
@@ -166,6 +191,8 @@ interface VisualBlockData {
   score?: number;
   ready?: boolean;
   checks?: Array<{ ok: boolean; label: string }>;
+  svg?: string;
+  caption?: string;
 }
 
 interface PrintableQuestionItem {
@@ -181,6 +208,8 @@ interface PrintableQuestionItem {
 }
 
 interface PrintableCardData {
+  kind?: string;
+  title?: string;
   exam_id?: number;
   exam_name: string;
   class_name?: string;
@@ -189,11 +218,23 @@ interface PrintableCardData {
   passing_score?: number;
   total_questions?: number;
   include_answers_default?: boolean;
-  sections: Array<{
+  sections?: Array<{
     section_id?: number | null;
     section_name: string;
     questions: PrintableQuestionItem[];
   }>;
+  tiers?: Array<{
+    label: string;
+    students: Array<string | { name?: string; label?: string }>;
+  }>;
+  focus_items?: Array<{
+    index?: number;
+    question: string;
+    accuracy_pct?: number;
+    answer_letter?: string;
+    answer_text?: string;
+  }>;
+  worked_plan?: string[];
 }
 
 interface MemoryEventItem {
@@ -210,6 +251,19 @@ interface UserMemoryItem {
   content: string;
   source?: string;
   active?: boolean;
+}
+
+interface SchoolPlaybookItem {
+  id: string;
+  category: string;
+  content: string;
+  active?: boolean;
+}
+
+interface SavedPromptItem {
+  id: string;
+  title: string;
+  prompt: string;
 }
 
 interface CopilotTurn {
@@ -244,6 +298,12 @@ interface CopilotTurn {
   inputCardError?: string;
   inputCardHref?: string;
   inputCardUndo?: Record<string, unknown> | null;
+  plan_card?: PlanCardData | null;
+  planState?: "pending" | "running" | "done" | "applied" | "undone" | "cancelled" | "readonly";
+  planMsg?: string;
+  planError?: string;
+  planHref?: string;
+  planUndo?: Record<string, unknown> | null;
   visual_blocks?: VisualBlockData[];
   printable_card?: PrintableCardData | null;
   memory_events?: MemoryEventItem[];
@@ -969,18 +1029,108 @@ interface SlashCommandItem {
   ico: keyof typeof ICONS;
 }
 
+const MAX_ATTACHMENTS = 5;
+const ANSWER_LETTERS = ["A", "B", "C", "D"] as const;
+
+function resolveAnswerLetter(
+  rawAns: unknown,
+  o1?: unknown,
+  o2?: unknown,
+  o3?: unknown,
+  o4?: unknown
+): "A" | "B" | "C" | "D" {
+  const s = String(rawAns || "").trim();
+  const up = s.toUpperCase();
+  if (up === "A" || up === "B" || up === "C" || up === "D") return up;
+  const m = up.match(/^(?:OPTION\s*)?([ABCD])(?:[\).:\s]|$)/);
+  if (m) return m[1] as "A" | "B" | "C" | "D";
+  const opts = [o1, o2, o3, o4].map((x) => String(x || "").trim().toLowerCase());
+  const low = s.toLowerCase();
+  const idx = low ? opts.indexOf(low) : -1;
+  if (idx >= 0 && idx < 4) return ANSWER_LETTERS[idx];
+  return "A";
+}
+
+function markdownToPlainText(md: string): string {
+  let s = String(md || "").replace(/\r\n/g, "\n");
+  s = s.replace(/```[\w-]*\n([\s\S]*?)```/g, "$1");
+  s = s.replace(/^\s*[-*_]{3,}\s*$/gm, "");
+  s = s.replace(/^\s*#{1,6}\s+/gm, "");
+  s = s.replace(/^\s*>\s?/gm, "");
+  s = s.replace(/^\s*[-*+]\s+/gm, "");
+  s = s.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
+  s = s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  s = s.replace(/\*\*([^*]+)\*\*/g, "$1");
+  s = s.replace(/__([^_]+)__/g, "$1");
+  s = s.replace(/`([^`]+)`/g, "$1");
+  s = s.replace(/\*([^*\n]+)\*/g, "$1");
+  s = s.replace(/_([^_\n]+)_/g, "$1");
+  s = s.replace(/[ \t]{2,}/g, " ");
+  s = s.replace(/\n{3,}/g, "\n\n");
+  return s.trim();
+}
+
+function sanitizeDiagramSvg(svgStr: string): string {
+  let s = String(svgStr || "").trim();
+  if (!/^<svg\b/i.test(s) || !/<\/svg>\s*$/i.test(s)) return "";
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, "");
+  s = s.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "");
+  s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  s = s.replace(/javascript:/gi, "");
+  return s;
+}
+
+function rasterizeSvgToPngDataUri(svgStr: string): Promise<string> {
+  const safeSvg = sanitizeDiagramSvg(svgStr);
+  if (!safeSvg || typeof document === "undefined" || typeof window === "undefined") {
+    return Promise.resolve("");
+  }
+  return new Promise((resolve) => {
+    try {
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 720;
+          canvas.height = 440;
+          const ctx2d = canvas.getContext("2d");
+          if (!ctx2d) {
+            resolve("");
+            return;
+          }
+          ctx2d.fillStyle = "#ffffff";
+          ctx2d.fillRect(0, 0, 720, 440);
+          ctx2d.drawImage(img, 0, 0, 720, 440);
+          resolve(canvas.toDataURL("image/png"));
+        } catch {
+          resolve("");
+        }
+      };
+      img.onerror = () => resolve("");
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(safeSvg);
+    } catch {
+      resolve("");
+    }
+  });
+}
+
 const SLASH_COMMANDS: SlashCommandItem[] = [
   { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
   { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["admin", "teacher"], ico: "layers" },
   { cmd: "/doctor", title: "Item & distractor doctor", desc: "Analyze item accuracy, discrimination, and dead distractors", mode: "fill", template: "Run the item and distractor doctor on ", roles: ["admin", "teacher"], ico: "shield" },
+  { cmd: "/forensics", title: "Exam integrity forensics", desc: "Detect rapid guessing, collusion pairs, and answer anomalies", mode: "fill", template: "Run exam integrity forensics on ", roles: ["admin", "teacher"], ico: "shield" },
+  { cmd: "/forms", title: "Generate Form B", desc: "Create an isomorphic parallel version of an exam", mode: "fill", template: "Generate an isomorphic Form B version of ", roles: ["admin", "teacher"], ico: "layers" },
+  { cmd: "/remediate", title: "Class remediation plan", desc: "Build tiered student groups and a printable reteach sheet", mode: "fill", template: "Build a tiered remediation plan and reteach sheet for ", roles: ["admin", "teacher"], ico: "chart" },
+  { cmd: "/brief-parent", title: "Parent progress summary", desc: "Draft a clear, constructive update for a student's parents", mode: "fill", template: "Draft a parent progress summary for ", roles: ["admin", "teacher"], ico: "users" },
   { cmd: "/remarks", title: "Report card remarks", desc: "Draft concise report card remarks for a student or class", mode: "fill", template: "Draft report card remarks for ", roles: ["admin", "teacher"], ico: "edit" },
   { cmd: "/readiness", title: "Exam readiness check", desc: "Audit question quality, answer keys, duplicates, and pacing", mode: "fill", template: "Run a readiness check on ", roles: ["admin", "teacher"], ico: "shield" },
   { cmd: "/at-risk", title: "At-risk students", desc: "Find struggling students below the pass threshold", mode: "send", prompt: "Which students are currently at risk and need extra help?", roles: ["admin", "teacher"], ico: "users" },
   { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["admin", "teacher"], ico: "edit" },
   { cmd: "/invigilate", title: "Live invigilation", desc: "Check live exam sessions, resume requests, and warnings", mode: "send", prompt: "How many students are taking exams right now and are there any resume requests or warnings?", roles: ["admin", "teacher"], ico: "alert" },
   { cmd: "/compare", title: "Compare classes", desc: "Side-by-side class performance and average scores", mode: "send", prompt: "Compare performance across classes", roles: ["admin", "teacher"], ico: "chart" },
+  { cmd: "/promote", title: "Promote class students", desc: "Stage a student or Form Class promotion with Undo support", mode: "fill", template: "Promote students in ", roles: ["admin", "teacher"], ico: "arrowRight" },
   { cmd: "/approvals", title: "Pending student approvals", desc: "Review students waiting for registration approval", mode: "send", prompt: "Show all pending student approvals", roles: ["admin"], ico: "users" },
-  { cmd: "/promote", title: "Promote class students", desc: "Stage a bulk class promotion with Undo support", mode: "fill", template: "Promote all students in ", roles: ["admin"], ico: "arrowRight" },
+  { cmd: "/principal", title: "Principal executive digest", desc: "School-wide academic health, alerts, and exam velocity", mode: "send", prompt: "Give me the Principal executive digest", roles: ["admin"], ico: "spark" },
 ];
 
 function getSlashCommandsForRole(role: "admin" | "teacher", queryText: string): SlashCommandItem[] {
@@ -1004,11 +1154,13 @@ function getSmartWorkflowsForRole(role: "admin" | "teacher"): SmartWorkflowItem[
   const list: SmartWorkflowItem[] = [
     { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
     { ico: "layers", label: "Exam blueprint builder", mode: "fill", value: "Build an exam blueprint with Bloom's balance for " },
-    { ico: "shield", label: "Item & distractor doctor", mode: "fill", value: "Run the item and distractor doctor on " },
+    { ico: "shield", label: "Exam integrity forensics", mode: "fill", value: "Run exam integrity forensics on " },
+    { ico: "chart", label: "Class remediation & reteach sheet", mode: "fill", value: "Build a tiered remediation plan and reteach sheet for " },
     { ico: "edit", label: "Draft report card remarks", mode: "fill", value: "Draft report card remarks for " },
     { ico: "users", label: "Find at-risk students", mode: "send", value: "Which students are currently at risk and need extra help?" },
   ];
   if (role === "admin") {
+    list.push({ ico: "spark", label: "Principal executive digest", mode: "send", value: "Give me the Principal executive digest" });
     list.push({ ico: "users", label: "Pending approvals", mode: "send", value: "Show all pending student approvals" });
   }
   return list;
@@ -1099,6 +1251,14 @@ function hasPendingInteractiveCard(t: CopilotTurn): boolean {
     return true;
   }
   if (
+    t.plan_card &&
+    Array.isArray(t.plan_card.steps) &&
+    t.plan_card.steps.length > 0 &&
+    (t.planState === "pending" || t.planState === "running")
+  ) {
+    return true;
+  }
+  if (
     t.question_patch &&
     Array.isArray(t.question_patch.ops) &&
     t.question_patch.ops.length > 0 &&
@@ -1115,6 +1275,81 @@ function hasPendingInteractiveCard(t: CopilotTurn): boolean {
 }
 
 function buildPrintableExamHtml(card: PrintableCardData, includeAnswers: boolean): string {
+  if (card?.kind === "reteach_sheet") {
+    const rtTitle = String(card.title || `${card.exam_name || "Class"} Reteach Sheet`);
+    const rtMeta: string[] = [];
+    if (card.exam_name) rtMeta.push(`Exam: ${card.exam_name}`);
+    if (card.class_name) rtMeta.push(`Class: ${card.class_name}`);
+    const tiersHtml = (Array.isArray(card.tiers) ? card.tiers : [])
+      .map((tier) => {
+        const stus = Array.isArray(tier.students) ? tier.students : [];
+        return (
+          `<div class="tier"><h3>${escapeHtml(tier.label || "Group")} (${stus.length})</h3>` +
+          (stus.length
+            ? `<ul class="stu-list">${stus
+                .map((s) => `<li>${escapeHtml(typeof s === "object" ? String(s?.name || s?.label || "") : String(s || ""))}</li>`)
+                .join("")}</ul>`
+            : `<p class="muted">No students in this tier.</p>`) +
+          `</div>`
+        );
+      })
+      .join("");
+    const focusHtml = (Array.isArray(card.focus_items) ? card.focus_items : [])
+      .map((it, idx) => {
+        const qNum = it.index != null ? it.index : idx + 1;
+        const accTxt = it.accuracy_pct != null ? ` (${escapeHtml(String(it.accuracy_pct))}% accuracy)` : "";
+        return (
+          `<div class="q">` +
+          `<div class="q-stem"><strong>Q${escapeHtml(String(qNum))}.</strong> ${escapeHtml(it.question || "")}<span class="muted">${accTxt}</span></div>` +
+          (it.answer_letter || it.answer_text
+            ? `<div class="ans"><strong>Correct Answer: ${escapeHtml(it.answer_letter || "")}</strong>${it.answer_text ? ` ${escapeHtml(it.answer_text)}` : ""}</div>`
+            : "") +
+          `</div>`
+        );
+      })
+      .join("");
+    const planHtml = (Array.isArray(card.worked_plan) ? card.worked_plan : [])
+      .map((step) => `<li>${escapeHtml(step)}</li>`)
+      .join("");
+    return (
+      `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+      `<title>${escapeHtml(rtTitle)}</title>` +
+      `<link rel="stylesheet" href="/katex/katex.min.css">` +
+      `<style>` +
+      `@page { margin: 16mm; }` +
+      `body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #111; background: #fff; margin: 0; padding: 24px; line-height: 1.5; }` +
+      `.paper { max-width: 820px; margin: 0 auto; }` +
+      `.noprint { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }` +
+      `.noprint button { border: 1px solid #111; background: #111; color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }` +
+      `@media print { .noprint { display: none !important; } body { padding: 0; } }` +
+      `.hdr { border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 16px; }` +
+      `.hdr h1 { margin: 0 0 4px; font-size: 20px; }` +
+      `.hdr .meta { font-size: 13px; color: #444; }` +
+      `.sec { margin-bottom: 18px; }` +
+      `.sec-h { font-size: 15px; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin: 0 0 10px; }` +
+      `.tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }` +
+      `.tier { border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; page-break-inside: avoid; }` +
+      `.tier h3 { margin: 0 0 6px; font-size: 13.5px; }` +
+      `.stu-list { margin: 0; padding-left: 16px; font-size: 12.8px; }` +
+      `.q { margin-bottom: 12px; page-break-inside: avoid; }` +
+      `.q-stem { margin-bottom: 4px; font-size: 13.8px; }` +
+      `.ans { margin-top: 4px; padding: 5px 9px; background: #f4f4f5; border-left: 3px solid #111; font-size: 12.8px; }` +
+      `.muted { color: #555; font-size: 12.5px; }` +
+      `.plan-list { margin: 0; padding-left: 18px; font-size: 13.5px; }` +
+      `</style></head><body><div class="paper">` +
+      `<div class="noprint"><button type="button" onclick="window.print()">Print / Save PDF</button></div>` +
+      `<header class="hdr"><h1>${escapeHtml(rtTitle)}</h1><div class="meta">${escapeHtml(rtMeta.join(" · "))}</div></header>` +
+      (tiersHtml ? `<section class="sec"><h2 class="sec-h">Tiered Student Groups</h2><div class="tiers">${tiersHtml}</div></section>` : "") +
+      (focusHtml ? `<section class="sec"><h2 class="sec-h">Priority Misconceptions to Reteach</h2>${focusHtml}</section>` : "") +
+      (planHtml ? `<section class="sec"><h2 class="sec-h">Worked Reteach Lesson Steps</h2><ol class="plan-list">${planHtml}</ol></section>` : "") +
+      `</div>` +
+      `<script src="/katex/katex.min.js"></script>` +
+      `<script src="/katex/contrib/auto-render.min.js"></script>` +
+      `<script>(function(){try{if(window.renderMathInElement){window.renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false,trust: false});}}catch(e){}})();</script>` +
+      `</body></html>`
+    );
+  }
+
   const title = String(card?.exam_name || "Examination Paper");
   const modeTitle = includeAnswers ? `${title} - Marking Scheme` : title;
   const metaBits: string[] = [];
@@ -1584,12 +1819,21 @@ export function GlobalCopilotDrawer() {
   const [histLoading, setHistLoading] = useState(false);
   const [histQuery, setHistQuery] = useState("");
   const [memOpen, setMemOpen] = useState(false);
+  const [memTab, setMemTab] = useState<"personal" | "playbook">("personal");
   const [memLoading, setMemLoading] = useState(false);
   const [memEnabled, setMemEnabled] = useState(true);
   const [memories, setMemories] = useState<UserMemoryItem[]>([]);
   const [memError, setMemError] = useState("");
   const [memDraftCat, setMemDraftCat] = useState("general");
   const [memDraftText, setMemDraftText] = useState("");
+  const [playbooks, setPlaybooks] = useState<SchoolPlaybookItem[]>([]);
+  const [playbooksLoading, setPlaybooksLoading] = useState(false);
+  const [playbooksError, setPlaybooksError] = useState("");
+  const [playbookDraftCat, setPlaybookDraftCat] = useState("question_style");
+  const [playbookDraftText, setPlaybookDraftText] = useState("");
+  const [savedPrompts, setSavedPrompts] = useState<SavedPromptItem[]>([]);
+  const [savedPromptsLoaded, setSavedPromptsLoaded] = useState(false);
+  const [savedPromptsLoading, setSavedPromptsLoading] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -1863,6 +2107,171 @@ export function GlobalCopilotDrawer() {
     }
   }, []);
 
+  /* ---- Immediate Accessible Exams Prepend (prevents stale dropdowns right after exam creation) ---- */
+  const prependAccessibleExam = useCallback((meta: Record<string, unknown> | null | undefined) => {
+    if (!meta) return;
+    const rawId = meta.created_exam_id ?? meta.exam_id;
+    const examId = Number(rawId || 0);
+    if (!examId) return;
+    const examName = String(meta.created_exam_name || meta.exam_name || `Exam #${examId}`).trim();
+    const secId = Number(meta.created_section_id ?? meta.section_id ?? 0);
+    const secName = String(meta.created_section_name || meta.section_name || "Section A").trim();
+    const className = String(meta.class_name || "").trim();
+    const subjectTag = String(meta.subject_tag || "").trim();
+    setProfile((prev) => {
+      if (!prev) return prev;
+      const existing = Array.isArray(prev.accessible_exams) ? prev.accessible_exams : [];
+      const filtered = existing.filter((e) => Number(e.id) !== examId);
+      const nextExam: AccessibleExamSummary = {
+        id: examId,
+        name: examName,
+        class_name: className,
+        subject_tag: subjectTag,
+        active: true,
+        sections: [{ id: secId, name: secName }],
+      };
+      return {
+        ...prev,
+        exam_count: existing.some((e) => Number(e.id) === examId) ? prev.exam_count : (prev.exam_count || 0) + 1,
+        accessible_exams: [nextExam, ...filtered],
+      };
+    });
+  }, []);
+
+  /* ---- School Playbook CRUD (/api/v1/ai/copilot-playbooks) ---- */
+  const loadPlaybooks = useCallback(async () => {
+    setPlaybooksLoading(true);
+    setPlaybooksError("");
+    try {
+      const res = await fetch("/api/v1/ai/copilot-playbooks", { credentials: "include" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setPlaybooks(Array.isArray(data.playbooks) ? (data.playbooks as SchoolPlaybookItem[]) : []);
+      } else {
+        setPlaybooksError(String(data?.message || "Could not load school playbook."));
+      }
+    } catch {
+      setPlaybooksError("Could not load school playbook.");
+    } finally {
+      setPlaybooksLoading(false);
+    }
+  }, []);
+
+  const addPlaybookRule = useCallback(async () => {
+    const txt = playbookDraftText.trim();
+    if (!txt) {
+      setPlaybooksError("Enter a school playbook rule first.");
+      return;
+    }
+    setPlaybooksError("");
+    try {
+      const res = await fetch("/api/v1/ai/copilot-playbooks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ category: playbookDraftCat || "question_style", content: txt }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setPlaybooksError(String(data?.message || "Could not save playbook rule."));
+      } else {
+        setPlaybookDraftText("");
+        showCtToast("Saved rule to School Playbook.", "ok");
+        await loadPlaybooks();
+      }
+    } catch {
+      setPlaybooksError("Could not save playbook rule.");
+    }
+  }, [playbookDraftCat, playbookDraftText, loadPlaybooks]);
+
+  const deletePlaybookRule = useCallback(async (pid: string) => {
+    if (!pid) return;
+    try {
+      const res = await fetch(`/api/v1/ai/copilot-playbooks?id=${encodeURIComponent(pid)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setPlaybooks((prev) => prev.filter((p) => String(p.id) !== String(pid)));
+        showCtToast("Removed playbook rule.", "ok");
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  /* ---- Saved Prompt Templates CRUD (/api/v1/ai/copilot-saved-prompts) ---- */
+  const loadSavedPrompts = useCallback(async () => {
+    setSavedPromptsLoading(true);
+    try {
+      const res = await fetch("/api/v1/ai/copilot-saved-prompts", { credentials: "include" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setSavedPrompts(Array.isArray(data.saved_prompts) ? (data.saved_prompts as SavedPromptItem[]) : []);
+        setSavedPromptsLoaded(true);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSavedPromptsLoading(false);
+    }
+  }, []);
+
+  const savePromptTemplate = useCallback(
+    async (rawPromptText: string) => {
+      let promptBody = String(rawPromptText || "").trim();
+      if (!promptBody) {
+        const entered = window.prompt("Enter the prompt you want to save for reuse:", "");
+        if (!entered || !entered.trim()) return;
+        promptBody = entered.trim();
+      }
+      const defaultTitle = promptBody.length > 48 ? `${promptBody.slice(0, 45).trim()}...` : promptBody;
+      const titleInput = window.prompt("Short title for this saved prompt:", defaultTitle);
+      if (titleInput === null) return;
+      const title = titleInput.trim() || defaultTitle;
+      try {
+        const res = await fetch("/api/v1/ai/copilot-saved-prompts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ title: title.slice(0, 80), prompt: promptBody.slice(0, 1200) }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) {
+          showCtToast(String(data?.message || "Could not save prompt."), "bad");
+          return;
+        }
+        showCtToast("Saved prompt template.", "ok");
+        await loadSavedPrompts();
+      } catch {
+        showCtToast("Could not save prompt.", "bad");
+      }
+    },
+    [loadSavedPrompts]
+  );
+
+  const deleteSavedPrompt = useCallback(async (spid: string) => {
+    if (!spid) return;
+    try {
+      const res = await fetch(`/api/v1/ai/copilot-saved-prompts?id=${encodeURIComponent(spid)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setSavedPrompts((prev) => prev.filter((sp) => String(sp.id) !== String(spid)));
+        showCtToast("Deleted saved prompt.", "ok");
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const copyPlain = useCallback((md: string) => {
+    const plain = markdownToPlainText(md);
+    void copyTextToClipboard(plain);
+    showCtToast("Copied plain text.", "ok");
+  }, []);
+
   /* ---- Profile & Chat History Server Sync ---- */
   const loadProfileAndThreads = useCallback(async (query = "", includeProfile = false) => {
     setHistLoading(true);
@@ -1927,6 +2336,8 @@ export function GlobalCopilotDrawer() {
             const rawActions = Array.isArray(m.actions) ? (m.actions as Array<Record<string, unknown>>) : [];
             const inputCardObj = (m.input_card as InputCardData | null) || null;
             const icState = (inputCardObj?.persisted_state as CopilotTurn["inputCardState"]) || "readonly";
+            const planCardObj = (m.plan_card as PlanCardData | null) || null;
+            const plState = (planCardObj?.persisted_state as CopilotTurn["planState"]) || "readonly";
             const normF = normalizeTurnFollowups(m.followups, m.followup_mode);
             const postF = Array.isArray(m.post_followups) ? normalizeTurnFollowups(m.post_followups, "cards").items : [];
             const fbVal = (m.feedback === "up" || m.feedback === "down" ? m.feedback : "") as "" | "up" | "down";
@@ -1962,6 +2373,9 @@ export function GlobalCopilotDrawer() {
               input_card: inputCardObj,
               inputCardState: icState,
               inputCardMsg: String(inputCardObj?.persisted_message || ""),
+              plan_card: planCardObj,
+              planState: plState,
+              planMsg: String(planCardObj?.persisted_message || ""),
               visual_blocks: Array.isArray(m.visual_blocks) ? (m.visual_blocks as VisualBlockData[]) : [],
               printable_card: (m.printable_card as PrintableCardData | null) || null,
               memory_events: Array.isArray(m.memory_events) ? (m.memory_events as MemoryEventItem[]) : [],
@@ -2115,12 +2529,13 @@ export function GlobalCopilotDrawer() {
     el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
   }, [input]);
 
-  // Global keyboard shortcuts: Ctrl+J / Cmd+J & capture-phase Esc
+  // Global keyboard shortcuts: Ctrl/Cmd+J, Ctrl/Cmd+K & capture-phase Esc
   useEffect(() => {
     if (!shellMeta) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === "j" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
+        if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
         toggle();
         return;
       }
@@ -2272,15 +2687,15 @@ export function GlobalCopilotDrawer() {
   const handleFilesSelected = useCallback(async (fileList: FileList | File[]) => {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    if (pendingAttsRef.current.length >= 4) {
-      showCtToast("You can attach up to 4 files per message.", "bad");
+    if (pendingAttsRef.current.length >= MAX_ATTACHMENTS) {
+      showCtToast(`You can attach up to ${MAX_ATTACHMENTS} files per message.`, "bad");
       return;
     }
     setPopOpen(false);
     setUploading(true);
 
     const nextList = [...pendingAttsRef.current];
-    const slots = 4 - nextList.length;
+    const slots = MAX_ATTACHMENTS - nextList.length;
     for (const file of files.slice(0, slots)) {
       try {
         const parsed = await parseFileForCopilotOnline(file);
@@ -2307,7 +2722,7 @@ export function GlobalCopilotDrawer() {
   const persistCardState = useCallback(
     (
       messageId: string | null | undefined,
-      cardKind: "action" | "patch" | "input_card",
+      cardKind: "action" | "patch" | "input_card" | "plan_card",
       state: "applied" | "undone" | "cancelled",
       actionIndex = 0,
       msg = ""
@@ -2525,6 +2940,12 @@ export function GlobalCopilotDrawer() {
           inputCardError: "",
           inputCardHref: undefined,
           inputCardUndo: null,
+          plan_card: null,
+          planState: "pending",
+          planMsg: "",
+          planError: "",
+          planHref: undefined,
+          planUndo: null,
           visual_blocks: [],
           printable_card: null,
           memory_events: [],
@@ -2562,6 +2983,12 @@ export function GlobalCopilotDrawer() {
           inputCardError: "",
           inputCardHref: undefined,
           inputCardUndo: null,
+          plan_card: null,
+          planState: "pending",
+          planMsg: "",
+          planError: "",
+          planHref: undefined,
+          planUndo: null,
           visual_blocks: [],
           printable_card: null,
           memory_events: [],
@@ -2611,6 +3038,7 @@ export function GlobalCopilotDrawer() {
         }));
 
         const rawInputCard = (payload.input_card as InputCardData | null) || null;
+        const rawPlanCard = (payload.plan_card as PlanCardData | null) || null;
         const initVals: Record<string, string> = {};
         if (rawInputCard && Array.isArray(rawInputCard.fields)) {
           rawInputCard.fields.forEach((f) => {
@@ -2654,6 +3082,12 @@ export function GlobalCopilotDrawer() {
           inputCardMsg: "",
           inputCardHref: undefined,
           inputCardUndo: null,
+          plan_card: rawPlanCard,
+          planState: rawPlanCard && Array.isArray(rawPlanCard.steps) && rawPlanCard.steps.length ? "pending" : undefined,
+          planError: "",
+          planMsg: "",
+          planHref: undefined,
+          planUndo: null,
           visual_blocks: visualBlocks,
           printable_card: printableCard,
           memory_events: memoryEvents,
@@ -2968,6 +3402,9 @@ export function GlobalCopilotDrawer() {
           inputCardUndo: isUndo ? null : (json.undo_payload as Record<string, unknown> | null) || null,
           post_followups: postF || t.post_followups || [],
         }));
+        if (!isUndo && json.created_exam_id) {
+          prependAccessibleExam(json as Record<string, unknown>);
+        }
         showCtToast(String(json.message || (isUndo ? "Action undone." : "Action completed.")), "ok");
         if (EXAM_REFRESH_ACTIONS.has(card.action_type)) {
           setWelcome(null);
@@ -2985,7 +3422,80 @@ export function GlobalCopilotDrawer() {
         showCtToast(msg, "bad");
       }
     },
-    [patchTurn, router, loadProfileAndThreads, histQuery, EXAM_REFRESH_ACTIONS]
+    [patchTurn, router, loadProfileAndThreads, histQuery, EXAM_REFRESH_ACTIONS, prependAccessibleExam]
+  );
+
+  /* ---- Multi-Step Autonomous Plan Card (execute_plan + Undo All) ---- */
+  const handleRunPlanCard = useCallback(
+    async (turnId: number, isUndo = false) => {
+      const turn = turnsRef.current.find((t) => t.id === turnId);
+      const plan = turn?.plan_card;
+      if (!turn || !plan || turn.historical) return;
+      if (!isUndo && turn.planState === "running") return;
+      if (isUndo && !turn.planUndo) return;
+
+      patchTurn(turnId, (t) => ({
+        ...t,
+        planState: isUndo ? t.planState : "running",
+        planError: "",
+      }));
+
+      try {
+        const res = await fetch("/api/v1/ai/copilot-execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            action_type: "execute_plan",
+            params: isUndo ? {} : { title: plan.title || "Execution plan", steps: plan.steps || [] },
+            undo: isUndo,
+            undo_payload: isUndo ? turn.planUndo || {} : {},
+            message_id: turn.messageId || undefined,
+            thread_id: threadIdRef.current || undefined,
+            card_kind: "plan_card",
+            action_index: 0,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.ok) {
+          throw new Error(json?.message || (isUndo ? "Could not undo plan." : "Plan execution failed."));
+        }
+        const postF =
+          !isUndo && Array.isArray(json.post_followups) && json.post_followups.length
+            ? normalizeTurnFollowups(json.post_followups, "cards").items
+            : null;
+        patchTurn(turnId, (t) => ({
+          ...t,
+          planState: isUndo ? "undone" : "done",
+          planMsg: String(json.message || (isUndo ? "Plan undone." : "All plan steps completed.")),
+          planError: "",
+          planHref: isUndo ? undefined : safeRelativeHref(json.href) || undefined,
+          planUndo: isUndo ? null : (json.undo_payload as Record<string, unknown> | null) || null,
+          post_followups: postF || t.post_followups || [],
+        }));
+        if (!isUndo && json.created_exam_id) {
+          prependAccessibleExam(json as Record<string, unknown>);
+        }
+        showCtToast(String(json.message || (isUndo ? "Plan undone." : "Plan completed.")), "ok");
+        setWelcome(null);
+        welcomePageKeyRef.current = "";
+        void loadProfileAndThreads(histQuery, true);
+        if (pageBinding?.mode === "live" && pageBinding.onReloadQuestions) {
+          await pageBinding.onReloadQuestions();
+        } else {
+          router.refresh();
+        }
+      } catch (err: unknown) {
+        const msg = (err as Error)?.message || "Could not execute plan.";
+        patchTurn(turnId, (t) => ({
+          ...t,
+          planState: isUndo ? t.planState : "pending",
+          planError: isUndo ? t.planError : msg,
+        }));
+        showCtToast(msg, "bad");
+      }
+    },
+    [patchTurn, router, loadProfileAndThreads, histQuery, pageBinding, prependAccessibleExam]
   );
 
   /* ---- Confirmed Action Execute & Undo ---- */
@@ -3001,13 +3511,26 @@ export function GlobalCopilotDrawer() {
       }));
 
       try {
+        const actParams: Record<string, unknown> = { ...(act.params || {}) };
+        if (
+          act.action_type === "attach_question_diagram" &&
+          typeof actParams.diagram_svg === "string" &&
+          actParams.diagram_svg &&
+          !actParams.image_data
+        ) {
+          const pngUri = await rasterizeSvgToPngDataUri(actParams.diagram_svg);
+          if (pngUri) {
+            actParams.image_data = pngUri;
+            delete actParams.diagram_svg;
+          }
+        }
         const res = await fetch("/api/v1/ai/copilot-execute", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
             action_type: act.action_type,
-            params: act.params || {},
+            params: actParams,
             message_id: turn.messageId || undefined,
             thread_id: threadIdRef.current || undefined,
             card_kind: "action",
@@ -3027,6 +3550,9 @@ export function GlobalCopilotDrawer() {
                 created_section_name: json.created_section_name,
               }
             : null;
+        if (json.created_exam_id) {
+          prependAccessibleExam(json as Record<string, unknown>);
+        }
         const postF =
           Array.isArray(json.post_followups) && json.post_followups.length
             ? normalizeTurnFollowups(json.post_followups, "cards").items
@@ -3063,7 +3589,7 @@ export function GlobalCopilotDrawer() {
         showCtToast(msg, "bad");
       }
     },
-    [patchTurn, router, loadProfileAndThreads, histQuery, EXAM_REFRESH_ACTIONS]
+    [patchTurn, router, loadProfileAndThreads, histQuery, EXAM_REFRESH_ACTIONS, prependAccessibleExam]
   );
 
   const handleUndoAction = useCallback(
@@ -3144,21 +3670,31 @@ export function GlobalCopilotDrawer() {
         return;
       }
 
-      // Path 2: Extracted questions (upload/add) -> atomic insert_questions_to_exam (existing OR inline create_exam)
+      // Path 2: Extracted / generated / bank questions -> atomic insert_questions_to_exam (existing OR inline create_exam)
       if (isUploadAddPatch(qp)) {
         const tc = turn.targetChoice || buildDefaultTargetChoice(qp, profileRef.current);
         const selectedQs: Array<Record<string, unknown>> = [];
-        qp.ops.forEach((op: CopilotOp, idx: number) => {
-          if (!selectedSet.has(idx)) return;
+        for (let idx = 0; idx < qp.ops.length; idx++) {
+          if (!selectedSet.has(idx)) continue;
+          const op = qp.ops[idx];
           if (op.op === "add" && op.question) {
-            selectedQs.push(op.question as unknown as Record<string, unknown>);
+            const qCopy: Record<string, unknown> = { ...(op.question as unknown as Record<string, unknown>) };
+            if (typeof qCopy.diagram_svg === "string" && qCopy.diagram_svg && !qCopy.image_data) {
+              const pngUri = await rasterizeSvgToPngDataUri(qCopy.diagram_svg);
+              if (pngUri) qCopy.image_data = pngUri;
+            }
+            delete qCopy.diagram_svg;
+            selectedQs.push(qCopy);
           }
-        });
+        }
         if (!selectedQs.length) {
           showCtToast("Select at least one question to add.", "warn");
           return;
         }
         const params: Record<string, unknown> = { questions: selectedQs };
+        if (qp.passage_group && (qp.passage_group.title || qp.passage_group.passage || qp.passage_group.content)) {
+          params.passage_group = qp.passage_group;
+        }
         if (tc.examId === "__new__") {
           if (!tc.newName.trim()) {
             showCtToast("Enter a name for the new exam.", "bad");
@@ -3206,6 +3742,9 @@ export function GlobalCopilotDrawer() {
             patchUndo: json.undo_payload ? { mode: "insert", payload: json.undo_payload as Record<string, unknown> } : null,
             post_followups: postF || t.post_followups || [],
           }));
+          if (json.created_exam_id) {
+            prependAccessibleExam(json as Record<string, unknown>);
+          }
           showCtToast(doneMsg, "ok");
           void loadProfileAndThreads(histQuery, true);
           if (pageBinding?.mode === "live" && pageBinding.onReloadQuestions) {
@@ -3539,13 +4078,13 @@ export function GlobalCopilotDrawer() {
           </div>
         </section>
 
-        {/* Slide-in Permanent Memory Manager Overlay */}
+        {/* Slide-in Permanent Memory & School Playbook Manager Overlay */}
         {memOpen ? (
           <section className="ct-cop-mem-drawer" aria-label="Copilot Memory">
             <div className="ct-cop-mem-drawer__head">
               <h3 className="ct-cop-mem-drawer__title">Copilot Memory</h3>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                {memories.length > 1 ? (
+                {memTab === "personal" && memories.length > 1 ? (
                   <button
                     type="button"
                     className="ct-cop-mem-item__del"
@@ -3564,95 +4103,219 @@ export function GlobalCopilotDrawer() {
                 </button>
               </div>
             </div>
+            <div className="ct-cop-mem-tabs" role="tablist" aria-label="Memory sections">
+              <button
+                type="button"
+                role="tab"
+                className="ct-cop-mem-tab"
+                data-active={memTab === "personal" ? "true" : "false"}
+                aria-selected={memTab === "personal"}
+                onClick={() => {
+                  setMemTab("personal");
+                  void loadMemories();
+                }}
+              >
+                My Memory
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="ct-cop-mem-tab"
+                data-active={memTab === "playbook" ? "true" : "false"}
+                aria-selected={memTab === "playbook"}
+                onClick={() => {
+                  setMemTab("playbook");
+                  void loadPlaybooks();
+                }}
+              >
+                School Playbook
+              </button>
+            </div>
             <div className="ct-cop-mem-drawer__body">
-              <label className="ct-cop-mem-toggle">
-                <span className="ct-cop-mem-toggle__meta">
-                  <strong>Remember preferences across chats</strong>
-                  <span className="ct-cop-mem-toggle__sub">
-                    Applies to future conversations for your account only.
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={memEnabled}
-                  onChange={(e) => void toggleMemoryEnabled(e.target.checked)}
-                />
-              </label>
-              <div className="ct-cop-mem-form">
-                <div className="ct-cop-mem-form__row">
-                  <select
-                    className="ct-cop-formcard__input"
-                    style={{ maxWidth: 142 }}
-                    aria-label="Memory category"
-                    value={memDraftCat}
-                    onChange={(e) => setMemDraftCat(e.target.value)}
-                  >
-                    {[
-                      { value: "general", label: "General" },
-                      { value: "question_style", label: "Question style" },
-                      { value: "exam_defaults", label: "Exam defaults" },
-                      { value: "tone", label: "Tone" },
-                      { value: "curriculum", label: "Curriculum" },
-                    ].map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    className="ct-cop-formcard__input"
-                    maxLength={200}
-                    placeholder="e.g. Never add explanations unless I ask"
-                    aria-label="New memory preference"
-                    value={memDraftText}
-                    onChange={(e) => setMemDraftText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        void addManualMemory();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="ct-cop-btn ct-cop-btn--primary"
-                    onClick={() => void addManualMemory()}
-                  >
-                    Save
-                  </button>
-                </div>
-                {memError ? (
-                  <div className="ct-cop-formcard__err" style={{ margin: 0 }}>
-                    {memError}
-                  </div>
-                ) : null}
-              </div>
-              {memLoading && memories.length === 0 ? (
-                <div className="ct-cop-hist__empty">Loading saved preferences...</div>
-              ) : memories.length === 0 ? (
-                <div className="ct-cop-hist__empty">
-                  No saved preferences yet. Tell Copilot &ldquo;Remember I prefer...&rdquo; or add one above.
-                </div>
-              ) : (
-                <div className="ct-cop-mem-list">
-                  {memories.map((m) => (
-                    <div className="ct-cop-mem-item" key={m.id}>
-                      <div className="ct-cop-mem-item__main">
-                        <span className="ct-cop-mem-cat">{String(m.category || "general").replace(/_/g, " ")}</span>
-                        <span className="ct-cop-mem-item__txt">{m.content}</span>
+              {memTab === "playbook" ? (
+                <>
+                  {shellMeta.role === "admin" ? (
+                    <div className="ct-cop-mem-form">
+                      <div className="ct-cop-mem-form__row">
+                        <select
+                          className="ct-cop-formcard__input"
+                          style={{ maxWidth: 142 }}
+                          aria-label="Playbook category"
+                          value={playbookDraftCat}
+                          onChange={(e) => setPlaybookDraftCat(e.target.value)}
+                        >
+                          {[
+                            { value: "general", label: "General" },
+                            { value: "question_style", label: "Question style" },
+                            { value: "exam_defaults", label: "Exam defaults" },
+                            { value: "tone", label: "Tone" },
+                            { value: "curriculum", label: "Curriculum" },
+                          ].map((c) => (
+                            <option key={c.value} value={c.value}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          className="ct-cop-formcard__input"
+                          maxLength={240}
+                          placeholder="e.g. Follow WAEC style and 45 min default"
+                          aria-label="New school playbook rule"
+                          value={playbookDraftText}
+                          onChange={(e) => setPlaybookDraftText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void addPlaybookRule();
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="ct-cop-btn ct-cop-btn--primary"
+                          onClick={() => void addPlaybookRule()}
+                        >
+                          Save
+                        </button>
                       </div>
+                      {playbooksError ? (
+                        <div className="ct-cop-formcard__err" style={{ margin: 0 }}>
+                          {playbooksError}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="ct-cop-mem-ro-note">
+                      School Playbook rules are managed by your school administrator and guide all teachers. Any rule in{" "}
+                      <strong>My Memory</strong> automatically takes priority for your account.
+                    </div>
+                  )}
+                  {playbooksLoading && playbooks.length === 0 ? (
+                    <div className="ct-cop-hist__empty">Loading school playbook...</div>
+                  ) : playbooks.length === 0 ? (
+                    <div className="ct-cop-hist__empty">
+                      {shellMeta.role === "admin"
+                        ? "No school playbook rules yet. Add school-wide defaults above (e.g. WAEC difficulty, no explanations by default)."
+                        : "No school-wide playbook rules have been configured yet."}
+                    </div>
+                  ) : (
+                    <div className="ct-cop-mem-list">
+                      {playbooks.map((pb) => (
+                        <div className="ct-cop-mem-item" key={pb.id}>
+                          <div className="ct-cop-mem-item__main">
+                            <span className="ct-cop-mem-cat">
+                              {String(pb.category || "question_style").replace(/_/g, " ")}
+                            </span>
+                            <span className="ct-cop-mem-item__txt">{pb.content}</span>
+                          </div>
+                          {shellMeta.role === "admin" ? (
+                            <button
+                              type="button"
+                              className="ct-cop-mem-item__del"
+                              aria-label="Remove playbook rule"
+                              onClick={() => void deletePlaybookRule(pb.id)}
+                            >
+                              Remove
+                            </button>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label className="ct-cop-mem-toggle">
+                    <span className="ct-cop-mem-toggle__meta">
+                      <strong>Remember preferences across chats</strong>
+                      <span className="ct-cop-mem-toggle__sub">
+                        Applies to future conversations for your account only.
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={memEnabled}
+                      onChange={(e) => void toggleMemoryEnabled(e.target.checked)}
+                    />
+                  </label>
+                  <div className="ct-cop-mem-form">
+                    <div className="ct-cop-mem-form__row">
+                      <select
+                        className="ct-cop-formcard__input"
+                        style={{ maxWidth: 142 }}
+                        aria-label="Memory category"
+                        value={memDraftCat}
+                        onChange={(e) => setMemDraftCat(e.target.value)}
+                      >
+                        {[
+                          { value: "general", label: "General" },
+                          { value: "question_style", label: "Question style" },
+                          { value: "exam_defaults", label: "Exam defaults" },
+                          { value: "tone", label: "Tone" },
+                          { value: "curriculum", label: "Curriculum" },
+                        ].map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        className="ct-cop-formcard__input"
+                        maxLength={200}
+                        placeholder="e.g. Never add explanations unless I ask"
+                        aria-label="New memory preference"
+                        value={memDraftText}
+                        onChange={(e) => setMemDraftText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void addManualMemory();
+                          }
+                        }}
+                      />
                       <button
                         type="button"
-                        className="ct-cop-mem-item__del"
-                        aria-label="Delete memory"
-                        onClick={() => void deleteMemoryById(m.id)}
+                        className="ct-cop-btn ct-cop-btn--primary"
+                        onClick={() => void addManualMemory()}
                       >
-                        Remove
+                        Save
                       </button>
                     </div>
-                  ))}
-                </div>
+                    {memError ? (
+                      <div className="ct-cop-formcard__err" style={{ margin: 0 }}>
+                        {memError}
+                      </div>
+                    ) : null}
+                  </div>
+                  {memLoading && memories.length === 0 ? (
+                    <div className="ct-cop-hist__empty">Loading saved preferences...</div>
+                  ) : memories.length === 0 ? (
+                    <div className="ct-cop-hist__empty">
+                      No saved preferences yet. Tell Copilot &ldquo;Remember I prefer...&rdquo; or add one above.
+                    </div>
+                  ) : (
+                    <div className="ct-cop-mem-list">
+                      {memories.map((m) => (
+                        <div className="ct-cop-mem-item" key={m.id}>
+                          <div className="ct-cop-mem-item__main">
+                            <span className="ct-cop-mem-cat">{String(m.category || "general").replace(/_/g, " ")}</span>
+                            <span className="ct-cop-mem-item__txt">{m.content}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ct-cop-mem-item__del"
+                            aria-label="Delete memory"
+                            onClick={() => void deleteMemoryById(m.id)}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </section>
@@ -3690,7 +4353,10 @@ export function GlobalCopilotDrawer() {
                 setMemOpen(next);
                 setHistOpen(false);
                 setPopOpen(false);
-                if (next) void loadMemories();
+                if (next) {
+                  void loadMemories();
+                  void loadPlaybooks();
+                }
               }}
             >
               <CopIcon name="memory" sm />
@@ -3771,8 +4437,6 @@ export function GlobalCopilotDrawer() {
             <div className="ct-cop-thread">
               {turns.map((t, tIdx) => {
                 const isLast = tIdx === turns.length - 1;
-                const turnEmblem =
-                  t.status === "thinking" ? "thinking" : isLast && emblemState === "done" ? "done" : "idle";
                 const mdToShow = t.streaming ? t.visibleMd || "" : t.reply_markdown || "";
                 const hasTable = t.status === "ready" && Boolean(extractMarkdownTablesCsv(t.reply_markdown));
                 const copied = copiedTurnId === t.id;
@@ -3801,11 +4465,6 @@ export function GlobalCopilotDrawer() {
                       className="ct-cop-ai"
                       data-reveal={t.status === "thinking" || t.historical || t.streaming ? undefined : "true"}
                     >
-                      <div className="ct-cop-ai__head">
-                        <CopilotEmblem size="sm" state={turnEmblem} />
-                        <span className="ct-cop-ai__who">Copilot</span>
-                      </div>
-
                       {t.status === "thinking" ? (
                         <div className="ct-cop-think" role="status" aria-live="polite">
                           <ol className="ct-cop-think__steps">
@@ -3845,20 +4504,6 @@ export function GlobalCopilotDrawer() {
                         </div>
                       ) : (
                         <>
-                          {t.tool_trace.length > 0 ? (
-                            <details className="ct-cop-trace">
-                              <summary>
-                                Checked {t.tool_trace.length}{" "}
-                                {t.tool_trace.length === 1 ? "live source" : "live sources"}
-                              </summary>
-                              <ul className="ct-cop-trace__list">
-                                {t.tool_trace.map((tr, i) => (
-                                  <li key={i}>{tr.label || tr.tool}</li>
-                                ))}
-                              </ul>
-                            </details>
-                          ) : null}
-
                           {mdToShow ? (
                             <CopilotMarkdown
                               content={mdToShow}
@@ -3870,10 +4515,10 @@ export function GlobalCopilotDrawer() {
 
                           {!t.streaming ? (
                             <>
-                              {/* Monochrome Generative UI Visual Blocks */}
+                              {/* Monochrome Generative UI Visual Blocks & STEM Diagrams */}
                               {t.visual_blocks && t.visual_blocks.length > 0 ? (
                                 <div className="ct-cop-vis-wrap">
-                                  {t.visual_blocks.slice(0, 2).map((b, bi) => {
+                                  {t.visual_blocks.slice(0, 3).map((b, bi) => {
                                     if (!b || !b.type) return null;
                                     if (b.type === "kpi_strip" && Array.isArray(b.items) && b.items.length > 0) {
                                       return (
@@ -3956,46 +4601,119 @@ export function GlobalCopilotDrawer() {
                                         </div>
                                       );
                                     }
+                                    if (b.type === "diagram_preview" && b.svg) {
+                                      const safeSvg = sanitizeDiagramSvg(b.svg);
+                                      if (!safeSvg) return null;
+                                      return (
+                                        <div
+                                          className="ct-cop-diagram"
+                                          role="figure"
+                                          aria-label={b.caption || b.title || "STEM diagram"}
+                                          key={`vis-${bi}`}
+                                        >
+                                          <div
+                                            className="ct-cop-diagram__stage"
+                                            dangerouslySetInnerHTML={{ __html: safeSvg }}
+                                          />
+                                          <div className="ct-cop-diagram__foot">
+                                            <span className="ct-cop-diagram__cap">
+                                              {b.caption || b.title || "Monochrome STEM diagram"}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              className="ct-cop-btn"
+                                              onClick={async () => {
+                                                const pngUri = await rasterizeSvgToPngDataUri(b.svg || "");
+                                                if (!pngUri) {
+                                                  showCtToast("Could not export PNG diagram.", "bad");
+                                                  return;
+                                                }
+                                                const link = document.createElement("a");
+                                                link.href = pngUri;
+                                                link.download = "stem-diagram.png";
+                                                document.body.appendChild(link);
+                                                link.click();
+                                                link.remove();
+                                              }}
+                                            >
+                                              <CopIcon name="download" sm />
+                                              Download PNG
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
                                     return null;
                                   })}
                                 </div>
                               ) : null}
 
-                              {/* Printable Exam Paper & Marking Scheme Card */}
-                              {t.printable_card && t.printable_card.exam_name ? (
-                                <div className="ct-cop-printcard" role="group" aria-label="Printable exam paper">
-                                  <div className="ct-cop-printcard__meta">
-                                    <h4 className="ct-cop-printcard__title">{t.printable_card.exam_name}</h4>
-                                    <span className="ct-cop-printcard__sub">
-                                      {[
-                                        t.printable_card.class_name,
-                                        t.printable_card.subject,
-                                        `${t.printable_card.total_questions || 0} questions`,
-                                        t.printable_card.duration ? `${t.printable_card.duration} min` : "",
-                                      ]
-                                        .filter(Boolean)
-                                        .join(" \u00b7 ")}
-                                    </span>
+                              {/* Printable Exam Paper, Marking Scheme & Reteach Sheet Card */}
+                              {t.printable_card && (t.printable_card.exam_name || t.printable_card.title) ? (
+                                t.printable_card.kind === "reteach_sheet" ? (
+                                  <div className="ct-cop-printcard" role="group" aria-label="Printable reteach sheet">
+                                    <div className="ct-cop-printcard__meta">
+                                      <h4 className="ct-cop-printcard__title">
+                                        {t.printable_card.title || `${t.printable_card.exam_name} Reteach Sheet`}
+                                      </h4>
+                                      <span className="ct-cop-printcard__sub">
+                                        {[
+                                          t.printable_card.class_name,
+                                          t.printable_card.exam_name,
+                                          Array.isArray(t.printable_card.focus_items)
+                                            ? `${t.printable_card.focus_items.length} priority items`
+                                            : "",
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" \u00b7 ")}
+                                      </span>
+                                    </div>
+                                    <div className="ct-cop-printcard__acts">
+                                      <button
+                                        type="button"
+                                        className="ct-cop-btn ct-cop-btn--primary"
+                                        onClick={() => openPrintableExamWindow(t.printable_card!, false)}
+                                      >
+                                        <CopIcon name="print" sm />
+                                        Print / Save PDF (Reteach Sheet)
+                                      </button>
+                                    </div>
                                   </div>
-                                  <div className="ct-cop-printcard__acts">
-                                    <button
-                                      type="button"
-                                      className="ct-cop-btn ct-cop-btn--primary"
-                                      onClick={() => openPrintableExamWindow(t.printable_card!, false)}
-                                    >
-                                      <CopIcon name="print" sm />
-                                      Print / Save PDF (Question Paper)
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="ct-cop-btn"
-                                      onClick={() => openPrintableExamWindow(t.printable_card!, true)}
-                                    >
-                                      <CopIcon name="print" sm />
-                                      Print Marking Scheme
-                                    </button>
+                                ) : (
+                                  <div className="ct-cop-printcard" role="group" aria-label="Printable exam paper">
+                                    <div className="ct-cop-printcard__meta">
+                                      <h4 className="ct-cop-printcard__title">{t.printable_card.exam_name}</h4>
+                                      <span className="ct-cop-printcard__sub">
+                                        {[
+                                          t.printable_card.class_name,
+                                          t.printable_card.subject,
+                                          `${t.printable_card.total_questions || 0} questions`,
+                                          t.printable_card.duration ? `${t.printable_card.duration} min` : "",
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" \u00b7 ")}
+                                      </span>
+                                    </div>
+                                    <div className="ct-cop-printcard__acts">
+                                      <button
+                                        type="button"
+                                        className="ct-cop-btn ct-cop-btn--primary"
+                                        onClick={() => openPrintableExamWindow(t.printable_card!, false)}
+                                      >
+                                        <CopIcon name="print" sm />
+                                        Print / Save PDF (Question Paper)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="ct-cop-btn"
+                                        onClick={() => openPrintableExamWindow(t.printable_card!, true)}
+                                      >
+                                        <CopIcon name="print" sm />
+                                        Print Marking Scheme
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
+                                )
                               ) : null}
 
                               {/* Inline Quick-Form Card (input_card) */}
@@ -4192,6 +4910,162 @@ export function GlobalCopilotDrawer() {
                                 })()
                               ) : null}
 
+                              {/* Multi-Step Autonomous Plan Card (plan_card) */}
+                              {t.plan_card && Array.isArray(t.plan_card.steps) && t.plan_card.steps.length > 0 ? (
+                                (() => {
+                                  const plan = t.plan_card!;
+                                  if (t.historical || t.planState === "readonly") {
+                                    const stLbl =
+                                      t.planState === "applied" || t.planState === "done"
+                                        ? "Completed"
+                                        : t.planState === "undone"
+                                        ? "Undone"
+                                        : t.planState === "cancelled"
+                                        ? "Cancelled"
+                                        : "Plan";
+                                    return (
+                                      <div className="ct-cop-plancard">
+                                        <div className="ct-cop-plancard__head">
+                                          <div>
+                                            <h4 className="ct-cop-plancard__title">
+                                              {plan.title || "Multi-step plan"}
+                                            </h4>
+                                            <p className="ct-cop-plancard__sub">
+                                              {t.planMsg || `${plan.steps.length} step(s)`}
+                                            </p>
+                                          </div>
+                                          <span className="ct-cop-readonly-pill">{stLbl}</span>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  if (t.planState === "done") {
+                                    const pHref = safeRelativeHref(t.planHref);
+                                    return (
+                                      <div className="ct-cop-plancard">
+                                        <div className="ct-cop-formcard__done">
+                                          <div className="ct-cop-done__left">
+                                            <span className="ct-cop-done__dot">
+                                              <CopIcon name="check" sm />
+                                            </span>
+                                            <span>{t.planMsg || "All plan steps completed."}</span>
+                                          </div>
+                                          <div style={{ display: "flex", gap: 6 }}>
+                                            {pHref ? (
+                                              <Link
+                                                className="ct-cop-btn"
+                                                href={pHref}
+                                                onClick={(e) => {
+                                                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                                    e.preventDefault();
+                                                    navigateFromCopilot(pHref);
+                                                  }
+                                                }}
+                                              >
+                                                Open
+                                              </Link>
+                                            ) : null}
+                                            {t.planUndo ? (
+                                              <button
+                                                type="button"
+                                                className="ct-cop-btn"
+                                                onClick={() => void handleRunPlanCard(t.id, true)}
+                                              >
+                                                <CopIcon name="undo" sm />
+                                                Undo All
+                                              </button>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  if (t.planState === "undone" || t.planState === "cancelled") {
+                                    return (
+                                      <div className="ct-cop-note">
+                                        <span>
+                                          {t.planState === "undone"
+                                            ? t.planMsg || "Plan undone."
+                                            : `Cancelled: ${plan.title || "plan"}`}
+                                        </span>
+                                      </div>
+                                    );
+                                  }
+                                  return (
+                                    <div
+                                      className="ct-cop-plancard"
+                                      role="group"
+                                      aria-label={plan.title || "Execution plan"}
+                                    >
+                                      <div className="ct-cop-plancard__head">
+                                        <div>
+                                          <h4 className="ct-cop-plancard__title">
+                                            {plan.title || "Multi-step plan"}
+                                          </h4>
+                                          <p className="ct-cop-plancard__sub">
+                                            {plan.subtitle || `${plan.steps.length} linked steps with full Undo`}
+                                          </p>
+                                        </div>
+                                        <span className="ct-cop-card__badge">Plan</span>
+                                      </div>
+                                      <ol className="ct-cop-plancard__steps">
+                                        {plan.steps.map((st, si) => {
+                                          const stTitle = st.title || st.label || st.action_type || `Step ${si + 1}`;
+                                          const stNote =
+                                            st.summary ||
+                                            (Array.isArray(st.details) && st.details.length ? st.details[0] : "");
+                                          return (
+                                            <li
+                                              className="ct-cop-plancard__step"
+                                              data-status={t.planState === "running" ? "running" : "pending"}
+                                              key={`pstep-${si}`}
+                                            >
+                                              <span className="ct-cop-plancard__num">{si + 1}</span>
+                                              <div className="ct-cop-plancard__step-meta">
+                                                <span>{stTitle}</span>
+                                                {stNote ? (
+                                                  <span className="ct-cop-plancard__step-note">{stNote}</span>
+                                                ) : null}
+                                              </div>
+                                            </li>
+                                          );
+                                        })}
+                                      </ol>
+                                      {t.planError ? (
+                                        <div className="ct-cop-formcard__err">{t.planError}</div>
+                                      ) : null}
+                                      <div className="ct-cop-plancard__foot">
+                                        <button
+                                          type="button"
+                                          className="ct-cop-btn ct-cop-btn--ghost"
+                                          onClick={() => {
+                                            patchTurn(t.id, (cur) => ({ ...cur, planState: "cancelled" }));
+                                            persistCardState(
+                                              t.messageId,
+                                              "plan_card",
+                                              "cancelled",
+                                              0,
+                                              `Cancelled: ${plan.title || "plan"}`
+                                            );
+                                          }}
+                                        >
+                                          Cancel
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="ct-cop-btn ct-cop-btn--primary"
+                                          disabled={t.planState === "running"}
+                                          onClick={() => void handleRunPlanCard(t.id, false)}
+                                        >
+                                          <CopIcon name="check" sm />
+                                          {t.planState === "running" ? "Running steps..." : "Approve & Run"}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()
+                              ) : null}
+
                               {t.question_patch ? (
                                 <QuestionPatchBlock
                                   turn={t}
@@ -4207,6 +5081,19 @@ export function GlobalCopilotDrawer() {
                                         userEdited: true,
                                       },
                                     }))
+                                  }
+                                  onUpdateQuestion={(opIdx, updater) =>
+                                    patchTurn(t.id, (cur) => {
+                                      if (!cur.question_patch || !Array.isArray(cur.question_patch.ops)) return cur;
+                                      const nextOps = cur.question_patch.ops.map((op, i) => {
+                                        if (i !== opIdx || op.op !== "add" || !op.question) return op;
+                                        return { ...op, question: updater(op.question) };
+                                      });
+                                      return {
+                                        ...cur,
+                                        question_patch: { ...cur.question_patch, ops: nextOps },
+                                      };
+                                    })
                                   }
                                   onToggleAll={(nextAll) =>
                                     patchTurn(t.id, (cur) => ({
@@ -4590,6 +5477,17 @@ export function GlobalCopilotDrawer() {
                                         className="ct-cop-pop__item"
                                         onClick={() => {
                                           setExportTurnId(null);
+                                          copyPlain(t.reply_markdown);
+                                        }}
+                                      >
+                                        <CopIcon name="copy" sm />
+                                        <span>Copy plain text</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="ct-cop-pop__item"
+                                        onClick={() => {
+                                          setExportTurnId(null);
                                           downloadBlob(
                                             "copilot-reply.md",
                                             t.reply_markdown,
@@ -4761,7 +5659,7 @@ export function GlobalCopilotDrawer() {
 
           {popOpen ? (
             <div className="ct-cop-pop" role="menu">
-              <div className="ct-cop-pop__group">Attach</div>
+              <div className="ct-cop-pop__group">Attach (up to 5)</div>
               <button
                 type="button"
                 className="ct-cop-pop__item"
@@ -4783,6 +5681,47 @@ export function GlobalCopilotDrawer() {
               >
                 <CopIcon name="file" sm />
                 <span>Upload file (PDF, DOCX, XLSX, CSV, TXT)</span>
+              </button>
+              <div className="ct-cop-pop__div" />
+              <div className="ct-cop-pop__group">Saved prompts</div>
+              <div className="ct-cop-sp-list">
+                {savedPromptsLoading && savedPrompts.length === 0 ? (
+                  <div className="ct-cop-sp-empty">Loading saved prompts...</div>
+                ) : savedPrompts.length > 0 ? (
+                  savedPrompts.map((sp) => (
+                    <div className="ct-cop-sp-row" key={sp.id}>
+                      <button
+                        type="button"
+                        className="ct-cop-sp-item"
+                        title={sp.prompt}
+                        onClick={() => fillComposerTemplate(sp.prompt)}
+                      >
+                        {sp.title || sp.prompt || "Saved prompt"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ct-cop-sp-del"
+                        aria-label="Delete saved prompt"
+                        onClick={() => void deleteSavedPrompt(sp.id)}
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  ))
+                ) : (
+                  <div className="ct-cop-sp-empty">Save prompts you reuse often.</div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="ct-cop-pop__item"
+                onClick={() => {
+                  setPopOpen(false);
+                  void savePromptTemplate(input);
+                }}
+              >
+                <CopIcon name="plus" sm />
+                <span>Save current prompt...</span>
               </button>
               <div className="ct-cop-pop__div" />
               <div className="ct-cop-pop__group">Smart workflows</div>
@@ -4867,7 +5806,11 @@ export function GlobalCopilotDrawer() {
               aria-expanded={popOpen}
               onClick={() => {
                 setSlashDismissed(true);
-                setPopOpen((v) => !v);
+                setPopOpen((v) => {
+                  const next = !v;
+                  if (next && !savedPromptsLoaded) void loadSavedPrompts();
+                  return next;
+                });
               }}
             >
               <CopIcon name="plus" />
@@ -4977,11 +5920,14 @@ export function GlobalCopilotDrawer() {
 /* Question Patch Sub-Component (with Target Exam/Section Picker & Read-Only) */
 /* -------------------------------------------------------------------------- */
 
+type EditableAddQuestion = Extract<CopilotOp, { op: "add" }>["question"];
+
 function QuestionPatchBlock({
   turn,
   profile,
   onNavigate,
   onTargetChange,
+  onUpdateQuestion,
   onToggleAll,
   onToggleOne,
   onDiscard,
@@ -4992,12 +5938,25 @@ function QuestionPatchBlock({
   profile: ActorProfile | null;
   onNavigate?: (href: string) => void;
   onTargetChange: (updater: (prev: TargetChoice) => TargetChoice) => void;
+  onUpdateQuestion: (idx: number, updater: (q: EditableAddQuestion) => EditableAddQuestion) => void;
   onToggleAll: (nextAll: boolean) => void;
   onToggleOne: (idx: number, checked: boolean) => void;
   onDiscard: () => void;
   onApply: () => void;
   onUndo: () => void;
 }) {
+  const [targetPickerOpen, setTargetPickerOpen] = useState(false);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editingDraft, setEditingDraft] = useState<{
+    question: string;
+    option1: string;
+    option2: string;
+    option3: string;
+    option4: string;
+    answer: "A" | "B" | "C" | "D";
+    explanation: string;
+  } | null>(null);
+
   const qp = turn.question_patch;
   if (!qp) return null;
 
@@ -5011,22 +5970,38 @@ function QuestionPatchBlock({
   const selCount = sel.filter(Boolean).length;
   const isAddCard = isUploadAddPatch(qp);
   const isGeneratedCard = qp.source_mode === "generated";
-  const cardHeading = isGeneratedCard
+  const isBankCard = qp.source_mode === "bank";
+  const cardHeading = isBankCard
+    ? `${ops.length} ${ops.length === 1 ? "bank question" : "bank questions"}`
+    : isGeneratedCard
     ? `${ops.length} ${ops.length === 1 ? "generated question" : "generated questions"}`
     : isAddCard
     ? `${ops.length} ${ops.length === 1 ? "extracted question" : "extracted questions"}`
     : `${ops.length} ${ops.length === 1 ? "proposed change" : "proposed changes"}`;
-  const targetTitle = isGeneratedCard
-    ? "Review generated questions"
+  const targetTitle = isBankCard
+    ? "Review selected bank questions"
+    : isGeneratedCard
+    ? "Review generated questions \u00b7 tap any option to switch key"
     : isAddCard
-    ? "Review extracted questions"
+    ? "Review extracted questions before adding"
     : `${qp.exam_name ? `${qp.exam_name} \u00b7 ` : ""}${qp.section_name || "Questions"}`;
 
   const exams = getTargetExamOptionsForPatch(qp, profile);
   const tc = turn.targetChoice || buildDefaultTargetChoice(qp, profile);
   const selectedExam = exams.find((e) => String(e.id) === tc.examId);
   const sections = selectedExam?.sections || [];
+  const selectedSec = sections.find((s) => String(s.id) === tc.sectionId) || sections[0];
   const classOpts = profile?.assigned_classes || [];
+
+  const destSummary =
+    tc.examId === "__new__"
+      ? tc.newName.trim()
+        ? `New exam: ${tc.newName.trim()}`
+        : "Create new exam"
+      : `${selectedExam ? selectedExam.name : qp.exam_name || "Selected exam"} \u00b7 ${
+          selectedSec ? selectedSec.name : qp.section_name || "Section A"
+        }`;
+  const showFullPicker = Boolean(targetPickerOpen || tc.examId === "__new__" || !selectedExam);
 
   const doneHref = safeRelativeHref(turn.patchHref);
 
@@ -5156,7 +6131,9 @@ function QuestionPatchBlock({
                   style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
                 >
                   <span>{cardHeading}</span>
-                  {isGeneratedCard ? (
+                  {isBankCard ? (
+                    <span className="ct-cop-card__badge">Bank</span>
+                  ) : isGeneratedCard ? (
                     <span className="ct-cop-card__badge">Generated</span>
                   ) : qp.source_mode === "upload" ? (
                     <span className="ct-cop-card__badge">Extracted</span>
@@ -5174,105 +6151,135 @@ function QuestionPatchBlock({
             </div>
 
             {isAddCard ? (
-              <div className="ct-cop-target">
-                <div className="ct-cop-target__row">
-                  <label className="ct-cop-target__label">
-                    Target exam
-                    <select
-                      className="ct-cop-target__select"
-                      value={tc.examId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        const found = exams.find((x) => String(x.id) === nextId);
-                        const firstSec = found?.sections?.[0];
-                        onTargetChange((prev) => ({
-                          ...prev,
-                          examId: nextId,
-                          sectionId: firstSec && firstSec.id ? String(firstSec.id) : "",
-                        }));
-                      }}
-                    >
-                      {exams.map((ex) => (
-                        <option key={ex.id} value={String(ex.id)}>
-                          {ex.name}
-                          {ex.class_name ? ` (${ex.class_name})` : ""}
-                        </option>
-                      ))}
-                      <option value="__new__">+ Create new exam...</option>
-                    </select>
-                  </label>
-
-                  {tc.examId !== "__new__" ? (
-                    <label className="ct-cop-target__label">
-                      Section
-                      <select
-                        className="ct-cop-target__select"
-                        value={tc.sectionId}
-                        onChange={(e) => onTargetChange((prev) => ({ ...prev, sectionId: e.target.value }))}
-                      >
-                        {sections.length > 0 ? (
-                          sections.map((sec, si) => (
-                            <option key={`${sec.id}-${si}`} value={sec.id ? String(sec.id) : ""}>
-                              {sec.name}
-                            </option>
-                          ))
-                        ) : (
-                          <option value="">Section A</option>
-                        )}
-                      </select>
-                    </label>
-                  ) : null}
+              <>
+                <div className="ct-cop-qrev__dest">
+                  <span className="ct-cop-qrev__dest-txt">
+                    Adding to: <strong>{destSummary}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="ct-cop-qrev__dest-btn"
+                    onClick={() => setTargetPickerOpen((v) => !v)}
+                  >
+                    {showFullPicker ? "Done" : "Change"}
+                  </button>
                 </div>
 
-                {tc.examId === "__new__" ? (
-                  <div className="ct-cop-target__new">
-                    <label className="ct-cop-target__label ct-cop-target__new-full">
-                      New exam name
-                      <input
-                        type="text"
-                        className="ct-cop-target__input"
-                        value={tc.newName}
-                        placeholder="e.g. SS 2 Physics Midterm"
-                        onChange={(e) => onTargetChange((prev) => ({ ...prev, newName: e.target.value }))}
-                      />
-                    </label>
-                    <label className="ct-cop-target__label">
-                      Class
-                      {classOpts.length > 0 ? (
+                {showFullPicker ? (
+                  <div className="ct-cop-target">
+                    <div className="ct-cop-target__row">
+                      <label className="ct-cop-target__label">
+                        Target exam
                         <select
                           className="ct-cop-target__select"
-                          value={tc.newClass}
-                          onChange={(e) => onTargetChange((prev) => ({ ...prev, newClass: e.target.value }))}
+                          value={tc.examId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            const found = exams.find((x) => String(x.id) === nextId);
+                            const firstSec = found?.sections?.[0];
+                            onTargetChange((prev) => ({
+                              ...prev,
+                              examId: nextId,
+                              sectionId: firstSec && firstSec.id ? String(firstSec.id) : "",
+                            }));
+                          }}
                         >
-                          {classOpts.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
+                          {exams.map((ex) => (
+                            <option key={ex.id} value={String(ex.id)}>
+                              {ex.name}
+                              {ex.class_name ? ` (${ex.class_name})` : ""}
                             </option>
                           ))}
+                          <option value="__new__">+ Create new exam...</option>
                         </select>
-                      ) : (
-                        <input
-                          type="text"
-                          className="ct-cop-target__input"
-                          value={tc.newClass}
-                          placeholder="SS 2"
-                          onChange={(e) => onTargetChange((prev) => ({ ...prev, newClass: e.target.value }))}
-                        />
-                      )}
-                    </label>
-                    <label className="ct-cop-target__label">
-                      Duration (mins)
-                      <input
-                        type="number"
-                        min={5}
-                        max={240}
-                        className="ct-cop-target__input"
-                        value={tc.newDuration}
-                        onChange={(e) => onTargetChange((prev) => ({ ...prev, newDuration: e.target.value }))}
-                      />
-                    </label>
+                      </label>
+
+                      {tc.examId !== "__new__" ? (
+                        <label className="ct-cop-target__label">
+                          Section
+                          <select
+                            className="ct-cop-target__select"
+                            value={tc.sectionId}
+                            onChange={(e) => onTargetChange((prev) => ({ ...prev, sectionId: e.target.value }))}
+                          >
+                            {sections.length > 0 ? (
+                              sections.map((sec, si) => (
+                                <option key={`${sec.id}-${si}`} value={sec.id ? String(sec.id) : ""}>
+                                  {sec.name}
+                                </option>
+                              ))
+                            ) : (
+                              <option value="">Section A</option>
+                            )}
+                          </select>
+                        </label>
+                      ) : null}
+                    </div>
+
+                    {tc.examId === "__new__" ? (
+                      <div className="ct-cop-target__new">
+                        <label className="ct-cop-target__label ct-cop-target__new-full">
+                          New exam name
+                          <input
+                            type="text"
+                            className="ct-cop-target__input"
+                            value={tc.newName}
+                            placeholder="e.g. SS 2 Physics Midterm"
+                            onChange={(e) => onTargetChange((prev) => ({ ...prev, newName: e.target.value }))}
+                          />
+                        </label>
+                        <label className="ct-cop-target__label">
+                          Class
+                          {classOpts.length > 0 ? (
+                            <select
+                              className="ct-cop-target__select"
+                              value={tc.newClass}
+                              onChange={(e) => onTargetChange((prev) => ({ ...prev, newClass: e.target.value }))}
+                            >
+                              {classOpts.map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              className="ct-cop-target__input"
+                              value={tc.newClass}
+                              placeholder="SS 2"
+                              onChange={(e) => onTargetChange((prev) => ({ ...prev, newClass: e.target.value }))}
+                            />
+                          )}
+                        </label>
+                        <label className="ct-cop-target__label">
+                          Duration (mins)
+                          <input
+                            type="number"
+                            min={5}
+                            max={240}
+                            className="ct-cop-target__input"
+                            value={tc.newDuration}
+                            onChange={(e) => onTargetChange((prev) => ({ ...prev, newDuration: e.target.value }))}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
+              </>
+            ) : null}
+
+            {qp.passage_group &&
+            (qp.passage_group.title || qp.passage_group.passage || qp.passage_group.content) ? (
+              <div className="ct-cop-qrev__passage">
+                <span className="ct-cop-qrev__passage-lbl">Linked comprehension passage</span>
+                {qp.passage_group.title ? (
+                  <div className="ct-cop-qrev__passage-title">{qp.passage_group.title}</div>
+                ) : null}
+                <div className="ct-cop-qrev__passage-body">
+                  {qp.passage_group.passage || qp.passage_group.content || ""}
+                </div>
               </div>
             ) : null}
 
@@ -5283,12 +6290,271 @@ function QuestionPatchBlock({
                   op.op === "remove"
                     ? "Remove"
                     : op.op === "add"
-                    ? "New"
+                    ? isBankCard
+                      ? "Bank"
+                      : "New"
                     : op.category === "answer_fix"
                     ? "Answer fix"
                     : "Edit";
-                const rawQ = op.op === "add" ? (op.question as unknown as Record<string, unknown> | undefined) : undefined;
-                const bloomLvl = String(rawQ?.bloom_level || (op as unknown as Record<string, unknown>)?.bloom_level || "").trim();
+                const rawQ =
+                  op.op === "add" ? (op.question as unknown as Record<string, unknown> | undefined) : undefined;
+                const bloomLvl = String(
+                  rawQ?.bloom_level || (op as unknown as Record<string, unknown>)?.bloom_level || ""
+                ).trim();
+
+                if (op.op === "add" && op.question) {
+                  const q = op.question;
+                  const curAns = resolveAnswerLetter(q.answer, q.option1, q.option2, q.option3, q.option4);
+                  const isEditing = editingIdx === idx && editingDraft !== null;
+                  const optPairs: Array<["A" | "B" | "C" | "D", string]> = (
+                    [
+                      ["A", String(q.option1 || "")],
+                      ["B", String(q.option2 || "")],
+                      ["C", String(q.option3 || "")],
+                      ["D", String(q.option4 || "")],
+                    ] as Array<["A" | "B" | "C" | "D", string]>
+                  ).filter((pair) => pair[1].trim() !== "");
+                  const rawSvg = typeof rawQ?.diagram_svg === "string" ? sanitizeDiagramSvg(rawQ.diagram_svg) : "";
+                  const rawImgData =
+                    typeof q.image_data === "string" && q.image_data.startsWith("data:image/png;base64,")
+                      ? q.image_data
+                      : "";
+
+                  return (
+                    <div className="ct-cop-change" key={idx} data-on={on ? "true" : "false"}>
+                      <input
+                        type="checkbox"
+                        className="ct-cop-check"
+                        checked={on}
+                        aria-label={`Include question ${idx + 1}`}
+                        onChange={(e) => onToggleOne(idx, e.target.checked)}
+                      />
+                      <div className="ct-cop-change__body">
+                        <div className="ct-cop-qitem__head">
+                          <div className="ct-cop-qitem__meta">
+                            <span className="ct-cop-qtag">#{idx + 1}</span>
+                            <span className="ct-cop-kind">{kindLbl}</span>
+                            {bloomLvl ? <span className="ct-cop-bloom-pill">{bloomLvl}</span> : null}
+                          </div>
+                          {!isEditing ? (
+                            <button
+                              type="button"
+                              className="ct-cop-qitem__editbtn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                setEditingIdx(idx);
+                                setEditingDraft({
+                                  question: String(q.question || ""),
+                                  option1: String(q.option1 || ""),
+                                  option2: String(q.option2 || ""),
+                                  option3: String(q.option3 || ""),
+                                  option4: String(q.option4 || ""),
+                                  answer: curAns,
+                                  explanation: String(q.explanation || ""),
+                                });
+                              }}
+                            >
+                              Edit
+                            </button>
+                          ) : null}
+                        </div>
+
+                        {isEditing && editingDraft ? (
+                          <div className="ct-cop-qedit">
+                            <label className="ct-cop-qedit__lbl">
+                              Question stem
+                              <textarea
+                                className="ct-cop-qedit__ta"
+                                value={editingDraft.question}
+                                onChange={(e) =>
+                                  setEditingDraft((d) => (d ? { ...d, question: e.target.value } : d))
+                                }
+                              />
+                            </label>
+                            <div className="ct-cop-qedit__grid">
+                              <label className="ct-cop-qedit__lbl">
+                                Option A
+                                <input
+                                  type="text"
+                                  className="ct-cop-qedit__inp"
+                                  value={editingDraft.option1}
+                                  onChange={(e) =>
+                                    setEditingDraft((d) => (d ? { ...d, option1: e.target.value } : d))
+                                  }
+                                />
+                              </label>
+                              <label className="ct-cop-qedit__lbl">
+                                Option B
+                                <input
+                                  type="text"
+                                  className="ct-cop-qedit__inp"
+                                  value={editingDraft.option2}
+                                  onChange={(e) =>
+                                    setEditingDraft((d) => (d ? { ...d, option2: e.target.value } : d))
+                                  }
+                                />
+                              </label>
+                              <label className="ct-cop-qedit__lbl">
+                                Option C
+                                <input
+                                  type="text"
+                                  className="ct-cop-qedit__inp"
+                                  value={editingDraft.option3}
+                                  onChange={(e) =>
+                                    setEditingDraft((d) => (d ? { ...d, option3: e.target.value } : d))
+                                  }
+                                />
+                              </label>
+                              <label className="ct-cop-qedit__lbl">
+                                Option D
+                                <input
+                                  type="text"
+                                  className="ct-cop-qedit__inp"
+                                  value={editingDraft.option4}
+                                  onChange={(e) =>
+                                    setEditingDraft((d) => (d ? { ...d, option4: e.target.value } : d))
+                                  }
+                                />
+                              </label>
+                            </div>
+                            <div className="ct-cop-qedit__ansrow">
+                              <span className="ct-cop-qedit__lbl" style={{ margin: 0 }}>
+                                Correct answer
+                              </span>
+                              <div className="ct-cop-qedit__ansbtns">
+                                {ANSWER_LETTERS.map((L) => (
+                                  <button
+                                    key={L}
+                                    type="button"
+                                    className="ct-cop-qedit__ansbtn"
+                                    data-active={editingDraft.answer === L ? "true" : "false"}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      e.preventDefault();
+                                      setEditingDraft((d) => (d ? { ...d, answer: L } : d));
+                                    }}
+                                  >
+                                    {L}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <label className="ct-cop-qedit__lbl">
+                              Explanation (optional)
+                              <input
+                                type="text"
+                                className="ct-cop-qedit__inp"
+                                placeholder="Leave blank for no explanation"
+                                value={editingDraft.explanation}
+                                onChange={(e) =>
+                                  setEditingDraft((d) => (d ? { ...d, explanation: e.target.value } : d))
+                                }
+                              />
+                            </label>
+                            <div className="ct-cop-qedit__acts">
+                              <button
+                                type="button"
+                                className="ct-cop-btn ct-cop-btn--ghost"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  setEditingIdx(null);
+                                  setEditingDraft(null);
+                                }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="ct-cop-btn ct-cop-btn--primary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  if (!editingDraft.question.trim()) {
+                                    showCtToast("Question stem cannot be empty.", "bad");
+                                    return;
+                                  }
+                                  onUpdateQuestion(idx, (prev) => ({
+                                    ...prev,
+                                    question: editingDraft.question.trim(),
+                                    option1: editingDraft.option1.trim(),
+                                    option2: editingDraft.option2.trim(),
+                                    option3: editingDraft.option3.trim(),
+                                    option4: editingDraft.option4.trim(),
+                                    answer: editingDraft.answer,
+                                    explanation: editingDraft.explanation.trim(),
+                                  }));
+                                  setEditingIdx(null);
+                                  setEditingDraft(null);
+                                }}
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="ct-cop-qitem__stem">
+                              <MathText text={escapeHtml(q.question || "")} />
+                            </div>
+                            {rawSvg ? (
+                              <div
+                                className="ct-cop-qrev__thumb"
+                                dangerouslySetInnerHTML={{ __html: rawSvg }}
+                              />
+                            ) : rawImgData ? (
+                              <div className="ct-cop-qrev__thumb">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={rawImgData} alt="Question diagram" />
+                              </div>
+                            ) : null}
+                            {optPairs.length > 0 ? (
+                              <div className="ct-cop-qopts">
+                                {optPairs.map(([L, optText]) => {
+                                  const isRight = curAns === L;
+                                  return (
+                                    <button
+                                      key={L}
+                                      type="button"
+                                      className="ct-cop-qopt"
+                                      data-correct={isRight ? "true" : "false"}
+                                      aria-pressed={isRight}
+                                      title={`Set ${L} as correct answer`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        e.preventDefault();
+                                        onUpdateQuestion(idx, (prev) => ({ ...prev, answer: L }));
+                                      }}
+                                    >
+                                      <span className="ct-cop-qopt__let">{L}</span>
+                                      <span className="ct-cop-qopt__txt">
+                                        <MathText text={escapeHtml(optText)} />
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <div className="ct-cop-delta__row">
+                                <span className="ct-cop-delta__key">Answer</span>
+                                <span className="ct-cop-ans ct-cop-ans--new">
+                                  <span className="ct-cop-ans__let">{curAns}</span>
+                                </span>
+                              </div>
+                            )}
+                            {q.explanation ? (
+                              <div className="ct-cop-qitem__exp">
+                                <strong>Note:</strong> <MathText text={escapeHtml(q.explanation)} />
+                              </div>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <label className="ct-cop-change" key={idx} data-on={on ? "true" : "false"}>
                     <input
@@ -5299,11 +6565,7 @@ function QuestionPatchBlock({
                     />
                     <span className="ct-cop-change__body">
                       <span className="ct-cop-change__meta">
-                        {op.op !== "add" ? (
-                          <span className="ct-cop-qtag">Q{op.index}</span>
-                        ) : (
-                          <span className="ct-cop-qtag">#{idx + 1}</span>
-                        )}
+                        <span className="ct-cop-qtag">{op.op !== "add" ? `Q${op.index}` : `#${idx + 1}`}</span>
                         <span className="ct-cop-kind">{kindLbl}</span>
                         {bloomLvl ? <span className="ct-cop-bloom-pill">{bloomLvl}</span> : null}
                       </span>
@@ -5344,25 +6606,13 @@ function QuestionPatchBlock({
                             </div>
                           ) : null}
                         </div>
-                      ) : op.op === "add" && op.question ? (
-                        <div className="ct-cop-delta">
-                          <div className="ct-cop-delta__add">
-                            <MathText text={escapeHtml(op.question.question)} />
-                          </div>
-                          <div className="ct-cop-delta__row">
-                            <span className="ct-cop-delta__key">Answer</span>
-                            <span className="ct-cop-ans ct-cop-ans--new">
-                              <span className="ct-cop-ans__let">{op.question.answer || "A"}</span>
-                            </span>
-                          </div>
-                        </div>
                       ) : null}
                     </span>
                   </label>
                 );
               })}
             </div>
-            <div className="ct-cop-card__foot">
+            <div className="ct-cop-qrev__foot">
               <span className="ct-cop-card__sel">
                 {selCount} of {ops.length} selected
               </span>
