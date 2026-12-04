@@ -102,17 +102,24 @@ export async function POST(req: NextRequest) {
     displayName: session.fullName || session.username,
   };
 
+  const { getPortalThreadWorkingState, mergePortalThreadWorkingState } = await import("@/lib/copilot-memory");
+
   let verifiedThread: { id: string; title: string } | null = null;
   let history = clientHistory;
+  let workingState: Record<string, unknown> = {};
   if (reqThreadId) {
     verifiedThread = await verifyPortalThreadOwner(actor, reqThreadId);
     if (!verifiedThread) {
       return NextResponse.json({ ok: false, error: "not_found", message: "Conversation thread not found." }, { status: 404 });
     }
-    const serverHist = await loadPortalThreadHistoryForAgent(actor, verifiedThread.id, 10).catch(() => []);
+    const [serverHist, serverWs] = await Promise.all([
+      loadPortalThreadHistoryForAgent(actor, verifiedThread.id, 10).catch(() => []),
+      getPortalThreadWorkingState(actor, verifiedThread.id).catch(() => ({})),
+    ]);
     if (serverHist.length) {
       history = serverHist;
     }
+    workingState = serverWs as Record<string, unknown>;
   }
 
   const ip = getClientIp(req);
@@ -136,25 +143,34 @@ export async function POST(req: NextRequest) {
 
   const persistDone = async (payload: Record<string, unknown>) => {
     if (!payload || !payload.ok) return payload;
+    const wsPatch =
+      payload.working_state_patch && typeof payload.working_state_patch === "object"
+        ? (payload.working_state_patch as Record<string, unknown>)
+        : null;
+    const cleanPayload: Record<string, unknown> = { ...payload };
+    delete cleanPayload.working_state_patch;
     try {
       const thId = verifiedThread ? verifiedThread.id : (await createPortalThread(actor, "")).id;
+      if (wsPatch && Object.keys(wsPatch).length) {
+        await mergePortalThreadWorkingState(actor, thId, wsPatch).catch(() => {});
+      }
       const saved = await appendOrReplacePortalMessage({
         actor,
         threadId: thId,
         prompt: message,
-        payload,
+        payload: cleanPayload,
         attachmentsMeta: attRes.meta as unknown as Array<Record<string, unknown>>,
         replaceMessageId: regenerateMessageId,
       });
       return {
-        ...payload,
+        ...cleanPayload,
         thread_id: saved.thread_id,
         thread_title: saved.thread_title,
         message_id: saved.id,
         revision: saved.revision,
       };
     } catch {
-      return payload;
+      return cleanPayload;
     }
   };
 
@@ -173,6 +189,8 @@ export async function POST(req: NextRequest) {
             pageContext,
             pool,
             validatedAttachments: attRes,
+            threadId: verifiedThread?.id || null,
+            workingState,
           })) {
             if (ev.event === "done" && ev.payload) {
               const enriched = await persistDone(ev.payload);
@@ -207,6 +225,8 @@ export async function POST(req: NextRequest) {
     pageContext,
     pool,
     validatedAttachments: attRes,
+    threadId: verifiedThread?.id || null,
+    workingState,
   })) {
     if (ev.event === "done") finalPayload = await persistDone(ev.payload);
   }

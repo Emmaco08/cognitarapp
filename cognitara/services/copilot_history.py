@@ -113,6 +113,7 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
             title TEXT NOT NULL,
             pinned INTEGER NOT NULL DEFAULT 0,
             title_locked INTEGER NOT NULL DEFAULT 0,
+            working_state_json TEXT NOT NULL DEFAULT '{}',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
@@ -131,6 +132,11 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
             tool_trace_json TEXT NOT NULL DEFAULT '[]',
             actions_json TEXT NOT NULL DEFAULT '[]',
             patch_json TEXT NOT NULL DEFAULT '',
+            input_card_json TEXT NOT NULL DEFAULT '',
+            visual_blocks_json TEXT NOT NULL DEFAULT '[]',
+            printable_card_json TEXT NOT NULL DEFAULT '',
+            memory_events_json TEXT NOT NULL DEFAULT '[]',
+            post_followups_json TEXT NOT NULL DEFAULT '[]',
             followups_json TEXT NOT NULL DEFAULT '[]',
             followup_mode TEXT NOT NULL DEFAULT 'cards',
             feedback TEXT NOT NULL DEFAULT '',
@@ -158,6 +164,8 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
     t_cols = _table_columns_set(conn, "copilot_threads")
     if "title_locked" not in t_cols:
         conn.execute("ALTER TABLE copilot_threads ADD COLUMN title_locked INTEGER NOT NULL DEFAULT 0")
+    if "working_state_json" not in t_cols:
+        conn.execute("ALTER TABLE copilot_threads ADD COLUMN working_state_json TEXT NOT NULL DEFAULT '{}'")
     m_cols = _table_columns_set(conn, "copilot_messages")
     if "revision" not in m_cols:
         conn.execute("ALTER TABLE copilot_messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
@@ -167,6 +175,16 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE copilot_messages ADD COLUMN feedback_reasons_json TEXT NOT NULL DEFAULT '[]'")
     if "feedback_comment" not in m_cols:
         conn.execute("ALTER TABLE copilot_messages ADD COLUMN feedback_comment TEXT NOT NULL DEFAULT ''")
+    if "input_card_json" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN input_card_json TEXT NOT NULL DEFAULT ''")
+    if "visual_blocks_json" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN visual_blocks_json TEXT NOT NULL DEFAULT '[]'")
+    if "printable_card_json" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN printable_card_json TEXT NOT NULL DEFAULT ''")
+    if "memory_events_json" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN memory_events_json TEXT NOT NULL DEFAULT '[]'")
+    if "post_followups_json" not in m_cols:
+        conn.execute("ALTER TABLE copilot_messages ADD COLUMN post_followups_json TEXT NOT NULL DEFAULT '[]'")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_copilot_threads_owner ON copilot_threads(actor_role, actor_id, pinned DESC, updated_at DESC)"
     )
@@ -375,6 +393,11 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
         """
         SELECT id, turn_index, prompt, reply_markdown, closing_question,
                attachments_json, tool_trace_json, actions_json, patch_json,
+               COALESCE(input_card_json, '') AS input_card_json,
+               COALESCE(visual_blocks_json, '[]') AS visual_blocks_json,
+               COALESCE(printable_card_json, '') AS printable_card_json,
+               COALESCE(memory_events_json, '[]') AS memory_events_json,
+               COALESCE(post_followups_json, '[]') AS post_followups_json,
                followups_json, COALESCE(followup_mode, 'cards') AS followup_mode,
                feedback, COALESCE(feedback_reasons_json, '[]') AS feedback_reasons_json,
                COALESCE(feedback_comment, '') AS feedback_comment,
@@ -390,6 +413,8 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
     messages = []
     for r in rows:
         patch_obj = _safe_json_load(r["patch_json"], None) if r["patch_json"] else None
+        input_card_obj = _safe_json_load(r["input_card_json"], None) if r["input_card_json"] else None
+        printable_obj = _safe_json_load(r["printable_card_json"], None) if r["printable_card_json"] else None
         raw_fups = _safe_json_load(r["followups_json"], [])
         norm_fups = _normalize_stored_followups(raw_fups)
         f_mode = str(r["followup_mode"] or "cards").strip().lower()
@@ -410,6 +435,11 @@ def get_thread_with_messages(conn: sqlite3.Connection, actor: ActorContext, thre
                 "tool_trace": _safe_json_load(r["tool_trace_json"], []),
                 "actions": _safe_json_load(r["actions_json"], []),
                 "patch": patch_obj,
+                "input_card": input_card_obj,
+                "visual_blocks": _safe_json_load(r["visual_blocks_json"], []),
+                "printable_card": printable_obj,
+                "memory_events": _safe_json_load(r["memory_events_json"], []),
+                "post_followups": _normalize_stored_followups(_safe_json_load(r["post_followups_json"], [])),
                 "followup_mode": f_mode,
                 "followups": norm_fups,
                 "feedback": str(r["feedback"] or ""),
@@ -430,8 +460,8 @@ def load_thread_history_for_agent(
     limit: int = 10,
 ) -> List[Dict[str, str]]:
     """
-    Build up to `limit` prior conversation turns (up to 2*limit user/assistant entries)
-    for the LLM and upload target resolver, explicitly annotating confirmed action and patch outcomes.
+    Build up to `limit` clean prior conversation turns (up to 2*limit user/assistant entries).
+    Action outcomes live in structured `working_state_json` (never concatenated as `[Completed action: ...]`).
     """
     th = verify_thread_owner(conn, actor, thread_id)
     if not th:
@@ -439,7 +469,7 @@ def load_thread_history_for_agent(
     lim = max(1, min(20, int(limit or 10)))
     rows = conn.execute(
         """
-        SELECT prompt, reply_markdown, actions_json, patch_json
+        SELECT prompt, reply_markdown
         FROM copilot_messages
         WHERE thread_id = ?
         ORDER BY turn_index DESC, created_at DESC
@@ -453,42 +483,9 @@ def load_thread_history_for_agent(
         p_txt = str(r["prompt"] or "").strip()[:1200]
         if p_txt:
             history.append({"role": "user", "content": p_txt})
-        reply_parts: List[str] = []
-        r_md = str(r["reply_markdown"] or "").strip()[:900]
+        r_md = str(r["reply_markdown"] or "").strip()[:1200]
         if r_md:
-            reply_parts.append(r_md)
-        actions = _safe_json_load(r["actions_json"], [])
-        if isinstance(actions, list):
-            for a in actions:
-                if not isinstance(a, dict):
-                    continue
-                st = str(a.get("persisted_state") or "").strip().lower()
-                atype = str(a.get("action_type") or "action").strip()
-                pmsg = str(a.get("persisted_message") or "").strip()
-                meta = a.get("result_meta") if isinstance(a.get("result_meta"), dict) else {}
-                if st == "applied":
-                    if atype in ("create_exam", "duplicate_exam") and meta.get("created_exam_name"):
-                        ceid = meta.get("created_exam_id")
-                        csec = meta.get("created_section_name") or "Section A"
-                        id_part = f" (ID {ceid}, {csec})" if ceid else f" ({csec})"
-                        verb = "Created exam" if atype == "create_exam" else "Duplicated exam as"
-                        reply_parts.append(f"[Completed action: {atype} -> {verb} '{meta['created_exam_name']}'{id_part}]")
-                    elif pmsg:
-                        reply_parts.append(f"[Completed action: {atype} -> {pmsg}]")
-                    else:
-                        reply_parts.append(f"[Completed action: {atype} -> {a.get('title') or 'Applied'}]")
-                elif st == "undone":
-                    reply_parts.append(f"[Undone action: {atype}]")
-        patch = _safe_json_load(r["patch_json"], None) if r["patch_json"] else None
-        if isinstance(patch, dict) and str(patch.get("persisted_state") or "").strip().lower() == "applied":
-            pmsg = str(patch.get("persisted_message") or patch.get("summary") or "Questions applied").strip()
-            ex_name = str(patch.get("exam_name") or "").strip()
-            if ex_name and ex_name.lower() not in pmsg.lower():
-                reply_parts.append(f"[Applied questions to '{ex_name}': {pmsg}]")
-            else:
-                reply_parts.append(f"[Applied questions: {pmsg}]")
-        if reply_parts:
-            history.append({"role": "assistant", "content": "\n".join(reply_parts)[:1400]})
+            history.append({"role": "assistant", "content": r_md})
     return history
 
 
@@ -511,6 +508,11 @@ def append_or_replace_message(
     clean_trace = list(payload.get("tool_trace") or [])[:12]
     clean_actions = _strip_heavy_base64(list(payload.get("proposed_actions") or [])[:6])
     clean_patch = _strip_heavy_base64(copy.deepcopy(payload.get("question_patch"))) if payload.get("question_patch") else None
+    clean_input_card = _strip_heavy_base64(copy.deepcopy(payload.get("input_card"))) if payload.get("input_card") else None
+    clean_visuals = _strip_heavy_base64(list(payload.get("visual_blocks") or [])[:4])
+    clean_printable = _strip_heavy_base64(copy.deepcopy(payload.get("printable_card"))) if payload.get("printable_card") else None
+    clean_mem_events = _strip_heavy_base64(list(payload.get("memory_events") or [])[:6])
+    clean_post_fups = _normalize_stored_followups(payload.get("post_followups") or [])
     clean_followups = _normalize_stored_followups(payload.get("followups") or [])
     raw_mode = str(payload.get("followup_mode") or "").strip().lower()
     if raw_mode in ("cards", "yes_no", "none"):
@@ -535,7 +537,10 @@ def append_or_replace_message(
                 """
                 UPDATE copilot_messages
                 SET reply_markdown = ?, closing_question = ?, tool_trace_json = ?,
-                    actions_json = ?, patch_json = ?, followups_json = ?, followup_mode = ?,
+                    actions_json = ?, patch_json = ?, input_card_json = ?,
+                    visual_blocks_json = ?, printable_card_json = ?,
+                    memory_events_json = ?, post_followups_json = ?,
+                    followups_json = ?, followup_mode = ?,
                     feedback = '', feedback_reasons_json = '[]', feedback_comment = '',
                     revision = ?
                 WHERE id = ? AND thread_id = ?
@@ -546,6 +551,11 @@ def append_or_replace_message(
                     json.dumps(clean_trace, ensure_ascii=False),
                     json.dumps(clean_actions, ensure_ascii=False),
                     json.dumps(clean_patch, ensure_ascii=False) if clean_patch is not None else "",
+                    json.dumps(clean_input_card, ensure_ascii=False) if clean_input_card is not None else "",
+                    json.dumps(clean_visuals, ensure_ascii=False),
+                    json.dumps(clean_printable, ensure_ascii=False) if clean_printable is not None else "",
+                    json.dumps(clean_mem_events, ensure_ascii=False),
+                    json.dumps(clean_post_fups, ensure_ascii=False),
                     json.dumps(clean_followups, ensure_ascii=False),
                     f_mode,
                     next_rev,
@@ -567,9 +577,11 @@ def append_or_replace_message(
         INSERT INTO copilot_messages (
             id, thread_id, turn_index, prompt, reply_markdown, closing_question,
             attachments_json, tool_trace_json, actions_json, patch_json,
+            input_card_json, visual_blocks_json, printable_card_json,
+            memory_events_json, post_followups_json,
             followups_json, followup_mode, feedback, feedback_reasons_json,
             feedback_comment, revision, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 1, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 1, ?)
         """,
         (
             mid,
@@ -582,6 +594,11 @@ def append_or_replace_message(
             json.dumps(clean_trace, ensure_ascii=False),
             json.dumps(clean_actions, ensure_ascii=False),
             json.dumps(clean_patch, ensure_ascii=False) if clean_patch is not None else "",
+            json.dumps(clean_input_card, ensure_ascii=False) if clean_input_card is not None else "",
+            json.dumps(clean_visuals, ensure_ascii=False),
+            json.dumps(clean_printable, ensure_ascii=False) if clean_printable is not None else "",
+            json.dumps(clean_mem_events, ensure_ascii=False),
+            json.dumps(clean_post_fups, ensure_ascii=False),
             json.dumps(clean_followups, ensure_ascii=False),
             f_mode,
             now,
@@ -680,15 +697,17 @@ def update_message_card_state(
     action_index: int = 0,
     message: str = "",
     result_meta: Optional[Dict[str, Any]] = None,
+    post_followups: Optional[List[Dict[str, str]]] = None,
 ) -> bool:
-    """Persist final execution status ('applied'|'undone'|'cancelled') onto a stored message row."""
+    """Persist final execution status ('applied'|'undone'|'cancelled') onto a stored message row and update working_state."""
     ensure_copilot_history_tables(conn)
     mid = _valid_id(message_id)
     if not mid or state not in ("applied", "undone", "cancelled"):
         return False
     row = conn.execute(
         """
-        SELECT m.id, m.actions_json, m.patch_json FROM copilot_messages m
+        SELECT m.id, m.thread_id, m.actions_json, m.patch_json, COALESCE(m.input_card_json, '') AS input_card_json
+        FROM copilot_messages m
         JOIN copilot_threads t ON t.id = m.thread_id
         WHERE m.id = ? AND t.actor_role = ? AND t.actor_id = ?
         LIMIT 1
@@ -697,6 +716,56 @@ def update_message_card_state(
     ).fetchone()
     if not row:
         return False
+    thread_id = str(row["thread_id"])
+
+    def _sync_working_state(action_type: str, meta: Optional[Dict[str, Any]], fallback_msg: str) -> None:
+        if state != "applied":
+            return
+        try:
+            from cognitara.services.copilot_memory import merge_thread_working_state
+
+            ws_patch: Dict[str, Any] = {}
+            m = meta if isinstance(meta, dict) else {}
+            eid = m.get("created_exam_id") or m.get("exam_id") or m.get("target_exam_id")
+            ename = m.get("created_exam_name") or m.get("exam_name")
+            sid = m.get("created_section_id") or m.get("section_id") or m.get("target_section_id")
+            sname = m.get("created_section_name") or m.get("section_name")
+            if not ename and fallback_msg:
+                mt = re.search(r"Created exam ['\"]([^'\"]+)['\"]", fallback_msg)
+                if mt:
+                    ename = mt.group(1).strip()
+            if not eid and fallback_msg:
+                mt_id = re.search(r"\(ID\s+(\d+)", fallback_msg)
+                if mt_id:
+                    eid = int(mt_id.group(1))
+            if eid:
+                ws_patch["active_exam_id"] = eid
+            if ename:
+                ws_patch["active_exam_name"] = str(ename).strip()[:120]
+            if sid:
+                ws_patch["active_section_id"] = sid
+            if sname:
+                ws_patch["active_section_name"] = str(sname).strip()[:80]
+            if action_type in ("create_exam", "duplicate_exam") and ename:
+                ws_patch["append_created_exam"] = {
+                    "id": eid,
+                    "name": str(ename).strip()[:120],
+                    "section_id": sid,
+                    "section_name": str(sname or "Section A").strip()[:80],
+                }
+            if action_type:
+                ws_patch["append_action"] = {
+                    "action_type": action_type[:60],
+                    "summary": str(fallback_msg or action_type)[:160],
+                    "at": _utc_now_iso(),
+                }
+            if ws_patch:
+                merge_thread_working_state(conn, actor, thread_id, ws_patch)
+        except Exception:
+            pass
+
+    clean_post = _normalize_stored_followups(post_followups or []) if post_followups else None
+
     if card_kind == "patch":
         patch = _safe_json_load(row["patch_json"], None)
         if isinstance(patch, dict):
@@ -704,18 +773,68 @@ def update_message_card_state(
             patch["persisted_message"] = str(message or "")[:240]
             if isinstance(result_meta, dict) and result_meta:
                 patch["result_meta"] = _strip_heavy_base64(result_meta)
-            conn.execute("UPDATE copilot_messages SET patch_json = ? WHERE id = ?", (json.dumps(patch, ensure_ascii=False), mid))
+            if clean_post is not None:
+                conn.execute(
+                    "UPDATE copilot_messages SET patch_json = ?, post_followups_json = ? WHERE id = ?",
+                    (json.dumps(patch, ensure_ascii=False), json.dumps(clean_post, ensure_ascii=False), mid),
+                )
+            else:
+                conn.execute("UPDATE copilot_messages SET patch_json = ? WHERE id = ?", (json.dumps(patch, ensure_ascii=False), mid))
             conn.commit()
+            _sync_working_state(
+                "insert_questions_to_exam",
+                {
+                    "exam_id": (result_meta or {}).get("exam_id") or patch.get("target_exam_id"),
+                    "exam_name": (result_meta or {}).get("exam_name") or patch.get("exam_name"),
+                    "section_id": (result_meta or {}).get("section_id") or patch.get("target_section_id"),
+                    "section_name": (result_meta or {}).get("section_name") or patch.get("section_name"),
+                },
+                message or patch.get("summary") or "Applied questions",
+            )
             return True
         return False
+
+    if card_kind == "input_card":
+        icard = _safe_json_load(row["input_card_json"], None)
+        if isinstance(icard, dict):
+            icard["persisted_state"] = state
+            icard["persisted_message"] = str(message or "")[:240]
+            if isinstance(result_meta, dict) and result_meta:
+                icard["result_meta"] = _strip_heavy_base64(result_meta)
+            if clean_post is not None:
+                conn.execute(
+                    "UPDATE copilot_messages SET input_card_json = ?, post_followups_json = ? WHERE id = ?",
+                    (json.dumps(icard, ensure_ascii=False), json.dumps(clean_post, ensure_ascii=False), mid),
+                )
+            else:
+                conn.execute("UPDATE copilot_messages SET input_card_json = ? WHERE id = ?", (json.dumps(icard, ensure_ascii=False), mid))
+            conn.commit()
+            _sync_working_state(str(icard.get("action_type") or ""), result_meta, message)
+            return True
+        return False
+
     actions = _safe_json_load(row["actions_json"], [])
     if isinstance(actions, list) and 0 <= action_index < len(actions) and isinstance(actions[action_index], dict):
-        actions[action_index]["persisted_state"] = state
-        actions[action_index]["persisted_message"] = str(message or "")[:240]
+        act = actions[action_index]
+        act["persisted_state"] = state
+        act["persisted_message"] = str(message or "")[:240]
         if isinstance(result_meta, dict) and result_meta:
-            actions[action_index]["result_meta"] = _strip_heavy_base64(result_meta)
-        conn.execute("UPDATE copilot_messages SET actions_json = ? WHERE id = ?", (json.dumps(actions, ensure_ascii=False), mid))
+            act["result_meta"] = _strip_heavy_base64(result_meta)
+        if clean_post is not None:
+            conn.execute(
+                "UPDATE copilot_messages SET actions_json = ?, post_followups_json = ? WHERE id = ?",
+                (json.dumps(actions, ensure_ascii=False), json.dumps(clean_post, ensure_ascii=False), mid),
+            )
+        else:
+            conn.execute("UPDATE copilot_messages SET actions_json = ? WHERE id = ?", (json.dumps(actions, ensure_ascii=False), mid))
         conn.commit()
+        merged_meta = dict(result_meta or {})
+        if not merged_meta.get("created_exam_name") and isinstance(act.get("params"), dict):
+            if act.get("action_type") == "create_exam" and act["params"].get("name"):
+                merged_meta["created_exam_name"] = act["params"]["name"]
+            elif act["params"].get("exam_name"):
+                merged_meta["exam_name"] = act["params"]["exam_name"]
+        _sync_working_state(str(act.get("action_type") or ""), merged_meta, message)
         return True
     return False
 

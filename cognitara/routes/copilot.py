@@ -40,6 +40,16 @@ from cognitara.services.copilot_history import (
     update_thread,
     verify_thread_owner,
 )
+from cognitara.services.copilot_memory import (
+    delete_memory,
+    get_memory_enabled,
+    get_thread_working_state,
+    list_memories,
+    merge_thread_working_state,
+    save_memory,
+    set_memory_enabled,
+    update_memory,
+)
 from cognitara.services.copilot_tools import ActorContext, build_actor_profile, execute_write_action
 from cognitara.services.copilot_uploads import (
     validate_and_process_upload,
@@ -297,14 +307,18 @@ def api_copilot_feedback():
                 return jsonify({"ok": False, "message": "Invalid action_index."}), 400
             if action_idx < 0 or action_idx > 20:
                 return jsonify({"ok": False, "message": "Invalid action_index."}), 400
+            raw_ck = str(cs.get("card_kind") or "").strip().lower()
+            ck = raw_ck if raw_ck in ("patch", "input_card") else "action"
             ok = update_message_card_state(
                 conn,
                 actor,
                 message_id,
-                card_kind="patch" if str(cs.get("card_kind") or "") == "patch" else "action",
+                card_kind=ck,
                 state=str(cs.get("state") or "").strip().lower(),
                 action_index=action_idx,
                 message=str(cs.get("message") or ""),
+                result_meta=cs.get("result_meta") if isinstance(cs.get("result_meta"), dict) else None,
+                post_followups=cs.get("post_followups") if isinstance(cs.get("post_followups"), list) else None,
             )
             if not ok:
                 return jsonify({"ok": False, "error": "not_found", "message": "Message card not found."}), 404
@@ -395,6 +409,80 @@ def api_copilot_upload():
             pass
 
 
+@copilot_bp.route("/api/copilot/memories", methods=["GET", "POST", "PATCH", "DELETE"])
+def api_copilot_memories():
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn, check_origin=(request.method != "GET"))
+        if err:
+            return err
+
+        if request.method == "GET":
+            return jsonify({
+                "ok": True,
+                "memory_enabled": get_memory_enabled(conn, actor),
+                "memories": list_memories(conn, actor, active_only=False),
+            }), 200
+
+        if not _allow_rate(f"mem_write:{actor.role}:{actor.user_id}:{_client_ip()}", limit=60, window_sec=60):
+            return jsonify({"ok": False, "error": "rate_limited", "message": "Too many memory updates. Wait a moment."}), 429
+
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            res = save_memory(
+                conn,
+                actor,
+                category=str(body.get("category") or "general"),
+                content=str(body.get("content") or ""),
+                source="manual",
+            )
+            if not res.get("ok"):
+                return jsonify({"ok": False, "error": "invalid_memory", "message": str(res.get("error") or "Invalid memory.")}), 400
+            return jsonify({
+                "ok": True,
+                "memory": res["memory"],
+                "deduped": bool(res.get("deduped")),
+                "memory_enabled": get_memory_enabled(conn, actor),
+            }), 200
+
+        if request.method == "PATCH":
+            body = request.get_json(silent=True) or {}
+            if "memory_enabled" in body and not body.get("id"):
+                enabled = set_memory_enabled(conn, actor, bool(body.get("memory_enabled")))
+                return jsonify({"ok": True, "memory_enabled": enabled}), 200
+            mid = str(body.get("id") or "").strip()
+            updated, uerr = update_memory(
+                conn,
+                actor,
+                mid,
+                content=body.get("content") if "content" in body else None,
+                category=body.get("category") if "category" in body else None,
+                active=bool(body.get("active")) if "active" in body else None,
+            )
+            if uerr or not updated:
+                status = 404 if uerr == "Memory not found." else 400
+                return jsonify({"ok": False, "message": uerr or "Could not update memory."}), status
+            out: dict = {"ok": True, "memory": updated}
+            if "memory_enabled" in body:
+                out["memory_enabled"] = set_memory_enabled(conn, actor, bool(body.get("memory_enabled")))
+            return jsonify(out), 200
+
+        # DELETE
+        body = request.get_json(silent=True) or {}
+        delete_all = str(request.args.get("all") or "").strip().lower() in ("1", "true", "yes") or bool(body.get("all"))
+        mid = str(request.args.get("id") or body.get("id") or "").strip()
+        query = str(request.args.get("q") or body.get("query") or "").strip()
+        dres = delete_memory(conn, actor, memory_id=mid, query=query, delete_all=delete_all)
+        if not dres.get("ok"):
+            return jsonify({"ok": False, "message": str(dres.get("error") or "Memory not found.")}), 404
+        return jsonify({"ok": True, "deleted_count": dres.get("deleted_count", 0)}), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @copilot_bp.route("/api/copilot/chat", methods=["POST"])
 def api_copilot_chat():
     conn = get_db_connection()
@@ -437,6 +525,7 @@ def api_copilot_chat():
     # Strict ownership check before invoking the agent if thread_id is provided
     verified_thread = None
     history = client_history[-20:]
+    working_state = {}
     if req_thread_id:
         verified_thread = verify_thread_owner(conn, actor, req_thread_id)
         if not verified_thread:
@@ -448,6 +537,10 @@ def api_copilot_chat():
                 history = server_hist
         except Exception:
             pass
+        try:
+            working_state = get_thread_working_state(conn, actor, verified_thread["id"])
+        except Exception:
+            working_state = {}
 
     from cognitara.routes.teacher import _get_offline_ai_context
 
@@ -457,8 +550,14 @@ def api_copilot_chat():
     def _persist_done_payload(payload: dict) -> dict:
         if not isinstance(payload, dict) or not payload.get("ok"):
             return payload
+        ws_patch = payload.pop("working_state_patch", None)
         try:
             th_id = verified_thread["id"] if verified_thread else create_thread(conn, actor, title="")["id"]
+            if isinstance(ws_patch, dict) and ws_patch:
+                try:
+                    merge_thread_working_state(conn, actor, th_id, ws_patch)
+                except Exception:
+                    pass
             saved = append_or_replace_message(
                 conn,
                 actor,
@@ -487,6 +586,8 @@ def api_copilot_chat():
                     page_context=page_context,
                     ai_ctx=ai_ctx,
                     validated_attachments=validated_atts,
+                    thread_id=verified_thread["id"] if verified_thread else None,
+                    working_state=working_state,
                 ):
                     if ev.get("event") == "done" and isinstance(ev.get("payload"), dict):
                         ev["payload"] = _persist_done_payload(ev["payload"])
@@ -515,6 +616,8 @@ def api_copilot_chat():
             page_context=page_context,
             ai_ctx=ai_ctx,
             validated_attachments=validated_atts,
+            thread_id=verified_thread["id"] if verified_thread else None,
+            working_state=working_state,
         ):
             if ev.get("event") == "done":
                 final_payload = _persist_done_payload(ev.get("payload"))

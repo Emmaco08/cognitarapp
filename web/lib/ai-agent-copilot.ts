@@ -489,7 +489,8 @@ function matchPortalTargetExam(
   explicitExamId?: number,
   explicitExamName?: string,
   explicitSectionId?: number,
-  history?: Array<{ role: string; content: string }>
+  history?: Array<{ role: string; content: string }>,
+  workingState?: Record<string, unknown> | null
 ): {
   mode: "existing" | "new" | "unspecified";
   exam_id: number | null;
@@ -498,31 +499,47 @@ function matchPortalTargetExam(
   section_name: string;
   requested_new_name: string;
 } {
-  const ctxSecId = explicitSectionId || (pageContext.section_id ? Number(pageContext.section_id) : null);
+  const ws = (workingState && typeof workingState === "object" ? workingState : {}) as Record<string, any>;
+  const ctxSecId =
+    explicitSectionId ||
+    (pageContext.section_id ? Number(pageContext.section_id) : null) ||
+    (ws.active_section_id ? Number(ws.active_section_id) : null);
   const accessible = Array.isArray(actorProfile?.accessible_exams) ? actorProfile!.accessible_exams : [];
 
-  if (explicitExamId) {
-    const exactId = accessible.find((e: any) => Number(e.id) === Number(explicitExamId));
-    if (exactId) {
-      const secs = Array.isArray(exactId.sections) ? exactId.sections : [];
-      const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
-      return {
-        mode: "existing",
-        exam_id: Number(exactId.id) || null,
-        exam_name: String(exactId.name || ""),
-        section_id: Number(secMatch.id) || null,
-        section_name: String(secMatch.name || "Section A"),
-        requested_new_name: "",
-      };
-    }
-  }
+  const byExamId = (eidVal: unknown) => {
+    const num = Number(eidVal || 0);
+    if (!num) return null;
+    const exactId = accessible.find((e: any) => Number(e.id) === num);
+    if (!exactId) return null;
+    const secs = Array.isArray(exactId.sections) ? exactId.sections : [];
+    const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
+    return {
+      mode: "existing" as const,
+      exam_id: Number(exactId.id) || null,
+      exam_name: String(exactId.name || ""),
+      section_id: Number(secMatch.id) || null,
+      section_name: String(secMatch.name || "Section A"),
+      requested_new_name: "",
+    };
+  };
+
+  const direct = byExamId(explicitExamId);
+  if (direct) return direct;
 
   const combinedPrompt = `${explicitExamName || ""} ${message || ""}`.trim();
+  const effPageCtx: Record<string, unknown> = { ...pageContext };
+  if (!effPageCtx.exam_id && ws.active_exam_id) {
+    effPageCtx.exam_id = ws.active_exam_id;
+    effPageCtx.exam_name = ws.active_exam_name || "";
+    if (!effPageCtx.section_id && ws.active_section_id) {
+      effPageCtx.section_id = ws.active_section_id;
+    }
+  }
   const resolved = resolveTargetExamFromContext({
     prompt: combinedPrompt,
     history: history || [],
     accessibleExams: accessible,
-    pageContext,
+    pageContext: effPageCtx,
   });
   if (resolved.mode === "existing" && resolved.exam_id) {
     if (ctxSecId) {
@@ -540,6 +557,12 @@ function matchPortalTargetExam(
 
   if (resolved.mode === "new") {
     return resolved;
+  }
+
+  const recentCreated = Array.isArray(ws.recent_created_exams) ? ws.recent_created_exams : [];
+  for (let i = recentCreated.length - 1; i >= 0; i--) {
+    const hit = byExamId(recentCreated[i]?.id);
+    if (hit) return hit;
   }
 
   if (accessible.length) {
@@ -576,6 +599,8 @@ export async function* runPortalAgentCopilot(params: {
     combinedText: string;
     localQuestions: Array<Record<string, unknown>>;
   } | null;
+  threadId?: string | null;
+  workingState?: Record<string, unknown> | null;
   testOverrides?: PortalAgentTestOverrides;
 }): AsyncGenerator<AgentStreamEvent> {
   const ov = params.testOverrides || {};
@@ -609,6 +634,44 @@ export async function* runPortalAgentCopilot(params: {
   const stagedQs = Array.isArray(ctx.staged_questions) ? (ctx.staged_questions as Array<Record<string, unknown>>) : [];
   const activeSecId = ctx.section_id ? Number(ctx.section_id) : undefined;
 
+  // Tier 1 Permanent User Memory & Tier 2 Working Chat State
+  const memMod = await import("./copilot-memory");
+  let memoryEnabled = true;
+  let permanentMemories: Array<{ id?: string; category: string; content: string; active?: boolean }> = [];
+  if (!ov.runStep) {
+    try {
+      memoryEnabled = await memMod.getPortalMemoryEnabled(params.actor);
+      permanentMemories = memoryEnabled ? await memMod.listPortalMemories(params.actor, true) : [];
+    } catch {
+      memoryEnabled = true;
+      permanentMemories = [];
+    }
+  }
+
+  const wsLive: Record<string, unknown> = { ...(params.workingState || {}) };
+  if (!Object.keys(wsLive).length && params.threadId && !ov.runStep) {
+    try {
+      Object.assign(wsLive, await memMod.getPortalThreadWorkingState(params.actor, params.threadId));
+    } catch {
+      // Non-fatal
+    }
+  }
+  const wsPatchAccum: Record<string, unknown> = {};
+  const memoryEvents: Array<{ type: "saved" | "deleted"; memory_id: string; category: string; content: string }> = [];
+
+  const recordWs = async (patch: Record<string, unknown>) => {
+    const cleanP: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(patch)) {
+      if (v !== null && v !== undefined && v !== "") cleanP[k] = v;
+    }
+    if (!Object.keys(cleanP).length) return;
+    Object.assign(wsLive, cleanP);
+    Object.assign(wsPatchAccum, cleanP);
+    if (params.threadId && !ov.runStep) {
+      await memMod.mergePortalThreadWorkingState(params.actor, params.threadId, cleanP).catch(() => {});
+    }
+  };
+
   // Path 0: Deterministic Teacher Admin-only fast-path refusal (zero wasted tool calls)
   if (params.actor.role === "teacher" && attachmentsList.length === 0) {
     const adminRefusal = detectTeacherAdminOnlyRequest(cleanMsg);
@@ -633,6 +696,7 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: [],
           question_patch: null,
           proposed_actions: [],
+          memory_events: [],
           followups: fup.followups,
         },
       };
@@ -642,11 +706,15 @@ export async function* runPortalAgentCopilot(params: {
 
   // Path A: File/Photo Question Extraction Pipeline
   if (attachmentsList.length && isQuestionImportIntent(cleanMsg, attachmentsList)) {
+    const firstFn = String(attachmentsList[0]?.filename || "").trim();
+    if (firstFn) await recordWs({ last_upload_filename: firstFn.slice(0, 120) });
+
     const actorProfile = await buildProfileFn(params.actor).catch(() => null);
     const needsAi = attachmentsList.some((a) => a.needs_ai_rescue) || attLocalQs.length === 0;
     let extracted: Array<Record<string, unknown>> = [...attLocalQs];
     let usedMode = "local";
     let usedProvider = "local";
+    const incUploadExp = shouldIncludeExplanations(cleanMsg, undefined, permanentMemories);
 
     if (needsAi) {
       yield { event: "status", label: "Extracting questions from your upload..." };
@@ -655,6 +723,7 @@ export async function* runPortalAgentCopilot(params: {
         text: attText,
         images: attImages,
         instructionHint: cleanMsg,
+        includeExplanations: incUploadExp,
       });
       if (aiRes.ok && aiRes.questions.length) {
         extracted = aiRes.questions as unknown as Array<Record<string, unknown>>;
@@ -696,6 +765,8 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: [],
           question_patch: null,
           proposed_actions: [],
+          memory_events: [],
+          working_state_patch: wsPatchAccum,
           followups: fup.followups,
         },
       };
@@ -709,8 +780,17 @@ export async function* runPortalAgentCopilot(params: {
       undefined,
       undefined,
       undefined,
-      params.history
+      params.history,
+      wsLive
     );
+    if (targetMeta.exam_id) {
+      await recordWs({
+        active_exam_id: targetMeta.exam_id,
+        active_exam_name: targetMeta.exam_name,
+        active_section_id: targetMeta.section_id,
+        active_section_name: targetMeta.section_name,
+      });
+    }
     const tMode = stagedQs.length ? "staged" : "live";
     const ops = extracted.map((q) => {
       const rawAns = String(q.answer || "A").trim().toUpperCase().slice(0, 1);
@@ -902,7 +982,7 @@ export async function* runPortalAgentCopilot(params: {
   }) => {
     const topic = String(spec.topic || cleanMsg).trim().slice(0, 300);
     const count = Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
-    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, []);
+    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories);
     const genRes = await genQuestionsFn({
       pool: params.pool,
       topic,
@@ -927,8 +1007,16 @@ export async function* runPortalAgentCopilot(params: {
       spec.exam_id,
       spec.exam_name,
       spec.section_id,
-      params.history
+      params.history,
+      wsLive
     );
+    await recordWs({
+      last_topic: topic.slice(0, 120),
+      active_exam_id: targetMeta.exam_id,
+      active_exam_name: targetMeta.exam_name,
+      active_section_id: targetMeta.section_id,
+      active_section_name: targetMeta.section_name,
+    });
     const tMode = stagedQs.length ? "staged" : "live";
     const ops = genRes.questions.slice(0, 25).map((q: any) => {
       const qObj: Record<string, unknown> = {
@@ -995,6 +1083,8 @@ export async function* runPortalAgentCopilot(params: {
       tool_trace: trace,
       question_patch: patchObj,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      memory_events: memoryEvents,
+      working_state_patch: wsPatchAccum,
       followups: fup.followups,
     };
   };
@@ -1024,7 +1114,8 @@ export async function* runPortalAgentCopilot(params: {
         spec.exam_id || (ctx.exam_id ? Number(ctx.exam_id) : undefined),
         spec.section_id || activeSecId,
         spec.exam_name || (ctx.exam_name ? String(ctx.exam_name) : undefined),
-        spec.section_name || (ctx.section_name ? String(ctx.section_name) : undefined)
+        spec.section_name || (ctx.section_name ? String(ctx.section_name) : undefined),
+        wsLive
       );
       if (loaded.error || !loaded.data) {
         const fup = normalizeFollowupsV2({
@@ -1043,6 +1134,8 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: toolTrace,
           question_patch: null,
           proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+          memory_events: memoryEvents,
+          working_state_patch: wsPatchAccum,
           followups: fup.followups,
         };
       }
@@ -1051,6 +1144,12 @@ export async function* runPortalAgentCopilot(params: {
       targetSectionId = loaded.data.section_id;
       examName = loaded.data.exam_name;
       sectionName = loaded.data.section_name;
+      await recordWs({
+        active_exam_id: targetExamId,
+        active_exam_name: examName,
+        active_section_id: targetSectionId,
+        active_section_name: sectionName,
+      });
     }
 
     const norm = normalizeCopilotQuestions(rawQs, sectionName);
@@ -1091,7 +1190,7 @@ export async function* runPortalAgentCopilot(params: {
       reply_markdown: sanitizeCopilotMarkdown(qRes.summary || "Prepared your question changes."),
       closing_question: fup.closing_question,
       followup_mode: fup.followup_mode,
-      tool_trace: toolTrace,
+      tool_trace: [...toolTrace, { tool: "edit_exam_questions", label: `Reviewed ${examName} (${sectionName})` }],
       question_patch: {
         ...qResNoModel,
         provider: qProv,
@@ -1103,6 +1202,8 @@ export async function* runPortalAgentCopilot(params: {
         section_name: sectionName,
       },
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      memory_events: memoryEvents,
+      working_state_patch: wsPatchAccum,
       followups: fup.followups,
     };
   };
@@ -1130,6 +1231,8 @@ export async function* runPortalAgentCopilot(params: {
         attachmentText: attText || undefined,
         toolChoiceMode,
         stagedActionsSummary: stagedActions.map((a) => `${a.action_type}: ${a.title}`),
+        permanentMemories,
+        workingState: wsLive,
       });
     } catch (err: any) {
       const fb = ov.runStep ? null : await tryLocalPortalFallback(params.actor, cleanMsg, ctx).catch(() => null);
@@ -1273,6 +1376,93 @@ export async function* runPortalAgentCopilot(params: {
           continue;
         }
 
+        // Direct 3-tier permanent memory tools (no Confirm card needed)
+        if (tname === "save_user_memory") {
+          if (!memoryEnabled) {
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: tname,
+              args: targs,
+              result: { saved: false, reason: "Permanent memory is currently paused by the user in Memory Manager." },
+            });
+            madeFreshProgress = true;
+            continue;
+          }
+          yield { event: "status", label: "Saving preference to memory..." };
+          const mres = await memMod.savePortalMemory(params.actor, {
+            category: String(targs.category || "general"),
+            content: String(targs.content || ""),
+            source: "explicit",
+          });
+          madeFreshProgress = true;
+          if (mres.ok && mres.memory) {
+            memoryEvents.push({
+              type: "saved",
+              memory_id: mres.memory.id,
+              category: mres.memory.category,
+              content: mres.memory.content,
+            });
+            permanentMemories = await memMod.listPortalMemories(params.actor, true).catch(() => permanentMemories);
+            toolTrace.push({ tool: tname, label: "Saved preference to memory" });
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: tname,
+              args: targs,
+              result: { saved: true, memory: mres.memory },
+            });
+          } else {
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: tname,
+              args: targs,
+              error: mres.error || "Could not save memory.",
+            });
+          }
+          continue;
+        }
+
+        if (tname === "delete_user_memory") {
+          yield { event: "status", label: "Updating saved memory..." };
+          const dres = await memMod.deletePortalMemory(params.actor, {
+            memoryId: String(targs.memory_id || ""),
+            query: String(targs.query || ""),
+          });
+          madeFreshProgress = true;
+          if (dres.ok) {
+            for (const dItem of dres.deleted) {
+              memoryEvents.push({
+                type: "deleted",
+                memory_id: dItem.id,
+                category: dItem.category,
+                content: dItem.content,
+              });
+            }
+            permanentMemories = memoryEnabled
+              ? await memMod.listPortalMemories(params.actor, true).catch(() => permanentMemories)
+              : [];
+            toolTrace.push({ tool: tname, label: "Removed saved preference" });
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: tname,
+              args: targs,
+              result: { deleted_count: dres.deleted_count, deleted: dres.deleted },
+            });
+          } else {
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: tname,
+              args: targs,
+              error: dres.error || "No matching memory found.",
+            });
+          }
+          continue;
+        }
+
         // Valid read tool
         const readSchema = READ_TOOL_SCHEMAS[tname];
         if (!readSchema) {
@@ -1311,6 +1501,41 @@ export async function* runPortalAgentCopilot(params: {
           toolTrace.push({ tool: tname, label: stepLabel.replace(/\.+$/, "") });
           madeFreshProgress = true;
           ranNewRead = true;
+          if (res && typeof res === "object") {
+            const r = res as Record<string, any>;
+            if (
+              [
+                "get_exam_questions",
+                "get_exam_readiness_audit",
+                "get_exam_results_summary",
+                "get_exam_item_doctor",
+                "export_exam_paper",
+              ].includes(tname)
+            ) {
+              await recordWs({
+                active_exam_id: r.exam_id,
+                active_exam_name: r.exam_name || "",
+                active_section_id: r.section_id,
+                active_section_name: r.section_name || "",
+              });
+            } else if (tname === "get_student_performance") {
+              const st = r.student && typeof r.student === "object" ? r.student : {};
+              await recordWs({
+                active_student_id: st.id ?? r.student_id,
+                active_student_name: st.full_name ?? r.student_name ?? "",
+                active_class: st.class ?? "",
+              });
+            } else if (tname === "list_exams" && Array.isArray(r.exams) && r.exams.length === 1) {
+              const exOnly = r.exams[0];
+              if (exOnly && typeof exOnly === "object") {
+                await recordWs({
+                  active_exam_id: exOnly.id,
+                  active_exam_name: exOnly.name || "",
+                  active_class: exOnly.class || "",
+                });
+              }
+            }
+          }
         } catch (te: any) {
           const isForb = te instanceof CopilotForbiddenError || Number(te?.status) === 403;
           const msg = String(te?.message || "Tool error");
@@ -1408,6 +1633,8 @@ export async function* runPortalAgentCopilot(params: {
             tool_trace: toolTrace,
             question_patch: null,
             proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+            memory_events: memoryEvents,
+            working_state_patch: wsPatchAccum,
             followups: fup.followups,
           },
         };
@@ -1503,6 +1730,8 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: toolTrace,
           question_patch: null,
           proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+          memory_events: memoryEvents,
+          working_state_patch: wsPatchAccum,
           followups: fup.followups,
         },
       };
@@ -1538,6 +1767,8 @@ export async function* runPortalAgentCopilot(params: {
       tool_trace: toolTrace,
       question_patch: null,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      memory_events: memoryEvents,
+      working_state_patch: wsPatchAccum,
       followups: safeFup.followups,
     },
   };

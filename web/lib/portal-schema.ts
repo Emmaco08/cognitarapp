@@ -69,10 +69,60 @@ export async function ensurePortalCopilotSchema(): Promise<void> {
         ON portal_copilot_messages (thread_id, turn_index ASC)
       `;
       await sql`ALTER TABLE portal_copilot_threads ADD COLUMN IF NOT EXISTS title_locked BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE portal_copilot_threads ADD COLUMN IF NOT EXISTS working_state_json JSONB NOT NULL DEFAULT '{}'::jsonb`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS followup_mode TEXT NOT NULL DEFAULT 'cards'`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS feedback_reasons_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS feedback_comment TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS input_card_json JSONB`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS visual_blocks_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS printable_card_json JSONB`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS memory_events_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`ALTER TABLE portal_copilot_messages ADD COLUMN IF NOT EXISTS post_followups_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_memories (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          category TEXT NOT NULL DEFAULT 'general',
+          content TEXT NOT NULL,
+          source TEXT NOT NULL DEFAULT 'auto',
+          active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_memories_actor
+        ON portal_copilot_memories (school_id, actor_role, actor_local_id, active, updated_at DESC)
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_actor_prefs (
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          memory_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (school_id, actor_role, actor_local_id)
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_undo_snapshots (
+          id TEXT PRIMARY KEY,
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          action_type TEXT NOT NULL,
+          payload_json JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          expires_at TIMESTAMPTZ NOT NULL
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_undo_expires
+        ON portal_copilot_undo_snapshots (expires_at)
+      `;
     })().catch((err) => {
       _portalCopilotV213Ready = null;
       throw err;

@@ -329,9 +329,14 @@ def test_create_exam_returns_created_ids_and_upload_targets_it_from_history(tmp_
         message=f"Created exam 'CogniTara' (ID {res['created_exam_id']}, Section A).",
     )
 
+    from cognitara.services.copilot_memory import get_thread_working_state
+
     hist = load_thread_history_for_agent(conn, actor, th["id"], limit=10)
     assert len(hist) >= 2
-    assert "Created exam 'CogniTara'" in hist[-1]["content"]
+    assert "[Completed action:" not in hist[-1]["content"]
+    ws = get_thread_working_state(conn, actor, th["id"])
+    assert ws.get("active_exam_id") == res["created_exam_id"]
+    assert ws.get("active_exam_name") == "CogniTara"
 
     local_qs = [
         {
@@ -366,6 +371,7 @@ def test_create_exam_returns_created_ids_and_upload_targets_it_from_history(tmp_
         page_context={"route": "/teacher", "page_type": "dashboard"},
         ai_ctx={},
         validated_attachments=validated_atts,
+        thread_id=th["id"],
     ):
         if ev.get("event") == "done":
             done = ev["payload"]

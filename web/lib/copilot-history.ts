@@ -306,6 +306,9 @@ export async function getPortalThreadWithMessages(actor: PortalActor, threadId: 
   const rows = (await sql`
     SELECT id, turn_index, prompt, reply_markdown, closing_question,
            attachments_json, tool_trace_json, actions_json, patch_json,
+           input_card_json, COALESCE(visual_blocks_json, '[]'::jsonb) AS visual_blocks_json,
+           printable_card_json, COALESCE(memory_events_json, '[]'::jsonb) AS memory_events_json,
+           COALESCE(post_followups_json, '[]'::jsonb) AS post_followups_json,
            followups_json, COALESCE(followup_mode, 'cards') AS followup_mode,
            feedback, COALESCE(feedback_reasons_json, '[]'::jsonb) AS feedback_reasons_json,
            COALESCE(feedback_comment, '') AS feedback_comment,
@@ -334,6 +337,11 @@ export async function getPortalThreadWithMessages(actor: PortalActor, threadId: 
       tool_trace: Array.isArray(r.tool_trace_json) ? r.tool_trace_json : [],
       actions: Array.isArray(r.actions_json) ? r.actions_json : [],
       patch: r.patch_json && typeof r.patch_json === "object" ? r.patch_json : null,
+      input_card: r.input_card_json && typeof r.input_card_json === "object" ? r.input_card_json : null,
+      visual_blocks: Array.isArray(r.visual_blocks_json) ? r.visual_blocks_json : [],
+      printable_card: r.printable_card_json && typeof r.printable_card_json === "object" ? r.printable_card_json : null,
+      memory_events: Array.isArray(r.memory_events_json) ? r.memory_events_json : [],
+      post_followups: normalizeStoredFollowups(r.post_followups_json),
       followup_mode: fMode,
       followups: normFups,
       feedback: String(r.feedback || ""),
@@ -357,7 +365,7 @@ export async function loadPortalThreadHistoryForAgent(
   const lim = Math.max(1, Math.min(20, Number(limit) || 10));
   const sql = getSql();
   const rows = (await sql`
-    SELECT prompt, reply_markdown, actions_json, patch_json
+    SELECT prompt, reply_markdown
     FROM portal_copilot_messages
     WHERE thread_id = ${th.id}::uuid AND school_id = ${actor.schoolId}::uuid
     ORDER BY turn_index DESC, created_at DESC
@@ -369,45 +377,8 @@ export async function loadPortalThreadHistoryForAgent(
   for (const r of chronological) {
     const pTxt = String(r.prompt || "").trim().slice(0, 1200);
     if (pTxt) history.push({ role: "user", content: pTxt });
-    const parts: string[] = [];
-    const rMd = String(r.reply_markdown || "").trim().slice(0, 900);
-    if (rMd) parts.push(rMd);
-    const actions = Array.isArray(r.actions_json) ? r.actions_json : [];
-    for (const a of actions) {
-      if (!a || typeof a !== "object") continue;
-      const st = String(a.persisted_state || "").trim().toLowerCase();
-      const atype = String(a.action_type || "action").trim();
-      const pmsg = String(a.persisted_message || "").trim();
-      const meta = a.result_meta && typeof a.result_meta === "object" ? (a.result_meta as Record<string, any>) : {};
-      if (st === "applied") {
-        if ((atype === "create_exam" || atype === "duplicate_exam") && meta.created_exam_name) {
-          const ceid = meta.created_exam_id;
-          const csec = meta.created_section_name || "Section A";
-          const idPart = ceid ? ` (ID ${ceid}, ${csec})` : ` (${csec})`;
-          const verb = atype === "create_exam" ? "Created exam" : "Duplicated exam as";
-          parts.push(`[Completed action: ${atype} -> ${verb} '${meta.created_exam_name}'${idPart}]`);
-        } else if (pmsg) {
-          parts.push(`[Completed action: ${atype} -> ${pmsg}]`);
-        } else {
-          parts.push(`[Completed action: ${atype} -> ${a.title || "Applied"}]`);
-        }
-      } else if (st === "undone") {
-        parts.push(`[Undone action: ${atype}]`);
-      }
-    }
-    const patch = r.patch_json && typeof r.patch_json === "object" ? (r.patch_json as Record<string, any>) : null;
-    if (patch && String(patch.persisted_state || "").trim().toLowerCase() === "applied") {
-      const pmsg = String(patch.persisted_message || patch.summary || "Questions applied").trim();
-      const exName = String(patch.exam_name || "").trim();
-      if (exName && !pmsg.toLowerCase().includes(exName.toLowerCase())) {
-        parts.push(`[Applied questions to '${exName}': ${pmsg}]`);
-      } else {
-        parts.push(`[Applied questions: ${pmsg}]`);
-      }
-    }
-    if (parts.length) {
-      history.push({ role: "assistant", content: parts.join("\n").slice(0, 1400) });
-    }
+    const rMd = String(r.reply_markdown || "").trim().slice(0, 1200);
+    if (rMd) history.push({ role: "assistant", content: rMd });
   }
   return history;
 }
@@ -430,6 +401,15 @@ export async function appendOrReplacePortalMessage(params: {
     Array.isArray(params.payload.proposed_actions) ? params.payload.proposed_actions.slice(0, 6) : []
   );
   const cleanPatch = params.payload.question_patch ? stripHeavyBase64(params.payload.question_patch) : null;
+  const cleanInputCard = params.payload.input_card ? stripHeavyBase64(params.payload.input_card) : null;
+  const cleanVisuals = stripHeavyBase64(
+    Array.isArray(params.payload.visual_blocks) ? params.payload.visual_blocks.slice(0, 4) : []
+  );
+  const cleanPrintable = params.payload.printable_card ? stripHeavyBase64(params.payload.printable_card) : null;
+  const cleanMemEvents = stripHeavyBase64(
+    Array.isArray(params.payload.memory_events) ? params.payload.memory_events.slice(0, 6) : []
+  );
+  const cleanPostFups = normalizeStoredFollowups(params.payload.post_followups);
   const cleanFollowups = normalizeStoredFollowups(params.payload.followups);
   const rawMode = String(params.payload.followup_mode || "").trim().toLowerCase();
   let fMode: FollowupMode =
@@ -452,6 +432,11 @@ export async function appendOrReplacePortalMessage(params: {
           tool_trace_json = ${JSON.stringify(cleanTrace)}::jsonb,
           actions_json = ${JSON.stringify(cleanActions)}::jsonb,
           patch_json = ${cleanPatch ? JSON.stringify(cleanPatch) : null}::jsonb,
+          input_card_json = ${cleanInputCard ? JSON.stringify(cleanInputCard) : null}::jsonb,
+          visual_blocks_json = ${JSON.stringify(cleanVisuals)}::jsonb,
+          printable_card_json = ${cleanPrintable ? JSON.stringify(cleanPrintable) : null}::jsonb,
+          memory_events_json = ${JSON.stringify(cleanMemEvents)}::jsonb,
+          post_followups_json = ${JSON.stringify(cleanPostFups)}::jsonb,
           followups_json = ${JSON.stringify(cleanFollowups)}::jsonb,
           followup_mode = ${fMode},
           feedback = '',
@@ -481,6 +466,8 @@ export async function appendOrReplacePortalMessage(params: {
     INSERT INTO portal_copilot_messages (
       thread_id, school_id, turn_index, prompt, reply_markdown, closing_question,
       attachments_json, tool_trace_json, actions_json, patch_json,
+      input_card_json, visual_blocks_json, printable_card_json,
+      memory_events_json, post_followups_json,
       followups_json, followup_mode, feedback, feedback_reasons_json, feedback_comment, revision
     ) VALUES (
       ${th.id}::uuid, ${params.actor.schoolId}::uuid, ${maxIdx + 1},
@@ -489,6 +476,11 @@ export async function appendOrReplacePortalMessage(params: {
       ${JSON.stringify(cleanTrace)}::jsonb,
       ${JSON.stringify(cleanActions)}::jsonb,
       ${cleanPatch ? JSON.stringify(cleanPatch) : null}::jsonb,
+      ${cleanInputCard ? JSON.stringify(cleanInputCard) : null}::jsonb,
+      ${JSON.stringify(cleanVisuals)}::jsonb,
+      ${cleanPrintable ? JSON.stringify(cleanPrintable) : null}::jsonb,
+      ${JSON.stringify(cleanMemEvents)}::jsonb,
+      ${JSON.stringify(cleanPostFups)}::jsonb,
       ${JSON.stringify(cleanFollowups)}::jsonb,
       ${fMode},
       '',
@@ -603,18 +595,19 @@ export async function updatePortalMessageFeedback(
 export async function updatePortalMessageCardState(params: {
   actor: PortalActor;
   messageId: string;
-  cardKind: "action" | "patch";
+  cardKind: "action" | "patch" | "input_card";
   state: "applied" | "undone" | "cancelled";
   actionIndex?: number;
   message?: string;
   resultMeta?: Record<string, unknown>;
+  postFollowups?: Array<{ label: string; prompt: string }>;
 }): Promise<boolean> {
   await ensurePortalCopilotSchema();
   const mid = validUuid(params.messageId);
   if (!mid) return false;
   const sql = getSql();
   const rows = (await sql`
-    SELECT m.id, m.actions_json, m.patch_json
+    SELECT m.id, m.thread_id, m.actions_json, m.patch_json, m.input_card_json
     FROM portal_copilot_messages m
     JOIN portal_copilot_threads t ON t.id = m.thread_id
     WHERE m.id = ${mid}::uuid
@@ -625,9 +618,54 @@ export async function updatePortalMessageCardState(params: {
   `) as Array<Record<string, any>>;
   if (!rows.length) return false;
   const r = rows[0];
+  const threadId = String(r.thread_id);
+
+  const syncWorkingState = async (actionType: string, meta?: Record<string, any>, fallbackMsg?: string) => {
+    if (params.state !== "applied") return;
+    try {
+      const { mergePortalThreadWorkingState } = await import("./copilot-memory");
+      const m = meta || {};
+      const wsPatch: Record<string, unknown> = {};
+      const eid = m.created_exam_id ?? m.exam_id ?? m.target_exam_id;
+      let ename = m.created_exam_name ?? m.exam_name;
+      const sid = m.created_section_id ?? m.section_id ?? m.target_section_id;
+      const sname = m.created_section_name ?? m.section_name;
+      if (!ename && fallbackMsg) {
+        const mt = /Created exam ['"]([^'"]+)['"]/.exec(fallbackMsg);
+        if (mt) ename = mt[1].trim();
+      }
+      if (eid) wsPatch.active_exam_id = eid;
+      if (ename) wsPatch.active_exam_name = String(ename).trim().slice(0, 120);
+      if (sid) wsPatch.active_section_id = sid;
+      if (sname) wsPatch.active_section_name = String(sname).trim().slice(0, 80);
+      if ((actionType === "create_exam" || actionType === "duplicate_exam") && ename) {
+        wsPatch.append_created_exam = {
+          id: eid ?? null,
+          name: String(ename).trim().slice(0, 120),
+          section_id: sid ?? null,
+          section_name: String(sname || "Section A").trim().slice(0, 80),
+        };
+      }
+      if (actionType) {
+        wsPatch.append_action = {
+          action_type: actionType.slice(0, 60),
+          summary: String(fallbackMsg || actionType).slice(0, 160),
+          at: new Date().toISOString(),
+        };
+      }
+      if (Object.keys(wsPatch).length) {
+        await mergePortalThreadWorkingState(params.actor, threadId, wsPatch);
+      }
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  const cleanPost = params.postFollowups ? normalizeStoredFollowups(params.postFollowups) : null;
+
   if (params.cardKind === "patch") {
     if (!r.patch_json || typeof r.patch_json !== "object") return false;
-    const nextPatch: Record<string, unknown> = {
+    const nextPatch: Record<string, any> = {
       ...(r.patch_json as Record<string, unknown>),
       persisted_state: params.state,
       persisted_message: String(params.message || "").slice(0, 240),
@@ -635,13 +673,57 @@ export async function updatePortalMessageCardState(params: {
     if (params.resultMeta && Object.keys(params.resultMeta).length) {
       nextPatch.result_meta = stripHeavyBase64(params.resultMeta);
     }
-    await sql`UPDATE portal_copilot_messages SET patch_json = ${JSON.stringify(nextPatch)}::jsonb WHERE id = ${mid}::uuid`;
+    if (cleanPost) {
+      await sql`
+        UPDATE portal_copilot_messages
+        SET patch_json = ${JSON.stringify(nextPatch)}::jsonb,
+            post_followups_json = ${JSON.stringify(cleanPost)}::jsonb
+        WHERE id = ${mid}::uuid
+      `;
+    } else {
+      await sql`UPDATE portal_copilot_messages SET patch_json = ${JSON.stringify(nextPatch)}::jsonb WHERE id = ${mid}::uuid`;
+    }
+    await syncWorkingState(
+      "insert_questions_to_exam",
+      {
+        exam_id: (params.resultMeta as any)?.exam_id ?? nextPatch.target_exam_id,
+        exam_name: (params.resultMeta as any)?.exam_name ?? nextPatch.exam_name,
+        section_id: (params.resultMeta as any)?.section_id ?? nextPatch.target_section_id,
+        section_name: (params.resultMeta as any)?.section_name ?? nextPatch.section_name,
+      },
+      params.message || String(nextPatch.summary || "Applied questions")
+    );
     return true;
   }
+
+  if (params.cardKind === "input_card") {
+    if (!r.input_card_json || typeof r.input_card_json !== "object") return false;
+    const nextCard: Record<string, any> = {
+      ...(r.input_card_json as Record<string, unknown>),
+      persisted_state: params.state,
+      persisted_message: String(params.message || "").slice(0, 240),
+    };
+    if (params.resultMeta && Object.keys(params.resultMeta).length) {
+      nextCard.result_meta = stripHeavyBase64(params.resultMeta);
+    }
+    if (cleanPost) {
+      await sql`
+        UPDATE portal_copilot_messages
+        SET input_card_json = ${JSON.stringify(nextCard)}::jsonb,
+            post_followups_json = ${JSON.stringify(cleanPost)}::jsonb
+        WHERE id = ${mid}::uuid
+      `;
+    } else {
+      await sql`UPDATE portal_copilot_messages SET input_card_json = ${JSON.stringify(nextCard)}::jsonb WHERE id = ${mid}::uuid`;
+    }
+    await syncWorkingState(String(nextCard.action_type || ""), params.resultMeta as any, params.message);
+    return true;
+  }
+
   const actions = Array.isArray(r.actions_json) ? [...r.actions_json] : [];
   const idx = Number(params.actionIndex || 0);
   if (idx < 0 || idx >= actions.length || !actions[idx] || typeof actions[idx] !== "object") return false;
-  const nextAct: Record<string, unknown> = {
+  const nextAct: Record<string, any> = {
     ...(actions[idx] as Record<string, unknown>),
     persisted_state: params.state,
     persisted_message: String(params.message || "").slice(0, 240),
@@ -650,6 +732,24 @@ export async function updatePortalMessageCardState(params: {
     nextAct.result_meta = stripHeavyBase64(params.resultMeta);
   }
   actions[idx] = nextAct;
-  await sql`UPDATE portal_copilot_messages SET actions_json = ${JSON.stringify(actions)}::jsonb WHERE id = ${mid}::uuid`;
+  if (cleanPost) {
+    await sql`
+      UPDATE portal_copilot_messages
+      SET actions_json = ${JSON.stringify(actions)}::jsonb,
+          post_followups_json = ${JSON.stringify(cleanPost)}::jsonb
+      WHERE id = ${mid}::uuid
+    `;
+  } else {
+    await sql`UPDATE portal_copilot_messages SET actions_json = ${JSON.stringify(actions)}::jsonb WHERE id = ${mid}::uuid`;
+  }
+  const mergedMeta: Record<string, any> = { ...(params.resultMeta || {}) };
+  if (!mergedMeta.created_exam_name && nextAct.params && typeof nextAct.params === "object") {
+    if (nextAct.action_type === "create_exam" && nextAct.params.name) {
+      mergedMeta.created_exam_name = nextAct.params.name;
+    } else if (nextAct.params.exam_name) {
+      mergedMeta.exam_name = nextAct.params.exam_name;
+    }
+  }
+  await syncWorkingState(String(nextAct.action_type || ""), mergedMeta, params.message);
   return true;
 }
