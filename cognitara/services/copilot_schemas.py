@@ -1074,9 +1074,14 @@ def normalize_followups_v2(
     staged_actions: Optional[Sequence[Dict[str, Any]]] = None,
     denied_attempts: Optional[Sequence[Dict[str, Any]]] = None,
     has_pending_cards: bool = False,
+    working_state: Optional[Dict[str, Any]] = None,
+    actor_profile: Optional[Dict[str, Any]] = None,
+    recent_prompts: Optional[Sequence[str]] = None,
+    reply_markdown: str = "",
+    permanent_memories: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    Normalize follow-ups into 2 clean modes (max 2 items, zero unrelated hardcoded filler):
+    Normalize follow-ups into 2 clean modes (max 2 items, conversation-continuing, zero pending-card collisions):
       - 'cards': 2 side-by-side exploration cards under 'To explore this further:' (closing_question cleared)
       - 'yes_no': 1 closing question + 1 right-aligned affirmative pill (label + concrete prompt)
       - 'none': no follow-up block (ALWAYS returned when has_pending_cards is True or non-navigate actions are staged)
@@ -1096,15 +1101,49 @@ def normalize_followups_v2(
     if cq and not is_admin and _ADMIN_ONLY_FOLLOWUP_RE.search(cq):
         cq = ""
 
+    ws = working_state if isinstance(working_state, dict) else {}
+    prof = actor_profile if isinstance(actor_profile, dict) else {}
+    recent_list = [str(p or "").strip().lower() for p in (recent_prompts or [])[-3:] if str(p or "").strip()]
+    recent_token_sets = [
+        {w for w in re.findall(r"[a-z0-9]{3,}", rp) if w not in ("the", "and", "for", "with", "this", "that", "please", "can", "you")}
+        for rp in recent_list
+    ]
+    mem_forbids_exp = any(
+        isinstance(m, dict)
+        and m.get("active", True) is not False
+        and re.search(r"\b(?:never|no|without|avoid|don't|do\s+not|skip|omit)\b.{0,30}\bexplanations?\b", str(m.get("content") or ""), re.IGNORECASE)
+        for m in (permanent_memories or [])
+    )
+
+    def _is_recent_duplicate(lbl: str, prm: str) -> bool:
+        if not recent_list:
+            return False
+        ll = lbl.lower().strip()
+        pl = prm.lower().strip()
+        for rp, rset in zip(recent_list, recent_token_sets):
+            if ll == rp or pl == rp:
+                return True
+            if len(ll) >= 10 and (ll in rp or rp in ll):
+                return True
+            if rset and len(rset) >= 2:
+                pset = {w for w in re.findall(r"[a-z0-9]{3,}", pl) if w not in ("the", "and", "for", "with", "this", "that", "please", "can", "you")}
+                if pset and len(pset & rset) / max(1, min(len(pset), len(rset))) >= 0.85:
+                    return True
+        return False
+
     parsed: List[Dict[str, str]] = []
     seen = set()
 
-    def _push(label_raw: str, prompt_raw: str = "") -> None:
+    def _push(label_raw: str, prompt_raw: str = "", *, skip_dedup: bool = False) -> None:
         lbl = _clean_followup_label(label_raw, max_len=84)
         prm = _clean_followup_label(prompt_raw or label_raw, max_len=180)
         if not lbl or len(lbl) < 2:
             return
         if not is_admin and (_ADMIN_ONLY_FOLLOWUP_RE.search(lbl) or _ADMIN_ONLY_FOLLOWUP_RE.search(prm)):
+            return
+        if mem_forbids_exp and re.search(r"\badd\s+(?:brief\s+)?explanations?\b", f"{lbl} {prm}", re.IGNORECASE):
+            return
+        if not skip_dedup and _is_recent_duplicate(lbl, prm):
             return
         key = lbl.lower()
         if key in seen:
@@ -1140,66 +1179,123 @@ def normalize_followups_v2(
                 "followups": [{"label": "Yes", "prompt": _prompt_from_closing_question(cq)}],
             }
 
-    # Mode A: model supplied 2 valid follow-ups -> cards mode (strictly max 2, clear closing_question)
     if len(parsed) >= 2:
         return {"followup_mode": "cards", "closing_question": "", "followups": parsed[:2]}
 
-    # Model supplied 1 valid follow-up without closing_question
     tools_used = {str(t.get("tool") or "") for t in (tool_trace or []) if isinstance(t, dict)}
     actions_staged = {str(a.get("action_type") or "") for a in (staged_actions or []) if isinstance(a, dict)}
     hint = str(context_hint or "").strip().lower()
-    if len(parsed) == 1 and not (tools_used or actions_staged or denied_attempts or hint in ("upload", "generated", "rbac_refusal")):
-        if cq:
-            return {"followup_mode": "yes_no", "closing_question": cq, "followups": [parsed[0]]}
-        return {"followup_mode": "cards", "closing_question": "", "followups": [parsed[0]]}
 
-    # Deterministic strictly topic-matched fallback ONLY when AI supplied 0 follow-ups (or 1 on a school tool turn)
-    exam_name = str((page_context or {}).get("exam_name") or "").strip()
+    active_exam = (
+        str((page_context or {}).get("exam_name") or "").strip()
+        or str(ws.get("active_exam_name") or "").strip()
+    )
+    if not active_exam and isinstance(prof.get("accessible_exams"), list) and prof["accessible_exams"]:
+        first_ex = prof["accessible_exams"][0]
+        if isinstance(first_ex, dict):
+            active_exam = str(first_ex.get("name") or "").strip()
+    subjects = [str(s).strip() for s in (prof.get("subjects") or []) if str(s or "").strip()]
+    first_subj = subjects[0] if subjects else ""
 
-    fallback_pairs: List[str] = []
+    fallback_items: List[Tuple[str, str]] = []
     if hint == "upload":
-        fallback_pairs = ["Check answers for accuracy", "Add explanations to these questions"]
+        if active_exam:
+            fallback_items = [
+                ("Check answers for accuracy", f"Audit and check all answers for accuracy in {active_exam}"),
+                ("Add brief explanations", f"Add brief explanations to all questions in {active_exam}"),
+                ("Run readiness check", f"Run a pre-exam readiness check on {active_exam}"),
+            ]
+        else:
+            fallback_items = [
+                ("Check answers for accuracy", "Audit and check all answers for accuracy"),
+                ("Add brief explanations", "Add brief explanations to these questions"),
+            ]
     elif hint == "generated":
-        fallback_pairs = ["Make these questions harder", "Generate 5 more on this topic"]
+        fallback_items = [
+            ("Make these questions harder", f"Make the questions in {active_exam} harder" if active_exam else "Make these questions harder"),
+            ("Generate 5 more questions", f"Generate 5 more questions for {active_exam}" if active_exam else "Generate 5 more questions on this topic"),
+        ]
     elif denied_attempts or hint == "rbac_refusal":
-        fallback_pairs = ["Show my exams and status", "Find at-risk students in my classes"]
+        fallback_items = [
+            (f"Check readiness of {active_exam}" if active_exam else "Show my exams and status", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Show my exams and status"),
+            ("Find at-risk students", "Which students in my classes are currently at risk?"),
+        ]
     elif actions_staged & {"bulk_toggle_exams", "toggle_exam_active", "create_exam", "duplicate_exam"}:
-        fallback_pairs = ["Run pre-exam readiness check", "Check live exam attempts"]
+        fallback_items = [
+            (f"Generate 10 questions for {active_exam}" if active_exam else "Run pre-exam readiness check", f"Generate 10 multiple-choice questions for {active_exam}" if active_exam else "Run a pre-exam readiness check"),
+            (f"Check readiness of {active_exam}" if active_exam else "Check live exam attempts", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Check live exam attempts"),
+        ]
     elif actions_staged & {"pause_or_resume_attempt", "extend_attempt_time", "reset_attempt_warnings", "approve_resume_request", "force_submit_attempt"}:
-        fallback_pairs = ["Check remaining live attempts", "Show recent integrity warnings"]
+        fallback_items = [
+            ("Check remaining live attempts", "How many students are still taking exams right now?"),
+            ("Show integrity warnings", "Show recent integrity warnings across live exams"),
+        ]
     elif "get_live_attempts" in tools_used or "get_warning_logs" in tools_used:
-        fallback_pairs = ["Show recent integrity warnings", "Check my active exams"]
+        fallback_items = [
+            ("Run integrity forensics", f"Run integrity and collusion forensics on {active_exam}" if active_exam else "Show recent integrity warnings"),
+            ("Check my active exams", "Show my active exams and student counts"),
+        ]
+    elif "get_exam_integrity_forensics" in tools_used:
+        fallback_items = [
+            ("Run Item & Distractor Doctor", f"Run the item and distractor doctor on {active_exam}" if active_exam else "Run the item and distractor doctor on this exam"),
+            ("Build a parallel Form B", f"Generate a parallel Form B anti-cheat version of {active_exam}" if active_exam else "Generate a parallel Form B version of this exam"),
+        ]
+    elif "get_class_remediation_plan" in tools_used:
+        fallback_items = [
+            ("Create remedial practice exam", f"Generate a 10-question remedial practice exam for the weakest topics in {active_exam}" if active_exam else "Generate 10 remedial practice questions for struggling topics"),
+            ("Draft parent progress briefs", f"Draft concise parent WhatsApp progress briefs for {active_exam}" if active_exam else "Draft concise parent progress briefs for at-risk students"),
+        ]
     elif "get_exam_item_doctor" in tools_used:
-        fallback_pairs = [
-            f"Fix weak distractors in {exam_name}" if exam_name else "Fix weak distractors in this exam",
-            "Generate 5 remediation questions for struggling topics",
+        fallback_items = [
+            ("Fix weak distractors", f"Fix weak distractors in {active_exam}" if active_exam else "Fix weak distractors in this exam"),
+            ("Build class remediation plan", f"Build a class remediation plan for {active_exam}" if active_exam else "Generate 5 remediation questions for struggling topics"),
         ]
     elif "get_exam_item_difficulty" in tools_used or "get_exam_results_summary" in tools_used:
-        fallback_pairs = [
-            "Find at-risk students",
-            f"Audit answers in {exam_name}" if exam_name else "Compare class performance",
+        fallback_items = [
+            ("Run Item & Distractor Doctor", f"Run the item and distractor doctor on {active_exam}" if active_exam else "Find at-risk students"),
+            ("Draft report-card remarks", f"Draft report-card remarks for {active_exam}" if active_exam else "Compare class performance"),
         ]
     elif "get_exam_readiness_audit" in tools_used:
-        fallback_pairs = ["Audit answer keys for this exam", "Generate 5 practice questions on this topic"]
+        fallback_items = [
+            ("Audit answer keys", f"Audit and check all answers for accuracy in {active_exam}" if active_exam else "Audit answer keys for this exam"),
+            ("Prepare printable exam paper", f"Prepare a printable exam paper and marking scheme for {active_exam}" if active_exam else "Generate 5 practice questions on this topic"),
+        ]
     elif "get_daily_briefing" in tools_used or "get_school_overview" in tools_used:
-        fallback_pairs = (
-            ["Review pending student approvals", "Find at-risk students"]
+        fallback_items = (
+            [
+                ("Review pending approvals", "Show all pending student approvals"),
+                ("Find at-risk students", "Which students are currently at risk across the school?"),
+            ]
             if is_admin
-            else ["Find at-risk students in my classes", "Check live exam attempts"]
+            else [
+                ("Find at-risk students", "Which students in my classes are currently at risk?"),
+                (f"Audit {active_exam}" if active_exam else "Create a new exam", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Create a new exam"),
+            ]
         )
     elif "get_at_risk_students" in tools_used or "get_student_progression" in tools_used:
-        fallback_pairs = ["Compare class averages", "Generate 5 revision questions"]
-    elif hint == "general" and not tools_used and not actions_staged:
-        return {"followup_mode": "none", "closing_question": "", "followups": []}
-    elif tools_used or actions_staged:
-        fallback_pairs = (
-            ["Show pending student approvals", "Compare all classes"]
-            if is_admin
-            else ["Show my exams and status", "Check live exam attempts"]
-        )
+        fallback_items = [
+            ("Draft parent progress briefs", "Draft concise parent WhatsApp progress briefs for these struggling students"),
+            ("Generate 5 revision questions", f"Generate 5 targeted revision questions for {active_exam}" if active_exam else "Generate 5 targeted revision questions"),
+        ]
+    else:
+        # Conversational / general / capability turns always get crisp, concrete next-step continuations!
+        if is_admin:
+            fallback_items = [
+                ("Give me today's briefing", "Give me my daily school briefing"),
+                ("Review pending approvals", "Show all pending student approvals"),
+                ("Compare class averages", "Compare exam performance across all classes"),
+            ]
+        else:
+            if active_exam:
+                fallback_items.append((f"Generate questions for {active_exam[:24]}", f"Generate 10 multiple-choice questions for {active_exam}"))
+                fallback_items.append((f"Audit {active_exam[:28]}", f"Run a pre-exam readiness check on {active_exam}"))
+            fallback_items.append(("Create a new exam", "Create a new exam"))
+            if first_subj:
+                fallback_items.append((f"Draft 5 {first_subj} questions", f"Generate 5 multiple-choice questions on {first_subj}"))
+            fallback_items.append(("Find at-risk students", "Which students in my classes are currently at risk?"))
 
-    for c in fallback_pairs:
-        _push(c)
+    for lbl, prm in fallback_items:
+        _push(lbl, prm)
         if len(parsed) >= 2:
             break
 
@@ -1268,7 +1364,7 @@ def normalize_thread_title(raw_title: str, fallback_prompt: str = "") -> str:
     return cand[:60]
 
 
-def _pick_exam_result(exam: Dict[str, Any]) -> Dict[str, Any]:
+def _pick_exam_result(exam: Dict[str, Any], *, explicit_match: bool = False) -> Dict[str, Any]:
     secs = exam.get("sections") if isinstance(exam.get("sections"), list) else []
     first_sec = secs[0] if secs and isinstance(secs[0], dict) else {}
     sec_id = first_sec.get("id")
@@ -1283,6 +1379,7 @@ def _pick_exam_result(exam: Dict[str, Any]) -> Dict[str, Any]:
         "section_id": sec_id_int,
         "section_name": str(first_sec.get("name") or "Section A").strip(),
         "requested_new_name": "",
+        "explicit_match": bool(explicit_match),
     }
 
 
@@ -1291,14 +1388,23 @@ def resolve_target_exam_from_context(
     history: Optional[Sequence[Dict[str, Any]]] = None,
     accessible_exams: Optional[Sequence[Dict[str, Any]]] = None,
     page_context: Optional[Dict[str, Any]] = None,
+    *,
+    explicit_exam_name: str = "",
+    explicit_exam_id: Optional[Any] = None,
+    working_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Resolve which exam/section an uploaded file or generated question batch should target:
+    Resolve which exam/section an uploaded file or generated question batch should target
+    using a strict priority ladder where explicit user-typed exam names ALWAYS win over
+    inferred subject strings or wrong LLM-guessed exam IDs:
       1. Explicit new exam request ('create a new exam called X') -> mode='new'
-      2. Explicit exam name or ID mentioned in prompt -> matched against accessible_exams
-      3. Anaphoric reference ('the exam i just told you to create', 'that exam', 'into it') ->
-         resolved from recent history created/duplicated exam or most recently created accessible exam
-      4. Active exam page context (page_context.exam_id)
+      2. Explicit exam ID ('exam #20') or exact/word-boundary exam name typed in prompt
+      3. Explicit explicit_exam_name matched against accessible_exams
+      4. Explicit explicit_exam_id matched against accessible_exams
+      5. Working chat state active_exam_id (and recent_created_exams)
+      6. Anaphoric reference / history scan
+      7. Active page_context exam_id
+      8. Unspecified (NEVER poisons working_state)
     """
     clean_prompt = str(prompt or "").strip()
     p_low = clean_prompt.lower()
@@ -1310,28 +1416,52 @@ def resolve_target_exam_from_context(
         except (TypeError, ValueError):
             pass
 
-    def _find_by_name(text_low: str) -> Optional[Dict[str, Any]]:
+    stop_words = {
+        "exam", "quiz", "test", "questions", "question", "these", "this", "that", "from", "into",
+        "create", "created", "just", "told", "please", "section", "paper", "upload", "image",
+        "photo", "file", "generate", "multiple", "choice", "mcqs", "make", "write", "about",
+        "with", "without", "explanations", "explanation", "answers", "harder", "easier",
+    }
+
+    def _find_by_name(text_low: str, *, allow_partial_token: bool = True) -> Optional[Dict[str, Any]]:
+        t = str(text_low or "").strip()
+        if not t:
+            return None
         best = None
-        best_len = 0
+        best_score = 0
         for e in exams:
             ename = str(e.get("name") or "").strip()
             el = ename.lower()
-            if len(el) >= 3 and el in text_low and len(el) > best_len:
+            if len(el) < 2:
+                continue
+            esc = re.escape(el)
+            score = 0
+            if t == el:
+                score = 600 + len(el)
+            elif re.search(rf"(?:^|\b)(?:for|to|into|in|on|exam|called|named)\s+[\"']?{esc}[\"']?(?:$|\b)", t):
+                score = 400 + len(el)
+            elif len(el) >= 3 and re.search(rf"(?:^|\b){esc}(?:$|\b)", t):
+                score = 200 + len(el)
+            elif len(el) >= 4 and el in t:
+                score = 80 + len(el)
+            if score > best_score:
                 best = e
-                best_len = len(el)
+                best_score = score
         if best:
             return best
-        # Token overlap fallback for partial exam names (e.g. 'cognitara' matching 'CogniTara Entrance Exam')
-        words = [w for w in re.findall(r"[a-z0-9]{4,}", text_low) if w not in ("exam", "quiz", "test", "questions", "question", "these", "this", "that", "from", "into", "create", "created", "just", "told", "please", "section", "paper", "upload", "image", "photo", "file")]
-        if words:
-            for e in exams:
-                el = str(e.get("name") or "").lower()
-                if any(w in el for w in words):
-                    return e
+        if allow_partial_token:
+            words = [w for w in re.findall(r"[a-z0-9]{4,}", t) if w not in stop_words]
+            if words:
+                for e in exams:
+                    el = str(e.get("name") or "").lower()
+                    if any(re.search(rf"(?:^|\b){re.escape(w)}(?:$|\b)", el) for w in words):
+                        return e
         return None
 
-    # 1. Explicit request to create a brand-new exam (guard against 'the exam i just told you to create')
-    if not _ANAPHORIC_EXAM_RE.search(clean_prompt) and _EXPLICIT_NEW_EXAM_RE.search(clean_prompt):
+    is_anaphoric = bool(_ANAPHORIC_EXAM_RE.search(clean_prompt))
+
+    # 1. Explicit request to create a brand-new exam
+    if not is_anaphoric and _EXPLICIT_NEW_EXAM_RE.search(clean_prompt):
         nm = _NEW_EXAM_NAME_RE.search(clean_prompt)
         req_name = ""
         if nm:
@@ -1343,26 +1473,66 @@ def resolve_target_exam_from_context(
             "section_id": None,
             "section_name": "Section A",
             "requested_new_name": req_name[:90],
+            "explicit_match": True,
         }
 
-    # 2. Explicit exam ID or name in prompt
+    # 2. Explicit exam ID or name typed directly by the user in prompt (beats wrong LLM args!)
     id_match = re.search(r"\bexam\s*#?(\d+)\b", clean_prompt, re.IGNORECASE)
     if id_match:
         try:
             eid = int(id_match.group(1))
             if eid in by_id:
-                return _pick_exam_result(by_id[eid])
+                return _pick_exam_result(by_id[eid], explicit_match=True)
         except (TypeError, ValueError):
             pass
 
-    if not _ANAPHORIC_EXAM_RE.search(clean_prompt):
-        direct = _find_by_name(p_low)
-        if direct:
-            return _pick_exam_result(direct)
+    if not is_anaphoric:
+        direct_prompt = _find_by_name(p_low, allow_partial_token=True)
+        if direct_prompt:
+            return _pick_exam_result(direct_prompt, explicit_match=True)
 
-    # 3. Anaphoric reference OR history scan for recently created/discussed exam
+    # 3. Explicit exam_name argument (validated against accessible_exams)
+    exp_name_low = str(explicit_exam_name or "").strip().lower()
+    if exp_name_low:
+        matched_arg = _find_by_name(exp_name_low, allow_partial_token=False)
+        if matched_arg:
+            return _pick_exam_result(matched_arg, explicit_match=True)
+
+    # 4. Explicit exam_id argument (only if user prompt & exam_name didn't specify a different exam)
+    if explicit_exam_id is not None:
+        try:
+            exp_eid = int(explicit_exam_id)
+            if exp_eid in by_id:
+                return _pick_exam_result(by_id[exp_eid], explicit_match=True)
+        except (TypeError, ValueError):
+            pass
+
+    # 5. Working chat state active exam (e.g. exam just created/edited in this thread)
+    ws = working_state if isinstance(working_state, dict) else {}
+    ws_eid = ws.get("active_exam_id")
+    if ws_eid is not None:
+        try:
+            weid_int = int(ws_eid)
+            if weid_int in by_id:
+                res = _pick_exam_result(by_id[weid_int], explicit_match=False)
+                ws_sid = ws.get("active_section_id")
+                if ws_sid is not None:
+                    try:
+                        wsid_int = int(ws_sid)
+                        secs = by_id[weid_int].get("sections") or []
+                        owned = next((s for s in secs if int(s.get("id") or 0) == wsid_int), None)
+                        if owned:
+                            res["section_id"] = int(owned["id"])
+                            res["section_name"] = str(owned.get("name") or res["section_name"] or "Section A").strip()
+                    except (TypeError, ValueError):
+                        pass
+                return res
+        except (TypeError, ValueError):
+            pass
+
+    # 6. Anaphoric reference OR history scan for recently created/discussed exam
     hist_list = list(history or [])
-    if _ANAPHORIC_EXAM_RE.search(clean_prompt) or hist_list:
+    if is_anaphoric or hist_list:
         for msg in reversed(hist_list[-12:]):
             content = str((msg or {}).get("content") or "")
             if not content:
@@ -1375,29 +1545,29 @@ def resolve_target_exam_from_context(
                     if h_id:
                         try:
                             if int(h_id) in by_id:
-                                return _pick_exam_result(by_id[int(h_id)])
+                                return _pick_exam_result(by_id[int(h_id)], explicit_match=False)
                         except (TypeError, ValueError):
                             pass
-                    matched = _find_by_name(h_name.lower())
+                    matched = _find_by_name(h_name.lower(), allow_partial_token=False)
                     if matched:
-                        return _pick_exam_result(matched)
-            if _ANAPHORIC_EXAM_RE.search(clean_prompt):
-                matched_hist = _find_by_name(content.lower())
+                        return _pick_exam_result(matched, explicit_match=False)
+            if is_anaphoric:
+                matched_hist = _find_by_name(content.lower(), allow_partial_token=False)
                 if matched_hist:
-                    return _pick_exam_result(matched_hist)
+                    return _pick_exam_result(matched_hist, explicit_match=False)
 
-        if _ANAPHORIC_EXAM_RE.search(clean_prompt) and exams:
+        if is_anaphoric and exams:
             newest = max(exams, key=lambda e: int(e.get("id") or 0))
-            return _pick_exam_result(newest)
+            return _pick_exam_result(newest, explicit_match=False)
 
-    # 4. Page context active exam
+    # 7. Page context active exam
     ctx = page_context or {}
     if ctx.get("exam_id") is not None:
         try:
             peid = int(ctx["exam_id"])
             if peid in by_id:
                 exam_obj = by_id[peid]
-                res = _pick_exam_result(exam_obj)
+                res = _pick_exam_result(exam_obj, explicit_match=False)
                 if ctx.get("section_id") is not None:
                     psid = int(ctx["section_id"])
                     secs = exam_obj.get("sections") or []
@@ -1409,6 +1579,17 @@ def resolve_target_exam_from_context(
         except (TypeError, ValueError):
             pass
 
+    # 8. Recent created exams in working_state
+    recent_created = ws.get("recent_created_exams") if isinstance(ws.get("recent_created_exams"), list) else []
+    for rec in reversed(recent_created):
+        if isinstance(rec, dict) and rec.get("id") is not None:
+            try:
+                rid = int(rec["id"])
+                if rid in by_id:
+                    return _pick_exam_result(by_id[rid], explicit_match=False)
+            except (TypeError, ValueError):
+                pass
+
     return {
         "mode": "unspecified",
         "exam_id": None,
@@ -1416,6 +1597,7 @@ def resolve_target_exam_from_context(
         "section_id": None,
         "section_name": "Section A",
         "requested_new_name": "",
+        "explicit_match": False,
     }
 
 
@@ -1510,4 +1692,120 @@ def detect_teacher_admin_only_request(message: str) -> Optional[str]:
                 "running pre-exam readiness checks, finding at-risk students, generating multiple-choice questions, or checking live attempts)."
             )
     return None
+
+
+_HOWTO_QUESTION_RE = re.compile(
+    r"^\s*(?:"
+    r"how\s+(?:do|can|should|would|to)\s+i\b|"
+    r"how\s+(?:do|can|does|to)\b|"
+    r"what\s+(?:is|are)\s+the\s+(?:best\s+)?(?:way|ways|steps)\b|"
+    r"where\s+(?:do|can)\s+i\s+(?:find|go|upload|import|create|see|view|check|manage)\b|"
+    r"can\s+you\s+(?:explain|tell\s+me|show\s+me)\s+how\b|"
+    r"explain\s+how\s+to\b|"
+    r"steps\s+to\b|"
+    r"guide\s+me\s+(?:on|through)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_NAV_COMMAND_RE = re.compile(
+    r"\b(?:open\s+(?:it|the\s+page|import|analytics|support|progression|dashboard|control|settings)|take\s+me\s+to|go\s+to|navigate\s+to|bring\s+up)\b",
+    re.IGNORECASE,
+)
+
+_NAV_ROUTE_GUIDES: Dict[str, Tuple[str, str]] = {
+    "import": (
+        "Import Exam",
+        "You can import exam questions into CogniTara in two ways:\n\n"
+        "1. **Upload directly in Copilot:** Click the **+** button in this chat and attach a PDF, Word (.docx), CSV, Excel, or clear photo of your questions. Copilot will extract every question so you can review and add them to any exam.\n"
+        "2. **Use the Import Exam page:** Open **Import Exam** from the sidebar, upload your Word, PDF, CSV, or JSON file (or download the sample CSV template), preview the parsed questions, and save them into a new or existing exam.",
+    ),
+    "create": (
+        "Create Exam",
+        "You can create a new exam in two ways:\n\n"
+        "1. **Right here in Copilot:** Tell me the exam name, class, and timer (for example: *Create SS 2 Chemistry with 45 minutes*), or ask me to open the quick exam form.\n"
+        "2. **Use the Create Exam page:** Open **Create Exam** from the sidebar, enter the exam title, target class, duration, calculator mode, and sections, then save.",
+    ),
+    "progression": (
+        "Student Progression",
+        "Form teachers can promote, retain, or graduate students in their form class:\n\n"
+        "1. **Right here in Copilot:** Ask me directly to promote a student or your form class to the next level.\n"
+        "2. **Use the Student Progression page:** Open **Student Progression** under Insights in the sidebar, choose each student's decision (Promote, Retain, or Graduate) and target session, then submit.",
+    ),
+    "support": (
+        "Live Support",
+        "You can monitor and assist students during live exams from **Live Support**:\n\n"
+        "1. **Right here in Copilot:** Ask me to check live attempts, pause/resume a student, approve a resume request, add extra minutes, or reset integrity warnings.\n"
+        "2. **Use the Live Support page:** Open **Live Support** from the sidebar to see every active student's live timer, connection status, warnings, and 1-click proctoring controls.",
+    ),
+    "analytics": (
+        "Class Analytics",
+        "You can inspect student and class performance in **Class Analytics**:\n\n"
+        "1. **Right here in Copilot:** Ask about any class, exam, or student, or run `/remediate` for mastery tiers and a printable reteach sheet.\n"
+        "2. **Use the Class Analytics page:** Open **Class Analytics** under Insights in the sidebar to view average scores, pass rates, and exam comparisons.",
+    ),
+    "exams-management": (
+        "Exam Control Center",
+        "Manage all your exams from the **Exam Control Center**:\n\n"
+        "1. **Right here in Copilot:** Tell me to start/stop exams, rename sections, edit settings, or release results.\n"
+        "2. **Use the Exam Control Center page:** Open **Exam Control Center** from the sidebar to toggle exams active/inactive, edit questions, manage sections, or inspect results.",
+    ),
+}
+
+
+def is_howto_question(message: str) -> bool:
+    """True when the user is asking how to do something rather than commanding immediate navigation."""
+    clean = str(message or "").strip()
+    if not clean:
+        return False
+    if _EXPLICIT_NAV_COMMAND_RE.search(clean):
+        return False
+    return bool(_HOWTO_QUESTION_RE.search(clean))
+
+
+def _page_guide_for_nav(href: str, title: str) -> Tuple[str, str]:
+    low_h = str(href or "").lower()
+    low_t = str(title or "").lower()
+    for key, (label, guide) in _NAV_ROUTE_GUIDES.items():
+        if key in low_h or key in low_t:
+            return label, guide
+    clean_title = re.sub(r"^(?:open|go\s+to|view|visit)\s+", "", str(title or "").strip(), flags=re.IGNORECASE).strip()
+    return clean_title or "that", ""
+
+
+def convert_unasked_howto_navigate(
+    user_message: str,
+    staged_actions: Sequence[Dict[str, Any]],
+    reply_markdown: str,
+) -> Tuple[List[Dict[str, Any]], str, Optional[Dict[str, Any]]]:
+    """If the user asked a how-to question and the model prematurely staged only a navigate card,
+    strip the unasked navigate card, ensure a real step-by-step explanation, and offer a Mode B 'Yes' follow-up."""
+    actions = list(staged_actions or [])
+    if not actions or not is_howto_question(user_message):
+        return actions, reply_markdown, None
+    non_nav = [a for a in actions if str((a or {}).get("action_type") or "") != "navigate"]
+    if non_nav:
+        return actions, reply_markdown, None
+
+    nav = actions[0]
+    href = str(((nav.get("params") or {}).get("href")) or "")
+    title = str(nav.get("title") or "")
+    page_label, fallback_guide = _page_guide_for_nav(href, title)
+
+    reply = str(reply_markdown or "").strip()
+    looks_like_nav_stub = (
+        len(reply) < 150
+        or bool(re.search(r"\b(?:staged\s+a\s+navigation|ready\s+to\s+open|click\s+(?:open|below)|open\s+the\s+importer)\b", reply, re.IGNORECASE))
+    )
+    has_steps = bool(re.search(r"(?:^|\n)\s*(?:\d+\.|[-*])\s+", reply))
+    if fallback_guide and (looks_like_nav_stub or not has_steps):
+        reply = fallback_guide
+
+    yes_followup = {
+        "followup_mode": "yes_no",
+        "closing_question": f"Would you like me to open the {page_label} page for you?",
+        "followups": [{"label": "Yes", "prompt": f"Open the {page_label} page"}],
+    }
+    return [], reply, yes_followup
+
 

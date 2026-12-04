@@ -375,8 +375,12 @@ export function buildPortalVisualBlocksFromObservations(
     blocks.push(block);
   };
 
-  for (const obs of [...(observations || [])].reverse()) {
-    if (!obs || obs.error || !obs.result || typeof obs.result !== "object") continue;
+  const cleanObs = (observations || []).filter((o) => o && !o.error && o.result && typeof o.result === "object");
+  const hasStudentFocus = cleanObs.some((o) =>
+    ["get_student_performance", "get_student_progression", "get_student_exam_script"].includes(String(o.tool || ""))
+  );
+
+  for (const obs of [...cleanObs].reverse()) {
     const res = obs.result as Record<string, any>;
     const tool = String(obs.tool || "");
 
@@ -403,6 +407,7 @@ export function buildPortalVisualBlocksFromObservations(
     }
 
     if (tool === "get_exam_results_summary") {
+      if (hasStudentFocus) continue;
       const att = Number(res.completed_attempts ?? res.total_attempts ?? 0);
       const avg = res.average_percentage ?? res.avg_percentage ?? 0;
       const pr = res.pass_rate_pct ?? res.pass_rate ?? 0;
@@ -421,6 +426,7 @@ export function buildPortalVisualBlocksFromObservations(
     }
 
     if (tool === "get_daily_briefing" || tool === "get_school_overview") {
+      if (hasStudentFocus) continue;
       const students = Number(res.approved_students ?? res.total_students ?? 0);
       const activeEx = Number(res.active_exams ?? res.active_exams_count ?? 0);
       const liveAtt = Number(res.live_in_progress_attempts ?? res.live_attempts_count ?? 0);

@@ -30,6 +30,7 @@ import { buildPortalVisualBlocksFromObservations } from "./copilot-edtech";
 import {
   READ_TOOL_SCHEMAS,
   WRITE_ACTION_SCHEMAS,
+  convertUnaskedHowToNavigate,
   detectTeacherAdminOnlyRequest,
   isEmptyLookupNarration,
   normalizeFollowupsV2,
@@ -341,8 +342,9 @@ function synthesizeFallbackReply(params: {
   stagedActions: StagedCard[];
   deniedAttempts: Array<{ target: string; reason: string }>;
   toolObservations: ToolObservation[];
+  actorProfile?: Record<string, any> | null;
 }): string {
-  const { actor, stagedActions, deniedAttempts, toolObservations } = params;
+  const { actor, stagedActions, deniedAttempts, toolObservations, actorProfile } = params;
   if (stagedActions.length) {
     const titles = stagedActions.map((a) => `- **${a.title}**`).join("\n");
     return `I have prepared the requested action(s) below for your confirmation:\n\n${titles}\n\nReview the details and click **Confirm** when ready.`;
@@ -355,12 +357,23 @@ function synthesizeFallbackReply(params: {
     const r = lastGood.result as Record<string, any>;
     if (lastGood.tool === "list_exams" && Array.isArray(r.exams)) {
       if (!r.exams.length) return "There are currently **0** matching exams in your scope.";
+      const activeCnt = r.exams.filter((e: any) => Boolean(e?.active)).length;
       const lines = [
-        `Found **${r.exams.length}** exam(s):`,
+        `You currently have **${r.exams.length}** exam(s) (**${activeCnt}** active, **${r.exams.length - activeCnt}** inactive):`,
         "",
         ...r.exams.slice(0, 12).map((e: any) => `- **${e.name}** (${e.class}) - ${e.active ? "Active" : "Inactive"}`),
       ];
       return lines.join("\n");
+    }
+    if (lastGood.tool === "get_daily_briefing") {
+      const totalEx = Number(
+        r.total_exams ?? (Number(r.active_exams_count || 0) + Number(r.inactive_exams_count || 0))
+      );
+      const actEx = Number(r.active_exams_count ?? r.active_exams ?? 0);
+      const inactEx = Number(r.inactive_exams_count ?? Math.max(0, totalEx - actEx));
+      const studs = Number(r.approved_students ?? r.total_students ?? 0);
+      const live = Number(r.live_attempts_count ?? r.live_in_progress_attempts ?? 0);
+      return `You currently have **${totalEx}** exam(s) (**${actEx}** active, **${inactEx}** inactive), **${studs}** student(s) in your scope, and **${live}** live attempt(s) right now.`;
     }
     if (lastGood.tool === "get_live_attempts") {
       return `There are currently **${Number(r.count || 0)}** live in-progress attempt(s) in your scope (${Number(r.paused_count || 0)} paused, ${Number(r.resume_requests_count || 0)} resume request(s)).`;
@@ -372,7 +385,17 @@ function synthesizeFallbackReply(params: {
     if (lastGood.tool === "get_exam_questions") {
       const ename = String(r.exam_name || "this exam");
       const totalQ = Number(r.total_questions || (Array.isArray(r.questions) ? r.questions.length : 0));
-      return `**${ename}** currently contains **${totalQ}** question(s). Tell me if you want to audit answers, remove explanations, or print the question paper.`;
+      return `**${ename}** currently contains **${totalQ}** question(s).`;
+    }
+    if (lastGood.tool === "get_exam_sections") {
+      const ename = String(r.exam_name || "this exam");
+      const secs = Array.isArray(r.sections) ? r.sections : [];
+      const lines = [
+        `**${ename}** has **${secs.length}** section(s):`,
+        "",
+        ...secs.slice(0, 12).map((s: any) => `- **${s.name}** (${Number(s.question_count || 0)} questions)`),
+      ];
+      return lines.join("\n");
     }
     if (lastGood.tool === "get_exam_readiness_audit") {
       const ename = String(r.exam_name || "this exam");
@@ -390,8 +413,36 @@ function synthesizeFallbackReply(params: {
       const summ = (r.summary || {}) as Record<string, any>;
       return `Item Doctor analyzed **${Number(summ.items_analyzed || 0)}** item(s) in **${ename}**: **${Number(summ.broken_items || 0)}** flagged for review and **${Number(summ.dead_distractor_items || 0)}** with dead distractors.`;
     }
+    if (lastGood.tool === "get_student_performance") {
+      const st = (r.student || {}) as Record<string, any>;
+      const sname = String(st.full_name || r.student_name || "This student");
+      const att = Number(r.attempts_count ?? (Array.isArray(r.attempts) ? r.attempts.length : 0));
+      const avg = r.average_percentage ?? r.avg_percentage ?? 0;
+      return `**${sname}** has completed **${att}** exam(s) with an average score of **${avg}%**.`;
+    }
+    if (lastGood.tool === "get_at_risk_students") {
+      const list = Array.isArray(r.students) ? r.students : [];
+      if (!list.length) return "No students are currently flagged as at-risk in your scope.";
+      return `Found **${list.length}** at-risk student(s):\n\n` + list.slice(0, 8).map((s: any) => `- **${s.full_name || s.name}** (${s.class || s.student_class || ""}): ${s.average_percentage ?? s.avg_score ?? 0}%`).join("\n");
+    }
+    if (lastGood.tool === "search_students") {
+      const list = Array.isArray(r.students) ? r.students : [];
+      if (!list.length) return "No matching students were found in your scope.";
+      return `Found **${list.length}** student(s):\n\n` + list.slice(0, 10).map((s: any) => `- **${s.full_name || s.name}** (${s.class || s.student_class || ""})`).join("\n");
+    }
+    if (lastGood.tool === "get_class_analytics" || lastGood.tool === "compare_classes") {
+      const rows = Array.isArray(r.classes) ? r.classes : Array.isArray(r.exams) ? r.exams : [];
+      if (rows.length) {
+        return `Class performance summary:\n\n` + rows.slice(0, 8).map((x: any) => `- **${x.class || x.class_name || x.exam_name || x.name}**: avg **${x.average_percentage ?? x.avg_percentage ?? x.avg_score ?? 0}%**`).join("\n");
+      }
+    }
   }
-  return "I checked your available school data, but need a little more detail to finish. Tell me the specific exam, class, or student you want to work on.";
+  if (actorProfile && typeof actorProfile === "object" && Number.isFinite(Number(actorProfile.exam_count))) {
+    const exCnt = Number(actorProfile.exam_count || 0);
+    const actCnt = Number(actorProfile.active_exam_count || 0);
+    return `You currently have **${exCnt}** exam(s) in your workspace (**${actCnt}** active, **${Math.max(0, exCnt - actCnt)}** inactive). Tell me which exam, class, or student you want to inspect or update.`;
+  }
+  return "Tell me which exam, class, or student you would like to work on and I will handle it right away.";
 }
 
 async function tryLocalPortalFallback(
@@ -532,6 +583,7 @@ function matchPortalTargetExam(
   section_id: number | null;
   section_name: string;
   requested_new_name: string;
+  explicit_match?: boolean;
 } {
   const ws = (workingState && typeof workingState === "object" ? workingState : {}) as Record<string, any>;
   const ctxSecId =
@@ -540,40 +592,14 @@ function matchPortalTargetExam(
     (ws.active_section_id ? Number(ws.active_section_id) : null);
   const accessible = Array.isArray(actorProfile?.accessible_exams) ? actorProfile!.accessible_exams : [];
 
-  const byExamId = (eidVal: unknown) => {
-    const num = Number(eidVal || 0);
-    if (!num) return null;
-    const exactId = accessible.find((e: any) => Number(e.id) === num);
-    if (!exactId) return null;
-    const secs = Array.isArray(exactId.sections) ? exactId.sections : [];
-    const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
-    return {
-      mode: "existing" as const,
-      exam_id: Number(exactId.id) || null,
-      exam_name: String(exactId.name || ""),
-      section_id: Number(secMatch.id) || null,
-      section_name: String(secMatch.name || "Section A"),
-      requested_new_name: "",
-    };
-  };
-
-  const direct = byExamId(explicitExamId);
-  if (direct) return direct;
-
-  const combinedPrompt = `${explicitExamName || ""} ${message || ""}`.trim();
-  const effPageCtx: Record<string, unknown> = { ...pageContext };
-  if (!effPageCtx.exam_id && ws.active_exam_id) {
-    effPageCtx.exam_id = ws.active_exam_id;
-    effPageCtx.exam_name = ws.active_exam_name || "";
-    if (!effPageCtx.section_id && ws.active_section_id) {
-      effPageCtx.section_id = ws.active_section_id;
-    }
-  }
   const resolved = resolveTargetExamFromContext({
-    prompt: combinedPrompt,
+    prompt: String(message || "").trim(),
     history: history || [],
     accessibleExams: accessible,
-    pageContext: effPageCtx,
+    pageContext: { ...pageContext },
+    explicitExamName: String(explicitExamName || "").trim(),
+    explicitExamId: explicitExamId || null,
+    workingState: ws,
   });
   if (resolved.mode === "existing" && resolved.exam_id) {
     if (ctxSecId) {
@@ -593,24 +619,6 @@ function matchPortalTargetExam(
     return resolved;
   }
 
-  const recentCreated = Array.isArray(ws.recent_created_exams) ? ws.recent_created_exams : [];
-  for (let i = recentCreated.length - 1; i >= 0; i--) {
-    const hit = byExamId(recentCreated[i]?.id);
-    if (hit) return hit;
-  }
-
-  if (accessible.length) {
-    const ex0 = accessible[0];
-    const firstSec = Array.isArray(ex0.sections) && ex0.sections.length ? ex0.sections[0] : {};
-    return {
-      mode: "unspecified",
-      exam_id: Number(ex0.id) || null,
-      exam_name: String(ex0.name || ""),
-      section_id: Number(firstSec.id) || null,
-      section_name: String(firstSec.name || "Section A"),
-      requested_new_name: "",
-    };
-  }
   return {
     mode: "unspecified",
     exam_id: null,
@@ -618,6 +626,7 @@ function matchPortalTargetExam(
     section_id: null,
     section_name: "Section A",
     requested_new_name: "",
+    explicit_match: false,
   };
 }
 
@@ -1063,7 +1072,7 @@ export async function* runPortalAgentCopilot(params: {
       };
     }
     const targetMeta = matchPortalTargetExam(
-      `${spec.exam_name || ""} ${spec.class_name || ""} ${spec.subject || ""} ${cleanMsg}`,
+      cleanMsg,
       ctx,
       actorProfile as any,
       spec.exam_id,
@@ -1072,13 +1081,14 @@ export async function* runPortalAgentCopilot(params: {
       params.history,
       wsLive
     );
-    await recordWs({
-      last_topic: topic.slice(0, 120),
-      active_exam_id: targetMeta.exam_id,
-      active_exam_name: targetMeta.exam_name,
-      active_section_id: targetMeta.section_id,
-      active_section_name: targetMeta.section_name,
-    });
+    const wsUpd: Record<string, unknown> = { last_topic: topic.slice(0, 120) };
+    if (targetMeta.mode === "existing" && targetMeta.exam_id) {
+      wsUpd.active_exam_id = targetMeta.exam_id;
+      wsUpd.active_exam_name = targetMeta.exam_name;
+      wsUpd.active_section_id = targetMeta.section_id;
+      wsUpd.active_section_name = targetMeta.section_name;
+    }
+    await recordWs(wsUpd);
     const tMode = stagedQs.length ? "staged" : "live";
     const ops = genRes.questions.slice(0, 25).map((q: any) => {
       const qObj: Record<string, unknown> = {
@@ -1413,7 +1423,6 @@ export async function* runPortalAgentCopilot(params: {
                 action_type: stagedInputCard.action_type || atype,
                 title: stagedInputCard.title || "",
                 missing_fields: stageRes.missing_fields || [],
-                note: "NOT EXECUTED YET. An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
               },
             });
           } else {
@@ -1475,7 +1484,6 @@ export async function* runPortalAgentCopilot(params: {
                 action_type: stagedInputCard.action_type || tname,
                 title: stagedInputCard.title || "",
                 missing_fields: stageRes.missing_fields || [],
-                note: "NOT EXECUTED YET. An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
               },
             });
           } else {
@@ -1704,6 +1712,44 @@ export async function* runPortalAgentCopilot(params: {
         return;
       }
 
+      if (stagedInputCard && !ranNewRead && !generateCallArgs && !delegateCallArgs) {
+        const qfIntros: Record<string, string> = {
+          create_exam: "Fill in the exam details below and click Create Exam.",
+          rename_exam_section: "Choose the section and enter its new name below.",
+          add_exam_section: "Enter the new section details below to add it.",
+          duplicate_exam: "Choose the exam and enter the new copy name below.",
+          create_student: "Fill in the student details below to add them.",
+          create_teacher: "Fill in the teacher details below to add them.",
+          create_ce_exam: "Fill in the Common Entrance exam details below to create it.",
+        };
+        const qfType = String(stagedInputCard.action_type || "").trim();
+        const qfReply = qfIntros[qfType] || "Fill in the details below to continue.";
+        const { visualBlocks, printableCard } = collectEdtechExtras();
+        yield {
+          event: "done",
+          payload: {
+            ok: true,
+            mode: "ai",
+            provider: lastProvider,
+            provider_label: "",
+            reply_markdown: qfReply,
+            closing_question: "",
+            followup_mode: "none",
+            thread_title: normalizeThreadTitle(String(stagedInputCard.title || ""), cleanMsg),
+            tool_trace: toolTrace,
+            question_patch: null,
+            input_card: stagedInputCard,
+            visual_blocks: visualBlocks,
+            printable_card: printableCard,
+            proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+            memory_events: memoryEvents,
+            working_state_patch: wsPatchAccum,
+            followups: [],
+          },
+        };
+        return;
+      }
+
       if (finishCallArgs && !ranNewRead) {
         const navHrefs = stagedActions
           .filter((a) => a.action_type === "navigate")
@@ -1717,29 +1763,55 @@ export async function* runPortalAgentCopilot(params: {
           ) ||
           (stagedInputCard && !stagedActions.length
             ? "Fill in the details below to continue."
-            : synthesizeFallbackReply({ actor: params.actor, stagedActions, deniedAttempts, toolObservations }));
-        const finalReply = enforceRbacRefusalReply(params.actor.role, rawReply, deniedAttempts, stagedActions);
-        const closingQ = sanitizeCopilotMarkdown(String(finishCallArgs.closing_question || "")).slice(0, 180);
-        const rawFMode = String(finishCallArgs.followup_mode || "").trim().toLowerCase();
+            : synthesizeFallbackReply({
+                actor: params.actor,
+                stagedActions,
+                deniedAttempts,
+                toolObservations,
+                actorProfile: actorProfile as any,
+              }));
+        const howtoConv = convertUnaskedHowToNavigate(cleanMsg, stagedActions, rawReply);
+        const finalActions = howtoConv.stagedActions;
+        const finalReply = enforceRbacRefusalReply(params.actor.role, howtoConv.replyMarkdown, deniedAttempts, finalActions);
+        const closingQ = howtoConv.yesFollowup
+          ? howtoConv.yesFollowup.closing_question
+          : sanitizeCopilotMarkdown(String(finishCallArgs.closing_question || "")).slice(0, 180);
+        const rawFMode = howtoConv.yesFollowup
+          ? "yes_no"
+          : String(finishCallArgs.followup_mode || "").trim().toLowerCase();
         const thTitle = normalizeThreadTitle(String(finishCallArgs.thread_title || ""), cleanMsg);
         const ctxHint =
-          deniedAttempts.length && !stagedActions.length
+          deniedAttempts.length && !finalActions.length
             ? "rbac_refusal"
-            : !toolTrace.length && !stagedActions.length
+            : !toolTrace.length && !finalActions.length
               ? "general"
               : "";
-        const fup = normalizeFollowupsV2({
-          role: params.actor.role,
-          followupMode: finalReply === rawReply ? rawFMode : "",
-          closingQuestion: finalReply === rawReply ? closingQ : "",
-          rawFollowups: finishCallArgs.followups,
-          contextHint: ctxHint,
-          pageContext: ctx,
-          toolTrace,
-          stagedActions,
-          deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
-          hasPendingCards: Boolean(stagedInputCard),
-        });
+        const recentUserPrompts = [
+          ...(params.history || [])
+            .slice(-6)
+            .filter((h) => h && h.role === "user")
+            .map((h) => String(h.content || "")),
+          cleanMsg,
+        ];
+        const fup = howtoConv.yesFollowup
+          ? howtoConv.yesFollowup
+          : normalizeFollowupsV2({
+              role: params.actor.role,
+              followupMode: finalReply === howtoConv.replyMarkdown ? rawFMode : "",
+              closingQuestion: finalReply === howtoConv.replyMarkdown ? closingQ : "",
+              rawFollowups: finishCallArgs.followups,
+              contextHint: ctxHint,
+              pageContext: ctx,
+              toolTrace,
+              stagedActions: finalActions,
+              deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+              hasPendingCards: Boolean(stagedInputCard),
+              workingState: wsLive,
+              actorProfile: actorProfile as any,
+              recentPrompts: recentUserPrompts,
+              replyMarkdown: finalReply,
+              permanentMemories: permanentMemories as any,
+            });
         const { visualBlocks, printableCard } = collectEdtechExtras();
         yield {
           event: "done",
@@ -1757,7 +1829,7 @@ export async function* runPortalAgentCopilot(params: {
             input_card: stagedInputCard,
             visual_blocks: visualBlocks,
             printable_card: printableCard,
-            proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+            proposed_actions: finalActions.slice(0, MAX_PROPOSED_ACTIONS),
             memory_events: memoryEvents,
             working_state_patch: wsPatchAccum,
             followups: fup.followups,
@@ -1813,6 +1885,7 @@ export async function* runPortalAgentCopilot(params: {
                 stagedActions,
                 deniedAttempts,
                 toolObservations,
+                actorProfile: actorProfile as any,
               })
           : rawCleanReply || "Done.";
 
@@ -1832,25 +1905,44 @@ export async function* runPortalAgentCopilot(params: {
         continue;
       }
 
-      const guardedReply = enforceRbacRefusalReply(params.actor.role, cleanReply, deniedAttempts, stagedActions);
+      const howtoConvF = convertUnaskedHowToNavigate(cleanMsg, stagedActions, cleanReply);
+      const finalActionsF = howtoConvF.stagedActions;
+      const guardedReply = enforceRbacRefusalReply(params.actor.role, howtoConvF.replyMarkdown, deniedAttempts, finalActionsF);
       const ctxHint =
-        deniedAttempts.length && !stagedActions.length
+        deniedAttempts.length && !finalActionsF.length
           ? "rbac_refusal"
-          : !toolTrace.length && !stagedActions.length
+          : !toolTrace.length && !finalActionsF.length
             ? "general"
             : "";
-      const fup = normalizeFollowupsV2({
-        role: params.actor.role,
-        followupMode: guardedReply === cleanReply ? step.followup_mode || "" : "",
-        closingQuestion: guardedReply === cleanReply ? sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180) : "",
-        rawFollowups: step.followups || [],
-        contextHint: ctxHint,
-        pageContext: ctx,
-        toolTrace,
-        stagedActions,
-        deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
-        hasPendingCards: Boolean(stagedInputCard),
-      });
+      const recentUserPromptsFinal = [
+        ...(params.history || [])
+          .slice(-6)
+          .filter((h) => h && h.role === "user")
+          .map((h) => String(h.content || "")),
+        cleanMsg,
+      ];
+      const fup = howtoConvF.yesFollowup
+        ? howtoConvF.yesFollowup
+        : normalizeFollowupsV2({
+            role: params.actor.role,
+            followupMode: guardedReply === howtoConvF.replyMarkdown ? step.followup_mode || "" : "",
+            closingQuestion:
+              guardedReply === howtoConvF.replyMarkdown
+                ? sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180)
+                : "",
+            rawFollowups: step.followups || [],
+            contextHint: ctxHint,
+            pageContext: ctx,
+            toolTrace,
+            stagedActions: finalActionsF,
+            deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+            hasPendingCards: Boolean(stagedInputCard),
+            workingState: wsLive,
+            actorProfile: actorProfile as any,
+            recentPrompts: recentUserPromptsFinal,
+            replyMarkdown: guardedReply,
+            permanentMemories: permanentMemories as any,
+          });
       const { visualBlocks, printableCard } = collectEdtechExtras();
       yield {
         event: "done",
@@ -1868,7 +1960,7 @@ export async function* runPortalAgentCopilot(params: {
           input_card: stagedInputCard,
           visual_blocks: visualBlocks,
           printable_card: printableCard,
-          proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+          proposed_actions: finalActionsF.slice(0, MAX_PROPOSED_ACTIONS),
           memory_events: memoryEvents,
           working_state_patch: wsPatchAccum,
           followups: fup.followups,
@@ -1879,7 +1971,7 @@ export async function* runPortalAgentCopilot(params: {
   }
 
   // Grounded synthesis safety net: NEVER return "maximum tool lookup steps"
-  const safeReply =
+  const rawSafeReply =
     stagedInputCard && !stagedActions.length
       ? "Fill in the details below to continue."
       : synthesizeFallbackReply({
@@ -1887,15 +1979,33 @@ export async function* runPortalAgentCopilot(params: {
           stagedActions,
           deniedAttempts,
           toolObservations,
+          actorProfile: actorProfile as any,
         });
-  const safeFup = normalizeFollowupsV2({
-    role: params.actor.role,
-    pageContext: ctx,
-    toolTrace,
-    stagedActions,
-    deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
-    hasPendingCards: Boolean(stagedInputCard),
-  });
+  const howtoConvS = convertUnaskedHowToNavigate(cleanMsg, stagedActions, rawSafeReply);
+  const safeActions = howtoConvS.stagedActions;
+  const safeReply = howtoConvS.replyMarkdown;
+  const recentUserPromptsSafe = [
+    ...(params.history || [])
+      .slice(-6)
+      .filter((h) => h && h.role === "user")
+      .map((h) => String(h.content || "")),
+    cleanMsg,
+  ];
+  const safeFup = howtoConvS.yesFollowup
+    ? howtoConvS.yesFollowup
+    : normalizeFollowupsV2({
+        role: params.actor.role,
+        pageContext: ctx,
+        toolTrace,
+        stagedActions: safeActions,
+        deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+        hasPendingCards: Boolean(stagedInputCard),
+        workingState: wsLive,
+        actorProfile: actorProfile as any,
+        recentPrompts: recentUserPromptsSafe,
+        replyMarkdown: safeReply,
+        permanentMemories: permanentMemories as any,
+      });
   const { visualBlocks, printableCard } = collectEdtechExtras();
   yield {
     event: "done",
@@ -1913,7 +2023,7 @@ export async function* runPortalAgentCopilot(params: {
       input_card: stagedInputCard,
       visual_blocks: visualBlocks,
       printable_card: printableCard,
-      proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      proposed_actions: safeActions.slice(0, MAX_PROPOSED_ACTIONS),
       memory_events: memoryEvents,
       working_state_patch: wsPatchAccum,
       followups: safeFup.followups,

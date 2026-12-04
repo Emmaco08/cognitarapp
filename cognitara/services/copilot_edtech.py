@@ -440,9 +440,13 @@ def build_visual_blocks_from_observations(
         seen.add(key)
         blocks.append(block)
 
-    for obs in reversed(list(observations or [])):
-        if not isinstance(obs, dict) or obs.get("error"):
-            continue
+    obs_list = [o for o in list(observations or []) if isinstance(o, dict) and not o.get("error")]
+    has_student_focus = any(
+        str(o.get("tool") or "") in ("get_student_performance", "get_student_progression", "get_student_exam_script")
+        for o in obs_list
+    )
+
+    for obs in reversed(obs_list):
         tool = str(obs.get("tool") or "")
         res = obs.get("result")
         if not isinstance(res, dict):
@@ -473,6 +477,8 @@ def build_visual_blocks_from_observations(
             continue
 
         if tool == "get_exam_results_summary":
+            if has_student_focus:
+                continue
             att = int(res.get("completed_attempts") or res.get("total_attempts") or 0)
             avg = res.get("average_percentage") if res.get("average_percentage") is not None else res.get("avg_percentage", 0)
             pr = res.get("pass_rate_pct") if res.get("pass_rate_pct") is not None else res.get("pass_rate", 0)
@@ -492,6 +498,8 @@ def build_visual_blocks_from_observations(
             continue
 
         if tool in ("get_daily_briefing", "get_school_overview"):
+            if has_student_focus:
+                continue
             students = int(res.get("approved_students") or res.get("total_students") or 0)
             active_ex = int(res.get("active_exams") or res.get("active_exams_count") or 0)
             live_att = int(res.get("live_in_progress_attempts") or res.get("live_attempts_count") or 0)

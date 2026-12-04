@@ -1056,6 +1056,11 @@ export function normalizeFollowupsV2(params: {
   stagedActions?: Array<{ action_type?: string; title?: string }>;
   deniedAttempts?: Array<{ name?: string; reason?: string }>;
   hasPendingCards?: boolean;
+  workingState?: Record<string, unknown> | null;
+  actorProfile?: Record<string, any> | null;
+  recentPrompts?: string[];
+  replyMarkdown?: string;
+  permanentMemories?: Array<{ content?: string; active?: boolean }>;
 }): { followup_mode: FollowupMode; closing_question: string; followups: FollowupItem[] } {
   const hasNonNavStaged = (params.stagedActions || []).some(
     (a) => a && String(a.action_type || "").trim() !== "navigate"
@@ -1071,14 +1076,54 @@ export function normalizeFollowupsV2(params: {
   let cq = cleanFollowupLabel(params.closingQuestion || "", 180);
   if (cq && !isAdmin && ADMIN_ONLY_FOLLOWUP_RE.test(cq)) cq = "";
 
+  const ws = (params.workingState && typeof params.workingState === "object" ? params.workingState : {}) as Record<string, any>;
+  const prof = (params.actorProfile && typeof params.actorProfile === "object" ? params.actorProfile : {}) as Record<string, any>;
+  const stopToks = new Set(["the", "and", "for", "with", "this", "that", "please", "can", "you"]);
+  const recentList = (params.recentPrompts || [])
+    .slice(-3)
+    .map((p) => String(p || "").trim().toLowerCase())
+    .filter(Boolean);
+  const recentTokenSets = recentList.map(
+    (rp) => new Set((rp.match(/[a-z0-9]{3,}/g) || []).filter((w) => !stopToks.has(w)))
+  );
+  const memForbidsExp = (params.permanentMemories || []).some(
+    (m) =>
+      m &&
+      m.active !== false &&
+      /\b(?:never|no|without|avoid|don't|do\s+not|skip|omit)\b.{0,30}\bexplanations?\b/i.test(String(m.content || ""))
+  );
+
+  const isRecentDuplicate = (lbl: string, prm: string): boolean => {
+    if (!recentList.length) return false;
+    const ll = lbl.toLowerCase().trim();
+    const pl = prm.toLowerCase().trim();
+    for (let i = 0; i < recentList.length; i++) {
+      const rp = recentList[i];
+      const rset = recentTokenSets[i];
+      if (ll === rp || pl === rp) return true;
+      if (ll.length >= 10 && (rp.includes(ll) || ll.includes(rp))) return true;
+      if (rset.size >= 2) {
+        const pset = new Set((pl.match(/[a-z0-9]{3,}/g) || []).filter((w) => !stopToks.has(w)));
+        if (pset.size > 0) {
+          let overlap = 0;
+          for (const w of pset) if (rset.has(w)) overlap++;
+          if (overlap / Math.max(1, Math.min(pset.size, rset.size)) >= 0.85) return true;
+        }
+      }
+    }
+    return false;
+  };
+
   const parsed: FollowupItem[] = [];
   const seen = new Set<string>();
 
-  const push = (labelRaw: string, promptRaw = "") => {
+  const push = (labelRaw: string, promptRaw = "", skipDedup = false) => {
     const lbl = cleanFollowupLabel(labelRaw, 84);
     const prm = cleanFollowupLabel(promptRaw || labelRaw, 180);
     if (!lbl || lbl.length < 2) return;
     if (!isAdmin && (ADMIN_ONLY_FOLLOWUP_RE.test(lbl) || ADMIN_ONLY_FOLLOWUP_RE.test(prm))) return;
+    if (memForbidsExp && /\badd\s+(?:brief\s+)?explanations?\b/i.test(`${lbl} ${prm}`)) return;
+    if (!skipDedup && isRecentDuplicate(lbl, prm)) return;
     const key = lbl.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
@@ -1127,37 +1172,49 @@ export function normalizeFollowupsV2(params: {
   const toolsUsed = new Set((params.toolTrace || []).map((t) => String(t?.tool || "")));
   const actionsStaged = new Set((params.stagedActions || []).map((a) => String(a?.action_type || "")));
   const hint = String(params.contextHint || "").trim().toLowerCase();
-  const hasSchoolContext =
-    toolsUsed.size > 0 ||
-    actionsStaged.size > 0 ||
-    (params.deniedAttempts || []).length > 0 ||
-    hint === "upload" ||
-    hint === "generated" ||
-    hint === "rbac_refusal";
 
-  if (parsed.length === 1 && !hasSchoolContext) {
-    if (cq) {
-      return { followup_mode: "yes_no", closing_question: cq, followups: [parsed[0]] };
-    }
-    return { followup_mode: "cards", closing_question: "", followups: [parsed[0]] };
+  let activeExam =
+    String(params.pageContext?.exam_name || "").trim() ||
+    String(ws.active_exam_name || "").trim();
+  if (!activeExam && Array.isArray(prof.accessible_exams) && prof.accessible_exams.length > 0) {
+    activeExam = String(prof.accessible_exams[0]?.name || "").trim();
   }
+  const firstSubj = Array.isArray(prof.subjects)
+    ? String(prof.subjects.find((s: any) => String(s || "").trim()) || "").trim()
+    : "";
 
-  const examName = String(params.pageContext?.exam_name || "").trim();
-
-  let fallbackPairs: string[] = [];
+  let fallbackItems: Array<[string, string]> = [];
   if (hint === "upload") {
-    fallbackPairs = ["Check answers for accuracy", "Add explanations to these questions"];
+    fallbackItems = activeExam
+      ? [
+          ["Check answers for accuracy", `Audit and check all answers for accuracy in ${activeExam}`],
+          ["Add brief explanations", `Add brief explanations to all questions in ${activeExam}`],
+          ["Run readiness check", `Run a pre-exam readiness check on ${activeExam}`],
+        ]
+      : [
+          ["Check answers for accuracy", "Audit and check all answers for accuracy"],
+          ["Add brief explanations", "Add brief explanations to these questions"],
+        ];
   } else if (hint === "generated") {
-    fallbackPairs = ["Make these questions harder", "Generate 5 more on this topic"];
+    fallbackItems = [
+      ["Make these questions harder", activeExam ? `Make the questions in ${activeExam} harder` : "Make these questions harder"],
+      ["Generate 5 more questions", activeExam ? `Generate 5 more questions for ${activeExam}` : "Generate 5 more questions on this topic"],
+    ];
   } else if ((params.deniedAttempts || []).length > 0 || hint === "rbac_refusal") {
-    fallbackPairs = ["Show my exams and status", "Find at-risk students in my classes"];
+    fallbackItems = [
+      [activeExam ? `Check readiness of ${activeExam}` : "Show my exams and status", activeExam ? `Run a pre-exam readiness check on ${activeExam}` : "Show my exams and status"],
+      ["Find at-risk students", "Which students in my classes are currently at risk?"],
+    ];
   } else if (
     actionsStaged.has("bulk_toggle_exams") ||
     actionsStaged.has("toggle_exam_active") ||
     actionsStaged.has("create_exam") ||
     actionsStaged.has("duplicate_exam")
   ) {
-    fallbackPairs = ["Run pre-exam readiness check", "Check live exam attempts"];
+    fallbackItems = [
+      [activeExam ? `Generate 10 questions for ${activeExam}` : "Run pre-exam readiness check", activeExam ? `Generate 10 multiple-choice questions for ${activeExam}` : "Run a pre-exam readiness check"],
+      [activeExam ? `Check readiness of ${activeExam}` : "Check live exam attempts", activeExam ? `Run a pre-exam readiness check on ${activeExam}` : "Check live exam attempts"],
+    ];
   } else if (
     actionsStaged.has("pause_or_resume_attempt") ||
     actionsStaged.has("extend_attempt_time") ||
@@ -1165,32 +1222,77 @@ export function normalizeFollowupsV2(params: {
     actionsStaged.has("approve_resume_request") ||
     actionsStaged.has("force_submit_attempt")
   ) {
-    fallbackPairs = ["Check remaining live attempts", "Show recent integrity warnings"];
+    fallbackItems = [
+      ["Check remaining live attempts", "How many students are still taking exams right now?"],
+      ["Show integrity warnings", "Show recent integrity warnings across live exams"],
+    ];
   } else if (toolsUsed.has("get_live_attempts") || toolsUsed.has("get_warning_logs")) {
-    fallbackPairs = ["Show recent integrity warnings", "Check my active exams"];
+    fallbackItems = [
+      ["Run integrity forensics", activeExam ? `Run integrity and collusion forensics on ${activeExam}` : "Show recent integrity warnings"],
+      ["Check my active exams", "Show my active exams and student counts"],
+    ];
+  } else if (toolsUsed.has("get_exam_integrity_forensics")) {
+    fallbackItems = [
+      ["Run Item & Distractor Doctor", activeExam ? `Run the item and distractor doctor on ${activeExam}` : "Run the item and distractor doctor on this exam"],
+      ["Build a parallel Form B", activeExam ? `Generate a parallel Form B anti-cheat version of ${activeExam}` : "Generate a parallel Form B version of this exam"],
+    ];
+  } else if (toolsUsed.has("get_class_remediation_plan")) {
+    fallbackItems = [
+      ["Create remedial practice exam", activeExam ? `Generate a 10-question remedial practice exam for the weakest topics in ${activeExam}` : "Generate 10 remedial practice questions for struggling topics"],
+      ["Draft parent progress briefs", activeExam ? `Draft concise parent WhatsApp progress briefs for ${activeExam}` : "Draft concise parent progress briefs for at-risk students"],
+    ];
+  } else if (toolsUsed.has("get_exam_item_doctor")) {
+    fallbackItems = [
+      ["Fix weak distractors", activeExam ? `Fix weak distractors in ${activeExam}` : "Fix weak distractors in this exam"],
+      ["Build class remediation plan", activeExam ? `Build a class remediation plan for ${activeExam}` : "Generate 5 remediation questions for struggling topics"],
+    ];
   } else if (toolsUsed.has("get_exam_item_difficulty") || toolsUsed.has("get_exam_results_summary")) {
-    fallbackPairs = [
-      "Find at-risk students",
-      examName ? `Audit answers in ${examName}` : "Compare class performance",
+    fallbackItems = [
+      ["Run Item & Distractor Doctor", activeExam ? `Run the item and distractor doctor on ${activeExam}` : "Find at-risk students"],
+      ["Draft report-card remarks", activeExam ? `Draft report-card remarks for ${activeExam}` : "Compare class performance"],
     ];
   } else if (toolsUsed.has("get_exam_readiness_audit")) {
-    fallbackPairs = ["Audit answer keys for this exam", "Generate 5 practice questions on this topic"];
+    fallbackItems = [
+      ["Audit answer keys", activeExam ? `Audit and check all answers for accuracy in ${activeExam}` : "Audit answer keys for this exam"],
+      ["Prepare printable exam paper", activeExam ? `Prepare a printable exam paper and marking scheme for ${activeExam}` : "Generate 5 practice questions on this topic"],
+    ];
   } else if (toolsUsed.has("get_daily_briefing") || toolsUsed.has("get_school_overview")) {
-    fallbackPairs = isAdmin
-      ? ["Review pending student approvals", "Find at-risk students"]
-      : ["Find at-risk students in my classes", "Check live exam attempts"];
+    fallbackItems = isAdmin
+      ? [
+          ["Review pending approvals", "Show all pending student approvals"],
+          ["Find at-risk students", "Which students are currently at risk across the school?"],
+        ]
+      : [
+          ["Find at-risk students", "Which students in my classes are currently at risk?"],
+          [activeExam ? `Audit ${activeExam}` : "Create a new exam", activeExam ? `Run a pre-exam readiness check on ${activeExam}` : "Create a new exam"],
+        ];
   } else if (toolsUsed.has("get_at_risk_students") || toolsUsed.has("get_student_progression")) {
-    fallbackPairs = ["Compare class averages", "Generate 5 revision questions"];
-  } else if (hint === "general" && toolsUsed.size === 0 && actionsStaged.size === 0) {
-    return { followup_mode: "none", closing_question: "", followups: [] };
-  } else if (toolsUsed.size > 0 || actionsStaged.size > 0) {
-    fallbackPairs = isAdmin
-      ? ["Show pending student approvals", "Compare all classes"]
-      : ["Show my exams and status", "Check live exam attempts"];
+    fallbackItems = [
+      ["Draft parent progress briefs", "Draft concise parent WhatsApp progress briefs for these struggling students"],
+      ["Generate 5 revision questions", activeExam ? `Generate 5 targeted revision questions for ${activeExam}` : "Generate 5 targeted revision questions"],
+    ];
+  } else {
+    if (isAdmin) {
+      fallbackItems = [
+        ["Give me today's briefing", "Give me my daily school briefing"],
+        ["Review pending approvals", "Show all pending student approvals"],
+        ["Compare class averages", "Compare exam performance across all classes"],
+      ];
+    } else {
+      if (activeExam) {
+        fallbackItems.push([`Generate questions for ${activeExam.slice(0, 24)}`, `Generate 10 multiple-choice questions for ${activeExam}`]);
+        fallbackItems.push([`Audit ${activeExam.slice(0, 28)}`, `Run a pre-exam readiness check on ${activeExam}`]);
+      }
+      fallbackItems.push(["Create a new exam", "Create a new exam"]);
+      if (firstSubj) {
+        fallbackItems.push([`Draft 5 ${firstSubj} questions`, `Generate 5 multiple-choice questions on ${firstSubj}`]);
+      }
+      fallbackItems.push(["Find at-risk students", "Which students in my classes are currently at risk?"]);
+    }
   }
 
-  for (const c of fallbackPairs) {
-    push(c);
+  for (const [lbl, prm] of fallbackItems) {
+    push(lbl, prm);
     if (parsed.length >= 2) break;
   }
 
@@ -1262,9 +1364,10 @@ export interface TargetExamResolution {
   section_id: number | null;
   section_name: string;
   requested_new_name: string;
+  explicit_match?: boolean;
 }
 
-function pickExamResult(exam: Record<string, any>): TargetExamResolution {
+function pickExamResult(exam: Record<string, any>, explicitMatch = false): TargetExamResolution {
   const secs = Array.isArray(exam.sections) ? exam.sections : [];
   const firstSec = secs.length && typeof secs[0] === "object" ? secs[0] : {};
   const secId = Number(firstSec?.id);
@@ -1275,6 +1378,7 @@ function pickExamResult(exam: Record<string, any>): TargetExamResolution {
     section_id: Number.isInteger(secId) && secId > 0 ? secId : null,
     section_name: String(firstSec?.name || "Section A").trim(),
     requested_new_name: "",
+    explicit_match: explicitMatch,
   };
 }
 
@@ -1283,6 +1387,9 @@ export function resolveTargetExamFromContext(params: {
   history?: Array<{ role?: string; content?: string }>;
   accessibleExams?: Array<Record<string, any>>;
   pageContext?: Record<string, unknown> | null;
+  explicitExamName?: string;
+  explicitExamId?: number | null;
+  workingState?: Record<string, unknown> | null;
 }): TargetExamResolution {
   const cleanPrompt = String(params.prompt || "").trim();
   const pLow = cleanPrompt.toLowerCase();
@@ -1292,24 +1399,44 @@ export function resolveTargetExamFromContext(params: {
 
   const stopWords = new Set([
     "exam", "quiz", "test", "questions", "question", "these", "this", "that", "from", "into",
-    "create", "created", "just", "told", "please", "section", "paper", "upload", "image", "photo", "file",
+    "create", "created", "just", "told", "please", "section", "paper", "upload", "image",
+    "photo", "file", "generate", "multiple", "choice", "mcqs", "make", "write", "about",
+    "with", "without", "explanations", "explanation", "answers", "harder", "easier",
   ]);
-  const findByName = (textLow: string): Record<string, any> | null => {
+  const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  const findByName = (textLow: string, allowPartialToken = true): Record<string, any> | null => {
+    const t = String(textLow || "").trim();
+    if (!t) return null;
     let best: Record<string, any> | null = null;
-    let bestLen = 0;
+    let bestScore = 0;
     for (const e of exams) {
       const el = String(e.name || "").trim().toLowerCase();
-      if (el.length >= 3 && textLow.includes(el) && el.length > bestLen) {
+      if (el.length < 2) continue;
+      const esc = escRe(el);
+      let score = 0;
+      if (t === el) {
+        score = 600 + el.length;
+      } else if (new RegExp(`(?:^|\\b)(?:for|to|into|in|on|exam|called|named)\\s+["']?${esc}["']?(?:$|\\b)`).test(t)) {
+        score = 400 + el.length;
+      } else if (el.length >= 3 && new RegExp(`(?:^|\\b)${esc}(?:$|\\b)`).test(t)) {
+        score = 200 + el.length;
+      } else if (el.length >= 4 && t.includes(el)) {
+        score = 80 + el.length;
+      }
+      if (score > bestScore) {
         best = e;
-        bestLen = el.length;
+        bestScore = score;
       }
     }
     if (best) return best;
-    const words = (textLow.match(/[a-z0-9]{4,}/g) || []).filter((w) => !stopWords.has(w));
-    if (words.length) {
-      for (const e of exams) {
-        const el = String(e.name || "").toLowerCase();
-        if (words.some((w) => el.includes(w))) return e;
+    if (allowPartialToken) {
+      const words = (t.match(/[a-z0-9]{4,}/g) || []).filter((w) => !stopWords.has(w));
+      if (words.length) {
+        for (const e of exams) {
+          const el = String(e.name || "").toLowerCase();
+          if (words.some((w) => new RegExp(`(?:^|\\b)${escRe(w)}(?:$|\\b)`).test(el))) return e;
+        }
       }
     }
     return null;
@@ -1328,18 +1455,46 @@ export function resolveTargetExamFromContext(params: {
       section_id: null,
       section_name: "Section A",
       requested_new_name: reqName,
+      explicit_match: true,
     };
   }
 
   const idMatch = /\bexam\s*#?(\d+)\b/i.exec(cleanPrompt);
   if (idMatch) {
     const eid = Number(idMatch[1]);
-    if (byId.has(eid)) return pickExamResult(byId.get(eid)!);
+    if (byId.has(eid)) return pickExamResult(byId.get(eid)!, true);
   }
 
   if (!isAnaphoric) {
-    const direct = findByName(pLow);
-    if (direct) return pickExamResult(direct);
+    const direct = findByName(pLow, true);
+    if (direct) return pickExamResult(direct, true);
+  }
+
+  const expNameLow = String(params.explicitExamName || "").trim().toLowerCase();
+  if (expNameLow) {
+    const matchedArg = findByName(expNameLow, false);
+    if (matchedArg) return pickExamResult(matchedArg, true);
+  }
+
+  const expEid = Number(params.explicitExamId);
+  if (Number.isInteger(expEid) && byId.has(expEid)) {
+    return pickExamResult(byId.get(expEid)!, true);
+  }
+
+  const ws = (params.workingState && typeof params.workingState === "object" ? params.workingState : {}) as Record<string, any>;
+  const wsEid = Number(ws.active_exam_id);
+  if (Number.isInteger(wsEid) && byId.has(wsEid)) {
+    const examObj = byId.get(wsEid)!;
+    const res = pickExamResult(examObj, false);
+    const wsSid = Number(ws.active_section_id);
+    if (Number.isInteger(wsSid) && wsSid > 0 && Array.isArray(examObj.sections)) {
+      const ownedSec = examObj.sections.find((s: any) => Number(s.id) === wsSid);
+      if (ownedSec) {
+        res.section_id = Number(ownedSec.id);
+        res.section_name = String(ownedSec.name || res.section_name || "Section A").trim();
+      }
+    }
+    return res;
   }
 
   const hist = params.history || [];
@@ -1352,19 +1507,19 @@ export function resolveTargetExamFromContext(params: {
         if (m) {
           const hName = m[1].trim();
           const hId = m[2] ? Number(m[2]) : NaN;
-          if (Number.isInteger(hId) && byId.has(hId)) return pickExamResult(byId.get(hId)!);
-          const matched = findByName(hName.toLowerCase());
-          if (matched) return pickExamResult(matched);
+          if (Number.isInteger(hId) && byId.has(hId)) return pickExamResult(byId.get(hId)!, false);
+          const matched = findByName(hName.toLowerCase(), false);
+          if (matched) return pickExamResult(matched, false);
         }
       }
       if (isAnaphoric) {
-        const matchedHist = findByName(content.toLowerCase());
-        if (matchedHist) return pickExamResult(matchedHist);
+        const matchedHist = findByName(content.toLowerCase(), false);
+        if (matchedHist) return pickExamResult(matchedHist, false);
       }
     }
     if (isAnaphoric && exams.length) {
       const newest = exams.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a), exams[0]);
-      return pickExamResult(newest);
+      return pickExamResult(newest, false);
     }
   }
 
@@ -1372,16 +1527,22 @@ export function resolveTargetExamFromContext(params: {
   const peid = Number(ctx.exam_id);
   if (Number.isInteger(peid) && byId.has(peid)) {
     const examObj = byId.get(peid)!;
-    const res = pickExamResult(examObj);
+    const res = pickExamResult(examObj, false);
     const psid = Number(ctx.section_id);
     if (Number.isInteger(psid) && psid > 0 && Array.isArray(examObj.sections)) {
-      const ownedSec = examObj.sections.find((s) => Number(s.id) === psid);
+      const ownedSec = examObj.sections.find((s: any) => Number(s.id) === psid);
       if (ownedSec) {
         res.section_id = Number(ownedSec.id);
         res.section_name = String(ownedSec.name || res.section_name || "Section A").trim();
       }
     }
     return res;
+  }
+
+  const recentCreated = Array.isArray(ws.recent_created_exams) ? ws.recent_created_exams : [];
+  for (let i = recentCreated.length - 1; i >= 0; i--) {
+    const rid = Number(recentCreated[i]?.id);
+    if (Number.isInteger(rid) && byId.has(rid)) return pickExamResult(byId.get(rid)!, false);
   }
 
   return {
@@ -1391,6 +1552,7 @@ export function resolveTargetExamFromContext(params: {
     section_id: null,
     section_name: "Section A",
     requested_new_name: "",
+    explicit_match: false,
   };
 }
 
@@ -1450,4 +1612,110 @@ export function detectTeacherAdminOnlyRequest(message: string): string | null {
   }
   return null;
 }
+
+const HOWTO_QUESTION_RE =
+  /^\s*(?:how\s+(?:do|can|should|would|to)\s+i\b|how\s+(?:do|can|does|to)\b|what\s+(?:is|are)\s+the\s+(?:best\s+)?(?:way|ways|steps)\b|where\s+(?:do|can)\s+i\s+(?:find|go|upload|import|create|see|view|check|manage)\b|can\s+you\s+(?:explain|tell\s+me|show\s+me)\s+how\b|explain\s+how\s+to\b|steps\s+to\b|guide\s+me\s+(?:on|through)\b)/i;
+
+const EXPLICIT_NAV_COMMAND_RE =
+  /\b(?:open\s+(?:it|the\s+page|import|analytics|support|progression|dashboard|control|settings)|take\s+me\s+to|go\s+to|navigate\s+to|bring\s+up)\b/i;
+
+const NAV_ROUTE_GUIDES: Record<string, [string, string]> = {
+  import: [
+    "Import Exam",
+    "You can import exam questions into CogniTara in two ways:\n\n" +
+      "1. **Upload directly in Copilot:** Click the **+** button in this chat and attach a PDF, Word (.docx), CSV, Excel, or clear photo of your questions. Copilot will extract every question so you can review and add them to any exam.\n" +
+      "2. **Use the Import Exam page:** Open **Import Exam** from the sidebar, upload your Word, PDF, CSV, or JSON file (or download the sample CSV template), preview the parsed questions, and save them into a new or existing exam.",
+  ],
+  create: [
+    "Create Exam",
+    "You can create a new exam in two ways:\n\n" +
+      "1. **Right here in Copilot:** Tell me the exam name, class, and timer (for example: *Create SS 2 Chemistry with 45 minutes*), or ask me to open the quick exam form.\n" +
+      "2. **Use the Create Exam page:** Open **Create Exam** from the sidebar, enter the exam title, target class, duration, calculator mode, and sections, then save.",
+  ],
+  progression: [
+    "Student Progression",
+    "Form teachers can promote, retain, or graduate students in their form class:\n\n" +
+      "1. **Right here in Copilot:** Ask me directly to promote a student or your form class to the next level.\n" +
+      "2. **Use the Student Progression page:** Open **Student Progression** under Insights in the sidebar, choose each student's decision (Promote, Retain, or Graduate) and target session, then submit.",
+  ],
+  support: [
+    "Live Support",
+    "You can monitor and assist students during live exams from **Live Support**:\n\n" +
+      "1. **Right here in Copilot:** Ask me to check live attempts, pause/resume a student, approve a resume request, add extra minutes, or reset integrity warnings.\n" +
+      "2. **Use the Live Support page:** Open **Live Support** from the sidebar to see every active student's live timer, connection status, warnings, and 1-click proctoring controls.",
+  ],
+  analytics: [
+    "Class Analytics",
+    "You can inspect student and class performance in **Class Analytics**:\n\n" +
+      "1. **Right here in Copilot:** Ask about any class, exam, or student, or run `/remediate` for mastery tiers and a printable reteach sheet.\n" +
+      "2. **Use the Class Analytics page:** Open **Class Analytics** under Insights in the sidebar to view average scores, pass rates, and exam comparisons.",
+  ],
+  "exams-management": [
+    "Exam Control Center",
+    "Manage all your exams from the **Exam Control Center**:\n\n" +
+      "1. **Right here in Copilot:** Tell me to start/stop exams, rename sections, edit settings, or release results.\n" +
+      "2. **Use the Exam Control Center page:** Open **Exam Control Center** from the sidebar to toggle exams active/inactive, edit questions, manage sections, or inspect results.",
+  ],
+};
+
+export function isHowToQuestion(message: string): boolean {
+  const clean = String(message || "").trim();
+  if (!clean) return false;
+  if (EXPLICIT_NAV_COMMAND_RE.test(clean)) return false;
+  return HOWTO_QUESTION_RE.test(clean);
+}
+
+export function convertUnaskedHowToNavigate<T extends { action_type?: string; title?: string; params?: Record<string, unknown> }>(
+  userMessage: string,
+  stagedActions: T[],
+  replyMarkdown: string
+): {
+  stagedActions: T[];
+  replyMarkdown: string;
+  yesFollowup: { followup_mode: "yes_no"; closing_question: string; followups: Array<{ label: string; prompt: string }> } | null;
+} {
+  const actions = Array.isArray(stagedActions) ? [...stagedActions] : [];
+  if (!actions.length || !isHowToQuestion(userMessage)) {
+    return { stagedActions: actions, replyMarkdown, yesFollowup: null };
+  }
+  const nonNav = actions.filter((a) => String(a?.action_type || "") !== "navigate");
+  if (nonNav.length > 0) {
+    return { stagedActions: actions, replyMarkdown, yesFollowup: null };
+  }
+
+  const nav = actions[0];
+  const href = String((nav?.params || {}).href || "");
+  const title = String(nav?.title || "");
+  const lowH = href.toLowerCase();
+  const lowT = title.toLowerCase();
+  let pageLabel = title.replace(/^(?:open|go\s+to|view|visit)\s+/i, "").trim() || "that";
+  let fallbackGuide = "";
+  for (const [key, [lbl, guide]] of Object.entries(NAV_ROUTE_GUIDES)) {
+    if (lowH.includes(key) || lowT.includes(key)) {
+      pageLabel = lbl;
+      fallbackGuide = guide;
+      break;
+    }
+  }
+
+  let reply = String(replyMarkdown || "").trim();
+  const looksLikeNavStub =
+    reply.length < 150 ||
+    /\b(?:staged\s+a\s+navigation|ready\s+to\s+open|click\s+(?:open|below)|open\s+the\s+importer)\b/i.test(reply);
+  const hasSteps = /(?:^|\n)\s*(?:\d+\.|[-*])\s+/.test(reply);
+  if (fallbackGuide && (looksLikeNavStub || !hasSteps)) {
+    reply = fallbackGuide;
+  }
+
+  return {
+    stagedActions: [],
+    replyMarkdown: reply,
+    yesFollowup: {
+      followup_mode: "yes_no",
+      closing_question: `Would you like me to open the ${pageLabel} page for you?`,
+      followups: [{ label: "Yes", prompt: `Open the ${pageLabel} page` }],
+    },
+  };
+}
+
 
