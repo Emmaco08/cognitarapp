@@ -325,3 +325,45 @@ def test_offline_js_quickform_followups_memory_visuals_print_and_slash():
     ):
         assert token in src, f"Missing v2.16.0 token {token} in static/js/cognitara-ai-copilot.js"
 
+
+def test_online_tsx_no_completed_action_leak_and_zero_banned_dashes():
+    tsx = (REPO / "web/components/portal/GlobalCopilotDrawer.tsx").read_text(encoding="utf-8")
+    assert "[Completed action:" not in tsx, "Online TSX client history must not inject [Completed action:]"
+    assert "[Applied questions:" not in tsx, "Online TSX client history must not inject [Applied questions:]"
+    assert "\u2014" not in tsx and "\u2013" not in tsx, "Banned em/en dash found in GlobalCopilotDrawer.tsx"
+
+
+def test_online_tsx_markdown_mobile_nav_quickform_memory_visuals_print_and_slash():
+    tsx = (REPO / "web/components/portal/GlobalCopilotDrawer.tsx").read_text(encoding="utf-8")
+    for token in (
+        "#{1,6}",
+        "ct-cop-md__hr",
+        "ct-cop-md__link",
+        "navigateFromCopilot",
+        "window.innerWidth <= 900",
+        "router.push(",
+        "hasPendingInteractiveCard",
+        "post_followups",
+        "/api/v1/ai/copilot-memories",
+        "ct-cop-formcard",
+        "ct-cop-mem-drawer",
+        "ct-cop-mem-pill",
+        "ct-cop-vis-kpi",
+        "ct-cop-vis-bar",
+        "ct-cop-vis-ring",
+        "ct-cop-printcard",
+        "ct-cop-bloom-pill",
+        'card_kind: "input_card"',
+        "buildPrintableExamHtml",
+        "/katex/katex.min.css",
+        "trust: false",
+        '"/blueprint"',
+        '"/doctor"',
+        '"/remarks"',
+        '"live_support"',
+        '"exam_analytics"',
+        '"school_settings"',
+    ):
+        assert token in tsx, f"Missing v2.16.0 parity token {token} in GlobalCopilotDrawer.tsx"
+
+

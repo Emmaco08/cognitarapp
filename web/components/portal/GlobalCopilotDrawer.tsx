@@ -134,6 +134,84 @@ interface HistoryThreadItem {
   updated_at: string;
 }
 
+interface InputCardField {
+  name: string;
+  label: string;
+  type: "text" | "number" | "select";
+  required?: boolean;
+  placeholder?: string;
+  value?: string | number;
+  options?: Array<string | { value: string; label: string }>;
+  min?: number;
+  max?: number;
+}
+
+interface InputCardData {
+  action_type: string;
+  title: string;
+  subtitle?: string;
+  submit_label?: string;
+  preset_params?: Record<string, unknown>;
+  fields: InputCardField[];
+  persisted_state?: string;
+  persisted_message?: string;
+}
+
+interface VisualBlockData {
+  type: "kpi_strip" | "bar_chart" | "readiness_ring";
+  title?: string;
+  items?: Array<{ label: string; value: string | number }>;
+  unit?: string;
+  rows?: Array<{ label: string; value: number; max?: number }>;
+  score?: number;
+  ready?: boolean;
+  checks?: Array<{ ok: boolean; label: string }>;
+}
+
+interface PrintableQuestionItem {
+  index?: number;
+  question: string;
+  option1?: string;
+  option2?: string;
+  option3?: string;
+  option4?: string;
+  answer_letter?: string;
+  answer_text?: string;
+  explanation?: string;
+}
+
+interface PrintableCardData {
+  exam_id?: number;
+  exam_name: string;
+  class_name?: string;
+  subject?: string;
+  duration?: number;
+  passing_score?: number;
+  total_questions?: number;
+  include_answers_default?: boolean;
+  sections: Array<{
+    section_id?: number | null;
+    section_name: string;
+    questions: PrintableQuestionItem[];
+  }>;
+}
+
+interface MemoryEventItem {
+  type: "saved" | "deleted";
+  memory_id?: string;
+  category?: string;
+  content: string;
+  undone?: boolean;
+}
+
+interface UserMemoryItem {
+  id: string;
+  category: string;
+  content: string;
+  source?: string;
+  active?: boolean;
+}
+
 interface CopilotTurn {
   id: number;
   messageId?: string | null;
@@ -159,6 +237,17 @@ interface CopilotTurn {
     | null;
   doneMsg?: string;
   actions: ActionItem[];
+  input_card?: InputCardData | null;
+  inputValues?: Record<string, string>;
+  inputCardState?: "pending" | "running" | "done" | "applied" | "undone" | "cancelled" | "readonly";
+  inputCardMsg?: string;
+  inputCardError?: string;
+  inputCardHref?: string;
+  inputCardUndo?: Record<string, unknown> | null;
+  visual_blocks?: VisualBlockData[];
+  printable_card?: PrintableCardData | null;
+  memory_events?: MemoryEventItem[];
+  post_followups?: FollowupItem[];
   followup_mode?: FollowupMode;
   followups: FollowupItem[];
   feedback?: "" | "up" | "down";
@@ -366,6 +455,19 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
       <path d="M10 11v6" />
       <path d="M14 11v6" />
+    </>
+  ),
+  memory: (
+    <>
+      <path d="M12 2a7 7 0 0 0-7 7c0 2.7 1.5 5 3.7 6.2L9 19h6l.3-3.8C17.5 14 19 11.7 19 9a7 7 0 0 0-7-7z" />
+      <line x1="9" y1="22" x2="15" y2="22" />
+    </>
+  ),
+  print: (
+    <>
+      <polyline points="6 9 6 2 18 2 18 9" />
+      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+      <rect x="6" y="14" width="12" height="8" />
     </>
   ),
 };
@@ -801,31 +903,57 @@ function inferRouteContext(pathname: string) {
     class_name: "",
   };
 
-  const mExQ = path.match(/\/(?:teacher|admin)\/exam\/(\d+)\/questions/);
+  const mExQ = path.match(/\/(?:teacher|admin)\/exam(?:s)?\/(\d+)\/questions/);
   if (mExQ) {
     ctx.page_type = "exam_questions";
     ctx.exam_id = Number(mExQ[1]);
   }
-  const mExRes = path.match(/\/(?:teacher|admin)\/exam\/(\d+)\/(?:results|analytics)/);
+  const mExAn = path.match(/\/(?:teacher|admin)\/exam(?:s)?\/(\d+)\/analytics/);
+  if (mExAn) {
+    ctx.page_type = "exam_analytics";
+    ctx.exam_id = Number(mExAn[1]);
+  }
+  const mExRes = path.match(/\/(?:teacher|admin)\/exam(?:s)?\/(\d+)\/results/);
   if (mExRes) {
     ctx.page_type = "exam_results";
     ctx.exam_id = Number(mExRes[1]);
   }
-  const mEx = path.match(/\/(?:teacher|admin)\/exam\/(\d+)/);
+  const mExSet = path.match(/\/(?:teacher|admin)\/exam(?:s)?\/(\d+)\/(?:settings|edit)/);
+  if (mExSet) {
+    ctx.page_type = "exam_settings";
+    ctx.exam_id = Number(mExSet[1]);
+  }
+  const mEx = path.match(/\/(?:teacher|admin)\/exam(?:s)?\/(\d+)/);
   if (mEx && !ctx.exam_id) {
     ctx.exam_id = Number(mEx[1]);
+    if (ctx.page_type === "general") ctx.page_type = path.includes("preview") ? "exam_preview" : "exam_settings";
   }
   const mStu = path.match(/\/(?:teacher|admin)\/student(?:s)?\/(\d+)/);
   if (mStu) {
     ctx.page_type = "student_profile";
     ctx.student_id = Number(mStu[1]);
   }
-  if (path.includes("pending-students")) ctx.page_type = "approvals";
-  else if (path.includes("results") || path.includes("analytics")) {
-    if (ctx.page_type === "general") ctx.page_type = "results";
-  } else if (path.includes("import-exam")) ctx.page_type = "import_exam";
-  else if (path.includes("warning-logs") || path.includes("audit-logs")) ctx.page_type = "logs";
-  else if (path.includes("exams-management")) ctx.page_type = "exam_control";
+
+  const low = path.toLowerCase();
+  if (ctx.page_type === "general") {
+    if (low.includes("common-entrance") || low.includes("common_entrance")) ctx.page_type = "common_entrance";
+    else if (low.includes("pending-students") || low.includes("pending_students")) ctx.page_type = "approvals";
+    else if (low.includes("technical-support") || low.includes("live-support") || low.includes("support")) ctx.page_type = "live_support";
+    else if (low.includes("import-exam") || low.includes("import_exam")) ctx.page_type = "import_exam";
+    else if (low.includes("create-exam") || low.includes("add-exam")) ctx.page_type = "create_exam";
+    else if (low.includes("exams-management") || low.includes("exam-control")) ctx.page_type = "exam_control";
+    else if (low.includes("class-analytics") || low.includes("class_analytics")) ctx.page_type = "class_analytics";
+    else if (low.includes("school-analytics") || low.includes("school_analytics")) ctx.page_type = "school_analytics";
+    else if (low.includes("school-settings") || low.includes("settings")) ctx.page_type = "school_settings";
+    else if (low.includes("warning-logs") || low.includes("audit-logs") || low.includes("logs")) ctx.page_type = "logs";
+    else if (low.includes("teachers")) ctx.page_type = "teachers";
+    else if (low.includes("students") || low.includes("progression") || low.includes("promot")) ctx.page_type = "students";
+    else if (low.includes("analytics")) ctx.page_type = "exam_analytics";
+    else if (low.includes("results")) ctx.page_type = "results";
+    else if (low === "/admin" || low === "/admin/" || low === "/teacher" || low === "/teacher/" || low.includes("dashboard")) {
+      ctx.page_type = "dashboard";
+    }
+  }
 
   return ctx;
 }
@@ -843,6 +971,9 @@ interface SlashCommandItem {
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
   { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
+  { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["admin", "teacher"], ico: "layers" },
+  { cmd: "/doctor", title: "Item & distractor doctor", desc: "Analyze item accuracy, discrimination, and dead distractors", mode: "fill", template: "Run the item and distractor doctor on ", roles: ["admin", "teacher"], ico: "shield" },
+  { cmd: "/remarks", title: "Report card remarks", desc: "Draft concise report card remarks for a student or class", mode: "fill", template: "Draft report card remarks for ", roles: ["admin", "teacher"], ico: "edit" },
   { cmd: "/readiness", title: "Exam readiness check", desc: "Audit question quality, answer keys, duplicates, and pacing", mode: "fill", template: "Run a readiness check on ", roles: ["admin", "teacher"], ico: "shield" },
   { cmd: "/at-risk", title: "At-risk students", desc: "Find struggling students below the pass threshold", mode: "send", prompt: "Which students are currently at risk and need extra help?", roles: ["admin", "teacher"], ico: "users" },
   { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["admin", "teacher"], ico: "edit" },
@@ -872,9 +1003,10 @@ interface SmartWorkflowItem {
 function getSmartWorkflowsForRole(role: "admin" | "teacher"): SmartWorkflowItem[] {
   const list: SmartWorkflowItem[] = [
     { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
-    { ico: "shield", label: "Exam readiness check", mode: "fill", value: "Run a readiness check on " },
+    { ico: "layers", label: "Exam blueprint builder", mode: "fill", value: "Build an exam blueprint with Bloom's balance for " },
+    { ico: "shield", label: "Item & distractor doctor", mode: "fill", value: "Run the item and distractor doctor on " },
+    { ico: "edit", label: "Draft report card remarks", mode: "fill", value: "Draft report card remarks for " },
     { ico: "users", label: "Find at-risk students", mode: "send", value: "Which students are currently at risk and need extra help?" },
-    { ico: "edit", label: "Generate MCQ questions", mode: "fill", value: "Generate 5 multiple-choice questions on " },
   ];
   if (role === "admin") {
     list.push({ ico: "users", label: "Pending approvals", mode: "send", value: "Show all pending student approvals" });
@@ -916,12 +1048,12 @@ function getContextStarters(
       { ico: "spark", label: "Remove all explanations", prompt: "Remove all explanations" },
     ];
   }
-  if (pageType === "results" || pageType === "exam_results") {
+  if (pageType === "results" || pageType === "exam_results" || pageType === "exam_analytics") {
     return [
-      { ico: "chart", label: "What is the most difficult question?", prompt: "What is the most difficult question?" },
-      { ico: "spark", label: "Summarize student performance and weak spots", prompt: "Summarize student performance and weak spots" },
+      { ico: "shield", label: "Run item & distractor doctor on this exam", prompt: "Run the item and distractor doctor on this exam" },
+      { ico: "edit", label: "Draft report card remarks for this class", prompt: "Draft report card remarks for this class" },
       { ico: "users", label: "Find at-risk students who need extra help", prompt: "Which students are currently at risk and need extra help?" },
-      { ico: "shield", label: "Compare performance across classes", prompt: "Compare performance across classes" },
+      { ico: "chart", label: "Compare performance across classes", prompt: "Compare performance across classes" },
     ];
   }
   if (role === "admin") {
@@ -954,37 +1086,207 @@ function getContextStarters(
   ];
 }
 
-function renderInlineNodes(text: string, keyPrefix: string): React.ReactNode[] {
+function hasPendingInteractiveCard(t: CopilotTurn): boolean {
+  if (!t || t.historical) return false;
+  if (
+    t.input_card &&
+    t.inputCardState !== "done" &&
+    t.inputCardState !== "applied" &&
+    t.inputCardState !== "cancelled" &&
+    t.inputCardState !== "undone" &&
+    t.inputCardState !== "readonly"
+  ) {
+    return true;
+  }
+  if (
+    t.question_patch &&
+    Array.isArray(t.question_patch.ops) &&
+    t.question_patch.ops.length > 0 &&
+    (t.patchState === "pending" || t.patchState === "applying")
+  ) {
+    return true;
+  }
+  for (const a of t.actions || []) {
+    if (a && a.action_type !== "navigate" && (a.state === "pending" || a.state === "running")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildPrintableExamHtml(card: PrintableCardData, includeAnswers: boolean): string {
+  const title = String(card?.exam_name || "Examination Paper");
+  const modeTitle = includeAnswers ? `${title} - Marking Scheme` : title;
+  const metaBits: string[] = [];
+  if (card?.class_name) metaBits.push(`Class: ${card.class_name}`);
+  if (card?.subject) metaBits.push(`Subject: ${card.subject}`);
+  if (card?.duration) metaBits.push(`Duration: ${card.duration} min`);
+  if (card?.total_questions != null) metaBits.push(`${card.total_questions} Questions`);
+
+  const sectionsHtml = (Array.isArray(card?.sections) ? card.sections : [])
+    .map((sec) => {
+      const qsHtml = (Array.isArray(sec.questions) ? sec.questions : [])
+        .map((q, qi) => {
+          const num = q.index != null ? q.index : qi + 1;
+          const opts: Array<[string, string]> = [
+            ["A", String(q.option1 || "")],
+            ["B", String(q.option2 || "")],
+            ["C", String(q.option3 || "")],
+            ["D", String(q.option4 || "")],
+          ].filter((pair) => pair[1].trim() !== "") as Array<[string, string]>;
+          const ansBlock = includeAnswers
+            ? `<div class="ans"><strong>Answer: ${escapeHtml(q.answer_letter || "A")}</strong>${
+                q.explanation ? ` <span class="exp">(${escapeHtml(q.explanation)})</span>` : ""
+              }</div>`
+            : "";
+          return (
+            `<div class="q">` +
+            `<div class="q-stem"><strong>${escapeHtml(String(num))}.</strong> ${escapeHtml(q.question || "")}</div>` +
+            `<ol class="opts">` +
+            opts
+              .map(([letter, val]) => `<li><span class="opt-l">${escapeHtml(letter)}.</span> ${escapeHtml(val)}</li>`)
+              .join("") +
+            `</ol>` +
+            ansBlock +
+            `</div>`
+          );
+        })
+        .join("");
+      return `<section class="sec"><h2 class="sec-h">${escapeHtml(sec.section_name || "Section A")}</h2>${qsHtml}</section>`;
+    })
+    .join("");
+
+  const studentMeta = includeAnswers
+    ? `<div class="key-banner">OFFICIAL MARKING SCHEME - FOR STAFF USE ONLY</div>`
+    : `<div class="stu-box"><span>Student Name: ______________________________</span><span>Date: _______________</span></div>`;
+
+  return (
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+    `<title>${escapeHtml(modeTitle)}</title>` +
+    `<link rel="stylesheet" href="/katex/katex.min.css">` +
+    `<style>` +
+    `@page { margin: 18mm; }` +
+    `body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #111; background: #fff; margin: 0; padding: 24px; line-height: 1.5; }` +
+    `.paper { max-width: 820px; margin: 0 auto; }` +
+    `.noprint { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }` +
+    `.noprint button { border: 1px solid #111; background: #111; color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }` +
+    `@media print { .noprint { display: none !important; } body { padding: 0; } }` +
+    `.hdr { border-bottom: 2px solid #111; padding-bottom: 10px; margin-bottom: 14px; }` +
+    `.hdr h1 { margin: 0 0 4px; font-size: 20px; }` +
+    `.hdr .meta { font-size: 13px; color: #444; }` +
+    `.stu-box { display: flex; justify-content: space-between; gap: 16px; border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; font-size: 13px; }` +
+    `.key-banner { border: 1px solid #111; background: #f4f4f5; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 16px; }` +
+    `.sec { margin-bottom: 18px; }` +
+    `.sec-h { font-size: 15px; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin: 0 0 10px; }` +
+    `.q { margin-bottom: 14px; page-break-inside: avoid; }` +
+    `.q-stem { margin-bottom: 6px; font-size: 14px; }` +
+    `.opts { list-style: none; padding: 0 0 0 18px; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; font-size: 13.5px; }` +
+    `.opt-l { font-weight: 600; }` +
+    `.ans { margin-top: 6px; padding: 6px 10px; background: #f4f4f5; border-left: 3px solid #111; font-size: 13px; }` +
+    `.exp { color: #444; }` +
+    `</style></head><body><div class="paper">` +
+    `<div class="noprint"><button type="button" onclick="window.print()">Print / Save PDF</button></div>` +
+    `<header class="hdr"><h1>${escapeHtml(modeTitle)}</h1><div class="meta">${escapeHtml(metaBits.join(" · "))}</div></header>` +
+    studentMeta +
+    sectionsHtml +
+    `</div>` +
+    `<script src="/katex/katex.min.js"></script>` +
+    `<script src="/katex/contrib/auto-render.min.js"></script>` +
+    `<script>(function(){try{if(window.renderMathInElement){window.renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false,trust: false});}}catch(e){}})();</script>` +
+    `</body></html>`
+  );
+}
+
+function openPrintableExamWindow(card: PrintableCardData, includeAnswers: boolean): void {
+  const html = buildPrintableExamHtml(card, includeAnswers);
+  const win = window.open("", "_blank", "noopener,noreferrer");
+  if (!win) {
+    showCtToast("Pop-up blocked. Allow pop-ups to print this exam paper.", "bad");
+    return;
+  }
+  try {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  } catch {
+    // ignore
+  }
+}
+
+function renderInlineNodes(
+  text: string,
+  keyPrefix: string,
+  onNavigate?: (href: string) => void
+): React.ReactNode[] {
+  // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management"
+  const repaired = String(text || "").replace(
+    /\[([^\]\n]{1,120})\]\s+(\/[A-Za-z0-9_\-\/?=&.%#]+)/g,
+    "[$1]($2)"
+  );
   const tokenRe =
-    /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^\n$]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*(?!\*))/g;
+    /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^\n$]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\[[^\]\n]{1,120}\]\([^)\s\n]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*(?!\*))/g;
   const parts: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
   let idx = 0;
 
-  while ((m = tokenRe.exec(text)) !== null) {
+  while ((m = tokenRe.exec(repaired)) !== null) {
     if (m.index > last) {
-      parts.push(<React.Fragment key={`${keyPrefix}-t${idx++}`}>{text.slice(last, m.index)}</React.Fragment>);
+      parts.push(<React.Fragment key={`${keyPrefix}-t${idx++}`}>{repaired.slice(last, m.index)}</React.Fragment>);
     }
     const tok = m[0];
     if (tok.startsWith("`") && tok.endsWith("`")) {
       parts.push(<code key={`${keyPrefix}-c${idx++}`}>{tok.slice(1, -1)}</code>);
     } else if (tok.startsWith("$") || tok.startsWith("\\(") || tok.startsWith("\\[")) {
       parts.push(<MathText key={`${keyPrefix}-m${idx++}`} text={escapeHtml(tok)} />);
+    } else if (tok.startsWith("[") && tok.includes("](") && tok.endsWith(")")) {
+      const lm = tok.match(/^\[([^\]\n]{1,120})\]\(([^)\s\n]+)\)$/);
+      if (lm) {
+        const labelTxt = lm[1];
+        const safe = safeRelativeHref(lm[2]);
+        if (safe) {
+          parts.push(
+            <a
+              key={`${keyPrefix}-a${idx++}`}
+              className="ct-cop-md__link"
+              href={safe}
+              data-cop-nav={safe}
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate(safe);
+                }
+              }}
+            >
+              {labelTxt}
+            </a>
+          );
+        } else {
+          parts.push(<React.Fragment key={`${keyPrefix}-al${idx++}`}>{labelTxt}</React.Fragment>);
+        }
+      } else {
+        parts.push(<React.Fragment key={`${keyPrefix}-r${idx++}`}>{tok}</React.Fragment>);
+      }
     } else if ((tok.startsWith("**") && tok.endsWith("**")) || (tok.startsWith("__") && tok.endsWith("__"))) {
       parts.push(
-        <strong key={`${keyPrefix}-b${idx++}`}>{renderInlineNodes(tok.slice(2, -2), `${keyPrefix}-b${idx}`)}</strong>
+        <strong key={`${keyPrefix}-b${idx++}`}>
+          {renderInlineNodes(tok.slice(2, -2), `${keyPrefix}-b${idx}`, onNavigate)}
+        </strong>
       );
     } else if (tok.startsWith("*") && tok.endsWith("*")) {
-      parts.push(<em key={`${keyPrefix}-i${idx++}`}>{renderInlineNodes(tok.slice(1, -1), `${keyPrefix}-i${idx}`)}</em>);
+      parts.push(
+        <em key={`${keyPrefix}-i${idx++}`}>
+          {renderInlineNodes(tok.slice(1, -1), `${keyPrefix}-i${idx}`, onNavigate)}
+        </em>
+      );
     } else {
       parts.push(<React.Fragment key={`${keyPrefix}-r${idx++}`}>{tok}</React.Fragment>);
     }
     last = m.index + tok.length;
   }
 
-  if (last < text.length) {
-    parts.push(<React.Fragment key={`${keyPrefix}-e${idx++}`}>{text.slice(last)}</React.Fragment>);
+  if (last < repaired.length) {
+    parts.push(<React.Fragment key={`${keyPrefix}-e${idx++}`}>{repaired.slice(last)}</React.Fragment>);
   }
   return parts;
 }
@@ -997,7 +1299,15 @@ const CELL_WORD_ON_RE = /^(yes|true|active|published|open)$/i;
 const CELL_BLANK_RE = /^(\u2014|\u2013|-|n\/a|none|null)$/i;
 const CELL_NUM_RE = /^[-+]?\d[\d,]*(\.\d+)?\s*(%|min|mins|s|pts)?$/i;
 
-function CopTableCell({ raw, keyPrefix }: { raw: string; keyPrefix: string }) {
+function CopTableCell({
+  raw,
+  keyPrefix,
+  onNavigate,
+}: {
+  raw: string;
+  keyPrefix: string;
+  onNavigate?: (href: string) => void;
+}) {
   const t = String(raw ?? "").trim();
   let pill: { tone: "on" | "off"; label: string } | null = null;
   if (CELL_ON_RE.test(t)) pill = { tone: "on", label: "Yes" };
@@ -1027,7 +1337,7 @@ function CopTableCell({ raw, keyPrefix }: { raw: string; keyPrefix: string }) {
   if (CELL_NUM_RE.test(t)) return <td className="is-num">{t}</td>;
   return (
     <td>
-      <div className="ct-cop-cell">{renderInlineNodes(t, keyPrefix)}</div>
+      <div className="ct-cop-cell">{renderInlineNodes(t, keyPrefix, onNavigate)}</div>
     </td>
   );
 }
@@ -1036,10 +1346,12 @@ function CopilotMarkdown({
   content,
   streaming,
   onClick,
+  onNavigate,
 }: {
   content: string;
   streaming?: boolean;
   onClick?: () => void;
+  onNavigate?: (href: string) => void;
 }) {
   const nodes = useMemo(() => {
     const src = String(content || "").replace(/\r\n/g, "\n");
@@ -1073,13 +1385,22 @@ function CopilotMarkdown({
         continue;
       }
 
-      const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (/^(\-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        out.push(<hr className="ct-cop-md__hr" key={`hr-${k++}`} />);
+        i++;
+        continue;
+      }
+
+      const hMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
       if (hMatch) {
         const lvl = hMatch[1].length;
-        const inner = renderInlineNodes(hMatch[2], `h-${k}`);
+        const inner = renderInlineNodes(hMatch[2], `h-${k}`, onNavigate);
         if (lvl === 1) out.push(<h1 key={`h-${k++}`}>{inner}</h1>);
         else if (lvl === 2) out.push(<h2 key={`h-${k++}`}>{inner}</h2>);
-        else out.push(<h3 key={`h-${k++}`}>{inner}</h3>);
+        else if (lvl === 3) out.push(<h3 key={`h-${k++}`}>{inner}</h3>);
+        else if (lvl === 4) out.push(<h4 key={`h-${k++}`}>{inner}</h4>);
+        else if (lvl === 5) out.push(<h5 key={`h-${k++}`}>{inner}</h5>);
+        else out.push(<h6 key={`h-${k++}`}>{inner}</h6>);
         i++;
         continue;
       }
@@ -1095,7 +1416,7 @@ function CopilotMarkdown({
             {qLines.map((ql, qi) => (
               <React.Fragment key={qi}>
                 {qi > 0 ? <br /> : null}
-                {renderInlineNodes(ql, `bq-${k}-${qi}`)}
+                {renderInlineNodes(ql, `bq-${k}-${qi}`, onNavigate)}
               </React.Fragment>
             ))}
           </blockquote>
@@ -1124,7 +1445,7 @@ function CopilotMarkdown({
               <thead>
                 <tr>
                   {headers.map((h, hi) => (
-                    <th key={hi}>{renderInlineNodes(h, `th-${k}-${hi}`)}</th>
+                    <th key={hi}>{renderInlineNodes(h, `th-${k}-${hi}`, onNavigate)}</th>
                   ))}
                 </tr>
               </thead>
@@ -1132,7 +1453,12 @@ function CopilotMarkdown({
                 {bodyRows.map((row, ri) => (
                   <tr key={ri}>
                     {headers.map((_, ci) => (
-                      <CopTableCell key={ci} raw={row[ci] ?? ""} keyPrefix={`td-${k}-${ri}-${ci}`} />
+                      <CopTableCell
+                        key={ci}
+                        raw={row[ci] ?? ""}
+                        keyPrefix={`td-${k}-${ri}-${ci}`}
+                        onNavigate={onNavigate}
+                      />
                     ))}
                   </tr>
                 ))}
@@ -1152,7 +1478,7 @@ function CopilotMarkdown({
         out.push(
           <ul key={`ul-${k++}`}>
             {items.map((it, ii) => (
-              <li key={ii}>{renderInlineNodes(it, `ul-${k}-${ii}`)}</li>
+              <li key={ii}>{renderInlineNodes(it, `ul-${k}-${ii}`, onNavigate)}</li>
             ))}
           </ul>
         );
@@ -1168,7 +1494,7 @@ function CopilotMarkdown({
         out.push(
           <ol key={`ol-${k++}`}>
             {items.map((it, ii) => (
-              <li key={ii}>{renderInlineNodes(it, `ol-${k}-${ii}`)}</li>
+              <li key={ii}>{renderInlineNodes(it, `ol-${k}-${ii}`, onNavigate)}</li>
             ))}
           </ol>
         );
@@ -1179,7 +1505,8 @@ function CopilotMarkdown({
       while (
         i < lines.length &&
         lines[i].trim() &&
-        !/^(#{1,3})\s+/.test(lines[i].trim()) &&
+        !/^(#{1,6})\s+/.test(lines[i].trim()) &&
+        !/^(\-{3,}|\*{3,}|_{3,})$/.test(lines[i].trim()) &&
         !/^[-*+]\s+/.test(lines[i].trim()) &&
         !/^\d+\.\s+/.test(lines[i].trim()) &&
         !lines[i].trim().startsWith(">") &&
@@ -1194,7 +1521,7 @@ function CopilotMarkdown({
           {para.map((pl, pi) => (
             <React.Fragment key={pi}>
               {pi > 0 ? <br /> : null}
-              {renderInlineNodes(pl, `p-${k}-${pi}`)}
+              {renderInlineNodes(pl, `p-${k}-${pi}`, onNavigate)}
             </React.Fragment>
           ))}
         </p>
@@ -1202,7 +1529,7 @@ function CopilotMarkdown({
     }
 
     return out;
-  }, [content]);
+  }, [content, onNavigate]);
 
   return (
     <div className="ct-cop-md" data-streaming={streaming ? "true" : "false"} onClick={onClick}>
@@ -1252,6 +1579,13 @@ export function GlobalCopilotDrawer() {
   const [histOpen, setHistOpen] = useState(false);
   const [histLoading, setHistLoading] = useState(false);
   const [histQuery, setHistQuery] = useState("");
+  const [memOpen, setMemOpen] = useState(false);
+  const [memLoading, setMemLoading] = useState(false);
+  const [memEnabled, setMemEnabled] = useState(true);
+  const [memories, setMemories] = useState<UserMemoryItem[]>([]);
+  const [memError, setMemError] = useState("");
+  const [memDraftCat, setMemDraftCat] = useState("general");
+  const [memDraftText, setMemDraftText] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -1332,9 +1666,37 @@ export function GlobalCopilotDrawer() {
       stopSpeaking();
       setPopOpen(false);
       setHistOpen(false);
+      setMemOpen(false);
       setExportTurnId(null);
     }
   }, [open, stopSpeaking]);
+
+  // Mobile-aware navigation helper: closes Copilot synchronously on mobile (<= 900px) before routing
+  const navigateFromCopilot = useCallback(
+    (rawHref: string) => {
+      const safe = safeRelativeHref(rawHref);
+      if (!safe) return;
+      const isMobile = typeof window !== "undefined" && window.innerWidth <= 900;
+      if (isMobile) {
+        setOpen(false);
+        setHistOpen(false);
+        setMemOpen(false);
+        setPopOpen(false);
+        if (storageKey) {
+          try {
+            window.sessionStorage.setItem(
+              storageKey,
+              JSON.stringify({ open: false, wide, threadId: threadIdRef.current || null })
+            );
+          } catch {
+            // ignore quota errors
+          }
+        }
+      }
+      router.push(safe);
+    },
+    [router, setOpen, storageKey, wide]
+  );
 
   // Hydrate compact session state per actor (wide preference + active threadId)
   useEffect(() => {
@@ -1367,6 +1729,7 @@ export function GlobalCopilotDrawer() {
         const data = JSON.parse(raw);
         if (data && typeof data === "object") {
           if (typeof data.wide === "boolean") setWide(data.wide);
+          if (data.open === false) setOpen(false);
           setThreadId(data.threadId ? String(data.threadId) : null);
         } else {
           setThreadId(null);
@@ -1378,17 +1741,17 @@ export function GlobalCopilotDrawer() {
       setThreadId(null);
     }
     setHydratedKey(storageKey);
-  }, [mounted, storageKey, setWide, clearAllStreamTimers, stopSpeaking]);
+  }, [mounted, storageKey, setWide, setOpen, clearAllStreamTimers, stopSpeaking]);
 
-  // Persist wide + threadId once hydrated
+  // Persist wide + threadId + open once hydrated
   useEffect(() => {
     if (!mounted || !storageKey || hydratedKey !== storageKey) return;
     try {
-      window.sessionStorage.setItem(storageKey, JSON.stringify({ wide, threadId: threadId || null }));
+      window.sessionStorage.setItem(storageKey, JSON.stringify({ open, wide, threadId: threadId || null }));
     } catch {
       // ignore quota errors
     }
-  }, [mounted, storageKey, hydratedKey, wide, threadId]);
+  }, [mounted, storageKey, hydratedKey, open, wide, threadId]);
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
@@ -1396,6 +1759,104 @@ export function GlobalCopilotDrawer() {
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       }
     });
+  }, []);
+
+  /* ---- Permanent Memory Manager CRUD (/api/v1/ai/copilot-memories) ---- */
+  const loadMemories = useCallback(async () => {
+    setMemLoading(true);
+    setMemError("");
+    try {
+      const res = await fetch("/api/v1/ai/copilot-memories", { credentials: "include" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setMemEnabled(data.memory_enabled !== false);
+        setMemories(Array.isArray(data.memories) ? (data.memories as UserMemoryItem[]) : []);
+      } else {
+        setMemError(String(data?.message || "Could not load saved preferences."));
+      }
+    } catch {
+      setMemError("Could not load saved preferences.");
+    } finally {
+      setMemLoading(false);
+    }
+  }, []);
+
+  const toggleMemoryEnabled = useCallback(async (nextEnabled: boolean) => {
+    setMemEnabled(nextEnabled);
+    try {
+      const res = await fetch("/api/v1/ai/copilot-memories", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ memory_enabled: nextEnabled }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        setMemEnabled(Boolean(data.memory_enabled));
+        showCtToast(nextEnabled ? "Cross-chat memory enabled." : "Cross-chat memory paused.", "ok");
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const addManualMemory = useCallback(async () => {
+    const txt = memDraftText.trim();
+    if (!txt) {
+      setMemError("Enter a preference to remember.");
+      return;
+    }
+    setMemError("");
+    try {
+      const res = await fetch("/api/v1/ai/copilot-memories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ category: memDraftCat || "general", content: txt }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setMemError(String(data?.message || "Could not save memory."));
+      } else {
+        setMemDraftText("");
+        showCtToast("Saved preference to memory.", "ok");
+        await loadMemories();
+      }
+    } catch {
+      setMemError("Could not save memory.");
+    }
+  }, [memDraftCat, memDraftText, loadMemories]);
+
+  const deleteMemoryById = useCallback(async (mid: string, onDone?: () => void) => {
+    if (!mid) return;
+    try {
+      const res = await fetch(`/api/v1/ai/copilot-memories?id=${encodeURIComponent(mid)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setMemories((prev) => prev.filter((m) => String(m.id) !== String(mid)));
+        if (onDone) onDone();
+        showCtToast("Removed saved preference.", "ok");
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const clearAllMemories = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/ai/copilot-memories?all=1", {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setMemories([]);
+        showCtToast("Cleared all saved preferences.", "ok");
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   /* ---- Profile & Chat History Server Sync ---- */
@@ -1460,7 +1921,10 @@ export function GlobalCopilotDrawer() {
             const patchObj = (m.patch as QuestionPatchData | null) || null;
             const pState = (patchObj?.persisted_state as CopilotTurn["patchState"]) || "readonly";
             const rawActions = Array.isArray(m.actions) ? (m.actions as Array<Record<string, unknown>>) : [];
+            const inputCardObj = (m.input_card as InputCardData | null) || null;
+            const icState = (inputCardObj?.persisted_state as CopilotTurn["inputCardState"]) || "readonly";
             const normF = normalizeTurnFollowups(m.followups, m.followup_mode);
+            const postF = Array.isArray(m.post_followups) ? normalizeTurnFollowups(m.post_followups, "cards").items : [];
             const fbVal = (m.feedback === "up" || m.feedback === "down" ? m.feedback : "") as "" | "up" | "down";
             const fbReasons = Array.isArray(m.feedback_reasons) ? m.feedback_reasons.map(String) : [];
             const fbComment = String(m.feedback_comment || "");
@@ -1491,6 +1955,13 @@ export function GlobalCopilotDrawer() {
                 resultMeta: (a.result_meta as Record<string, unknown> | null) || null,
                 href: safeRelativeHref(a.href) || undefined,
               })),
+              input_card: inputCardObj,
+              inputCardState: icState,
+              inputCardMsg: String(inputCardObj?.persisted_message || ""),
+              visual_blocks: Array.isArray(m.visual_blocks) ? (m.visual_blocks as VisualBlockData[]) : [],
+              printable_card: (m.printable_card as PrintableCardData | null) || null,
+              memory_events: Array.isArray(m.memory_events) ? (m.memory_events as MemoryEventItem[]) : [],
+              post_followups: postF,
               followup_mode: normF.mode,
               followups: normF.items,
               feedback: fbVal,
@@ -1505,6 +1976,7 @@ export function GlobalCopilotDrawer() {
         );
         setThreadId(String(data.thread?.id || tid));
         setHistOpen(false);
+        setMemOpen(false);
         setTurns(loadedTurns);
         scrollToBottom();
       } catch {
@@ -1651,6 +2123,8 @@ export function GlobalCopilotDrawer() {
       if (e.key === "Escape" && open) {
         if (slashOpen) {
           setSlashDismissed(true);
+        } else if (memOpen) {
+          setMemOpen(false);
         } else if (histOpen) {
           setHistOpen(false);
         } else if (popOpen) {
@@ -1665,7 +2139,7 @@ export function GlobalCopilotDrawer() {
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [shellMeta, open, slashOpen, histOpen, popOpen, exportTurnId, toggle, setOpen]);
+  }, [shellMeta, open, slashOpen, memOpen, histOpen, popOpen, exportTurnId, toggle, setOpen]);
 
   const routeCtx = useMemo(() => inferRouteContext(pathname), [pathname]);
 
@@ -1827,7 +2301,13 @@ export function GlobalCopilotDrawer() {
 
   /* ---- Card State & Feedback Persistence ---- */
   const persistCardState = useCallback(
-    (messageId: string | null | undefined, cardKind: "action" | "patch", state: "applied" | "undone" | "cancelled", actionIndex = 0, msg = "") => {
+    (
+      messageId: string | null | undefined,
+      cardKind: "action" | "patch" | "input_card",
+      state: "applied" | "undone" | "cancelled",
+      actionIndex = 0,
+      msg = ""
+    ) => {
       if (!messageId) return;
       void fetch("/api/v1/ai/copilot-feedback", {
         method: "POST",
@@ -2010,30 +2490,8 @@ export function GlobalCopilotDrawer() {
         .slice(-10)
         .forEach((t) => {
           history.push({ role: "user", content: t.prompt });
-          const replyParts: string[] = [];
-          if (t.reply_markdown) replyParts.push(String(t.reply_markdown).slice(0, 900));
-          (t.actions || []).forEach((a) => {
-            if (a && (a.state === "done" || a.state === "applied")) {
-              const meta = (a.resultMeta || {}) as Record<string, unknown>;
-              if ((a.action_type === "create_exam" || a.action_type === "duplicate_exam") && meta.created_exam_name) {
-                const secName = String(meta.created_section_name || "Section A");
-                const idPart = meta.created_exam_id
-                  ? ` (ID ${meta.created_exam_id}, ${secName})`
-                  : ` (${secName})`;
-                const verb = a.action_type === "create_exam" ? "Created exam" : "Duplicated exam as";
-                replyParts.push(
-                  `[Completed action: ${a.action_type} -> ${verb} '${String(meta.created_exam_name)}'${idPart}]`
-                );
-              } else if (a.resultMsg) {
-                replyParts.push(`[Completed action: ${a.action_type || "action"} -> ${a.resultMsg}]`);
-              }
-            }
-          });
-          if (t.question_patch && t.patchState === "applied" && t.doneMsg) {
-            replyParts.push(`[Applied questions: ${t.doneMsg}]`);
-          }
-          if (replyParts.length) {
-            history.push({ role: "assistant", content: replyParts.join("\n").slice(0, 1400) });
+          if (t.reply_markdown) {
+            history.push({ role: "assistant", content: String(t.reply_markdown).slice(0, 1200) });
           }
         });
 
@@ -2056,6 +2514,17 @@ export function GlobalCopilotDrawer() {
           tool_trace: [],
           question_patch: null,
           actions: [],
+          input_card: null,
+          inputValues: {},
+          inputCardState: "pending",
+          inputCardMsg: "",
+          inputCardError: "",
+          inputCardHref: undefined,
+          inputCardUndo: null,
+          visual_blocks: [],
+          printable_card: null,
+          memory_events: [],
+          post_followups: [],
           followup_mode: "none",
           followups: [],
           feedback: "",
@@ -2082,6 +2551,17 @@ export function GlobalCopilotDrawer() {
           closing_question: "",
           tool_trace: [],
           actions: [],
+          input_card: null,
+          inputValues: {},
+          inputCardState: "pending",
+          inputCardMsg: "",
+          inputCardError: "",
+          inputCardHref: undefined,
+          inputCardUndo: null,
+          visual_blocks: [],
+          printable_card: null,
+          memory_events: [],
+          post_followups: [],
           followup_mode: "none",
           followups: [],
           feedback: "",
@@ -2126,6 +2606,17 @@ export function GlobalCopilotDrawer() {
           state: "pending",
         }));
 
+        const rawInputCard = (payload.input_card as InputCardData | null) || null;
+        const initVals: Record<string, string> = {};
+        if (rawInputCard && Array.isArray(rawInputCard.fields)) {
+          rawInputCard.fields.forEach((f) => {
+            if (f && f.name) initVals[f.name] = f.value != null ? String(f.value) : "";
+          });
+        }
+        const visualBlocks = Array.isArray(payload.visual_blocks) ? (payload.visual_blocks as VisualBlockData[]) : [];
+        const printableCard = (payload.printable_card as PrintableCardData | null) || null;
+        const memoryEvents = Array.isArray(payload.memory_events) ? (payload.memory_events as MemoryEventItem[]) : [];
+
         const replyMd = String(payload.reply_markdown || "");
         const nextThreadId = payload.thread_id ? String(payload.thread_id) : null;
         const nextThreadTitle = payload.thread_title ? String(payload.thread_title).trim() : "";
@@ -2152,12 +2643,26 @@ export function GlobalCopilotDrawer() {
           selected: qp && Array.isArray(qp.ops) ? qp.ops.map(() => true) : undefined,
           targetChoice: isUploadAddPatch(qp) ? buildDefaultTargetChoice(qp, profileRef.current) : null,
           actions,
+          input_card: rawInputCard,
+          inputValues: initVals,
+          inputCardState: rawInputCard ? "pending" : undefined,
+          inputCardError: "",
+          inputCardMsg: "",
+          inputCardHref: undefined,
+          inputCardUndo: null,
+          visual_blocks: visualBlocks,
+          printable_card: printableCard,
+          memory_events: memoryEvents,
+          post_followups: [],
           followup_mode: normF.mode,
           followups: normF.items,
         }));
 
         startStreamReveal(turnId, replyMd);
         void loadProfileAndThreads(histQuery, false);
+        if (memoryEvents.length && memOpen) {
+          void loadMemories();
+        }
 
         setEmblemState("done");
         window.setTimeout(() => {
@@ -2299,6 +2804,8 @@ export function GlobalCopilotDrawer() {
       startStreamReveal,
       loadProfileAndThreads,
       histQuery,
+      memOpen,
+      loadMemories,
     ]
   );
 
@@ -2344,6 +2851,7 @@ export function GlobalCopilotDrawer() {
     setPendingAttachments([]);
     setPopOpen(false);
     setHistOpen(false);
+    setMemOpen(false);
     setExportTurnId(null);
     setWelcomeRot((r) => r + 1);
     void loadWelcomePersonalization(true);
@@ -2353,6 +2861,123 @@ export function GlobalCopilotDrawer() {
       // ignore
     }
   }, [stopGeneration, stopSpeaking, clearAllStreamTimers, loadWelcomePersonalization]);
+
+  const EXAM_REFRESH_ACTIONS = useMemo(
+    () =>
+      new Set([
+        "create_exam",
+        "duplicate_exam",
+        "delete_exam",
+        "rename_exam",
+        "add_exam_section",
+        "rename_exam_section",
+        "delete_exam_section",
+        "toggle_exam_active",
+        "bulk_toggle_exams",
+        "publish_exam",
+        "unpublish_exam",
+      ]),
+    []
+  );
+
+  /* ---- Inline Quick-Form (input_card) Submit & Undo ---- */
+  const handleSubmitInputCard = useCallback(
+    async (turnId: number, isUndo = false) => {
+      const turn = turnsRef.current.find((t) => t.id === turnId);
+      const card = turn?.input_card;
+      if (!turn || !card || turn.historical) return;
+      if (!isUndo && turn.inputCardState === "running") return;
+      if (isUndo && !turn.inputCardUndo) return;
+
+      const params: Record<string, unknown> = { ...(card.preset_params || {}) };
+      if (!isUndo) {
+        const vals = turn.inputValues || {};
+        for (const f of card.fields || []) {
+          const fname = String(f.name || "");
+          if (!fname) continue;
+          const rawVal = Object.prototype.hasOwnProperty.call(vals, fname)
+            ? vals[fname]
+            : f.value != null
+            ? String(f.value)
+            : "";
+          const trimmed = String(rawVal ?? "").trim();
+          if (f.required && !trimmed) {
+            patchTurn(turnId, (t) => ({ ...t, inputCardError: `Please fill in ${f.label || fname}.` }));
+            return;
+          }
+          if (trimmed !== "") {
+            if (f.type === "number") {
+              const num = Number(trimmed);
+              if (Number.isNaN(num)) {
+                patchTurn(turnId, (t) => ({ ...t, inputCardError: `${f.label || fname} must be a valid number.` }));
+                return;
+              }
+              params[fname] = num;
+            } else {
+              params[fname] = trimmed;
+            }
+          }
+        }
+      }
+
+      patchTurn(turnId, (t) => ({
+        ...t,
+        inputCardState: isUndo ? t.inputCardState : "running",
+        inputCardError: "",
+      }));
+
+      try {
+        const res = await fetch("/api/v1/ai/copilot-execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            action_type: card.action_type,
+            params: isUndo ? {} : params,
+            undo: isUndo,
+            undo_payload: isUndo ? turn.inputCardUndo || {} : {},
+            message_id: turn.messageId || undefined,
+            thread_id: threadIdRef.current || undefined,
+            card_kind: "input_card",
+            action_index: 0,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.ok) {
+          throw new Error(json?.message || (isUndo ? "Could not undo action." : "Action failed."));
+        }
+        const postF =
+          !isUndo && Array.isArray(json.post_followups) && json.post_followups.length
+            ? normalizeTurnFollowups(json.post_followups, "cards").items
+            : null;
+        patchTurn(turnId, (t) => ({
+          ...t,
+          inputCardState: isUndo ? "undone" : "done",
+          inputCardMsg: String(json.message || (isUndo ? "Action undone." : "Done.")),
+          inputCardError: "",
+          inputCardHref: isUndo ? undefined : safeRelativeHref(json.href) || undefined,
+          inputCardUndo: isUndo ? null : (json.undo_payload as Record<string, unknown> | null) || null,
+          post_followups: postF || t.post_followups || [],
+        }));
+        showCtToast(String(json.message || (isUndo ? "Action undone." : "Action completed.")), "ok");
+        if (EXAM_REFRESH_ACTIONS.has(card.action_type)) {
+          setWelcome(null);
+          welcomePageKeyRef.current = "";
+          void loadProfileAndThreads(histQuery, true);
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        const msg = (err as Error)?.message || "Could not complete action.";
+        patchTurn(turnId, (t) => ({
+          ...t,
+          inputCardState: isUndo ? t.inputCardState : "pending",
+          inputCardError: isUndo ? t.inputCardError : msg,
+        }));
+        showCtToast(msg, "bad");
+      }
+    },
+    [patchTurn, router, loadProfileAndThreads, histQuery, EXAM_REFRESH_ACTIONS]
+  );
 
   /* ---- Confirmed Action Execute & Undo ---- */
   const handleConfirmAction = useCallback(
@@ -2375,6 +3000,7 @@ export function GlobalCopilotDrawer() {
             action_type: act.action_type,
             params: act.params || {},
             message_id: turn.messageId || undefined,
+            thread_id: threadIdRef.current || undefined,
             card_kind: "action",
             action_index: actionIdx,
           }),
@@ -2392,6 +3018,10 @@ export function GlobalCopilotDrawer() {
                 created_section_name: json.created_section_name,
               }
             : null;
+        const postF =
+          Array.isArray(json.post_followups) && json.post_followups.length
+            ? normalizeTurnFollowups(json.post_followups, "cards").items
+            : null;
         patchTurn(turnId, (t) => ({
           ...t,
           actions: t.actions.map((a, idx) =>
@@ -2406,9 +3036,10 @@ export function GlobalCopilotDrawer() {
                 }
               : a
           ),
+          post_followups: postF || t.post_followups || [],
         }));
         showCtToast(String(json.message || "Action completed."), "ok");
-        if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "toggle_exam_active"].includes(act.action_type)) {
+        if (EXAM_REFRESH_ACTIONS.has(act.action_type)) {
           setWelcome(null);
           welcomePageKeyRef.current = "";
           void loadProfileAndThreads(histQuery, true);
@@ -2423,7 +3054,7 @@ export function GlobalCopilotDrawer() {
         showCtToast(msg, "bad");
       }
     },
-    [patchTurn, router, loadProfileAndThreads, histQuery]
+    [patchTurn, router, loadProfileAndThreads, histQuery, EXAM_REFRESH_ACTIONS]
   );
 
   const handleUndoAction = useCallback(
@@ -2442,6 +3073,7 @@ export function GlobalCopilotDrawer() {
             undo: true,
             undo_payload: act.undo_payload,
             message_id: turn.messageId || undefined,
+            thread_id: threadIdRef.current || undefined,
             card_kind: "action",
             action_index: actionIdx,
           }),
@@ -2462,7 +3094,7 @@ export function GlobalCopilotDrawer() {
           ),
         }));
         showCtToast(String(json.message || "Action undone."), "ok");
-        if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "toggle_exam_active"].includes(act.action_type)) {
+        if (EXAM_REFRESH_ACTIONS.has(act.action_type)) {
           setWelcome(null);
           welcomePageKeyRef.current = "";
           void loadProfileAndThreads(histQuery, true);
@@ -2472,7 +3104,7 @@ export function GlobalCopilotDrawer() {
         showCtToast((err as Error)?.message || "Undo failed.", "bad");
       }
     },
-    [patchTurn, router, loadProfileAndThreads, histQuery]
+    [patchTurn, router, loadProfileAndThreads, histQuery, EXAM_REFRESH_ACTIONS]
   );
 
   /* ---- Question Patch Apply & Undo (Staged OR Upload-Add OR Live Section) ---- */
@@ -2546,18 +3178,24 @@ export function GlobalCopilotDrawer() {
               undo: false,
               undo_payload: {},
               message_id: turn.messageId || undefined,
+              thread_id: threadIdRef.current || undefined,
               card_kind: "patch",
             }),
           });
           const json = await res.json().catch(() => null);
           if (!res.ok || !json?.ok) throw new Error(json?.message || "Could not add questions.");
           const doneMsg = String(json.message || "Added questions.");
+          const postF =
+            Array.isArray(json.post_followups) && json.post_followups.length
+              ? normalizeTurnFollowups(json.post_followups, "cards").items
+              : null;
           patchTurn(turnId, (t) => ({
             ...t,
             patchState: "applied",
             doneMsg,
             patchHref: safeRelativeHref(json.href) || undefined,
             patchUndo: json.undo_payload ? { mode: "insert", payload: json.undo_payload as Record<string, unknown> } : null,
+            post_followups: postF || t.post_followups || [],
           }));
           showCtToast(doneMsg, "ok");
           void loadProfileAndThreads(histQuery, true);
@@ -2671,6 +3309,7 @@ export function GlobalCopilotDrawer() {
               undo: true,
               undo_payload: undo.payload,
               message_id: turn.messageId || undefined,
+              thread_id: threadIdRef.current || undefined,
               card_kind: "patch",
             }),
           });
@@ -2891,6 +3530,119 @@ export function GlobalCopilotDrawer() {
           </div>
         </section>
 
+        {/* Slide-in Permanent Memory Manager Overlay */}
+        {memOpen ? (
+          <section className="ct-cop-mem-drawer" aria-label="Copilot Memory">
+            <div className="ct-cop-mem-drawer__head">
+              <h3 className="ct-cop-mem-drawer__title">Copilot Memory</h3>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                {memories.length > 1 ? (
+                  <button
+                    type="button"
+                    className="ct-cop-mem-item__del"
+                    onClick={() => void clearAllMemories()}
+                  >
+                    Clear all
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="ct-cop-iconbtn"
+                  aria-label="Close memory manager"
+                  onClick={() => setMemOpen(false)}
+                >
+                  <CopIcon name="close" sm />
+                </button>
+              </div>
+            </div>
+            <div className="ct-cop-mem-drawer__body">
+              <label className="ct-cop-mem-toggle">
+                <span className="ct-cop-mem-toggle__meta">
+                  <strong>Remember preferences across chats</strong>
+                  <span className="ct-cop-mem-toggle__sub">
+                    Applies to future conversations for your account only.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={memEnabled}
+                  onChange={(e) => void toggleMemoryEnabled(e.target.checked)}
+                />
+              </label>
+              <div className="ct-cop-mem-form">
+                <div className="ct-cop-mem-form__row">
+                  <select
+                    className="ct-cop-formcard__input"
+                    style={{ maxWidth: 130 }}
+                    aria-label="Memory category"
+                    value={memDraftCat}
+                    onChange={(e) => setMemDraftCat(e.target.value)}
+                  >
+                    {["general", "grading", "formatting", "curriculum", "workflow"].map((c) => (
+                      <option key={c} value={c}>
+                        {c.charAt(0).toUpperCase() + c.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    className="ct-cop-formcard__input"
+                    maxLength={200}
+                    placeholder="e.g. Never add explanations unless I ask"
+                    aria-label="New memory preference"
+                    value={memDraftText}
+                    onChange={(e) => setMemDraftText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void addManualMemory();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="ct-cop-btn ct-cop-btn--primary"
+                    onClick={() => void addManualMemory()}
+                  >
+                    Save
+                  </button>
+                </div>
+                {memError ? (
+                  <div className="ct-cop-formcard__err" style={{ margin: 0 }}>
+                    {memError}
+                  </div>
+                ) : null}
+              </div>
+              {memLoading && memories.length === 0 ? (
+                <div className="ct-cop-hist__empty">Loading saved preferences...</div>
+              ) : memories.length === 0 ? (
+                <div className="ct-cop-hist__empty">
+                  No saved preferences yet. Tell Copilot &ldquo;Remember I prefer...&rdquo; or add one above.
+                </div>
+              ) : (
+                <div className="ct-cop-mem-list">
+                  {memories.map((m) => (
+                    <div className="ct-cop-mem-item" key={m.id}>
+                      <div className="ct-cop-mem-item__main">
+                        <span className="ct-cop-mem-cat">{m.category || "general"}</span>
+                        <span className="ct-cop-mem-item__txt">{m.content}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="ct-cop-mem-item__del"
+                        aria-label="Delete memory"
+                        onClick={() => void deleteMemoryById(m.id)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        ) : null}
+
         <header className="ct-cop-dhead">
           <button
             type="button"
@@ -2900,6 +3652,7 @@ export function GlobalCopilotDrawer() {
             onClick={() => {
               const next = !histOpen;
               setHistOpen(next);
+              setMemOpen(false);
               setPopOpen(false);
               if (next) void loadProfileAndThreads(histQuery, !profile);
             }}
@@ -2912,6 +3665,21 @@ export function GlobalCopilotDrawer() {
             {contextChipLabel ? <span className="ct-cop-dhead__ctx">{contextChipLabel}</span> : null}
           </div>
           <div className="ct-cop-dhead__actions">
+            <button
+              type="button"
+              className="ct-cop-iconbtn"
+              title="Copilot Memory"
+              aria-label="Copilot Memory"
+              onClick={() => {
+                const next = !memOpen;
+                setMemOpen(next);
+                setHistOpen(false);
+                setPopOpen(false);
+                if (next) void loadMemories();
+              }}
+            >
+              <CopIcon name="memory" sm />
+            </button>
             <button
               type="button"
               className="ct-cop-iconbtn"
@@ -3081,15 +3849,339 @@ export function GlobalCopilotDrawer() {
                               content={mdToShow}
                               streaming={Boolean(t.streaming)}
                               onClick={t.streaming ? () => finishStreamImmediately(t.id) : undefined}
+                              onNavigate={navigateFromCopilot}
                             />
                           ) : null}
 
                           {!t.streaming ? (
                             <>
+                              {/* Monochrome Generative UI Visual Blocks */}
+                              {t.visual_blocks && t.visual_blocks.length > 0 ? (
+                                <div className="ct-cop-vis-wrap">
+                                  {t.visual_blocks.slice(0, 2).map((b, bi) => {
+                                    if (!b || !b.type) return null;
+                                    if (b.type === "kpi_strip" && Array.isArray(b.items) && b.items.length > 0) {
+                                      return (
+                                        <div className="ct-cop-vis-kpi" key={`vis-${bi}`}>
+                                          {b.title ? <div className="ct-cop-vis-head">{b.title}</div> : null}
+                                          <div className="ct-cop-vis-kpi__grid">
+                                            {b.items.slice(0, 4).map((it, ii) => (
+                                              <div className="ct-cop-vis-kpi__card" key={ii}>
+                                                <span className="ct-cop-vis-kpi__val">{it.value ?? "-"}</span>
+                                                <span className="ct-cop-vis-kpi__lbl">{it.label}</span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    if (b.type === "bar_chart" && Array.isArray(b.rows) && b.rows.length > 0) {
+                                      const unit = String(b.unit || "");
+                                      return (
+                                        <div className="ct-cop-vis-bar" key={`vis-${bi}`}>
+                                          {b.title ? <div className="ct-cop-vis-head">{b.title}</div> : null}
+                                          <div className="ct-cop-vis-bar__list">
+                                            {b.rows.slice(0, 6).map((r, ri) => {
+                                              const val = Number(r.value || 0);
+                                              const max = Math.max(1, Number(r.max || 100));
+                                              const pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));
+                                              return (
+                                                <div className="ct-cop-vis-bar__row" key={ri}>
+                                                  <div className="ct-cop-vis-bar__top">
+                                                    <span className="ct-cop-vis-bar__lbl">{r.label}</span>
+                                                    <span className="ct-cop-vis-bar__val">{`${val}${unit}`}</span>
+                                                  </div>
+                                                  <div className="ct-cop-vis-bar__track">
+                                                    <div className="ct-cop-vis-bar__fill" style={{ width: `${pct}%` }} />
+                                                  </div>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    if (b.type === "readiness_ring") {
+                                      const score = Math.max(0, Math.min(100, Math.round(Number(b.score || 0))));
+                                      const r = 27;
+                                      const circ = 2 * Math.PI * r;
+                                      const dashOffset = circ * (1 - score / 100);
+                                      const checks = Array.isArray(b.checks) ? b.checks.slice(0, 5) : [];
+                                      return (
+                                        <div className="ct-cop-vis-ring" key={`vis-${bi}`}>
+                                          {b.title ? <div className="ct-cop-vis-head">{b.title}</div> : null}
+                                          <div className="ct-cop-vis-ring__body">
+                                            <svg
+                                              className="ct-cop-vis-ring__svg"
+                                              viewBox="0 0 68 68"
+                                              aria-label={`Readiness score ${score} out of 100`}
+                                            >
+                                              <circle className="ct-cop-vis-ring__track" cx="34" cy="34" r={r} />
+                                              <circle
+                                                className="ct-cop-vis-ring__prog"
+                                                cx="34"
+                                                cy="34"
+                                                r={r}
+                                                strokeDasharray={circ.toFixed(2)}
+                                                strokeDashoffset={dashOffset.toFixed(2)}
+                                              />
+                                              <text className="ct-cop-vis-ring__num" x="34" y="39" textAnchor="middle">
+                                                {score}
+                                              </text>
+                                            </svg>
+                                            <ul className="ct-cop-vis-ring__checks">
+                                              {checks.map((c, ci) => (
+                                                <li key={ci}>
+                                                  <span className="ct-cop-vis-ring__badge">{c.ok ? "OK" : "!"}</span>
+                                                  <span>{c.label}</span>
+                                                </li>
+                                              ))}
+                                            </ul>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    return null;
+                                  })}
+                                </div>
+                              ) : null}
+
+                              {/* Printable Exam Paper & Marking Scheme Card */}
+                              {t.printable_card && t.printable_card.exam_name ? (
+                                <div className="ct-cop-printcard" role="group" aria-label="Printable exam paper">
+                                  <div className="ct-cop-printcard__meta">
+                                    <h4 className="ct-cop-printcard__title">{t.printable_card.exam_name}</h4>
+                                    <span className="ct-cop-printcard__sub">
+                                      {[
+                                        t.printable_card.class_name,
+                                        t.printable_card.subject,
+                                        `${t.printable_card.total_questions || 0} questions`,
+                                        t.printable_card.duration ? `${t.printable_card.duration} min` : "",
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" \u00b7 ")}
+                                    </span>
+                                  </div>
+                                  <div className="ct-cop-printcard__acts">
+                                    <button
+                                      type="button"
+                                      className="ct-cop-btn ct-cop-btn--primary"
+                                      onClick={() => openPrintableExamWindow(t.printable_card!, false)}
+                                    >
+                                      <CopIcon name="print" sm />
+                                      Print / Save PDF (Question Paper)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ct-cop-btn"
+                                      onClick={() => openPrintableExamWindow(t.printable_card!, true)}
+                                    >
+                                      <CopIcon name="print" sm />
+                                      Print Marking Scheme
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : null}
+
+                              {/* Inline Quick-Form Card (input_card) */}
+                              {t.input_card && Array.isArray(t.input_card.fields) && t.input_card.fields.length > 0 ? (
+                                (() => {
+                                  const card = t.input_card!;
+                                  if (t.historical || t.inputCardState === "readonly") {
+                                    const stLbl =
+                                      t.inputCardState === "applied" || t.inputCardState === "done"
+                                        ? "Completed"
+                                        : t.inputCardState === "undone"
+                                        ? "Undone"
+                                        : t.inputCardState === "cancelled"
+                                        ? "Cancelled"
+                                        : "Form";
+                                    return (
+                                      <div className="ct-cop-formcard">
+                                        <div className="ct-cop-formcard__done">
+                                          <span>{t.inputCardMsg || card.title || "Action form"}</span>
+                                          <span className="ct-cop-readonly-pill">{stLbl}</span>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  if (t.inputCardState === "done") {
+                                    const doneHref = safeRelativeHref(t.inputCardHref);
+                                    return (
+                                      <div className="ct-cop-formcard">
+                                        <div className="ct-cop-formcard__done">
+                                          <div className="ct-cop-done__left">
+                                            <span className="ct-cop-done__dot">
+                                              <CopIcon name="check" sm />
+                                            </span>
+                                            <span>{t.inputCardMsg || "Done."}</span>
+                                          </div>
+                                          <div style={{ display: "flex", gap: 6 }}>
+                                            {doneHref ? (
+                                              <Link
+                                                className="ct-cop-btn"
+                                                href={doneHref}
+                                                onClick={(e) => {
+                                                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                                    e.preventDefault();
+                                                    navigateFromCopilot(doneHref);
+                                                  }
+                                                }}
+                                              >
+                                                Open
+                                              </Link>
+                                            ) : null}
+                                            {t.inputCardUndo ? (
+                                              <button
+                                                type="button"
+                                                className="ct-cop-btn"
+                                                onClick={() => void handleSubmitInputCard(t.id, true)}
+                                              >
+                                                <CopIcon name="undo" sm />
+                                                Undo
+                                              </button>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                  if (t.inputCardState === "undone" || t.inputCardState === "cancelled") {
+                                    return (
+                                      <div className="ct-cop-note">
+                                        <span>
+                                          {t.inputCardState === "undone"
+                                            ? t.inputCardMsg || "Action undone."
+                                            : `Cancelled: ${card.title || "form"}`}
+                                        </span>
+                                      </div>
+                                    );
+                                  }
+                                  const vals = t.inputValues || {};
+                                  return (
+                                    <div
+                                      className="ct-cop-formcard"
+                                      role="group"
+                                      aria-label={card.title || "Action details"}
+                                    >
+                                      <div className="ct-cop-formcard__head">
+                                        <h4 className="ct-cop-formcard__title">{card.title || "Complete details"}</h4>
+                                        {card.subtitle ? (
+                                          <p className="ct-cop-formcard__sub">{card.subtitle}</p>
+                                        ) : null}
+                                      </div>
+                                      <div className="ct-cop-formcard__grid">
+                                        {card.fields.map((f, fi) => {
+                                          const fname = String(f.name || "");
+                                          const fval = Object.prototype.hasOwnProperty.call(vals, fname)
+                                            ? vals[fname]
+                                            : f.value != null
+                                            ? String(f.value)
+                                            : "";
+                                          const isFull =
+                                            card.fields.length === 1 || (fi === 0 && card.fields.length % 2 === 1);
+                                          const fieldCls = `ct-cop-formcard__field${
+                                            isFull ? " ct-cop-formcard__field--full" : ""
+                                          }`;
+                                          return (
+                                            <label className={fieldCls} key={`${fname}-${fi}`}>
+                                              <span className="ct-cop-formcard__label">
+                                                {(f.label || fname) + (f.required ? " *" : "")}
+                                              </span>
+                                              {f.type === "select" && Array.isArray(f.options) && f.options.length > 0 ? (
+                                                <select
+                                                  className="ct-cop-formcard__input"
+                                                  value={fval}
+                                                  onChange={(e) => {
+                                                    const nextVal = e.target.value;
+                                                    patchTurn(t.id, (cur) => ({
+                                                      ...cur,
+                                                      inputValues: { ...(cur.inputValues || {}), [fname]: nextVal },
+                                                      inputCardError: "",
+                                                    }));
+                                                  }}
+                                                >
+                                                  <option value="">{`Select ${f.label || fname}`}</option>
+                                                  {f.options.map((opt, oi) => {
+                                                    const ov =
+                                                      typeof opt === "object"
+                                                        ? String(opt.value || opt.label || "")
+                                                        : String(opt);
+                                                    const ol =
+                                                      typeof opt === "object"
+                                                        ? String(opt.label || opt.value || "")
+                                                        : String(opt);
+                                                    return (
+                                                      <option key={`${ov}-${oi}`} value={ov}>
+                                                        {ol}
+                                                      </option>
+                                                    );
+                                                  })}
+                                                </select>
+                                              ) : (
+                                                <input
+                                                  type={f.type === "number" ? "number" : "text"}
+                                                  className="ct-cop-formcard__input"
+                                                  min={f.min}
+                                                  max={f.max}
+                                                  placeholder={f.placeholder || ""}
+                                                  value={fval}
+                                                  onChange={(e) => {
+                                                    const nextVal = e.target.value;
+                                                    patchTurn(t.id, (cur) => ({
+                                                      ...cur,
+                                                      inputValues: { ...(cur.inputValues || {}), [fname]: nextVal },
+                                                      inputCardError: "",
+                                                    }));
+                                                  }}
+                                                />
+                                              )}
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                      {t.inputCardError ? (
+                                        <div className="ct-cop-formcard__err">{t.inputCardError}</div>
+                                      ) : null}
+                                      <div className="ct-cop-formcard__foot">
+                                        <button
+                                          type="button"
+                                          className="ct-cop-btn ct-cop-btn--ghost"
+                                          onClick={() => {
+                                            patchTurn(t.id, (cur) => ({ ...cur, inputCardState: "cancelled" }));
+                                            persistCardState(
+                                              t.messageId,
+                                              "input_card",
+                                              "cancelled",
+                                              0,
+                                              `Cancelled: ${card.title || "form"}`
+                                            );
+                                          }}
+                                        >
+                                          Cancel
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="ct-cop-btn ct-cop-btn--primary"
+                                          disabled={t.inputCardState === "running"}
+                                          onClick={() => void handleSubmitInputCard(t.id, false)}
+                                        >
+                                          <CopIcon name="check" sm />
+                                          {t.inputCardState === "running"
+                                            ? "Running..."
+                                            : card.submit_label || "Confirm"}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()
+                              ) : null}
+
                               {t.question_patch ? (
                                 <QuestionPatchBlock
                                   turn={t}
                                   profile={profile}
+                                  onNavigate={navigateFromCopilot}
                                   onTargetChange={(updater) =>
                                     patchTurn(t.id, (cur) => ({
                                       ...cur,
@@ -3135,7 +4227,16 @@ export function GlobalCopilotDrawer() {
                                         <div className="ct-cop-action" key={aIdx}>
                                           <div className="ct-cop-action__done">
                                             <span className="ct-cop-action__title">{a.title || "Open page"}</span>
-                                            <Link className="ct-cop-btn" href={navHref}>
+                                            <Link
+                                              className="ct-cop-btn"
+                                              href={navHref}
+                                              onClick={(e) => {
+                                                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                                  e.preventDefault();
+                                                  navigateFromCopilot(navHref);
+                                                }
+                                              }}
+                                            >
                                               Open <CopIcon name="arrowRight" sm />
                                             </Link>
                                           </div>
@@ -3173,7 +4274,16 @@ export function GlobalCopilotDrawer() {
                                             </div>
                                             <div style={{ display: "flex", gap: 6 }}>
                                               {doneHref ? (
-                                                <Link className="ct-cop-btn" href={doneHref}>
+                                                <Link
+                                                  className="ct-cop-btn"
+                                                  href={doneHref}
+                                                  onClick={(e) => {
+                                                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                                      e.preventDefault();
+                                                      navigateFromCopilot(doneHref);
+                                                    }
+                                                  }}
+                                                >
                                                   Open
                                                 </Link>
                                               ) : null}
@@ -3263,18 +4373,72 @@ export function GlobalCopilotDrawer() {
                                 </div>
                               ) : null}
 
-                              {isLast
+                              {/* Memory Saved / Deleted Pill with Instant Undo */}
+                              {t.memory_events && t.memory_events.length > 0
+                                ? t.memory_events.map((ev, mi) => {
+                                    if (!ev || !ev.content) return null;
+                                    if (ev.undone) {
+                                      return (
+                                        <div className="ct-cop-mem-pill" key={`mem-${mi}`}>
+                                          <span className="ct-cop-mem-pill__txt">Memory undone.</span>
+                                        </div>
+                                      );
+                                    }
+                                    const prefix =
+                                      ev.type === "deleted" ? "Removed from memory: " : "Saved to memory: ";
+                                    return (
+                                      <div className="ct-cop-mem-pill" key={`mem-${mi}`}>
+                                        <CopIcon name="memory" sm />
+                                        <span className="ct-cop-mem-pill__txt">{prefix + ev.content}</span>
+                                        {ev.type === "saved" && ev.memory_id ? (
+                                          <button
+                                            type="button"
+                                            className="ct-cop-mem-pill__btn"
+                                            onClick={() =>
+                                              void deleteMemoryById(ev.memory_id!, () => {
+                                                patchTurn(t.id, (cur) => ({
+                                                  ...cur,
+                                                  memory_events: (cur.memory_events || []).map((x, xi) =>
+                                                    xi === mi ? { ...x, undone: true } : x
+                                                  ),
+                                                }));
+                                              })
+                                            }
+                                          >
+                                            Undo
+                                          </button>
+                                        ) : null}
+                                        <button
+                                          type="button"
+                                          className="ct-cop-mem-pill__btn"
+                                          onClick={() => {
+                                            setMemOpen(true);
+                                            setHistOpen(false);
+                                            void loadMemories();
+                                          }}
+                                        >
+                                          Manage
+                                        </button>
+                                      </div>
+                                    );
+                                  })
+                                : null}
+
+                              {isLast && !hasPendingInteractiveCard(t)
                                 ? (() => {
-                                    const normF = normalizeTurnFollowups(t.followups, t.followup_mode);
+                                    const hasPost = Array.isArray(t.post_followups) && t.post_followups.length > 0;
+                                    const normF = hasPost
+                                      ? normalizeTurnFollowups(t.post_followups, "cards")
+                                      : normalizeTurnFollowups(t.followups, t.followup_mode);
                                     const items = normF.items;
                                     const mode = normF.mode;
                                     if (mode === "yes_no" && items.length > 0) {
                                       const f0 = items[0];
                                       return (
                                         <>
-                                          {t.closing_question ? (
+                                          {t.closing_question && !hasPost ? (
                                             <p className="ct-cop-closing-q">
-                                              {renderInlineNodes(t.closing_question, `cq-${t.id}`)}
+                                              {renderInlineNodes(t.closing_question, `cq-${t.id}`, navigateFromCopilot)}
                                             </p>
                                           ) : null}
                                           <div className="ct-cop-fup-yesno">
@@ -3294,9 +4458,9 @@ export function GlobalCopilotDrawer() {
                                     }
                                     return (
                                       <>
-                                        {t.closing_question ? (
+                                        {t.closing_question && !hasPost ? (
                                           <p className="ct-cop-closing-q">
-                                            {renderInlineNodes(t.closing_question, `cq-${t.id}`)}
+                                            {renderInlineNodes(t.closing_question, `cq-${t.id}`, navigateFromCopilot)}
                                           </p>
                                         ) : null}
                                         {mode === "cards" && items.length > 0 ? (
@@ -3801,6 +4965,7 @@ export function GlobalCopilotDrawer() {
 function QuestionPatchBlock({
   turn,
   profile,
+  onNavigate,
   onTargetChange,
   onToggleAll,
   onToggleOne,
@@ -3810,6 +4975,7 @@ function QuestionPatchBlock({
 }: {
   turn: CopilotTurn;
   profile: ActorProfile | null;
+  onNavigate?: (href: string) => void;
   onTargetChange: (updater: (prev: TargetChoice) => TargetChoice) => void;
   onToggleAll: (nextAll: boolean) => void;
   onToggleOne: (idx: number, checked: boolean) => void;
@@ -3941,7 +5107,16 @@ function QuestionPatchBlock({
             </div>
             <div style={{ display: "flex", gap: 6 }}>
               {doneHref ? (
-                <Link className="ct-cop-btn" href={doneHref}>
+                <Link
+                  className="ct-cop-btn"
+                  href={doneHref}
+                  onClick={(e) => {
+                    if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                      e.preventDefault();
+                      onNavigate(doneHref);
+                    }
+                  }}
+                >
                   Open
                 </Link>
               ) : null}
@@ -4097,6 +5272,8 @@ function QuestionPatchBlock({
                     : op.category === "answer_fix"
                     ? "Answer fix"
                     : "Edit";
+                const rawQ = op.op === "add" ? (op.question as unknown as Record<string, unknown> | undefined) : undefined;
+                const bloomLvl = String(rawQ?.bloom_level || (op as unknown as Record<string, unknown>)?.bloom_level || "").trim();
                 return (
                   <label className="ct-cop-change" key={idx} data-on={on ? "true" : "false"}>
                     <input
@@ -4113,6 +5290,7 @@ function QuestionPatchBlock({
                           <span className="ct-cop-qtag">#{idx + 1}</span>
                         )}
                         <span className="ct-cop-kind">{kindLbl}</span>
+                        {bloomLvl ? <span className="ct-cop-bloom-pill">{bloomLvl}</span> : null}
                       </span>
                       {op.reason ? (
                         <span className="ct-cop-change__reason">
