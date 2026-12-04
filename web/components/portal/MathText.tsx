@@ -106,6 +106,7 @@ function renderWithKatex(html: string): string {
         displayMode,
         throwOnError: false,
         strict: false,
+        trust: false,
       });
     } catch {
       return expr;

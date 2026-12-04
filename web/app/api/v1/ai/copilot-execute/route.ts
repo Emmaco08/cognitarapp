@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePortalAccess } from "@/lib/portal-auth";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   CopilotBadRequestError,
   CopilotForbiddenError,
@@ -17,6 +18,14 @@ export async function POST(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+
+  const rl = checkRateLimit(`portal-copilot-exec:${session.schoolId}:${session.localId}:${getClientIp(req)}`, 60, 60 * 1000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "rate_limited", message: "Too many Copilot action requests. Wait a moment." },
+      { status: 429 }
+    );
+  }
 
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) {

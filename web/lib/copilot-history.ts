@@ -17,17 +17,31 @@ const MAX_MESSAGES_PER_THREAD = 80;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isSameOriginRequest(req: NextRequest): boolean {
-  const origin = String(req.headers.get("origin") || "").trim();
-  if (!origin) return true;
-  try {
-    const origHost = new URL(origin).host.toLowerCase();
-    const reqHost = String(req.headers.get("x-forwarded-host") || req.headers.get("host") || req.nextUrl.host || "")
-      .trim()
-      .toLowerCase();
-    return Boolean(origHost) && Boolean(reqHost) && origHost === reqHost;
-  } catch {
-    return false;
+  const reqHost = String(req.headers.get("x-forwarded-host") || req.headers.get("host") || req.nextUrl.host || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  if (req.headers.has("origin")) {
+    const origin = String(req.headers.get("origin") || "").trim();
+    if (!origin || origin.toLowerCase() === "null") return false;
+    try {
+      const origHost = new URL(origin).host.toLowerCase();
+      return Boolean(origHost) && Boolean(reqHost) && origHost === reqHost;
+    } catch {
+      return false;
+    }
   }
+  if (req.headers.has("referer")) {
+    const referer = String(req.headers.get("referer") || "").trim();
+    if (!referer) return false;
+    try {
+      const refHost = new URL(referer).host.toLowerCase();
+      return Boolean(refHost) && Boolean(reqHost) && refHost === reqHost;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 function validUuid(raw: unknown): string | null {
@@ -53,7 +67,11 @@ function stripHeavyBase64(obj: unknown): unknown {
   if (obj && typeof obj === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
-      if ((k === "image_data" || k === "data_url" || k === "preview_url") && typeof v === "string" && v.startsWith("data:image/")) {
+      if (
+        (k === "image_data" || k === "data_url" || k === "preview_url") &&
+        typeof v === "string" &&
+        v.trim().toLowerCase().startsWith("data:image/")
+      ) {
         out[k] = "";
       } else if (k === "images" && Array.isArray(v)) {
         out[k] = [];
@@ -63,7 +81,7 @@ function stripHeavyBase64(obj: unknown): unknown {
     }
     return out;
   }
-  if (typeof obj === "string" && obj.startsWith("data:image/") && obj.length > 256) return "";
+  if (typeof obj === "string" && obj.trim().toLowerCase().startsWith("data:image/") && obj.length > 256) return "";
   return obj;
 }
 

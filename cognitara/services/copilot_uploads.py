@@ -18,11 +18,14 @@ import io
 import os
 import re
 import zipfile
+import zlib
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
 from cognitara.services.document_parser import parse_uploaded_file_locally
+
+CopilotUploadError = ValueError
 
 ALLOWED_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 ALLOWED_DOC_EXTS = frozenset({".pdf", ".docx", ".xlsx", ".csv", ".txt"})
@@ -115,35 +118,47 @@ def reencode_clean_image_data_url(raw: bytes, max_dim: int = MAX_IMAGE_DIM) -> s
 
 
 def inspect_office_zip_safety(raw: bytes) -> None:
-    """Enforce magic bytes, zip-bomb ceilings, path-traversal safety, and XXE rejection."""
+    """Enforce magic bytes, real streamed zip-bomb ceilings, path-traversal safety, and XXE rejection."""
     if len(raw) < 4 or raw[:4] not in (b"PK\x03\x04", b"PK\x05\x06"):
-        raise ValueError("Invalid Office document signature. Upload a genuine .docx or .xlsx file.")
+        raise CopilotUploadError("Invalid Office document signature. Upload a genuine .docx or .xlsx file.")
     try:
         with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
             infos = zf.infolist()
             if len(infos) > MAX_ZIP_ENTRIES:
-                raise ValueError("Document archive contains too many entries.")
+                raise CopilotUploadError("Document archive contains too many entries.")
             total_uncompressed = 0
             for info in infos:
                 name = info.filename or ""
                 if name.startswith("/") or name.startswith("\\") or ".." in name.replace("\\", "/").split("/"):
-                    raise ValueError("Unsafe archive path rejected.")
+                    raise CopilotUploadError("Unsafe archive path rejected.")
                 if info.file_size < 0:
-                    raise ValueError("Invalid archive entry size.")
-                total_uncompressed += info.file_size
-                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
-                    raise ValueError("Document expands beyond the 30 MB safety limit.")
+                    raise CopilotUploadError("Invalid archive entry size.")
+                if info.file_size > MAX_ZIP_UNCOMPRESSED_BYTES:
+                    raise CopilotUploadError("Document expands beyond the 30 MB safety limit.")
 
                 low_name = name.lower()
-                if low_name.endswith((".xml", ".rels")):
-                    with zf.open(info, "r") as fp:
-                        chunk = fp.read(MAX_ZIP_ENTRY_READ + 1)
-                    if len(chunk) > MAX_ZIP_ENTRY_READ:
-                        raise ValueError("XML entry inside document is too large.")
-                    if _XXE_RE.search(chunk):
-                        raise ValueError("Unsafe XML directive rejected.")
-    except zipfile.BadZipFile as exc:
-        raise ValueError("Corrupted or invalid Office archive.") from exc
+                is_xml = low_name.endswith((".xml", ".rels"))
+                xml_buf = bytearray() if is_xml else None
+                entry_bytes = 0
+                with zf.open(info, "r") as fp:
+                    while True:
+                        chunk = fp.read(65536)
+                        if not chunk:
+                            break
+                        entry_bytes += len(chunk)
+                        total_uncompressed += len(chunk)
+                        if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                            raise CopilotUploadError("Document expands beyond the 30 MB safety limit.")
+                        if is_xml and xml_buf is not None:
+                            if entry_bytes > MAX_ZIP_ENTRY_READ:
+                                raise CopilotUploadError("XML entry inside document is too large.")
+                            xml_buf.extend(chunk)
+                if is_xml and xml_buf is not None and _XXE_RE.search(bytes(xml_buf)):
+                    raise CopilotUploadError("Unsafe XML directive rejected.")
+    except CopilotUploadError:
+        raise
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError) as exc:
+        raise CopilotUploadError("Corrupted or invalid Office archive.") from exc
 
 
 def validate_data_url_image(data_url: str, *, reencode: bool = False) -> str:
@@ -197,7 +212,7 @@ def validate_and_process_upload(filename: str, raw_bytes: bytes, content_type: s
         clean_imgs: List[str] = []
         for img_url in (parsed.get("images") or [])[:MAX_VISION_IMAGES]:
             try:
-                clean_imgs.append(validate_data_url_image(img_url, reencode=False))
+                clean_imgs.append(validate_data_url_image(img_url, reencode=True))
             except Exception:
                 continue
         return {
@@ -211,8 +226,12 @@ def validate_and_process_upload(filename: str, raw_bytes: bytes, content_type: s
         }
 
     if ext in (".csv", ".txt"):
-        if b"\x00" in raw_bytes[:8192]:
-            raise ValueError("Binary content is not allowed inside CSV or TXT uploads.")
+        if b"\x00" in raw_bytes:
+            raise CopilotUploadError("Binary content is not allowed inside CSV or TXT uploads.")
+        try:
+            raw_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CopilotUploadError("CSV and TXT uploads must be valid UTF-8 text.") from exc
         parsed = parse_uploaded_file_locally(safe_name, raw_bytes)
         return {
             "kind": "document",
@@ -310,7 +329,7 @@ def validate_attachment_payloads(
         for u in raw_imgs:
             if len(all_images) >= MAX_VISION_IMAGES:
                 break
-            clean_u = validate_data_url_image(str(u), reencode=False)
+            clean_u = validate_data_url_image(str(u), reencode=True)
             total_chars += len(clean_u)
             valid_imgs.append(clean_u)
             all_images.append(clean_u)

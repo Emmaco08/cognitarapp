@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, Response, jsonify, request, session, stream_with_context
 
 from cognitara.database.connection import get_db_connection
-from cognitara.services.ai_agent_copilot import run_agent_copilot_stream
+from cognitara.services.ai_agent_copilot import run_agent_copilot_stream, sanitize_copilot_error
 from cognitara.services.copilot_history import (
     append_or_replace_message,
     create_thread,
@@ -46,20 +46,55 @@ from cognitara.services.copilot_uploads import (
 copilot_bp = Blueprint("copilot", __name__)
 
 _WRITE_RATE_BUCKETS: Dict[str, List[float]] = defaultdict(list)
+_MAX_JSON_BODY_BYTES = 12 * 1024 * 1024
+
+
+def _client_ip() -> str:
+    xff = str(request.headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()[:64] or "local"
+    return str(request.remote_addr or "local").strip()[:64] or "local"
 
 
 def _check_same_origin() -> bool:
-    """Reject cross-origin mutating requests when an Origin header is supplied."""
-    origin = str(request.headers.get("Origin") or "").strip()
-    if not origin:
-        return True
+    """Reject cross-origin mutating requests checking Origin first, then Referer, and rejecting Origin: null."""
+    req_host = str(request.headers.get("X-Forwarded-Host") or request.host or "").split(",")[0].strip().lower()
+    if "Origin" in request.headers:
+        origin = str(request.headers.get("Origin") or "").strip()
+        if not origin or origin.lower() == "null":
+            return False
+        try:
+            orig_host = str(urlparse(origin).netloc or "").lower()
+            return bool(orig_host) and bool(req_host) and orig_host == req_host
+        except Exception:
+            return False
+    if "Referer" in request.headers:
+        referer = str(request.headers.get("Referer") or "").strip()
+        if not referer:
+            return False
+        try:
+            ref_host = str(urlparse(referer).netloc or "").lower()
+            return bool(ref_host) and bool(req_host) and ref_host == req_host
+        except Exception:
+            return False
+    return True
+
+
+def _read_bounded_json(max_bytes: int = _MAX_JSON_BODY_BYTES):
+    """Parse JSON body enforcing a strict byte ceiling before decoding."""
+    cl = request.content_length
+    if cl is not None and cl > max_bytes:
+        return None, (jsonify({"ok": False, "error": "payload_too_large", "message": "Request payload exceeds the maximum size limit."}), 413)
+    raw = request.get_data(cache=True, as_text=False) or b""
+    if len(raw) > max_bytes:
+        return None, (jsonify({"ok": False, "error": "payload_too_large", "message": "Request payload exceeds the maximum size limit."}), 413)
+    if not raw.strip():
+        return {}, None
     try:
-        parsed = urlparse(origin)
-        req_host = str(request.host or "").lower()
-        orig_host = str(parsed.netloc or "").lower()
-        return bool(orig_host) and orig_host == req_host
+        parsed = json.loads(raw.decode("utf-8"))
     except Exception:
-        return False
+        return {}, None
+    return (parsed if isinstance(parsed, dict) else {}), None
 
 
 def _allow_rate(bucket_key: str, limit: int, window_sec: int = 60) -> bool:
@@ -147,7 +182,7 @@ def api_copilot_threads():
                 out["profile"] = build_actor_profile(conn, actor)
             return jsonify(out), 200
 
-        if not _allow_rate(f"th_write:{actor.role}:{actor.user_id}", limit=60, window_sec=60):
+        if not _allow_rate(f"th_write:{actor.role}:{actor.user_id}:{_client_ip()}", limit=60, window_sec=60):
             return jsonify({"ok": False, "error": "rate_limited", "message": "Too many thread requests. Wait a moment."}), 429
         body = request.get_json(silent=True) or {}
         title = str(body.get("title") or "").strip()
@@ -173,7 +208,7 @@ def api_copilot_thread_detail(thread_id: str):
                 return jsonify({"ok": False, "error": "not_found", "message": "Conversation not found."}), 404
             return jsonify({"ok": True, "thread": data["thread"], "messages": data["messages"]}), 200
 
-        if not _allow_rate(f"th_write:{actor.role}:{actor.user_id}", limit=60, window_sec=60):
+        if not _allow_rate(f"th_write:{actor.role}:{actor.user_id}:{_client_ip()}", limit=60, window_sec=60):
             return jsonify({"ok": False, "error": "rate_limited", "message": "Too many thread requests. Wait a moment."}), 429
 
         if request.method == "PATCH":
@@ -203,19 +238,28 @@ def api_copilot_feedback():
         actor, err = _require_copilot_actor(conn, check_origin=True)
         if err:
             return err
-        if not _allow_rate(f"fb:{actor.role}:{actor.user_id}", limit=120, window_sec=60):
+        if not _allow_rate(f"fb:{actor.role}:{actor.user_id}:{_client_ip()}", limit=120, window_sec=60):
             return jsonify({"ok": False, "error": "rate_limited", "message": "Too many feedback updates."}), 429
         body = request.get_json(silent=True) or {}
         message_id = str(body.get("message_id") or "").strip()
         if isinstance(body.get("card_state"), dict):
             cs = body["card_state"]
+            raw_idx = cs.get("action_index")
+            if isinstance(raw_idx, bool):
+                return jsonify({"ok": False, "message": "Invalid action_index."}), 400
+            try:
+                action_idx = int(raw_idx) if raw_idx is not None and str(raw_idx).strip() != "" else 0
+            except (TypeError, ValueError):
+                return jsonify({"ok": False, "message": "Invalid action_index."}), 400
+            if action_idx < 0 or action_idx > 20:
+                return jsonify({"ok": False, "message": "Invalid action_index."}), 400
             ok = update_message_card_state(
                 conn,
                 actor,
                 message_id,
                 card_kind="patch" if str(cs.get("card_kind") or "") == "patch" else "action",
                 state=str(cs.get("state") or "").strip().lower(),
-                action_index=int(cs.get("action_index") or 0),
+                action_index=action_idx,
                 message=str(cs.get("message") or ""),
             )
             if not ok:
@@ -243,7 +287,7 @@ def api_copilot_upload():
         actor, err = _require_copilot_actor(conn, check_origin=True)
         if err:
             return err
-        if not _allow_rate(f"upload:{actor.role}:{actor.user_id}", limit=30, window_sec=60):
+        if not _allow_rate(f"upload:{actor.role}:{actor.user_id}:{_client_ip()}", limit=30, window_sec=60):
             return jsonify({"ok": False, "error": "rate_limited", "message": "Too many file uploads. Wait a moment."}), 429
 
         # Mode 1: Multipart file upload (Photo, DOCX, XLSX, CSV, TXT)
@@ -257,10 +301,12 @@ def api_copilot_upload():
             except ValueError as ve:
                 return jsonify({"ok": False, "error": "invalid_upload", "message": str(ve)}), 400
             except Exception as exc:
-                return jsonify({"ok": False, "error": "parse_failed", "message": f"Could not read file: {exc}"}), 400
+                return jsonify({"ok": False, "error": "parse_failed", "message": f"Could not read file: {sanitize_copilot_error(exc)}"}), 400
 
         # Mode 2: JSON payload from client-side vendored pdf.js extractor
-        body = request.get_json(silent=True) or {}
+        body, size_err = _read_bounded_json(_MAX_JSON_BODY_BYTES)
+        if size_err:
+            return size_err
         if body.get("kind") == "pdf" or "page_images" in body or "extracted_text" in body:
             try:
                 att = validate_client_pdf_upload(body)
@@ -287,7 +333,14 @@ def api_copilot_chat():
             pass
         return err
 
-    body = request.get_json(silent=True) or {}
+    if not _allow_rate(f"chat:{actor.role}:{actor.user_id}:{_client_ip()}", limit=120, window_sec=3600):
+        conn.close()
+        return jsonify({"ok": False, "error": "rate_limited", "message": "Hourly Copilot limit reached. Please try again later."}), 429
+
+    body, size_err = _read_bounded_json(_MAX_JSON_BODY_BYTES)
+    if size_err:
+        conn.close()
+        return size_err
     raw_attachments = body.get("attachments")
     try:
         validated_atts = validate_attachment_payloads(raw_attachments)
@@ -357,7 +410,7 @@ def api_copilot_chat():
                         ev["payload"] = _persist_done_payload(ev["payload"])
                     yield json.dumps(ev, ensure_ascii=False) + "\n"
             except Exception as exc:
-                yield json.dumps({"event": "error", "message": str(exc)}, ensure_ascii=False) + "\n"
+                yield json.dumps({"event": "error", "message": sanitize_copilot_error(exc)}, ensure_ascii=False) + "\n"
             finally:
                 try:
                     conn.close()
@@ -405,6 +458,10 @@ def api_copilot_execute():
             pass
         return err
 
+    if not _allow_rate(f"exec:{actor.role}:{actor.user_id}:{_client_ip()}", limit=60, window_sec=60):
+        conn.close()
+        return jsonify({"ok": False, "error": "rate_limited", "message": "Too many action requests. Wait a moment."}), 429
+
     body = request.get_json(silent=True) or {}
     action_type = str(body.get("action_type") or "").strip()
     params = body.get("params") if isinstance(body.get("params"), dict) else {}
@@ -442,7 +499,7 @@ def api_copilot_execute():
     except ValueError as ve:
         return jsonify({"ok": False, "message": str(ve)}), 400
     except Exception as exc:
-        return jsonify({"ok": False, "message": f"Action failed: {str(exc)}"}), 500
+        return jsonify({"ok": False, "message": f"Action failed: {sanitize_copilot_error(exc)}"}), 500
     finally:
         try:
             conn.close()

@@ -52,7 +52,11 @@ def _strip_heavy_base64(obj: Any) -> Any:
     if isinstance(obj, dict):
         out: Dict[str, Any] = {}
         for k, v in obj.items():
-            if k in ("image_data", "images", "data_url", "preview_url") and isinstance(v, str) and v.startswith("data:image/"):
+            if (
+                k in ("image_data", "images", "data_url", "preview_url")
+                and isinstance(v, str)
+                and v.strip().lower().startswith("data:image/")
+            ):
                 out[k] = ""
             elif k == "images" and isinstance(v, list):
                 out[k] = []
@@ -61,7 +65,7 @@ def _strip_heavy_base64(obj: Any) -> Any:
         return out
     if isinstance(obj, list):
         return [_strip_heavy_base64(x) for x in obj]
-    if isinstance(obj, str) and obj.startswith("data:image/") and len(obj) > 256:
+    if isinstance(obj, str) and obj.strip().lower().startswith("data:image/") and len(obj) > 256:
         return ""
     return obj
 

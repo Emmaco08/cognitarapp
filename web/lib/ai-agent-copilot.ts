@@ -16,6 +16,7 @@ import {
   READ_TOOL_CATALOG,
   WRITE_ACTION_CATALOG,
   runSingleAgentStepWithWaterfall,
+  sanitizeCopilotError,
   sanitizeCopilotMarkdown,
 } from "./copilot-agent-prompt";
 import {
@@ -269,7 +270,7 @@ function matchPortalTargetExam(
   let bestScore = 0;
   for (const ex of accessible) {
     const ename = String(ex?.name || "").trim().toLowerCase();
-    const eclass = String(ex?.class || "").trim().toLowerCase();
+    const eclass = String(ex?.class_name || ex?.class || "").trim().toLowerCase();
     let score = 0;
     if (ename && lowMsg.includes(ename)) {
       score += ename.length + 10;
@@ -379,13 +380,13 @@ export async function* runPortalAgentCopilot(params: {
       if (aiRes.ok && aiRes.questions.length) {
         extracted = aiRes.questions as unknown as Array<Record<string, unknown>>;
         usedMode = "ai";
-        usedProvider = aiRes.provider || "ai";
+        usedProvider = "ai";
       } else if (!extracted.length) {
         yield {
           event: "done",
           payload: {
             ok: false,
-            message: aiRes.errors?.[0] || "Could not extract questions from that upload.",
+            message: sanitizeCopilotError(aiRes.errors?.[0] || "Could not extract questions from that upload."),
           },
         };
         return;
@@ -455,6 +456,7 @@ export async function* runPortalAgentCopilot(params: {
           target_section_id: targetMeta.section_id,
           exam_name: targetMeta.exam_name,
           section_name: targetMeta.section_name,
+          provider: usedProvider,
           provider_label: "",
         },
         proposed_actions: [],
@@ -480,6 +482,8 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: [],
           question_patch: {
             ...det,
+            provider: "local",
+            provider_label: "",
             target_mode: "staged",
             target_exam_id: ctx.exam_id ?? null,
             target_section_id: activeSecId ?? null,
@@ -513,6 +517,8 @@ export async function* runPortalAgentCopilot(params: {
             tool_trace: [],
             question_patch: {
               ...det,
+              provider: "local",
+              provider_label: "",
               target_mode: "live",
               target_exam_id: loaded.data.exam_id,
               target_section_id: loaded.data.section_id,
@@ -548,7 +554,7 @@ export async function* runPortalAgentCopilot(params: {
         message: cleanMsg,
         toolObservations,
         images: round === 0 ? attImages : undefined,
-        attachmentText: round === 0 ? attText : undefined,
+        attachmentText: attText || undefined,
       });
     } catch (err: any) {
       const fb = await tryLocalPortalFallback(params.actor, cleanMsg, ctx);
@@ -560,13 +566,13 @@ export async function* runPortalAgentCopilot(params: {
         event: "done",
         payload: {
           ok: false,
-          message: `Copilot could not reach an AI provider right now (${String(err?.message || "unavailable")}).`,
+          message: `Copilot could not reach CogniTara AI right now (${sanitizeCopilotError(err?.message || "unavailable")}).`,
         },
       };
       return;
     }
 
-    lastProvider = llmOut.provider;
+    lastProvider = "ai";
     const step = llmOut.step;
 
     if (step.type === "tool_calls" && round < MAX_TOOL_ROUNDS) {
@@ -645,7 +651,7 @@ export async function* runPortalAgentCopilot(params: {
             event: "done",
             payload: {
               ok: false,
-              message: wf.errors.join("; ") || "Question Copilot could not process this request.",
+              message: sanitizeCopilotError(wf.errors.join("; ") || "Question Copilot could not process this request."),
             },
           };
           return;
@@ -653,18 +659,21 @@ export async function* runPortalAgentCopilot(params: {
         qRes = wf.data;
       }
 
+      const { model: _omitModel, ...qResNoModel } = qRes as unknown as Record<string, unknown>;
+      const qProv = qRes.mode === "local" ? "local" : "ai";
       yield {
         event: "done",
         payload: {
           ok: true,
           mode: qRes.mode,
-          provider: qRes.provider,
+          provider: qProv,
           provider_label: "",
           reply_markdown: sanitizeCopilotMarkdown(qRes.summary || "Prepared your question changes."),
           closing_question: "",
           tool_trace: toolTrace,
           question_patch: {
-            ...qRes,
+            ...qResNoModel,
+            provider: qProv,
             provider_label: "",
             target_mode: tMode,
             target_exam_id: targetExamId,

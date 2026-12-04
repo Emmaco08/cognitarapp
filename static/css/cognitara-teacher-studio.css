@@ -3442,6 +3442,9 @@ html[data-theme="dark"] .ct-cop-ambient__grain {
   background: var(--cop-well);
   color: var(--cop-ink);
 }
+.ct-cop-tbtn--speak {
+  margin-left: auto;
+}
 .ct-cop-tbtn--speak[data-speaking="true"] {
   background: var(--cop-cta);
   color: var(--cop-cta-ink);

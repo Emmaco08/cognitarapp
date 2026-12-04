@@ -16,11 +16,14 @@ import { ensureV290Schema, getPlatformSettings } from "@/lib/platform";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { buildProviderPoolFromSettings } from "@/lib/ai-question-parser";
-import { AgentRole, runSingleAgentStepWithWaterfall } from "@/lib/copilot-agent-prompt";
+import { AgentRole, runSingleAgentStepWithWaterfall, sanitizeCopilotError } from "@/lib/copilot-agent-prompt";
+import { isSameOriginRequest } from "@/lib/copilot-history";
 import { sanitizeRelayedActorProfile, validateDataUrlImage } from "@/lib/copilot-uploads";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const MAX_RELAY_BODY_BYTES = 2_500_000;
 
 // In-memory per-turn sub-step ledger so a single user turn with up to 3 tool rounds + 1 final
 // consumes only 1 rate-limit credit instead of 4.
@@ -136,10 +139,30 @@ async function loadSchoolByok(schoolId: string | null) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!isSameOriginRequest(req)) {
+      return NextResponse.json({ ok: false, error: "forbidden", message: "Cross-origin Copilot request blocked." }, { status: 403 });
+    }
     const caller = await resolveCallerContext(req);
     if (!caller.ok) return caller.response;
 
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const contentLen = Number(req.headers.get("content-length") || 0);
+    if (Number.isFinite(contentLen) && contentLen > MAX_RELAY_BODY_BYTES) {
+      return NextResponse.json({ ok: false, error: "payload_too_large", message: "Request exceeds the 2.5 MB relay size limit." }, { status: 413 });
+    }
+    const rawBody = await req.text().catch(() => null);
+    if (rawBody === null) {
+      return NextResponse.json({ ok: false, message: "Invalid request payload." }, { status: 400 });
+    }
+    if (Buffer.byteLength(rawBody, "utf8") > MAX_RELAY_BODY_BYTES) {
+      return NextResponse.json({ ok: false, error: "payload_too_large", message: "Request exceeds the 2.5 MB relay size limit." }, { status: 413 });
+    }
+    let body: Record<string, unknown> | null = null;
+    try {
+      const parsed = JSON.parse(rawBody);
+      body = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      body = null;
+    }
     if (!body) {
       return NextResponse.json({ ok: false, message: "Invalid JSON payload." }, { status: 400 });
     }
@@ -174,10 +197,10 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "invalid_image", message: chk.error }, { status: 400 });
         }
         totalImgBytes += chk.dataUrl.length;
-        if (totalImgBytes > 2_500_000) {
+        if (totalImgBytes > MAX_RELAY_BODY_BYTES) {
           return NextResponse.json(
             { ok: false, error: "payload_too_large", message: "Attached images exceed the 2.5 MB relay limit." },
-            { status: 400 }
+            { status: 413 }
           );
         }
         validatedImages.push(chk.dataUrl);
@@ -225,14 +248,13 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      provider: out.provider,
+      provider: "ai",
       provider_label: "",
-      model: out.model,
       step: out.step,
     });
   } catch (err: any) {
     return NextResponse.json(
-      { ok: false, message: String(err?.message || "Copilot relay failed.") },
+      { ok: false, message: sanitizeCopilotError(err?.message || "Copilot relay failed.") },
       { status: 502 }
     );
   }

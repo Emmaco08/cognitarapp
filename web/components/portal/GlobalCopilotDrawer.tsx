@@ -57,6 +57,7 @@ interface TargetChoice {
   newClass: string;
   newDuration: string;
   newSubject: string;
+  userEdited?: boolean;
 }
 
 interface PendingAttachment {
@@ -537,7 +538,7 @@ async function parseFileForCopilotOnline(file: File): Promise<PendingAttachment>
     };
   }
 
-  const allowedExt = /\.(pdf|docx|xlsx|csv|txt|rtf)$/i.test(lower);
+  const allowedExt = /\.(pdf|docx|xlsx|csv|txt)$/i.test(lower);
   if (!allowedExt) {
     throw new Error(`Unsupported file "${name}". Use PNG, JPG, WEBP, PDF, DOCX, XLSX, CSV, or TXT.`);
   }
@@ -1168,7 +1169,24 @@ export function GlobalCopilotDrawer() {
       if (res.ok && data?.ok) {
         setThreads(Array.isArray(data.threads) ? (data.threads as HistoryThreadItem[]) : []);
         if (data.profile) {
-          setProfile(data.profile as ActorProfile);
+          const loadedProfile = data.profile as ActorProfile;
+          setProfile(loadedProfile);
+          if (loadedProfile.accessible_exams && loadedProfile.accessible_exams.length > 0) {
+            setTurns((prev) =>
+              prev.map((t) => {
+                if (
+                  t.question_patch &&
+                  t.patchState === "pending" &&
+                  t.targetChoice &&
+                  !t.targetChoice.userEdited &&
+                  t.targetChoice.examId === "__new__"
+                ) {
+                  return { ...t, targetChoice: buildDefaultTargetChoice(t.question_patch, loadedProfile) };
+                }
+                return t;
+              })
+            );
+          }
         }
       }
     } catch {
@@ -2573,9 +2591,12 @@ export function GlobalCopilotDrawer() {
                                   onTargetChange={(updater) =>
                                     patchTurn(t.id, (cur) => ({
                                       ...cur,
-                                      targetChoice: updater(
-                                        cur.targetChoice || buildDefaultTargetChoice(cur.question_patch, profile)
-                                      ),
+                                      targetChoice: {
+                                        ...updater(
+                                          cur.targetChoice || buildDefaultTargetChoice(cur.question_patch, profile)
+                                        ),
+                                        userEdited: true,
+                                      },
                                     }))
                                   }
                                   onToggleAll={(nextAll) =>

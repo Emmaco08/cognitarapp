@@ -365,6 +365,7 @@
               { left: "\\[", right: "\\]", display: true },
             ],
             throwOnError: false,
+            trust: false,
           });
         } catch (e) {}
       }
@@ -837,6 +838,12 @@
         if (data.profile) {
           state.profile = data.profile;
           state.profileLoaded = true;
+          (state.turns || []).forEach(function (t) {
+            if (t && t.question_patch && t.patchState === "pending" && t.targetChoice && !t.targetChoice.userEdited && t.targetChoice.examId === "__new__") {
+              t.targetChoice = null;
+              ensureTargetSelection(t);
+            }
+          });
         }
       }
     } catch (e) {} finally {
@@ -1294,6 +1301,7 @@
       newClass: defaultClass,
       newDuration: "45",
       newSubject: defaultSubj,
+      userEdited: false,
     };
   }
 
@@ -2203,6 +2211,22 @@
         }
         showToast(turn.doneMsg, "ok");
         renderPane(false);
+        var targetSecId = Number((exData && exData.section_id) || (tc && tc.sectionId) || 0);
+        var matchedLiveBinding = null;
+        if (targetSecId > 0) {
+          for (var p2i = state.pageBindings.length - 1; p2i >= 0; p2i--) {
+            if (Number(state.pageBindings[p2i].sectionId) === targetSecId && typeof state.pageBindings[p2i].onApplied === "function") {
+              matchedLiveBinding = state.pageBindings[p2i];
+              break;
+            }
+          }
+        }
+        if (matchedLiveBinding) {
+          var freshP2 = await window.fetch("/teacher/exam_section/" + targetSecId + "/questions_json").then(function (r) { return r.json(); }).catch(function () { return null; });
+          matchedLiveBinding.onApplied((freshP2 && freshP2.questions) || [], exData);
+        } else if (window.CTPjax && typeof window.CTPjax.refresh === "function") {
+          window.CTPjax.refresh();
+        }
         return;
       } catch (err) {
         turn.patchState = isUndo ? "applied" : "pending";
@@ -2446,12 +2470,14 @@
       ensureTargetSelection(tTgt);
       var field = tgt.getAttribute("data-cop-target");
       if (field === "exam") {
+        tTgt.targetChoice.userEdited = true;
         tTgt.targetChoice.examId = tgt.value;
         var exams = (state.profile && state.profile.accessible_exams) || [];
         var ex = exams.find(function (x) { return String(x.id) === tgt.value; });
         tTgt.targetChoice.sectionId = ex && ex.sections && ex.sections[0] ? String(ex.sections[0].id) : "";
         renderPane(false);
       } else if (field === "section") {
+        tTgt.targetChoice.userEdited = true;
         tTgt.targetChoice.sectionId = tgt.value;
       }
       return;
@@ -2460,6 +2486,7 @@
     if (newSel) {
       var tNew = findTurn(newSel.getAttribute("data-turn"));
       if (tNew && tNew.targetChoice && newSel.getAttribute("data-cop-new") === "class") {
+        tNew.targetChoice.userEdited = true;
         tNew.targetChoice.newClass = newSel.value;
       }
     }
@@ -2471,6 +2498,7 @@
     var t = findTurn(inp.getAttribute("data-turn"));
     if (!t || !t.targetChoice) return;
     var k = inp.getAttribute("data-cop-new");
+    t.targetChoice.userEdited = true;
     if (k === "name") t.targetChoice.newName = inp.value;
     else if (k === "class") t.targetChoice.newClass = inp.value;
     else if (k === "duration") t.targetChoice.newDuration = inp.value;

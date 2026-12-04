@@ -142,11 +142,12 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
       rawKind === "image" || rawKind === "pdf" ? rawKind : "document";
     const filename = sanitizeFilename(obj.filename);
     const rawText = String(obj.extracted_text || "").trim();
-    if (rawText.length > maxTotalBytes) {
+    const rawTextBytes = Buffer.byteLength(rawText, "utf8");
+    if (rawTextBytes > maxTotalBytes || totalBytes + rawTextBytes > maxTotalBytes) {
       return { ok: false, error: "Attachment payload exceeds the maximum size limit." };
     }
     const extractedText = rawText.slice(0, MAX_EXTRACTED_TEXT_CHARS);
-    totalBytes += Buffer.byteLength(extractedText, "utf8");
+    totalBytes += rawTextBytes;
 
     const rawImgs = Array.isArray(obj.images) ? obj.images : [];
     const validImgs: string[] = [];
@@ -250,12 +251,15 @@ export function sanitizeRelayedActorProfile(raw: unknown): Record<string, unknow
     first_name: String(p.first_name || "").trim().slice(0, 40),
     school_name: String(p.school_name || "").trim().slice(0, 100),
     current_term: String(p.current_term || "").trim().slice(0, 40),
-    current_session: String(p.current_session || "").trim().slice(0, 40),
+    academic_session: String(p.academic_session || p.current_session || "").trim().slice(0, 40),
     assigned_classes: strList(p.assigned_classes, 16),
     form_class: String(p.form_class || "").trim().slice(0, 40),
     subjects: strList(p.subjects, 16),
     exam_count: Math.max(0, Math.min(10000, Number(p.exam_count || 0) || 0)),
     active_exam_count: Math.max(0, Math.min(10000, Number(p.active_exam_count || 0) || 0)),
-    pending_approvals: Math.max(0, Math.min(10000, Number(p.pending_approvals || 0) || 0)),
+    pending_approvals_count: Math.max(
+      0,
+      Math.min(10000, Number(p.pending_approvals_count ?? p.pending_approvals ?? 0) || 0)
+    ),
   };
 }

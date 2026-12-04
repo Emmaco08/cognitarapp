@@ -69,6 +69,66 @@ export class CopilotBadRequestError extends Error {
   status = 400;
 }
 
+const EPHEMERAL_UNDO_SECRET = crypto.randomBytes(32);
+const UNDO_TTL_SECONDS = 1800;
+
+function getUndoHmacSecret(): Buffer {
+  const envSecret =
+    process.env.PORTAL_SESSION_SECRET ||
+    process.env.SESSION_SECRET ||
+    process.env.ADMIN_API_KEY ||
+    process.env.SECRET_KEY ||
+    "";
+  return envSecret ? Buffer.from(envSecret, "utf8") : EPHEMERAL_UNDO_SECRET;
+}
+
+function signInsertUndoPayload(
+  actor: PortalActor,
+  examId: number,
+  insertedIds: number[],
+  createdExamId: number | null,
+  createdSectionId: number | null
+): Record<string, unknown> {
+  const exp = Math.floor(Date.now() / 1000) + UNDO_TTL_SECONDS;
+  const idsCsv = insertedIds.map((x) => String(Math.trunc(x))).join(",");
+  const msg = `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${exp}`;
+  const sig = crypto.createHmac("sha256", getUndoHmacSecret()).update(msg, "utf8").digest("hex");
+  return {
+    exam_id: examId,
+    inserted_ids: insertedIds,
+    created_exam_id: createdExamId,
+    created_section_id: createdSectionId,
+    undo_exp: exp,
+    undo_sig: sig,
+  };
+}
+
+function verifyInsertUndoPayload(
+  actor: PortalActor,
+  examId: number,
+  insertedIds: number[],
+  createdExamId: number | null,
+  up: Record<string, unknown>
+): void {
+  const rawSig = String(up.undo_sig || "").trim();
+  const rawExp = up.undo_exp;
+  if (!rawSig || rawExp === undefined || rawExp === null || typeof rawExp === "boolean") {
+    throw new CopilotForbiddenError("Invalid or missing undo signature.");
+  }
+  const exp = Number(rawExp);
+  if (!Number.isInteger(exp) || exp < Math.floor(Date.now() / 1000)) {
+    throw new CopilotForbiddenError("This undo token has expired.");
+  }
+  const idsCsv = insertedIds.map((x) => String(Math.trunc(x))).join(",");
+  const msg = `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${exp}`;
+  const expected = crypto.createHmac("sha256", getUndoHmacSecret()).update(msg, "utf8").digest("hex");
+  const sigBuf = Buffer.from(rawSig, "utf8");
+  const expBuf = Buffer.from(expected, "utf8");
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    throw new CopilotForbiddenError("Invalid or tampered undo token.");
+  }
+}
+
 /**
  * Pure RBAC predicate (Spec Section 6.3):
  *   - Admin: always allowed.
@@ -1590,9 +1650,16 @@ export async function executePortalWriteAction(
     if (undo) {
       const eid = requirePositiveInt(undoPayload.exam_id, "exam_id");
       const ex = await resolvePortalExamForActor(actor, eid);
-      const prevDur = requirePositiveInt(undoPayload.prev_duration ?? ex.duration ?? 30, "prev_duration");
-      const prevCalc = String(undoPayload.prev_calculator_type || ex.calculator_type || "none").toLowerCase();
-      const prevWarn = requirePositiveInt(undoPayload.prev_max_warnings ?? ex.max_warnings ?? 5, "prev_max_warnings");
+      const curCalcRaw = String(ex.calculator_type || "none").trim().toLowerCase();
+      const curCalc = ["none", "simple", "advanced"].includes(curCalcRaw) ? curCalcRaw : "none";
+      const rawDur = Number(undoPayload.prev_duration ?? ex.duration ?? 30);
+      const prevDur = Math.max(5, Math.min(360, Number.isFinite(rawDur) ? Math.round(rawDur) : Number(ex.duration || 30)));
+      let prevCalc = String(undoPayload.prev_calculator_type || curCalc).trim().toLowerCase();
+      if (prevCalc === "basic") prevCalc = "simple";
+      if (prevCalc === "scientific") prevCalc = "advanced";
+      if (!["none", "simple", "advanced"].includes(prevCalc)) prevCalc = curCalc;
+      const rawWarn = Number(undoPayload.prev_max_warnings ?? ex.max_warnings ?? 5);
+      const prevWarn = Math.max(1, Math.min(20, Number.isFinite(rawWarn) ? Math.round(rawWarn) : Number(ex.max_warnings || 5)));
       await sql`
         UPDATE portal_exams
         SET duration = ${prevDur}, calculator_type = ${prevCalc}, max_warnings = ${prevWarn}, updated_at = NOW()
@@ -1634,9 +1701,30 @@ export async function executePortalWriteAction(
   if (actionType === "insert_questions_to_exam") {
     if (undo) {
       const rawIds = Array.isArray(undoPayload.inserted_ids) ? undoPayload.inserted_ids : [];
-      const ids = rawIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0);
+      if (rawIds.length > 100) {
+        throw new CopilotBadRequestError("Undo payload exceeds the 100-question batch limit.");
+      }
+      const ids = rawIds
+        .filter((x) => typeof x !== "boolean")
+        .map((x) => Number(x))
+        .filter((n) => Number.isInteger(n) && n > 0);
       const eid = requirePositiveInt(undoPayload.exam_id || undoPayload.created_exam_id, "exam_id");
+      const rawCreatedEid = undoPayload.created_exam_id;
+      const createdEid =
+        rawCreatedEid !== undefined && rawCreatedEid !== null && rawCreatedEid !== "" && Number(rawCreatedEid) !== 0
+          ? requirePositiveInt(rawCreatedEid, "created_exam_id")
+          : null;
+
+      // Verify server-signed HMAC undo token binding school, actor, exam, created_exam_id, and exact inserted_ids
+      verifyInsertUndoPayload(actor, eid, ids, createdEid, undoPayload);
+
       const ex = await resolvePortalExamForActor(actor, eid);
+      if (actor.role === "teacher" && createdEid !== null && createdEid === eid) {
+        if (ex.teacher_local_id === null || ex.teacher_local_id === undefined || Number(ex.teacher_local_id) !== actor.localId) {
+          throw new CopilotForbiddenError("Teachers can only undo exams they created themselves.");
+        }
+      }
+
       if (ids.length) {
         await sql`
           DELETE FROM portal_questions
@@ -1646,8 +1734,7 @@ export async function executePortalWriteAction(
         `;
       }
       let removedExam = false;
-      const createdEid = Number(undoPayload.created_exam_id || 0);
-      if (createdEid > 0 && createdEid === eid) {
+      if (createdEid !== null && createdEid === eid) {
         const [attCnt, qCnt] = await Promise.all([
           sql`SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`,
           sql`SELECT COUNT(*)::int AS cnt FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`,
@@ -1671,6 +1758,41 @@ export async function executePortalWriteAction(
     const rawQs = Array.isArray(params.questions) ? params.questions : [];
     if (!rawQs.length) throw new CopilotBadRequestError("Provide at least one question to insert.");
     if (rawQs.length > 100) throw new CopilotBadRequestError("You can insert at most 100 questions in a single batch.");
+
+    // Pre-validate and normalize ALL questions BEFORE creating any exam or section
+    const normalizedQs: Array<{
+      question: string;
+      option1: string;
+      option2: string;
+      option3: string;
+      option4: string;
+      answer: string;
+      explanation: string;
+      image_data: string;
+    }> = [];
+    for (const raw of rawQs.slice(0, 100)) {
+      if (!raw || typeof raw !== "object") continue;
+      const item = raw as Record<string, unknown>;
+      const qText = String(item.question || "").trim().slice(0, 4000);
+      const o1 = String(item.option1 || "").trim().slice(0, 1000);
+      const o2 = String(item.option2 || "").trim().slice(0, 1000);
+      const o3 = String(item.option3 || "").trim().slice(0, 1000);
+      const o4 = String(item.option4 || "").trim().slice(0, 1000);
+      if (!qText || !o1 || !o2) continue;
+      normalizedQs.push({
+        question: qText,
+        option1: o1,
+        option2: o2,
+        option3: o3,
+        option4: o4,
+        answer: resolveCanonicalAnswer(item.answer, o1, o2, o3, o4),
+        explanation: String(item.explanation || "").trim().slice(0, 2000),
+        image_data: sanitizePortalImageData(item.image_data),
+      });
+    }
+    if (!normalizedQs.length) {
+      throw new CopilotBadRequestError("No valid questions with a stem and at least 2 options were provided.");
+    }
 
     let eid = 0;
     let secId = 0;
@@ -1725,82 +1847,54 @@ export async function executePortalWriteAction(
       }
     }
 
-    const maxQ = await sql`
-      SELECT GREATEST(500000, COALESCE(MAX(local_id), 500000))::int AS max_id,
-             COALESCE(MAX(display_order), 0)::int AS max_ord
-      FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid
-    `;
-    let nextQid = Number(maxQ[0]?.max_id || 500000);
-    let nextOrd = Number(maxQ[0]?.max_ord || 0);
+    let insertedIds: number[] = [];
+    try {
+      const maxQ = await sql`
+        SELECT GREATEST(500000, COALESCE(MAX(local_id), 500000))::int AS max_id,
+               COALESCE(MAX(display_order), 0)::int AS max_ord
+        FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid
+      `;
+      let nextQid = Number(maxQ[0]?.max_id || 500000);
+      let nextOrd = Number(maxQ[0]?.max_ord || 0);
 
-    const prepared: Array<{
-      local_id: number;
-      section_local_id: number;
-      question: string;
-      option1: string;
-      option2: string;
-      option3: string;
-      option4: string;
-      answer: string;
-      explanation: string;
-      image_data: string;
-      display_order: number;
-      mandatory: boolean;
-    }> = [];
-
-    for (const raw of rawQs.slice(0, 100)) {
-      if (!raw || typeof raw !== "object") continue;
-      const item = raw as Record<string, unknown>;
-      const qText = String(item.question || "").trim().slice(0, 4000);
-      const o1 = String(item.option1 || "").trim().slice(0, 1000);
-      const o2 = String(item.option2 || "").trim().slice(0, 1000);
-      const o3 = String(item.option3 || "").trim().slice(0, 1000);
-      const o4 = String(item.option4 || "").trim().slice(0, 1000);
-      if (!qText || !o1 || !o2) continue;
-      const ans = resolveCanonicalAnswer(item.answer, o1, o2, o3, o4);
-      const exp = String(item.explanation || "").trim().slice(0, 2000);
-      const img = sanitizePortalImageData(item.image_data);
-      nextQid += 1;
-      nextOrd += 1;
-      prepared.push({
-        local_id: nextQid,
-        section_local_id: secId,
-        question: qText,
-        option1: o1,
-        option2: o2,
-        option3: o3,
-        option4: o4,
-        answer: ans,
-        explanation: exp,
-        image_data: img,
-        display_order: nextOrd,
-        mandatory: false,
+      const prepared = normalizedQs.map((item) => {
+        nextQid += 1;
+        nextOrd += 1;
+        return {
+          local_id: nextQid,
+          section_local_id: secId,
+          ...item,
+          display_order: nextOrd,
+          mandatory: false,
+        };
       });
-    }
 
-    if (!prepared.length) {
-      throw new CopilotBadRequestError("No valid questions with a stem and at least 2 options were provided.");
-    }
-
-    await sql`
-      INSERT INTO portal_questions (
-        school_id, local_id, exam_local_id, section_local_id,
-        question, option1, option2, option3, option4,
-        answer, explanation, image_data, display_order, mandatory, created_online, updated_at
-      )
-      SELECT
-        ${actor.schoolId}::uuid, x.local_id, ${eid}, x.section_local_id,
-        x.question, x.option1, x.option2, x.option3, x.option4,
-        x.answer, x.explanation, x.image_data, x.display_order, x.mandatory, TRUE, NOW()
-      FROM jsonb_to_recordset(${JSON.stringify(prepared)}::jsonb)
-        AS x(
-          local_id int, section_local_id int, question text,
-          option1 text, option2 text, option3 text, option4 text,
-          answer text, explanation text, image_data text, display_order int, mandatory boolean
+      await sql`
+        INSERT INTO portal_questions (
+          school_id, local_id, exam_local_id, section_local_id,
+          question, option1, option2, option3, option4,
+          answer, explanation, image_data, display_order, mandatory, created_online, updated_at
         )
-    `;
+        SELECT
+          ${actor.schoolId}::uuid, x.local_id, ${eid}, x.section_local_id,
+          x.question, x.option1, x.option2, x.option3, x.option4,
+          x.answer, x.explanation, x.image_data, x.display_order, x.mandatory, TRUE, NOW()
+        FROM jsonb_to_recordset(${JSON.stringify(prepared)}::jsonb)
+          AS x(
+            local_id int, section_local_id int, question text,
+            option1 text, option2 text, option3 text, option4 text,
+            answer text, explanation text, image_data text, display_order int, mandatory boolean
+          )
+      `;
+      insertedIds = prepared.map((p) => p.local_id);
+    } catch (insertErr) {
+      if (createdExamId !== null) {
+        await sql`DELETE FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${createdExamId}`.catch(() => {});
+        await sql`DELETE FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${createdExamId}`.catch(() => {});
+      }
+      throw insertErr;
+    }
 
-    const insertedIds = prepared.map((p) => p.local_id);
     await audit(`Inserted ${insertedIds.length} question(s) into '${examName}' (#${eid})`);
     const href = actor.role === "admin" ? `/admin/exams-management` : `/teacher/exam/${eid}/questions`;
     return {
@@ -1812,12 +1906,7 @@ export async function executePortalWriteAction(
       message: createdExamId
         ? `Created '${examName}' and added ${insertedIds.length} question(s).`
         : `Added ${insertedIds.length} question(s) to '${examName}'.`,
-      undo_payload: {
-        exam_id: eid,
-        inserted_ids: insertedIds,
-        created_exam_id: createdExamId,
-        created_section_id: createdSectionId,
-      },
+      undo_payload: signInsertUndoPayload(actor, eid, insertedIds, createdExamId, createdSectionId),
       refresh_hint: "questions",
     };
   }
