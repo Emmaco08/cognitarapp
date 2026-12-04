@@ -38,8 +38,8 @@ MAX_ZIP_UNCOMPRESSED_BYTES = 30 * 1024 * 1024
 MAX_ZIP_ENTRY_READ = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 MAX_IMAGE_DIM = 1400
-MAX_ATTACHMENTS = 4
-MAX_VISION_IMAGES = 3
+MAX_ATTACHMENTS = 5
+MAX_VISION_IMAGES = 5
 MAX_EXTRACTED_TEXT_CHARS = 24000
 
 _DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
@@ -381,13 +381,50 @@ def validate_attachment_payloads(
             "image_count": len(valid_imgs),
         })
 
+    deduped_local = deduplicate_extracted_questions(local_questions)
     return {
         "attachments": attachments,
         "images": all_images[:MAX_VISION_IMAGES],
         "combined_text": "\n\n".join(text_parts)[:MAX_EXTRACTED_TEXT_CHARS],
-        "local_questions": local_questions[:100],
+        "local_questions": deduped_local[:100],
         "meta": meta,
     }
+
+
+def _normalize_stem_key(text: str) -> str:
+    s = str(text or "").strip().lower()
+    s = re.sub(r"^(?:q(?:uestion)?\s*)?\d+\s*[.):\-]\s*", "", s)
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    return s
+
+
+def _question_completeness_score(q: Dict[str, Any]) -> Tuple[int, int, int]:
+    opts = sum(1 for k in ("option1", "option2", "option3", "option4") if str(q.get(k) or "").strip())
+    has_ans = 1 if str(q.get("answer") or "").strip() else 0
+    stem_len = len(str(q.get("question") or "").strip())
+    return (opts, has_ans, stem_len)
+
+
+def deduplicate_extracted_questions(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Collapse overlapping extracted questions across multiple photos, keeping the fuller stem+options copy."""
+    if not isinstance(questions, list):
+        return []
+    ordered: List[Dict[str, Any]] = []
+    index_by_key: Dict[str, int] = {}
+    for item in questions:
+        if not isinstance(item, dict):
+            continue
+        key = _normalize_stem_key(str(item.get("question") or ""))
+        if not key:
+            continue
+        if key in index_by_key:
+            pos = index_by_key[key]
+            if _question_completeness_score(item) > _question_completeness_score(ordered[pos]):
+                ordered[pos] = item
+        else:
+            index_by_key[key] = len(ordered)
+            ordered.append(item)
+    return ordered
 
 
 def is_question_import_intent(message: str, attachments: List[Dict[str, Any]]) -> bool:

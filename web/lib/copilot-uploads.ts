@@ -40,8 +40,8 @@ export type ValidateAttachmentsResult =
       error: string;
     };
 
-const MAX_ATTACHMENTS = 4;
-const MAX_VISION_IMAGES = 3;
+export const MAX_ATTACHMENTS = 5;
+export const MAX_VISION_IMAGES = 5;
 const MAX_SINGLE_IMAGE_BYTES = 2_400_000;
 const MAX_EXTRACTED_TEXT_CHARS = 24000;
 const DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i;
@@ -212,14 +212,58 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
     });
   }
 
+  const dedupedLocal = deduplicateExtractedQuestions(localQuestions);
   return {
     ok: true,
     attachments,
     images: allImages.slice(0, MAX_VISION_IMAGES),
     combinedText: textParts.join("\n\n").slice(0, MAX_EXTRACTED_TEXT_CHARS),
-    localQuestions: localQuestions.slice(0, 100),
+    localQuestions: dedupedLocal.slice(0, 100),
     meta,
   };
+}
+
+function normalizeStemKey(text: unknown): string {
+  return String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:q(?:uestion)?\s*)?\d+\s*[.):\-]\s*/, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function questionCompleteness(q: Record<string, unknown>): [number, number, number] {
+  const opts = ["option1", "option2", "option3", "option4"].filter((k) => String(q[k] || "").trim().length > 0).length;
+  const hasAns = String(q.answer || "").trim().length > 0 ? 1 : 0;
+  const stemLen = String(q.question || "").trim().length;
+  return [opts, hasAns, stemLen];
+}
+
+function isBetterQuestion(a: [number, number, number], b: [number, number, number]): boolean {
+  if (a[0] !== b[0]) return a[0] > b[0];
+  if (a[1] !== b[1]) return a[1] > b[1];
+  return a[2] > b[2];
+}
+
+export function deduplicateExtractedQuestions(questions: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  if (!Array.isArray(questions)) return [];
+  const ordered: Array<Record<string, unknown>> = [];
+  const idxByKey = new Map<string, number>();
+  for (const item of questions) {
+    if (!item || typeof item !== "object") continue;
+    const key = normalizeStemKey(item.question);
+    if (!key) continue;
+    const prevIdx = idxByKey.get(key);
+    if (prevIdx !== undefined) {
+      if (isBetterQuestion(questionCompleteness(item), questionCompleteness(ordered[prevIdx]))) {
+        ordered[prevIdx] = item;
+      }
+    } else {
+      idxByKey.set(key, ordered.length);
+      ordered.push(item);
+    }
+  }
+  return ordered;
 }
 
 export function isQuestionImportIntent(message: string, attachments: ValidatedAttachment[]): boolean {

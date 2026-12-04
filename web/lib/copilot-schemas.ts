@@ -457,6 +457,34 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
     description: "Admin-only: reads the school's active grading scale rules and available presets (WAEC 9-Point, Standard A-F, IGCSE).",
     parameters: { type: "object", properties: {} },
   },
+  generate_stem_diagram: {
+    roles: ["admin", "teacher"],
+    label: "Drawing monochrome STEM diagram...",
+    description:
+      "Generates a deterministic monochrome 720x440 STEM diagram preview (coordinate_graph, geometry_triangle, geometry_circle, venn_diagram, number_line, supply_demand, bar_histogram, circuit_series_parallel) that can be attached to any question as a crisp PNG.",
+    parameters: {
+      type: "object",
+      properties: {
+        diagram_type: {
+          type: "string",
+          enum: [
+            "coordinate_graph",
+            "geometry_triangle",
+            "geometry_circle",
+            "venn_diagram",
+            "number_line",
+            "supply_demand",
+            "bar_histogram",
+            "circuit_series_parallel",
+          ],
+          description: "Diagram family to render.",
+        },
+        title: { type: "string", description: "Diagram title/caption." },
+        spec: { type: "object", description: "Structured numeric/label parameters for the diagram." },
+      },
+      required: ["diagram_type", "title"],
+    },
+  },
 };
 
 export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
@@ -800,6 +828,13 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
       "Admin-only: switch the school's active grading scale to a preset ('waec'|'standard_af'|'igcse') or contiguous 0-100 custom rules. Applies to future attempts only.",
     params_doc:
       "{preset?: 'waec'|'standard_af'|'igcse', scheme_name?: str, rules?: [{grade_label, min_percentage, max_percentage, remark?, grade_point?}]}",
+  },
+  attach_question_diagram: {
+    roles: ["admin", "teacher"],
+    reversible: true,
+    cautionary: false,
+    description: "Attach a PNG STEM diagram (<= 350 KB, PNG-only storage; raw SVG rejected) to an existing exam question with full Undo.",
+    params_doc: "{exam_id?: int, exam_name?: str, question_id: int, image_data?: str, diagram_type?: str, title?: str, spec?: dict}",
   },
   execute_plan: {
     roles: ["admin", "teacher"],

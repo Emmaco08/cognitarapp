@@ -1120,6 +1120,25 @@ def run_v2_read_tool(
             "presets": list(GRADING_SCALE_PRESETS.keys()),
         }
 
+    if tool_name == "generate_stem_diagram":
+        from cognitara.services.copilot_diagrams import render_stem_diagram_svg
+
+        dtype = str(params.get("diagram_type") or "coordinate_graph").strip()
+        title = str(params.get("title") or "STEM Diagram").strip()[:90]
+        spec = params.get("spec") if isinstance(params.get("spec"), dict) else {}
+        rendered = render_stem_diagram_svg(dtype, title, spec)
+        rendered["visual_blocks"] = [
+            {
+                "type": "diagram_preview",
+                "title": rendered["title"],
+                "caption": rendered["caption"],
+                "diagram_type": rendered["diagram_type"],
+                "svg": rendered["svg"],
+                "spec": rendered["spec"],
+            }
+        ]
+        return rendered
+
     return None
 
 
@@ -3105,6 +3124,93 @@ def execute_v2_write_action(
             "refresh_hint": "settings",
         }
 
+    if action_type == "attach_question_diagram":
+        import os as _os
+        import uuid as _uuid
+        from cognitara.services.copilot_diagrams import render_stem_diagram_png_data_uri, validate_png_data_uri
+
+        def _images_dir() -> str:
+            env_dir = str(_os.environ.get("COGNITARA_STATIC_IMAGES_DIR") or "").strip()
+            if env_dir:
+                return env_dir
+            return _os.path.join(_os.getcwd(), "static", "images")
+
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, undo_payload)
+            eid = _require_int(undo_payload.get("exam_id"), "exam_id")
+            qid = _require_int(undo_payload.get("question_id"), "question_id")
+            prev_img = str(undo_payload.get("prev_image") or "")
+            created_fname = str(undo_payload.get("created_filename") or "")
+            _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            q_cols = _table_columns(conn, "questions")
+            if "image" in q_cols:
+                conn.execute("UPDATE questions SET image = ? WHERE id = ? AND exam_id = ?", (prev_img, qid, eid))
+            if created_fname and created_fname.startswith("copilot_diag_") and created_fname.endswith(".png"):
+                try:
+                    fpath = _os.path.join(_images_dir(), _os.path.basename(created_fname))
+                    if _os.path.isfile(fpath):
+                        _os.remove(fpath)
+                except Exception:
+                    pass
+            _write_audit(conn, actor, f"Undid diagram attachment on question #{qid} in exam #{eid}")
+            conn.commit()
+            return {"ok": True, "message": f"Restored previous image on question #{qid}.", "refresh_hint": "questions"}
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        ename = str(ex.get("name") or f"Exam #{eid}")
+        qid = _require_int(params.get("question_id"), "question_id")
+        q_cols = _table_columns(conn, "questions")
+        img_col_sel = ", COALESCE(image, '') AS image" if "image" in q_cols else ", '' AS image"
+        qrow = conn.execute(f"SELECT id{img_col_sel} FROM questions WHERE id = ? AND exam_id = ?", (qid, eid)).fetchone()
+        if not qrow:
+            raise ValueError(f"Question #{qid} does not belong to '{ename}'.")
+        prev_img = str(qrow["image"] or "")
+
+        raw_img = str(params.get("image_data") or "").strip()
+        if raw_img:
+            png_bytes = validate_png_data_uri(raw_img)
+            clean_data_uri = raw_img
+        elif params.get("diagram_type"):
+            clean_data_uri = render_stem_diagram_png_data_uri(
+                str(params.get("diagram_type") or "coordinate_graph"),
+                str(params.get("title") or "STEM Diagram"),
+                params.get("spec") if isinstance(params.get("spec"), dict) else {},
+            )
+            png_bytes = validate_png_data_uri(clean_data_uri)
+        else:
+            raise ValueError("Provide a PNG image_data URI or a diagram_type/spec to attach.")
+
+        img_dir = _images_dir()
+        _os.makedirs(img_dir, exist_ok=True)
+        fname = f"copilot_diag_{_uuid.uuid4().hex[:12]}.png"
+        fpath = _os.path.join(img_dir, fname)
+        with open(fpath, "wb") as fh:
+            fh.write(png_bytes)
+
+        if "image" in q_cols:
+            conn.execute("UPDATE questions SET image = ? WHERE id = ? AND exam_id = ?", (fname, qid, eid))
+        if "image_data" in q_cols:
+            conn.execute("UPDATE questions SET image_data = ? WHERE id = ? AND exam_id = ?", (clean_data_uri, qid, eid))
+
+        _write_audit(conn, actor, f"Attached PNG STEM diagram '{fname}' to question #{qid} in '{ename}'")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": ename,
+            "question_id": qid,
+            "image_filename": fname,
+            "message": f"Attached PNG diagram to question #{qid} in '{ename}'.",
+            "undo_payload": sign_copilot_undo_payload(
+                secret,
+                actor,
+                action_type,
+                {"exam_id": eid, "question_id": qid, "prev_image": prev_img, "created_filename": fname},
+            ),
+            "refresh_hint": "questions",
+        }
+
     return None
 
 
@@ -3490,6 +3596,24 @@ def validate_staged_action_params(
         if not ok_r:
             raise ValueError(err_r)
         details.extend([f"Scale: {sname} ({len(clean_r)} contiguous tiers)", "Policy: Future attempts only (completed scores preserved)"])
+
+    elif action_type == "attach_question_diagram":
+        from cognitara.services.copilot_diagrams import validate_png_data_uri
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
+        eid = int(ex["id"])
+        qid = _require_int(p.get("question_id"), "question_id")
+        qrow = conn.execute("SELECT id FROM questions WHERE id = ? AND exam_id = ?", (qid, eid)).fetchone()
+        if not qrow:
+            raise ValueError(f"Question #{qid} does not belong to '{ex['name']}'.")
+        if str(p.get("image_data") or "").strip():
+            validate_png_data_uri(p.get("image_data"))
+        elif not str(p.get("diagram_type") or "").strip():
+            raise ValueError("Provide a PNG image_data URI or diagram_type to attach.")
+        p["exam_id"] = eid
+        p["exam_name"] = str(ex["name"])
+        p["question_id"] = qid
+        details.extend([f"Exam: {ex['name']}", f"Question: #{qid}", "Format: Monochrome PNG (<= 350 KB)"])
 
     return p, details
 

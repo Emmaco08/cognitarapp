@@ -19,6 +19,7 @@ import {
   validateGradingRulesContiguous,
 } from "./copilot-schemas";
 import { consumePortalUndoSnapshot, savePortalUndoSnapshot } from "./copilot-memory";
+import { renderStemDiagramSvg, validatePngDataUri } from "./copilot-diagrams";
 import {
   runPortalClassRemediationPlan,
   runPortalExamIntegrityForensics,
@@ -342,6 +343,7 @@ const V2_READ_TOOL_NAMES = new Set([
   "search_question_bank",
   "analyze_syllabus_coverage",
   "get_grading_scales",
+  "generate_stem_diagram",
 ]);
 
 export async function runPortalV2ReadTool(
@@ -995,6 +997,26 @@ export async function runPortalV2ReadTool(
     };
   }
 
+  if (toolName === "generate_stem_diagram") {
+    const dtype = String(args.diagram_type || "coordinate_graph").trim();
+    const title = String(args.title || "STEM Diagram").trim().slice(0, 90);
+    const spec = args.spec && typeof args.spec === "object" && !Array.isArray(args.spec) ? (args.spec as Record<string, unknown>) : {};
+    const rendered = renderStemDiagramSvg(dtype, title, spec);
+    return {
+      ...rendered,
+      visual_blocks: [
+        {
+          type: "diagram_preview",
+          title: rendered.title,
+          caption: rendered.caption,
+          diagram_type: rendered.diagram_type,
+          svg: rendered.svg,
+          spec: rendered.spec,
+        },
+      ],
+    };
+  }
+
   return null;
 }
 
@@ -1085,6 +1107,7 @@ const V2_WRITE_ACTION_NAMES = new Set([
   "move_questions_between_sections",
   "delete_exam_questions",
   "update_grading_scale",
+  "attach_question_diagram",
 ]);
 
 export async function executePortalV2WriteAction(
@@ -2806,6 +2829,57 @@ export async function executePortalV2WriteAction(
     };
   }
 
+  if (actionType === "attach_question_diagram") {
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      const qid = h.requirePositiveInt(undoPayload.question_id, "question_id");
+      const snapId = String(undoPayload.snapshot_id || "").trim();
+      await h.resolvePortalExamForActor(actor, eid);
+      const snap = snapId ? await consumePortalUndoSnapshot(actor, snapId, actionType) : null;
+      const prevImageData = String((snap as any)?.prev_image_data || "");
+      await sql`
+        UPDATE portal_questions SET image_data = ${prevImageData}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}
+      `;
+      await h.audit(`Undid diagram attachment on question #${qid} in exam #${eid}`);
+      return { ok: true, message: `Restored previous image on question #${qid}.`, refresh_hint: "questions" };
+    }
+
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const ename = String(ex.name || `Exam #${eid}`);
+    const qid = h.requirePositiveInt(params.question_id, "question_id");
+    const qRows = (await sql`
+      SELECT local_id, COALESCE(image_data, '') AS image_data FROM portal_questions
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid} LIMIT 1
+    `) as Array<Record<string, any>>;
+    if (!qRows.length) throw new h.BadRequestError(`Question #${qid} does not belong to '${ename}'.`);
+    const prevImageData = String(qRows[0].image_data || "");
+
+    let cleanPng: string;
+    try {
+      cleanPng = validatePngDataUri(params.image_data);
+    } catch (e: any) {
+      throw new h.BadRequestError(e?.message || "Valid PNG image_data (<= 350 KB) is required.");
+    }
+    const snapId = await savePortalUndoSnapshot(actor, actionType, { prev_image_data: prevImageData });
+    await sql`
+      UPDATE portal_questions SET image_data = ${cleanPng}, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}
+    `;
+    await h.audit(`Attached PNG STEM diagram to question #${qid} in '${ename}'`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: ename,
+      question_id: qid,
+      message: `Attached PNG diagram to question #${qid} in '${ename}'.`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, { exam_id: eid, question_id: qid, snapshot_id: snapId }),
+      refresh_hint: "questions",
+    };
+  }
+
   return null;
 }
 
@@ -3242,6 +3316,23 @@ export async function validatePortalV2StagedAction(
     const val = validateGradingRulesContiguous(rawRules);
     if (!val.ok) throw new h.BadRequestError(val.message);
     details.push(`Scale: ${sname} (${val.rules.length} contiguous tiers)`, "Policy: Future attempts only (completed scores preserved)");
+  } else if (actionType === "attach_question_diagram") {
+    const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name);
+    const eid = Number(ex.local_id);
+    const qid = h.requirePositiveInt(p.question_id, "question_id");
+    if (String(p.image_data || "").trim()) {
+      try {
+        validatePngDataUri(p.image_data);
+      } catch (e: any) {
+        throw new h.BadRequestError(e?.message || "Invalid PNG diagram payload.");
+      }
+    } else if (!String(p.diagram_type || "").trim()) {
+      throw new h.BadRequestError("Provide a PNG image_data URI or diagram_type to attach.");
+    }
+    p.exam_id = eid;
+    p.exam_name = String(ex.name);
+    p.question_id = qid;
+    details.push(`Exam: ${ex.name}`, `Question: #${qid}`, "Format: Monochrome PNG (<= 350 KB)");
   }
 
   return { params: p, details };

@@ -792,15 +792,85 @@ async function runTask4Checks() {
   console.log("EVAL_COPILOT_V217_TASK4_OK");
 }
 
+async function runTask5Checks() {
+  const { renderStemDiagramSvg, validatePngDataUri } = await import("../lib/copilot-diagrams");
+  const { MAX_ATTACHMENTS, deduplicateExtractedQuestions, validateOnlineAttachments } = await import("../lib/copilot-uploads");
+
+  // 1. All 6 diagram types render clean 720x440 monochrome SVG
+  const cases: Array<[string, string, Record<string, unknown>]> = [
+    ["coordinate_graph", "Linear Graph y = 2x + 1", { points: [[-2, -3], [0, 1], [2, 5]] }],
+    ["geometry_triangle", "Right Triangle ABC", { vertices: ["A", "B", "C"], sides: ["3 cm", "4 cm", "5 cm"], right_angle: true }],
+    ["geometry_circle", "Circle Chord AB", { radius_label: "r = 7 cm", show_chord: true }],
+    ["venn_diagram", "Physics vs Chemistry", { set_a: "Physics", set_b: "Chemistry", only_a: "12", both: "8", only_b: "10" }],
+    ["number_line", "Inequality -2 <= x < 4", { min: -5, max: 5, from: -2, to: 4, from_closed: true, to_closed: false }],
+    ["supply_demand", "Market Equilibrium", { eq_price: "N500", eq_qty: "120 units" }],
+  ];
+  for (const [dtype, title, spec] of cases) {
+    const out = renderStemDiagramSvg(dtype, title, spec);
+    assert.equal(out.diagram_type, dtype);
+    assert.equal(out.width, 720);
+    assert.equal(out.height, 440);
+    assert.ok(out.svg.startsWith("<svg") && out.svg.endsWith("</svg>"));
+    assert.ok(!out.svg.toLowerCase().includes("<script"));
+  }
+
+  // 2. XSS escaping in labels & title
+  const xssOut = renderStemDiagramSvg("geometry_triangle", '<script>alert(1)</script>', {
+    vertices: ['A" onload="alert(1)', "B<img src=x>", "C"],
+  });
+  assert.ok(!xssOut.svg.toLowerCase().includes("<script"));
+  assert.ok(!xssOut.svg.toLowerCase().includes('onload="alert'));
+  assert.ok(xssOut.svg.includes("&lt;script&gt;"));
+
+  // 3. PNG-only storage validation: rejects SVG & oversized >350 KB, accepts genuine PNG
+  const svgUri = "data:image/svg+xml;base64," + Buffer.from("<svg></svg>").toString("base64");
+  assert.throws(() => validatePngDataUri(svgUri), /svg|png/i);
+  const bigPng = "data:image/png;base64," + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(370_000)]).toString("base64");
+  assert.throws(() => validatePngDataUri(bigPng), /350/);
+  const tinyPngBuf = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+    0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  ]);
+  const tinyPngUri = "data:image/png;base64," + tinyPngBuf.toString("base64");
+  assert.ok(validatePngDataUri(tinyPngUri).startsWith("data:image/png;base64,"));
+
+  // 4. 5-photo batch upload & cross-photo stem deduplication
+  assert.equal(MAX_ATTACHMENTS, 5);
+  const five = Array.from({ length: 5 }, (_, i) => ({
+    kind: "image",
+    filename: `p${i + 1}.png`,
+    images: [tinyPngUri],
+    extracted_text: `Page ${i + 1}`,
+  }));
+  const r5 = validateOnlineAttachments(five);
+  assert.equal(r5.ok, true);
+  if (r5.ok) assert.equal(r5.images.length, 5);
+  const r6 = validateOnlineAttachments([...five, { kind: "image", filename: "p6.png", images: [tinyPngUri] }]);
+  assert.equal(r6.ok, false);
+
+  const deduped = deduplicateExtractedQuestions([
+    { question: "1. What is the SI unit of force?", option1: "Newton", option2: "Joule", option3: "", option4: "", answer: "" },
+    { question: "Q1) What is the SI unit of force?", option1: "Newton", option2: "Joule", option3: "Watt", option4: "Pascal", answer: "A" },
+    { question: "2. State Ohm's law.", option1: "V = IR", option2: "F = ma", option3: "P = IV", option4: "E = mc^2", answer: "A" },
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].option4, "Pascal");
+  assert.equal(deduped[0].answer, "A");
+
+  console.log("EVAL_COPILOT_V217_TASK5_OK");
+}
+
 (async () => {
   await runTask1Checks();
   await runTask2Checks();
   await runTask3Checks();
   await runTask4Checks();
+  await runTask5Checks();
 })().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
 
 
 
