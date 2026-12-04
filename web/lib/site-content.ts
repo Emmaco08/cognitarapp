@@ -15,6 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.13.0",
+    date: "December 4, 2026",
+    title: "Peak Gemini-Grade CogniTara Copilot (Chat History, Photo & File Question Import, Personalization & Security Hardening)",
+    summary:
+      "CogniTara Copilot reaches its peak across both Offline Studio and the Online Cloud Portal: living monochrome Gemini-style ambient background, server-persisted Chat History with search and pinning, photo and document uploads to add questions directly to any exam or create a new exam inline, deep teacher and admin personalization, Gemini-style follow-ups and reply toolbar, zero third-party vendor branding, and defense-in-depth security hardening.",
+    newItems: [
+      "Server-persisted Gemini-style Chat History sidebar with live search, pinned threads, date groups (Pinned, Today, Previous 7 days, Older), auto-generated titles, inline rename, delete, and read-only historical action cards.",
+      "Multimodal photo and document uploads directly from the + composer menu, drag-and-drop, or clipboard paste (PNG, JPG, WEBP, PDF, DOCX, XLSX, CSV, TXT): extract questions straight into an existing exam section or create a new exam inline with atomic 1-click Undo, or ask Vision and document questions.",
+      "Living monochrome Gemini-style drifting 3-lobe ambient background with reactive thinking swell and calm conversation state, plus progressive streaming text reveal, Gemini-style closing questions with right-aligned quick-reply pills, and a per-reply toolbar (thumbs up/down, regenerate, copy, export .md/.csv, Read Aloud).",
+      "Deep server-side personalization (greeting by name/honorific, school, term/session, assigned classes, form class, subjects, exam counts, pending approvals) plus new compare_classes analytics and update_exam_settings with Undo.",
+    ],
+    improvedItems: [
+      "Removed all third-party AI vendor badges and names from UI, responses, payloads, and error messages so Copilot stays 100% CogniTara-branded.",
+      "Defense-in-depth security hardening: HMAC-signed expiring Undo tokens with strict teacher ownership checks, cryptographic nonce-fenced prompt-injection isolation for profile/context/tool/upload data, streamed ZIP decompression and XXE/polyglot/EXIF-stripping upload fortress, Same-Origin Origin+Referer enforcement, IP-keyed rate limits, and KaTeX trust: false.",
+      "Ships as a small delta update with unchanged Python runtime ABI (py311-v2).",
+    ],
+    fixedItems: [
+      "Eliminated the mobile horizontal gray scrollbar seam above the composer and tightened floating menu borders and contrast across Light and Dark themes.",
+      "Fixed broken-JSON and trailing-brace leaks in AI replies with single-pass LaTeX-safe recovery and clean fallbacks.",
+    ],
+  },
+  {
     version: "v2.12.1",
     date: "December 3, 2026",
     title: "Copilot Motion Refresh (New Spark Emblem, Animated Greeting, Mobile-Ready Tables)",
