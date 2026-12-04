@@ -53,8 +53,8 @@ async function runTests() {
   };
 
   await check("Task 1 TS schemas & role filtering match Python 1-to-1", () => {
-    assert.equal(Object.keys(READ_TOOL_SCHEMAS).length, 21);
-    assert.equal(Object.keys(WRITE_ACTION_SCHEMAS).length, 32);
+    assert.equal(Object.keys(READ_TOOL_SCHEMAS).length, 27);
+    assert.equal(Object.keys(WRITE_ACTION_SCHEMAS).length, 41);
     assert.ok(ADMIN_ONLY_CAPABILITY_SUMMARY.length >= 5);
     const tTools = new Set(buildOpenAiTools("teacher").map((t: any) => t.function.name));
     const aTools = new Set(buildOpenAiTools("admin").map((t: any) => t.function.name));
@@ -495,7 +495,9 @@ async function runTask4Tests(
     assert.equal(doneGen.question_patch?.target_exam_id, 11);
     assert.equal(doneGen.question_patch?.ops?.length, 1);
     assert.equal(doneGen.question_patch?.ops?.[0]?.op, "add");
-    assert.ok(doneGen.followups.length >= 1 && doneGen.followups.length <= 2);
+    // v2.16.0: pending question review cards suppress follow-ups until Applied
+    assert.equal(doneGen.followup_mode, "none");
+    assert.equal(doneGen.followups.length, 0);
 
     // 5. v2.15.0 Task 2: Upload with anaphoric prompt resolves recently created exam from history
     const doneUpload = await collect(

@@ -24,6 +24,7 @@ import {
   runSingleAgentStepWithWaterfall,
   sanitizeCopilotError,
   sanitizeCopilotMarkdown,
+  shouldIncludeExplanations,
 } from "./copilot-agent-prompt";
 import {
   READ_TOOL_SCHEMAS,
@@ -91,7 +92,9 @@ async function loadSectionQuestionsForDelegate(
   actor: PortalActor,
   examId?: number,
   sectionId?: number,
-  examName?: string
+  examName?: string,
+  sectionName?: string,
+  workingState?: Record<string, unknown> | null
 ): Promise<{
   data?: {
     exam_id: number;
@@ -103,77 +106,98 @@ async function loadSectionQuestionsForDelegate(
   error?: string;
 }> {
   const sql = getSql();
+  const ws = workingState && typeof workingState === "object" ? workingState : {};
   let targetExam: Record<string, any>;
-  let targetSec: Record<string, any>;
+  let targetSecs: Array<Record<string, any>> = [];
+  const resolvedExamId = examId || (Number(ws.active_exam_id || 0) > 0 ? Number(ws.active_exam_id) : undefined);
+  const resolvedExamName = String(examName || "").trim() || String(ws.active_exam_name || "").trim() || undefined;
+  const wantedSecName = String(sectionName || "").trim().toLowerCase();
 
   if (sectionId) {
     const sRows = (await sql`
-      SELECT local_id, exam_local_id, section_name
+      SELECT local_id, exam_local_id, section_name, active
       FROM portal_exam_sections
       WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sectionId}
       LIMIT 1
     `) as Array<Record<string, any>>;
     if (!sRows.length) return { error: `Section #${sectionId} was not found.` };
-    targetSec = sRows[0];
+    targetSecs = [sRows[0]];
     try {
-      targetExam = await resolvePortalExamForActor(actor, Number(targetSec.exam_local_id));
+      targetExam = await resolvePortalExamForActor(actor, Number(sRows[0].exam_local_id));
     } catch (err: any) {
       return { error: String(err?.message || "Permission denied.") };
     }
   } else {
     try {
-      targetExam = await resolvePortalExamForActor(actor, examId, examName);
+      targetExam = await resolvePortalExamForActor(actor, resolvedExamId, resolvedExamName);
     } catch (err: any) {
       return { error: String(err?.message || "Exam not found.") };
     }
     const secs = (await sql`
-      SELECT local_id, exam_local_id, section_name
+      SELECT local_id, exam_local_id, section_name, active
       FROM portal_exam_sections
       WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${Number(targetExam.local_id)}
       ORDER BY section_order ASC, local_id ASC
     `) as Array<Record<string, any>>;
     if (!secs.length) return { error: `Exam '${targetExam.name}' has no sections yet.` };
-    if (secs.length > 1) {
-      const names = secs.slice(0, 6).map((s) => String(s.section_name)).join(", ");
-      return { error: `'${targetExam.name}' has multiple sections (${names}). Which section should I edit?` };
+    if (wantedSecName) {
+      let matched = secs.filter((s) => String(s.section_name || "").trim().toLowerCase() === wantedSecName);
+      if (!matched.length) {
+        matched = secs.filter((s) => String(s.section_name || "").trim().toLowerCase().includes(wantedSecName));
+      }
+      if (!matched.length) {
+        const names = secs.slice(0, 6).map((s) => String(s.section_name)).join(", ");
+        return { error: `Could not find section '${sectionName}' in '${targetExam.name}' (available: ${names}).` };
+      }
+      targetSecs = [matched[0]];
+    } else {
+      const activeSecs = secs.filter((s) => s.active !== false);
+      targetSecs = activeSecs.length ? activeSecs : secs;
     }
-    targetSec = secs[0];
   }
 
-  const qRows = (await sql`
-    SELECT local_id, question, option1, option2, option3, option4, answer, explanation, mandatory, image_data
-    FROM portal_questions
-    WHERE school_id = ${actor.schoolId}::uuid AND section_local_id = ${Number(targetSec.local_id)}
-    ORDER BY display_order ASC, local_id ASC
-  `) as Array<Record<string, any>>;
+  const questions: Array<Record<string, unknown>> = [];
+  for (const sec of targetSecs) {
+    if (questions.length >= 120) break;
+    const qRows = (await sql`
+      SELECT local_id, question, option1, option2, option3, option4, answer, explanation, mandatory, image_data
+      FROM portal_questions
+      WHERE school_id = ${actor.schoolId}::uuid AND section_local_id = ${Number(sec.local_id)}
+      ORDER BY display_order ASC, local_id ASC
+    `) as Array<Record<string, any>>;
+    for (const r of qRows) {
+      if (questions.length >= 120) break;
+      const o1 = String(r.option1 || "");
+      const o2 = String(r.option2 || "");
+      const o3 = String(r.option3 || "");
+      const o4 = String(r.option4 || "");
+      questions.push({
+        index: questions.length + 1,
+        id: Number(r.local_id),
+        section_id: Number(sec.local_id),
+        section: String(sec.section_name || "Section A"),
+        question: String(r.question || ""),
+        option1: o1,
+        option2: o2,
+        option3: o3,
+        option4: o4,
+        answer: resolveStoredAnswerLetter(String(r.answer || ""), o1, o2, o3, o4),
+        explanation: String(r.explanation || ""),
+        mandatory: Boolean(r.mandatory),
+        has_image: Boolean(r.image_data),
+      });
+    }
+  }
 
-  const questions = qRows.map((r, i) => {
-    const o1 = String(r.option1 || "");
-    const o2 = String(r.option2 || "");
-    const o3 = String(r.option3 || "");
-    const o4 = String(r.option4 || "");
-    return {
-      index: i + 1,
-      id: Number(r.local_id),
-      section: String(targetSec.section_name || "Section A"),
-      question: String(r.question || ""),
-      option1: o1,
-      option2: o2,
-      option3: o3,
-      option4: o4,
-      answer: resolveStoredAnswerLetter(String(r.answer || ""), o1, o2, o3, o4),
-      explanation: String(r.explanation || ""),
-      mandatory: Boolean(r.mandatory),
-      has_image: Boolean(r.image_data),
-    };
-  });
-
+  const primarySec = targetSecs[0];
+  const secLabel =
+    targetSecs.length === 1 ? String(primarySec.section_name || "Section A") : `All ${targetSecs.length} sections`;
   return {
     data: {
       exam_id: Number(targetExam.local_id),
       exam_name: String(targetExam.name || ""),
-      section_id: Number(targetSec.local_id),
-      section_name: String(targetSec.section_name || "Section A"),
+      section_id: Number(primarySec.local_id),
+      section_name: secLabel,
       questions,
     },
   };
@@ -310,6 +334,27 @@ function synthesizeFallbackReply(params: {
     if (lastGood.tool === "get_school_overview") {
       const base = `In your current scope, there are **${Number(r.approved_students || 0)}** approved student(s), **${Number(r.total_exams || 0)}** exam(s) (${Number(r.active_exams || 0)} active), and **${Number(r.live_in_progress_attempts || 0)}** live attempt(s).`;
       return r.scope_note ? `${base}\n\n${r.scope_note}` : base;
+    }
+    if (lastGood.tool === "get_exam_questions") {
+      const ename = String(r.exam_name || "this exam");
+      const totalQ = Number(r.total_questions || (Array.isArray(r.questions) ? r.questions.length : 0));
+      return `**${ename}** currently contains **${totalQ}** question(s). Tell me if you want to audit answers, remove explanations, or print the question paper.`;
+    }
+    if (lastGood.tool === "get_exam_readiness_audit") {
+      const ename = String(r.exam_name || "this exam");
+      const score = Number(r.score || 0);
+      return `Readiness audit for **${ename}**: score **${score}/100** (${r.ready ? "ready to launch" : "needs attention before launching"}).`;
+    }
+    if (lastGood.tool === "get_exam_results_summary") {
+      const ename = String(r.exam_name || "this exam");
+      const att = Number(r.total_attempts ?? r.completed_attempts ?? 0);
+      const avg = r.average_percentage ?? r.avg_percentage ?? 0;
+      return `Results summary for **${ename}**: **${att}** attempt(s) with an average score of **${avg}%**.`;
+    }
+    if (lastGood.tool === "get_exam_item_doctor") {
+      const ename = String(r.exam_name || "this exam");
+      const summ = (r.summary || {}) as Record<string, any>;
+      return `Item Doctor analyzed **${Number(summ.items_analyzed || 0)}** item(s) in **${ename}**: **${Number(summ.broken_items || 0)}** flagged for review and **${Number(summ.dead_distractor_items || 0)}** with dead distractors.`;
     }
   }
   return "I checked your available school data, but need a little more detail to finish. Tell me the specific exam, class, or student you want to work on.";
@@ -851,10 +896,13 @@ export async function* runPortalAgentCopilot(params: {
     exam_id?: number;
     exam_name?: string;
     section_id?: number;
+    include_explanations?: boolean;
+    bloom_split?: Record<string, number> | null;
     instructions?: string;
   }) => {
     const topic = String(spec.topic || cleanMsg).trim().slice(0, 300);
     const count = Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
+    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, []);
     const genRes = await genQuestionsFn({
       pool: params.pool,
       topic,
@@ -863,6 +911,8 @@ export async function* runPortalAgentCopilot(params: {
       subject: spec.subject || "",
       difficulty: spec.difficulty || "mixed",
       instructions: spec.instructions || "",
+      includeExplanations: incExp,
+      bloomSplit: spec.bloom_split || null,
     });
     if (!genRes.ok || !genRes.questions.length) {
       return {
@@ -880,9 +930,8 @@ export async function* runPortalAgentCopilot(params: {
       params.history
     );
     const tMode = stagedQs.length ? "staged" : "live";
-    const ops = genRes.questions.slice(0, 25).map((q) => ({
-      op: "add",
-      question: {
+    const ops = genRes.questions.slice(0, 25).map((q: any) => {
+      const qObj: Record<string, unknown> = {
         section: String(q.section || targetMeta.section_name || "Section A"),
         question: String(q.question || "").trim(),
         option1: String(q.option1 || "").trim(),
@@ -890,10 +939,14 @@ export async function* runPortalAgentCopilot(params: {
         option3: String(q.option3 || "").trim(),
         option4: String(q.option4 || "").trim(),
         answer: q.answer === "B" || q.answer === "C" || q.answer === "D" ? q.answer : "A",
-        explanation: String(q.explanation || "").trim(),
+        explanation: incExp ? String(q.explanation || "").trim() : "",
         mandatory: Boolean(q.mandatory),
-      },
-    }));
+      };
+      if (q.bloom_level && ["Remember", "Understand", "Apply", "Analyze"].includes(String(q.bloom_level))) {
+        qObj.bloom_level = String(q.bloom_level);
+      }
+      return { op: "add", question: qObj };
+    });
     const trace = [...toolTrace, { tool: "generate_exam_questions", label: `Generated ${ops.length} question(s) on ${topic}` }];
     let genReply = "";
     if (targetMeta.mode === "existing" && targetMeta.exam_id) {
@@ -907,11 +960,12 @@ export async function* runPortalAgentCopilot(params: {
     }
     const fup = normalizeFollowupsV2({
       role: params.actor.role,
-      followupMode: "cards",
-      rawFollowups: ["Make these questions harder", "Generate 5 more on this topic"],
+      followupMode: "none",
+      rawFollowups: [],
       contextHint: "generated",
       pageContext: { ...ctx, page_type: "questions" },
       toolTrace: trace,
+      hasPendingCards: true,
     });
     const patchObj: Record<string, unknown> = {
       summary: `Generated ${ops.length} question(s) on ${topic}`,
@@ -950,6 +1004,7 @@ export async function* runPortalAgentCopilot(params: {
     target_mode?: string;
     exam_id?: number;
     section_id?: number;
+    section_name?: string;
     exam_name?: string;
   }) => {
     const qPrompt = String(spec.prompt || cleanMsg).trim();
@@ -968,7 +1023,8 @@ export async function* runPortalAgentCopilot(params: {
         params.actor,
         spec.exam_id || (ctx.exam_id ? Number(ctx.exam_id) : undefined),
         spec.section_id || activeSecId,
-        spec.exam_name || (ctx.exam_name ? String(ctx.exam_name) : undefined)
+        spec.exam_name || (ctx.exam_name ? String(ctx.exam_name) : undefined),
+        spec.section_name || (ctx.section_name ? String(ctx.section_name) : undefined)
       );
       if (loaded.error || !loaded.data) {
         const fup = normalizeFollowupsV2({
@@ -1018,12 +1074,14 @@ export async function* runPortalAgentCopilot(params: {
 
     const { model: _omitModel, ...qResNoModel } = qRes as unknown as Record<string, unknown>;
     const qProv = qRes.mode === "local" ? "local" : "ai";
+    const hasOps = Array.isArray((qRes as any)?.ops) && (qRes as any).ops.length > 0;
     const fup = normalizeFollowupsV2({
       role: params.actor.role,
-      followupMode: "cards",
-      rawFollowups: ["Audit exam readiness", "Add explanations to all questions"],
-      pageContext: { ...ctx, page_type: "questions" },
+      followupMode: hasOps ? "none" : "cards",
+      rawFollowups: hasOps ? [] : [`Audit exam readiness for ${examName}`, `Add explanations to all questions in ${examName}`],
+      pageContext: { ...ctx, page_type: "questions", exam_name: examName },
       toolTrace,
+      hasPendingCards: hasOps,
     });
     return {
       ok: true,
@@ -1127,7 +1185,7 @@ export async function* runPortalAgentCopilot(params: {
           finishCallArgs = targs;
           continue;
         }
-        if (tname === "delegate_question_copilot") {
+        if (tname === "edit_exam_questions" || tname === "delegate_question_copilot") {
           delegateCallArgs = targs;
           continue;
         }
@@ -1275,6 +1333,14 @@ export async function* runPortalAgentCopilot(params: {
           exam_id: generateCallArgs.exam_id ? Number(generateCallArgs.exam_id) : undefined,
           exam_name: generateCallArgs.exam_name ? String(generateCallArgs.exam_name) : undefined,
           section_id: generateCallArgs.section_id ? Number(generateCallArgs.section_id) : undefined,
+          include_explanations:
+            typeof generateCallArgs.include_explanations === "boolean"
+              ? generateCallArgs.include_explanations
+              : undefined,
+          bloom_split:
+            generateCallArgs.bloom_split && typeof generateCallArgs.bloom_split === "object"
+              ? (generateCallArgs.bloom_split as Record<string, number>)
+              : null,
           instructions: generateCallArgs.instructions ? String(generateCallArgs.instructions) : undefined,
         });
         yield { event: "done", payload };
@@ -1288,6 +1354,7 @@ export async function* runPortalAgentCopilot(params: {
           target_mode: String(delegateCallArgs.target_mode || "live"),
           exam_id: delegateCallArgs.exam_id ? Number(delegateCallArgs.exam_id) : undefined,
           section_id: delegateCallArgs.section_id ? Number(delegateCallArgs.section_id) : undefined,
+          section_name: delegateCallArgs.section_name ? String(delegateCallArgs.section_name) : undefined,
           exam_name: delegateCallArgs.exam_name ? String(delegateCallArgs.exam_name) : undefined,
         });
         yield { event: "done", payload };
@@ -1295,8 +1362,16 @@ export async function* runPortalAgentCopilot(params: {
       }
 
       if (finishCallArgs && !ranNewRead) {
+        const navHrefs = stagedActions
+          .filter((a) => a.action_type === "navigate")
+          .map((a) => String((a.params || {}).href || ""))
+          .filter(Boolean);
+        const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate");
         const rawReply =
-          sanitizeCopilotMarkdown(String(finishCallArgs.reply_markdown || finishCallArgs.reply || step.assistant_text || "")) ||
+          sanitizeCopilotMarkdown(
+            String(finishCallArgs.reply_markdown || finishCallArgs.reply || step.assistant_text || ""),
+            { hasPendingActions: hasNonNav, navigateHrefs: navHrefs }
+          ) ||
           synthesizeFallbackReply({ actor: params.actor, stagedActions, deniedAttempts, toolObservations });
         const finalReply = enforceRbacRefusalReply(params.actor.role, rawReply, deniedAttempts, stagedActions);
         const closingQ = sanitizeCopilotMarkdown(String(finishCallArgs.closing_question || "")).slice(0, 180);
@@ -1361,7 +1436,15 @@ export async function* runPortalAgentCopilot(params: {
         });
       }
 
-      const rawCleanReply = sanitizeCopilotMarkdown(step.reply_markdown);
+      const navHrefs = stagedActions
+        .filter((a) => a.action_type === "navigate")
+        .map((a) => String((a.params || {}).href || ""))
+        .filter(Boolean);
+      const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate");
+      const rawCleanReply = sanitizeCopilotMarkdown(step.reply_markdown, {
+        hasPendingActions: hasNonNav,
+        navigateHrefs: navHrefs,
+      });
       const cleanReply =
         (!rawCleanReply || /^i could not generate a response/i.test(rawCleanReply)) &&
         (toolObservations.length > 0 || stagedActions.length > 0 || deniedAttempts.length > 0)

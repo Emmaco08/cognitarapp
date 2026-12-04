@@ -1178,7 +1178,7 @@ AI_SYSTEM_PROMPT = (
     "Rules:\n"
     "1. Preserve exact wording and numbering intent, but strip leading question numbers (like '1.') and option letters (like 'A.').\n"
     "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.\n"
-    "3. Set answer strictly to 'A', 'B', 'C', or 'D'. If the paper provides an answer key, use it; if missing, solve the question accurately and provide a brief 1-sentence explanation.\n"
+    '3. Set answer strictly to \'A\', \'B\', \'C\', or \'D\'. If an answer key is present, use it; if missing, solve accurately to set the answer letter ONLY. Leave "explanation" as "" unless the source document itself prints an explicit explanation or the teacher asked for explanations.\n'
     "4. If an item only has 2 or 3 options (like True/False), leave unused option3/option4 as empty strings.\n"
     "5. Group questions under detected section headings (or 'Section A' if none)."
 )
@@ -1344,8 +1344,9 @@ def call_byok_provider_directly(
     images: Optional[List[str]] = None,
     model_override: str = "",
     instruction_hint: str = "",
+    include_explanations: bool = False,
 ) -> Dict[str, Any]:
-    """Call a school's own free Gemini / Groq / NVIDIA NIM / OpenRouter API key directly."""
+    """Call a school's own free AI API key directly."""
     prov = (provider or "").strip().lower()
     if prov not in AI_PROVIDER_DEFAULTS:
         raise ValueError(f"Unsupported AI provider: {provider}")
@@ -1359,6 +1360,10 @@ def call_byok_provider_directly(
     model = normalize_nvidia_model(raw_model, has_vision=has_vision) if prov == "nvidia" else raw_model
 
     user_prompt = "Extract all multiple-choice questions as a JSON array."
+    if include_explanations:
+        user_prompt += " Include a concise 1-sentence explanation for each question."
+    else:
+        user_prompt += ' Leave "explanation" as "" unless the source document itself prints an explicit explanation.'
     if instruction_hint:
         user_prompt += f" Note: {instruction_hint}"
     if raw_text:
@@ -1499,6 +1504,7 @@ def call_cloud_ai_rescue_proxy(
     raw_text: str = "",
     images: Optional[List[str]] = None,
     instruction_hint: str = "",
+    include_explanations: bool = False,
 ) -> Dict[str, Any]:
     """
     Proxy AI rescue request safely through `cognitara.net/api/v1/ai/parse-questions`
@@ -1517,6 +1523,7 @@ def call_cloud_ai_rescue_proxy(
         "text": (raw_text or "")[:24000],
         "images": (images or [])[:6],
         "instruction_hint": instruction_hint or "",
+        "include_explanations": bool(include_explanations),
     }
     resp = _http_post_json(url, payload, headers=headers, timeout=60)
     if not resp.get("ok"):

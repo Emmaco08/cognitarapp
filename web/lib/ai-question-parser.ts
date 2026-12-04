@@ -62,7 +62,7 @@ const AI_SYSTEM_PROMPT = [
   "Rules:",
   "1. Preserve exact wording and meaning, but remove leading question numbers (like '1.') and option prefixes (like 'A.').",
   "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 + 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.",
-  "3. Set answer strictly to 'A', 'B', 'C', or 'D'. If an answer key is present, use it; if missing, solve the question accurately and write a brief 1-sentence explanation.",
+  '3. Set answer strictly to \'A\', \'B\', \'C\', or \'D\'. If an answer key is present, use it; if missing, solve accurately to set the answer letter ONLY. Leave "explanation" as "" unless the source document itself prints an explicit explanation or the teacher asked for explanations.',
   "4. For 2- or 3-option questions (like True/False), leave unused option3/option4 as empty strings.",
   "5. Group questions under detected section headings (or 'Section A' if none).",
 ].join("\n");
@@ -524,6 +524,7 @@ export async function parseQuestionsWithFreeAiWaterfall(params: {
   text: string;
   images: string[];
   instructionHint?: string;
+  includeExplanations?: boolean;
 }): Promise<{
   ok: boolean;
   provider?: AiProviderId;
@@ -532,7 +533,11 @@ export async function parseQuestionsWithFreeAiWaterfall(params: {
   questions: ExtractedAiQuestion[];
   errors: string[];
 }> {
-  const { pool, text, images, instructionHint } = params;
+  const { pool, text, images } = params;
+  const expHint = params.includeExplanations
+    ? "Include a concise 1-sentence explanation for each question."
+    : 'Leave "explanation" as "" unless the source document itself prints an explicit explanation.';
+  const instructionHint = [expHint, params.instructionHint || ""].filter(Boolean).join(" ").trim();
   const errors: string[] = [];
   if (!pool.length) {
     return {
@@ -605,13 +610,14 @@ const TOPIC_GEN_SYSTEM_PROMPT = [
   "You are an expert CBT exam question author for CogniTara.",
   "Generate original, accurate, syllabus-appropriate multiple-choice questions for the requested topic.",
   "Return ONLY a valid JSON array (no markdown fences, no commentary) where each item has:",
-  '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"...","mandatory":false}',
+  '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"","mandatory":false,"bloom_level":""}',
   "Rules:",
   "1. Generate the exact requested number of distinct, unambiguous questions with 4 plausible options each (option1..option4) and NO leading 'A.'/'1.' prefixes.",
   "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 - 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.",
   "3. Double-check every calculation and set answer strictly to 'A', 'B', 'C', or 'D' matching the verified correct option.",
-  "4. Include a clear 1-sentence explanation for each question.",
-  "5. Do not use long dashes; use plain ASCII hyphens or commas.",
+  '4. Set "explanation" to "" (empty string) for every question unless the prompt explicitly instructs include_explanations=true (in which case write a clear 1-sentence explanation).',
+  '5. If a Bloom cognitive split is requested, set "bloom_level" to one of "Remember", "Understand", "Apply", or "Analyze"; otherwise leave "".',
+  "6. Do not use long dashes or emojis; use plain ASCII hyphens or commas.",
 ].join("\n");
 
 export async function generateQuestionsFromTopicWithWaterfall(params: {
@@ -622,12 +628,14 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
   subject?: string;
   difficulty?: string;
   instructions?: string;
+  includeExplanations?: boolean;
+  bloomSplit?: Record<string, number> | null;
 }): Promise<{
   ok: boolean;
   provider?: AiProviderId;
   providerLabel?: string;
   model?: string;
-  questions: ExtractedAiQuestion[];
+  questions: Array<ExtractedAiQuestion & { bloom_level?: string }>;
   errors: string[];
 }> {
   const { pool } = params;
@@ -639,6 +647,42 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
     ? String(params.difficulty).trim().toLowerCase()
     : "mixed";
   const instructions = String(params.instructions || "").trim().slice(0, 500);
+  const incExp = Boolean(params.includeExplanations);
+  const cleanBloom: Record<string, number> = {};
+  if (params.bloomSplit && typeof params.bloomSplit === "object") {
+    for (const [k, v] of Object.entries(params.bloomSplit)) {
+      const kl = String(k || "").trim();
+      const normK = kl ? kl[0].toUpperCase() + kl.slice(1).toLowerCase() : "";
+      if (["Remember", "Understand", "Apply", "Analyze"].includes(normK)) {
+        const nv = Math.max(0, Math.min(25, Math.round(Number(v || 0))));
+        if (nv > 0) cleanBloom[normK] = nv;
+      }
+    }
+  }
+  const postClean = (rawText: string) => {
+    const base = extractQuestionsJsonFromAiText(rawText).slice(0, count);
+    let rawArr: Array<Record<string, unknown>> = [];
+    try {
+      const s = rawText.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      const start = s.indexOf("[");
+      const end = s.lastIndexOf("]");
+      if (start !== -1 && end > start) {
+        const parsed = JSON.parse(repairLatexJson(s.slice(start, end + 1)));
+        if (Array.isArray(parsed)) rawArr = parsed;
+      }
+    } catch {
+      rawArr = [];
+    }
+    return base.map((q, idx) => {
+      const rawBl = String(rawArr[idx]?.bloom_level || "").trim();
+      const normBl = rawBl ? rawBl[0].toUpperCase() + rawBl.slice(1).toLowerCase() : "";
+      return {
+        ...q,
+        explanation: incExp ? q.explanation : "",
+        bloom_level: ["Remember", "Understand", "Apply", "Analyze"].includes(normBl) ? normBl : "",
+      };
+    });
+  };
   const errors: string[] = [];
 
   if (!topic) {
@@ -652,11 +696,20 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
     };
   }
 
+  const bloomLine = Object.keys(cleanBloom).length
+    ? `Bloom cognitive split (set bloom_level on each item accordingly): ${Object.entries(cleanBloom)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(", ")}`
+    : "";
   const promptLines = [
     `Generate exactly ${count} multiple-choice question(s) on the topic: ${topic}.`,
     className ? `Target class / grade level: ${className}.` : "",
     subject ? `Subject: ${subject}.` : "",
     `Difficulty level: ${difficulty}.`,
+    incExp
+      ? "include_explanations=true (include a concise 1-sentence explanation for each item)."
+      : 'include_explanations=false (set explanation to empty string "" for EVERY item).',
+    bloomLine,
     instructions ? `Additional instructions: ${instructions}` : "",
     "Return ONLY the raw JSON array.",
   ].filter(Boolean);
@@ -695,7 +748,7 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
             });
             const cParts = json?.candidates?.[0]?.content?.parts || [];
             const rawText = cParts.map((p: any) => String(p?.text || "")).join("");
-            const generated = extractQuestionsJsonFromAiText(rawText).slice(0, count);
+            const generated = postClean(rawText);
             if (generated.length > 0) {
               return {
                 ok: true,
@@ -756,7 +809,7 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
           });
           const msg = json?.choices?.[0]?.message || {};
           const rawText = String(msg.content || msg.reasoning_content || "");
-          const generated = extractQuestionsJsonFromAiText(rawText).slice(0, count);
+          const generated = postClean(rawText);
           if (generated.length > 0) {
             return {
               ok: true,

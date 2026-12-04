@@ -220,6 +220,11 @@ export async function POST(req: NextRequest) {
         subject: String(body.subject || "").trim().slice(0, 80),
         difficulty: String(body.difficulty || "mixed").trim().slice(0, 20),
         instructions: String(body.instructions || "").trim().slice(0, 500),
+        includeExplanations: Boolean(body.include_explanations),
+        bloomSplit:
+          body.bloom_split && typeof body.bloom_split === "object" && !Array.isArray(body.bloom_split)
+            ? (body.bloom_split as Record<string, number>)
+            : null,
       });
       if (!gen.ok || !gen.questions.length) {
         return NextResponse.json(

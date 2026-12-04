@@ -166,6 +166,7 @@ export async function POST(req: NextRequest) {
       text,
       images,
       instructionHint,
+      includeExplanations: Boolean((body as any)?.include_explanations),
     });
 
     if (!result.ok) {

@@ -268,6 +268,97 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             },
         },
     },
+    "get_exam_item_doctor": {
+        "roles": ("admin", "teacher"),
+        "label": "Running Psychometric Item & Distractor Doctor...",
+        "description": (
+            "Psychometric item analysis for a graded exam: computes per-question accuracy, top-vs-bottom quartile "
+            "discrimination index, A/B/C/D distractor selection breakdown, dead distractors (0% chosen when attempts >= 5), "
+            "broken/miskeyed questions, and too-easy giveaway items."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_id": {"type": "integer", "description": "Target exam ID."},
+                "exam_name": {"type": "string", "description": "Target exam title if ID is unknown."},
+            },
+        },
+    },
+    "export_exam_paper": {
+        "roles": ("admin", "teacher"),
+        "label": "Preparing printable exam paper...",
+        "description": (
+            "Loads an accessible exam's real sections, questions, options, and answer keys to build a 1-click "
+            "Printable Exam Paper & Marking Scheme card with KaTeX math support."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_id": {"type": "integer", "description": "Target exam ID."},
+                "exam_name": {"type": "string", "description": "Target exam title if ID is unknown."},
+                "include_answers": {"type": "boolean", "description": "Set true if the teacher specifically asked for the marking scheme / answer key."},
+            },
+        },
+    },
+    "save_user_memory": {
+        "roles": ("admin", "teacher"),
+        "label": "Saving preference to memory...",
+        "description": (
+            "Saves a standing cross-chat user preference to Permanent Memory (private to this teacher/admin) when they "
+            "express an ongoing rule like 'never add explanations', 'my exams are always 45 minutes', or 'use WAEC objective style'. "
+            "No confirmation card required."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string",
+                    "enum": ["question_style", "exam_defaults", "tone_format", "teaching_profile", "general"],
+                    "description": "Category for the standing preference.",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Concise 3 to 180 character preference statement (no secrets or PII).",
+                },
+            },
+            "required": ["category", "content"],
+        },
+    },
+    "delete_user_memory": {
+        "roles": ("admin", "teacher"),
+        "label": "Updating saved memory...",
+        "description": "Deletes a matching saved Permanent Memory preference when the user asks to forget or undo a standing rule.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query_or_id": {
+                    "type": "string",
+                    "description": "Memory ID or short keyword phrase matching the saved preference to remove.",
+                },
+            },
+            "required": ["query_or_id"],
+        },
+    },
+    "list_ce_exams": {
+        "roles": ("admin",),
+        "platform": "offline",
+        "label": "Checking Common Entrance exams...",
+        "description": "Admin-only (Offline Studio): lists Common Entrance exams with candidate, attempt, section, and question counts.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    "get_ce_exam_summary": {
+        "roles": ("admin",),
+        "platform": "offline",
+        "label": "Analyzing Common Entrance exam...",
+        "description": "Admin-only (Offline Studio): detailed summary, pass rate, top/struggling candidates, and section breakdown for a Common Entrance exam.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "ce_exam_id": {"type": "integer", "description": "Common Entrance exam ID."},
+                "ce_exam_name": {"type": "string", "description": "Common Entrance exam title if ID is unknown."},
+            },
+        },
+    },
 }
 
 WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
@@ -496,6 +587,76 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "description": "Admin-only: clear anti-cheat warning logs for a specific exam or all exams. Params: {exam_id?, exam_name?, all?: bool}.",
         "params_doc": "{exam_id?: int, exam_name?: str, all?: bool}",
     },
+    "rename_exam_section": {
+        "roles": ("admin", "teacher"),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Rename an existing exam section in place without adding a duplicate section or moving questions. Params: {exam_id or exam_name, section_id or section_name, new_name}.",
+        "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
+    },
+    "update_exam_section": {
+        "roles": ("admin", "teacher"),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Update an exam section's name, questions_to_show, randomize, section_order, or active state. Params: {exam_id or exam_name, section_id or section_name, new_name?, questions_to_show?, randomize?, section_order?, active?}.",
+        "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, new_name?: str, questions_to_show?: int, randomize?: bool, section_order?: int, active?: bool}",
+    },
+    "delete_exam_section": {
+        "roles": ("admin", "teacher"),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Delete a section from an exam (blocked if it is the only section or if the exam has student attempts; requires force_delete_questions: true if section still holds questions). Params: {exam_id or exam_name, section_id or section_name, force_delete_questions?: bool}.",
+        "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, force_delete_questions?: bool}",
+    },
+    "bulk_edit_exam_questions": {
+        "roles": ("admin", "teacher"),
+        "reversible": True,
+        "cautionary": False,
+        "description": (
+            "Run deterministic bulk question edits across an exam or section from ANY page with instant Undo: "
+            "operation in ['remove_explanations', 'shuffle_options', 'strip_numbering', 'mark_mandatory', 'unmark_mandatory', 'remove_duplicates']. "
+            "Params: {exam_id or exam_name, operation, section_id?, section_name?}."
+        ),
+        "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, operation: 'remove_explanations'|'shuffle_options'|'strip_numbering'|'mark_mandatory'|'unmark_mandatory'|'remove_duplicates'}",
+    },
+    "delete_student": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only: delete a student account with 0 exam attempts (refuses if the student has recorded attempts so gradebook history stays safe). Params: {student_id?, student_name?, username?}.",
+        "params_doc": "{student_id?: int, student_name?: str, username?: str}",
+    },
+    "delete_teacher": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only: delete a teacher account (refuses if they have live in-progress attempts; optionally reassigns owned exams to another teacher or unlinks them cleanly). Params: {teacher_id?, teacher_name?, username?, reassign_to_teacher_id?, reassign_to_teacher_name?}.",
+        "params_doc": "{teacher_id?: int, teacher_name?: str, username?: str, reassign_to_teacher_id?: int, reassign_to_teacher_name?: str}",
+    },
+    "create_ce_exam": {
+        "roles": ("admin",),
+        "platform": "offline",
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (Offline Studio): create a Common Entrance exam with default Section A. Params: {name, target_class, duration?, passing_score?, description?}.",
+        "params_doc": "{name: str, target_class: str, duration?: int, passing_score?: int, description?: str}",
+    },
+    "toggle_ce_exam_active": {
+        "roles": ("admin",),
+        "platform": "offline",
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (Offline Studio): start or stop a Common Entrance exam. Params: {ce_exam_id or ce_exam_name, active: bool}.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, active: bool}",
+    },
+    "rename_ce_section": {
+        "roles": ("admin",),
+        "platform": "offline",
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (Offline Studio): rename a Common Entrance exam section in place. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
+    },
 }
 
 
@@ -524,20 +685,27 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "- Exams Management: /admin/exams-management\n"
             "- Create Exam: /admin/add_exam\n"
             "- Results: /admin/results\n"
-            "- School Analytics: /admin/school_analytics\n"
-            "- Live Technical Support: /admin/technical_support\n"
+            "- School Analytics: /admin/school-analytics\n"
+            "- Live Technical Support: /admin/exam_technical_support\n"
+            "- Exam Attempts: /admin/exam_attempts\n"
             "- Pending Student Approvals: /admin/pending_students\n"
             "- Students Directory: /admin/students (Add: /admin/add_student)\n"
             "- Teachers Directory: /admin/teachers (Add: /admin/add_teacher)\n"
             "- School Settings: /admin/school-settings\n"
-            "- Audit Logs: /admin/audit_logs | Warning Logs: /admin/warning_logs"
+            "- Common Entrance Portal: /admin/common-entrance\n"
+            "- Audit Logs: /admin/logs | Warning Logs: /admin/warning_logs"
+        )
+        ce_note = (
+            "- Common Entrance tables are Offline Studio only and are not hosted in Online Cloud Portal; say so politely if asked."
+            if is_online
+            else "- Common Entrance (Offline Studio Admin-only): you can inspect CE exams via list_ce_exams / get_ce_exam_summary and stage create_ce_exam, toggle_ce_exam_active, or rename_ce_section."
         )
         rbac_rules = (
             "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR):\n"
             "- You have full school-wide read access and confirmed write access across exams, students, teachers, "
             "classes, live invigilation, results, warnings, audit logs, and school settings.\n"
             "- Always propose changes through stage_action (never pretend a database write already happened before the user clicks Confirm).\n"
-            "- Common Entrance tables are outside Copilot's scope; say so politely if asked."
+            f"{ce_note}"
         )
     else:
         routes = (
@@ -561,10 +729,11 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "ROLE PERMISSION BOUNDARY (SIGNED-IN AS TEACHER - NOT AN ADMINISTRATOR):\n"
             "- You CAN inspect and manage ONLY this teacher's own exams (and unassigned exams in their assigned classes), "
             "including starting/stopping single or multiple exams (bulk_toggle_exams), releasing results if allowed by school policy, "
-            "editing exam settings, managing sections, duplicating or deleting empty exams they own, auditing/editing/generating questions, "
+            "editing exam settings, adding/renaming/updating/deleting sections, running bulk question edits, duplicating or deleting empty exams they own, "
+            "auditing/editing/generating questions, running Psychometric Item Doctor, exporting printable exam papers, "
             "invigilating live attempts on their exams (pause, resume, approve resume, extend time, reset warnings, force-submit), "
             "and viewing analytics, progression, and at-risk students in their assigned classes.\n"
-            "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access, including:\n"
+            "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access (including Common Entrance, deleting students/teachers, or school-wide settings):\n"
             f"{admin_lines}\n"
             "- If a teacher asks for school-wide totals (e.g. 'how many students are in the whole school'), call get_school_overview first, "
             "report ONLY the count for their assigned classes clearly labeled as their assigned-class scope, and state plainly that school-wide totals across all classes require Administrator access.\n"
@@ -575,15 +744,27 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
         "COGNITARA APP KNOWLEDGE MAP:\n"
         f"- Current Environment: {'Online Cloud Portal (portal.cognitara.net)' if is_online else 'Offline Studio (Local LAN Desktop Server)'}.\n"
         "- CogniTara runs in two synced modes: Offline Studio (Windows LAN exam server, SQLite WAL, works offline) and Online Cloud Portal (browser exams via school code, synced with Offline Studio).\n"
-        "- Key Platform Features: Exams have Sections and optional Passage Groups; Questions support 4 options (A-D), KaTeX math ($...$) and chemistry ($\\ce{...}$), explanations, and Smart Document Import (.docx, .pdf, .xlsx, .csv, .txt, photos). "
-        "Live exams support auto-save, anti-cheat tab-switch warnings, auto-pause with student resume requests, calculator modes (none, simple, advanced), and configurable result release policies.\n"
+        "- Key Platform Features: Exams have Sections and optional Passage Groups; Questions support 4 options (A-D), KaTeX math ($...$) and chemistry ($\\ce{...}$), optional explanations (off by default unless asked), and Smart Document Import (.docx, .pdf, .xlsx, .csv, .txt, photos). "
+        "Live exams support auto-save, anti-cheat tab-switch warnings, auto-pause with student resume requests, calculator modes (none, simple, advanced), printable exam papers/marking schemes, psychometric item doctor, and configurable result release policies.\n"
         f"- Key Pages for this user:\n{routes}\n\n"
         f"{rbac_rules}"
     )
 
 
-def _stage_action_schema(role: str) -> Dict[str, Any]:
-    allowed_actions = [name for name, meta in WRITE_ACTION_SCHEMAS.items() if role in meta["roles"]]
+def _platform_allows(meta: Dict[str, Any], platform: str) -> bool:
+    req_plat = str(meta.get("platform") or "").strip().lower()
+    if not req_plat:
+        return True
+    cur_plat = "online" if str(platform or "").strip().lower() == "online" else "offline"
+    return req_plat == cur_plat
+
+
+def _stage_action_schema(role: str, platform: str = "offline") -> Dict[str, Any]:
+    allowed_actions = [
+        name
+        for name, meta in WRITE_ACTION_SCHEMAS.items()
+        if role in meta["roles"] and _platform_allows(meta, platform)
+    ]
     action_hints = "\n".join(
         f"- {name}: {WRITE_ACTION_SCHEMAS[name]['params_doc']}"
         for name in allowed_actions
@@ -594,7 +775,8 @@ def _stage_action_schema(role: str) -> Dict[str, Any]:
         "description": (
             "Queue a confirmed action card for the user to approve with 1 click (NEVER executes immediately). "
             "Use this whenever the user asks to start/stop/toggle/bulk-toggle exams, release results, create/duplicate/update/delete exams, "
-            "add/toggle sections, invigilate live attempts, navigate to a page, or (admins only) manage students, teachers, classes, promotions, or school settings.\n"
+            "add/rename/update/delete/toggle sections, bulk-edit questions (remove explanations, shuffle options, strip numbering, remove duplicates), "
+            "invigilate live attempts, navigate to a page, or (admins only) manage students, teachers, classes, promotions, Common Entrance (Offline Studio), or school settings.\n"
             f"Allowed action_type values and params:\n{action_hints}"
         ),
         "parameters": {
@@ -607,7 +789,7 @@ def _stage_action_schema(role: str) -> Dict[str, Any]:
                 },
                 "title": {
                     "type": "string",
-                    "description": "Short clear title for the confirmation card (e.g. 'Activate 4 inactive exams').",
+                    "description": "Short clear title for the confirmation card (e.g. 'Rename Section A to Math Blitz').",
                 },
                 "details": {
                     "type": "array",
@@ -632,8 +814,9 @@ def _edit_exam_questions_schema() -> Dict[str, Any]:
     return {
         "name": "edit_exam_questions",
         "description": (
-            "Delegate bulk edits, answer-key verification/audit, KaTeX math formatting, distractor cleanup, "
-            "or rewriting existing questions in a saved exam section or staged import preview."
+            "Delegate AI question edits, answer-key accuracy audits, KaTeX math formatting, adding explanations, "
+            "distractor improvements, or rewriting existing questions in ANY accessible exam/section or staged import preview. "
+            "(For instant deterministic bulk operations like removing explanations, shuffling options, or stripping numbering, prefer stage_action with bulk_edit_exam_questions.)"
         ),
         "parameters": {
             "type": "object",
@@ -642,6 +825,7 @@ def _edit_exam_questions_schema() -> Dict[str, Any]:
                 "target_mode": {"type": "string", "enum": ["live", "staged"], "description": "'staged' if editing import preview, else 'live'."},
                 "exam_id": {"type": "integer", "description": "Optional target exam ID."},
                 "section_id": {"type": "integer", "description": "Optional target section ID."},
+                "section_name": {"type": "string", "description": "Optional target section name."},
                 "exam_name": {"type": "string", "description": "Optional target exam title."},
             },
             "required": ["prompt"],
@@ -653,9 +837,9 @@ def _generate_exam_questions_schema() -> Dict[str, Any]:
     return {
         "name": "generate_exam_questions",
         "description": (
-            "Generate 1 to 25 fresh multiple-choice questions on any topic, subject, or class level "
-            "(with KaTeX formulas, options A-D, verified answer, and explanation) into a reviewable card "
-            "so the user can add them to an existing exam or create a new exam."
+            "Generate 1 to 25 fresh multiple-choice questions on any topic, subject, class level, or Bloom's taxonomy blueprint "
+            "(with KaTeX formulas, options A-D, and verified answers; explanations are OFF by default unless include_explanations is true) "
+            "into a reviewable card so the user can add them to an existing exam or create a new exam."
         ),
         "parameters": {
             "type": "object",
@@ -668,7 +852,12 @@ def _generate_exam_questions_schema() -> Dict[str, Any]:
                 "exam_id": {"type": "integer", "description": "Optional target exam ID if user named an existing exam."},
                 "section_id": {"type": "integer", "description": "Optional target section ID."},
                 "exam_name": {"type": "string", "description": "Optional target exam title."},
-                "instructions": {"type": "string", "description": "Optional extra instructions (e.g. WAEC style, include calculations)."},
+                "include_explanations": {"type": "boolean", "description": "Default false. Set true ONLY if the user explicitly asked for explanations or their permanent memory requests them."},
+                "bloom_split": {
+                    "type": "object",
+                    "description": "Optional Bloom's cognitive distribution map (e.g. {'Remember': 3, 'Understand': 3, 'Apply': 2, 'Analyze': 2}) for /blueprint generation.",
+                },
+                "instructions": {"type": "string", "description": "Optional extra instructions (e.g. WAEC style, named sections, calculations)."},
             },
             "required": ["topic"],
         },
@@ -680,16 +869,16 @@ def _finish_response_schema() -> Dict[str, Any]:
         "name": "finish_response",
         "description": (
             "Deliver the final polished response to the user (call this IMMEDIATELY without school read tools for greetings, casual chat, "
-            "or general-knowledge questions, OR after completing any needed data lookup/stage_action). Includes clean Markdown, "
-            "a concise descriptive 3-6 word chat title, and strictly 1 or 2 genuinely contextual follow-ups in Gemini's exact 2 modes "
-            "('cards' with 2 next explorations, 'yes_no' with 1 closing question + 1 short affirmative pill, or 'none')."
+            "or general-knowledge questions, OR after completing any needed data lookup/stage_action). Includes clean Markdown (no emojis, no leaked metadata), "
+            "a concise descriptive 3-6 word chat title, and strictly 1 or 2 genuinely contextual follow-ups ('cards' with 2 next explorations, "
+            "'yes_no' with 1 closing question + 1 short affirmative pill, or 'none' when a confirmation/form/review card is pending)."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "reply_markdown": {
                     "type": "string",
-                    "description": "Clear, concise Markdown reply (supports $KaTeX$ and compact tables; no long dashes; no internal tool names).",
+                    "description": "Clear, concise Markdown reply (supports $KaTeX$ and compact tables; no emojis; no long dashes; no internal tool names or metadata headers).",
                 },
                 "thread_title": {
                     "type": "string",
@@ -698,7 +887,7 @@ def _finish_response_schema() -> Dict[str, Any]:
                 "followup_mode": {
                     "type": "string",
                     "enum": ["cards", "yes_no", "none"],
-                    "description": "'cards' for 2 distinct contextual explorations, 'yes_no' for 1 closing question + single Yes/action pill, or 'none'.",
+                    "description": "'cards' for 2 distinct contextual explorations, 'yes_no' for 1 closing question + single Yes/action pill, or 'none' (use 'none' whenever a confirm card is staged).",
                 },
                 "closing_question": {
                     "type": "string",
@@ -714,7 +903,7 @@ def _finish_response_schema() -> Dict[str, Any]:
                         },
                         "required": ["label", "prompt"],
                     },
-                    "description": "Strictly 1 item for 'yes_no' mode or 2 items for 'cards' mode, derived strictly from what the user just asked and permitted for their role.",
+                    "description": "Strictly 1 item for 'yes_no' mode or 2 items for 'cards' mode (empty [] when followup_mode is 'none'), derived strictly from what the user just asked and permitted for their role.",
                 },
             },
             "required": ["reply_markdown", "followup_mode", "followups"],
@@ -722,25 +911,25 @@ def _finish_response_schema() -> Dict[str, Any]:
     }
 
 
-def build_gemini_tool_declarations(role: str) -> List[Dict[str, Any]]:
-    """Build Gemini `functionDeclarations` filtered strictly by actor role."""
+def build_gemini_tool_declarations(role: str, platform: str = "offline") -> List[Dict[str, Any]]:
+    """Build native functionDeclarations filtered strictly by actor role and platform."""
     decls: List[Dict[str, Any]] = []
     for name, meta in READ_TOOL_SCHEMAS.items():
-        if role in meta["roles"]:
+        if role in meta["roles"] and _platform_allows(meta, platform):
             decls.append({
                 "name": name,
                 "description": meta["description"],
                 "parameters": meta["parameters"],
             })
-    decls.append(_stage_action_schema(role))
+    decls.append(_stage_action_schema(role, platform=platform))
     decls.append(_edit_exam_questions_schema())
     decls.append(_generate_exam_questions_schema())
     decls.append(_finish_response_schema())
     return decls
 
 
-def build_openai_tools(role: str) -> List[Dict[str, Any]]:
-    """Build OpenAI-compatible `tools` array (Groq / NVIDIA / OpenRouter) filtered strictly by role."""
+def build_openai_tools(role: str, platform: str = "offline") -> List[Dict[str, Any]]:
+    """Build OpenAI-compatible tools array filtered strictly by role and platform."""
     return [
         {
             "type": "function",
@@ -750,7 +939,7 @@ def build_openai_tools(role: str) -> List[Dict[str, Any]]:
                 "parameters": d["parameters"],
             },
         }
-        for d in build_gemini_tool_declarations(role)
+        for d in build_gemini_tool_declarations(role, platform=platform)
     ]
 
 
@@ -884,13 +1073,21 @@ def normalize_followups_v2(
     tool_trace: Optional[Sequence[Dict[str, Any]]] = None,
     staged_actions: Optional[Sequence[Dict[str, Any]]] = None,
     denied_attempts: Optional[Sequence[Dict[str, Any]]] = None,
+    has_pending_cards: bool = False,
 ) -> Dict[str, Any]:
     """
-    Normalize follow-ups into Gemini's exact 2 modes (max 2 items, zero unrelated hardcoded filler):
+    Normalize follow-ups into 2 clean modes (max 2 items, zero unrelated hardcoded filler):
       - 'cards': 2 side-by-side exploration cards under 'To explore this further:' (closing_question cleared)
       - 'yes_no': 1 closing question + 1 right-aligned affirmative pill (label + concrete prompt)
-      - 'none': no follow-up block
+      - 'none': no follow-up block (ALWAYS returned when has_pending_cards is True or non-navigate actions are staged)
     """
+    non_nav_staged = [
+        a for a in (staged_actions or [])
+        if isinstance(a, dict) and str(a.get("action_type") or "").strip() != "navigate"
+    ]
+    if has_pending_cards or non_nav_staged:
+        return {"followup_mode": "none", "closing_question": "", "followups": []}
+
     is_admin = role == "admin"
     mode_in = str(followup_mode or "").strip().lower()
     if mode_in not in ("cards", "yes_no", "none", ""):
@@ -972,6 +1169,11 @@ def normalize_followups_v2(
         fallback_pairs = ["Check remaining live attempts", "Show recent integrity warnings"]
     elif "get_live_attempts" in tools_used or "get_warning_logs" in tools_used:
         fallback_pairs = ["Show recent integrity warnings", "Check my active exams"]
+    elif "get_exam_item_doctor" in tools_used:
+        fallback_pairs = [
+            f"Fix weak distractors in {exam_name}" if exam_name else "Fix weak distractors in this exam",
+            "Generate 5 remediation questions for struggling topics",
+        ]
     elif "get_exam_item_difficulty" in tools_used or "get_exam_results_summary" in tools_used:
         fallback_pairs = [
             "Find at-risk students",

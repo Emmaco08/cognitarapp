@@ -29,8 +29,8 @@ def test_schema_catalog_counts_and_role_filtering():
         is_empty_lookup_narration,
     )
 
-    assert len(READ_TOOL_SCHEMAS) == 21
-    assert len(WRITE_ACTION_SCHEMAS) == 32
+    assert len(READ_TOOL_SCHEMAS) == 27
+    assert len(WRITE_ACTION_SCHEMAS) == 41
     assert "get_daily_briefing" in READ_TOOL_SCHEMAS
     assert "get_exam_readiness_audit" in READ_TOOL_SCHEMAS
     assert "get_at_risk_students" in READ_TOOL_SCHEMAS
@@ -577,7 +577,8 @@ def test_harness_v2_mrs_makinde_bulk_toggle_and_followup(monkeypatch):
     assert len(done["proposed_actions"]) == 1
     assert done["proposed_actions"][0]["action_type"] == "bulk_toggle_exams"
     assert set(done["proposed_actions"][0]["params"]["exam_ids"]) == {11, 12}
-    assert 2 <= len(done["followups"]) <= 3
+    # v2.16.0: pending Confirm cards suppress follow-ups to avoid Confirm/Follow-Up collision
+    assert done["followup_mode"] == "none" and done["followups"] == []
 
     # Turn 2: follow-up "Mathematics Multiple Choice Quiz" -> stages toggle_exam_active directly
     def fake_llm_turn2(**kwargs):
@@ -619,7 +620,7 @@ def test_harness_v2_mrs_makinde_bulk_toggle_and_followup(monkeypatch):
     assert done2 and done2["ok"] is True
     assert done2["proposed_actions"][0]["action_type"] == "toggle_exam_active"
     assert done2["proposed_actions"][0]["params"]["exam_id"] == 11
-    assert 2 <= len(done2["followups"]) <= 3
+    assert done2["followup_mode"] == "none" and done2["followups"] == []
 
 
 def test_harness_v2_anti_narration_retry_and_write_auto_promotion(monkeypatch):
@@ -901,7 +902,8 @@ def test_harness_v2_tool_unsupported_fallback_and_question_generation(monkeypatc
     assert qp["target_exam_id"] == 12
     assert len(qp["ops"]) == 2
     assert all(op["op"] == "add" for op in qp["ops"])
-    assert 2 <= len(done_gen["followups"]) <= 3
+    # v2.16.0: pending question review cards suppress follow-ups until Applied
+    assert done_gen["followup_mode"] == "none" and done_gen["followups"] == []
 
 
 def test_copilot_v214_css_and_cache_buster():
