@@ -4548,12 +4548,13 @@ html[data-theme="dark"] .ct-cop-dropzone {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 999px;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
   border: 1px solid var(--cop-line-2);
   background: var(--cop-well);
   font-size: 12px;
+  line-height: 1.45;
   color: var(--cop-ink-2);
   max-width: 100%;
 }
@@ -4624,6 +4625,13 @@ html[data-theme="dark"] .ct-cop-dropzone {
   background: var(--cop-well);
   font-size: 12.5px;
 }
+.ct-cop-mem-toggle input[type="checkbox"] {
+  accent-color: var(--cop-ink);
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
 .ct-cop-mem-toggle__meta {
   display: flex;
   flex-direction: column;
@@ -4644,7 +4652,18 @@ html[data-theme="dark"] .ct-cop-dropzone {
 }
 .ct-cop-mem-form__row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+.ct-cop-mem-form__row input {
+  flex: 1 1 100%;
+  min-width: 0;
+  order: -1;
+}
+.ct-cop-mem-form__row select {
+  flex: 1 1 150px;
+  min-width: 0;
 }
 .ct-cop-mem-list {
   display: flex;
