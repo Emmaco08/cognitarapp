@@ -15,6 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.14.0",
+    date: "December 4, 2026",
+    title: "Copilot Harness v2 & Full-App Agentic Suite (Native Tool Calling, 21 Read Tools, 32 Confirmed Actions, Topic-to-MCQ Generation & Slash Commands)",
+    summary:
+      "CogniTara Copilot has been rebuilt from the ground up with Native Tool Calling across both Offline Studio and the Online Cloud Portal: 21 live read tools, 32 confirmed write actions with HMAC-signed Undo, Topic-to-MCQ question generation with KaTeX math, a role-scoped / Slash Command palette and + Smart Workflows, guaranteed 2-3 follow-up suggestions on every turn, and ironclad three-layer Teacher RBAC enforcement.",
+    newItems: [
+      "Full-App Agentic Suite (21 read tools + 32 confirmed write actions with unified signed Undo): run daily briefings, pre-exam readiness audits, at-risk student detection, teacher workload summaries, live invigilation checks, student progression, bulk exam activation/deactivation, bulk result releases, exam duplication, section creation, student promotion, and account management from one conversation.",
+      "Topic-to-MCQ Question Generation: ask Copilot to draft exam-ready multiple-choice questions on any subject and difficulty (with KaTeX STEM formulas), review each item in the card with checkboxes, pick an existing exam and section or create a new exam inline, and save with 1-click Undo.",
+      "Role-scoped / Slash Command Palette (/brief, /readiness, /at-risk, /generate, /invigilate, /compare, plus Admin-only /approvals and /promote) with keyboard navigation, ARIA listbox support, and matching + Smart Workflows.",
+      "Deep CogniTara App Knowledge built into the system prompt covering Exam Control Center, Live Support, LAN recovery, Smart Document Importer, Common Entrance, and Teacher vs Administrator permissions.",
+    ],
+    improvedItems: [
+      "Native Function Calling harness with automatic tool deduplication, accessible exam preloading, anti-narration retry, forced final synthesis, and grounded fallbacks.",
+      "Three-layer Teacher RBAC protection (deterministic fast-path guard, role-filtered tool schemas, and post-execution refusal guard) ensures Teachers receive clear, immediate refusals with zero staged action cards when requesting Administrator-only operations.",
+      "Guaranteed 2-3 context-aware, role-safe follow-up pills on every assistant reply, plus zero third-party AI vendor branding across UI and responses. Ships as a small delta update with unchanged Python runtime ABI (py311-v2).",
+    ],
+    fixedItems: [
+      "Eliminated 'maximum tool lookup steps' dead ends on bulk tasks like 'turn on all exams' via atomic bulk actions and preloaded accessible exam context.",
+      "Eliminated empty lookup promises ('Let me fetch that data for you') so Copilot always runs live tools immediately and answers with real school numbers.",
+    ],
+  },
+  {
     version: "v2.13.0",
     date: "December 4, 2026",
     title: "Peak Gemini-Grade CogniTara Copilot (Chat History, Photo & File Question Import, Personalization & Security Hardening)",
