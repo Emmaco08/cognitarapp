@@ -133,96 +133,40 @@ class ActorContext:
     display_name: str = ""
 
 
+from cognitara.services.copilot_schemas import READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS
+from cognitara.services.copilot_tools_v2 import (
+    execute_v2_write_action as _execute_v2_write_action,
+    run_v2_read_tool as _run_v2_read_tool,
+    sign_copilot_undo_payload as _sign_v2_undo_impl,
+    validate_staged_action_params as _validate_staged_v2_impl,
+    verify_copilot_undo_payload as _verify_v2_undo_impl,
+)
+
+
+def _sign_copilot_undo_payload(actor: "ActorContext", action_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    return _sign_v2_undo_impl(_get_undo_hmac_secret(), actor, action_type, payload)
+
+
+def _verify_copilot_undo_payload(actor: "ActorContext", action_type: str, undo_payload: Dict[str, Any]) -> None:
+    _verify_v2_undo_impl(_get_undo_hmac_secret(), actor, action_type, undo_payload)
+
+
 READ_TOOL_META: Dict[str, Dict[str, Any]] = {
-    "get_school_overview": {
-        "roles": ("admin", "teacher"),
-        "label": "Checking school overview...",
-        "description": "Counts of exams, students, teachers, completed attempts, average score, and recent warnings.",
-    },
-    "list_exams": {
-        "roles": ("admin", "teacher"),
-        "label": "Listing exams...",
-        "description": "Lists accessible exams with class, active/deactivated state, duration, question count, attempt count, and average score. Optional args: class_name, query, active_only.",
-    },
-    "get_exam_results_summary": {
-        "roles": ("admin", "teacher"),
-        "label": "Checking exam results...",
-        "description": "Exam-level stats (attempt count, average, median, high, low, pass rate, top 5 and bottom 5 students). Args: exam_id or exam_name.",
-    },
-    "get_exam_item_difficulty": {
-        "roles": ("admin", "teacher"),
-        "label": "Analyzing per-question difficulty...",
-        "description": "Per-question accuracy, wrong rate, most common wrong option, and average time spent sorted hardest-first (or easiest-first with order='easiest'). Args: exam_id or exam_name, order.",
-    },
-    "get_exam_questions": {
-        "roles": ("admin", "teacher"),
-        "label": "Reading exam questions...",
-        "description": "Loads questions, options A-D, answers, and explanations for an exam or section. Args: exam_id or exam_name, section_id (optional), limit (default 30).",
-    },
-    "search_students": {
-        "roles": ("admin", "teacher"),
-        "label": "Searching students...",
-        "description": "Searches accessible students by query (name/username), class_name, or status. Args: query, class_name, status.",
-    },
-    "get_student_performance": {
-        "roles": ("admin", "teacher"),
-        "label": "Checking student performance...",
-        "description": "Detailed exam history, average vs class average, best/worst subjects, and warnings for one student. Args: student_id or student_name.",
-    },
-    "get_class_analytics": {
-        "roles": ("admin", "teacher"),
-        "label": "Analyzing class performance...",
-        "description": "Class-level average score, pass rate, and weakest exams. Optional args: class_name.",
-    },
-    "compare_classes": {
-        "roles": ("admin", "teacher"),
-        "label": "Comparing classes...",
-        "description": "Compares average score, pass rate, and completed attempt counts across accessible classes.",
-    },
-    "list_pending_students": {
-        "roles": ("admin",),
-        "label": "Checking pending student approvals...",
-        "description": "Lists pending student registrations awaiting admin approval. Optional arg: class_name.",
-    },
-    "list_teachers": {
-        "roles": ("admin",),
-        "label": "Checking teachers directory...",
-        "description": "Lists teachers, assigned classes, form class, and exam counts.",
-    },
-    "get_warning_logs": {
-        "roles": ("admin", "teacher"),
-        "label": "Reviewing integrity warning logs...",
-        "description": "Recent anti-cheat warnings. Optional args: exam_id, student_name, limit.",
-    },
-    "get_audit_logs": {
-        "roles": ("admin",),
-        "label": "Checking audit logs...",
-        "description": "Recent administrative audit log entries. Optional arg: limit.",
-    },
-    "get_live_attempts": {
-        "roles": ("admin", "teacher"),
-        "label": "Checking live exam attempts...",
-        "description": "Currently in-progress or paused student attempts. Optional arg: exam_id.",
-    },
+    name: {
+        "roles": tuple(meta["roles"]),
+        "label": meta["label"],
+        "description": meta["description"],
+    }
+    for name, meta in READ_TOOL_SCHEMAS.items()
 }
 
 WRITE_ACTION_META: Dict[str, Dict[str, Any]] = {
-    "toggle_exam_active": {"roles": ("admin", "teacher"), "reversible": True},
-    "deactivate_exam": {"roles": ("admin",), "reversible": True},
-    "reactivate_exam": {"roles": ("admin",), "reversible": True},
-    "toggle_result_release": {"roles": ("admin", "teacher"), "reversible": True},
-    "create_exam": {"roles": ("admin", "teacher"), "reversible": True},
-    "insert_questions_to_exam": {"roles": ("admin", "teacher"), "reversible": True},
-    "update_exam_settings": {"roles": ("admin", "teacher"), "reversible": True},
-    "pause_or_resume_attempt": {"roles": ("admin", "teacher"), "reversible": True},
-    "approve_pending_students": {"roles": ("admin",), "reversible": False},
-    "reject_pending_student": {"roles": ("admin",), "reversible": False},
-    "reset_student_attempt": {"roles": ("admin",), "reversible": False},
-    "add_class": {"roles": ("admin",), "reversible": True},
-    "create_student": {"roles": ("admin",), "reversible": True},
-    "create_teacher": {"roles": ("admin",), "reversible": True},
-    "toggle_online_portal": {"roles": ("admin",), "reversible": True},
-    "navigate": {"roles": ("admin", "teacher"), "reversible": False},
+    name: {
+        "roles": tuple(meta["roles"]),
+        "reversible": bool(meta["reversible"]),
+        "cautionary": bool(meta.get("cautionary", False)),
+    }
+    for name, meta in WRITE_ACTION_SCHEMAS.items()
 }
 
 
@@ -452,7 +396,36 @@ def run_read_tool(
     if tool_name == "get_live_attempts":
         return _tool_live_attempts(conn, actor, params)
 
+    v2_res = _run_v2_read_tool(conn, actor, tool_name, params, _v2_helpers())
+    if v2_res is not None:
+        return v2_res
+
     raise ValueError(f"Unhandled read tool: {tool_name}")
+
+
+def _v2_helpers() -> Dict[str, Any]:
+    return {
+        "table_exists": _table_exists,
+        "table_columns": _table_columns,
+        "write_audit": _write_audit,
+        "get_accessible_exams": _get_accessible_exams,
+        "get_accessible_students": _get_accessible_students,
+        "resolve_exam_for_actor": _resolve_exam_for_actor,
+        "get_teacher_assigned_classes": get_teacher_assigned_classes,
+        "parse_bool": _parse_bool,
+        "require_int": _require_int,
+        "safe_relative_href": safe_relative_href,
+        "get_undo_hmac_secret": _get_undo_hmac_secret,
+    }
+
+
+def validate_staged_action_params(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    action_type: str,
+    params: Optional[Dict[str, Any]] = None,
+) -> tuple[Dict[str, Any], List[str]]:
+    return _validate_staged_v2_impl(conn, actor, action_type, params or {}, _v2_helpers())
 
 
 def _tool_school_overview(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
@@ -490,13 +463,16 @@ def _tool_school_overview(conn: sqlite3.Connection, actor: ActorContext) -> Dict
             conn.execute(f"SELECT COUNT(*) FROM warning_logs WHERE exam_id IN ({marks})", exam_ids).fetchone()[0] or 0
         )
 
+    approved_cnt = sum(1 for s in students if str(s.get("status") or "approved") == "approved")
     out: Dict[str, Any] = {
         "scope": "school" if actor.role == "admin" else "teacher",
+        "school_wide_access": actor.role == "admin",
         "total_exams": len(exams),
         "active_exams": active_exams,
         "inactive_exams": max(0, len(exams) - active_exams - deactivated_exams),
         "deactivated_exams": deactivated_exams,
-        "approved_students": sum(1 for s in students if str(s.get("status") or "approved") == "approved"),
+        "approved_students": approved_cnt,
+        "students_in_scope": approved_cnt,
         "completed_attempts": completed_attempts,
         "live_in_progress_attempts": in_progress,
         "average_score_pct": avg_score,
@@ -513,6 +489,7 @@ def _tool_school_overview(conn: sqlite3.Connection, actor: ActorContext) -> Dict
         out["total_teachers"] = teachers_count
     else:
         out["assigned_classes"] = get_teacher_assigned_classes(conn, actor.user_id)
+        out["note"] = "Scoped strictly to this teacher's assigned classes and exams. School-wide counts across all classes require School Administrator access."
     return out
 
 
@@ -520,13 +497,19 @@ def _tool_list_exams(conn: sqlite3.Connection, actor: ActorContext, params: Dict
     cls_filter = str(params.get("class_name") or "").strip().lower()
     query = str(params.get("query") or "").strip().lower()
     active_only = _parse_bool(params.get("active_only"), False)
+    inactive_only = _parse_bool(params.get("inactive_only"), False)
+    has_secs = _table_exists(conn, "exam_sections")
 
     exams = _get_accessible_exams(conn, actor)
     results: List[Dict[str, Any]] = []
     for e in exams:
         if cls_filter and str(e.get("class") or "").strip().lower() != cls_filter:
             continue
-        if active_only and not (int(e.get("active") or 0) == 1 and int(e.get("deactivated") or 0) == 0):
+        is_act = int(e.get("active") or 0) == 1 and int(e.get("deactivated") or 0) == 0
+        is_deact = int(e.get("deactivated") or 0) == 1
+        if active_only and not is_act:
+            continue
+        if inactive_only and (is_act or is_deact):
             continue
         if query and query not in f"{e.get('name', '')} {e.get('class', '')} {e.get('subject_tag', '')}".lower():
             continue
@@ -537,6 +520,13 @@ def _tool_list_exams(conn: sqlite3.Connection, actor: ActorContext, params: Dict
             "SELECT COUNT(*) AS cnt, AVG(percentage) AS avg_pct FROM scores WHERE exam_id = ? AND submitted = 1",
             (eid,),
         ).fetchone()
+        secs = []
+        if has_secs:
+            srows = conn.execute(
+                "SELECT id, section_name FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC",
+                (eid,),
+            ).fetchall()
+            secs = [{"id": int(s["id"]), "name": str(s["section_name"] or "Section A")} for s in srows]
         results.append({
             "id": eid,
             "name": str(e.get("name") or ""),
@@ -544,10 +534,14 @@ def _tool_list_exams(conn: sqlite3.Connection, actor: ActorContext, params: Dict
             "subject_tag": str(e.get("subject_tag") or "General"),
             "duration": int(e.get("duration") or 30),
             "active": bool(int(e.get("active") or 0)),
-            "deactivated": bool(int(e.get("deactivated") or 0)),
+            "deactivated": is_deact,
+            "results_released": bool(int(e.get("results_released") if e.get("results_released") is not None else 1)),
+            "calculator_type": str(e.get("calculator_type") or "none"),
+            "max_warnings": int(e.get("max_warnings") or 5),
             "question_count": q_cnt,
             "completed_attempts": int(att_row["cnt"] or 0) if att_row else 0,
             "avg_score_pct": round(float(att_row["avg_pct"] or 0.0), 1) if att_row and att_row["avg_pct"] is not None else None,
+            "sections": secs,
         })
         if len(results) >= 30:
             break
@@ -1033,12 +1027,13 @@ def _tool_audit_logs(conn: sqlite3.Connection, params: Dict[str, Any]) -> Dict[s
 
 def _tool_live_attempts(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
     if not _table_exists(conn, "scores"):
-        return {"live_attempts": [], "count": 0}
+        return {"live_attempts": [], "count": 0, "scope": "school" if actor.role == "admin" else "teacher"}
     accessible_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor)}
-    exam_filter = params.get("exam_id")
-    if exam_filter is not None and str(exam_filter).strip() != "":
-        exam = _resolve_exam_for_actor(conn, actor, exam_id=exam_filter)
+    if params.get("exam_id") is not None and str(params.get("exam_id")).strip() != "" or params.get("exam_name"):
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
         accessible_ids = {int(exam["id"])}
+    paused_only = _parse_bool(params.get("paused_only"), False)
+    resume_only = _parse_bool(params.get("resume_requested_only"), False)
 
     rows = conn.execute(
         """
@@ -1057,6 +1052,12 @@ def _tool_live_attempts(conn: sqlite3.Connection, actor: ActorContext, params: D
     for r in rows:
         if int(r["exam_id"] or 0) not in accessible_ids:
             continue
+        is_p = bool(int(r["is_paused"] or 0))
+        res_req = bool(int(r["resume_requested"] or 0))
+        if paused_only and not is_p:
+            continue
+        if resume_only and not res_req:
+            continue
         out.append({
             "attempt_id": int(r["id"]),
             "student_id": r["student_id"],
@@ -1065,17 +1066,23 @@ def _tool_live_attempts(conn: sqlite3.Connection, actor: ActorContext, params: D
             "exam_name": str(r["exam_name"] or ""),
             "progress": str(r["current_progress"] or ""),
             "warnings_count": int(r["warnings_count"] or 0),
-            "is_paused": bool(int(r["is_paused"] or 0)),
-            "resume_requested": bool(int(r["resume_requested"] or 0)),
+            "is_paused": is_p,
+            "resume_requested": res_req,
             "remaining_time_sec": int(r["remaining_time"] or 0),
         })
         if len(out) >= 30:
             break
-    return {"live_attempts": out, "count": len(out)}
+    return {
+        "live_attempts": out,
+        "count": len(out),
+        "paused_count": sum(1 for x in out if x["is_paused"]),
+        "resume_requests_count": sum(1 for x in out if x["resume_requested"]),
+        "scope": "school" if actor.role == "admin" else "teacher",
+    }
 
 
 # ---------------------------------------------------------------------------
-# 14 Confirmed Write Actions + Atomic Undo
+# Confirmed Write Actions + Atomic Undo (32 Actions)
 # ---------------------------------------------------------------------------
 
 def execute_write_action(
@@ -1128,7 +1135,13 @@ def execute_write_action(
         href = safe_relative_href(p.get("href"))
         if not href:
             raise ValueError("Invalid navigation target.")
+        if actor.role == "teacher" and href.lower().startswith("/admin"):
+            raise PermissionError("Administrator pages require School Administrator access.")
         return {"ok": True, "message": "Ready to navigate.", "href": href}
+
+    v2_out = _execute_v2_write_action(conn, actor, action_type, p, undo, up, _v2_helpers())
+    if v2_out is not None:
+        return v2_out
 
     raise ValueError(f"Unhandled write action: {action_type}")
 
@@ -1794,12 +1807,14 @@ def _exec_update_exam_settings(
     undo: bool,
     up: Dict[str, Any],
 ) -> Dict[str, Any]:
+    e_cols = _table_columns(conn, "exams")
     if undo:
         eid = _require_int(up.get("exam_id"), "exam_id")
         exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
         cur_calc = str(exam.get("calculator_type") or "none").strip().lower()
         if cur_calc not in ("none", "simple", "advanced"):
             cur_calc = "none"
+        prev_name = str(up.get("prev_name") or exam.get("name") or "").strip()[:140]
         prev_dur = max(5, min(360, _require_int(up.get("prev_duration", exam.get("duration") or 30), "prev_duration")))
         prev_calc = str(up.get("prev_calculator_type") or cur_calc).strip().lower()
         if prev_calc == "basic":
@@ -1809,20 +1824,30 @@ def _exec_update_exam_settings(
         if prev_calc not in ("none", "simple", "advanced"):
             prev_calc = cur_calc
         prev_warn = max(1, min(20, _require_int(up.get("prev_max_warnings", exam.get("max_warnings") or 5), "prev_max_warnings")))
-        conn.execute(
-            "UPDATE exams SET duration = ?, calculator_type = ?, max_warnings = ? WHERE id = ?",
-            (prev_dur, prev_calc, prev_warn, eid),
-        )
-        _write_audit(conn, actor, f"Restored settings on exam '{exam['name']}' (#{eid})")
+        sets = ["name = ?", "duration = ?", "calculator_type = ?", "max_warnings = ?"]
+        vals: List[Any] = [prev_name, prev_dur, prev_calc, prev_warn]
+        if "subject_tag" in e_cols and "prev_subject_tag" in up:
+            sets.append("subject_tag = ?")
+            vals.append(str(up.get("prev_subject_tag") or "General")[:60])
+        if "specialisation" in e_cols and "prev_specialisation" in up:
+            sets.append("specialisation = ?")
+            vals.append(str(up.get("prev_specialisation") or "General")[:60])
+        vals.append(eid)
+        conn.execute(f"UPDATE exams SET {', '.join(sets)} WHERE id = ?", vals)
+        _write_audit(conn, actor, f"Restored settings on exam '{prev_name}' (#{eid})")
         conn.commit()
-        return {"ok": True, "message": f"Restored previous settings for '{exam['name']}'.", "refresh_hint": "exams"}
+        return {"ok": True, "message": f"Restored previous settings for '{prev_name}'.", "refresh_hint": "exams"}
 
     exam = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
     eid = int(exam["id"])
+    prev_name = str(exam.get("name") or "")
     prev_dur = int(exam.get("duration") or 30)
     prev_calc = str(exam.get("calculator_type") or "none").lower()
     prev_warn = int(exam.get("max_warnings") or 5)
+    prev_subj = str(exam.get("subject_tag") or "General")
+    prev_spec = str(exam.get("specialisation") or "General")
 
+    next_name = str(p.get("name") or prev_name).strip()[:140] or prev_name
     next_dur = max(5, min(360, _require_int(p["duration"], "duration"))) if p.get("duration") is not None else prev_dur
     next_calc = str(p.get("calculator_type") or prev_calc).strip().lower()
     if next_calc == "basic":
@@ -1832,21 +1857,32 @@ def _exec_update_exam_settings(
     if next_calc not in ("none", "simple", "advanced"):
         next_calc = prev_calc
     next_warn = max(1, min(20, _require_int(p["max_warnings"], "max_warnings"))) if p.get("max_warnings") is not None else prev_warn
+    next_subj = str(p.get("subject_tag") or prev_subj).strip()[:60] or prev_subj
+    next_spec = str(p.get("specialisation") or prev_spec).strip()[:60] or prev_spec
 
-    conn.execute(
-        "UPDATE exams SET duration = ?, calculator_type = ?, max_warnings = ? WHERE id = ?",
-        (next_dur, next_calc, next_warn, eid),
-    )
-    _write_audit(conn, actor, f"Updated settings on exam '{exam['name']}' (#{eid}): {next_dur}m, calc={next_calc}, warn={next_warn}")
+    sets = ["name = ?", "duration = ?", "calculator_type = ?", "max_warnings = ?"]
+    vals = [next_name, next_dur, next_calc, next_warn]
+    if "subject_tag" in e_cols:
+        sets.append("subject_tag = ?")
+        vals.append(next_subj)
+    if "specialisation" in e_cols:
+        sets.append("specialisation = ?")
+        vals.append(next_spec)
+    vals.append(eid)
+    conn.execute(f"UPDATE exams SET {', '.join(sets)} WHERE id = ?", vals)
+    _write_audit(conn, actor, f"Updated settings on exam '{next_name}' (#{eid}): {next_dur}m, calc={next_calc}, warn={next_warn}")
     conn.commit()
     return {
         "ok": True,
-        "message": f"Updated '{exam['name']}': {next_dur} min, calculator {next_calc}, max warnings {next_warn}.",
+        "message": f"Updated '{next_name}': {next_dur} min, calculator {next_calc}, max warnings {next_warn}.",
         "undo_payload": {
             "exam_id": eid,
+            "prev_name": prev_name,
             "prev_duration": prev_dur,
             "prev_calculator_type": prev_calc,
             "prev_max_warnings": prev_warn,
+            "prev_subject_tag": prev_subj,
+            "prev_specialisation": prev_spec,
         },
         "refresh_hint": "exams",
     }

@@ -143,3 +143,362 @@ def test_schema_catalog_counts_and_role_filtering():
     assert 2 <= len(filtered) <= 3
     assert all("approve pending" not in f.lower() and "audit log" not in f.lower() for f in filtered)
     assert "Show my active exams" in filtered
+
+
+# ---------------------------------------------------------------------------
+# Task 2: Offline Studio SQLite Tools, Actions, Unified HMAC Undo & RBAC
+# ---------------------------------------------------------------------------
+
+def _make_v2_offline_db():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(
+        """
+        CREATE TABLE admin (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT);
+        CREATE TABLE teachers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT,
+            class TEXT DEFAULT '', classes TEXT DEFAULT '', teaching_classes TEXT DEFAULT '',
+            specialisations TEXT DEFAULT '', class_teacher_of TEXT DEFAULT '', full_name TEXT DEFAULT ''
+        );
+        CREATE TABLE teacher_class_assignments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id INTEGER NOT NULL,
+            class_name TEXT NOT NULL, specialisation TEXT DEFAULT 'General'
+        );
+        CREATE TABLE students (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT,
+            class TEXT, status TEXT DEFAULT 'approved', email TEXT DEFAULT '',
+            full_name TEXT DEFAULT '', specialisation TEXT DEFAULT 'General'
+        );
+        CREATE TABLE pending_registrations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE, password TEXT,
+            full_name TEXT, email TEXT DEFAULT '', class TEXT, specialisation TEXT DEFAULT 'General',
+            status TEXT DEFAULT 'pending', registered_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE exams (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, class TEXT, duration INTEGER DEFAULT 30,
+            active INTEGER DEFAULT 0, teacher_id INTEGER, specialisation TEXT DEFAULT 'General',
+            subject_tag TEXT DEFAULT 'General', specialisation_tag TEXT DEFAULT 'General',
+            max_warnings INTEGER DEFAULT 5, calculator_type TEXT DEFAULT 'none',
+            deactivated INTEGER DEFAULT 0, results_released INTEGER DEFAULT 1,
+            result_release_policy TEXT DEFAULT 'inherit'
+        );
+        CREATE TABLE exam_sections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, section_name TEXT NOT NULL,
+            questions_to_show INTEGER DEFAULT 0, randomize INTEGER DEFAULT 1,
+            section_order INTEGER DEFAULT 0, active INTEGER DEFAULT 1
+        );
+        CREATE TABLE questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER, section_id INTEGER,
+            question TEXT, option1 TEXT, option2 TEXT, option3 TEXT, option4 TEXT,
+            answer TEXT, explanation TEXT DEFAULT '', display_order INTEGER DEFAULT 0,
+            mandatory INTEGER DEFAULT 0, image_data TEXT DEFAULT ''
+        );
+        CREATE TABLE scores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER, exam_id INTEGER,
+            score INTEGER DEFAULT 0, total INTEGER DEFAULT 0, submitted INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'completed', percentage REAL DEFAULT 0.0, warnings_count INTEGER DEFAULT 0,
+            remaining_time INTEGER DEFAULT 0, is_paused INTEGER DEFAULT 0, paused_at TIMESTAMP,
+            paused_by TEXT, resume_requested INTEGER DEFAULT 0, force_submit INTEGER DEFAULT 0,
+            results_released INTEGER DEFAULT 1, authoritative_deadline TEXT DEFAULT NULL,
+            current_progress TEXT DEFAULT '', start_time DATETIME, end_time DATETIME, updated_at TIMESTAMP
+        );
+        CREATE TABLE warning_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER, student_name TEXT,
+            exam_id INTEGER, exam_name TEXT, warning_message TEXT, warning_count INTEGER DEFAULT 1,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE warning_reset_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id INTEGER, exam_type TEXT, student_id INTEGER,
+            exam_id INTEGER, reset_by TEXT, role TEXT, previous_count INTEGER, new_count INTEGER,
+            reason TEXT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_role TEXT, username TEXT, action TEXT,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE school_settings (
+            id INTEGER PRIMARY KEY, school_name TEXT DEFAULT 'Maitrebuilder School',
+            academic_session TEXT DEFAULT '2026/2027', current_term TEXT DEFAULT 'First Term',
+            default_result_visibility TEXT DEFAULT 'immediate', allow_teacher_release INTEGER DEFAULT 1,
+            allow_student_review INTEGER DEFAULT 1, max_warnings INTEGER DEFAULT 5,
+            anti_cheating_profile TEXT DEFAULT 'standard'
+        );
+        CREATE TABLE classes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, display_order INTEGER DEFAULT 0
+        );
+        CREATE TABLE student_promotions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER, from_class TEXT, to_class TEXT,
+            from_session TEXT, to_session TEXT, promoted_by TEXT, role TEXT,
+            promotion_type TEXT, specialisation TEXT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+    )
+    conn.execute("INSERT OR IGNORE INTO school_settings (id, school_name) VALUES (1, 'Maitrebuilder School')")
+    for idx, cls in enumerate(("Grade 9", "Grade 11", "Grade 12", "Empty Class")):
+        conn.execute("INSERT OR IGNORE INTO classes (name, display_order) VALUES (?, ?)", (cls, idx))
+
+    # Seed Teachers: #1 Mrs Makinde (Grade 11, Grade 12), #2 Mr Other (Grade 9)
+    conn.execute(
+        "INSERT INTO teachers (id, username, password, class, classes, teaching_classes, class_teacher_of, full_name) "
+        "VALUES (1, 'makinde', 'pw', 'Grade 11', 'Grade 11,Grade 12', 'Grade 11,Grade 12', 'Grade 11', 'Mrs Makinde')"
+    )
+    conn.execute(
+        "INSERT INTO teachers (id, username, password, class, classes, teaching_classes, class_teacher_of, full_name) "
+        "VALUES (2, 'other_t', 'pw', 'Grade 9', 'Grade 9', 'Grade 9', '', 'Mr Other')"
+    )
+    conn.execute("INSERT INTO teacher_class_assignments (teacher_id, class_name) VALUES (1, 'Grade 11')")
+    conn.execute("INSERT INTO teacher_class_assignments (teacher_id, class_name) VALUES (1, 'Grade 12')")
+    conn.execute("INSERT INTO teacher_class_assignments (teacher_id, class_name) VALUES (2, 'Grade 9')")
+
+    # Seed Students
+    conn.execute("INSERT INTO students (id, username, password, class, status, full_name) VALUES (1, 'ada', 'pw', 'Grade 11', 'approved', 'Ada Obi')")
+    conn.execute("INSERT INTO students (id, username, password, class, status, full_name) VALUES (2, 'bola', 'pw', 'Grade 11', 'approved', 'Bola Ade')")
+    conn.execute("INSERT INTO students (id, username, password, class, status, full_name) VALUES (3, 'chidi', 'pw', 'Grade 9', 'approved', 'Chidi Eze')")
+    conn.execute("INSERT INTO pending_registrations (id, username, password, full_name, class, status) VALUES (1, 'pending1', 'pw', 'Pending One', 'Grade 11', 'pending')")
+
+    # Seed Exams: #10 active (teacher 1), #11 inactive (teacher 1), #12 inactive empty (teacher 1), #20 other teacher
+    conn.execute(
+        "INSERT INTO exams (id, name, class, duration, active, teacher_id, subject_tag, max_warnings, calculator_type, deactivated, results_released) "
+        "VALUES (10, 'Mathematics Half Term', 'Grade 11', 45, 1, 1, 'Mathematics', 5, 'simple', 0, 1)"
+    )
+    conn.execute(
+        "INSERT INTO exams (id, name, class, duration, active, teacher_id, subject_tag, max_warnings, calculator_type, deactivated, results_released) "
+        "VALUES (11, 'Mathematics Multiple Choice Quiz', 'Grade 11', 30, 0, 1, 'Mathematics', 5, 'none', 0, 0)"
+    )
+    conn.execute(
+        "INSERT INTO exams (id, name, class, duration, active, teacher_id, subject_tag, max_warnings, calculator_type, deactivated, results_released) "
+        "VALUES (12, 'Chemistry Draft', 'Grade 12', 40, 0, 1, 'Chemistry', 5, 'advanced', 0, 0)"
+    )
+    conn.execute(
+        "INSERT INTO exams (id, name, class, duration, active, teacher_id, subject_tag, max_warnings, calculator_type, deactivated, results_released) "
+        "VALUES (20, 'Grade 9 English', 'Grade 9', 30, 1, 2, 'English', 5, 'none', 0, 1)"
+    )
+
+    # Sections
+    conn.execute("INSERT INTO exam_sections (id, exam_id, section_name, section_order, active) VALUES (100, 10, 'Section A', 1, 1)")
+    conn.execute("INSERT INTO exam_sections (id, exam_id, section_name, section_order, active) VALUES (101, 11, 'Section A', 1, 1)")
+    conn.execute("INSERT INTO exam_sections (id, exam_id, section_name, section_order, active) VALUES (102, 11, 'Section B', 2, 1)")
+    conn.execute("INSERT INTO exam_sections (id, exam_id, section_name, section_order, active) VALUES (200, 20, 'Section A', 1, 1)")
+
+    # Questions (exam 11 has a duplicate stem and an empty section 102!)
+    conn.execute(
+        "INSERT INTO questions (id, exam_id, section_id, question, option1, option2, option3, option4, answer) "
+        "VALUES (1, 10, 100, 'What is 2+2?', '3', '4', '5', '6', '4')"
+    )
+    conn.execute(
+        "INSERT INTO questions (id, exam_id, section_id, question, option1, option2, option3, option4, answer) "
+        "VALUES (2, 11, 101, 'Solve x+1=3', '1', '2', '3', '4', '2')"
+    )
+    conn.execute(
+        "INSERT INTO questions (id, exam_id, section_id, question, option1, option2, option3, option4, answer) "
+        "VALUES (3, 11, 101, 'Solve x+1=3', '1', '2', '3', '4', '2')"
+    )
+
+    # Attempts: Ada scored 30% (at-risk), then 45% (improving), Bola has a live paused attempt requesting resume with 3 warnings
+    conn.execute(
+        "INSERT INTO scores (id, student_id, exam_id, score, total, submitted, status, percentage, warnings_count, start_time, end_time) "
+        "VALUES (1, 1, 10, 3, 10, 1, 'completed', 30.0, 1, '2026-12-01 09:00:00', '2026-12-01 09:30:00')"
+    )
+    conn.execute(
+        "INSERT INTO scores (id, student_id, exam_id, score, total, submitted, status, percentage, warnings_count, start_time, end_time) "
+        "VALUES (2, 1, 11, 9, 20, 1, 'completed', 45.0, 0, '2026-12-03 09:00:00', '2026-12-03 09:30:00')"
+    )
+    conn.execute(
+        "INSERT INTO scores (id, student_id, exam_id, score, total, submitted, status, percentage, warnings_count, remaining_time, is_paused, resume_requested, start_time) "
+        "VALUES (3, 2, 10, 0, 10, 0, 'in_progress', 0.0, 3, 900, 1, 1, '2026-12-04 08:00:00')"
+    )
+    conn.execute(
+        "INSERT INTO warning_logs (student_id, student_name, exam_id, exam_name, warning_message, warning_count) "
+        "VALUES (2, 'Bola Ade', 10, 'Mathematics Half Term', 'Tab switched', 3)"
+    )
+    conn.commit()
+    return conn
+
+
+def test_offline_v2_read_tools_and_rbac():
+    from cognitara.services.copilot_tools import ActorContext, run_read_tool
+
+    conn = _make_v2_offline_db()
+    teacher = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
+    admin = ActorContext(role="admin", user_id=1, username="admin", display_name="Admin")
+
+    # Overview explicitly marks scope + school_wide_access
+    t_ov = run_read_tool(conn, teacher, "get_school_overview", {})
+    assert t_ov["scope"] == "teacher"
+    assert t_ov["school_wide_access"] is False
+    assert t_ov["approved_students"] == 2  # Grade 11 only, NOT Chidi in Grade 9
+
+    a_ov = run_read_tool(conn, admin, "get_school_overview", {})
+    assert a_ov["scope"] == "school"
+    assert a_ov["school_wide_access"] is True
+    assert a_ov["approved_students"] == 3
+
+    # Daily briefing
+    t_brief = run_read_tool(conn, teacher, "get_daily_briefing", {})
+    assert t_brief["scope"] == "teacher"
+    assert t_brief["live_attempts_count"] == 1
+    assert t_brief["resume_requests_count"] == 1
+    assert "pending_student_approvals" not in t_brief
+
+    a_brief = run_read_tool(conn, admin, "get_daily_briefing", {})
+    assert a_brief["pending_student_approvals"] == 1
+
+    # Exam sections & Readiness audit
+    secs = run_read_tool(conn, teacher, "get_exam_sections", {"exam_id": 11})
+    assert len(secs["sections"]) == 2
+    audit = run_read_tool(conn, teacher, "get_exam_readiness_audit", {"exam_id": 11})
+    assert audit["readiness_status"] in ("needs_attention", "blocked")
+    assert audit["duplicate_questions_count"] >= 1
+    assert any("Section B" in w for w in audit["issues"])
+
+    # At-risk students & Progression
+    risk = run_read_tool(conn, teacher, "get_at_risk_students", {"threshold_pct": 50})
+    assert any(s["full_name"] == "Ada Obi" for s in risk["at_risk_students"])
+    assert all(s["full_name"] != "Chidi Eze" for s in risk["at_risk_students"])
+
+    prog = run_read_tool(conn, teacher, "get_student_progression", {"student_name": "Ada"})
+    assert prog["trend"] == "improving"
+    assert len(prog["timeline"]) == 2
+
+    # School settings safe subset for teacher vs full for admin
+    t_set = run_read_tool(conn, teacher, "get_school_settings", {})
+    assert t_set["school_name"] == "Maitrebuilder School"
+    assert "classes" not in t_set
+    a_set = run_read_tool(conn, admin, "get_school_settings", {})
+    assert "Grade 11" in a_set["classes"]
+
+    # Teacher workload is strictly Admin-only
+    a_wl = run_read_tool(conn, admin, "get_teacher_workload", {})
+    assert len(a_wl["teachers"]) == 2
+    with pytest.raises(PermissionError):
+        run_read_tool(conn, teacher, "get_teacher_workload", {})
+
+
+def test_offline_v2_write_actions_undo_hmac_and_rbac():
+    from cognitara.services.copilot_tools import ActorContext, execute_write_action, validate_staged_action_params
+
+    conn = _make_v2_offline_db()
+    teacher = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
+    admin = ActorContext(role="admin", user_id=1, username="admin", display_name="Admin")
+
+    # Bulk toggle inactive exams + HMAC Undo + tamper rejection
+    res = execute_write_action(conn, teacher, "bulk_toggle_exams", {"active": True, "scope": "all_inactive"})
+    assert res["ok"] is True
+    assert res["updated_count"] == 2
+    assert conn.execute("SELECT active FROM exams WHERE id = 11").fetchone()[0] == 1
+    assert conn.execute("SELECT active FROM exams WHERE id = 12").fetchone()[0] == 1
+    assert conn.execute("SELECT active FROM exams WHERE id = 20").fetchone()[0] == 1  # untouched
+
+    # Tampered undo payload MUST fail with PermissionError
+    tampered = dict(res["undo_payload"])
+    tampered["snapshots"] = [{"exam_id": 20, "prev_active": 0}]
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, teacher, "bulk_toggle_exams", {}, undo=True, undo_payload=tampered)
+
+    # Valid undo restores exact previous states
+    undone = execute_write_action(conn, teacher, "bulk_toggle_exams", {}, undo=True, undo_payload=res["undo_payload"])
+    assert undone["ok"] is True
+    assert conn.execute("SELECT active FROM exams WHERE id = 11").fetchone()[0] == 0
+    assert conn.execute("SELECT active FROM exams WHERE id = 12").fetchone()[0] == 0
+
+    # Bulk release results + Undo
+    rel = execute_write_action(conn, teacher, "bulk_release_results", {"released": True, "scope": "all_unreleased"})
+    assert rel["ok"] is True and rel["updated_count"] >= 2
+    assert execute_write_action(conn, teacher, "bulk_release_results", {}, undo=True, undo_payload=rel["undo_payload"])["ok"] is True
+
+    # Duplicate exam + Undo
+    dup = execute_write_action(conn, teacher, "duplicate_exam", {"source_exam_id": 11, "new_name": "Math Quiz Copy"})
+    assert dup["ok"] is True
+    clone_id = dup["exam_id"]
+    assert conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ?", (clone_id,)).fetchone()[0] == 2
+    assert execute_write_action(conn, teacher, "duplicate_exam", {}, undo=True, undo_payload=dup["undo_payload"])["ok"] is True
+    assert conn.execute("SELECT COUNT(*) FROM exams WHERE id = ?", (clone_id,)).fetchone()[0] == 0
+
+    # Add section + toggle section active + Undo
+    sec_res = execute_write_action(conn, teacher, "add_exam_section", {"exam_id": 12, "section_name": "Section A"})
+    assert sec_res["ok"] is True
+    new_sec_id = sec_res["section_id"]
+    tog_s = execute_write_action(conn, teacher, "toggle_section_active", {"exam_id": 12, "section_id": new_sec_id, "active": False})
+    assert tog_s["ok"] is True
+    assert conn.execute("SELECT active FROM exam_sections WHERE id = ?", (new_sec_id,)).fetchone()[0] == 0
+    assert execute_write_action(conn, teacher, "toggle_section_active", {}, undo=True, undo_payload=tog_s["undo_payload"])["ok"] is True
+    assert execute_write_action(conn, teacher, "add_exam_section", {}, undo=True, undo_payload=sec_res["undo_payload"])["ok"] is True
+
+    # Delete empty exam (allowed on #12, blocked on #10 with attempts, blocked on #20 other teacher)
+    with pytest.raises(ValueError):
+        execute_write_action(conn, teacher, "delete_exam", {"exam_id": 10})
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, teacher, "delete_exam", {"exam_id": 20})
+    del_ok = execute_write_action(conn, teacher, "delete_exam", {"exam_id": 12})
+    assert del_ok["ok"] is True
+    assert conn.execute("SELECT COUNT(*) FROM exams WHERE id = 12").fetchone()[0] == 0
+
+    # Live invigilation: extend_attempt_time, reset_attempt_warnings, approve_resume_request + Undos, force_submit_attempt
+    ext = execute_write_action(conn, teacher, "extend_attempt_time", {"student_name": "Bola", "minutes": 10})
+    assert ext["ok"] is True
+    assert conn.execute("SELECT remaining_time FROM scores WHERE id = 3").fetchone()[0] == 1500
+    assert execute_write_action(conn, teacher, "extend_attempt_time", {}, undo=True, undo_payload=ext["undo_payload"])["ok"] is True
+    assert conn.execute("SELECT remaining_time FROM scores WHERE id = 3").fetchone()[0] == 900
+
+    rst_w = execute_write_action(conn, teacher, "reset_attempt_warnings", {"student_name": "Bola"})
+    assert rst_w["ok"] is True
+    assert conn.execute("SELECT warnings_count FROM scores WHERE id = 3").fetchone()[0] == 0
+    assert execute_write_action(conn, teacher, "reset_attempt_warnings", {}, undo=True, undo_payload=rst_w["undo_payload"])["ok"] is True
+    assert conn.execute("SELECT warnings_count FROM scores WHERE id = 3").fetchone()[0] == 3
+
+    apr = execute_write_action(conn, teacher, "approve_resume_request", {"student_name": "Bola"})
+    assert apr["ok"] is True
+    row3 = conn.execute("SELECT is_paused, resume_requested FROM scores WHERE id = 3").fetchone()
+    assert row3["is_paused"] == 0 and row3["resume_requested"] == 0
+
+    fs = execute_write_action(conn, teacher, "force_submit_attempt", {"student_name": "Bola"})
+    assert fs["ok"] is True
+    assert conn.execute("SELECT submitted FROM scores WHERE id = 3").fetchone()[0] == 1
+
+    # Teacher blocked from /admin/* navigation & all Admin-only write actions
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, teacher, "navigate", {"href": "/admin/school-settings"})
+    for admin_action, payload in (
+        ("promote_students", {"from_class": "Grade 11", "to_class": "Grade 12"}),
+        ("update_student", {"student_id": 1, "full_name": "Hack"}),
+        ("update_teacher", {"teacher_id": 1, "full_name": "Hack"}),
+        ("update_school_settings", {"school_name": "Hack"}),
+        ("delete_class", {"class_name": "Empty Class"}),
+        ("clear_warning_logs", {"all": True}),
+    ):
+        with pytest.raises(PermissionError):
+            execute_write_action(conn, teacher, admin_action, payload)
+        with pytest.raises(PermissionError):
+            validate_staged_action_params(conn, teacher, admin_action, payload)
+
+    # Admin actions + Undos work cleanly
+    promo = execute_write_action(conn, admin, "promote_students", {"from_class": "Grade 11", "to_class": "Grade 12"})
+    assert promo["ok"] is True and promo["promoted_count"] == 2
+    assert conn.execute("SELECT COUNT(*) FROM students WHERE class = 'Grade 12'").fetchone()[0] == 2
+    assert execute_write_action(conn, admin, "promote_students", {}, undo=True, undo_payload=promo["undo_payload"])["ok"] is True
+    assert conn.execute("SELECT COUNT(*) FROM students WHERE class = 'Grade 11'").fetchone()[0] == 2
+
+    s_upd = execute_write_action(conn, admin, "update_school_settings", {"current_term": "Second Term", "default_result_visibility": "manual"})
+    assert s_upd["ok"] is True
+    sr = conn.execute("SELECT current_term, default_result_visibility FROM school_settings WHERE id = 1").fetchone()
+    assert sr["current_term"] == "Second Term" and sr["default_result_visibility"] == "withheld"
+    assert execute_write_action(conn, admin, "update_school_settings", {}, undo=True, undo_payload=s_upd["undo_payload"])["ok"] is True
+
+    # delete_class blocks non-empty class, deletes Empty Class + Undo
+    with pytest.raises(ValueError):
+        execute_write_action(conn, admin, "delete_class", {"class_name": "Grade 11"})
+    dc = execute_write_action(conn, admin, "delete_class", {"class_name": "Empty Class"})
+    assert dc["ok"] is True
+    assert execute_write_action(conn, admin, "delete_class", {}, undo=True, undo_payload=dc["undo_payload"])["ok"] is True
+
+    # update_student & update_teacher + password reset
+    us = execute_write_action(conn, admin, "update_student", {"student_id": 1, "full_name": "Ada Okafor", "reset_password": True})
+    assert us["ok"] is True and us.get("temp_password", "").startswith("CT-")
+    ut = execute_write_action(conn, admin, "update_teacher", {"teacher_id": 1, "class_teacher_of": "Grade 12"})
+    assert ut["ok"] is True
+    assert execute_write_action(conn, admin, "update_teacher", {}, undo=True, undo_payload=ut["undo_payload"])["ok"] is True
+
+    cw = execute_write_action(conn, admin, "clear_warning_logs", {"exam_id": 10})
+    assert cw["ok"] is True and cw["deleted_count"] == 1
