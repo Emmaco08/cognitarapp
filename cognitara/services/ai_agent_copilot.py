@@ -1972,7 +1972,12 @@ def _try_stage_action(
     action_params: Dict[str, Any],
     staged_actions: List[Dict[str, Any]],
     denied_attempts: List[Dict[str, str]],
+    *,
+    working_state: Optional[Dict[str, Any]] = None,
+    memories: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
+    from cognitara.services.copilot_tools_v2 import MissingActionFieldsError
+
     schema = WRITE_ACTION_SCHEMAS.get(action_type)
     if not schema:
         return {"ok": False, "forbidden": False, "error": f"Unsupported action: {action_type}"}
@@ -1982,7 +1987,22 @@ def _try_stage_action(
         return {"ok": False, "forbidden": True, "error": reason}
 
     try:
-        v_params, v_details = validate_staged_action_params(conn, actor, action_type, dict(action_params or {}))
+        v_params, v_details = validate_staged_action_params(
+            conn,
+            actor,
+            action_type,
+            dict(action_params or {}),
+            working_state=working_state,
+            memories=memories,
+        )
+    except MissingActionFieldsError as mfe:
+        return {
+            "ok": False,
+            "forbidden": False,
+            "input_card": mfe.input_card,
+            "missing_fields": mfe.missing_fields,
+            "error": str(mfe),
+        }
     except PermissionError as pe:
         reason = str(pe) or "Permission denied."
         denied_attempts.append({"action_type": action_type, "reason": reason})
@@ -2571,6 +2591,7 @@ def run_agent_copilot_stream(
     tool_observations: List[Dict[str, Any]] = []
     tool_trace: List[Dict[str, str]] = []
     staged_actions: List[Dict[str, Any]] = []
+    staged_input_card: Optional[Dict[str, Any]] = None
     denied_attempts: List[Dict[str, str]] = []
     seen_read_calls = set()
     narration_retried = False
@@ -2893,6 +2914,8 @@ def run_agent_copilot_stream(
                         aparams,
                         staged_actions,
                         denied_attempts,
+                        working_state=ws_live,
+                        memories=permanent_memories,
                     )
                     made_fresh_progress = True
                     if sres["ok"]:
@@ -2908,6 +2931,21 @@ def run_agent_copilot_stream(
                                 "title": c_obj["title"],
                                 "params": c_obj["params"],
                                 "details": c_obj["details"],
+                            },
+                        })
+                    elif sres.get("input_card"):
+                        staged_input_card = sres["input_card"]
+                        tool_observations.append({
+                            "round": _round,
+                            "call_id": cid,
+                            "tool": "stage_action",
+                            "args": targs,
+                            "result": {
+                                "input_card_staged": True,
+                                "action_type": staged_input_card.get("action_type") or atype,
+                                "title": staged_input_card.get("title") or "",
+                                "missing_fields": sres.get("missing_fields") or [],
+                                "note": "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
                             },
                         })
                     else:
@@ -2932,6 +2970,8 @@ def run_agent_copilot_stream(
                         targs,
                         staged_actions,
                         denied_attempts,
+                        working_state=ws_live,
+                        memories=permanent_memories,
                     )
                     made_fresh_progress = True
                     if sres["ok"]:
@@ -2948,6 +2988,21 @@ def run_agent_copilot_stream(
                                 "params": c_obj["params"],
                                 "details": c_obj["details"],
                                 "note": "Confirmation card staged for user approval. Now summarize clearly for the user.",
+                            },
+                        })
+                    elif sres.get("input_card"):
+                        staged_input_card = sres["input_card"]
+                        tool_observations.append({
+                            "round": _round,
+                            "call_id": cid,
+                            "tool": tname,
+                            "args": targs,
+                            "result": {
+                                "input_card_staged": True,
+                                "action_type": staged_input_card.get("action_type") or tname,
+                                "title": staged_input_card.get("title") or "",
+                                "missing_fields": sres.get("missing_fields") or [],
+                                "note": "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
                             },
                         })
                     else:
@@ -3121,14 +3176,18 @@ def run_agent_copilot_stream(
                     for a in staged_actions
                     if a.get("action_type") == "navigate"
                 ]
-                has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions)
+                has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions) or bool(staged_input_card)
                 raw_reply = (
                     sanitize_copilot_markdown(
                         str(finish_args.get("reply_markdown") or finish_args.get("reply") or step.get("assistant_text") or ""),
                         has_pending_actions=has_non_nav,
                         navigate_hrefs=nav_hrefs,
                     )
-                    or _synthesize_fallback_reply(actor, staged_actions, denied_attempts, tool_observations)
+                    or (
+                        "Fill in the details below to continue."
+                        if staged_input_card and not staged_actions
+                        else _synthesize_fallback_reply(actor, staged_actions, denied_attempts, tool_observations)
+                    )
                 )
                 final_reply = _enforce_rbac_refusal_reply(actor.role, raw_reply, denied_attempts, staged_actions)
                 closing_q = sanitize_copilot_markdown(str(finish_args.get("closing_question") or ""))[:180]
@@ -3146,6 +3205,7 @@ def run_agent_copilot_stream(
                     tool_trace=tool_trace,
                     staged_actions=staged_actions,
                     denied_attempts=denied_attempts,
+                    has_pending_cards=bool(staged_input_card),
                 )
                 yield {
                     "event": "done",
@@ -3160,6 +3220,7 @@ def run_agent_copilot_stream(
                         "thread_title": th_title_in,
                         "tool_trace": tool_trace,
                         "question_patch": None,
+                        "input_card": staged_input_card,
                         "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
                         "memory_events": memory_events,
                         "working_state_patch": ws_patch_accum,
@@ -3179,7 +3240,7 @@ def run_agent_copilot_stream(
                 atype = str(a.get("action_type") or "").strip()
                 if not atype:
                     continue
-                _try_stage_action(
+                sres_f = _try_stage_action(
                     conn,
                     actor,
                     atype,
@@ -3189,14 +3250,18 @@ def run_agent_copilot_stream(
                     a.get("params") if isinstance(a.get("params"), dict) else {},
                     staged_actions,
                     denied_attempts,
+                    working_state=ws_live,
+                    memories=permanent_memories,
                 )
+                if not sres_f.get("ok") and sres_f.get("input_card") and not staged_input_card:
+                    staged_input_card = sres_f["input_card"]
 
             nav_hrefs = [
                 str((a.get("params") or {}).get("href") or "")
                 for a in staged_actions
                 if a.get("action_type") == "navigate"
             ]
-            has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions)
+            has_non_nav = any(a.get("action_type") != "navigate" for a in staged_actions) or bool(staged_input_card)
             raw_reply_md = sanitize_copilot_markdown(
                 str(step.get("reply_markdown") or ""),
                 has_pending_actions=has_non_nav,
@@ -3204,9 +3269,13 @@ def run_agent_copilot_stream(
             )
             if (
                 (not raw_reply_md or re.match(r"^i could not generate a response", raw_reply_md, re.I))
-                and (tool_observations or staged_actions or denied_attempts)
+                and (tool_observations or staged_actions or denied_attempts or staged_input_card)
             ):
-                reply_md = _synthesize_fallback_reply(actor, staged_actions, denied_attempts, tool_observations)
+                reply_md = (
+                    "Fill in the details below to continue."
+                    if staged_input_card and not staged_actions
+                    else _synthesize_fallback_reply(actor, staged_actions, denied_attempts, tool_observations)
+                )
             else:
                 reply_md = raw_reply_md or "Done."
 
@@ -3216,6 +3285,7 @@ def run_agent_copilot_stream(
                 and _round == 0
                 and not tool_observations
                 and not staged_actions
+                and not staged_input_card
                 and not denied_attempts
                 and is_empty_lookup_narration(reply_md)
             ):
@@ -3240,6 +3310,7 @@ def run_agent_copilot_stream(
                 tool_trace=tool_trace,
                 staged_actions=staged_actions,
                 denied_attempts=denied_attempts,
+                has_pending_cards=bool(staged_input_card),
             )
             yield {
                 "event": "done",
@@ -3254,6 +3325,7 @@ def run_agent_copilot_stream(
                     "thread_title": th_title_in,
                     "tool_trace": tool_trace,
                     "question_patch": None,
+                    "input_card": staged_input_card,
                     "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
                     "memory_events": memory_events,
                     "working_state_patch": ws_patch_accum,
@@ -3263,13 +3335,18 @@ def run_agent_copilot_stream(
             return
 
     # Grounded synthesis safety net: NEVER return "maximum tool lookup steps"
-    safe_reply = _synthesize_fallback_reply(actor, staged_actions, denied_attempts, tool_observations)
+    safe_reply = (
+        "Fill in the details below to continue."
+        if staged_input_card and not staged_actions
+        else _synthesize_fallback_reply(actor, staged_actions, denied_attempts, tool_observations)
+    )
     fup = normalize_followups_v2(
         role=actor.role,
         page_context=ctx,
         tool_trace=tool_trace,
         staged_actions=staged_actions,
         denied_attempts=denied_attempts,
+        has_pending_cards=bool(staged_input_card),
     )
     yield {
         "event": "done",
@@ -3284,6 +3361,7 @@ def run_agent_copilot_stream(
             "thread_title": normalize_thread_title("", fallback_prompt=clean_msg),
             "tool_trace": tool_trace,
             "question_patch": None,
+            "input_card": staged_input_card,
             "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
             "memory_events": memory_events,
             "working_state_patch": ws_patch_accum,

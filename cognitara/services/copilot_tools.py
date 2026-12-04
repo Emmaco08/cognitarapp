@@ -52,16 +52,25 @@ def _sign_insert_undo_payload(
     inserted_ids: List[int],
     created_exam_id: Optional[int],
     created_section_id: Optional[int],
+    created_section_ids: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
     exp = int(time.time()) + _UNDO_TTL_SECONDS
     ids_csv = ",".join(str(int(x)) for x in inserted_ids)
-    msg = f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}|{exp}"
+    csec_ids = [int(x) for x in (created_section_ids or []) if int(x) > 0]
+    csec_csv = ",".join(str(x) for x in csec_ids)
+    msg = (
+        f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|"
+        f"{int(created_exam_id or 0)}|{ids_csv}|{csec_csv}|{exp}"
+        if csec_ids
+        else f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}|{exp}"
+    )
     sig = hmac.new(_get_undo_hmac_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
     return {
         "exam_id": int(exam_id),
         "inserted_ids": [int(x) for x in inserted_ids],
         "created_exam_id": int(created_exam_id) if created_exam_id else None,
         "created_section_id": int(created_section_id) if created_section_id else None,
+        "created_section_ids": csec_ids,
         "undo_exp": exp,
         "undo_sig": sig,
     }
@@ -73,6 +82,7 @@ def _verify_insert_undo_payload(
     inserted_ids: List[int],
     created_exam_id: Optional[int],
     up: Dict[str, Any],
+    created_section_ids: Optional[List[int]] = None,
 ) -> None:
     raw_sig = str(up.get("undo_sig") or "").strip()
     raw_exp = up.get("undo_exp")
@@ -85,7 +95,14 @@ def _verify_insert_undo_payload(
     if exp < int(time.time()):
         raise CopilotForbiddenError("This undo token has expired.")
     ids_csv = ",".join(str(int(x)) for x in inserted_ids)
-    msg = f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}|{exp}"
+    csec_ids = [int(x) for x in (created_section_ids or []) if int(x) > 0]
+    csec_csv = ",".join(str(x) for x in csec_ids)
+    msg = (
+        f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|"
+        f"{int(created_exam_id or 0)}|{ids_csv}|{csec_csv}|{exp}"
+        if csec_ids
+        else f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}|{exp}"
+    )
     expected = hmac.new(_get_undo_hmac_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(raw_sig, expected):
         raise CopilotForbiddenError("Invalid or tampered undo token.")
@@ -424,8 +441,19 @@ def validate_staged_action_params(
     actor: ActorContext,
     action_type: str,
     params: Optional[Dict[str, Any]] = None,
+    *,
+    working_state: Optional[Dict[str, Any]] = None,
+    memories: Optional[List[Dict[str, Any]]] = None,
 ) -> tuple[Dict[str, Any], List[str]]:
-    return _validate_staged_v2_impl(conn, actor, action_type, params or {}, _v2_helpers())
+    return _validate_staged_v2_impl(
+        conn,
+        actor,
+        action_type,
+        params or {},
+        _v2_helpers(),
+        working_state=working_state,
+        memories=memories,
+    )
 
 
 def _tool_school_overview(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
@@ -1907,12 +1935,14 @@ def _exec_insert_questions_to_exam(
         if len(raw_ids) > 100:
             raise ValueError("Undo payload exceeds the 100-question batch limit.")
         ids = [int(x) for x in raw_ids if not isinstance(x, bool) and str(x).isdigit() and int(x) > 0]
+        raw_csec = up.get("created_section_ids") if isinstance(up.get("created_section_ids"), list) else []
+        created_sec_ids = [int(x) for x in raw_csec if not isinstance(x, bool) and str(x).isdigit() and int(x) > 0]
         eid = _require_int(up.get("exam_id") or up.get("created_exam_id"), "exam_id")
         created_eid_raw = up.get("created_exam_id")
         created_eid = _require_int(created_eid_raw, "created_exam_id") if created_eid_raw not in (None, "", 0) else None
 
-        # Verify server-signed HMAC undo token binding actor, exam, created_exam_id, and exact inserted_ids
-        _verify_insert_undo_payload(actor, eid, ids, created_eid, up)
+        # Verify server-signed HMAC undo token binding actor, exam, created_exam_id, inserted_ids, and created_section_ids
+        _verify_insert_undo_payload(actor, eid, ids, created_eid, up, created_section_ids=created_sec_ids)
 
         exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
         if actor.role == "teacher" and created_eid is not None and int(created_eid) == eid:
@@ -1923,6 +1953,8 @@ def _exec_insert_questions_to_exam(
         if ids:
             ph = ",".join("?" for _ in ids)
             conn.execute(f"DELETE FROM questions WHERE exam_id = ? AND id IN ({ph})", [eid] + ids)
+
+        removed_sections = 0
         removed_exam = False
         if created_eid is not None and int(created_eid) == eid:
             att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
@@ -1931,6 +1963,15 @@ def _exec_insert_questions_to_exam(
                 conn.execute("DELETE FROM exam_sections WHERE exam_id = ?", (eid,))
                 conn.execute("DELETE FROM exams WHERE id = ?", (eid,))
                 removed_exam = True
+        elif created_sec_ids:
+            for csid in created_sec_ids:
+                rem_in_sec = int(
+                    conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ? AND section_id = ?", (eid, csid)).fetchone()[0] or 0
+                )
+                if rem_in_sec == 0:
+                    conn.execute("DELETE FROM exam_sections WHERE id = ? AND exam_id = ?", (csid, eid))
+                    removed_sections += 1
+
         _write_audit(conn, actor, f"Undid Copilot import of {len(ids)} question(s) from '{exam['name']}' (#{eid})")
         conn.commit()
         msg = (
@@ -1938,7 +1979,7 @@ def _exec_insert_questions_to_exam(
             if removed_exam
             else f"Removed {len(ids)} imported question(s) from '{exam['name']}'."
         )
-        return {"ok": True, "message": msg, "refresh_hint": "questions"}
+        return {"ok": True, "removed_sections": removed_sections, "message": msg, "refresh_hint": "questions"}
 
     raw_qs = p.get("questions") if isinstance(p.get("questions"), list) else []
     if not raw_qs:
@@ -1962,6 +2003,7 @@ def _exec_insert_questions_to_exam(
         ans_map = {"A": o1, "B": o2, "C": o3 or o1, "D": o4 or o1}
         ans_val = ans_map.get(letter, o1)
         exp = str(item.get("explanation") or "").strip()[:2000]
+        sec_hint = str(item.get("section") or item.get("section_name") or "").strip()[:100]
         raw_img = str(item.get("image_data") or "").strip()
         img = ""
         if raw_img:
@@ -1981,6 +2023,7 @@ def _exec_insert_questions_to_exam(
                 "answer": ans_val,
                 "explanation": exp,
                 "image_data": img,
+                "section": sec_hint,
             }
         )
 
@@ -1989,7 +2032,9 @@ def _exec_insert_questions_to_exam(
 
     created_exam_id: Optional[int] = None
     created_section_id: Optional[int] = None
+    created_section_ids: List[int] = []
     create_spec = p.get("create_exam") if isinstance(p.get("create_exam"), dict) else None
+    default_sec_name = "Section A"
 
     try:
         if create_spec:
@@ -2006,23 +2051,42 @@ def _exec_insert_questions_to_exam(
             sec_id = None
             if p.get("section_id"):
                 s_num = _require_int(p.get("section_id"), "section_id")
-                srow = conn.execute("SELECT id FROM exam_sections WHERE id = ? AND exam_id = ?", (s_num, eid)).fetchone()
+                srow = conn.execute("SELECT id, section_name FROM exam_sections WHERE id = ? AND exam_id = ?", (s_num, eid)).fetchone()
                 if not srow:
                     raise ValueError(f"Section #{s_num} does not belong to '{exam_name}'.")
                 sec_id = int(srow["id"])
+                default_sec_name = str(srow["section_name"] or "Section A")
             else:
                 srow = conn.execute(
-                    "SELECT id FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC LIMIT 1",
+                    "SELECT id, section_name FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC LIMIT 1",
                     (eid,),
                 ).fetchone()
                 if srow:
                     sec_id = int(srow["id"])
+                    default_sec_name = str(srow["section_name"] or "Section A")
                 else:
                     cur_s = conn.execute(
                         "INSERT INTO exam_sections (exam_id, section_name, section_order, active) VALUES (?, 'Section A', 1, 1)",
                         (eid,),
                     )
                     sec_id = int(cur_s.lastrowid)
+                    created_section_ids.append(sec_id)
+
+        # Build case-insensitive map of existing sections so multi-section batches atomically create missing sections
+        existing_secs = conn.execute(
+            "SELECT id, section_name, section_order FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC",
+            (eid,),
+        ).fetchall()
+        sec_map: Dict[str, int] = {}
+        max_order = 0
+        for s_item in existing_secs:
+            sname_k = str(s_item["section_name"] or "").strip().lower()
+            if sname_k:
+                sec_map[sname_k] = int(s_item["id"])
+            try:
+                max_order = max(max_order, int(s_item["section_order"] or 0))
+            except Exception:
+                pass
 
         q_cols = _table_columns(conn, "questions")
         has_exp = "explanation" in q_cols
@@ -2031,6 +2095,23 @@ def _exec_insert_questions_to_exam(
 
         inserted_ids: List[int] = []
         for item in prepared_qs:
+            item_sec_id = sec_id
+            sec_hint = item.get("section") or ""
+            if has_sec and sec_hint:
+                s_key = sec_hint.lower()
+                if s_key in sec_map:
+                    item_sec_id = sec_map[s_key]
+                else:
+                    max_order += 1
+                    cur_new_sec = conn.execute(
+                        "INSERT INTO exam_sections (exam_id, section_name, section_order, active) VALUES (?, ?, ?, 1)",
+                        (eid, sec_hint, max_order),
+                    )
+                    new_sid = int(cur_new_sec.lastrowid)
+                    sec_map[s_key] = new_sid
+                    created_section_ids.append(new_sid)
+                    item_sec_id = new_sid
+
             cols = ["exam_id", "question", "option1", "option2", "option3", "option4", "answer"]
             vals: List[Any] = [
                 eid,
@@ -2044,9 +2125,9 @@ def _exec_insert_questions_to_exam(
             if has_exp:
                 cols.append("explanation")
                 vals.append(item["explanation"])
-            if has_sec and sec_id is not None:
+            if has_sec and item_sec_id is not None:
                 cols.append("section_id")
-                vals.append(sec_id)
+                vals.append(item_sec_id)
             if has_img:
                 cols.append("image_data")
                 vals.append(item["image_data"])
@@ -2063,11 +2144,16 @@ def _exec_insert_questions_to_exam(
             pass
         raise
 
+    has_explanations = any(bool(item.get("explanation")) for item in prepared_qs)
     href = f"/teacher/exam_section/{sec_id}/questions" if actor.role == "teacher" and sec_id else "/admin/exams-management"
     return {
         "ok": True,
         "exam_id": eid,
+        "exam_name": exam_name,
         "section_id": sec_id,
+        "section_name": default_sec_name,
+        "created_section_ids": created_section_ids,
+        "has_explanations": has_explanations,
         "inserted_count": len(inserted_ids),
         "href": href,
         "message": (
@@ -2075,6 +2161,13 @@ def _exec_insert_questions_to_exam(
             if created_exam_id
             else f"Added {len(inserted_ids)} question(s) to '{exam_name}'."
         ),
-        "undo_payload": _sign_insert_undo_payload(actor, eid, inserted_ids, created_exam_id, created_section_id),
+        "undo_payload": _sign_insert_undo_payload(
+            actor,
+            eid,
+            inserted_ids,
+            created_exam_id,
+            created_section_id,
+            created_section_ids=created_section_ids,
+        ),
         "refresh_hint": "questions",
     }

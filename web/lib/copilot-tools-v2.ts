@@ -14,6 +14,213 @@ import type { PortalActor } from "./copilot-tools";
 
 const UNDO_TTL_SECONDS = 1800;
 
+export interface InputCardField {
+  name: string;
+  label: string;
+  type: "text" | "number" | "select";
+  required?: boolean;
+  value?: string | number;
+  placeholder?: string;
+  options?: string[];
+  min?: number;
+  max?: number;
+}
+
+export interface InputCardPayload {
+  action_type: string;
+  title: string;
+  subtitle?: string;
+  submit_label: string;
+  fields: InputCardField[];
+  hidden_params?: Record<string, unknown>;
+}
+
+export class CopilotInputCardError extends Error {
+  status = 400;
+  inputCard: InputCardPayload;
+  missingFields: string[];
+  constructor(message: string, inputCard: InputCardPayload, missingFields: string[] = []) {
+    super(message);
+    this.inputCard = inputCard;
+    this.missingFields = missingFields;
+  }
+}
+
+function extractMemoryDurationDefault(memories?: Array<{ content?: string }> | null): number {
+  for (const m of memories || []) {
+    const txt = String(m?.content || "");
+    const mt = /\b(\d{2,3})\s*(?:min|mins|minutes)\b/i.exec(txt);
+    if (mt) {
+      const n = Number(mt[1]);
+      if (Number.isInteger(n) && n >= 5 && n <= 360) return n;
+    }
+  }
+  return 45;
+}
+
+export function buildPostConfirmFollowups(
+  actionType: string,
+  result: Record<string, unknown> = {}
+): Array<{ label: string; prompt: string }> {
+  const res = result || {};
+  const examName = String(res.created_exam_name || res.exam_name || "").trim();
+  const secName = String(res.updated_section_name || res.created_section_name || res.section_name || "").trim();
+
+  if (actionType === "create_exam" || actionType === "duplicate_exam") {
+    const target = examName || "this exam";
+    return [
+      { label: `Generate 10 questions for ${target}`, prompt: `Generate 10 multiple-choice questions for ${target}` },
+      { label: "Build a balanced blueprint", prompt: `/blueprint for ${target}` },
+    ];
+  }
+  if (actionType === "insert_questions_to_exam") {
+    const target = examName || "this exam";
+    const hasExp = Boolean(res.has_explanations);
+    if (!hasExp) {
+      return [
+        { label: "Add explanations to these", prompt: `Add concise explanations to all questions in ${target}` },
+        { label: `Audit ${target} readiness`, prompt: `Audit exam readiness for ${target}` },
+      ];
+    }
+    return [
+      { label: `Audit ${target} readiness`, prompt: `Audit exam readiness for ${target}` },
+      { label: "Export printable exam paper", prompt: `Export printable exam paper for ${target}` },
+    ];
+  }
+  if (actionType === "rename_exam_section" || actionType === "add_exam_section") {
+    const target = examName || "this exam";
+    const secLabel = secName || "this section";
+    return [
+      { label: `Generate questions for ${secLabel}`, prompt: `Generate 10 questions for ${secLabel} in ${target}` },
+      { label: `Audit ${target} readiness`, prompt: `Audit exam readiness for ${target}` },
+    ];
+  }
+  if (actionType === "bulk_edit_exam_questions") {
+    const target = examName || "this exam";
+    return [
+      { label: `Audit ${target} readiness`, prompt: `Audit exam readiness for ${target}` },
+      { label: "Export printable exam paper", prompt: `Export printable exam paper for ${target}` },
+    ];
+  }
+  if (actionType === "toggle_exam_active" && examName) {
+    return [{ label: "Check live attempts", prompt: `Show live exam attempts for ${examName}` }];
+  }
+  return [];
+}
+
+async function loadPortalClassOptions(actor: PortalActor, h: PortalV2Helpers): Promise<string[]> {
+  if (actor.role === "teacher") {
+    const assigned = await h.getTeacherAssignedClasses(actor);
+    if (assigned.length) return assigned.slice(0, 30);
+  }
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT classes_json FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1
+  `) as Array<Record<string, any>>;
+  const clsArr = Array.isArray(rows[0]?.classes_json) ? rows[0].classes_json : [];
+  const names = clsArr.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+  if (names.length) return names.slice(0, 30);
+  const exams = await h.getAccessibleExams(actor);
+  const fromExams = Array.from(new Set(exams.map((e) => String(e.exam_class || "").trim()).filter(Boolean)));
+  return fromExams.slice(0, 30);
+}
+
+export async function buildPortalInputCardForAction(
+  actor: PortalActor,
+  actionType: string,
+  partialParams: Record<string, unknown>,
+  h: PortalV2Helpers,
+  opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> | null }
+): Promise<InputCardPayload | null> {
+  const p = partialParams || {};
+  const ws = opts?.workingState || {};
+  const classOptions = await loadPortalClassOptions(actor, h);
+  const defaultDur = extractMemoryDurationDefault(opts?.memories);
+
+  if (actionType === "create_exam") {
+    const defaultClass = String(p.class_name || p.class || ws.active_class || (classOptions.length === 1 ? classOptions[0] : "")).trim();
+    return {
+      action_type: "create_exam",
+      title: "Create New Exam",
+      subtitle: "Fill in the exam details below and click Create Exam.",
+      submit_label: "Create Exam",
+      fields: [
+        { name: "name", label: "Exam Name", type: "text", required: true, value: String(p.name || "").trim(), placeholder: "e.g. Chemistry Midterm Exam" },
+        { name: "class_name", label: "Class", type: classOptions.length ? "select" : "text", required: true, value: defaultClass, options: classOptions, placeholder: "e.g. Grade 11" },
+        { name: "duration", label: "Duration (minutes)", type: "number", required: false, value: Number(p.duration || defaultDur), min: 5, max: 360 },
+        { name: "subject_tag", label: "Subject (optional)", type: "text", required: false, value: String(p.subject_tag || "").trim(), placeholder: "e.g. Chemistry" },
+      ],
+    };
+  }
+  if (actionType === "rename_exam_section") {
+    const exName = String(p.exam_name || ws.active_exam_name || "").trim();
+    return {
+      action_type: "rename_exam_section",
+      title: "Rename Exam Section",
+      subtitle: "Choose the section to rename and enter its new title.",
+      submit_label: "Rename Section",
+      fields: [
+        { name: "exam_name", label: "Exam Name", type: "text", required: true, value: exName, placeholder: "e.g. Cognitara" },
+        { name: "section_name", label: "Current Section", type: "text", required: true, value: String(p.section_name || ws.active_section_name || "Section A").trim() },
+        { name: "new_name", label: "New Section Name", type: "text", required: true, value: String(p.new_name || "").trim(), placeholder: "e.g. Math Blitz" },
+      ],
+      hidden_params: p.exam_id ? { exam_id: p.exam_id } : undefined,
+    };
+  }
+  if (actionType === "add_exam_section") {
+    const exName = String(p.exam_name || ws.active_exam_name || "").trim();
+    return {
+      action_type: "add_exam_section",
+      title: "Add Exam Section",
+      subtitle: "Enter the name for the new section.",
+      submit_label: "Add Section",
+      fields: [
+        { name: "exam_name", label: "Exam Name", type: "text", required: true, value: exName, placeholder: "e.g. Cognitara" },
+        { name: "section_name", label: "New Section Name", type: "text", required: true, value: String(p.section_name || "").trim(), placeholder: "e.g. Section B" },
+      ],
+      hidden_params: p.exam_id ? { exam_id: p.exam_id } : undefined,
+    };
+  }
+  if (actionType === "duplicate_exam") {
+    return {
+      action_type: "duplicate_exam",
+      title: "Duplicate Exam",
+      subtitle: "Pick the source exam and the title for the copy.",
+      submit_label: "Duplicate Exam",
+      fields: [
+        { name: "source_exam_name", label: "Source Exam", type: "text", required: true, value: String(p.source_exam_name || p.exam_name || ws.active_exam_name || "").trim() },
+        { name: "new_name", label: "New Exam Name", type: "text", required: true, value: String(p.new_name || "").trim(), placeholder: "e.g. Chemistry Resit Exam" },
+        { name: "target_class", label: "Target Class (optional)", type: classOptions.length ? "select" : "text", required: false, value: String(p.target_class || "").trim(), options: classOptions },
+      ],
+    };
+  }
+  if (actionType === "create_student") {
+    return {
+      action_type: "create_student",
+      title: "Add Student",
+      subtitle: "Enter the student's details below.",
+      submit_label: "Create Student",
+      fields: [
+        { name: "full_name", label: "Full Name", type: "text", required: true, value: String(p.full_name || "").trim(), placeholder: "e.g. Ada Okafor" },
+        { name: "class_name", label: "Class", type: classOptions.length ? "select" : "text", required: true, value: String(p.class_name || p.class || "").trim(), options: classOptions },
+      ],
+    };
+  }
+  if (actionType === "create_teacher") {
+    return {
+      action_type: "create_teacher",
+      title: "Add Teacher",
+      subtitle: "Enter the teacher's name and assigned classes.",
+      submit_label: "Create Teacher",
+      fields: [
+        { name: "full_name", label: "Full Name", type: "text", required: true, value: String(p.full_name || "").trim(), placeholder: "e.g. Mr. Chidi Obi" },
+        { name: "assigned_classes", label: "Assigned Classes", type: "text", required: true, value: String(p.assigned_classes || "").trim(), placeholder: "e.g. Grade 10, Grade 11" },
+      ],
+    };
+  }
+  return null;
+}
+
 function canonicalJson(obj: Record<string, unknown>): string {
   const sortDeep = (val: unknown): unknown => {
     if (Array.isArray(val)) return val.map(sortDeep);
@@ -616,14 +823,20 @@ const V2_WRITE_ACTION_NAMES = new Set([
   "duplicate_exam",
   "delete_exam",
   "add_exam_section",
+  "rename_exam_section",
+  "update_exam_section",
+  "delete_exam_section",
   "toggle_section_active",
+  "bulk_edit_exam_questions",
   "extend_attempt_time",
   "approve_resume_request",
   "force_submit_attempt",
   "reset_student_password",
   "update_student",
+  "delete_student",
   "promote_students",
   "update_teacher",
+  "delete_teacher",
   "update_school_settings",
   "delete_class",
   "clear_warning_logs",
@@ -1407,6 +1620,525 @@ export async function executePortalV2WriteAction(
     throw new h.BadRequestError("Specify exam_id/exam_name or all=true to clear warning logs.");
   }
 
+  // ------------------------------------------------------------------
+  // v2.16.0: Section Management (rename, update, delete)
+  // ------------------------------------------------------------------
+  const resolvePortalExamSection = async (eid: number, secIdVal: unknown, secNameVal: unknown) => {
+    const secs = (await sql`
+      SELECT local_id, section_name, section_order, questions_to_show, randomize, active
+      FROM portal_exam_sections
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+      ORDER BY section_order ASC, local_id ASC
+    `) as Array<Record<string, any>>;
+    if (!secs.length) throw new h.BadRequestError("This exam does not have any sections yet.");
+    if (secIdVal !== undefined && secIdVal !== null && secIdVal !== "") {
+      const sid = h.requirePositiveInt(secIdVal, "section_id");
+      const found = secs.find((s) => Number(s.local_id) === sid);
+      if (!found) throw new h.BadRequestError(`Section #${sid} does not belong to this exam.`);
+      return found;
+    }
+    const sn = String(secNameVal || "").trim().toLowerCase();
+    if (sn) {
+      const exact = secs.find((s) => String(s.section_name || "").trim().toLowerCase() === sn);
+      if (exact) return exact;
+      const partial = secs.find((s) => String(s.section_name || "").trim().toLowerCase().includes(sn));
+      if (partial) return partial;
+      const avail = secs.slice(0, 6).map((s) => String(s.section_name || "")).join(", ");
+      throw new h.BadRequestError(`Section '${String(secNameVal)}' was not found. Available sections: ${avail}.`);
+    }
+    if (secs.length === 1) return secs[0];
+    const avail = secs.slice(0, 6).map((s) => String(s.section_name || "")).join(", ");
+    throw new h.BadRequestError(`Specify which section to update. Available sections: ${avail}.`);
+  };
+
+  if (actionType === "rename_exam_section") {
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      const sid = h.requirePositiveInt(undoPayload.section_id, "section_id");
+      const prevName = String(undoPayload.prev_name || "").trim();
+      const ex = await h.resolvePortalExamForActor(actor, eid);
+      await sql`
+        UPDATE portal_exam_sections SET section_name = ${prevName}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+      `;
+      await h.audit(`Undid section rename in '${ex.name}' back to '${prevName}'`);
+      return {
+        ok: true,
+        exam_id: eid,
+        exam_name: String(ex.name || ""),
+        updated_section_id: sid,
+        updated_section_name: prevName,
+        message: `Restored section name to '${prevName}' in '${ex.name}'.`,
+        refresh_hint: "exams",
+      };
+    }
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const sec = await resolvePortalExamSection(eid, params.section_id, params.section_name);
+    const newName = String(params.new_name || "").trim().slice(0, 100);
+    if (!newName) throw new h.BadRequestError("Provide a new section name.");
+    const oldName = String(sec.section_name || "");
+    const sid = Number(sec.local_id);
+    await sql`
+      UPDATE portal_exam_sections SET section_name = ${newName}, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+    `;
+    await h.audit(`Renamed section '${oldName}' to '${newName}' in '${ex.name}' (#${eid})`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: String(ex.name || ""),
+      updated_section_id: sid,
+      updated_section_name: newName,
+      href: actor.role === "teacher" ? `/teacher/exam/${eid}/questions` : "/admin/exams-management",
+      message: `Renamed section '${oldName}' to '${newName}' in '${ex.name}'.`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, { exam_id: eid, section_id: sid, prev_name: oldName }),
+      refresh_hint: "exams",
+    };
+  }
+
+  if (actionType === "update_exam_section") {
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      const sid = h.requirePositiveInt(undoPayload.section_id, "section_id");
+      const ex = await h.resolvePortalExamForActor(actor, eid);
+      await sql`
+        UPDATE portal_exam_sections
+        SET questions_to_show = ${Number(undoPayload.prev_questions_to_show ?? 0)},
+            randomize = ${Boolean(undoPayload.prev_randomize)},
+            active = ${undoPayload.prev_active !== false},
+            updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+      `;
+      await h.audit(`Restored section #${sid} settings in '${ex.name}'`);
+      return { ok: true, exam_id: eid, exam_name: String(ex.name || ""), message: `Restored previous section settings in '${ex.name}'.`, refresh_hint: "exams" };
+    }
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const sec = await resolvePortalExamSection(eid, params.section_id, params.section_name);
+    const sid = Number(sec.local_id);
+    const prevQts = Number(sec.questions_to_show || 0);
+    const prevRand = Boolean(sec.randomize);
+    const prevAct = sec.active !== false;
+    const nextQts = params.questions_to_show !== undefined && params.questions_to_show !== null && params.questions_to_show !== ""
+      ? Math.max(0, Math.min(500, Math.round(Number(params.questions_to_show))))
+      : prevQts;
+    const nextRand = params.randomize !== undefined ? h.parseBool(params.randomize, prevRand) : prevRand;
+    const nextAct = params.active !== undefined ? h.parseBool(params.active, prevAct) : prevAct;
+    await sql`
+      UPDATE portal_exam_sections
+      SET questions_to_show = ${nextQts}, randomize = ${nextRand}, active = ${nextAct}, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+    `;
+    await h.audit(`Updated section '${sec.section_name}' in '${ex.name}' (#${eid})`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: String(ex.name || ""),
+      updated_section_id: sid,
+      updated_section_name: String(sec.section_name || ""),
+      message: `Updated section '${sec.section_name}' in '${ex.name}' (show: ${nextQts || "all"}, randomize: ${nextRand ? "on" : "off"}).`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, {
+        exam_id: eid,
+        section_id: sid,
+        prev_questions_to_show: prevQts,
+        prev_randomize: prevRand,
+        prev_active: prevAct,
+      }),
+      refresh_hint: "exams",
+    };
+  }
+
+  if (actionType === "delete_exam_section") {
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      const ex = await h.resolvePortalExamForActor(actor, eid);
+      const maxSec = await sql`
+        SELECT GREATEST(300000, COALESCE(MAX(local_id), 300000))::int AS m
+        FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid
+      `;
+      const restoredSid = Number(maxSec[0]?.m || 300000) + 1;
+      const sname = String(undoPayload.section_name || "Restored Section").slice(0, 100);
+      await sql`
+        INSERT INTO portal_exam_sections (school_id, local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active, updated_at)
+        VALUES (
+          ${actor.schoolId}::uuid, ${restoredSid}, ${eid}, ${sname},
+          ${Number(undoPayload.section_order || 1)}, ${Number(undoPayload.questions_to_show || 0)},
+          ${Boolean(undoPayload.randomize)}, ${undoPayload.active !== false}, NOW()
+        )
+      `;
+      await h.audit(`Restored deleted empty section '${sname}' in '${ex.name}'`);
+      return { ok: true, exam_id: eid, exam_name: String(ex.name || ""), message: `Restored section '${sname}' in '${ex.name}'.`, refresh_hint: "exams" };
+    }
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const allSecs = (await sql`
+      SELECT local_id FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+    `) as Array<Record<string, any>>;
+    if (allSecs.length <= 1) {
+      throw new h.BadRequestError(`Cannot delete the only section of '${ex.name}'. Rename it instead or add another section first.`);
+    }
+    const attRows = (await sql`
+      SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+    `) as Array<Record<string, any>>;
+    if (Number(attRows[0]?.cnt || 0) > 0) {
+      throw new h.BadRequestError(`Cannot delete sections from '${ex.name}' because student attempt(s) already exist.`);
+    }
+    const sec = await resolvePortalExamSection(eid, params.section_id, params.section_name);
+    const sid = Number(sec.local_id);
+    const qRows = (await sql`
+      SELECT COUNT(*)::int AS cnt FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND section_local_id = ${sid}
+    `) as Array<Record<string, any>>;
+    const qCnt = Number(qRows[0]?.cnt || 0);
+    const forceDel = h.parseBool(params.force_delete_questions, false);
+    if (qCnt > 0 && !forceDel) {
+      throw new h.BadRequestError(`Section '${sec.section_name}' still has ${qCnt} question(s). Confirm with force_delete_questions=true or move them first.`);
+    }
+    if (qCnt > 0) {
+      await sql`DELETE FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND section_local_id = ${sid}`;
+    }
+    await sql`DELETE FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}`;
+    await h.audit(`Deleted section '${sec.section_name}' from '${ex.name}' (${qCnt} question(s) removed)`);
+    const out: Record<string, unknown> = {
+      ok: true,
+      exam_id: eid,
+      exam_name: String(ex.name || ""),
+      deleted_section_id: sid,
+      deleted_questions: qCnt,
+      message: `Deleted section '${sec.section_name}' from '${ex.name}'.`,
+      refresh_hint: "exams",
+    };
+    if (qCnt === 0) {
+      out.undo_payload = signV2UndoPayload(secret, actor, actionType, {
+        exam_id: eid,
+        section_name: String(sec.section_name || ""),
+        section_order: Number(sec.section_order || 1),
+        questions_to_show: Number(sec.questions_to_show || 0),
+        randomize: Boolean(sec.randomize),
+        active: sec.active !== false,
+      });
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------
+  // v2.16.0: Bulk Question Bank Maintenance (with Snapshot Undo)
+  // ------------------------------------------------------------------
+  if (actionType === "bulk_edit_exam_questions") {
+    const { savePortalUndoSnapshot, consumePortalUndoSnapshot } = await import("./copilot-memory");
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const snapId = String(undoPayload.snapshot_id || "").trim();
+      if (!snapId) throw new h.ForbiddenError("Missing undo snapshot reference.");
+      const snap = await consumePortalUndoSnapshot(actor, snapId, actionType);
+      if (!snap) throw new h.ForbiddenError("This undo snapshot has expired or was already used.");
+      const eid = h.requirePositiveInt(snap.exam_id, "exam_id");
+      const ex = await h.resolvePortalExamForActor(actor, eid);
+      const op = String(snap.operation || "");
+      const rowsSnap = Array.isArray(snap.rows) ? (snap.rows as Array<Record<string, any>>) : [];
+      let restored = 0;
+      if (op === "remove_duplicates") {
+        const maxQ = await sql`
+          SELECT GREATEST(500000, COALESCE(MAX(local_id), 500000))::int AS max_id
+          FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid
+        `;
+        let nextId = Number(maxQ[0]?.max_id || 500000);
+        for (const r of rowsSnap) {
+          nextId += 1;
+          await sql`
+            INSERT INTO portal_questions (
+              school_id, local_id, exam_local_id, section_local_id,
+              question, option1, option2, option3, option4,
+              answer, explanation, image_data, display_order, mandatory, created_online, updated_at
+            ) VALUES (
+              ${actor.schoolId}::uuid, ${nextId}, ${eid}, ${r.section_local_id ? Number(r.section_local_id) : null},
+              ${String(r.question || "")}, ${String(r.option1 || "")}, ${String(r.option2 || "")},
+              ${String(r.option3 || "")}, ${String(r.option4 || "")}, ${String(r.answer || "")},
+              ${String(r.explanation || "")}, ${String(r.image_data || "")},
+              ${Number(r.display_order || restored + 1)}, ${Boolean(r.mandatory)}, TRUE, NOW()
+            )
+          `;
+          restored += 1;
+        }
+      } else {
+        for (const r of rowsSnap) {
+          if (!r || !r.local_id) continue;
+          await sql`
+            UPDATE portal_questions
+            SET question = ${String(r.question ?? "")},
+                option1 = ${String(r.option1 ?? "")},
+                option2 = ${String(r.option2 ?? "")},
+                option3 = ${String(r.option3 ?? "")},
+                option4 = ${String(r.option4 ?? "")},
+                answer = ${String(r.answer ?? "")},
+                explanation = ${String(r.explanation ?? "")},
+                mandatory = ${Boolean(r.mandatory)},
+                updated_at = NOW()
+            WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
+          `;
+          restored += 1;
+        }
+      }
+      await h.audit(`Undid bulk question operation (${op}) on '${ex.name}' (${restored} restored)`);
+      return {
+        ok: true,
+        exam_id: eid,
+        exam_name: String(ex.name || ""),
+        restored_count: restored,
+        message: `Restored ${restored} question(s) in '${ex.name}'.`,
+        refresh_hint: "questions",
+      };
+    }
+
+    const op = String(params.operation || "").trim().toLowerCase();
+    const validOps = new Set(["remove_explanations", "shuffle_options", "strip_numbering", "mark_mandatory", "unmark_mandatory", "remove_duplicates"]);
+    if (!validOps.has(op)) throw new h.BadRequestError("Specify a valid operation (remove_explanations, shuffle_options, strip_numbering, mark_mandatory, unmark_mandatory, remove_duplicates).");
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    let secFilterId: number | null = null;
+    if (params.section_id || params.section_name) {
+      const sec = await resolvePortalExamSection(eid, params.section_id, params.section_name);
+      secFilterId = Number(sec.local_id);
+    }
+    const qRows = (secFilterId
+      ? await sql`
+          SELECT local_id, section_local_id, question, option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory
+          FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND section_local_id = ${secFilterId}
+          ORDER BY display_order ASC, local_id ASC
+        `
+      : await sql`
+          SELECT local_id, section_local_id, question, option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory
+          FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+          ORDER BY display_order ASC, local_id ASC
+        `) as Array<Record<string, any>>;
+
+    const snapRows: Array<Record<string, any>> = [];
+    let affected = 0;
+
+    if (op === "remove_explanations") {
+      for (const r of qRows) {
+        const exp = String(r.explanation || "");
+        if (!exp.trim()) continue;
+        snapRows.push(r);
+        await sql`
+          UPDATE portal_questions SET explanation = '', updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
+        `;
+        affected += 1;
+      }
+    } else if (op === "strip_numbering") {
+      for (const r of qRows) {
+        const orig = String(r.question || "");
+        const cleaned = orig.replace(/^\s*(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)\]:-]\s+/i, "").trim();
+        if (!cleaned || cleaned === orig) continue;
+        snapRows.push(r);
+        await sql`
+          UPDATE portal_questions SET question = ${cleaned}, updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
+        `;
+        affected += 1;
+      }
+    } else if (op === "shuffle_options") {
+      for (const r of qRows) {
+        const opts = [String(r.option1 || ""), String(r.option2 || ""), String(r.option3 || ""), String(r.option4 || "")].filter((o) => o.trim());
+        if (opts.length < 2) continue;
+        const ansVal = String(r.answer || "").trim();
+        const shuffled = [...opts];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = crypto.randomInt(i + 1);
+          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+        while (shuffled.length < 4) shuffled.push("");
+        snapRows.push(r);
+        await sql`
+          UPDATE portal_questions
+          SET option1 = ${shuffled[0]}, option2 = ${shuffled[1]}, option3 = ${shuffled[2]}, option4 = ${shuffled[3]}, answer = ${ansVal}, updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
+        `;
+        affected += 1;
+      }
+    } else if (op === "mark_mandatory" || op === "unmark_mandatory") {
+      const targetVal = op === "mark_mandatory";
+      for (const r of qRows) {
+        if (Boolean(r.mandatory) === targetVal) continue;
+        snapRows.push(r);
+        await sql`
+          UPDATE portal_questions SET mandatory = ${targetVal}, updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
+        `;
+        affected += 1;
+      }
+    } else if (op === "remove_duplicates") {
+      const seen = new Set<string>();
+      for (const r of qRows) {
+        const key = String(r.question || "").trim().toLowerCase().replace(/\s+/g, " ");
+        if (!key) continue;
+        if (seen.has(key)) {
+          snapRows.push(r);
+          await sql`
+            DELETE FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
+          `;
+          affected += 1;
+        } else {
+          seen.add(key);
+        }
+      }
+    }
+
+    if (affected === 0) {
+      return {
+        ok: true,
+        exam_id: eid,
+        exam_name: String(ex.name || ""),
+        affected_count: 0,
+        message: `No questions in '${ex.name}' needed changes for '${op.replace(/_/g, " ")}'.`,
+        refresh_hint: "questions",
+      };
+    }
+
+    const snapId = await savePortalUndoSnapshot(actor, actionType, { exam_id: eid, operation: op, rows: snapRows });
+    await h.audit(`Bulk question edit (${op}) affected ${affected} question(s) in '${ex.name}' (#${eid})`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: String(ex.name || ""),
+      affected_count: affected,
+      href: actor.role === "teacher" ? `/teacher/exam/${eid}/questions` : "/admin/exams-management",
+      message: `Updated ${affected} question(s) in '${ex.name}' (${op.replace(/_/g, " ")}).`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, { snapshot_id: snapId, exam_id: eid, operation: op, count: affected }),
+      refresh_hint: "questions",
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // v2.16.0: Admin-only Student & Teacher Deletion
+  // ------------------------------------------------------------------
+  if (actionType === "delete_student") {
+    if (actor.role !== "admin") throw new h.ForbiddenError("Deleting student accounts requires School Administrator access.");
+    let stuRow: Record<string, any> | undefined;
+    if (params.student_id) {
+      const rows = (await sql`
+        SELECT local_id, full_name, username FROM portal_students
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${h.requirePositiveInt(params.student_id, "student_id")}
+        LIMIT 1
+      `) as Array<Record<string, any>>;
+      stuRow = rows[0];
+    } else if (params.student_name) {
+      const q = `%${String(params.student_name).trim()}%`;
+      const rows = (await sql`
+        SELECT local_id, full_name, username FROM portal_students
+        WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR username ILIKE ${q})
+        LIMIT 1
+      `) as Array<Record<string, any>>;
+      stuRow = rows[0];
+    }
+    if (!stuRow) throw new h.BadRequestError("Student was not found.");
+    const sid = Number(stuRow.local_id);
+    const attRows = (await sql`
+      SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND student_local_id = ${sid}
+    `) as Array<Record<string, any>>;
+    const attCnt = Number(attRows[0]?.cnt || 0);
+    if (attCnt > 0) {
+      throw new h.BadRequestError(
+        `Cannot delete '${stuRow.full_name}' via Copilot because ${attCnt} recorded exam attempt(s) exist. Manage this account from /admin/students instead.`
+      );
+    }
+    await sql`DELETE FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid}`;
+    await h.audit(`Deleted student '${stuRow.full_name}' (#${sid})`);
+    return {
+      ok: true,
+      deleted_student_id: sid,
+      message: `Deleted student '${stuRow.full_name}' (0 exam attempts).`,
+      refresh_hint: "students",
+    };
+  }
+
+  if (actionType === "delete_teacher") {
+    if (actor.role !== "admin") throw new h.ForbiddenError("Deleting teacher accounts requires School Administrator access.");
+    let tcRow: Record<string, any> | undefined;
+    if (params.teacher_id) {
+      const rows = (await sql`
+        SELECT local_id, full_name, username FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${h.requirePositiveInt(params.teacher_id, "teacher_id")}
+        LIMIT 1
+      `) as Array<Record<string, any>>;
+      tcRow = rows[0];
+    } else if (params.teacher_name) {
+      const q = `%${String(params.teacher_name).trim()}%`;
+      const rows = (await sql`
+        SELECT local_id, full_name, username FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR username ILIKE ${q})
+        LIMIT 1
+      `) as Array<Record<string, any>>;
+      tcRow = rows[0];
+    }
+    if (!tcRow) throw new h.BadRequestError("Teacher was not found.");
+    const tid = Number(tcRow.local_id);
+    const owned = (await sql`
+      SELECT local_id FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid AND teacher_local_id = ${tid}
+    `) as Array<Record<string, any>>;
+    const ownedIds = owned.map((r) => Number(r.local_id));
+    if (ownedIds.length) {
+      const liveRows = (await sql`
+        SELECT COUNT(*)::int AS cnt FROM portal_attempts
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ANY(${ownedIds}::int[])
+          AND submitted = FALSE AND status = 'in_progress'
+      `) as Array<Record<string, any>>;
+      const liveCnt = Number(liveRows[0]?.cnt || 0);
+      if (liveCnt > 0) {
+        throw new h.BadRequestError(`Cannot delete '${tcRow.full_name}' while ${liveCnt} live exam attempt(s) are active on their exams.`);
+      }
+    }
+    let reassignId: number | null = null;
+    if (params.reassign_to_teacher_id || params.reassign_to_teacher_name) {
+      let rtRow: Record<string, any> | undefined;
+      if (params.reassign_to_teacher_id) {
+        const rows = (await sql`
+          SELECT local_id FROM portal_teachers
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${h.requirePositiveInt(params.reassign_to_teacher_id, "reassign_to_teacher_id")}
+          LIMIT 1
+        `) as Array<Record<string, any>>;
+        rtRow = rows[0];
+      } else {
+        const q = `%${String(params.reassign_to_teacher_name).trim()}%`;
+        const rows = (await sql`
+          SELECT local_id FROM portal_teachers
+          WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR username ILIKE ${q})
+          LIMIT 1
+        `) as Array<Record<string, any>>;
+        rtRow = rows[0];
+      }
+      if (!rtRow) throw new h.BadRequestError("Reassignment target teacher was not found.");
+      if (Number(rtRow.local_id) === tid) throw new h.BadRequestError("Cannot reassign exams to the teacher being deleted.");
+      reassignId = Number(rtRow.local_id);
+      await sql`
+        UPDATE portal_exams SET teacher_local_id = ${reassignId}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND teacher_local_id = ${tid}
+      `;
+    } else {
+      await sql`
+        UPDATE portal_exams SET teacher_local_id = NULL, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND teacher_local_id = ${tid}
+      `;
+    }
+    await sql`DELETE FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${tid}`;
+    await h.audit(`Deleted teacher '${tcRow.full_name}' (#${tid}); exams ${reassignId ? `reassigned to #${reassignId}` : "unlinked to NULL"}`);
+    return {
+      ok: true,
+      deleted_teacher_id: tid,
+      reassigned_exam_count: ownedIds.length,
+      message: reassignId
+        ? `Deleted teacher '${tcRow.full_name}' and reassigned ${ownedIds.length} exam(s).`
+        : `Deleted teacher '${tcRow.full_name}' and preserved ${ownedIds.length} exam(s) under School Admin ownership.`,
+      refresh_hint: "teachers",
+    };
+  }
+
   return null;
 }
 
@@ -1418,7 +2150,8 @@ export async function validatePortalV2StagedAction(
   actor: PortalActor,
   actionType: string,
   params: Record<string, unknown>,
-  h: PortalV2Helpers
+  h: PortalV2Helpers,
+  opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> | null }
 ): Promise<{ params: Record<string, unknown>; details: string[] }> {
   const meta = WRITE_ACTION_SCHEMAS[actionType];
   if (!meta) throw new h.BadRequestError(`Unsupported action: ${actionType}`);
@@ -1427,6 +2160,7 @@ export async function validatePortalV2StagedAction(
   }
 
   const p: Record<string, unknown> = { ...(params || {}) };
+  const ws = opts?.workingState || {};
   const details: string[] = [];
 
   if (actionType === "navigate") {
@@ -1440,23 +2174,123 @@ export async function validatePortalV2StagedAction(
     return { params: p, details };
   }
 
-  if (
-    [
-      "toggle_exam_active",
-      "toggle_result_release",
-      "update_exam_settings",
-      "add_exam_section",
-      "toggle_section_active",
-      "delete_exam",
-      "deactivate_exam",
-      "reactivate_exam",
-    ].includes(actionType)
-  ) {
+  if (actionType === "create_exam") {
+    const nameVal = String(p.name || "").trim();
+    let clsVal = String(p.class_name || p.class || "").trim();
+    const missing: string[] = [];
+    if (!nameVal) missing.push("name");
+    if (!clsVal) {
+      const cOpts = await loadPortalClassOptions(actor, h).catch(() => []);
+      if (cOpts.length === 1) {
+        clsVal = cOpts[0];
+        p.class_name = clsVal;
+      } else {
+        missing.push("class_name");
+      }
+    }
+    if (missing.length) {
+      const icard = await buildPortalInputCardForAction(actor, "create_exam", p, h, opts);
+      if (icard) throw new CopilotInputCardError("Provide an exam name and class to create this exam.", icard, missing);
+      throw new h.BadRequestError("Provide an exam name and class to create this exam.");
+    }
+    p.name = nameVal.slice(0, 140);
+    p.class_name = clsVal.slice(0, 60);
+    if (!p.duration) p.duration = extractMemoryDurationDefault(opts?.memories);
+    details.push(`Exam: ${p.name} (${p.class_name})`);
+    details.push(`Duration: ${p.duration} min`);
+    if (p.subject_tag) details.push(`Subject: ${String(p.subject_tag)}`);
+    return { params: p, details };
+  }
+
+  if (actionType === "create_student") {
+    if (!String(p.full_name || "").trim() || !String(p.class_name || p.class || "").trim()) {
+      const icard = await buildPortalInputCardForAction(actor, "create_student", p, h, opts);
+      if (icard) throw new CopilotInputCardError("Provide the student's full name and class.", icard, ["full_name", "class_name"]);
+      throw new h.BadRequestError("Provide the student's full name and class.");
+    }
+    details.push(`Student: ${String(p.full_name)} (${String(p.class_name || p.class)})`);
+    return { params: p, details };
+  }
+
+  if (actionType === "create_teacher") {
+    if (!String(p.full_name || "").trim() || !String(p.assigned_classes || "").trim()) {
+      const icard = await buildPortalInputCardForAction(actor, "create_teacher", p, h, opts);
+      if (icard) throw new CopilotInputCardError("Provide the teacher's full name and assigned classes.", icard, ["full_name", "assigned_classes"]);
+      throw new h.BadRequestError("Provide the teacher's full name and assigned classes.");
+    }
+    details.push(`Teacher: ${String(p.full_name)} (${String(p.assigned_classes)})`);
+    return { params: p, details };
+  }
+
+  const singleExamActions = [
+    "toggle_exam_active",
+    "toggle_result_release",
+    "update_exam_settings",
+    "add_exam_section",
+    "rename_exam_section",
+    "update_exam_section",
+    "delete_exam_section",
+    "toggle_section_active",
+    "bulk_edit_exam_questions",
+    "delete_exam",
+    "deactivate_exam",
+    "reactivate_exam",
+  ];
+
+  if (singleExamActions.includes(actionType)) {
+    if (!p.exam_id && !p.exam_name && ws.active_exam_id) {
+      p.exam_id = ws.active_exam_id;
+      if (ws.active_exam_name) p.exam_name = ws.active_exam_name;
+    }
     if (p.exam_id || p.exam_name) {
       const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name);
       p.exam_id = Number(ex.local_id);
       p.exam_name = String(ex.name || "");
       details.push(`Exam: ${ex.name} (${ex.exam_class || ""})`);
+    } else if (actionType === "rename_exam_section" || actionType === "add_exam_section") {
+      const icard = await buildPortalInputCardForAction(actor, actionType, p, h, opts);
+      if (icard) throw new CopilotInputCardError("Specify which exam to update.", icard, ["exam_name"]);
+      throw new h.BadRequestError("Specify which exam to update.");
+    } else {
+      throw new h.BadRequestError("Specify which exam to update.");
+    }
+
+    if (actionType === "rename_exam_section") {
+      if (!String(p.new_name || "").trim()) {
+        const icard = await buildPortalInputCardForAction(actor, "rename_exam_section", p, h, opts);
+        if (icard) throw new CopilotInputCardError("Specify the new section name.", icard, ["new_name"]);
+        throw new h.BadRequestError("Specify the new section name.");
+      }
+      details.push(`Section: ${String(p.section_name || "Section A")} -> ${String(p.new_name)}`);
+    }
+
+    if (actionType === "add_exam_section") {
+      if (!String(p.section_name || "").trim()) {
+        const icard = await buildPortalInputCardForAction(actor, "add_exam_section", p, h, opts);
+        if (icard) throw new CopilotInputCardError("Specify the new section name.", icard, ["section_name"]);
+        throw new h.BadRequestError("Specify the new section name.");
+      }
+      details.push(`New section: ${String(p.section_name)}`);
+    }
+
+    if (actionType === "delete_exam") {
+      const sql = getSql();
+      const attRows = (await sql`
+        SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${Number(p.exam_id)}
+      `) as Array<Record<string, any>>;
+      const att = Number(attRows[0]?.cnt || 0);
+      if (att > 0) {
+        throw new h.BadRequestError(`Cannot delete '${String(p.exam_name)}' because ${att} student attempt(s) exist. Deactivate it instead.`);
+      }
+    }
+
+    if (actionType === "bulk_edit_exam_questions") {
+      const op = String(p.operation || "").trim().toLowerCase();
+      if (!["remove_explanations", "shuffle_options", "strip_numbering", "mark_mandatory", "unmark_mandatory", "remove_duplicates"].includes(op)) {
+        throw new h.BadRequestError("Specify a valid bulk question operation.");
+      }
+      p.operation = op;
+      details.push(`Operation: ${op.replace(/_/g, " ")}`);
     }
   }
 
@@ -1493,11 +2327,14 @@ export async function validatePortalV2StagedAction(
   }
 
   if (actionType === "duplicate_exam") {
-    const src = await h.resolvePortalExamForActor(
-      actor,
-      p.source_exam_id ?? p.exam_id,
-      p.source_exam_name ?? p.exam_name
-    );
+    const srcId = p.source_exam_id ?? p.exam_id ?? ws.active_exam_id;
+    const srcName = p.source_exam_name ?? p.exam_name ?? ws.active_exam_name;
+    if (!srcId && !srcName) {
+      const icard = await buildPortalInputCardForAction(actor, "duplicate_exam", p, h, opts);
+      if (icard) throw new CopilotInputCardError("Specify which exam to duplicate.", icard, ["source_exam_name", "new_name"]);
+      throw new h.BadRequestError("Specify which exam to duplicate.");
+    }
+    const src = await h.resolvePortalExamForActor(actor, srcId, srcName);
     p.source_exam_id = Number(src.local_id);
     p.source_exam_name = String(src.name || "");
     details.push(`Source: ${src.name}`);

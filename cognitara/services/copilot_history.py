@@ -728,8 +728,8 @@ def update_message_card_state(
             m = meta if isinstance(meta, dict) else {}
             eid = m.get("created_exam_id") or m.get("exam_id") or m.get("target_exam_id")
             ename = m.get("created_exam_name") or m.get("exam_name")
-            sid = m.get("created_section_id") or m.get("section_id") or m.get("target_section_id")
-            sname = m.get("created_section_name") or m.get("section_name")
+            sid = m.get("created_section_id") or m.get("updated_section_id") or m.get("section_id") or m.get("target_section_id")
+            sname = m.get("created_section_name") or m.get("updated_section_name") or m.get("section_name")
             if not ename and fallback_msg:
                 mt = re.search(r"Created exam ['\"]([^'\"]+)['\"]", fallback_msg)
                 if mt:

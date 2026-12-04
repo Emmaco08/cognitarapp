@@ -8,6 +8,8 @@ import {
   executePortalWriteAction,
 } from "@/lib/copilot-tools";
 import { isSameOriginRequest, updatePortalMessageCardState } from "@/lib/copilot-history";
+import { buildPostConfirmFollowups } from "@/lib/copilot-tools-v2";
+import { mergePortalThreadWorkingState } from "@/lib/copilot-memory";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +45,10 @@ export async function POST(req: NextRequest) {
       ? (body.undo_payload as Record<string, unknown>)
       : {};
   const messageId = String(body.message_id || "").trim();
-  const cardKind = String(body.card_kind || (actionType === "insert_questions_to_exam" ? "patch" : "action")).trim();
+  const threadId = String(body.thread_id || "").trim();
+  const rawCardKind = String(body.card_kind || (actionType === "insert_questions_to_exam" ? "patch" : "action")).trim();
+  const cardKind: "action" | "patch" | "input_card" =
+    rawCardKind === "patch" ? "patch" : rawCardKind === "input_card" ? "input_card" : "action";
   const actionIndex = Number(body.action_index || 0);
 
   if (!actionType) {
@@ -60,20 +65,52 @@ export async function POST(req: NextRequest) {
 
   try {
     const res = await executePortalWriteAction(actor, actionType, params, undo, undoPayload);
-    if (messageId && res && res.ok) {
+    if (res && res.ok) {
+      const postFollowups = !undo ? buildPostConfirmFollowups(actionType, res) : [];
+      if (postFollowups.length) {
+        (res as Record<string, unknown>).post_followups = postFollowups;
+      }
       const resultMeta: Record<string, unknown> = {};
-      for (const k of ["created_exam_id", "created_exam_name", "created_section_id", "created_section_name"] as const) {
+      for (const k of [
+        "created_exam_id",
+        "created_exam_name",
+        "created_section_id",
+        "created_section_name",
+        "exam_id",
+        "exam_name",
+        "section_id",
+        "section_name",
+        "updated_section_id",
+        "updated_section_name",
+        "href",
+      ] as const) {
         if (res[k] !== undefined && res[k] !== null && res[k] !== "") resultMeta[k] = res[k];
       }
-      await updatePortalMessageCardState({
-        actor,
-        messageId,
-        cardKind: cardKind === "patch" ? "patch" : "action",
-        state: undo ? "undone" : "applied",
-        actionIndex,
-        message: String(res.message || ""),
-        resultMeta: Object.keys(resultMeta).length ? resultMeta : undefined,
-      }).catch(() => {});
+      if (messageId) {
+        await updatePortalMessageCardState({
+          actor,
+          messageId,
+          cardKind,
+          state: undo ? "undone" : "applied",
+          actionIndex,
+          message: String(res.message || ""),
+          resultMeta: Object.keys(resultMeta).length ? resultMeta : undefined,
+          postFollowups: postFollowups.length ? postFollowups : undefined,
+        }).catch(() => {});
+      } else if (threadId && !undo) {
+        const wsPatch: Record<string, unknown> = {};
+        const eid = resultMeta.created_exam_id ?? resultMeta.exam_id;
+        const ename = resultMeta.created_exam_name ?? resultMeta.exam_name;
+        const sid = resultMeta.created_section_id ?? resultMeta.updated_section_id ?? resultMeta.section_id;
+        const sname = resultMeta.created_section_name ?? resultMeta.updated_section_name ?? resultMeta.section_name;
+        if (eid) wsPatch.active_exam_id = eid;
+        if (ename) wsPatch.active_exam_name = String(ename).slice(0, 120);
+        if (sid) wsPatch.active_section_id = sid;
+        if (sname) wsPatch.active_section_name = String(sname).slice(0, 80);
+        if (Object.keys(wsPatch).length) {
+          await mergePortalThreadWorkingState(actor, threadId, wsPatch).catch(() => {});
+        }
+      }
     }
     return NextResponse.json(res, { status: 200 });
   } catch (err: any) {

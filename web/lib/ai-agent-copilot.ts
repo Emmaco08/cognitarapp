@@ -214,12 +214,18 @@ async function tryStageAction(params: {
   actionParams: Record<string, unknown>;
   stagedActions: StagedCard[];
   deniedAttempts: Array<{ target: string; reason: string }>;
+  workingState?: Record<string, unknown> | null;
+  memories?: Array<{ content?: string }>;
   validateFn: (
     actor: PortalActor,
     actionType: string,
-    p: Record<string, unknown>
+    p: Record<string, unknown>,
+    opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> }
   ) => Promise<{ params: Record<string, unknown>; details: string[] }>;
-}): Promise<{ ok: true; card: StagedCard } | { ok: false; forbidden: boolean; error: string }> {
+}): Promise<
+  | { ok: true; card: StagedCard }
+  | { ok: false; forbidden: boolean; error: string; input_card?: Record<string, unknown>; missing_fields?: string[] }
+> {
   const { actor, actionType, stagedActions, deniedAttempts, validateFn } = params;
   const schema = WRITE_ACTION_SCHEMAS[actionType];
   const meta = WRITE_ACTION_CATALOG[actionType];
@@ -234,8 +240,20 @@ async function tryStageAction(params: {
 
   let validated: { params: Record<string, unknown>; details: string[] };
   try {
-    validated = await validateFn(actor, actionType, { ...(params.actionParams || {}) });
+    validated = await validateFn(actor, actionType, { ...(params.actionParams || {}) }, {
+      workingState: params.workingState,
+      memories: params.memories,
+    });
   } catch (err: any) {
+    if (err && typeof err === "object" && "inputCard" in err && err.inputCard) {
+      return {
+        ok: false,
+        forbidden: false,
+        error: String(err.message || "Missing required fields."),
+        input_card: err.inputCard as Record<string, unknown>,
+        missing_fields: Array.isArray(err.missingFields) ? err.missingFields : [],
+      };
+    }
     const isForb = err instanceof CopilotForbiddenError || Number(err?.status) === 403;
     const msg = String(err?.message || (isForb ? "Permission denied." : "Invalid action parameters."));
     if (isForb) {
@@ -957,6 +975,7 @@ export async function* runPortalAgentCopilot(params: {
   const toolObservations: ToolObservation[] = [];
   const toolTrace: Array<{ tool: string; label: string }> = [];
   const stagedActions: StagedCard[] = [];
+  let stagedInputCard: Record<string, unknown> | null = null;
   const deniedAttempts: Array<{ target: string; reason: string }> = [];
   const seenReadCalls = new Set<string>();
   let narrationRetried = false;
@@ -1312,6 +1331,8 @@ export async function* runPortalAgentCopilot(params: {
             actionParams: aparams,
             stagedActions,
             deniedAttempts,
+            workingState: wsLive,
+            memories: permanentMemories,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
@@ -1327,6 +1348,21 @@ export async function* runPortalAgentCopilot(params: {
                 title: stageRes.card.title,
                 params: stageRes.card.params,
                 details: stageRes.card.details,
+              },
+            });
+          } else if (stageRes.input_card) {
+            stagedInputCard = stageRes.input_card;
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: "stage_action",
+              args: targs,
+              result: {
+                input_card_staged: true,
+                action_type: stagedInputCard.action_type || atype,
+                title: stagedInputCard.title || "",
+                missing_fields: stageRes.missing_fields || [],
+                note: "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
               },
             });
           } else {
@@ -1352,6 +1388,8 @@ export async function* runPortalAgentCopilot(params: {
             actionParams: targs,
             stagedActions,
             deniedAttempts,
+            workingState: wsLive,
+            memories: permanentMemories,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
@@ -1368,6 +1406,21 @@ export async function* runPortalAgentCopilot(params: {
                 params: stageRes.card.params,
                 details: stageRes.card.details,
                 note: "Confirmation card staged for user approval. Now summarize clearly for the user.",
+              },
+            });
+          } else if (stageRes.input_card) {
+            stagedInputCard = stageRes.input_card;
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: tname,
+              args: targs,
+              result: {
+                input_card_staged: true,
+                action_type: stagedInputCard.action_type || tname,
+                title: stagedInputCard.title || "",
+                missing_fields: stageRes.missing_fields || [],
+                note: "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
               },
             });
           } else {
@@ -1591,13 +1644,15 @@ export async function* runPortalAgentCopilot(params: {
           .filter((a) => a.action_type === "navigate")
           .map((a) => String((a.params || {}).href || ""))
           .filter(Boolean);
-        const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate");
+        const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate") || Boolean(stagedInputCard);
         const rawReply =
           sanitizeCopilotMarkdown(
             String(finishCallArgs.reply_markdown || finishCallArgs.reply || step.assistant_text || ""),
             { hasPendingActions: hasNonNav, navigateHrefs: navHrefs }
           ) ||
-          synthesizeFallbackReply({ actor: params.actor, stagedActions, deniedAttempts, toolObservations });
+          (stagedInputCard && !stagedActions.length
+            ? "Fill in the details below to continue."
+            : synthesizeFallbackReply({ actor: params.actor, stagedActions, deniedAttempts, toolObservations }));
         const finalReply = enforceRbacRefusalReply(params.actor.role, rawReply, deniedAttempts, stagedActions);
         const closingQ = sanitizeCopilotMarkdown(String(finishCallArgs.closing_question || "")).slice(0, 180);
         const rawFMode = String(finishCallArgs.followup_mode || "").trim().toLowerCase();
@@ -1618,6 +1673,7 @@ export async function* runPortalAgentCopilot(params: {
           toolTrace,
           stagedActions,
           deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+          hasPendingCards: Boolean(stagedInputCard),
         });
         yield {
           event: "done",
@@ -1632,6 +1688,7 @@ export async function* runPortalAgentCopilot(params: {
             thread_title: thTitle,
             tool_trace: toolTrace,
             question_patch: null,
+            input_card: stagedInputCard,
             proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
             memory_events: memoryEvents,
             working_state_patch: wsPatchAccum,
@@ -1650,7 +1707,7 @@ export async function* runPortalAgentCopilot(params: {
     if (step.type === "final") {
       // Stage any JSON-mode proposed_actions[] through the exact same RBAC + validator pipeline
       for (const a of (step.proposed_actions || []).slice(0, MAX_PROPOSED_ACTIONS)) {
-        await tryStageAction({
+        const sres = await tryStageAction({
           actor: params.actor,
           actionType: a.action_type,
           title: a.title,
@@ -1659,28 +1716,35 @@ export async function* runPortalAgentCopilot(params: {
           actionParams: a.params || {},
           stagedActions,
           deniedAttempts,
+          workingState: wsLive,
+          memories: permanentMemories,
           validateFn: validateStageFn,
         });
+        if (!sres.ok && sres.input_card && !stagedInputCard) {
+          stagedInputCard = sres.input_card;
+        }
       }
 
       const navHrefs = stagedActions
         .filter((a) => a.action_type === "navigate")
         .map((a) => String((a.params || {}).href || ""))
         .filter(Boolean);
-      const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate");
+      const hasNonNav = stagedActions.some((a) => a.action_type !== "navigate") || Boolean(stagedInputCard);
       const rawCleanReply = sanitizeCopilotMarkdown(step.reply_markdown, {
         hasPendingActions: hasNonNav,
         navigateHrefs: navHrefs,
       });
       const cleanReply =
         (!rawCleanReply || /^i could not generate a response/i.test(rawCleanReply)) &&
-        (toolObservations.length > 0 || stagedActions.length > 0 || deniedAttempts.length > 0)
-          ? synthesizeFallbackReply({
-              actor: params.actor,
-              stagedActions,
-              deniedAttempts,
-              toolObservations,
-            })
+        (toolObservations.length > 0 || stagedActions.length > 0 || deniedAttempts.length > 0 || Boolean(stagedInputCard))
+          ? stagedInputCard && !stagedActions.length
+            ? "Fill in the details below to continue."
+            : synthesizeFallbackReply({
+                actor: params.actor,
+                stagedActions,
+                deniedAttempts,
+                toolObservations,
+              })
           : rawCleanReply || "Done.";
 
       // Anti-narration retry: never accept "Let me fetch that data for you" without a tool call
@@ -1689,6 +1753,7 @@ export async function* runPortalAgentCopilot(params: {
         round === 0 &&
         toolObservations.length === 0 &&
         stagedActions.length === 0 &&
+        !stagedInputCard &&
         deniedAttempts.length === 0 &&
         isEmptyLookupNarration(cleanReply)
       ) {
@@ -1715,6 +1780,7 @@ export async function* runPortalAgentCopilot(params: {
         toolTrace,
         stagedActions,
         deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+        hasPendingCards: Boolean(stagedInputCard),
       });
       yield {
         event: "done",
@@ -1729,6 +1795,7 @@ export async function* runPortalAgentCopilot(params: {
           thread_title: normalizeThreadTitle(step.thread_title || "", cleanMsg),
           tool_trace: toolTrace,
           question_patch: null,
+          input_card: stagedInputCard,
           proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
           memory_events: memoryEvents,
           working_state_patch: wsPatchAccum,
@@ -1740,18 +1807,22 @@ export async function* runPortalAgentCopilot(params: {
   }
 
   // Grounded synthesis safety net: NEVER return "maximum tool lookup steps"
-  const safeReply = synthesizeFallbackReply({
-    actor: params.actor,
-    stagedActions,
-    deniedAttempts,
-    toolObservations,
-  });
+  const safeReply =
+    stagedInputCard && !stagedActions.length
+      ? "Fill in the details below to continue."
+      : synthesizeFallbackReply({
+          actor: params.actor,
+          stagedActions,
+          deniedAttempts,
+          toolObservations,
+        });
   const safeFup = normalizeFollowupsV2({
     role: params.actor.role,
     pageContext: ctx,
     toolTrace,
     stagedActions,
     deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
+    hasPendingCards: Boolean(stagedInputCard),
   });
   yield {
     event: "done",
@@ -1766,6 +1837,7 @@ export async function* runPortalAgentCopilot(params: {
       thread_title: normalizeThreadTitle("", cleanMsg),
       tool_trace: toolTrace,
       question_patch: null,
+      input_card: stagedInputCard,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
       memory_events: memoryEvents,
       working_state_patch: wsPatchAccum,

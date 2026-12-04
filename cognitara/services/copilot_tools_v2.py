@@ -66,6 +66,372 @@ def verify_copilot_undo_payload(
         raise PermissionError("Invalid or tampered undo token.")
 
 
+class MissingActionFieldsError(ValueError):
+    """Raised by validate_staged_action_params when required write fields are missing; carries a Quick-Form input_card."""
+
+    def __init__(self, message: str, input_card: Dict[str, Any], missing_fields: Optional[List[str]] = None):
+        super().__init__(message)
+        self.input_card = input_card
+        self.missing_fields = list(missing_fields or [])
+
+
+def _extract_memory_duration_default(memories: Optional[List[Dict[str, Any]]]) -> int:
+    for m in memories or []:
+        txt = str((m or {}).get("content") or "")
+        mt = re.search(r"\b(\d{2,3})\s*(?:min|mins|minute|minutes)\b", txt, re.IGNORECASE)
+        if mt:
+            val = int(mt.group(1))
+            if 5 <= val <= 360:
+                return val
+    return 45
+
+
+def _load_actor_class_options(conn: sqlite3.Connection, actor: Any, helpers: Dict[str, Any]) -> List[str]:
+    if actor.role == "teacher":
+        get_cls = helpers.get("get_teacher_assigned_classes")
+        if callable(get_cls):
+            return list(get_cls(conn, int(actor.user_id)) or [])[:30]
+        return []
+    _table_exists = helpers.get("table_exists")
+    if callable(_table_exists) and _table_exists(conn, "classes"):
+        rows = conn.execute("SELECT name FROM classes ORDER BY name ASC LIMIT 40").fetchall()
+        return [str(r["name"]).strip() for r in rows if str(r["name"] or "").strip()]
+    return []
+
+
+def build_input_card_for_action(
+    conn: sqlite3.Connection,
+    actor: Any,
+    action_type: str,
+    partial_params: Optional[Dict[str, Any]] = None,
+    *,
+    helpers: Optional[Dict[str, Any]] = None,
+    working_state: Optional[Dict[str, Any]] = None,
+    memories: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Build a structured Quick-Form input_card when a staged write action is missing required parameters."""
+    p = dict(partial_params or {})
+    ws = working_state if isinstance(working_state, dict) else {}
+    h = helpers or {}
+    classes = _load_actor_class_options(conn, actor, h)
+    default_dur = _extract_memory_duration_default(memories)
+
+    if action_type == "create_exam":
+        class_field: Dict[str, Any] = {
+            "name": "class_name",
+            "label": "Class",
+            "type": "select" if classes else "text",
+            "required": True,
+            "value": str(p.get("class_name") or p.get("class") or (classes[0] if len(classes) == 1 else "")).strip(),
+            "placeholder": "e.g. Grade 11",
+        }
+        if classes:
+            class_field["options"] = classes
+        return {
+            "action_type": "create_exam",
+            "title": "Create New Exam",
+            "subtitle": "Fill in the missing details below to create the exam immediately.",
+            "submit_label": "Create Exam",
+            "fields": [
+                {
+                    "name": "name",
+                    "label": "Exam Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Grade 11 Chemistry Midterm",
+                    "value": str(p.get("name") or "").strip(),
+                },
+                class_field,
+                {
+                    "name": "duration",
+                    "label": "Duration (minutes)",
+                    "type": "number",
+                    "required": False,
+                    "min": 5,
+                    "max": 360,
+                    "value": int(p.get("duration") or default_dur),
+                },
+                {
+                    "name": "subject_tag",
+                    "label": "Subject",
+                    "type": "text",
+                    "required": False,
+                    "placeholder": "e.g. Chemistry",
+                    "value": str(p.get("subject_tag") or "").strip(),
+                },
+            ],
+        }
+
+    if action_type == "rename_exam_section":
+        exam_name_val = str(p.get("exam_name") or ws.get("active_exam_name") or "").strip()
+        exam_id_val = p.get("exam_id") or ws.get("active_exam_id")
+        sec_options: List[str] = []
+        if exam_id_val:
+            try:
+                rows = conn.execute(
+                    "SELECT section_name FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC",
+                    (int(exam_id_val),),
+                ).fetchall()
+                sec_options = [str(r["section_name"]).strip() for r in rows if str(r["section_name"] or "").strip()]
+            except Exception:
+                sec_options = []
+        sec_field: Dict[str, Any] = {
+            "name": "section_name",
+            "label": "Section to Rename",
+            "type": "select" if sec_options else "text",
+            "required": True,
+            "placeholder": "e.g. Section A",
+            "value": str(p.get("section_name") or ws.get("active_section_name") or (sec_options[0] if sec_options else "")).strip(),
+        }
+        if sec_options:
+            sec_field["options"] = sec_options
+        return {
+            "action_type": "rename_exam_section",
+            "title": "Rename Exam Section",
+            "subtitle": "Specify the section and its new name.",
+            "submit_label": "Rename Section",
+            "preset_params": {"exam_id": exam_id_val} if exam_id_val else {},
+            "fields": [
+                {
+                    "name": "exam_name",
+                    "label": "Exam Name",
+                    "type": "text",
+                    "required": not bool(exam_id_val),
+                    "placeholder": "e.g. Cognitara",
+                    "value": exam_name_val,
+                },
+                sec_field,
+                {
+                    "name": "new_name",
+                    "label": "New Section Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Math Blitz",
+                    "value": str(p.get("new_name") or "").strip(),
+                },
+            ],
+        }
+
+    if action_type == "add_exam_section":
+        exam_name_val = str(p.get("exam_name") or ws.get("active_exam_name") or "").strip()
+        exam_id_val = p.get("exam_id") or ws.get("active_exam_id")
+        return {
+            "action_type": "add_exam_section",
+            "title": "Add Exam Section",
+            "subtitle": "Choose the exam and name for the new section.",
+            "submit_label": "Add Section",
+            "preset_params": {"exam_id": exam_id_val} if exam_id_val else {},
+            "fields": [
+                {
+                    "name": "exam_name",
+                    "label": "Exam Name",
+                    "type": "text",
+                    "required": not bool(exam_id_val),
+                    "placeholder": "e.g. Cognitara",
+                    "value": exam_name_val,
+                },
+                {
+                    "name": "section_name",
+                    "label": "New Section Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Section B",
+                    "value": str(p.get("section_name") or "").strip(),
+                },
+            ],
+        }
+
+    if action_type == "duplicate_exam":
+        return {
+            "action_type": "duplicate_exam",
+            "title": "Duplicate Exam",
+            "subtitle": "Choose the source exam and the name for the new copy.",
+            "submit_label": "Duplicate Exam",
+            "fields": [
+                {
+                    "name": "source_exam_name",
+                    "label": "Source Exam",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Chemistry Midterm",
+                    "value": str(p.get("source_exam_name") or p.get("exam_name") or ws.get("active_exam_name") or "").strip(),
+                },
+                {
+                    "name": "new_name",
+                    "label": "New Copy Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Chemistry Midterm (Makeup)",
+                    "value": str(p.get("new_name") or "").strip(),
+                },
+            ],
+        }
+
+    if action_type == "create_student" and actor.role == "admin":
+        class_field_s: Dict[str, Any] = {
+            "name": "class_name",
+            "label": "Class",
+            "type": "select" if classes else "text",
+            "required": True,
+            "placeholder": "e.g. Grade 11",
+            "value": str(p.get("class_name") or p.get("class") or "").strip(),
+        }
+        if classes:
+            class_field_s["options"] = classes
+        return {
+            "action_type": "create_student",
+            "title": "Add Student",
+            "subtitle": "Enter the student's details to create their account.",
+            "submit_label": "Add Student",
+            "fields": [
+                {
+                    "name": "full_name",
+                    "label": "Full Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Ada Okafor",
+                    "value": str(p.get("full_name") or "").strip(),
+                },
+                class_field_s,
+                {
+                    "name": "username",
+                    "label": "Username (optional)",
+                    "type": "text",
+                    "required": False,
+                    "placeholder": "Auto-generated if blank",
+                    "value": str(p.get("username") or "").strip(),
+                },
+            ],
+        }
+
+    if action_type == "create_teacher" and actor.role == "admin":
+        return {
+            "action_type": "create_teacher",
+            "title": "Add Teacher",
+            "subtitle": "Enter the teacher's name and assigned classes.",
+            "submit_label": "Add Teacher",
+            "fields": [
+                {
+                    "name": "full_name",
+                    "label": "Full Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Mr Chinedu Obi",
+                    "value": str(p.get("full_name") or "").strip(),
+                },
+                {
+                    "name": "assigned_classes",
+                    "label": "Assigned Classes",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Grade 10, Grade 11",
+                    "value": str(p.get("assigned_classes") or "").strip(),
+                },
+                {
+                    "name": "subjects",
+                    "label": "Subjects",
+                    "type": "text",
+                    "required": False,
+                    "placeholder": "e.g. Physics, Mathematics",
+                    "value": str(p.get("subjects") or "").strip(),
+                },
+            ],
+        }
+
+    if action_type == "create_ce_exam" and actor.role == "admin":
+        return {
+            "action_type": "create_ce_exam",
+            "title": "Create Common Entrance Exam",
+            "subtitle": "Enter the entrance exam name and target class.",
+            "submit_label": "Create Entrance Exam",
+            "fields": [
+                {
+                    "name": "name",
+                    "label": "Entrance Exam Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. 2026 Common Entrance",
+                    "value": str(p.get("name") or "").strip(),
+                },
+                {
+                    "name": "target_class",
+                    "label": "Target Class",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. JSS 1",
+                    "value": str(p.get("target_class") or "JSS 1").strip(),
+                },
+                {
+                    "name": "duration",
+                    "label": "Duration (minutes)",
+                    "type": "number",
+                    "required": False,
+                    "min": 10,
+                    "max": 360,
+                    "value": int(p.get("duration") or 60),
+                },
+            ],
+        }
+
+    return None
+
+
+def build_post_confirm_followups(action_type: str, result: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
+    """Return strictly 0-2 contextual post-confirmation follow-up chips tailored to what just executed."""
+    res = result if isinstance(result, dict) else {}
+    ename = str(res.get("created_exam_name") or res.get("exam_name") or "").strip()
+    sname = str(res.get("updated_section_name") or res.get("created_section_name") or res.get("section_name") or "").strip()
+
+    if action_type in ("create_exam", "duplicate_exam"):
+        target = ename or "this exam"
+        return [
+            {"label": f"Add questions to {target}"[:80], "prompt": f"Generate 5 original questions for {target}"},
+            {"label": f"Build a blueprint for {target}"[:80], "prompt": f"/blueprint {target}"},
+        ]
+
+    if action_type == "insert_questions_to_exam":
+        target = ename or "this exam"
+        has_exp = bool(res.get("has_explanations"))
+        if not has_exp:
+            return [
+                {"label": "Add explanations to these", "prompt": f"Add concise explanations to all questions in {target}"},
+                {"label": f"Audit readiness for {target}"[:80], "prompt": f"Audit exam readiness for {target}"},
+            ]
+        return [
+            {"label": f"Audit readiness for {target}"[:80], "prompt": f"Audit exam readiness for {target}"},
+            {"label": "Create printable exam paper", "prompt": f"Export a printable exam paper and marking scheme for {target}"},
+        ]
+
+    if action_type in ("rename_exam_section", "add_exam_section", "update_exam_section"):
+        sec = sname or "this section"
+        target = ename or "this exam"
+        return [
+            {"label": f"Review questions in {sec}"[:80], "prompt": f"Show the questions in {sec} of {target}"},
+            {"label": f"Audit readiness for {target}"[:80], "prompt": f"Audit exam readiness for {target}"},
+        ]
+
+    if action_type == "bulk_edit_exam_questions":
+        target = ename or "this exam"
+        return [
+            {"label": f"Audit readiness for {target}"[:80], "prompt": f"Audit exam readiness for {target}"},
+            {"label": "Create printable exam paper", "prompt": f"Export a printable exam paper for {target}"},
+        ]
+
+    if action_type in ("toggle_exam_active", "bulk_toggle_exams"):
+        return [
+            {"label": "Check live exam sessions", "prompt": "Show live in-progress exam attempts"},
+            {"label": "Give me my daily briefing", "prompt": "Give me my daily briefing"},
+        ]
+
+    if action_type in ("create_ce_exam", "toggle_ce_exam_active", "rename_ce_section"):
+        return [
+            {"label": "Review Common Entrance exams", "prompt": "List all Common Entrance exams"},
+            {"label": "Open Common Entrance page", "prompt": "Take me to Common Entrance management"},
+        ]
+
+    return []
+
+
 # ---------------------------------------------------------------------------
 # 7 New Read Tools (SQLite)
 # ---------------------------------------------------------------------------
@@ -1373,6 +1739,694 @@ def execute_v2_write_action(
             return {"ok": True, "deleted_count": cnt, "message": f"Cleared {cnt} warning log(s).", "refresh_hint": "logs"}
         raise ValueError("Specify exam_id/exam_name or all=true to clear warning logs.")
 
+    # ------------------------------------------------------------------
+    # v2.16.0: Section Management (rename / update / delete)
+    # ------------------------------------------------------------------
+    def _resolve_section_for_exam(eid: int, sec_id_raw: Any, sec_name_raw: Any) -> Dict[str, Any]:
+        rows = conn.execute(
+            "SELECT * FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC",
+            (eid,),
+        ).fetchall()
+        secs = [dict(r) for r in rows]
+        if not secs:
+            raise ValueError("This exam does not have any sections yet.")
+        if sec_id_raw not in (None, "", 0):
+            sid = _require_int(sec_id_raw, "section_id")
+            for s in secs:
+                if int(s["id"]) == sid:
+                    return s
+            raise ValueError(f"Section #{sid} was not found in this exam.")
+        sname = str(sec_name_raw or "").strip().lower()
+        if sname:
+            for s in secs:
+                if str(s.get("section_name") or "").strip().lower() == sname:
+                    return s
+            for s in secs:
+                if sname in str(s.get("section_name") or "").strip().lower():
+                    return s
+            avail = ", ".join(str(s.get("section_name") or "") for s in secs[:6])
+            raise ValueError(f"Section '{sec_name_raw}' was not found. Available sections: {avail}.")
+        if len(secs) == 1:
+            return secs[0]
+        avail = ", ".join(str(s.get("section_name") or "") for s in secs[:6])
+        raise ValueError(f"Specify which section to update. Available sections: {avail}.")
+
+    up = undo_payload
+
+    if action_type == "rename_exam_section":
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, up)
+            eid = _require_int(up.get("exam_id"), "exam_id")
+            sid = _require_int(up.get("section_id"), "section_id")
+            prev_name = str(up.get("prev_name") or "").strip()
+            ex = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            conn.execute("UPDATE exam_sections SET section_name = ? WHERE id = ? AND exam_id = ?", (prev_name, sid, eid))
+            _write_audit(conn, actor, f"Undid section rename in '{ex['name']}' back to '{prev_name}'")
+            conn.commit()
+            return {
+                "ok": True,
+                "exam_id": eid,
+                "exam_name": str(ex["name"]),
+                "updated_section_id": sid,
+                "updated_section_name": prev_name,
+                "message": f"Restored section name to '{prev_name}' in '{ex['name']}'.",
+                "refresh_hint": "exams",
+            }
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        sec = _resolve_section_for_exam(eid, params.get("section_id"), params.get("section_name"))
+        sid = int(sec["id"])
+        old_name = str(sec.get("section_name") or "").strip()
+        new_name = str(params.get("new_name") or "").strip()[:100]
+        if not new_name:
+            raise ValueError("Provide a new section name.")
+        dup = conn.execute(
+            "SELECT id FROM exam_sections WHERE exam_id = ? AND lower(section_name) = lower(?) AND id != ?",
+            (eid, new_name, sid),
+        ).fetchone()
+        if dup:
+            raise ValueError(f"Another section named '{new_name}' already exists in '{ex['name']}'.")
+        conn.execute("UPDATE exam_sections SET section_name = ? WHERE id = ? AND exam_id = ?", (new_name, sid, eid))
+        _write_audit(conn, actor, f"Renamed section '{old_name}' to '{new_name}' in '{ex['name']}' (#{eid})")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": str(ex["name"]),
+            "updated_section_id": sid,
+            "updated_section_name": new_name,
+            "message": f"Renamed '{old_name}' to '{new_name}' in '{ex['name']}'.",
+            "undo_payload": sign_copilot_undo_payload(
+                secret, actor, action_type, {"exam_id": eid, "section_id": sid, "prev_name": old_name}
+            ),
+            "refresh_hint": "exams",
+        }
+
+    if action_type == "update_exam_section":
+        s_cols = _table_columns(conn, "exam_sections")
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, up)
+            eid = _require_int(up.get("exam_id"), "exam_id")
+            sid = _require_int(up.get("section_id"), "section_id")
+            ex = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            sets: List[str] = []
+            vals: List[Any] = []
+            if "questions_to_show" in s_cols and "prev_questions_to_show" in up:
+                sets.append("questions_to_show = ?")
+                vals.append(int(up["prev_questions_to_show"]))
+            if "randomize" in s_cols and "prev_randomize" in up:
+                sets.append("randomize = ?")
+                vals.append(int(up["prev_randomize"]))
+            if "active" in s_cols and "prev_active" in up:
+                sets.append("active = ?")
+                vals.append(int(up["prev_active"]))
+            if sets:
+                vals.extend([sid, eid])
+                conn.execute(f"UPDATE exam_sections SET {', '.join(sets)} WHERE id = ? AND exam_id = ?", vals)
+            _write_audit(conn, actor, f"Undid section settings update on section #{sid} in '{ex['name']}'")
+            conn.commit()
+            return {"ok": True, "exam_id": eid, "exam_name": str(ex["name"]), "message": "Restored previous section settings.", "refresh_hint": "exams"}
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        sec = _resolve_section_for_exam(eid, params.get("section_id"), params.get("section_name"))
+        sid = int(sec["id"])
+        prev_qts = int(sec.get("questions_to_show") or 0)
+        prev_rand = int(sec.get("randomize") or 0)
+        prev_act = int(sec.get("active") if sec.get("active") is not None else 1)
+        sets = []
+        vals = []
+        if "questions_to_show" in s_cols and params.get("questions_to_show") is not None:
+            qts = max(0, min(500, _require_int(params.get("questions_to_show"), "questions_to_show")))
+            sets.append("questions_to_show = ?")
+            vals.append(qts)
+        if "randomize" in s_cols and params.get("randomize") is not None:
+            sets.append("randomize = ?")
+            vals.append(1 if _parse_bool(params.get("randomize"), False) else 0)
+        if "active" in s_cols and params.get("active") is not None:
+            sets.append("active = ?")
+            vals.append(1 if _parse_bool(params.get("active"), True) else 0)
+        if not sets:
+            raise ValueError("Specify at least one section setting to update (questions_to_show, randomize, or active).")
+        vals.extend([sid, eid])
+        conn.execute(f"UPDATE exam_sections SET {', '.join(sets)} WHERE id = ? AND exam_id = ?", vals)
+        _write_audit(conn, actor, f"Updated section '{sec['section_name']}' in '{ex['name']}' (#{eid})")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": str(ex["name"]),
+            "updated_section_id": sid,
+            "updated_section_name": str(sec["section_name"]),
+            "message": f"Updated settings for '{sec['section_name']}' in '{ex['name']}'.",
+            "undo_payload": sign_copilot_undo_payload(
+                secret,
+                actor,
+                action_type,
+                {
+                    "exam_id": eid,
+                    "section_id": sid,
+                    "prev_questions_to_show": prev_qts,
+                    "prev_randomize": prev_rand,
+                    "prev_active": prev_act,
+                },
+            ),
+            "refresh_hint": "exams",
+        }
+
+    if action_type == "delete_exam_section":
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, up)
+            eid = _require_int(up.get("exam_id"), "exam_id")
+            ex = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            sname = str(up.get("section_name") or "Restored Section").strip()
+            sorder = int(up.get("section_order") or 1)
+            qts = int(up.get("questions_to_show") or 0)
+            rand = int(up.get("randomize") or 0)
+            act = int(up.get("active") if up.get("active") is not None else 1)
+            cur = conn.execute(
+                "INSERT INTO exam_sections (exam_id, section_name, section_order, questions_to_show, randomize, active) VALUES (?, ?, ?, ?, ?, ?)",
+                (eid, sname, sorder, qts, rand, act),
+            )
+            _write_audit(conn, actor, f"Restored deleted section '{sname}' in '{ex['name']}'")
+            conn.commit()
+            return {"ok": True, "exam_id": eid, "section_id": int(cur.lastrowid), "message": f"Restored section '{sname}' in '{ex['name']}'.", "refresh_hint": "exams"}
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        total_secs = int(conn.execute("SELECT COUNT(*) FROM exam_sections WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+        if total_secs <= 1:
+            raise ValueError("Cannot delete the only section of an exam. Rename it or add another section first.")
+        if _table_exists(conn, "scores"):
+            att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+            if att_cnt > 0:
+                raise ValueError(f"Cannot delete a section in '{ex['name']}' because {att_cnt} student attempt(s) already exist.")
+        sec = _resolve_section_for_exam(eid, params.get("section_id"), params.get("section_name"))
+        sid = int(sec["id"])
+        q_cnt = int(conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ? AND section_id = ?", (eid, sid)).fetchone()[0] or 0)
+        force = _parse_bool(params.get("force_delete_questions"), False)
+        if q_cnt > 0 and not force:
+            raise ValueError(f"Section '{sec['section_name']}' still contains {q_cnt} question(s). Move them first or confirm with force_delete_questions=true.")
+        if q_cnt > 0:
+            conn.execute("DELETE FROM questions WHERE exam_id = ? AND section_id = ?", (eid, sid))
+        conn.execute("DELETE FROM exam_sections WHERE id = ? AND exam_id = ?", (sid, eid))
+        _write_audit(conn, actor, f"Deleted section '{sec['section_name']}' from '{ex['name']}' (#{eid}, removed {q_cnt} question(s))")
+        conn.commit()
+        out_del: Dict[str, Any] = {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": str(ex["name"]),
+            "deleted_section_id": sid,
+            "deleted_questions": q_cnt,
+            "message": f"Deleted section '{sec['section_name']}' from '{ex['name']}'.",
+            "refresh_hint": "exams",
+        }
+        if q_cnt == 0:
+            out_del["undo_payload"] = sign_copilot_undo_payload(
+                secret,
+                actor,
+                action_type,
+                {
+                    "exam_id": eid,
+                    "section_name": str(sec.get("section_name") or ""),
+                    "section_order": int(sec.get("section_order") or 1),
+                    "questions_to_show": int(sec.get("questions_to_show") or 0),
+                    "randomize": int(sec.get("randomize") or 0),
+                    "active": int(sec.get("active") if sec.get("active") is not None else 1),
+                },
+            )
+        return out_del
+
+    # ------------------------------------------------------------------
+    # v2.16.0: Bulk Question Operations Across Entire Exam + Snapshot Undo
+    # ------------------------------------------------------------------
+    if action_type == "bulk_edit_exam_questions":
+        from cognitara.services.copilot_memory import consume_undo_snapshot, save_undo_snapshot
+
+        q_cols = _table_columns(conn, "questions")
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, up)
+            snap_id = str(up.get("snapshot_id") or "").strip()
+            if not snap_id:
+                raise PermissionError("Missing undo snapshot reference.")
+            snap = consume_undo_snapshot(conn, actor, snap_id, action_type)
+            if not snap:
+                raise PermissionError("This undo snapshot has expired or was already used.")
+            eid = _require_int(snap.get("exam_id"), "exam_id")
+            ex = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            op = str(snap.get("operation") or "")
+            rows_snap = snap.get("rows") if isinstance(snap.get("rows"), list) else []
+            restored = 0
+            if op == "remove_duplicates":
+                for row in rows_snap:
+                    if not isinstance(row, dict):
+                        continue
+                    cols = ["exam_id", "question", "option1", "option2", "option3", "option4", "answer"]
+                    vals: List[Any] = [
+                        eid,
+                        str(row.get("question") or ""),
+                        str(row.get("option1") or ""),
+                        str(row.get("option2") or ""),
+                        str(row.get("option3") or ""),
+                        str(row.get("option4") or ""),
+                        str(row.get("answer") or ""),
+                    ]
+                    if "section_id" in q_cols and row.get("section_id") is not None:
+                        cols.append("section_id")
+                        vals.append(int(row["section_id"]))
+                    if "explanation" in q_cols:
+                        cols.append("explanation")
+                        vals.append(str(row.get("explanation") or ""))
+                    if "mandatory" in q_cols:
+                        cols.append("mandatory")
+                        vals.append(int(row.get("mandatory") or 0))
+                    if "image_data" in q_cols:
+                        cols.append("image_data")
+                        vals.append(str(row.get("image_data") or ""))
+                    ph = ",".join("?" for _ in cols)
+                    conn.execute(f"INSERT INTO questions ({', '.join(cols)}) VALUES ({ph})", vals)
+                    restored += 1
+            else:
+                for row in rows_snap:
+                    if not isinstance(row, dict) or not row.get("id"):
+                        continue
+                    sets = []
+                    vals = []
+                    for col in ("question", "option1", "option2", "option3", "option4", "answer", "explanation", "mandatory"):
+                        if col in row and col in q_cols:
+                            sets.append(f"{col} = ?")
+                            vals.append(row[col])
+                    if sets:
+                        vals.extend([int(row["id"]), eid])
+                        conn.execute(f"UPDATE questions SET {', '.join(sets)} WHERE id = ? AND exam_id = ?", vals)
+                        restored += 1
+            _write_audit(conn, actor, f"Undid bulk question edit ({op}) on '{ex['name']}': restored {restored} question(s)")
+            conn.commit()
+            return {
+                "ok": True,
+                "exam_id": eid,
+                "exam_name": str(ex["name"]),
+                "restored_count": restored,
+                "message": f"Restored {restored} question(s) in '{ex['name']}'.",
+                "refresh_hint": "questions",
+            }
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        op = str(params.get("operation") or "").strip().lower()
+        allowed_ops = {"remove_explanations", "shuffle_options", "strip_numbering", "mark_mandatory", "unmark_mandatory", "remove_duplicates"}
+        if op not in allowed_ops:
+            raise ValueError(f"Unsupported bulk question operation '{op}'.")
+        sec_filter_id: Optional[int] = None
+        if params.get("section_id") or params.get("section_name"):
+            sec_obj = _resolve_section_for_exam(eid, params.get("section_id"), params.get("section_name"))
+            sec_filter_id = int(sec_obj["id"])
+
+        where_sql = "exam_id = ?"
+        where_vals: List[Any] = [eid]
+        if sec_filter_id is not None and "section_id" in q_cols:
+            where_sql += " AND section_id = ?"
+            where_vals.append(sec_filter_id)
+        q_rows = [dict(r) for r in conn.execute(f"SELECT * FROM questions WHERE {where_sql} ORDER BY id ASC", where_vals).fetchall()]
+        if not q_rows:
+            raise ValueError(f"No questions found in '{ex['name']}' to edit.")
+
+        snap_rows: List[Dict[str, Any]] = []
+        affected = 0
+
+        if op == "remove_explanations":
+            if "explanation" not in q_cols:
+                raise ValueError("This database does not have an explanation column.")
+            for q in q_rows:
+                old_exp = str(q.get("explanation") or "")
+                if old_exp.strip():
+                    snap_rows.append({"id": int(q["id"]), "explanation": old_exp})
+                    conn.execute("UPDATE questions SET explanation = '' WHERE id = ? AND exam_id = ?", (int(q["id"]), eid))
+                    affected += 1
+        elif op == "strip_numbering":
+            num_re = re.compile(r"^\s*(?:Q\.?\s*)?\d+[\).:\-]\s+", re.IGNORECASE)
+            for q in q_rows:
+                old_q = str(q.get("question") or "")
+                new_q = num_re.sub("", old_q, count=1).strip()
+                if new_q and new_q != old_q:
+                    snap_rows.append({"id": int(q["id"]), "question": old_q})
+                    conn.execute("UPDATE questions SET question = ? WHERE id = ? AND exam_id = ?", (new_q, int(q["id"]), eid))
+                    affected += 1
+        elif op == "shuffle_options":
+            import random as _rnd
+
+            for q in q_rows:
+                opts = [str(q.get("option1") or ""), str(q.get("option2") or ""), str(q.get("option3") or ""), str(q.get("option4") or "")]
+                non_empty = [o for o in opts if o.strip()]
+                if len(non_empty) < 2:
+                    continue
+                old_ans = str(q.get("answer") or "")
+                # Resolve canonical answer text if stored as A/B/C/D
+                if old_ans.strip().upper() in ("A", "B", "C", "D"):
+                    idx = ord(old_ans.strip().upper()) - ord("A")
+                    ans_text = opts[idx] if idx < len(opts) else opts[0]
+                    store_letter = True
+                else:
+                    ans_text = old_ans
+                    store_letter = False
+                rng = _rnd.Random(f"ct_{eid}_{q['id']}_{int(time.time())}")
+                shuffled = list(non_empty)
+                for _ in range(4):
+                    rng.shuffle(shuffled)
+                    if shuffled != non_empty:
+                        break
+                padded = (shuffled + ["", "", "", ""])[:4]
+                if padded == opts:
+                    continue
+                new_ans = old_ans
+                if store_letter:
+                    for idx, val in enumerate(padded):
+                        if val == ans_text:
+                            new_ans = ["A", "B", "C", "D"][idx]
+                            break
+                snap_rows.append({
+                    "id": int(q["id"]),
+                    "option1": opts[0],
+                    "option2": opts[1],
+                    "option3": opts[2],
+                    "option4": opts[3],
+                    "answer": old_ans,
+                })
+                conn.execute(
+                    "UPDATE questions SET option1 = ?, option2 = ?, option3 = ?, option4 = ?, answer = ? WHERE id = ? AND exam_id = ?",
+                    (padded[0], padded[1], padded[2], padded[3], new_ans, int(q["id"]), eid),
+                )
+                affected += 1
+        elif op in ("mark_mandatory", "unmark_mandatory"):
+            if "mandatory" not in q_cols:
+                raise ValueError("This database does not support mandatory question flags.")
+            target_m = 1 if op == "mark_mandatory" else 0
+            for q in q_rows:
+                old_m = int(q.get("mandatory") or 0)
+                if old_m != target_m:
+                    snap_rows.append({"id": int(q["id"]), "mandatory": old_m})
+                    conn.execute("UPDATE questions SET mandatory = ? WHERE id = ? AND exam_id = ?", (target_m, int(q["id"]), eid))
+                    affected += 1
+        elif op == "remove_duplicates":
+            seen_stems = set()
+            for q in q_rows:
+                norm_stem = re.sub(r"\s+", " ", str(q.get("question") or "").strip().lower())
+                if not norm_stem:
+                    continue
+                if norm_stem in seen_stems:
+                    snap_rows.append({
+                        "section_id": q.get("section_id"),
+                        "question": q.get("question") or "",
+                        "option1": q.get("option1") or "",
+                        "option2": q.get("option2") or "",
+                        "option3": q.get("option3") or "",
+                        "option4": q.get("option4") or "",
+                        "answer": q.get("answer") or "",
+                        "explanation": q.get("explanation") or "",
+                        "mandatory": int(q.get("mandatory") or 0),
+                        "image_data": q.get("image_data") or "",
+                    })
+                    conn.execute("DELETE FROM questions WHERE id = ? AND exam_id = ?", (int(q["id"]), eid))
+                    affected += 1
+                else:
+                    seen_stems.add(norm_stem)
+
+        if affected == 0:
+            return {
+                "ok": True,
+                "exam_id": eid,
+                "exam_name": str(ex["name"]),
+                "affected_count": 0,
+                "message": f"No questions in '{ex['name']}' needed changes for {op.replace('_', ' ')}.",
+                "refresh_hint": "questions",
+            }
+
+        snap_id = save_undo_snapshot(conn, actor, action_type, {"exam_id": eid, "operation": op, "rows": snap_rows})
+        _write_audit(conn, actor, f"Bulk question edit ({op}) on '{ex['name']}': updated {affected} question(s)")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": str(ex["name"]),
+            "affected_count": affected,
+            "operation": op,
+            "message": f"Updated {affected} question(s) in '{ex['name']}' ({op.replace('_', ' ')}).",
+            "undo_payload": sign_copilot_undo_payload(
+                secret,
+                actor,
+                action_type,
+                {"exam_id": eid, "operation": op, "snapshot_id": snap_id, "count": affected},
+            ),
+            "refresh_hint": "questions",
+        }
+
+    # ------------------------------------------------------------------
+    # v2.16.0: Admin-only Delete Student & Delete Teacher
+    # ------------------------------------------------------------------
+    if action_type == "delete_student":
+        if actor.role != "admin":
+            raise PermissionError("Deleting students requires School Administrator access.")
+        st = None
+        if params.get("student_id"):
+            sid = _require_int(params.get("student_id"), "student_id")
+            st = conn.execute("SELECT * FROM students WHERE id = ?", (sid,)).fetchone()
+        elif params.get("username"):
+            st = conn.execute("SELECT * FROM students WHERE lower(username) = lower(?)", (str(params["username"]).strip(),)).fetchone()
+        elif params.get("student_name"):
+            st = conn.execute(
+                "SELECT * FROM students WHERE lower(full_name) = lower(?) OR lower(full_name) LIKE lower(?) LIMIT 1",
+                (str(params["student_name"]).strip(), f"%{str(params['student_name']).strip()}%"),
+            ).fetchone()
+        if not st:
+            raise ValueError("Student not found.")
+        st_d = dict(st)
+        sid = int(st_d["id"])
+        att_cnt = 0
+        if _table_exists(conn, "scores"):
+            att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE student_id = ?", (sid,)).fetchone()[0] or 0)
+        if att_cnt > 0:
+            raise ValueError(
+                f"Cannot delete '{st_d.get('full_name') or st_d.get('username')}' via Copilot because they have {att_cnt} recorded exam attempt(s). "
+                "Manage or archive students with exam history at /admin/students."
+            )
+        conn.execute("DELETE FROM students WHERE id = ?", (sid,))
+        _write_audit(conn, actor, f"Deleted student '{st_d.get('full_name')}' (@{st_d.get('username')}, #{sid})")
+        conn.commit()
+        return {
+            "ok": True,
+            "deleted_student_id": sid,
+            "message": f"Deleted student '{st_d.get('full_name') or st_d.get('username')}' (0 prior attempts).",
+            "refresh_hint": "students",
+        }
+
+    if action_type == "delete_teacher":
+        if actor.role != "admin":
+            raise PermissionError("Deleting teachers requires School Administrator access.")
+        tc = None
+        if params.get("teacher_id"):
+            tid = _require_int(params.get("teacher_id"), "teacher_id")
+            tc = conn.execute("SELECT * FROM teachers WHERE id = ?", (tid,)).fetchone()
+        elif params.get("username"):
+            tc = conn.execute("SELECT * FROM teachers WHERE lower(username) = lower(?)", (str(params["username"]).strip(),)).fetchone()
+        elif params.get("teacher_name"):
+            tc = conn.execute(
+                "SELECT * FROM teachers WHERE lower(full_name) = lower(?) OR lower(full_name) LIKE lower(?) LIMIT 1",
+                (str(params["teacher_name"]).strip(), f"%{str(params['teacher_name']).strip()}%"),
+            ).fetchone()
+        if not tc:
+            raise ValueError("Teacher not found.")
+        tc_d = dict(tc)
+        tid = int(tc_d["id"])
+        owned_rows = conn.execute("SELECT id FROM exams WHERE teacher_id = ?", (tid,)).fetchall()
+        owned_ids = [int(r["id"]) for r in owned_rows]
+        if owned_ids and _table_exists(conn, "scores"):
+            ph = ",".join("?" for _ in owned_ids)
+            live_cnt = int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM scores WHERE exam_id IN ({ph}) AND submitted = 0 AND status = 'in_progress'",
+                    owned_ids,
+                ).fetchone()[0]
+                or 0
+            )
+            if live_cnt > 0:
+                raise ValueError(
+                    f"Cannot delete '{tc_d.get('full_name')}' while {live_cnt} live in-progress attempt(s) are active on their exams."
+                )
+
+        reassign_id: Optional[int] = None
+        if params.get("reassign_to_teacher_id") or params.get("reassign_to_teacher_name"):
+            if params.get("reassign_to_teacher_id"):
+                rt = conn.execute("SELECT id, full_name FROM teachers WHERE id = ?", (_require_int(params["reassign_to_teacher_id"], "reassign_to_teacher_id"),)).fetchone()
+            else:
+                rname = str(params["reassign_to_teacher_name"]).strip()
+                rt = conn.execute("SELECT id, full_name FROM teachers WHERE lower(full_name) = lower(?) OR lower(full_name) LIKE lower(?) LIMIT 1", (rname, f"%{rname}%")).fetchone()
+            if not rt:
+                raise ValueError("Reassignment target teacher was not found.")
+            if int(rt["id"]) == tid:
+                raise ValueError("Cannot reassign exams to the teacher being deleted.")
+            reassign_id = int(rt["id"])
+            conn.execute("UPDATE exams SET teacher_id = ? WHERE teacher_id = ?", (reassign_id, tid))
+        else:
+            conn.execute("UPDATE exams SET teacher_id = NULL WHERE teacher_id = ?", (tid,))
+
+        conn.execute("DELETE FROM teachers WHERE id = ?", (tid,))
+        _write_audit(conn, actor, f"Deleted teacher '{tc_d.get('full_name')}' (#{tid}); exams {'reassigned to #' + str(reassign_id) if reassign_id else 'unlinked to NULL'}")
+        conn.commit()
+        return {
+            "ok": True,
+            "deleted_teacher_id": tid,
+            "reassigned_exam_count": len(owned_ids),
+            "message": (
+                f"Deleted teacher '{tc_d.get('full_name')}' and reassigned {len(owned_ids)} exam(s)."
+                if reassign_id
+                else f"Deleted teacher '{tc_d.get('full_name')}' and preserved {len(owned_ids)} exam(s) under School Admin ownership."
+            ),
+            "refresh_hint": "teachers",
+        }
+
+    # ------------------------------------------------------------------
+    # v2.16.0: Offline Admin-only Common Entrance Actions
+    # ------------------------------------------------------------------
+    if action_type == "create_ce_exam":
+        if actor.role != "admin":
+            raise PermissionError("Common Entrance management requires School Administrator access.")
+        if not _table_exists(conn, "ce_exams"):
+            raise ValueError("Common Entrance module is not initialized in this database.")
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, up)
+            ce_id = _require_int(up.get("ce_exam_id"), "ce_exam_id")
+            att = int(conn.execute("SELECT COUNT(*) FROM ce_attempts WHERE exam_id = ?", (ce_id,)).fetchone()[0] or 0) if _table_exists(conn, "ce_attempts") else 0
+            if att > 0:
+                raise ValueError("Cannot undo Common Entrance exam creation after attempts have been recorded.")
+            if _table_exists(conn, "ce_sections"):
+                conn.execute("DELETE FROM ce_sections WHERE exam_id = ?", (ce_id,))
+            conn.execute("DELETE FROM ce_exams WHERE id = ?", (ce_id,))
+            _write_audit(conn, actor, f"Undid Common Entrance exam creation (#{ce_id})")
+            conn.commit()
+            return {"ok": True, "message": "Removed newly created Common Entrance exam.", "refresh_hint": "common_entrance"}
+
+        name = str(params.get("name") or "").strip()[:140]
+        if not name:
+            raise ValueError("Provide a Common Entrance exam name.")
+        target_class = str(params.get("target_class") or "JSS 1").strip()[:60]
+        duration = max(10, min(360, int(params.get("duration") or 60)))
+        passing_score = max(1, min(100, int(params.get("passing_score") or 50)))
+        description = str(params.get("description") or "").strip()[:400]
+        cur = conn.execute(
+            "INSERT INTO ce_exams (name, description, target_class, duration, passing_score, active) VALUES (?, ?, ?, ?, ?, 1)",
+            (name, description, target_class, duration, passing_score),
+        )
+        ce_id = int(cur.lastrowid)
+        ce_sec_id = None
+        if _table_exists(conn, "ce_sections"):
+            scur = conn.execute(
+                "INSERT INTO ce_sections (exam_id, section_name, section_order, active) VALUES (?, 'Section A', 1, 1)",
+                (ce_id,),
+            )
+            ce_sec_id = int(scur.lastrowid)
+        _write_audit(conn, actor, f"Created Common Entrance exam '{name}' (#{ce_id}) for {target_class}")
+        conn.commit()
+        return {
+            "ok": True,
+            "created_ce_exam_id": ce_id,
+            "created_ce_section_id": ce_sec_id,
+            "exam_name": name,
+            "href": "/admin/common-entrance",
+            "message": f"Created Common Entrance exam '{name}' for {target_class} ({duration} min, Section A).",
+            "undo_payload": sign_copilot_undo_payload(secret, actor, action_type, {"ce_exam_id": ce_id}),
+            "refresh_hint": "common_entrance",
+        }
+
+    if action_type == "toggle_ce_exam_active":
+        if actor.role != "admin":
+            raise PermissionError("Common Entrance management requires School Administrator access.")
+        if not _table_exists(conn, "ce_exams"):
+            raise ValueError("Common Entrance module is not initialized in this database.")
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, up)
+            ce_id = _require_int(up.get("ce_exam_id"), "ce_exam_id")
+            prev = 1 if _parse_bool(up.get("prev_active"), True) else 0
+            conn.execute("UPDATE ce_exams SET active = ? WHERE id = ?", (prev, ce_id))
+            _write_audit(conn, actor, f"Undid Common Entrance status toggle on #{ce_id}")
+            conn.commit()
+            return {"ok": True, "message": f"Restored Common Entrance exam status to {'active' if prev else 'inactive'}.", "refresh_hint": "common_entrance"}
+        row = None
+        if params.get("ce_exam_id"):
+            row = conn.execute("SELECT * FROM ce_exams WHERE id = ?", (_require_int(params["ce_exam_id"], "ce_exam_id"),)).fetchone()
+        elif params.get("exam_name"):
+            en = str(params["exam_name"]).strip()
+            row = conn.execute("SELECT * FROM ce_exams WHERE lower(name) = lower(?) OR lower(name) LIKE lower(?) LIMIT 1", (en, f"%{en}%")).fetchone()
+        if not row:
+            raise ValueError("Common Entrance exam not found.")
+        ce = dict(row)
+        ce_id = int(ce["id"])
+        prev = int(ce.get("active") or 0)
+        target = 1 if _parse_bool(params.get("active"), not bool(prev)) else 0
+        conn.execute("UPDATE ce_exams SET active = ? WHERE id = ?", (target, ce_id))
+        _write_audit(conn, actor, f"{'Activated' if target else 'Stopped'} Common Entrance exam '{ce['name']}' (#{ce_id})")
+        conn.commit()
+        return {
+            "ok": True,
+            "ce_exam_id": ce_id,
+            "exam_name": str(ce["name"]),
+            "message": f"{'Activated' if target else 'Stopped'} Common Entrance exam '{ce['name']}'.",
+            "undo_payload": sign_copilot_undo_payload(secret, actor, action_type, {"ce_exam_id": ce_id, "prev_active": prev}),
+            "refresh_hint": "common_entrance",
+        }
+
+    if action_type == "rename_ce_section":
+        if actor.role != "admin":
+            raise PermissionError("Common Entrance management requires School Administrator access.")
+        if not _table_exists(conn, "ce_sections"):
+            raise ValueError("Common Entrance sections table is not initialized.")
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, up)
+            sid = _require_int(up.get("section_id"), "section_id")
+            prev_name = str(up.get("prev_name") or "").strip()
+            conn.execute("UPDATE ce_sections SET section_name = ? WHERE id = ?", (prev_name, sid))
+            _write_audit(conn, actor, f"Undid Common Entrance section rename back to '{prev_name}'")
+            conn.commit()
+            return {"ok": True, "updated_section_id": sid, "updated_section_name": prev_name, "message": f"Restored section name to '{prev_name}'.", "refresh_hint": "common_entrance"}
+        ce_row = None
+        if params.get("ce_exam_id"):
+            ce_row = conn.execute("SELECT * FROM ce_exams WHERE id = ?", (_require_int(params["ce_exam_id"], "ce_exam_id"),)).fetchone()
+        elif params.get("exam_name"):
+            en = str(params["exam_name"]).strip()
+            ce_row = conn.execute("SELECT * FROM ce_exams WHERE lower(name) = lower(?) OR lower(name) LIKE lower(?) LIMIT 1", (en, f"%{en}%")).fetchone()
+        if not ce_row:
+            raise ValueError("Common Entrance exam not found.")
+        ce_id = int(ce_row["id"])
+        secs = [dict(r) for r in conn.execute("SELECT * FROM ce_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC", (ce_id,)).fetchall()]
+        sec = None
+        if params.get("section_id"):
+            sid_q = _require_int(params["section_id"], "section_id")
+            sec = next((s for s in secs if int(s["id"]) == sid_q), None)
+        elif params.get("section_name"):
+            sn_q = str(params["section_name"]).strip().lower()
+            sec = next((s for s in secs if str(s.get("section_name") or "").strip().lower() == sn_q), None) or next(
+                (s for s in secs if sn_q in str(s.get("section_name") or "").strip().lower()), None
+            )
+        elif len(secs) == 1:
+            sec = secs[0]
+        if not sec:
+            raise ValueError("Common Entrance section not found.")
+        new_name = str(params.get("new_name") or "").strip()[:100]
+        if not new_name:
+            raise ValueError("Provide a new section name.")
+        old_name = str(sec["section_name"])
+        sid = int(sec["id"])
+        conn.execute("UPDATE ce_sections SET section_name = ? WHERE id = ? AND exam_id = ?", (new_name, sid, ce_id))
+        _write_audit(conn, actor, f"Renamed CE section '{old_name}' to '{new_name}' in '{ce_row['name']}'")
+        conn.commit()
+        return {
+            "ok": True,
+            "ce_exam_id": ce_id,
+            "exam_name": str(ce_row["name"]),
+            "updated_section_id": sid,
+            "updated_section_name": new_name,
+            "message": f"Renamed '{old_name}' to '{new_name}' in Common Entrance exam '{ce_row['name']}'.",
+            "undo_payload": sign_copilot_undo_payload(secret, actor, action_type, {"section_id": sid, "prev_name": old_name}),
+            "refresh_hint": "common_entrance",
+        }
+
     return None
 
 
@@ -1386,10 +2440,14 @@ def validate_staged_action_params(
     action_type: str,
     params: Dict[str, Any],
     helpers: Dict[str, Any],
+    *,
+    working_state: Optional[Dict[str, Any]] = None,
+    memories: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[Dict[str, Any], List[str]]:
     """
-    Validate RBAC + resolve target references before staging a confirmation card.
-    Raises PermissionError on unauthorized role/scope or ValueError on invalid params.
+    Validate RBAC + resolve target references + verify required fields before staging a confirmation card.
+    Raises PermissionError on unauthorized role/scope, MissingActionFieldsError (with .input_card) on missing
+    interactive fields, or ValueError on invalid params.
     Returns (enriched_params, suggested_details).
     """
     meta = WRITE_ACTION_SCHEMAS.get(action_type)
@@ -1399,10 +2457,12 @@ def validate_staged_action_params(
         raise PermissionError(f"'{action_type}' requires School Administrator access.")
 
     p = dict(params or {})
+    ws = working_state if isinstance(working_state, dict) else {}
     details: List[str] = []
     _resolve_exam_for_actor = helpers["resolve_exam_for_actor"]
     _get_accessible_exams = helpers["get_accessible_exams"]
     _parse_bool = helpers["parse_bool"]
+    _table_exists = helpers["table_exists"]
     safe_relative_href = helpers["safe_relative_href"]
 
     if action_type == "navigate":
@@ -1415,12 +2475,109 @@ def validate_staged_action_params(
         details.append(f"Open {href}")
         return p, details
 
-    if action_type in ("toggle_exam_active", "toggle_result_release", "update_exam_settings", "add_exam_section", "toggle_section_active", "delete_exam", "deactivate_exam", "reactivate_exam"):
+    # Required-field gate with Quick-Form input_card for high-frequency creation/rename forms
+    if action_type == "create_exam":
+        name_val = str(p.get("name") or "").strip()
+        cls_val = str(p.get("class_name") or p.get("class") or "").strip()
+        missing = []
+        if not name_val:
+            missing.append("name")
+        if not cls_val:
+            # Auto-fill if teacher has strictly 1 assigned class
+            c_opts = _load_actor_class_options(conn, actor, helpers)
+            if len(c_opts) == 1:
+                cls_val = c_opts[0]
+                p["class_name"] = cls_val
+            else:
+                missing.append("class_name")
+        if missing:
+            icard = build_input_card_for_action(conn, actor, "create_exam", p, helpers=helpers, working_state=ws, memories=memories)
+            raise MissingActionFieldsError("Provide an exam name and class to create this exam.", icard or {}, missing)
+        p["name"] = name_val[:140]
+        p["class_name"] = cls_val[:60]
+        if not p.get("duration"):
+            p["duration"] = _extract_memory_duration_default(memories)
+        details.append(f"Exam: {p['name']} ({p['class_name']})")
+        details.append(f"Duration: {p['duration']} min")
+        if p.get("subject_tag"):
+            details.append(f"Subject: {p['subject_tag']}")
+        return p, details
+
+    if action_type == "create_student":
+        if not str(p.get("full_name") or "").strip() or not str(p.get("class_name") or p.get("class") or "").strip():
+            icard = build_input_card_for_action(conn, actor, "create_student", p, helpers=helpers, working_state=ws, memories=memories)
+            raise MissingActionFieldsError("Provide the student's full name and class.", icard or {}, ["full_name", "class_name"])
+        details.append(f"Student: {p['full_name']} ({p.get('class_name') or p.get('class')})")
+        return p, details
+
+    if action_type == "create_teacher":
+        if not str(p.get("full_name") or "").strip() or not str(p.get("assigned_classes") or "").strip():
+            icard = build_input_card_for_action(conn, actor, "create_teacher", p, helpers=helpers, working_state=ws, memories=memories)
+            raise MissingActionFieldsError("Provide the teacher's full name and assigned classes.", icard or {}, ["full_name", "assigned_classes"])
+        details.append(f"Teacher: {p['full_name']} ({p['assigned_classes']})")
+        return p, details
+
+    if action_type == "create_ce_exam":
+        if not str(p.get("name") or "").strip():
+            icard = build_input_card_for_action(conn, actor, "create_ce_exam", p, helpers=helpers, working_state=ws, memories=memories)
+            raise MissingActionFieldsError("Provide a Common Entrance exam name.", icard or {}, ["name"])
+        details.append(f"Common Entrance Exam: {p['name']} ({p.get('target_class') or 'JSS 1'})")
+        return p, details
+
+    # Single-exam targeted actions (with working_state fallback when exam omitted)
+    single_exam_actions = (
+        "toggle_exam_active",
+        "toggle_result_release",
+        "update_exam_settings",
+        "add_exam_section",
+        "rename_exam_section",
+        "update_exam_section",
+        "delete_exam_section",
+        "toggle_section_active",
+        "bulk_edit_exam_questions",
+        "delete_exam",
+        "deactivate_exam",
+        "reactivate_exam",
+    )
+    if action_type in single_exam_actions:
+        if not p.get("exam_id") and not p.get("exam_name") and ws.get("active_exam_id"):
+            p["exam_id"] = ws["active_exam_id"]
+            if ws.get("active_exam_name"):
+                p["exam_name"] = ws["active_exam_name"]
         if p.get("exam_id") or p.get("exam_name"):
             ex = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
             p["exam_id"] = int(ex["id"])
             p["exam_name"] = str(ex["name"])
             details.append(f"Exam: {ex['name']} ({ex.get('class') or ''})")
+        elif action_type in ("rename_exam_section", "add_exam_section"):
+            icard = build_input_card_for_action(conn, actor, action_type, p, helpers=helpers, working_state=ws, memories=memories)
+            raise MissingActionFieldsError("Specify which exam to update.", icard or {}, ["exam_name"])
+        else:
+            raise ValueError("Specify which exam to update.")
+
+        if action_type == "rename_exam_section":
+            if not str(p.get("new_name") or "").strip():
+                icard = build_input_card_for_action(conn, actor, "rename_exam_section", p, helpers=helpers, working_state=ws, memories=memories)
+                raise MissingActionFieldsError("Specify the new section name.", icard or {}, ["new_name"])
+            details.append(f"Section: {p.get('section_name') or 'Section A'} -> {p['new_name']}")
+
+        if action_type == "add_exam_section":
+            if not str(p.get("section_name") or "").strip():
+                icard = build_input_card_for_action(conn, actor, "add_exam_section", p, helpers=helpers, working_state=ws, memories=memories)
+                raise MissingActionFieldsError("Specify the new section name.", icard or {}, ["section_name"])
+            details.append(f"New section: {p['section_name']}")
+
+        if action_type == "delete_exam" and _table_exists(conn, "scores"):
+            att = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (int(p["exam_id"]),)).fetchone()[0] or 0)
+            if att > 0:
+                raise ValueError(f"Cannot delete '{p['exam_name']}' because {att} student attempt(s) exist. Deactivate it instead.")
+
+        if action_type == "bulk_edit_exam_questions":
+            op = str(p.get("operation") or "").strip().lower()
+            if op not in ("remove_explanations", "shuffle_options", "strip_numbering", "mark_mandatory", "unmark_mandatory", "remove_duplicates"):
+                raise ValueError("Specify a valid bulk question operation.")
+            p["operation"] = op
+            details.append(f"Operation: {op.replace('_', ' ')}")
 
     if action_type == "bulk_toggle_exams":
         target_active = _parse_bool(p.get("active"), True)
@@ -1459,7 +2616,12 @@ def validate_staged_action_params(
                 details.append(f"...and {len(matched) - 4} more")
 
     if action_type == "duplicate_exam":
-        src = _resolve_exam_for_actor(conn, actor, exam_id=p.get("source_exam_id") or p.get("exam_id"), exam_name=p.get("source_exam_name") or p.get("exam_name"))
+        src_id = p.get("source_exam_id") or p.get("exam_id") or ws.get("active_exam_id")
+        src_name = p.get("source_exam_name") or p.get("exam_name") or ws.get("active_exam_name")
+        if not src_id and not src_name:
+            icard = build_input_card_for_action(conn, actor, "duplicate_exam", p, helpers=helpers, working_state=ws, memories=memories)
+            raise MissingActionFieldsError("Specify which exam to duplicate.", icard or {}, ["source_exam_name", "new_name"])
+        src = _resolve_exam_for_actor(conn, actor, exam_id=src_id, exam_name=src_name)
         p["source_exam_id"] = int(src["id"])
         p["source_exam_name"] = str(src["name"])
         details.append(f"Source: {src['name']}")

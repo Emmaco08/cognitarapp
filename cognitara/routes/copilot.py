@@ -653,7 +653,10 @@ def api_copilot_execute():
     undo = bool(body.get("undo"))
     undo_payload = body.get("undo_payload") if isinstance(body.get("undo_payload"), dict) else {}
     message_id = str(body.get("message_id") or "").strip()
+    thread_id = str(body.get("thread_id") or "").strip()
     card_kind = str(body.get("card_kind") or ("patch" if action_type == "insert_questions_to_exam" else "action")).strip()
+    if card_kind not in ("patch", "input_card", "action"):
+        card_kind = "action"
     try:
         action_index = int(body.get("action_index") or 0)
     except Exception:
@@ -665,25 +668,68 @@ def api_copilot_execute():
 
     try:
         result = execute_write_action(conn, actor, action_type, params, undo=undo, undo_payload=undo_payload)
-        if message_id and isinstance(result, dict) and result.get("ok"):
-            try:
-                result_meta = {
-                    k: result[k]
-                    for k in ("created_exam_id", "created_exam_name", "created_section_id", "created_section_name")
-                    if result.get(k) not in (None, "")
-                }
-                update_message_card_state(
-                    conn,
-                    actor,
-                    message_id,
-                    card_kind="patch" if card_kind == "patch" else "action",
-                    state="undone" if undo else "applied",
-                    action_index=action_index,
-                    message=str(result.get("message") or ""),
-                    result_meta=result_meta or None,
+        if isinstance(result, dict) and result.get("ok"):
+            post_followups: list = []
+            if not undo:
+                try:
+                    from cognitara.services.copilot_tools_v2 import build_post_confirm_followups
+                    post_followups = build_post_confirm_followups(action_type, result)
+                    if post_followups:
+                        result["post_followups"] = post_followups
+                except Exception:
+                    post_followups = []
+            result_meta = {
+                k: result[k]
+                for k in (
+                    "created_exam_id",
+                    "created_exam_name",
+                    "created_section_id",
+                    "created_section_name",
+                    "exam_id",
+                    "exam_name",
+                    "section_id",
+                    "section_name",
+                    "updated_section_id",
+                    "updated_section_name",
+                    "href",
                 )
-            except Exception:
-                pass
+                if result.get(k) not in (None, "")
+            }
+            if message_id:
+                try:
+                    update_message_card_state(
+                        conn,
+                        actor,
+                        message_id,
+                        card_kind=card_kind,
+                        state="undone" if undo else "applied",
+                        action_index=action_index,
+                        message=str(result.get("message") or ""),
+                        result_meta=result_meta or None,
+                        post_followups=post_followups or None,
+                    )
+                except Exception:
+                    pass
+            elif thread_id and not undo:
+                try:
+                    from cognitara.services.copilot_memory import merge_thread_working_state
+                    ws_patch = {}
+                    eid = result_meta.get("created_exam_id") or result_meta.get("exam_id")
+                    ename = result_meta.get("created_exam_name") or result_meta.get("exam_name")
+                    sid = result_meta.get("created_section_id") or result_meta.get("updated_section_id") or result_meta.get("section_id")
+                    sname = result_meta.get("created_section_name") or result_meta.get("updated_section_name") or result_meta.get("section_name")
+                    if eid:
+                        ws_patch["active_exam_id"] = eid
+                    if ename:
+                        ws_patch["active_exam_name"] = str(ename)[:120]
+                    if sid:
+                        ws_patch["active_section_id"] = sid
+                    if sname:
+                        ws_patch["active_section_name"] = str(sname)[:80]
+                    if ws_patch:
+                        merge_thread_working_state(conn, actor, thread_id, ws_patch)
+                except Exception:
+                    pass
         return jsonify(result), 200
     except PermissionError as pe:
         return jsonify({"ok": False, "error": "forbidden", "message": str(pe)}), 403

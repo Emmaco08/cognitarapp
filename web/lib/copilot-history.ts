@@ -628,8 +628,8 @@ export async function updatePortalMessageCardState(params: {
       const wsPatch: Record<string, unknown> = {};
       const eid = m.created_exam_id ?? m.exam_id ?? m.target_exam_id;
       let ename = m.created_exam_name ?? m.exam_name;
-      const sid = m.created_section_id ?? m.section_id ?? m.target_section_id;
-      const sname = m.created_section_name ?? m.section_name;
+      const sid = m.created_section_id ?? m.updated_section_id ?? m.section_id ?? m.target_section_id;
+      const sname = m.created_section_name ?? m.updated_section_name ?? m.section_name;
       if (!ename && fallbackMsg) {
         const mt = /Created exam ['"]([^'"]+)['"]/.exec(fallbackMsg);
         if (mt) ename = mt[1].trim();

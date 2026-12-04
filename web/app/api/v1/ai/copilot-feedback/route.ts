@@ -45,10 +45,11 @@ export async function POST(req: NextRequest) {
     if (st !== "applied" && st !== "undone" && st !== "cancelled") {
       return NextResponse.json({ ok: false, message: "Invalid card state." }, { status: 400 });
     }
+    const rawCk = String(cs.card_kind || "").trim();
     const ok = await updatePortalMessageCardState({
       actor,
       messageId,
-      cardKind: String(cs.card_kind || "") === "patch" ? "patch" : "action",
+      cardKind: rawCk === "patch" ? "patch" : rawCk === "input_card" ? "input_card" : "action",
       state: st,
       actionIndex: Number(cs.action_index || 0),
       message: String(cs.message || ""),

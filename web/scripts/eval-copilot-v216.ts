@@ -12,6 +12,7 @@ import {
   shouldIncludeExplanations,
 } from "../lib/copilot-agent-prompt";
 import { sanitizeRelayedMemoryContext, scrubMemoryContent } from "../lib/copilot-memory";
+import { buildPostConfirmFollowups, CopilotInputCardError } from "../lib/copilot-tools-v2";
 
 function testSanitizerAndLinks() {
   const raw = [
@@ -169,8 +170,49 @@ function testMemoryScrubberAndPromptInjection() {
   assert.ok(sys.includes("Cognitara"));
 }
 
+function testPostConfirmFollowupsAndInputCard() {
+  const fCreate = buildPostConfirmFollowups("create_exam", { created_exam_name: "Cognitara Entrance Exam" });
+  assert.equal(fCreate.length, 2);
+  assert.ok(fCreate[0].prompt.includes("Cognitara Entrance Exam"));
+
+  const fInsNoExp = buildPostConfirmFollowups("insert_questions_to_exam", {
+    exam_name: "Cognitara",
+    has_explanations: false,
+  });
+  assert.ok(fInsNoExp.some((f) => f.label.includes("Add explanations")));
+
+  const fInsWithExp = buildPostConfirmFollowups("insert_questions_to_exam", {
+    exam_name: "Cognitara",
+    has_explanations: true,
+  });
+  assert.ok(fInsWithExp.some((f) => f.label.includes("Audit")));
+  assert.ok(!fInsWithExp.some((f) => f.label.includes("Add explanations")));
+
+  const fRen = buildPostConfirmFollowups("rename_exam_section", {
+    exam_name: "Cognitara",
+    updated_section_name: "Math Blitz",
+  });
+  assert.equal(fRen.length, 2);
+  assert.ok(fRen[0].prompt.includes("Math Blitz"));
+
+  const err = new CopilotInputCardError(
+    "Missing exam name",
+    {
+      action_type: "create_exam",
+      title: "Create New Exam",
+      submit_label: "Create Exam",
+      fields: [{ name: "name", label: "Exam Name", type: "text", required: true }],
+    },
+    ["name"]
+  );
+  assert.equal(err.status, 400);
+  assert.equal(err.inputCard.action_type, "create_exam");
+  assert.deepEqual(err.missingFields, ["name"]);
+}
+
 testSanitizerAndLinks();
 testSchemasAndRoutes();
 testExplanationsDefaultAndPendingSuppression();
 testMemoryScrubberAndPromptInjection();
+testPostConfirmFollowupsAndInputCard();
 console.log("EVAL_COPILOT_V216_CORE_OK");

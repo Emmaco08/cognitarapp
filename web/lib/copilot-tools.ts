@@ -112,17 +112,23 @@ function signInsertUndoPayload(
   examId: number,
   insertedIds: number[],
   createdExamId: number | null,
-  createdSectionId: number | null
+  createdSectionId: number | null,
+  createdSectionIds: number[] = []
 ): Record<string, unknown> {
   const exp = Math.floor(Date.now() / 1000) + UNDO_TTL_SECONDS;
   const idsCsv = insertedIds.map((x) => String(Math.trunc(x))).join(",");
-  const msg = `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${exp}`;
+  const csecIds = createdSectionIds.map((x) => Math.trunc(x)).filter((x) => x > 0);
+  const csecCsv = csecIds.join(",");
+  const msg = csecIds.length
+    ? `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${csecCsv}|${exp}`
+    : `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${exp}`;
   const sig = crypto.createHmac("sha256", getUndoHmacSecret()).update(msg, "utf8").digest("hex");
   return {
     exam_id: examId,
     inserted_ids: insertedIds,
     created_exam_id: createdExamId,
     created_section_id: createdSectionId,
+    created_section_ids: csecIds,
     undo_exp: exp,
     undo_sig: sig,
   };
@@ -133,7 +139,8 @@ function verifyInsertUndoPayload(
   examId: number,
   insertedIds: number[],
   createdExamId: number | null,
-  up: Record<string, unknown>
+  up: Record<string, unknown>,
+  createdSectionIds: number[] = []
 ): void {
   const rawSig = String(up.undo_sig || "").trim();
   const rawExp = up.undo_exp;
@@ -145,7 +152,11 @@ function verifyInsertUndoPayload(
     throw new CopilotForbiddenError("This undo token has expired.");
   }
   const idsCsv = insertedIds.map((x) => String(Math.trunc(x))).join(",");
-  const msg = `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${exp}`;
+  const csecIds = createdSectionIds.map((x) => Math.trunc(x)).filter((x) => x > 0);
+  const csecCsv = csecIds.join(",");
+  const msg = csecIds.length
+    ? `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${csecCsv}|${exp}`
+    : `${actor.schoolId}|${actor.role}|${actor.localId}|insert_questions_to_exam|${examId}|${createdExamId || 0}|${idsCsv}|${exp}`;
   const expected = crypto.createHmac("sha256", getUndoHmacSecret()).update(msg, "utf8").digest("hex");
   const sigBuf = Buffer.from(rawSig, "utf8");
   const expBuf = Buffer.from(expected, "utf8");
@@ -481,9 +492,10 @@ function makePortalV2Helpers(
 export async function validatePortalStagedAction(
   actor: PortalActor,
   actionType: string,
-  params: Record<string, unknown> = {}
+  params: Record<string, unknown> = {},
+  opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> | null }
 ): Promise<{ params: Record<string, unknown>; details: string[] }> {
-  return validatePortalV2StagedAction(actor, actionType, params, makePortalV2Helpers());
+  return validatePortalV2StagedAction(actor, actionType, params, makePortalV2Helpers(), opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -1888,6 +1900,11 @@ async function runLegacyPortalWriteAction(
         .filter((x) => typeof x !== "boolean")
         .map((x) => Number(x))
         .filter((n) => Number.isInteger(n) && n > 0);
+      const rawCsec = Array.isArray(undoPayload.created_section_ids) ? undoPayload.created_section_ids : [];
+      const createdSecIds = rawCsec
+        .filter((x) => typeof x !== "boolean")
+        .map((x) => Number(x))
+        .filter((n) => Number.isInteger(n) && n > 0);
       const eid = requirePositiveInt(undoPayload.exam_id || undoPayload.created_exam_id, "exam_id");
       const rawCreatedEid = undoPayload.created_exam_id;
       const createdEid =
@@ -1895,8 +1912,8 @@ async function runLegacyPortalWriteAction(
           ? requirePositiveInt(rawCreatedEid, "created_exam_id")
           : null;
 
-      // Verify server-signed HMAC undo token binding school, actor, exam, created_exam_id, and exact inserted_ids
-      verifyInsertUndoPayload(actor, eid, ids, createdEid, undoPayload);
+      // Verify server-signed HMAC undo token binding school, actor, exam, created_exam_id, inserted_ids, and created_section_ids
+      verifyInsertUndoPayload(actor, eid, ids, createdEid, undoPayload, createdSecIds);
 
       const ex = await resolvePortalExamForActor(actor, eid);
       if (actor.role === "teacher" && createdEid !== null && createdEid === eid) {
@@ -1914,6 +1931,7 @@ async function runLegacyPortalWriteAction(
         `;
       }
       let removedExam = false;
+      let removedSections = 0;
       if (createdEid !== null && createdEid === eid) {
         const [attCnt, qCnt] = await Promise.all([
           sql`SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`,
@@ -1924,10 +1942,25 @@ async function runLegacyPortalWriteAction(
           await sql`DELETE FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
           removedExam = true;
         }
+      } else if (createdSecIds.length) {
+        for (const csid of createdSecIds) {
+          const remRows = (await sql`
+            SELECT COUNT(*)::int AS cnt FROM portal_questions
+            WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND section_local_id = ${csid}
+          `) as Array<Record<string, any>>;
+          if (Number(remRows[0]?.cnt || 0) === 0) {
+            await sql`
+              DELETE FROM portal_exam_sections
+              WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${csid}
+            `;
+            removedSections += 1;
+          }
+        }
       }
       await audit(`Undid Copilot import of ${ids.length} question(s) from '${ex.name}' (#${eid})`);
       return {
         ok: true,
+        removed_sections: removedSections,
         message: removedExam
           ? `Removed ${ids.length} imported question(s) and newly created exam '${ex.name}'.`
           : `Removed ${ids.length} imported question(s) from '${ex.name}'.`,
@@ -1949,6 +1982,7 @@ async function runLegacyPortalWriteAction(
       answer: string;
       explanation: string;
       image_data: string;
+      section: string;
     }> = [];
     for (const raw of rawQs.slice(0, 100)) {
       if (!raw || typeof raw !== "object") continue;
@@ -1968,6 +2002,7 @@ async function runLegacyPortalWriteAction(
         answer: resolveCanonicalAnswer(item.answer, o1, o2, o3, o4),
         explanation: String(item.explanation || "").trim().slice(0, 2000),
         image_data: sanitizePortalImageData(item.image_data),
+        section: String(item.section || item.section_name || "").trim().slice(0, 100),
       });
     }
     if (!normalizedQs.length) {
@@ -1976,9 +2011,11 @@ async function runLegacyPortalWriteAction(
 
     let eid = 0;
     let secId = 0;
+    let defaultSecName = "Section A";
     let examName = "";
     let createdExamId: number | null = null;
     let createdSectionId: number | null = null;
+    const createdSectionIds: number[] = [];
 
     const createSpec =
       params.create_exam && typeof params.create_exam === "object" && !Array.isArray(params.create_exam)
@@ -1999,20 +2036,22 @@ async function runLegacyPortalWriteAction(
       if (params.section_id) {
         const sNum = requirePositiveInt(params.section_id, "section_id");
         const sRows = await sql`
-          SELECT local_id FROM portal_exam_sections
+          SELECT local_id, section_name FROM portal_exam_sections
           WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${sNum}
           LIMIT 1
         `;
         if (!sRows.length) throw new CopilotBadRequestError(`Section #${sNum} does not belong to '${examName}'.`);
         secId = sNum;
+        defaultSecName = String(sRows[0].section_name || "Section A");
       } else {
         const sRows = await sql`
-          SELECT local_id FROM portal_exam_sections
+          SELECT local_id, section_name FROM portal_exam_sections
           WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
           ORDER BY section_order ASC, local_id ASC LIMIT 1
         `;
         if (sRows.length) {
           secId = Number(sRows[0].local_id);
+          defaultSecName = String(sRows[0].section_name || "Section A");
         } else {
           const maxSec = await sql`
             SELECT GREATEST(300000, COALESCE(MAX(local_id), 300000))::int AS m
@@ -2023,12 +2062,47 @@ async function runLegacyPortalWriteAction(
             INSERT INTO portal_exam_sections (school_id, local_id, exam_local_id, section_name, section_order, active)
             VALUES (${actor.schoolId}::uuid, ${secId}, ${eid}, 'Section A', 1, TRUE)
           `;
+          createdSectionIds.push(secId);
         }
       }
     }
 
     let insertedIds: number[] = [];
     try {
+      // Build section lookup map so multi-section batches atomically create missing sections
+      const existingSecs = (await sql`
+        SELECT local_id, section_name, section_order FROM portal_exam_sections
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+        ORDER BY section_order ASC, local_id ASC
+      `) as Array<Record<string, any>>;
+      const secMap = new Map<string, number>();
+      let maxSecOrder = 0;
+      for (const sItem of existingSecs) {
+        const k = String(sItem.section_name || "").trim().toLowerCase();
+        if (k) secMap.set(k, Number(sItem.local_id));
+        maxSecOrder = Math.max(maxSecOrder, Number(sItem.section_order || 0));
+      }
+      const maxSecGlobal = await sql`
+        SELECT GREATEST(300000, COALESCE(MAX(local_id), 300000))::int AS m
+        FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid
+      `;
+      let nextSecLocalId = Number(maxSecGlobal[0]?.m || 300000);
+
+      for (const item of normalizedQs) {
+        if (!item.section) continue;
+        const sKey = item.section.toLowerCase();
+        if (!secMap.has(sKey)) {
+          nextSecLocalId += 1;
+          maxSecOrder += 1;
+          await sql`
+            INSERT INTO portal_exam_sections (school_id, local_id, exam_local_id, section_name, section_order, active)
+            VALUES (${actor.schoolId}::uuid, ${nextSecLocalId}, ${eid}, ${item.section}, ${maxSecOrder}, TRUE)
+          `;
+          secMap.set(sKey, nextSecLocalId);
+          createdSectionIds.push(nextSecLocalId);
+        }
+      }
+
       const maxQ = await sql`
         SELECT GREATEST(500000, COALESCE(MAX(local_id), 500000))::int AS max_id,
                COALESCE(MAX(display_order), 0)::int AS max_ord
@@ -2040,10 +2114,18 @@ async function runLegacyPortalWriteAction(
       const prepared = normalizedQs.map((item) => {
         nextQid += 1;
         nextOrd += 1;
+        const targetSec = item.section ? (secMap.get(item.section.toLowerCase()) ?? secId) : secId;
         return {
           local_id: nextQid,
-          section_local_id: secId,
-          ...item,
+          section_local_id: targetSec,
+          question: item.question,
+          option1: item.option1,
+          option2: item.option2,
+          option3: item.option3,
+          option4: item.option4,
+          answer: item.answer,
+          explanation: item.explanation,
+          image_data: item.image_data,
           display_order: nextOrd,
           mandatory: false,
         };
@@ -2071,22 +2153,29 @@ async function runLegacyPortalWriteAction(
       if (createdExamId !== null) {
         await sql`DELETE FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${createdExamId}`.catch(() => {});
         await sql`DELETE FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${createdExamId}`.catch(() => {});
+      } else if (createdSectionIds.length) {
+        await sql`DELETE FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ANY(${createdSectionIds}::int[])`.catch(() => {});
       }
       throw insertErr;
     }
 
+    const hasExplanations = normalizedQs.some((q) => Boolean(q.explanation));
     await audit(`Inserted ${insertedIds.length} question(s) into '${examName}' (#${eid})`);
     const href = actor.role === "admin" ? `/admin/exams-management` : `/teacher/exam/${eid}/questions`;
     return {
       ok: true,
       exam_id: eid,
+      exam_name: examName,
       section_id: secId,
+      section_name: defaultSecName,
+      created_section_ids: createdSectionIds,
+      has_explanations: hasExplanations,
       inserted_count: insertedIds.length,
       href,
       message: createdExamId
         ? `Created '${examName}' and added ${insertedIds.length} question(s).`
         : `Added ${insertedIds.length} question(s) to '${examName}'.`,
-      undo_payload: signInsertUndoPayload(actor, eid, insertedIds, createdExamId, createdSectionId),
+      undo_payload: signInsertUndoPayload(actor, eid, insertedIds, createdExamId, createdSectionId, createdSectionIds),
       refresh_hint: "questions",
     };
   }
