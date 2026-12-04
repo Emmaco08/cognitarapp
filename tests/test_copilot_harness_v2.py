@@ -6,7 +6,11 @@ RBAC refusal enforcement, anti-narration recovery, guaranteed follow-ups, CSS/JS
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 # ---------------------------------------------------------------------------
@@ -894,4 +898,37 @@ def test_harness_v2_tool_unsupported_fallback_and_question_generation(monkeypatc
     assert len(qp["ops"]) == 2
     assert all(op["op"] == "add" for op in qp["ops"])
     assert 2 <= len(done_gen["followups"]) <= 3
+
+
+def test_copilot_v214_css_and_cache_buster():
+    """Task 5: monochrome slash command palette CSS, byte-identical mirror, balanced braces, and ?v=2.14.0."""
+    css_offline_path = REPO_ROOT / "static/css/cognitara-teacher-studio.css"
+    css_online_path = REPO_ROOT / "web/public/static/css/cognitara-teacher-studio.css"
+    css_text = css_offline_path.read_text(encoding="utf-8")
+
+    for selector in (
+        ".ct-cop-slash",
+        ".ct-cop-slash__head",
+        ".ct-cop-slash__item",
+        ".ct-cop-slash__cmd",
+        ".ct-cop-slash__title",
+        ".ct-cop-slash__desc",
+        '.ct-cop-slash__item[data-active="true"]',
+        ".ct-cop-card__badge",
+    ):
+        assert selector in css_text, f"Missing Task 5 CSS selector {selector}"
+
+    assert css_text.count("{") == css_text.count("}"), "Unbalanced CSS curly braces!"
+    assert css_offline_path.read_bytes() == css_online_path.read_bytes(), "CSS mirrors drifted!"
+
+    for rel in (
+        "templates/_ct_shell.html",
+        "templates/exam_questions.html",
+        "templates/import_exam.html",
+    ):
+        txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "cognitara-ai-copilot.js') }}?v=2.14.0" in txt, f"Missing ?v=2.14.0 in {rel}"
+
+    layout_txt = (REPO_ROOT / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
+    assert "cognitara-teacher-studio.css?v=2.14.0" in layout_txt, "Missing ?v=2.14.0 in web/app/p-host/layout.tsx"
 

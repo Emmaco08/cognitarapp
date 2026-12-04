@@ -742,7 +742,7 @@ def test_online_portal_copilot_wiring_and_v212_typography_guard():
 
     layout_ts = (root / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
     assert "CopilotProvider" in layout_ts
-    assert "cognitara-teacher-studio.css?v=2.13.0" in layout_ts
+    assert "cognitara-teacher-studio.css?v=2.14.0" in layout_ts
 
     shell_ts = (root / "web/components/portal/OfflineShell.tsx").read_text(encoding="utf-8")
     assert "ctCopilotTopbarBtn" in shell_ts
