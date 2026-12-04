@@ -4409,3 +4409,516 @@ html[data-theme="dark"] .ct-cop-dropzone {
 @media (prefers-reduced-motion: reduce) {
   .tc-head, .tc-kpi-strip, .tc-card { animation: none !important; }
 }
+
+/* ==========================================================================
+   CogniTara Copilot v2.16.0 - Markdown Parity, Inline Quick-Form,
+   3-Tier Memory Manager, Monochrome Generative UI Visual Blocks & Print Cards
+   ========================================================================== */
+
+.ct-cop-md h4,
+.ct-cop-md h5,
+.ct-cop-md h6 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  color: var(--cop-ink);
+}
+.ct-cop-md h5,
+.ct-cop-md h6 {
+  font-size: 12.5px;
+  color: var(--cop-ink-2);
+}
+
+.ct-cop-md__hr {
+  border: 0;
+  border-top: 1px solid var(--cop-line-2);
+  margin: 12px 0;
+  height: 0;
+}
+
+.ct-cop-md__link {
+  color: var(--cop-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--cop-line-3);
+  text-underline-offset: 2px;
+  transition: text-decoration-color 140ms ease, opacity 140ms ease;
+}
+.ct-cop-md__link:hover {
+  text-decoration-color: var(--cop-ink);
+}
+
+/* Inline Quick-Form Card (input_card) */
+.ct-cop-formcard {
+  margin-top: 10px;
+  border: 1px solid var(--cop-line-2);
+  border-radius: 14px;
+  background: var(--cop-surface);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.ct-cop-formcard__head {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--cop-line);
+  background: var(--cop-well);
+}
+.ct-cop-formcard__title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--cop-ink);
+  letter-spacing: -0.01em;
+}
+.ct-cop-formcard__sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--cop-ink-3);
+  line-height: 1.4;
+}
+.ct-cop-formcard__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+}
+.ct-cop-formcard__field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ct-cop-formcard__field--full {
+  grid-column: 1 / -1;
+}
+.ct-cop-formcard__label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cop-ink-2);
+}
+.ct-cop-formcard__input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-canvas);
+  color: var(--cop-ink);
+  font-family: var(--cop-font);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.ct-cop-formcard__input:focus {
+  border-color: var(--cop-ink);
+  background: var(--cop-surface);
+}
+.ct-cop-formcard__err {
+  margin: 0 14px 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cop-line-3);
+  background: var(--cop-well);
+  color: var(--cop-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ct-cop-formcard__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--cop-line);
+}
+.ct-cop-formcard__done {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--cop-ink-2);
+}
+
+/* Permanent Memory Saved Pill & Memory Manager Drawer */
+.ct-cop-mem-pill {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  font-size: 12px;
+  color: var(--cop-ink-2);
+  max-width: 100%;
+}
+.ct-cop-mem-pill__txt {
+  font-weight: 500;
+  color: var(--cop-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ct-cop-mem-pill__btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cop-ink);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ct-cop-mem-pill__btn:hover {
+  background: var(--cop-elev);
+}
+
+.ct-cop-mem-drawer {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  background: var(--cop-surface);
+  color: var(--cop-ink);
+}
+.ct-cop-mem-drawer[hidden] {
+  display: none !important;
+}
+.ct-cop-mem-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--cop-line);
+}
+.ct-cop-mem-drawer__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cop-ink);
+}
+.ct-cop-mem-drawer__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ct-cop-mem-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  font-size: 12.5px;
+}
+.ct-cop-mem-toggle__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ct-cop-mem-toggle__sub {
+  font-size: 11.5px;
+  color: var(--cop-ink-3);
+}
+.ct-cop-mem-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--cop-line);
+  background: var(--cop-canvas);
+}
+.ct-cop-mem-form__row {
+  display: flex;
+  gap: 8px;
+}
+.ct-cop-mem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ct-cop-mem-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--cop-line);
+  background: var(--cop-surface);
+}
+.ct-cop-mem-item__main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ct-cop-mem-cat {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cop-ink-2);
+}
+.ct-cop-mem-item__txt {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--cop-ink);
+  word-break: break-word;
+}
+.ct-cop-mem-item__del {
+  border: 1px solid var(--cop-line-2);
+  background: transparent;
+  color: var(--cop-ink-2);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ct-cop-mem-item__del:hover {
+  background: var(--cop-well);
+  color: var(--cop-ink);
+}
+
+/* Monochrome Generative UI Visual Blocks */
+.ct-cop-vis-wrap {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ct-cop-vis-kpi,
+.ct-cop-vis-bar,
+.ct-cop-vis-ring {
+  border: 1px solid var(--cop-line-2);
+  border-radius: 13px;
+  background: var(--cop-surface);
+  padding: 12px 13px;
+}
+.ct-cop-vis-head {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--cop-ink-2);
+  margin: 0 0 9px;
+}
+.ct-cop-vis-kpi__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ct-cop-vis-kpi__card {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cop-line);
+  background: var(--cop-well);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ct-cop-vis-kpi__val {
+  font-family: var(--cop-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cop-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ct-cop-vis-kpi__lbl {
+  font-size: 11px;
+  color: var(--cop-ink-3);
+  line-height: 1.25;
+}
+
+.ct-cop-vis-bar__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ct-cop-vis-bar__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ct-cop-vis-bar__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.ct-cop-vis-bar__lbl {
+  font-weight: 600;
+  color: var(--cop-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ct-cop-vis-bar__val {
+  font-family: var(--cop-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cop-ink-2);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.ct-cop-vis-bar__track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--cop-well);
+  overflow: hidden;
+  border: 1px solid var(--cop-line);
+}
+.ct-cop-vis-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cop-ink);
+  transition: width 360ms var(--cop-ease-out);
+}
+
+.ct-cop-vis-ring__body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ct-cop-vis-ring__svg {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+}
+.ct-cop-vis-ring__track {
+  fill: none;
+  stroke: var(--cop-line-2);
+  stroke-width: 6;
+}
+.ct-cop-vis-ring__prog {
+  fill: none;
+  stroke: var(--cop-ink);
+  stroke-width: 6;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+.ct-cop-vis-ring__num {
+  font-family: var(--cop-mono);
+  font-size: 14px;
+  font-weight: 700;
+  fill: var(--cop-ink);
+}
+.ct-cop-vis-ring__checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ct-cop-vis-ring__checks li {
+  font-size: 12px;
+  color: var(--cop-ink-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ct-cop-vis-ring__badge {
+  font-family: var(--cop-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  color: var(--cop-ink);
+  flex-shrink: 0;
+}
+
+/* Printable Exam Paper & Marking Scheme Card + Bloom Pill */
+.ct-cop-printcard {
+  margin-top: 10px;
+  border: 1px solid var(--cop-line-2);
+  border-radius: 13px;
+  background: var(--cop-surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ct-cop-printcard__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ct-cop-printcard__title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--cop-ink);
+}
+.ct-cop-printcard__sub {
+  font-size: 12px;
+  color: var(--cop-ink-3);
+}
+.ct-cop-printcard__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ct-cop-bloom-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  color: var(--cop-ink-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+@media (max-width: 900px) {
+  .ct-cop-formcard__grid {
+    grid-template-columns: 1fr;
+  }
+  .ct-cop-vis-kpi__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ct-cop-vis-ring__body {
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-cop-vis-bar__fill {
+    transition: none !important;
+  }
+}

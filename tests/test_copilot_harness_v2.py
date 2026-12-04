@@ -933,10 +933,10 @@ def test_copilot_v214_css_and_cache_buster():
         "templates/import_exam.html",
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "cognitara-ai-copilot.js') }}?v=2.15.0" in txt, f"Missing ?v=2.15.0 in {rel}"
+        assert "cognitara-ai-copilot.js') }}?v=2.16.0" in txt, f"Missing ?v=2.16.0 in {rel}"
 
     layout_txt = (REPO_ROOT / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
-    assert "cognitara-teacher-studio.css?v=2.15.0" in layout_txt, "Missing ?v=2.15.0 in web/app/p-host/layout.tsx"
+    assert "cognitara-teacher-studio.css?v=2.16.0" in layout_txt, "Missing ?v=2.16.0 in web/app/p-host/layout.tsx"
 
 
 def test_offline_js_option_b_features():
