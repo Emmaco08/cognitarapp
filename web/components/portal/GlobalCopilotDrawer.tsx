@@ -29,6 +29,7 @@ interface ActionItem {
   params?: Record<string, unknown>;
   state: "pending" | "running" | "done" | "applied" | "undone" | "cancelled" | "readonly";
   resultMsg?: string;
+  resultMeta?: Record<string, unknown> | null;
   errorMsg?: string;
   href?: string;
   undo_payload?: Record<string, unknown> | null;
@@ -41,8 +42,31 @@ interface QuestionPatchData extends CopilotResponsePayload {
   target_section_id?: number | null;
   exam_name?: string;
   section_name?: string;
+  class_name?: string;
+  default_target?: string;
+  requested_new_name?: string;
   persisted_state?: string;
   persisted_message?: string;
+}
+
+interface FollowupItem {
+  label: string;
+  prompt: string;
+}
+
+type FollowupMode = "cards" | "yes_no" | "none";
+
+interface WelcomeStarter {
+  icon: string;
+  label: string;
+  prompt: string;
+}
+
+interface WelcomeData {
+  greeting_lead: string;
+  greeting_name: string;
+  starters: WelcomeStarter[];
+  source: string;
 }
 
 interface LiveUndoPayload {
@@ -135,8 +159,14 @@ interface CopilotTurn {
     | null;
   doneMsg?: string;
   actions: ActionItem[];
-  followups: string[];
+  followup_mode?: FollowupMode;
+  followups: FollowupItem[];
   feedback?: "" | "up" | "down";
+  feedbackReasons?: string[];
+  feedbackComment?: string;
+  fbFormOpen?: boolean;
+  fbSubmitted?: boolean;
+  fbSending?: boolean;
   historical?: boolean;
   error?: string;
 }
@@ -259,8 +289,44 @@ const ICONS: Record<string, React.ReactNode> = {
   thumbUp: (
     <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
   ),
+  thumbUpFill: (
+    <path
+      fill="currentColor"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"
+    />
+  ),
   thumbDown: (
     <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17" />
+  ),
+  thumbDownFill: (
+    <path
+      fill="currentColor"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"
+    />
+  ),
+  returnArrow: (
+    <>
+      <polyline points="15 10 20 15 15 20" />
+      <path d="M4 4v7a4 4 0 0 0 4 4h12" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 7 12 12 15 14" />
+    </>
+  ),
+  bolt: <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />,
+  layers: (
+    <>
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 17 12 22 22 17" />
+      <polyline points="2 12 12 17 22 12" />
+    </>
   ),
   regen: (
     <>
@@ -304,7 +370,77 @@ const ICONS: Record<string, React.ReactNode> = {
   ),
 };
 
-function CopIcon({ name, sm }: { name: keyof typeof ICONS; sm?: boolean }) {
+const DISLIKE_REASONS: Array<{ id: string; label: string }> = [
+  { id: "wrong_answer", label: "Wrong or inaccurate" },
+  { id: "ignored_instructions", label: "Didn't follow instructions" },
+  { id: "forgot_context", label: "Forgot earlier chat" },
+  { id: "tool_action_issue", label: "Wrong exam or action" },
+  { id: "incomplete", label: "Incomplete or cut off" },
+  { id: "formatting_math", label: "Formatting / math issue" },
+];
+
+const LOCAL_TIME_GREETINGS: Record<string, string[]> = {
+  early_bird: ["Early bird mode,", "Fresh morning start,", "Up before the bell,", "Good morning,"],
+  morning: ["Good morning,", "Morning focus,", "Ready for today,", "What can I help with,"],
+  afternoon: ["Good afternoon,", "Afternoon check-in,", "How can I help,", "Midday momentum,"],
+  evening: ["Good evening,", "Evening prep,", "Wrapping up today,", "Planning ahead,"],
+  late_night: ["Burning the midnight oil,", "Late-night prep,", "Quiet hours focus,", "Still at it,"],
+};
+
+function getLocalGreetingLead(rotIdx = 0): string {
+  const h = new Date().getHours();
+  const bucket =
+    h >= 4 && h <= 7
+      ? "early_bird"
+      : h >= 8 && h <= 11
+      ? "morning"
+      : h >= 12 && h <= 16
+      ? "afternoon"
+      : h >= 17 && h <= 20
+      ? "evening"
+      : "late_night";
+  const list = LOCAL_TIME_GREETINGS[bucket] || LOCAL_TIME_GREETINGS.morning;
+  return list[Math.abs(Math.floor(rotIdx)) % list.length];
+}
+
+function greetingEndPunct(lead: string): string {
+  return /^(what|how|ready|need|where|which|shall|want)\b/i.test(String(lead || "").trim()) ? "?" : "";
+}
+
+function normalizeTurnFollowups(rawFollowups: unknown, rawMode?: unknown): { mode: FollowupMode; items: FollowupItem[] } {
+  const list = Array.isArray(rawFollowups) ? rawFollowups : [];
+  const items: FollowupItem[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    let label = "";
+    let prompt = "";
+    if (item && typeof item === "object") {
+      const o = item as Record<string, unknown>;
+      label = String(o.label || o.text || o.prompt || "").trim();
+      prompt = String(o.prompt || o.label || "").trim();
+    } else {
+      label = String(item || "").trim();
+      prompt = label;
+    }
+    if (!label) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({ label, prompt: prompt || label });
+    if (items.length >= 2) break;
+  }
+  const mRaw = String(rawMode || "").trim().toLowerCase();
+  let mode: FollowupMode =
+    mRaw === "cards" || mRaw === "yes_no" || mRaw === "none" ? (mRaw as FollowupMode) : items.length ? "cards" : "none";
+  if (!items.length) mode = "none";
+  if (mode === "yes_no" && items.length > 1) {
+    return { mode, items: items.slice(0, 1) };
+  }
+  return { mode, items };
+}
+
+function CopIcon({ name, sm }: { name: string; sm?: boolean }) {
+  const body = ICONS[name] || ICONS.spark;
   return (
     <svg
       className={sm ? "ct-cop-ico ct-cop-ico--sm" : "ct-cop-ico"}
@@ -316,7 +452,7 @@ function CopIcon({ name, sm }: { name: keyof typeof ICONS; sm?: boolean }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {ICONS[name]}
+      {body}
     </svg>
   );
 }
@@ -337,33 +473,6 @@ function extractGreetingName(raw: string, fallback: string): string {
     return `${parts[0]} ${parts[1]}`;
   }
   return parts[0] || fallback || "there";
-}
-
-function buildProfileSubtitle(profile: ActorProfile | null): string {
-  if (!profile) return "";
-  const bits: string[] = [];
-  if (profile.role === "admin") {
-    if (profile.school_name) bits.push(profile.school_name);
-    if (profile.current_term || profile.academic_session) {
-      bits.push([profile.current_term, profile.academic_session].filter(Boolean).join(" "));
-    }
-    if (typeof profile.exam_count === "number") {
-      bits.push(`${profile.exam_count} ${profile.exam_count === 1 ? "exam" : "exams"}`);
-    }
-    if (profile.pending_approvals_count > 0) {
-      bits.push(`${profile.pending_approvals_count} pending`);
-    }
-  } else {
-    const cls = (profile.assigned_classes || []).slice(0, 3);
-    if (cls.length) bits.push(cls.join(", "));
-    const subjs = (profile.subjects || []).slice(0, 2);
-    if (subjs.length) bits.push(subjs.join(", "));
-    if (profile.form_class && !cls.includes(profile.form_class)) {
-      bits.push(`Form: ${profile.form_class}`);
-    }
-    if (!bits.length && profile.school_name) bits.push(profile.school_name);
-  }
-  return bits.filter(Boolean).join(" \u00b7 ");
 }
 
 function escapeHtml(raw: string): string {
@@ -612,24 +721,59 @@ function isUploadAddPatch(qp?: QuestionPatchData | null): boolean {
   );
 }
 
+function getTargetExamOptionsForPatch(
+  qp: QuestionPatchData | null | undefined,
+  profile: ActorProfile | null
+): AccessibleExamSummary[] {
+  const exams: AccessibleExamSummary[] = [...(profile?.accessible_exams || [])];
+  if (qp && qp.target_exam_id) {
+    const hasTgt = exams.some((e) => String(e.id) === String(qp.target_exam_id));
+    if (!hasTgt) {
+      exams.unshift({
+        id: Number(qp.target_exam_id),
+        name: qp.exam_name || `Exam #${qp.target_exam_id}`,
+        class_name: qp.class_name || "",
+        subject_tag: "",
+        active: true,
+        sections: qp.target_section_id
+          ? [{ id: Number(qp.target_section_id), name: qp.section_name || "Section A" }]
+          : [{ id: 0, name: qp.section_name || "Section A" }],
+      });
+    }
+  }
+  return exams;
+}
+
 function buildDefaultTargetChoice(qp: QuestionPatchData | null | undefined, profile: ActorProfile | null): TargetChoice {
-  const exams = profile?.accessible_exams || [];
+  const exams = getTargetExamOptionsForPatch(qp, profile);
+  const defaultClass = profile?.assigned_classes?.[0] || "SS 1";
+  const defaultSubj = profile?.subjects?.[0] || "General";
+  if (qp?.default_target === "__new__") {
+    return {
+      examId: "__new__",
+      sectionId: "",
+      newName: String(qp.requested_new_name || "").trim(),
+      newClass: defaultClass,
+      newDuration: "45",
+      newSubject: defaultSubj,
+      userEdited: false,
+    };
+  }
   const defaultExamId = qp?.target_exam_id ? String(qp.target_exam_id) : exams[0] ? String(exams[0].id) : "__new__";
   const foundEx = exams.find((e) => String(e.id) === defaultExamId);
   const defaultSecId = qp?.target_section_id
     ? String(qp.target_section_id)
-    : foundEx?.sections?.[0]
+    : foundEx?.sections?.[0] && foundEx.sections[0].id
     ? String(foundEx.sections[0].id)
     : "";
-  const defaultClass = profile?.assigned_classes?.[0] || "SS 1";
-  const defaultSubj = profile?.subjects?.[0] || "General";
   return {
-    examId: foundEx ? String(foundEx.id) : "__new__",
+    examId: foundEx ? String(foundEx.id) : qp?.target_exam_id ? String(qp.target_exam_id) : "__new__",
     sectionId: defaultSecId,
-    newName: "",
+    newName: String(qp?.requested_new_name || "").trim(),
     newClass: defaultClass,
     newDuration: "45",
     newSubject: defaultSubj,
+    userEdited: false,
   };
 }
 
@@ -1071,8 +1215,6 @@ function CopilotMarkdown({
 /* Main Global Drawer                                                         */
 /* -------------------------------------------------------------------------- */
 
-const GREET_WORDS = "What can I help with,".split(" ");
-
 export function GlobalCopilotDrawer() {
   const {
     open,
@@ -1101,6 +1243,8 @@ export function GlobalCopilotDrawer() {
   const [profile, setProfile] = useState<ActorProfile | null>(null);
   const [profileLoadedKey, setProfileLoadedKey] = useState<string | null>(null);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const [welcome, setWelcome] = useState<WelcomeData | null>(null);
+  const [welcomeRot, setWelcomeRot] = useState(0);
   const [input, setInput] = useState("");
   const [popOpen, setPopOpen] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
@@ -1137,10 +1281,14 @@ export function GlobalCopilotDrawer() {
   const turnsRef = useRef<CopilotTurn[]>([]);
   const profileRef = useRef<ActorProfile | null>(null);
   const pendingAttsRef = useRef<PendingAttachment[]>([]);
+  const welcomeRef = useRef<WelcomeData | null>(null);
+  const welcomePageKeyRef = useRef<string>("");
+  const welcomeLoadingRef = useRef<boolean>(false);
   turnsRef.current = turns;
   threadIdRef.current = threadId;
   profileRef.current = profile;
   pendingAttsRef.current = pendingAttachments;
+  welcomeRef.current = welcome;
 
   useEffect(() => {
     setMounted(true);
@@ -1193,6 +1341,9 @@ export function GlobalCopilotDrawer() {
     if (!mounted) return;
     clearAllStreamTimers();
     stopSpeaking();
+    setWelcome(null);
+    welcomePageKeyRef.current = "";
+    welcomeLoadingRef.current = false;
     if (!storageKey) {
       setTurns([]);
       setThreadId(null);
@@ -1309,6 +1460,10 @@ export function GlobalCopilotDrawer() {
             const patchObj = (m.patch as QuestionPatchData | null) || null;
             const pState = (patchObj?.persisted_state as CopilotTurn["patchState"]) || "readonly";
             const rawActions = Array.isArray(m.actions) ? (m.actions as Array<Record<string, unknown>>) : [];
+            const normF = normalizeTurnFollowups(m.followups, m.followup_mode);
+            const fbVal = (m.feedback === "up" || m.feedback === "down" ? m.feedback : "") as "" | "up" | "down";
+            const fbReasons = Array.isArray(m.feedback_reasons) ? m.feedback_reasons.map(String) : [];
+            const fbComment = String(m.feedback_comment || "");
             return {
               id: turnId,
               messageId: String(m.id || ""),
@@ -1333,10 +1488,17 @@ export function GlobalCopilotDrawer() {
                 params: (a.params as Record<string, unknown>) || {},
                 state: ((a.persisted_state as ActionItem["state"]) || "readonly") as ActionItem["state"],
                 resultMsg: String(a.persisted_message || ""),
+                resultMeta: (a.result_meta as Record<string, unknown> | null) || null,
                 href: safeRelativeHref(a.href) || undefined,
               })),
-              followups: Array.isArray(m.followups) ? m.followups.map(String).slice(0, 3) : [],
-              feedback: (m.feedback === "up" || m.feedback === "down" ? m.feedback : "") as "" | "up" | "down",
+              followup_mode: normF.mode,
+              followups: normF.items,
+              feedback: fbVal,
+              feedbackReasons: fbReasons,
+              feedbackComment: fbComment,
+              fbFormOpen: false,
+              fbSubmitted: fbVal === "down",
+              fbSending: false,
               historical: true,
             };
           }
@@ -1536,6 +1698,50 @@ export function GlobalCopilotDrawer() {
     return ctx;
   }, [routeCtx, pageBinding]);
 
+  const loadWelcomePersonalization = useCallback(
+    async (forceRefresh = false) => {
+      if (!shellMeta) return;
+      const ctx = buildPageContextPayload();
+      const pageType = String(ctx.page_type || "dashboard");
+      const examId = ctx.exam_id ? String(ctx.exam_id) : "";
+      const pKey = `${pageType}:${examId}`;
+      if (!forceRefresh && welcomeRef.current && welcomePageKeyRef.current === pKey) return;
+      if (welcomeLoadingRef.current && !forceRefresh) return;
+      welcomeLoadingRef.current = true;
+      try {
+        const localHour = new Date().getHours();
+        const qs: string[] = [
+          `local_hour=${encodeURIComponent(String(localHour))}`,
+          `page_type=${encodeURIComponent(pageType)}`,
+        ];
+        if (examId) qs.push(`exam_id=${encodeURIComponent(examId)}`);
+        if (forceRefresh) qs.push("refresh=1");
+        const res = await fetch(`/api/v1/ai/copilot-welcome?${qs.join("&")}`, { credentials: "include" });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok) {
+          setWelcome({
+            greeting_lead: String(data.greeting_lead || "").trim(),
+            greeting_name: String(data.greeting_name || "").trim(),
+            starters: Array.isArray(data.starters) ? (data.starters as WelcomeStarter[]).slice(0, 4) : [],
+            source: String(data.source || "local"),
+          });
+          welcomePageKeyRef.current = pKey;
+        }
+      } catch {
+        // fallback stays active
+      } finally {
+        welcomeLoadingRef.current = false;
+      }
+    },
+    [shellMeta, buildPageContextPayload]
+  );
+
+  // Load page-aware dynamic welcome when drawer opens on empty state or route changes
+  useEffect(() => {
+    if (!open || !shellMeta || turns.length > 0) return;
+    void loadWelcomePersonalization(false);
+  }, [open, shellMeta, turns.length, routeCtx.page_type, routeCtx.exam_id, pageBinding?.mode, pageBinding?.examId, loadWelcomePersonalization]);
+
   const patchTurn = useCallback((turnId: number, updater: (t: CopilotTurn) => CopilotTurn) => {
     setTurns((prev) => prev.map((t) => (t.id === turnId ? updater(t) : t)));
   }, []);
@@ -1636,25 +1842,107 @@ export function GlobalCopilotDrawer() {
     []
   );
 
-  const handleFeedback = useCallback(
-    async (turnId: number, val: "up" | "down") => {
-      const turn = turnsRef.current.find((t) => t.id === turnId);
-      if (!turn) return;
-      const next: "" | "up" | "down" = turn.feedback === val ? "" : val;
-      patchTurn(turnId, (t) => ({ ...t, feedback: next }));
-      if (!turn.messageId) return;
+  const postFeedbackToServer = useCallback(
+    async (
+      messageId: string | null | undefined,
+      feedback: "" | "up" | "down",
+      reasons: string[],
+      comment: string
+    ) => {
+      if (!messageId) return;
+      const ctx = buildPageContextPayload();
       try {
         await fetch("/api/v1/ai/copilot-feedback", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ message_id: turn.messageId, feedback: next }),
+          body: JSON.stringify({
+            message_id: messageId,
+            feedback,
+            reasons: feedback === "down" ? reasons : [],
+            comment: feedback === "down" ? comment : "",
+            page_type: String(ctx.page_type || "dashboard"),
+          }),
         });
       } catch {
         // ignore
       }
     },
+    [buildPageContextPayload]
+  );
+
+  const handleFeedback = useCallback(
+    async (turnId: number, val: "up" | "down") => {
+      const turn = turnsRef.current.find((t) => t.id === turnId);
+      if (!turn) return;
+      const next: "" | "up" | "down" = turn.feedback === val ? "" : val;
+      const nextReasons = next === "down" ? turn.feedbackReasons || [] : [];
+      const nextComment = next === "down" ? turn.feedbackComment || "" : "";
+      patchTurn(turnId, (t) => ({
+        ...t,
+        feedback: next,
+        feedbackReasons: nextReasons,
+        feedbackComment: nextComment,
+        fbFormOpen: next === "down",
+        fbSubmitted: false,
+        fbSending: false,
+      }));
+      if (next === "down") scrollToBottom();
+      await postFeedbackToServer(turn.messageId, next, nextReasons, nextComment);
+      if (next === "up") showCtToast("Marked helpful. Thanks!", "ok");
+    },
+    [patchTurn, postFeedbackToServer, scrollToBottom]
+  );
+
+  const handleToggleFeedbackReason = useCallback(
+    (turnId: number, reasonId: string) => {
+      patchTurn(turnId, (t) => {
+        const cur = Array.isArray(t.feedbackReasons) ? t.feedbackReasons : [];
+        const exists = cur.includes(reasonId);
+        const nextReasons = exists ? cur.filter((r) => r !== reasonId) : [...cur, reasonId];
+        return { ...t, feedbackReasons: nextReasons };
+      });
+    },
     [patchTurn]
+  );
+
+  const handleChangeFeedbackComment = useCallback(
+    (turnId: number, comment: string) => {
+      patchTurn(turnId, (t) => ({ ...t, feedbackComment: comment.slice(0, 600) }));
+    },
+    [patchTurn]
+  );
+
+  const handleSkipDislikeDetails = useCallback(
+    (turnId: number) => {
+      patchTurn(turnId, (t) => ({ ...t, fbFormOpen: false, fbSubmitted: true }));
+    },
+    [patchTurn]
+  );
+
+  const handleEditDislikeDetails = useCallback(
+    (turnId: number) => {
+      patchTurn(turnId, (t) => ({ ...t, fbFormOpen: true }));
+      scrollToBottom();
+    },
+    [patchTurn, scrollToBottom]
+  );
+
+  const handleSubmitDislikeDetails = useCallback(
+    async (turnId: number) => {
+      const turn = turnsRef.current.find((t) => t.id === turnId);
+      if (!turn || turn.feedback !== "down") return;
+      patchTurn(turnId, (t) => ({ ...t, fbSending: true }));
+      await postFeedbackToServer(
+        turn.messageId,
+        "down",
+        turn.feedbackReasons || [],
+        String(turn.feedbackComment || "")
+      );
+      patchTurn(turnId, (t) => ({ ...t, fbSending: false, fbFormOpen: false, fbSubmitted: true }));
+      showCtToast("Thanks! Feedback sent to CogniTara.", "ok");
+    },
+    [patchTurn, postFeedbackToServer]
   );
 
   const handleToggleSpeak = useCallback(
@@ -1719,10 +2007,34 @@ export function GlobalCopilotDrawer() {
       const history: Array<{ role: "user" | "assistant"; content: string }> = [];
       turnsRef.current
         .filter((t) => t.status === "ready" && (!regenTurn || t.id !== regenTurn.id))
-        .slice(-5)
+        .slice(-10)
         .forEach((t) => {
           history.push({ role: "user", content: t.prompt });
-          if (t.reply_markdown) history.push({ role: "assistant", content: t.reply_markdown });
+          const replyParts: string[] = [];
+          if (t.reply_markdown) replyParts.push(String(t.reply_markdown).slice(0, 900));
+          (t.actions || []).forEach((a) => {
+            if (a && (a.state === "done" || a.state === "applied")) {
+              const meta = (a.resultMeta || {}) as Record<string, unknown>;
+              if ((a.action_type === "create_exam" || a.action_type === "duplicate_exam") && meta.created_exam_name) {
+                const secName = String(meta.created_section_name || "Section A");
+                const idPart = meta.created_exam_id
+                  ? ` (ID ${meta.created_exam_id}, ${secName})`
+                  : ` (${secName})`;
+                const verb = a.action_type === "create_exam" ? "Created exam" : "Duplicated exam as";
+                replyParts.push(
+                  `[Completed action: ${a.action_type} -> ${verb} '${String(meta.created_exam_name)}'${idPart}]`
+                );
+              } else if (a.resultMsg) {
+                replyParts.push(`[Completed action: ${a.action_type || "action"} -> ${a.resultMsg}]`);
+              }
+            }
+          });
+          if (t.question_patch && t.patchState === "applied" && t.doneMsg) {
+            replyParts.push(`[Applied questions: ${t.doneMsg}]`);
+          }
+          if (replyParts.length) {
+            history.push({ role: "assistant", content: replyParts.join("\n").slice(0, 1400) });
+          }
         });
 
       let turnId: number;
@@ -1744,8 +2056,14 @@ export function GlobalCopilotDrawer() {
           tool_trace: [],
           question_patch: null,
           actions: [],
+          followup_mode: "none",
           followups: [],
           feedback: "",
+          feedbackReasons: [],
+          feedbackComment: "",
+          fbFormOpen: false,
+          fbSubmitted: false,
+          fbSending: false,
           error: "",
           historical: false,
         }));
@@ -1764,8 +2082,14 @@ export function GlobalCopilotDrawer() {
           closing_question: "",
           tool_trace: [],
           actions: [],
+          followup_mode: "none",
           followups: [],
           feedback: "",
+          feedbackReasons: [],
+          feedbackComment: "",
+          fbFormOpen: false,
+          fbSubmitted: false,
+          fbSending: false,
           historical: false,
         };
         setTurns((prev) => [...prev, newTurn]);
@@ -1804,8 +2128,15 @@ export function GlobalCopilotDrawer() {
 
         const replyMd = String(payload.reply_markdown || "");
         const nextThreadId = payload.thread_id ? String(payload.thread_id) : null;
+        const nextThreadTitle = payload.thread_title ? String(payload.thread_title).trim() : "";
         const nextMsgId = payload.message_id ? String(payload.message_id) : null;
+        const normF = normalizeTurnFollowups(payload.followups, payload.followup_mode);
         if (nextThreadId) setThreadId(nextThreadId);
+        if (nextThreadId && nextThreadTitle) {
+          setThreads((prev) =>
+            prev.map((th) => (th.id === nextThreadId ? { ...th, title: nextThreadTitle } : th))
+          );
+        }
 
         patchTurn(turnId, (t) => ({
           ...t,
@@ -1821,7 +2152,8 @@ export function GlobalCopilotDrawer() {
           selected: qp && Array.isArray(qp.ops) ? qp.ops.map(() => true) : undefined,
           targetChoice: isUploadAddPatch(qp) ? buildDefaultTargetChoice(qp, profileRef.current) : null,
           actions,
-          followups: Array.isArray(payload.followups) ? payload.followups.map(String).slice(0, 3) : [],
+          followup_mode: normF.mode,
+          followups: normF.items,
         }));
 
         startStreamReveal(turnId, replyMd);
@@ -2013,12 +2345,14 @@ export function GlobalCopilotDrawer() {
     setPopOpen(false);
     setHistOpen(false);
     setExportTurnId(null);
+    setWelcomeRot((r) => r + 1);
+    void loadWelcomePersonalization(true);
     try {
       inputRef.current?.focus();
     } catch {
       // ignore
     }
-  }, [stopGeneration, stopSpeaking, clearAllStreamTimers]);
+  }, [stopGeneration, stopSpeaking, clearAllStreamTimers, loadWelcomePersonalization]);
 
   /* ---- Confirmed Action Execute & Undo ---- */
   const handleConfirmAction = useCallback(
@@ -2049,6 +2383,15 @@ export function GlobalCopilotDrawer() {
         if (!res.ok || !json?.ok) {
           throw new Error(json?.message || "Action failed.");
         }
+        const resultMeta =
+          json.created_exam_id || json.created_exam_name
+            ? {
+                created_exam_id: json.created_exam_id,
+                created_exam_name: json.created_exam_name,
+                created_section_id: json.created_section_id,
+                created_section_name: json.created_section_name,
+              }
+            : null;
         patchTurn(turnId, (t) => ({
           ...t,
           actions: t.actions.map((a, idx) =>
@@ -2057,6 +2400,7 @@ export function GlobalCopilotDrawer() {
                   ...a,
                   state: "done",
                   resultMsg: String(json.message || "Done."),
+                  resultMeta: resultMeta || a.resultMeta || null,
                   undo_payload: (json.undo_payload as Record<string, unknown> | null) || null,
                   href: safeRelativeHref(json.href) || undefined,
                 }
@@ -2064,6 +2408,11 @@ export function GlobalCopilotDrawer() {
           ),
         }));
         showCtToast(String(json.message || "Action completed."), "ok");
+        if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "toggle_exam_active"].includes(act.action_type)) {
+          setWelcome(null);
+          welcomePageKeyRef.current = "";
+          void loadProfileAndThreads(histQuery, true);
+        }
         router.refresh();
       } catch (err: unknown) {
         const msg = (err as Error)?.message || "Could not complete action.";
@@ -2074,7 +2423,7 @@ export function GlobalCopilotDrawer() {
         showCtToast(msg, "bad");
       }
     },
-    [patchTurn, router]
+    [patchTurn, router, loadProfileAndThreads, histQuery]
   );
 
   const handleUndoAction = useCallback(
@@ -2113,12 +2462,17 @@ export function GlobalCopilotDrawer() {
           ),
         }));
         showCtToast(String(json.message || "Action undone."), "ok");
+        if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "toggle_exam_active"].includes(act.action_type)) {
+          setWelcome(null);
+          welcomePageKeyRef.current = "";
+          void loadProfileAndThreads(histQuery, true);
+        }
         router.refresh();
       } catch (err: unknown) {
         showCtToast((err as Error)?.message || "Undo failed.", "bad");
       }
     },
-    [patchTurn, router]
+    [patchTurn, router, loadProfileAndThreads, histQuery]
   );
 
   /* ---- Question Patch Apply & Undo (Staged OR Upload-Add OR Live Section) ---- */
@@ -2369,10 +2723,21 @@ export function GlobalCopilotDrawer() {
       : pageBinding?.mode === "live"
       ? "exam_questions"
       : routeCtx.page_type;
-  const starters = getContextStarters(shellMeta.role, activePageType, Boolean(pageBinding), profile);
+  const fallbackStarters = getContextStarters(shellMeta.role, activePageType, Boolean(pageBinding), profile);
+  const starters: StarterItem[] =
+    welcome?.starters && welcome.starters.length > 0
+      ? welcome.starters.map((s) => ({
+          ico: (s.icon && s.icon in ICONS ? s.icon : "spark") as keyof typeof ICONS,
+          label: s.label,
+          prompt: s.prompt || s.label,
+        }))
+      : fallbackStarters;
   const smartWorkflows = getSmartWorkflowsForRole(shellMeta.role);
-  const greetingName = extractGreetingName(profile?.display_name || shellMeta.username, shellMeta.firstName);
-  const profileSub = buildProfileSubtitle(profile);
+  const rawGreetingLead = welcome?.greeting_lead || getLocalGreetingLead(welcomeRot);
+  const greetingWords = rawGreetingLead.trim().split(/\s+/).filter(Boolean);
+  const greetingName =
+    welcome?.greeting_name || extractGreetingName(profile?.display_name || shellMeta.username, shellMeta.firstName);
+  const greetingPunct = greetingEndPunct(rawGreetingLead);
   const histGroups = groupThreadsByDate(threads);
   const canSend = !uploading && (Boolean(input.trim()) || pendingAttachments.length > 0);
   const speechOk = hasSpeechSupport();
@@ -2579,24 +2944,26 @@ export function GlobalCopilotDrawer() {
 
         <div className="ct-cop-scroll" ref={scrollRef}>
           {turns.length === 0 ? (
-            <div className="ct-cop-empty" key={`empty-${openCount}`}>
+            <div className="ct-cop-empty" key={`empty-${openCount}-${welcomeRot}`}>
               <CopilotHeroOrb state={busy ? "thinking" : "idle"} />
               <h3 className="ct-cop-greet">
-                {GREET_WORDS.map((w, wi) => (
+                {greetingWords.map((w, wi) => (
                   <span
-                    key={wi}
+                    key={`${wi}-${w}`}
                     className="ct-cop-greet__w"
                     style={{ ["--i" as string]: wi } as React.CSSProperties}
                   >
                     {w}
-                    {wi < GREET_WORDS.length - 1 ? " " : ""}
+                    {wi < greetingWords.length - 1 ? " " : ""}
                   </span>
                 ))}
                 <span className="ct-cop-greet__name">
-                  <span className="ct-cop-greet__name-txt">{greetingName}?</span>
+                  <span className="ct-cop-greet__name-txt">
+                    {greetingName}
+                    {greetingPunct}
+                  </span>
                 </span>
               </h3>
-              <p className="ct-cop-greet__sub">{profileSub}</p>
               <div className="ct-cop-starters">
                 {starters.map((st, si) => (
                   <button
@@ -2896,33 +3263,98 @@ export function GlobalCopilotDrawer() {
                                 </div>
                               ) : null}
 
-                              {t.closing_question ? (
-                                <p className="ct-cop-closing-q">
-                                  {renderInlineNodes(t.closing_question, `cq-${t.id}`)}
-                                </p>
-                              ) : null}
+                              {isLast
+                                ? (() => {
+                                    const normF = normalizeTurnFollowups(t.followups, t.followup_mode);
+                                    const items = normF.items;
+                                    const mode = normF.mode;
+                                    if (mode === "yes_no" && items.length > 0) {
+                                      const f0 = items[0];
+                                      return (
+                                        <>
+                                          {t.closing_question ? (
+                                            <p className="ct-cop-closing-q">
+                                              {renderInlineNodes(t.closing_question, `cq-${t.id}`)}
+                                            </p>
+                                          ) : null}
+                                          <div className="ct-cop-fup-yesno">
+                                            <button
+                                              type="button"
+                                              className="ct-cop-fup-pill"
+                                              onClick={() => void sendPrompt(f0.prompt)}
+                                            >
+                                              <span className="ct-cop-fup-pill__arr">
+                                                <CopIcon name="returnArrow" sm />
+                                              </span>
+                                              <span>{f0.label || "Yes"}</span>
+                                            </button>
+                                          </div>
+                                        </>
+                                      );
+                                    }
+                                    return (
+                                      <>
+                                        {t.closing_question ? (
+                                          <p className="ct-cop-closing-q">
+                                            {renderInlineNodes(t.closing_question, `cq-${t.id}`)}
+                                          </p>
+                                        ) : null}
+                                        {mode === "cards" && items.length > 0 ? (
+                                          <div className="ct-cop-fup-block">
+                                            <div className="ct-cop-fup-head">To explore this further:</div>
+                                            <div
+                                              className={
+                                                items.length === 1
+                                                  ? "ct-cop-fup-cards ct-cop-fup-cards--single"
+                                                  : "ct-cop-fup-cards"
+                                              }
+                                            >
+                                              {items.map((f, fi) => (
+                                                <button
+                                                  key={`${fi}-${f.label}`}
+                                                  type="button"
+                                                  className="ct-cop-fup-card"
+                                                  onClick={() => void sendPrompt(f.prompt)}
+                                                >
+                                                  <span className="ct-cop-fup-card__txt">{f.label}</span>
+                                                  <span className="ct-cop-fup-card__arr">
+                                                    <CopIcon name="returnArrow" sm />
+                                                  </span>
+                                                </button>
+                                              ))}
+                                            </div>
+                                          </div>
+                                        ) : null}
+                                      </>
+                                    );
+                                  })()
+                                : null}
 
                               {t.reply_markdown ? (
                                 <div className="ct-cop-toolbar" role="toolbar" aria-label="Reply actions">
                                   <button
                                     type="button"
-                                    className="ct-cop-tbtn"
+                                    className="ct-cop-tbtn ct-cop-tbtn--fb"
                                     data-active={t.feedback === "up" ? "true" : "false"}
-                                    title="Good response"
+                                    aria-pressed={t.feedback === "up"}
+                                    title={t.feedback === "up" ? "Marked helpful" : "Good response"}
                                     aria-label="Good response"
                                     onClick={() => void handleFeedback(t.id, "up")}
                                   >
-                                    <CopIcon name="thumbUp" sm />
+                                    <CopIcon name={t.feedback === "up" ? "thumbUpFill" : "thumbUp"} sm />
+                                    <span className="ct-cop-tbtn__lbl">Helpful</span>
                                   </button>
                                   <button
                                     type="button"
-                                    className="ct-cop-tbtn"
+                                    className="ct-cop-tbtn ct-cop-tbtn--fb"
                                     data-active={t.feedback === "down" ? "true" : "false"}
-                                    title="Bad response"
+                                    aria-pressed={t.feedback === "down"}
+                                    title={t.feedback === "down" ? "Marked disliked" : "Bad response"}
                                     aria-label="Bad response"
                                     onClick={() => void handleFeedback(t.id, "down")}
                                   >
-                                    <CopIcon name="thumbDown" sm />
+                                    <CopIcon name={t.feedback === "down" ? "thumbDownFill" : "thumbDown"} sm />
+                                    <span className="ct-cop-tbtn__lbl">Disliked</span>
                                   </button>
                                   <button
                                     type="button"
@@ -3008,22 +3440,77 @@ export function GlobalCopilotDrawer() {
                                 </div>
                               ) : null}
 
-                              {isLast && t.followups.length > 0 ? (
-                                <div className="ct-cop-followups--gemini">
-                                  {t.followups.slice(0, 3).map((f) => (
+                              {t.feedback === "down" ? (
+                                t.fbFormOpen ? (
+                                  <div className="ct-cop-fbcard" role="region" aria-label="Optional dislike feedback">
+                                    <div className="ct-cop-fbcard__head">
+                                      <span className="ct-cop-fbcard__title">What went wrong? (optional)</span>
+                                      <button
+                                        type="button"
+                                        className="ct-cop-fbcard__close"
+                                        aria-label="Close feedback prompt"
+                                        onClick={() => handleSkipDislikeDetails(t.id)}
+                                      >
+                                        <CopIcon name="close" sm />
+                                      </button>
+                                    </div>
+                                    <div className="ct-cop-fbchips">
+                                      {DISLIKE_REASONS.map((r) => {
+                                        const selected = (t.feedbackReasons || []).includes(r.id);
+                                        return (
+                                          <button
+                                            key={r.id}
+                                            type="button"
+                                            className="ct-cop-fbchip"
+                                            data-selected={selected ? "true" : "false"}
+                                            aria-pressed={selected}
+                                            onClick={() => handleToggleFeedbackReason(t.id, r.id)}
+                                          >
+                                            {r.label}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                    <textarea
+                                      className="ct-cop-fbcard__input"
+                                      maxLength={600}
+                                      placeholder="Add details so CogniTara can improve this (optional)..."
+                                      value={t.feedbackComment || ""}
+                                      onChange={(e) => handleChangeFeedbackComment(t.id, e.target.value)}
+                                    />
+                                    <div className="ct-cop-fbcard__foot">
+                                      <span className="ct-cop-fbcard__hint">Sent to CogniTara team</span>
+                                      <div className="ct-cop-fbcard__acts">
+                                        <button
+                                          type="button"
+                                          className="ct-cop-fbcard__btn"
+                                          onClick={() => handleSkipDislikeDetails(t.id)}
+                                        >
+                                          Skip
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="ct-cop-fbcard__btn ct-cop-fbcard__btn--primary"
+                                          disabled={Boolean(t.fbSending)}
+                                          onClick={() => void handleSubmitDislikeDetails(t.id)}
+                                        >
+                                          {t.fbSending ? "Sending..." : "Send feedback"}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="ct-cop-fbstatus">
+                                    <span>Feedback sent to CogniTara.</span>
                                     <button
-                                      key={f}
                                       type="button"
-                                      className="ct-cop-followup--reply"
-                                      onClick={() => void sendPrompt(f)}
+                                      className="ct-cop-fbstatus__edit"
+                                      onClick={() => handleEditDislikeDetails(t.id)}
                                     >
-                                      <span className="ct-cop-followup__arr" aria-hidden="true">
-                                        &#8627;
-                                      </span>
-                                      <span>{f}</span>
+                                      Edit reason
                                     </button>
-                                  ))}
-                                </div>
+                                  </div>
+                                )
                               ) : null}
                             </>
                           ) : null}
@@ -3264,7 +3751,7 @@ export function GlobalCopilotDrawer() {
                   void handleFilesSelected(imgs);
                 }
               }}
-              placeholder="Ask Copilot anything, or type / for commands..."
+              placeholder="Ask Copilot"
               aria-label="Message Copilot"
             />
             {busy ? (
@@ -3354,7 +3841,7 @@ function QuestionPatchBlock({
     ? "Review extracted questions"
     : `${qp.exam_name ? `${qp.exam_name} \u00b7 ` : ""}${qp.section_name || "Questions"}`;
 
-  const exams = profile?.accessible_exams || [];
+  const exams = getTargetExamOptionsForPatch(qp, profile);
   const tc = turn.targetChoice || buildDefaultTargetChoice(qp, profile);
   const selectedExam = exams.find((e) => String(e.id) === tc.examId);
   const sections = selectedExam?.sections || [];
@@ -3507,16 +3994,18 @@ function QuestionPatchBlock({
                       onChange={(e) => {
                         const nextId = e.target.value;
                         const found = exams.find((x) => String(x.id) === nextId);
+                        const firstSec = found?.sections?.[0];
                         onTargetChange((prev) => ({
                           ...prev,
                           examId: nextId,
-                          sectionId: found?.sections?.[0] ? String(found.sections[0].id) : "",
+                          sectionId: firstSec && firstSec.id ? String(firstSec.id) : "",
                         }));
                       }}
                     >
                       {exams.map((ex) => (
                         <option key={ex.id} value={String(ex.id)}>
-                          {ex.name} ({ex.class_name})
+                          {ex.name}
+                          {ex.class_name ? ` (${ex.class_name})` : ""}
                         </option>
                       ))}
                       <option value="__new__">+ Create new exam...</option>
@@ -3532,8 +4021,8 @@ function QuestionPatchBlock({
                         onChange={(e) => onTargetChange((prev) => ({ ...prev, sectionId: e.target.value }))}
                       >
                         {sections.length > 0 ? (
-                          sections.map((sec) => (
-                            <option key={sec.id} value={String(sec.id)}>
+                          sections.map((sec, si) => (
+                            <option key={`${sec.id}-${si}`} value={sec.id ? String(sec.id) : ""}>
                               {sec.name}
                             </option>
                           ))

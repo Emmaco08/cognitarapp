@@ -805,21 +805,28 @@ def test_zero_vendor_badges_and_dual_stack_v5_parity():
     for label, src in (("Offline JS", offline_js), ("Online TSX", online_tsx)):
         assert "ct-cop-ai__src" not in src, f"Vendor badge class leaked in {label}"
         assert "nvidia nim" not in src.lower(), f"NVIDIA NIM string leaked in {label}"
+        assert "ct-cop-greet__sub" not in src, f"Removed profile subtitle class still present in {label}"
         for required_cls in (
             "ct-cop-ambient",
             "ct-cop-hist",
             "ct-cop-toolbar",
-            "ct-cop-followups--gemini",
-            "ct-cop-followup--reply",
+            "ct-cop-fup-block",
+            "ct-cop-fup-cards",
+            "ct-cop-fup-card",
+            "ct-cop-fup-yesno",
+            "ct-cop-fup-pill",
+            "ct-cop-tbtn--fb",
+            "ct-cop-fbcard",
+            "ct-cop-fbchip",
+            "ct-cop-fbstatus",
             "ct-cop-closing-q",
             "ct-cop-att-strip",
             "ct-cop-dropzone",
             "ct-cop-target",
             "ct-cop-card--readonly",
             "ct-cop-action--readonly",
-            "ct-cop-greet__sub",
         ):
-            assert required_cls in src, f"Missing v5 parity class {required_cls} in {label}"
+            assert required_cls in src, f"Missing v2.15 parity class {required_cls} in {label}"
 
 
 def test_permissions_policy_microphone_stays_locked_both_stacks():

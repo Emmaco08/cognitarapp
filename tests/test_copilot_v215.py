@@ -109,7 +109,7 @@ def test_thread_title_normalization_and_generic_greeting_detection():
 
     assert normalize_thread_title("Cristiano Ronaldo Career Overview.") == "Cristiano Ronaldo Career Overview"
     assert "gemini" not in normalize_thread_title("Gemini Physics Quiz Help").lower()
-    assert "\u2014" not in normalize_thread_title("Physics — Wave Optics")
+    assert "\u2014" not in normalize_thread_title("Physics \u2014 Wave Optics")
     assert normalize_thread_title("", fallback_prompt="hi") == "General conversation"
     assert normalize_thread_title("", fallback_prompt="please create an exam called CogniTara") == "Create an exam called CogniTara"
 
@@ -613,10 +613,10 @@ def test_welcome_sanitizes_ai_output_and_strips_vendor_names_and_dashes(tmp_path
 
     def fake_ai_call(snapshot, ai_ctx):
         return {
-            "greeting_lead": "Gemini Afternoon — Ready to teach",
+            "greeting_lead": "Gemini Afternoon \u2014 Ready to teach",
             "starters": [
                 {"icon": "evil_script", "label": "Approve pending students", "prompt": "Approve pending students"},
-                {"icon": "edit", "label": "Draft Chemistry MCQs — Grade 11", "prompt": "Generate 5 Grade 11 Chemistry questions"},
+                {"icon": "edit", "label": "Draft Chemistry MCQs \u2014 Grade 11", "prompt": "Generate 5 Grade 11 Chemistry questions"},
                 {"icon": "chart", "label": "Review class accuracy", "prompt": "Show class accuracy for Grade 11"},
                 {"icon": "clock", "label": "Check live sessions", "prompt": "Check live exam attempts"},
             ],
