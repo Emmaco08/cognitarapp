@@ -158,6 +158,7 @@ def scrub_memory_content(raw: Any) -> Tuple[Optional[str], Optional[str]]:
     text = str(raw or "")
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", text)
     text = text.replace("\u2014", " - ").replace("\u2013", " - ")
+    text = re.sub(r"&(?:m|n)dash;", " - ", text, flags=re.IGNORECASE)
     text = _VENDOR_RE.sub("CogniTara AI", text)
     text = re.sub(r"\s+", " ", text).strip()
 
@@ -172,8 +173,15 @@ def scrub_memory_content(raw: Any) -> Tuple[Optional[str], Optional[str]]:
     return text, None
 
 
+_CATEGORY_ALIASES = {
+    "tone_format": "tone",
+    "teaching_profile": "curriculum",
+}
+
+
 def _normalize_category(category: Any) -> str:
     c = str(category or "general").strip().lower().replace(" ", "_")
+    c = _CATEGORY_ALIASES.get(c, c)
     return c if c in ALLOWED_MEMORY_CATEGORIES else "general"
 
 
@@ -255,6 +263,41 @@ def list_memories(
     return [_row_to_memory(r) for r in rows]
 
 
+def _ensure_active_memory_slot(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    src: str,
+) -> Optional[str]:
+    """Ensure room for 1 newly active memory row, evicting oldest auto item if needed. Returns error string or None."""
+    active_count = int(
+        conn.execute(
+            "SELECT COUNT(*) AS c FROM copilot_memories WHERE actor_role = ? AND actor_id = ? AND active = 1",
+            (actor.role, int(actor.user_id)),
+        ).fetchone()["c"]
+        or 0
+    )
+    if active_count < MAX_MEMORIES_PER_ACTOR:
+        return None
+    overflow = active_count - MAX_MEMORIES_PER_ACTOR + 1
+    victims = conn.execute(
+        """
+        SELECT id FROM copilot_memories
+        WHERE actor_role = ? AND actor_id = ? AND active = 1 AND source = 'auto'
+        ORDER BY updated_at ASC, created_at ASC
+        LIMIT ?
+        """,
+        (actor.role, int(actor.user_id), overflow),
+    ).fetchall()
+    if len(victims) < overflow:
+        if src == "auto":
+            return f"Memory limit ({MAX_MEMORIES_PER_ACTOR}) reached with saved manual preferences. Remove an old memory first."
+        if not victims:
+            return f"You already have {MAX_MEMORIES_PER_ACTOR} saved memories. Delete one in Memory Manager to add another."
+    for v in victims:
+        conn.execute("DELETE FROM copilot_memories WHERE id = ?", (v["id"],))
+    return None
+
+
 def save_memory(
     conn: sqlite3.Connection,
     actor: ActorContext,
@@ -282,6 +325,10 @@ def save_memory(
         (actor.role, int(actor.user_id), cleaned),
     ).fetchone()
     if existing:
+        if int(existing["active"] or 0) == 0:
+            slot_err = _ensure_active_memory_slot(conn, actor, src)
+            if slot_err:
+                return {"ok": False, "error": slot_err}
         new_src = src if src in ("manual", "explicit") else str(existing["source"] or src)
         conn.execute(
             """
@@ -299,38 +346,9 @@ def save_memory(
         return {"ok": True, "deduped": True, "memory": _row_to_memory(row)}
 
     # Enforce 30-item cap: evict oldest auto memory first, keeping manual/explicit items intact.
-    active_count = int(
-        conn.execute(
-            "SELECT COUNT(*) AS c FROM copilot_memories WHERE actor_role = ? AND actor_id = ? AND active = 1",
-            (actor.role, int(actor.user_id)),
-        ).fetchone()["c"]
-        or 0
-    )
-    if active_count >= MAX_MEMORIES_PER_ACTOR:
-        overflow = active_count - MAX_MEMORIES_PER_ACTOR + 1
-        victims = conn.execute(
-            """
-            SELECT id FROM copilot_memories
-            WHERE actor_role = ? AND actor_id = ? AND active = 1 AND source = 'auto'
-            ORDER BY updated_at ASC, created_at ASC
-            LIMIT ?
-            """,
-            (actor.role, int(actor.user_id), overflow),
-        ).fetchall()
-        if len(victims) < overflow:
-            if src == "auto":
-                return {
-                    "ok": False,
-                    "error": f"Memory limit ({MAX_MEMORIES_PER_ACTOR}) reached with saved manual preferences. Remove an old memory first.",
-                }
-            # Manual/explicit insert can still evict remaining auto entries if any, otherwise refuse gently
-            if not victims:
-                return {
-                    "ok": False,
-                    "error": f"You already have {MAX_MEMORIES_PER_ACTOR} saved memories. Delete one in Memory Manager to add another.",
-                }
-        for v in victims:
-            conn.execute("DELETE FROM copilot_memories WHERE id = ?", (v["id"],))
+    slot_err = _ensure_active_memory_slot(conn, actor, src)
+    if slot_err:
+        return {"ok": False, "error": slot_err}
 
     mid = f"mem_{secrets.token_hex(8)}"
     conn.execute(
@@ -380,6 +398,10 @@ def update_memory(
         new_content = cleaned
     new_cat = _normalize_category(category) if category is not None else str(existing["category"])
     new_active = (1 if active else 0) if active is not None else int(existing["active"])
+    if new_active == 1 and int(existing["active"] or 0) == 0:
+        slot_err = _ensure_active_memory_slot(conn, actor, "manual")
+        if slot_err:
+            return None, slot_err
     now = _now_iso()
     conn.execute(
         """
@@ -575,6 +597,10 @@ def merge_thread_working_state(
     return clean
 
 
+MAX_UNDO_SNAPSHOTS_PER_ACTOR = 10
+MAX_UNDO_SNAPSHOT_BYTES = 2 * 1024 * 1024
+
+
 def save_undo_snapshot(
     conn: sqlite3.Connection,
     actor: ActorContext,
@@ -585,10 +611,28 @@ def save_undo_snapshot(
 ) -> str:
     """Persist a single-use actor-bound undo snapshot and return its opaque snapshot_id."""
     ensure_copilot_memory_tables(conn)
+    serialized = json.dumps(payload, ensure_ascii=False)
+    if len(serialized.encode("utf-8")) > MAX_UNDO_SNAPSHOT_BYTES:
+        raise ValueError("Undo snapshot exceeds maximum allowed size (2 MB).")
     now = int(time.time())
     # Opportunistic cleanup of expired snapshots
     try:
         conn.execute("DELETE FROM copilot_undo_snapshots WHERE expires_at <= ?", (now,))
+    except Exception:
+        pass
+    # Keep at most MAX_UNDO_SNAPSHOTS_PER_ACTOR - 1 existing rows for this actor before inserting
+    try:
+        excess = conn.execute(
+            """
+            SELECT id FROM copilot_undo_snapshots
+            WHERE actor_role = ? AND actor_id = ?
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT -1 OFFSET ?
+            """,
+            (actor.role, int(actor.user_id), MAX_UNDO_SNAPSHOTS_PER_ACTOR - 1),
+        ).fetchall()
+        for row in excess:
+            conn.execute("DELETE FROM copilot_undo_snapshots WHERE id = ?", (row["id"],))
     except Exception:
         pass
     sid = f"usnap_{secrets.token_hex(12)}"
@@ -603,7 +647,7 @@ def save_undo_snapshot(
             actor.role,
             int(actor.user_id),
             str(action_type or "").strip()[:80],
-            json.dumps(payload, ensure_ascii=False),
+            serialized,
             now,
             expires_at,
         ),

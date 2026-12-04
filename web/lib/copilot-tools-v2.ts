@@ -203,19 +203,24 @@ export async function buildPortalInputCardForAction(
       submit_label: "Create Student",
       fields: [
         { name: "full_name", label: "Full Name", type: "text", required: true, value: String(p.full_name || "").trim(), placeholder: "e.g. Ada Okafor" },
+        { name: "username", label: "Username", type: "text", required: true, value: String(p.username || "").trim(), placeholder: "e.g. ada_okafor" },
         { name: "class_name", label: "Class", type: classOptions.length ? "select" : "text", required: true, value: String(p.class_name || p.class || "").trim(), options: classOptions },
       ],
     };
   }
   if (actionType === "create_teacher") {
+    const clsPrefill = Array.isArray(p.teaching_classes)
+      ? p.teaching_classes.map((x) => String(x || "").trim()).filter(Boolean).join(", ")
+      : String(p.teaching_classes || p.classes || p.assigned_classes || "").trim();
     return {
       action_type: "create_teacher",
       title: "Add Teacher",
-      subtitle: "Enter the teacher's name and assigned classes.",
+      subtitle: "Enter the teacher's name, login username, and classes.",
       submit_label: "Create Teacher",
       fields: [
         { name: "full_name", label: "Full Name", type: "text", required: true, value: String(p.full_name || "").trim(), placeholder: "e.g. Mr. Chidi Obi" },
-        { name: "assigned_classes", label: "Assigned Classes", type: "text", required: true, value: String(p.assigned_classes || "").trim(), placeholder: "e.g. Grade 10, Grade 11" },
+        { name: "username", label: "Username", type: "text", required: true, value: String(p.username || "").trim(), placeholder: "e.g. chidi_obi" },
+        { name: "teaching_classes", label: "Teaching Classes (optional)", type: "text", required: false, value: clsPrefill, placeholder: "e.g. Grade 10, Grade 11" },
       ],
     };
   }
@@ -1689,6 +1694,15 @@ export async function executePortalV2WriteAction(
     if (!newName) throw new h.BadRequestError("Provide a new section name.");
     const oldName = String(sec.section_name || "");
     const sid = Number(sec.local_id);
+    const dupSec = (await sql`
+      SELECT local_id FROM portal_exam_sections
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+        AND LOWER(section_name) = LOWER(${newName}) AND local_id <> ${sid}
+      LIMIT 1
+    `) as Array<Record<string, any>>;
+    if (dupSec.length) {
+      throw new h.BadRequestError(`Another section named '${newName}' already exists in '${ex.name}'.`);
+    }
     await sql`
       UPDATE portal_exam_sections SET section_name = ${newName}, updated_at = NOW()
       WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
@@ -1713,14 +1727,29 @@ export async function executePortalV2WriteAction(
       const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
       const sid = h.requirePositiveInt(undoPayload.section_id, "section_id");
       const ex = await h.resolvePortalExamForActor(actor, eid);
-      await sql`
-        UPDATE portal_exam_sections
-        SET questions_to_show = ${Number(undoPayload.prev_questions_to_show ?? 0)},
-            randomize = ${Boolean(undoPayload.prev_randomize)},
-            active = ${undoPayload.prev_active !== false},
-            updated_at = NOW()
-        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
-      `;
+      const prevName = String(undoPayload.prev_name || "").trim().slice(0, 100);
+      const prevOrder = undoPayload.prev_section_order !== undefined ? Number(undoPayload.prev_section_order) : null;
+      if (prevName && prevOrder !== null) {
+        await sql`
+          UPDATE portal_exam_sections
+          SET section_name = ${prevName},
+              section_order = ${prevOrder},
+              questions_to_show = ${Number(undoPayload.prev_questions_to_show ?? 0)},
+              randomize = ${Boolean(undoPayload.prev_randomize)},
+              active = ${undoPayload.prev_active !== false},
+              updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+        `;
+      } else {
+        await sql`
+          UPDATE portal_exam_sections
+          SET questions_to_show = ${Number(undoPayload.prev_questions_to_show ?? 0)},
+              randomize = ${Boolean(undoPayload.prev_randomize)},
+              active = ${undoPayload.prev_active !== false},
+              updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+        `;
+      }
       await h.audit(`Restored section #${sid} settings in '${ex.name}'`);
       return { ok: true, exam_id: eid, exam_name: String(ex.name || ""), message: `Restored previous section settings in '${ex.name}'.`, refresh_hint: "exams" };
     }
@@ -1728,9 +1757,28 @@ export async function executePortalV2WriteAction(
     const eid = Number(ex.local_id);
     const sec = await resolvePortalExamSection(eid, params.section_id, params.section_name);
     const sid = Number(sec.local_id);
+    const prevName = String(sec.section_name || "").trim();
+    const prevOrder = Number(sec.section_order || 1);
     const prevQts = Number(sec.questions_to_show || 0);
     const prevRand = Boolean(sec.randomize);
     const prevAct = sec.active !== false;
+    const candName = String(params.new_name || "").trim().slice(0, 100);
+    const nextName = candName || prevName;
+    if (candName && candName.toLowerCase() !== prevName.toLowerCase()) {
+      const dupSec = (await sql`
+        SELECT local_id FROM portal_exam_sections
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+          AND LOWER(section_name) = LOWER(${candName}) AND local_id <> ${sid}
+        LIMIT 1
+      `) as Array<Record<string, any>>;
+      if (dupSec.length) {
+        throw new h.BadRequestError(`Another section named '${candName}' already exists in '${ex.name}'.`);
+      }
+    }
+    const nextOrder =
+      params.section_order !== undefined && params.section_order !== null && params.section_order !== ""
+        ? Math.max(1, Math.min(100, Math.round(Number(params.section_order))))
+        : prevOrder;
     const nextQts = params.questions_to_show !== undefined && params.questions_to_show !== null && params.questions_to_show !== ""
       ? Math.max(0, Math.min(500, Math.round(Number(params.questions_to_show))))
       : prevQts;
@@ -1738,20 +1786,22 @@ export async function executePortalV2WriteAction(
     const nextAct = params.active !== undefined ? h.parseBool(params.active, prevAct) : prevAct;
     await sql`
       UPDATE portal_exam_sections
-      SET questions_to_show = ${nextQts}, randomize = ${nextRand}, active = ${nextAct}, updated_at = NOW()
+      SET section_name = ${nextName}, section_order = ${nextOrder}, questions_to_show = ${nextQts}, randomize = ${nextRand}, active = ${nextAct}, updated_at = NOW()
       WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
     `;
-    await h.audit(`Updated section '${sec.section_name}' in '${ex.name}' (#${eid})`);
+    await h.audit(`Updated section '${nextName}' in '${ex.name}' (#${eid})`);
     return {
       ok: true,
       exam_id: eid,
       exam_name: String(ex.name || ""),
       updated_section_id: sid,
-      updated_section_name: String(sec.section_name || ""),
-      message: `Updated section '${sec.section_name}' in '${ex.name}' (show: ${nextQts || "all"}, randomize: ${nextRand ? "on" : "off"}).`,
+      updated_section_name: nextName,
+      message: `Updated section '${nextName}' in '${ex.name}' (show: ${nextQts || "all"}, randomize: ${nextRand ? "on" : "off"}).`,
       undo_payload: signV2UndoPayload(secret, actor, actionType, {
         exam_id: eid,
         section_id: sid,
+        prev_name: prevName,
+        prev_section_order: prevOrder,
         prev_questions_to_show: prevQts,
         prev_randomize: prevRand,
         prev_active: prevAct,
@@ -1926,6 +1976,18 @@ export async function executePortalV2WriteAction(
           ORDER BY display_order ASC, local_id ASC
         `) as Array<Record<string, any>>;
 
+    const pickLightSnap = (r: Record<string, any>) => ({
+      local_id: Number(r.local_id),
+      question: String(r.question || ""),
+      option1: String(r.option1 || ""),
+      option2: String(r.option2 || ""),
+      option3: String(r.option3 || ""),
+      option4: String(r.option4 || ""),
+      answer: String(r.answer || ""),
+      explanation: String(r.explanation || ""),
+      mandatory: Boolean(r.mandatory),
+    });
+
     const snapRows: Array<Record<string, any>> = [];
     let affected = 0;
 
@@ -1933,7 +1995,7 @@ export async function executePortalV2WriteAction(
       for (const r of qRows) {
         const exp = String(r.explanation || "");
         if (!exp.trim()) continue;
-        snapRows.push(r);
+        snapRows.push(pickLightSnap(r));
         await sql`
           UPDATE portal_questions SET explanation = '', updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
@@ -1945,7 +2007,7 @@ export async function executePortalV2WriteAction(
         const orig = String(r.question || "");
         const cleaned = orig.replace(/^\s*(?:Q(?:uestion)?\s*)?\d{1,3}\s*[.)\]:-]\s+/i, "").trim();
         if (!cleaned || cleaned === orig) continue;
-        snapRows.push(r);
+        snapRows.push(pickLightSnap(r));
         await sql`
           UPDATE portal_questions SET question = ${cleaned}, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
@@ -1954,19 +2016,18 @@ export async function executePortalV2WriteAction(
       }
     } else if (op === "shuffle_options") {
       for (const r of qRows) {
-        const opts = [String(r.option1 || ""), String(r.option2 || ""), String(r.option3 || ""), String(r.option4 || "")].filter((o) => o.trim());
-        if (opts.length < 2) continue;
-        const ansVal = String(r.answer || "").trim();
-        const shuffled = [...opts];
-        for (let i = shuffled.length - 1; i > 0; i--) {
-          const j = crypto.randomInt(i + 1);
-          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        }
-        while (shuffled.length < 4) shuffled.push("");
-        snapRows.push(r);
+        const resShuf = shuffleOptionsPreservingAnswer({
+          option1: String(r.option1 || ""),
+          option2: String(r.option2 || ""),
+          option3: String(r.option3 || ""),
+          option4: String(r.option4 || ""),
+          answer: String(r.answer || ""),
+        });
+        if (!resShuf.changed) continue;
+        snapRows.push(pickLightSnap(r));
         await sql`
           UPDATE portal_questions
-          SET option1 = ${shuffled[0]}, option2 = ${shuffled[1]}, option3 = ${shuffled[2]}, option4 = ${shuffled[3]}, answer = ${ansVal}, updated_at = NOW()
+          SET option1 = ${resShuf.option1}, option2 = ${resShuf.option2}, option3 = ${resShuf.option3}, option4 = ${resShuf.option4}, answer = ${resShuf.answer}, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
         `;
         affected += 1;
@@ -1975,7 +2036,7 @@ export async function executePortalV2WriteAction(
       const targetVal = op === "mark_mandatory";
       for (const r of qRows) {
         if (Boolean(r.mandatory) === targetVal) continue;
-        snapRows.push(r);
+        snapRows.push(pickLightSnap(r));
         await sql`
           UPDATE portal_questions SET mandatory = ${targetVal}, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(r.local_id)} AND exam_local_id = ${eid}
@@ -2027,25 +2088,52 @@ export async function executePortalV2WriteAction(
   // ------------------------------------------------------------------
   // v2.16.0: Admin-only Student & Teacher Deletion
   // ------------------------------------------------------------------
+  const resolveUniquePortalPerson = async (
+    kind: "student" | "teacher",
+    pid: unknown,
+    uname: unknown,
+    nameQ: unknown
+  ): Promise<Record<string, any> | undefined> => {
+    const labelPlural = kind === "student" ? "students" : "teachers";
+    if (pid) {
+      const idNum = h.requirePositiveInt(pid, `${kind}_id`);
+      const rows = (kind === "student"
+        ? await sql`SELECT local_id, full_name, username FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${idNum} LIMIT 1`
+        : await sql`SELECT local_id, full_name, username FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${idNum} LIMIT 1`) as Array<Record<string, any>>;
+      return rows[0];
+    }
+    const uClean = String(uname || "").trim();
+    if (uClean) {
+      const rows = (kind === "student"
+        ? await sql`SELECT local_id, full_name, username FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${uClean}) LIMIT 1`
+        : await sql`SELECT local_id, full_name, username FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${uClean}) LIMIT 1`) as Array<Record<string, any>>;
+      return rows[0];
+    }
+    const nClean = String(nameQ || "").trim();
+    if (!nClean) return undefined;
+    const exact = (kind === "student"
+      ? await sql`SELECT local_id, full_name, username FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(full_name) = LOWER(${nClean})`
+      : await sql`SELECT local_id, full_name, username FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND LOWER(full_name) = LOWER(${nClean})`) as Array<Record<string, any>>;
+    if (exact.length === 1) return exact[0];
+    if (exact.length > 1) {
+      const cands = exact.slice(0, 5).map((r) => `${r.full_name} (@${r.username}, #${r.local_id})`).join(", ");
+      throw new h.BadRequestError(`Multiple ${labelPlural} match '${nClean}': ${cands}. Specify the exact username or ID.`);
+    }
+    const q = `%${nClean}%`;
+    const partial = (kind === "student"
+      ? await sql`SELECT local_id, full_name, username FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR LOWER(username) = LOWER(${nClean})) LIMIT 6`
+      : await sql`SELECT local_id, full_name, username FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR LOWER(username) = LOWER(${nClean})) LIMIT 6`) as Array<Record<string, any>>;
+    if (partial.length === 1) return partial[0];
+    if (partial.length > 1) {
+      const cands = partial.slice(0, 5).map((r) => `${r.full_name} (@${r.username}, #${r.local_id})`).join(", ");
+      throw new h.BadRequestError(`Multiple ${labelPlural} match '${nClean}': ${cands}. Specify the exact username or ID.`);
+    }
+    return undefined;
+  };
+
   if (actionType === "delete_student") {
     if (actor.role !== "admin") throw new h.ForbiddenError("Deleting student accounts requires School Administrator access.");
-    let stuRow: Record<string, any> | undefined;
-    if (params.student_id) {
-      const rows = (await sql`
-        SELECT local_id, full_name, username FROM portal_students
-        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${h.requirePositiveInt(params.student_id, "student_id")}
-        LIMIT 1
-      `) as Array<Record<string, any>>;
-      stuRow = rows[0];
-    } else if (params.student_name) {
-      const q = `%${String(params.student_name).trim()}%`;
-      const rows = (await sql`
-        SELECT local_id, full_name, username FROM portal_students
-        WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR username ILIKE ${q})
-        LIMIT 1
-      `) as Array<Record<string, any>>;
-      stuRow = rows[0];
-    }
+    const stuRow = await resolveUniquePortalPerson("student", params.student_id, params.username, params.student_name);
     if (!stuRow) throw new h.BadRequestError("Student was not found.");
     const sid = Number(stuRow.local_id);
     const attRows = (await sql`
@@ -2069,23 +2157,7 @@ export async function executePortalV2WriteAction(
 
   if (actionType === "delete_teacher") {
     if (actor.role !== "admin") throw new h.ForbiddenError("Deleting teacher accounts requires School Administrator access.");
-    let tcRow: Record<string, any> | undefined;
-    if (params.teacher_id) {
-      const rows = (await sql`
-        SELECT local_id, full_name, username FROM portal_teachers
-        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${h.requirePositiveInt(params.teacher_id, "teacher_id")}
-        LIMIT 1
-      `) as Array<Record<string, any>>;
-      tcRow = rows[0];
-    } else if (params.teacher_name) {
-      const q = `%${String(params.teacher_name).trim()}%`;
-      const rows = (await sql`
-        SELECT local_id, full_name, username FROM portal_teachers
-        WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR username ILIKE ${q})
-        LIMIT 1
-      `) as Array<Record<string, any>>;
-      tcRow = rows[0];
-    }
+    const tcRow = await resolveUniquePortalPerson("teacher", params.teacher_id, params.username, params.teacher_name);
     if (!tcRow) throw new h.BadRequestError("Teacher was not found.");
     const tid = Number(tcRow.local_id);
     const owned = (await sql`
@@ -2105,23 +2177,7 @@ export async function executePortalV2WriteAction(
     }
     let reassignId: number | null = null;
     if (params.reassign_to_teacher_id || params.reassign_to_teacher_name) {
-      let rtRow: Record<string, any> | undefined;
-      if (params.reassign_to_teacher_id) {
-        const rows = (await sql`
-          SELECT local_id FROM portal_teachers
-          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${h.requirePositiveInt(params.reassign_to_teacher_id, "reassign_to_teacher_id")}
-          LIMIT 1
-        `) as Array<Record<string, any>>;
-        rtRow = rows[0];
-      } else {
-        const q = `%${String(params.reassign_to_teacher_name).trim()}%`;
-        const rows = (await sql`
-          SELECT local_id FROM portal_teachers
-          WHERE school_id = ${actor.schoolId}::uuid AND (full_name ILIKE ${q} OR username ILIKE ${q})
-          LIMIT 1
-        `) as Array<Record<string, any>>;
-        rtRow = rows[0];
-      }
+      const rtRow = await resolveUniquePortalPerson("teacher", params.reassign_to_teacher_id, undefined, params.reassign_to_teacher_name);
       if (!rtRow) throw new h.BadRequestError("Reassignment target teacher was not found.");
       if (Number(rtRow.local_id) === tid) throw new h.BadRequestError("Cannot reassign exams to the teacher being deleted.");
       reassignId = Number(rtRow.local_id);
@@ -2149,6 +2205,76 @@ export async function executePortalV2WriteAction(
   }
 
   return null;
+}
+
+export function shuffleOptionsPreservingAnswer(q: {
+  option1: string;
+  option2: string;
+  option3: string;
+  option4: string;
+  answer: string;
+}): { option1: string; option2: string; option3: string; option4: string; answer: string; changed: boolean } {
+  const origSlots = [
+    String(q.option1 || ""),
+    String(q.option2 || ""),
+    String(q.option3 || ""),
+    String(q.option4 || ""),
+  ];
+  const nonEmpty = origSlots.filter((o) => o.trim().length > 0);
+  if (nonEmpty.length < 2) {
+    return { option1: origSlots[0], option2: origSlots[1], option3: origSlots[2], option4: origSlots[3], answer: String(q.answer || ""), changed: false };
+  }
+  const ansTrim = String(q.answer || "").trim();
+  const ansUp = ansTrim.toUpperCase();
+  const letterMap: Record<string, number> = { A: 0, B: 1, C: 2, D: 3 };
+  const optMap: Record<string, number> = { OPTION1: 0, OPTION2: 1, OPTION3: 2, OPTION4: 3 };
+  let keyKind: "letter" | "optionN" | "text" = "text";
+  let origAnsText = ansTrim;
+  if (ansUp in letterMap) {
+    keyKind = "letter";
+    origAnsText = origSlots[letterMap[ansUp]] || "";
+  } else if (ansUp in optMap) {
+    keyKind = "optionN";
+    origAnsText = origSlots[optMap[ansUp]] || "";
+  }
+
+  const distinct = new Set(nonEmpty.map((o) => o.trim().toLowerCase()));
+  const shuffled = [...nonEmpty];
+  for (let attempt = 0; attempt < 5; attempt++) {
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    const differs = shuffled.some((v, idx) => v !== nonEmpty[idx]);
+    if (differs || distinct.size < 2) break;
+  }
+  while (shuffled.length < 4) shuffled.push("");
+
+  let newAns = ansTrim;
+  if (keyKind !== "text" && origAnsText.trim()) {
+    let newIdx = shuffled.findIndex((o) => o === origAnsText);
+    if (newIdx < 0) {
+      const norm = origAnsText.trim().toLowerCase();
+      newIdx = shuffled.findIndex((o) => o.trim().toLowerCase() === norm);
+    }
+    if (newIdx >= 0 && newIdx < 4) {
+      newAns = keyKind === "letter" ? ["A", "B", "C", "D"][newIdx] : `option${newIdx + 1}`;
+    }
+  }
+  const changed =
+    shuffled[0] !== origSlots[0] ||
+    shuffled[1] !== origSlots[1] ||
+    shuffled[2] !== origSlots[2] ||
+    shuffled[3] !== origSlots[3] ||
+    newAns !== ansTrim;
+  return {
+    option1: shuffled[0],
+    option2: shuffled[1],
+    option3: shuffled[2],
+    option4: shuffled[3],
+    answer: newAns,
+    changed,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2212,22 +2338,37 @@ export async function validatePortalV2StagedAction(
   }
 
   if (actionType === "create_student") {
-    if (!String(p.full_name || "").trim() || !String(p.class_name || p.class || "").trim()) {
+    const missingS: string[] = [];
+    if (!String(p.full_name || "").trim()) missingS.push("full_name");
+    if (!String(p.username || "").trim()) missingS.push("username");
+    if (!String(p.class_name || p.class || "").trim()) missingS.push("class_name");
+    if (missingS.length) {
       const icard = await buildPortalInputCardForAction(actor, "create_student", p, h, opts);
-      if (icard) throw new CopilotInputCardError("Provide the student's full name and class.", icard, ["full_name", "class_name"]);
-      throw new h.BadRequestError("Provide the student's full name and class.");
+      if (icard) throw new CopilotInputCardError("Provide the student's full name, username, and class.", icard, missingS);
+      throw new h.BadRequestError("Provide the student's full name, username, and class.");
     }
-    details.push(`Student: ${String(p.full_name)} (${String(p.class_name || p.class)})`);
+    p.full_name = String(p.full_name).trim().slice(0, 120);
+    p.username = String(p.username).trim().toLowerCase().slice(0, 60);
+    p.class_name = String(p.class_name || p.class).trim().slice(0, 60);
+    details.push(`Student: ${String(p.full_name)} (@${String(p.username)}, ${String(p.class_name)})`);
     return { params: p, details };
   }
 
   if (actionType === "create_teacher") {
-    if (!String(p.full_name || "").trim() || !String(p.assigned_classes || "").trim()) {
+    const missingT: string[] = [];
+    if (!String(p.full_name || "").trim()) missingT.push("full_name");
+    if (!String(p.username || "").trim()) missingT.push("username");
+    if (missingT.length) {
       const icard = await buildPortalInputCardForAction(actor, "create_teacher", p, h, opts);
-      if (icard) throw new CopilotInputCardError("Provide the teacher's full name and assigned classes.", icard, ["full_name", "assigned_classes"]);
-      throw new h.BadRequestError("Provide the teacher's full name and assigned classes.");
+      if (icard) throw new CopilotInputCardError("Provide the teacher's full name and username.", icard, missingT);
+      throw new h.BadRequestError("Provide the teacher's full name and username.");
     }
-    details.push(`Teacher: ${String(p.full_name)} (${String(p.assigned_classes)})`);
+    p.full_name = String(p.full_name).trim().slice(0, 120);
+    p.username = String(p.username).trim().toLowerCase().slice(0, 60);
+    const clsRaw = p.teaching_classes ?? p.classes ?? p.assigned_classes;
+    if (clsRaw) p.teaching_classes = clsRaw;
+    const clsDisp = Array.isArray(clsRaw) ? clsRaw.join(", ") : String(clsRaw || "").trim();
+    details.push(`Teacher: ${String(p.full_name)} (@${String(p.username)}${clsDisp ? `, ${clsDisp}` : ""})`);
     return { params: p, details };
   }
 
@@ -2327,12 +2468,14 @@ export async function validatePortalV2StagedAction(
         if (matched.length >= 30) break;
       }
     }
-    if (matched.length) {
-      p.exam_ids = matched.map((x) => Number(x.local_id));
-      details.push(`${targetActive ? "Activate" : "Stop"} ${matched.length} exam(s)`);
-      for (const ex of matched.slice(0, 4)) details.push(`${ex.name} (${ex.exam_class || ""})`);
-      if (matched.length > 4) details.push(`...and ${matched.length - 4} more`);
+    if (!matched.length) {
+      const stateLbl = targetActive ? "active" : "inactive";
+      throw new h.BadRequestError(`No matching exams need to be changed (all matching exams are already ${stateLbl}).`);
     }
+    p.exam_ids = matched.map((x) => Number(x.local_id));
+    details.push(`${targetActive ? "Activate" : "Stop"} ${matched.length} exam(s)`);
+    for (const ex of matched.slice(0, 4)) details.push(`${ex.name} (${ex.exam_class || ""})`);
+    if (matched.length > 4) details.push(`...and ${matched.length - 4} more`);
   }
 
   if (actionType === "duplicate_exam") {

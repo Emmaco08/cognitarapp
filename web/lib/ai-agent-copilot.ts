@@ -826,6 +826,12 @@ export async function* runPortalAgentCopilot(params: {
       });
     }
     const tMode = stagedQs.length ? "staged" : "live";
+    const memForbidsExp = permanentMemories.some(
+      (m) =>
+        m.active !== false &&
+        /\b(?:never|no|without|avoid|don't|do\s+not|skip|omit)\b.{0,30}\bexplanations?\b/i.test(String(m.content || ""))
+    );
+    const stripUploadExp = !incUploadExp && (usedMode === "ai" || memForbidsExp);
     const ops = extracted.map((q) => {
       const rawAns = String(q.answer || "A").trim().toUpperCase().slice(0, 1);
       const ans = rawAns === "B" || rawAns === "C" || rawAns === "D" ? rawAns : "A";
@@ -839,7 +845,7 @@ export async function* runPortalAgentCopilot(params: {
           option3: String(q.option3 || "").trim(),
           option4: String(q.option4 || "").trim(),
           answer: ans,
-          explanation: String(q.explanation || "").trim(),
+          explanation: stripUploadExp ? "" : String(q.explanation || "").trim(),
           mandatory: Boolean(q.mandatory),
         },
       };
@@ -1528,9 +1534,19 @@ export async function* runPortalAgentCopilot(params: {
 
         if (tname === "delete_user_memory") {
           yield { event: "status", label: "Updating saved memory..." };
+          const qOrId = String(targs.query_or_id || "").trim();
+          let memIdArg = String(targs.memory_id || "").trim();
+          let queryArg = String(targs.query || "").trim();
+          if (qOrId) {
+            if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(qOrId)) {
+              memIdArg = memIdArg || qOrId;
+            } else {
+              queryArg = queryArg || qOrId;
+            }
+          }
           const dres = await memMod.deletePortalMemory(params.actor, {
-            memoryId: String(targs.memory_id || ""),
-            query: String(targs.query || ""),
+            memoryId: memIdArg,
+            query: queryArg,
           });
           madeFreshProgress = true;
           if (dres.ok) {

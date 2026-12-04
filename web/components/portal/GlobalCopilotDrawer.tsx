@@ -1199,10 +1199,15 @@ function buildPrintableExamHtml(card: PrintableCardData, includeAnswers: boolean
 
 function openPrintableExamWindow(card: PrintableCardData, includeAnswers: boolean): void {
   const html = buildPrintableExamHtml(card, includeAnswers);
-  const win = window.open("", "_blank", "noopener,noreferrer");
+  const win = window.open("", "_blank");
   if (!win) {
     showCtToast("Pop-up blocked. Allow pop-ups to print this exam paper.", "bad");
     return;
+  }
+  try {
+    win.opener = null;
+  } catch {
+    // ignore
   }
   try {
     win.document.open();
@@ -1218,11 +1223,10 @@ function renderInlineNodes(
   keyPrefix: string,
   onNavigate?: (href: string) => void
 ): React.ReactNode[] {
-  // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management"
-  const repaired = String(text || "").replace(
-    /\[([^\]\n]{1,120})\]\s+(\/[A-Za-z0-9_\-\/?=&.%#]+)/g,
-    "[$1]($2)"
-  );
+  // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management" or "[Exam Control] (/admin/exams-management)"
+  const repaired = String(text || "")
+    .replace(/\[([^\]\n]{1,120})\]\s+\((\/[A-Za-z0-9_\-\/?=&.%#]+)\)/g, "[$1]($2)")
+    .replace(/\[([^\]\n]{1,120})\]\s+(\/[A-Za-z0-9_\-\/?=&.%#]+)/g, "[$1]($2)");
   const tokenRe =
     /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^\n$]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\[[^\]\n]{1,120}\]\([^)\s\n]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*(?!\*))/g;
   const parts: React.ReactNode[] = [];

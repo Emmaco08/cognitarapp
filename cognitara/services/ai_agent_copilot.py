@@ -481,7 +481,7 @@ def wrap_untrusted_data(label: str, payload: Any, nonce: str) -> str:
     safe_nonce = re.sub(r"[^a-zA-Z0-9_-]", "", str(nonce or ""))[:32] or secrets.token_hex(8)
     safe_label = re.sub(r"[^a-zA-Z0-9_ -]", "", str(label or "DATA"))[:40]
     raw = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
-    raw = raw.replace("</untrusted_data", "< /untrusted_data")
+    raw = re.sub(r"</untrusted_data", "< /untrusted_data", raw, flags=re.IGNORECASE)
     return f'<untrusted_data label="{safe_label}" nonce="{safe_nonce}">\n{raw}\n</untrusted_data>'
 
 
@@ -2454,6 +2454,13 @@ def run_agent_copilot_stream(
                     "active_section_name": target_meta.get("section_name") or "",
                 })
             t_mode = "staged" if staged_qs else "live"
+            mem_forbids_exp = any(
+                isinstance(m, dict)
+                and m.get("active", True) is not False
+                and _MEMORY_NO_EXP_RE.search(str(m.get("content") or ""))
+                for m in (permanent_memories or [])
+            )
+            strip_upload_exp = (not inc_upload_exp) and (used_mode == "ai" or mem_forbids_exp)
             ops = []
             for q in extracted:
                 ans = str(q.get("answer") or "A").strip().upper()[:1]
@@ -2469,7 +2476,7 @@ def run_agent_copilot_stream(
                         "option3": str(q.get("option3") or "").strip(),
                         "option4": str(q.get("option4") or "").strip(),
                         "answer": ans,
-                        "explanation": str(q.get("explanation") or "").strip(),
+                        "explanation": "" if strip_upload_exp else str(q.get("explanation") or "").strip(),
                         "mandatory": bool(q.get("mandatory")),
                     },
                 })
@@ -3115,11 +3122,19 @@ def run_agent_copilot_stream(
 
                 if tname == "delete_user_memory":
                     yield {"event": "status", "label": "Updating saved memory..."}
+                    q_or_id = str(targs.get("query_or_id") or "").strip()
+                    mem_id_arg = str(targs.get("memory_id") or "").strip()
+                    query_arg = str(targs.get("query") or "").strip()
+                    if q_or_id:
+                        if q_or_id.startswith("mem_"):
+                            mem_id_arg = mem_id_arg or q_or_id
+                        else:
+                            query_arg = query_arg or q_or_id
                     dres = delete_memory(
                         conn,
                         actor,
-                        memory_id=str(targs.get("memory_id") or ""),
-                        query=str(targs.get("query") or ""),
+                        memory_id=mem_id_arg,
+                        query=query_arg,
                     )
                     made_fresh_progress = True
                     if dres.get("ok"):

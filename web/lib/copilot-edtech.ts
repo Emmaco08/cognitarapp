@@ -71,7 +71,7 @@ export function computePortalExamItemDoctor(params: {
 
   const topKeys = new Set<string>();
   const bottomKeys = new Set<string>();
-  if (completedAttempts >= 4) {
+  if (completedAttempts >= 5) {
     const qSize = Math.max(1, Math.round(completedAttempts * 0.27));
     for (const a of sortedAttempts.slice(0, qSize)) bottomKeys.add(a.key);
     for (const a of sortedAttempts.slice(-qSize)) topKeys.add(a.key);
@@ -136,9 +136,12 @@ export function computePortalExamItemDoctor(params: {
     accValues.push(accPct);
 
     const discIndex =
-      topTotal > 0 && botTotal > 0 ? Math.round((topRight / topTotal - botRight / botTotal) * 100) / 100 : null;
+      !lowSample && topTotal > 0 && botTotal > 0
+        ? Math.round((topRight / topTotal - botRight / botTotal) * 100) / 100
+        : null;
 
     const deadDistractors: string[] = [];
+    const flags: string[] = [];
     if (!lowSample && attCnt >= 5) {
       const optPairs: Array<[string, string]> = [
         ["A", o1],
@@ -151,20 +154,18 @@ export function computePortalExamItemDoctor(params: {
           deadDistractors.push(letter);
         }
       }
-    }
-
-    const flags: string[] = [];
-    if (accPct < 25 || (discIndex !== null && discIndex < 0)) {
-      flags.push("broken_or_miskeyed");
-      brokenCnt += 1;
-    }
-    if (accPct > 95) {
-      flags.push("giveaway");
-      giveawayCnt += 1;
-    }
-    if (deadDistractors.length) {
-      flags.push("dead_distractor");
-      deadCnt += 1;
+      if (accPct < 25 || (discIndex !== null && discIndex < 0)) {
+        flags.push("broken_or_miskeyed");
+        brokenCnt += 1;
+      }
+      if (accPct > 95) {
+        flags.push("giveaway");
+        giveawayCnt += 1;
+      }
+      if (deadDistractors.length) {
+        flags.push("dead_distractor");
+        deadCnt += 1;
+      }
     }
 
     items.push({

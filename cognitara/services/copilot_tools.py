@@ -1657,7 +1657,7 @@ def _exec_create_teacher(
         raise ValueError("full_name and username are required.")
     if conn.execute("SELECT id FROM teachers WHERE LOWER(username) = ?", (username,)).fetchone():
         raise ValueError(f"Teacher username '{username}' already exists.")
-    classes_raw = p.get("teaching_classes") or p.get("classes") or []
+    classes_raw = p.get("teaching_classes") or p.get("classes") or p.get("assigned_classes") or []
     classes_list = [str(c).strip() for c in classes_raw if str(c).strip()] if isinstance(classes_raw, list) else _parse_class_csv(classes_raw)
     primary_cls = classes_list[0] if classes_list else ""
     temp_pw = str(p.get("password") or "").strip() or f"CT-{secrets.token_hex(3).upper()}"

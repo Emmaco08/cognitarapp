@@ -292,23 +292,26 @@ def build_input_card_for_action(
                     "placeholder": "e.g. Ada Okafor",
                     "value": str(p.get("full_name") or "").strip(),
                 },
-                class_field_s,
                 {
                     "name": "username",
-                    "label": "Username (optional)",
+                    "label": "Username",
                     "type": "text",
-                    "required": False,
-                    "placeholder": "Auto-generated if blank",
+                    "required": True,
+                    "placeholder": "e.g. ada_okafor",
                     "value": str(p.get("username") or "").strip(),
                 },
+                class_field_s,
             ],
         }
 
     if action_type == "create_teacher" and actor.role == "admin":
+        cls_prefill = p.get("teaching_classes") or p.get("classes") or p.get("assigned_classes") or ""
+        if isinstance(cls_prefill, list):
+            cls_prefill = ", ".join(str(x).strip() for x in cls_prefill if str(x).strip())
         return {
             "action_type": "create_teacher",
             "title": "Add Teacher",
-            "subtitle": "Enter the teacher's name and assigned classes.",
+            "subtitle": "Enter the teacher's name, login username, and classes.",
             "submit_label": "Add Teacher",
             "fields": [
                 {
@@ -320,16 +323,24 @@ def build_input_card_for_action(
                     "value": str(p.get("full_name") or "").strip(),
                 },
                 {
-                    "name": "assigned_classes",
-                    "label": "Assigned Classes",
+                    "name": "username",
+                    "label": "Username",
                     "type": "text",
                     "required": True,
+                    "placeholder": "e.g. chinedu_obi",
+                    "value": str(p.get("username") or "").strip(),
+                },
+                {
+                    "name": "teaching_classes",
+                    "label": "Teaching Classes (optional)",
+                    "type": "text",
+                    "required": False,
                     "placeholder": "e.g. Grade 10, Grade 11",
-                    "value": str(p.get("assigned_classes") or "").strip(),
+                    "value": str(cls_prefill).strip(),
                 },
                 {
                     "name": "subjects",
-                    "label": "Subjects",
+                    "label": "Subjects (optional)",
                     "type": "text",
                     "required": False,
                     "placeholder": "e.g. Physics, Mathematics",
@@ -1847,6 +1858,12 @@ def execute_v2_write_action(
             ex = _resolve_exam_for_actor(conn, actor, exam_id=eid)
             sets: List[str] = []
             vals: List[Any] = []
+            if "section_name" in s_cols and up.get("prev_name"):
+                sets.append("section_name = ?")
+                vals.append(str(up["prev_name"]).strip()[:100])
+            if "section_order" in s_cols and "prev_section_order" in up:
+                sets.append("section_order = ?")
+                vals.append(int(up["prev_section_order"]))
             if "questions_to_show" in s_cols and "prev_questions_to_show" in up:
                 sets.append("questions_to_show = ?")
                 vals.append(int(up["prev_questions_to_show"]))
@@ -1866,11 +1883,29 @@ def execute_v2_write_action(
         eid = int(ex["id"])
         sec = _resolve_section_for_exam(eid, params.get("section_id"), params.get("section_name"))
         sid = int(sec["id"])
+        prev_name = str(sec.get("section_name") or "").strip()
+        prev_order = int(sec.get("section_order") or 1)
         prev_qts = int(sec.get("questions_to_show") or 0)
         prev_rand = int(sec.get("randomize") or 0)
         prev_act = int(sec.get("active") if sec.get("active") is not None else 1)
         sets = []
         vals = []
+        next_name = prev_name
+        if "section_name" in s_cols and str(params.get("new_name") or "").strip():
+            cand_name = str(params.get("new_name") or "").strip()[:100]
+            dup = conn.execute(
+                "SELECT id FROM exam_sections WHERE exam_id = ? AND lower(section_name) = lower(?) AND id != ?",
+                (eid, cand_name, sid),
+            ).fetchone()
+            if dup:
+                raise ValueError(f"Another section named '{cand_name}' already exists in '{ex['name']}'.")
+            sets.append("section_name = ?")
+            vals.append(cand_name)
+            next_name = cand_name
+        if "section_order" in s_cols and params.get("section_order") is not None:
+            s_ord = max(1, min(100, _require_int(params.get("section_order"), "section_order")))
+            sets.append("section_order = ?")
+            vals.append(s_ord)
         if "questions_to_show" in s_cols and params.get("questions_to_show") is not None:
             qts = max(0, min(500, _require_int(params.get("questions_to_show"), "questions_to_show")))
             sets.append("questions_to_show = ?")
@@ -1882,18 +1917,18 @@ def execute_v2_write_action(
             sets.append("active = ?")
             vals.append(1 if _parse_bool(params.get("active"), True) else 0)
         if not sets:
-            raise ValueError("Specify at least one section setting to update (questions_to_show, randomize, or active).")
+            raise ValueError("Specify at least one section setting to update (new_name, section_order, questions_to_show, randomize, or active).")
         vals.extend([sid, eid])
         conn.execute(f"UPDATE exam_sections SET {', '.join(sets)} WHERE id = ? AND exam_id = ?", vals)
-        _write_audit(conn, actor, f"Updated section '{sec['section_name']}' in '{ex['name']}' (#{eid})")
+        _write_audit(conn, actor, f"Updated section '{next_name}' in '{ex['name']}' (#{eid})")
         conn.commit()
         return {
             "ok": True,
             "exam_id": eid,
             "exam_name": str(ex["name"]),
             "updated_section_id": sid,
-            "updated_section_name": str(sec["section_name"]),
-            "message": f"Updated settings for '{sec['section_name']}' in '{ex['name']}'.",
+            "updated_section_name": next_name,
+            "message": f"Updated settings for '{next_name}' in '{ex['name']}'.",
             "undo_payload": sign_copilot_undo_payload(
                 secret,
                 actor,
@@ -1901,6 +1936,8 @@ def execute_v2_write_action(
                 {
                     "exam_id": eid,
                     "section_id": sid,
+                    "prev_name": prev_name,
+                    "prev_section_order": prev_order,
                     "prev_questions_to_show": prev_qts,
                     "prev_randomize": prev_rand,
                     "prev_active": prev_act,
@@ -2197,20 +2234,40 @@ def execute_v2_write_action(
     # ------------------------------------------------------------------
     # v2.16.0: Admin-only Delete Student & Delete Teacher
     # ------------------------------------------------------------------
+    def _resolve_unique_person(table: str, label_singular: str, label_plural: str, pid: Any, uname: Any, name_q: Any):
+        if pid:
+            rid = _require_int(pid, f"{label_singular}_id")
+            return conn.execute(f"SELECT * FROM {table} WHERE id = ?", (rid,)).fetchone()
+        u_clean = str(uname or "").strip()
+        if u_clean:
+            return conn.execute(f"SELECT * FROM {table} WHERE lower(username) = lower(?)", (u_clean,)).fetchone()
+        n_clean = str(name_q or "").strip()
+        if not n_clean:
+            return None
+        exact = conn.execute(f"SELECT * FROM {table} WHERE lower(full_name) = lower(?)", (n_clean,)).fetchall()
+        if len(exact) == 1:
+            return exact[0]
+        if len(exact) > 1:
+            cands = ", ".join(f"{r['full_name']} (@{r['username']}, #{r['id']})" for r in exact[:5])
+            raise ValueError(f"Multiple {label_plural} match '{n_clean}': {cands}. Specify the exact username or ID.")
+        partial = conn.execute(
+            f"SELECT * FROM {table} WHERE lower(full_name) LIKE lower(?) OR lower(username) = lower(?) LIMIT 6",
+            (f"%{n_clean}%", n_clean),
+        ).fetchall()
+        if len(partial) == 1:
+            return partial[0]
+        if len(partial) > 1:
+            cands = ", ".join(f"{r['full_name']} (@{r['username']}, #{r['id']})" for r in partial[:5])
+            raise ValueError(f"Multiple {label_plural} match '{n_clean}': {cands}. Specify the exact username or ID.")
+        return None
+
     if action_type == "delete_student":
         if actor.role != "admin":
             raise PermissionError("Deleting students requires School Administrator access.")
-        st = None
-        if params.get("student_id"):
-            sid = _require_int(params.get("student_id"), "student_id")
-            st = conn.execute("SELECT * FROM students WHERE id = ?", (sid,)).fetchone()
-        elif params.get("username"):
-            st = conn.execute("SELECT * FROM students WHERE lower(username) = lower(?)", (str(params["username"]).strip(),)).fetchone()
-        elif params.get("student_name"):
-            st = conn.execute(
-                "SELECT * FROM students WHERE lower(full_name) = lower(?) OR lower(full_name) LIKE lower(?) LIMIT 1",
-                (str(params["student_name"]).strip(), f"%{str(params['student_name']).strip()}%"),
-            ).fetchone()
+        st = _resolve_unique_person(
+            "students", "student", "students",
+            params.get("student_id"), params.get("username"), params.get("student_name"),
+        )
         if not st:
             raise ValueError("Student not found.")
         st_d = dict(st)
@@ -2236,17 +2293,10 @@ def execute_v2_write_action(
     if action_type == "delete_teacher":
         if actor.role != "admin":
             raise PermissionError("Deleting teachers requires School Administrator access.")
-        tc = None
-        if params.get("teacher_id"):
-            tid = _require_int(params.get("teacher_id"), "teacher_id")
-            tc = conn.execute("SELECT * FROM teachers WHERE id = ?", (tid,)).fetchone()
-        elif params.get("username"):
-            tc = conn.execute("SELECT * FROM teachers WHERE lower(username) = lower(?)", (str(params["username"]).strip(),)).fetchone()
-        elif params.get("teacher_name"):
-            tc = conn.execute(
-                "SELECT * FROM teachers WHERE lower(full_name) = lower(?) OR lower(full_name) LIKE lower(?) LIMIT 1",
-                (str(params["teacher_name"]).strip(), f"%{str(params['teacher_name']).strip()}%"),
-            ).fetchone()
+        tc = _resolve_unique_person(
+            "teachers", "teacher", "teachers",
+            params.get("teacher_id"), params.get("username"), params.get("teacher_name"),
+        )
         if not tc:
             raise ValueError("Teacher not found.")
         tc_d = dict(tc)
@@ -2269,11 +2319,10 @@ def execute_v2_write_action(
 
         reassign_id: Optional[int] = None
         if params.get("reassign_to_teacher_id") or params.get("reassign_to_teacher_name"):
-            if params.get("reassign_to_teacher_id"):
-                rt = conn.execute("SELECT id, full_name FROM teachers WHERE id = ?", (_require_int(params["reassign_to_teacher_id"], "reassign_to_teacher_id"),)).fetchone()
-            else:
-                rname = str(params["reassign_to_teacher_name"]).strip()
-                rt = conn.execute("SELECT id, full_name FROM teachers WHERE lower(full_name) = lower(?) OR lower(full_name) LIKE lower(?) LIMIT 1", (rname, f"%{rname}%")).fetchone()
+            rt = _resolve_unique_person(
+                "teachers", "teacher", "teachers",
+                params.get("reassign_to_teacher_id"), None, params.get("reassign_to_teacher_name"),
+            )
             if not rt:
                 raise ValueError("Reassignment target teacher was not found.")
             if int(rt["id"]) == tid:
@@ -2367,8 +2416,8 @@ def execute_v2_write_action(
         row = None
         if params.get("ce_exam_id"):
             row = conn.execute("SELECT * FROM ce_exams WHERE id = ?", (_require_int(params["ce_exam_id"], "ce_exam_id"),)).fetchone()
-        elif params.get("exam_name"):
-            en = str(params["exam_name"]).strip()
+        elif params.get("ce_exam_name") or params.get("exam_name"):
+            en = str(params.get("ce_exam_name") or params.get("exam_name") or "").strip()
             row = conn.execute("SELECT * FROM ce_exams WHERE lower(name) = lower(?) OR lower(name) LIKE lower(?) LIMIT 1", (en, f"%{en}%")).fetchone()
         if not row:
             raise ValueError("Common Entrance exam not found.")
@@ -2404,8 +2453,8 @@ def execute_v2_write_action(
         ce_row = None
         if params.get("ce_exam_id"):
             ce_row = conn.execute("SELECT * FROM ce_exams WHERE id = ?", (_require_int(params["ce_exam_id"], "ce_exam_id"),)).fetchone()
-        elif params.get("exam_name"):
-            en = str(params["exam_name"]).strip()
+        elif params.get("ce_exam_name") or params.get("exam_name"):
+            en = str(params.get("ce_exam_name") or params.get("exam_name") or "").strip()
             ce_row = conn.execute("SELECT * FROM ce_exams WHERE lower(name) = lower(?) OR lower(name) LIKE lower(?) LIMIT 1", (en, f"%{en}%")).fetchone()
         if not ce_row:
             raise ValueError("Common Entrance exam not found.")
@@ -2520,17 +2569,38 @@ def validate_staged_action_params(
         return p, details
 
     if action_type == "create_student":
-        if not str(p.get("full_name") or "").strip() or not str(p.get("class_name") or p.get("class") or "").strip():
+        missing_s = []
+        if not str(p.get("full_name") or "").strip():
+            missing_s.append("full_name")
+        if not str(p.get("username") or "").strip():
+            missing_s.append("username")
+        if not str(p.get("class_name") or p.get("class") or "").strip():
+            missing_s.append("class_name")
+        if missing_s:
             icard = build_input_card_for_action(conn, actor, "create_student", p, helpers=helpers, working_state=ws, memories=memories)
-            raise MissingActionFieldsError("Provide the student's full name and class.", icard or {}, ["full_name", "class_name"])
-        details.append(f"Student: {p['full_name']} ({p.get('class_name') or p.get('class')})")
+            raise MissingActionFieldsError("Provide the student's full name, username, and class.", icard or {}, missing_s)
+        p["full_name"] = str(p["full_name"]).strip()[:120]
+        p["username"] = str(p["username"]).strip().lower()[:60]
+        p["class_name"] = str(p.get("class_name") or p.get("class") or "").strip()[:60]
+        details.append(f"Student: {p['full_name']} (@{p['username']}, {p['class_name']})")
         return p, details
 
     if action_type == "create_teacher":
-        if not str(p.get("full_name") or "").strip() or not str(p.get("assigned_classes") or "").strip():
+        missing_t = []
+        if not str(p.get("full_name") or "").strip():
+            missing_t.append("full_name")
+        if not str(p.get("username") or "").strip():
+            missing_t.append("username")
+        if missing_t:
             icard = build_input_card_for_action(conn, actor, "create_teacher", p, helpers=helpers, working_state=ws, memories=memories)
-            raise MissingActionFieldsError("Provide the teacher's full name and assigned classes.", icard or {}, ["full_name", "assigned_classes"])
-        details.append(f"Teacher: {p['full_name']} ({p['assigned_classes']})")
+            raise MissingActionFieldsError("Provide the teacher's full name and username.", icard or {}, missing_t)
+        p["full_name"] = str(p["full_name"]).strip()[:120]
+        p["username"] = str(p["username"]).strip().lower()[:60]
+        cls_raw = p.get("teaching_classes") or p.get("classes") or p.get("assigned_classes")
+        if cls_raw:
+            p["teaching_classes"] = cls_raw
+        cls_disp = ", ".join(cls_raw) if isinstance(cls_raw, list) else str(cls_raw or "").strip()
+        details.append(f"Teacher: {p['full_name']} (@{p['username']}{(', ' + cls_disp) if cls_disp else ''})")
         return p, details
 
     if action_type == "create_ce_exam":
@@ -2623,13 +2693,15 @@ def validate_staged_action_params(
                 matched.append(ex)
                 if len(matched) >= 30:
                     break
-        if matched:
-            p["exam_ids"] = [int(x["id"]) for x in matched]
-            details.append(f"{'Activate' if target_active else 'Stop'} {len(matched)} exam(s)")
-            for ex in matched[:4]:
-                details.append(f"{ex['name']} ({ex.get('class') or ''})")
-            if len(matched) > 4:
-                details.append(f"...and {len(matched) - 4} more")
+        if not matched:
+            state_lbl = "active" if target_active else "inactive"
+            raise ValueError(f"No matching exams need to be changed (all matching exams are already {state_lbl}).")
+        p["exam_ids"] = [int(x["id"]) for x in matched]
+        details.append(f"{'Activate' if target_active else 'Stop'} {len(matched)} exam(s)")
+        for ex in matched[:4]:
+            details.append(f"{ex['name']} ({ex.get('class') or ''})")
+        if len(matched) > 4:
+            details.append(f"...and {len(matched) - 4} more")
 
     if action_type == "duplicate_exam":
         src_id = p.get("source_exam_id") or p.get("exam_id") or ws.get("active_exam_id")

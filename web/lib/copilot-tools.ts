@@ -1742,7 +1742,7 @@ async function runLegacyPortalWriteAction(
     if (dup.length) throw new CopilotBadRequestError(`Teacher username '${username}' already exists.`);
     const classesArr = Array.isArray(params.teaching_classes)
       ? params.teaching_classes.map((c) => String(c || "").trim()).filter(Boolean)
-      : String(params.teaching_classes || params.classes || "")
+      : String(params.teaching_classes || params.classes || params.assigned_classes || "")
           .split(",")
           .map((c) => c.trim())
           .filter(Boolean);

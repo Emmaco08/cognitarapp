@@ -79,6 +79,7 @@ export function scrubMemoryContent(raw: unknown): { cleaned: string | null; erro
   let text = String(raw || "");
   text = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
   text = text.replace(/\u2014/g, " - ").replace(/\u2013/g, " - ");
+  text = text.replace(/&(?:m|n)dash;/gi, " - ");
   text = text.replace(VENDOR_RE, "CogniTara AI");
   text = text.replace(/\s+/g, " ").trim();
 
@@ -97,8 +98,14 @@ export function scrubMemoryContent(raw: unknown): { cleaned: string | null; erro
   return { cleaned: text, error: null };
 }
 
-function normalizeCategory(raw: unknown): MemoryCategory {
-  const c = String(raw || "general").trim().toLowerCase().replace(/\s+/g, "_");
+const CATEGORY_ALIASES: Record<string, MemoryCategory> = {
+  tone_format: "tone",
+  teaching_profile: "curriculum",
+};
+
+export function normalizeCategory(raw: unknown): MemoryCategory {
+  const c0 = String(raw || "general").trim().toLowerCase().replace(/\s+/g, "_");
+  const c = CATEGORY_ALIASES[c0] || c0;
   return (ALLOWED_MEMORY_CATEGORIES as readonly string[]).includes(c) ? (c as MemoryCategory) : "general";
 }
 
@@ -250,6 +257,45 @@ export async function listPortalMemories(
   return rows.map(rowToMemory);
 }
 
+async function ensurePortalActiveMemorySlot(actor: PortalActor, src: MemorySource): Promise<string | null> {
+  const sql = getSql();
+  const cntRows = (await sql`
+    SELECT COUNT(*)::int AS c FROM portal_copilot_memories
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND active = TRUE
+  `) as Array<Record<string, any>>;
+  const activeCount = Number(cntRows[0]?.c || 0);
+  if (activeCount < MAX_MEMORIES_PER_ACTOR) return null;
+  const overflow = activeCount - MAX_MEMORIES_PER_ACTOR + 1;
+  const victims = (await sql`
+    SELECT id FROM portal_copilot_memories
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND active = TRUE
+      AND source = 'auto'
+    ORDER BY updated_at ASC, created_at ASC
+    LIMIT ${overflow}
+  `) as Array<Record<string, any>>;
+  if (victims.length < overflow) {
+    if (src === "auto" || victims.length === 0) {
+      return `You already have ${MAX_MEMORIES_PER_ACTOR} saved memories. Delete one in Memory Manager to add another.`;
+    }
+  }
+  for (const v of victims) {
+    await sql`
+      DELETE FROM portal_copilot_memories
+      WHERE id = ${v.id}::uuid
+        AND school_id = ${actor.schoolId}::uuid
+        AND actor_role = ${actor.role}
+        AND actor_local_id = ${actor.localId}
+    `;
+  }
+  return null;
+}
+
 export async function savePortalMemory(
   actor: PortalActor,
   opts: { category?: string; content: string; source?: string }
@@ -264,7 +310,7 @@ export async function savePortalMemory(
   const sql = getSql();
 
   const existing = (await sql`
-    SELECT id, source FROM portal_copilot_memories
+    SELECT id, source, active FROM portal_copilot_memories
     WHERE school_id = ${actor.schoolId}::uuid
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
@@ -273,6 +319,10 @@ export async function savePortalMemory(
   `) as Array<Record<string, any>>;
 
   if (existing.length) {
+    if (!Boolean(existing[0].active)) {
+      const slotErr = await ensurePortalActiveMemorySlot(actor, src);
+      if (slotErr) return { ok: false, error: slotErr };
+    }
     const newSrc = src === "manual" || src === "explicit" ? src : String(existing[0].source || src);
     const upd = (await sql`
       UPDATE portal_copilot_memories
@@ -283,38 +333,8 @@ export async function savePortalMemory(
     return { ok: true, deduped: true, memory: rowToMemory(upd[0]) };
   }
 
-  const cntRows = (await sql`
-    SELECT COUNT(*)::int AS c FROM portal_copilot_memories
-    WHERE school_id = ${actor.schoolId}::uuid
-      AND actor_role = ${actor.role}
-      AND actor_local_id = ${actor.localId}
-      AND active = TRUE
-  `) as Array<Record<string, any>>;
-  const activeCount = Number(cntRows[0]?.c || 0);
-  if (activeCount >= MAX_MEMORIES_PER_ACTOR) {
-    const overflow = activeCount - MAX_MEMORIES_PER_ACTOR + 1;
-    const victims = (await sql`
-      SELECT id FROM portal_copilot_memories
-      WHERE school_id = ${actor.schoolId}::uuid
-        AND actor_role = ${actor.role}
-        AND actor_local_id = ${actor.localId}
-        AND active = TRUE
-        AND source = 'auto'
-      ORDER BY updated_at ASC, created_at ASC
-      LIMIT ${overflow}
-    `) as Array<Record<string, any>>;
-    if (victims.length < overflow) {
-      if (src === "auto" || victims.length === 0) {
-        return {
-          ok: false,
-          error: `You already have ${MAX_MEMORIES_PER_ACTOR} saved memories. Delete one in Memory Manager to add another.`,
-        };
-      }
-    }
-    for (const v of victims) {
-      await sql`DELETE FROM portal_copilot_memories WHERE id = ${v.id}::uuid`;
-    }
-  }
+  const slotErr = await ensurePortalActiveMemorySlot(actor, src);
+  if (slotErr) return { ok: false, error: slotErr };
 
   const ins = (await sql`
     INSERT INTO portal_copilot_memories (school_id, actor_role, actor_local_id, category, content, source, active)
@@ -351,6 +371,10 @@ export async function updatePortalMemory(
   }
   const newCat = opts.category !== undefined ? normalizeCategory(opts.category) : normalizeCategory(rows[0].category);
   const newActive = opts.active !== undefined ? Boolean(opts.active) : Boolean(rows[0].active);
+  if (newActive && !Boolean(rows[0].active)) {
+    const slotErr = await ensurePortalActiveMemorySlot(actor, "manual");
+    if (slotErr) return { memory: null, error: slotErr };
+  }
   const newSrc = rows[0].source === "auto" ? "manual" : String(rows[0].source || "manual");
 
   const upd = (await sql`
@@ -423,7 +447,10 @@ export async function deletePortalMemory(
     for (const m of matched.slice(0, 5)) {
       await sql`
         DELETE FROM portal_copilot_memories
-        WHERE id = ${m.id}::uuid AND school_id = ${actor.schoolId}::uuid
+        WHERE id = ${m.id}::uuid
+          AND school_id = ${actor.schoolId}::uuid
+          AND actor_role = ${actor.role}
+          AND actor_local_id = ${actor.localId}
       `;
       deleted.push({ id: m.id, category: m.category, content: m.content });
     }
@@ -493,6 +520,9 @@ export async function mergePortalThreadWorkingState(
   return clean;
 }
 
+const MAX_UNDO_SNAPSHOTS_PER_ACTOR = 10;
+const MAX_UNDO_SNAPSHOT_BYTES = 2 * 1024 * 1024;
+
 export async function savePortalUndoSnapshot(
   actor: PortalActor,
   actionType: string,
@@ -500,8 +530,23 @@ export async function savePortalUndoSnapshot(
   ttlSec = 1800
 ): Promise<string> {
   await ensurePortalCopilotSchema();
+  const serialized = JSON.stringify(payload);
+  if (Buffer.byteLength(serialized, "utf8") > MAX_UNDO_SNAPSHOT_BYTES) {
+    throw new Error("Undo snapshot exceeds maximum allowed size (2 MB).");
+  }
   const sql = getSql();
   await sql`DELETE FROM portal_copilot_undo_snapshots WHERE expires_at <= NOW()`.catch(() => {});
+  await sql`
+    DELETE FROM portal_copilot_undo_snapshots
+    WHERE id IN (
+      SELECT id FROM portal_copilot_undo_snapshots
+      WHERE school_id = ${actor.schoolId}::uuid
+        AND actor_role = ${actor.role}
+        AND actor_local_id = ${actor.localId}
+      ORDER BY created_at DESC, id DESC
+      OFFSET ${MAX_UNDO_SNAPSHOTS_PER_ACTOR - 1}
+    )
+  `.catch(() => {});
   const sid = `usnap_${crypto.randomBytes(12).toString("hex")}`;
   const safeTtl = Math.max(-60, Math.min(86400, Number(ttlSec) || 1800));
   const expiresAt = new Date(Date.now() + safeTtl * 1000).toISOString();
@@ -513,7 +558,7 @@ export async function savePortalUndoSnapshot(
       ${actor.role},
       ${actor.localId},
       ${String(actionType || "").trim().slice(0, 80)},
-      ${JSON.stringify(payload)}::jsonb,
+      ${serialized}::jsonb,
       ${expiresAt}::timestamptz
     )
   `;

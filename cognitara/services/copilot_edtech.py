@@ -77,21 +77,33 @@ def tool_exam_item_doctor(
     # Compute top/bottom 27% quartile attempt IDs for discrimination index D = P_top - P_bottom
     top_ids = set()
     bottom_ids = set()
-    if completed_attempts >= 4:
+    if completed_attempts >= 5:
         q_size = max(1, round(completed_attempts * 0.27))
         bottom_ids = {int(r["id"]) for r in score_rows[:q_size]}
         top_ids = {int(r["id"]) for r in score_rows[-q_size:]}
 
     resp_by_q: Dict[int, List[Dict[str, Any]]] = {}
     if _table_exists(conn, "exam_question_responses"):
-        for rr in conn.execute(
-            """
-            SELECT attempt_id, question_id, user_answer, is_correct
-            FROM exam_question_responses
-            WHERE exam_id = ?
-            """,
-            (eid,),
-        ).fetchall():
+        if _table_exists(conn, "scores"):
+            resp_rows = conn.execute(
+                """
+                SELECT eqr.attempt_id, eqr.question_id, eqr.user_answer, eqr.is_correct
+                FROM exam_question_responses eqr
+                INNER JOIN scores s ON s.id = eqr.attempt_id
+                WHERE eqr.exam_id = ? AND s.exam_id = ? AND s.submitted = 1
+                """,
+                (eid, eid),
+            ).fetchall()
+        else:
+            resp_rows = conn.execute(
+                """
+                SELECT attempt_id, question_id, user_answer, is_correct
+                FROM exam_question_responses
+                WHERE exam_id = ?
+                """,
+                (eid,),
+            ).fetchall()
+        for rr in resp_rows:
             resp_by_q.setdefault(int(rr["question_id"]), []).append(dict(rr))
 
     items: List[Dict[str, Any]] = []
@@ -116,9 +128,9 @@ def tool_exam_item_doctor(
         acc_pct = round((correct_cnt / att_cnt) * 100.0, 1)
         acc_values.append(acc_pct)
 
-        # Discrimination index D = P_top - P_bottom
+        # Discrimination index D = P_top - P_bottom (only when >= 5 completed attempts)
         disc_index: Optional[float] = None
-        if top_ids and bottom_ids:
+        if not low_sample and top_ids and bottom_ids:
             top_r = [r for r in resps if int(r.get("attempt_id") or 0) in top_ids]
             bot_r = [r for r in resps if int(r.get("attempt_id") or 0) in bottom_ids]
             if top_r and bot_r:
@@ -133,23 +145,22 @@ def tool_exam_item_doctor(
             if ch in dist:
                 dist[ch] += 1
 
-        # Dead distractors: non-empty wrong option selected 0 times (only flagged when sample >= 5)
+        # Psychometric flags only fire when sample >= 5 (prevents false positives on tiny quizzes)
         dead_distractors: List[str] = []
+        flags: List[str] = []
         if not low_sample and att_cnt >= 5:
             for letter, opt in (("A", o1), ("B", o2), ("C", o3), ("D", o4)):
                 if opt.strip() and letter != ans_letter and dist[letter] == 0:
                     dead_distractors.append(letter)
-
-        flags: List[str] = []
-        if acc_pct < 25.0 or (disc_index is not None and disc_index < 0):
-            flags.append("broken_or_miskeyed")
-            broken_cnt += 1
-        if acc_pct > 95.0:
-            flags.append("giveaway")
-            giveaway_cnt += 1
-        if dead_distractors:
-            flags.append("dead_distractor")
-            dead_cnt += 1
+            if acc_pct < 25.0 or (disc_index is not None and disc_index < 0):
+                flags.append("broken_or_miskeyed")
+                broken_cnt += 1
+            if acc_pct > 95.0:
+                flags.append("giveaway")
+                giveaway_cnt += 1
+            if dead_distractors:
+                flags.append("dead_distractor")
+                dead_cnt += 1
 
         items.append(
             {
@@ -365,8 +376,8 @@ def tool_get_ce_exam_summary(
     row = None
     if p.get("ce_exam_id"):
         row = conn.execute("SELECT * FROM ce_exams WHERE id = ?", (int(p["ce_exam_id"]),)).fetchone()
-    elif p.get("exam_name"):
-        en = str(p["exam_name"]).strip()
+    elif p.get("ce_exam_name") or p.get("exam_name"):
+        en = str(p.get("ce_exam_name") or p.get("exam_name") or "").strip()
         row = conn.execute(
             "SELECT * FROM ce_exams WHERE lower(name) = lower(?) OR lower(name) LIKE lower(?) LIMIT 1",
             (en, f"%{en}%"),

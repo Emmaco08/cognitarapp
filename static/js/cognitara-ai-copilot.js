@@ -1,7 +1,7 @@
 /* ==========================================================================
    CogniTara Global Agentic Copilot v5 (Offline Studio - All Admin & Teacher Pages)
    --------------------------------------------------------------------------
-   - Gemini-inspired calm monochrome companion pane with living ambient aurora,
+   - Editorial calm monochrome companion pane with living ambient aurora,
      server-persisted Chat History drawer, personalized actor profile,
      multimodal photo/file upload (PDF, DOCX, XLSX, CSV, TXT) for question
      extraction & Vision Q&A, progressive soft-edge streaming reveal, curved-arrow
@@ -212,7 +212,8 @@
       maths.push(m);
       return "\u0000MATH" + idx + "\u0000";
     });
-    // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management"
+    // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management" or "[Exam Control] (/admin/exams-management)"
+    s = s.replace(/\[([^\]\n]{1,120})\]\s+\((\/[A-Za-z0-9_\-\/?=&.%#]+)\)/g, "[$1]($2)");
     s = s.replace(/\[([^\]\n]{1,120})\]\s+(\/[A-Za-z0-9_\-\/?=&.%#]+)/g, "[$1]($2)");
     var links = [];
     s = s.replace(/\[([^\]\n]{1,120})\]\(([^)\s\n]+)\)/g, function (_, rawLabel, rawHref) {
@@ -2442,11 +2443,12 @@
   function openPrintableExamWindow(card, includeAnswers) {
     if (!card) return;
     var html = buildPrintableExamHtml(card, Boolean(includeAnswers));
-    var win = window.open("", "_blank", "noopener,noreferrer");
+    var win = window.open("", "_blank");
     if (!win) {
       showToast("Pop-up blocked. Allow pop-ups to print this exam paper.", "bad");
       return;
     }
+    try { win.opener = null; } catch (e) {}
     try {
       win.document.open();
       win.document.write(html);
@@ -2498,7 +2500,7 @@
     }).join("");
   }
 
-  /* ---- Gemini 2-Mode Follow-Ups (Rendered ABOVE Toolbar, Max 2, Hidden While Card Pending) ---- */
+  /* ---- 2-Mode Follow-Ups (Rendered ABOVE Toolbar, Max 2, Hidden While Card Pending) ---- */
   function renderFollowupsAboveToolbarHtml(t, isLast) {
     if (!isLast || hasPendingInteractiveCard(t)) return "";
     var postList = Array.isArray(t.post_followups) && t.post_followups.length ? t.post_followups : null;
@@ -2543,7 +2545,7 @@
     return html.join("");
   }
 
-  /* ---- Gemini Reply Action Toolbar (Obvious Active Thumbs Pill) ---- */
+  /* ---- Reply Action Toolbar (Obvious Active Thumbs Pill) ---- */
   function renderToolbarHtml(t) {
     if (t.status !== "ready" || !t.reply_markdown) return "";
     var hasTable = Boolean(extractMarkdownTablesCsv(t.reply_markdown));

@@ -11,8 +11,8 @@ import {
   sanitizeCopilotMarkdown,
   shouldIncludeExplanations,
 } from "../lib/copilot-agent-prompt";
-import { sanitizeRelayedMemoryContext, scrubMemoryContent } from "../lib/copilot-memory";
-import { buildPostConfirmFollowups, CopilotInputCardError } from "../lib/copilot-tools-v2";
+import { normalizeCategory, sanitizeRelayedMemoryContext, scrubMemoryContent } from "../lib/copilot-memory";
+import { buildPostConfirmFollowups, CopilotInputCardError, shuffleOptionsPreservingAnswer } from "../lib/copilot-tools-v2";
 import { buildPortalVisualBlocksFromObservations, computePortalExamItemDoctor } from "../lib/copilot-edtech";
 import { buildDeterministicWelcome } from "../lib/copilot-welcome";
 
@@ -293,10 +293,82 @@ function testEdtechDoctorAndVisualBlocks() {
   assert.ok(combined.includes("doctor") || combined.includes("remark") || combined.includes("marking scheme"));
 }
 
+function testReviewFixRegressions() {
+  // 1. Letter-keyed shuffle_options preserves correct answer slot
+  for (let i = 0; i < 15; i++) {
+    const res = shuffleOptionsPreservingAnswer({
+      option1: "Hydrogen",
+      option2: "Helium",
+      option3: "Lithium",
+      option4: "Carbon",
+      answer: "B",
+    });
+    assert.equal(res.changed, true);
+    const idx = ["A", "B", "C", "D"].indexOf(res.answer);
+    assert.ok(idx >= 0, `Expected letter answer A-D, got ${res.answer}`);
+    const slots = [res.option1, res.option2, res.option3, res.option4];
+    assert.equal(slots[idx], "Helium", `Shuffled letter ${res.answer} pointed to ${slots[idx]} instead of Helium`);
+  }
+
+  // 2. optionN-keyed shuffle_options preserves correct answer slot
+  const resOpt = shuffleOptionsPreservingAnswer({
+    option1: "Alpha",
+    option2: "Beta",
+    option3: "Gamma",
+    option4: "Delta",
+    answer: "option3",
+  });
+  const optNum = Number(resOpt.answer.replace(/^option/i, ""));
+  assert.ok(optNum >= 1 && optNum <= 4);
+  assert.equal([resOpt.option1, resOpt.option2, resOpt.option3, resOpt.option4][optNum - 1], "Gamma");
+
+  // 3. Text-keyed shuffle_options keeps text answer intact
+  const resTxt = shuffleOptionsPreservingAnswer({
+    option1: "H2O",
+    option2: "CO2",
+    option3: "NaCl",
+    option4: "O2",
+    answer: "CO2",
+  });
+  assert.equal(resTxt.answer, "CO2");
+  assert.ok([resTxt.option1, resTxt.option2, resTxt.option3, resTxt.option4].includes("CO2"));
+
+  // 4. Low-sample Item Doctor (< 5 attempts) must NOT emit broken_or_miskeyed, giveaway, or dead_distractor
+  const lowStrict = computePortalExamItemDoctor({
+    examId: 99,
+    examName: "Two Attempt Quiz",
+    examClass: "Grade 11",
+    questions: [
+      { local_id: 1, question: "Q1", option1: "A1", option2: "B1", option3: "C1", option4: "D1", answer: "A1" },
+      { local_id: 2, question: "Q2", option1: "A2", option2: "B2", option3: "C2", option4: "D2", answer: "A2" },
+    ],
+    attempts: [
+      { id: "a1", percentage: 50, answers_json: { "1": "A1", "2": "B2" } },
+      { id: "a2", percentage: 50, answers_json: { "1": "A1", "2": "B2" } },
+    ],
+  });
+  assert.equal(lowStrict.low_sample, true);
+  assert.equal((lowStrict.summary as any).broken_items, 0);
+  assert.equal((lowStrict.summary as any).giveaway_items, 0);
+  assert.equal((lowStrict.summary as any).dead_distractor_items, 0);
+  for (const it of lowStrict.items as Array<Record<string, any>>) {
+    assert.equal(it.discrimination_index, null);
+    assert.deepEqual(it.flags, []);
+  }
+
+  // 5. Category aliases and HTML dash entity scrubbing
+  assert.equal(normalizeCategory("tone_format"), "tone");
+  assert.equal(normalizeCategory("teaching_profile"), "curriculum");
+  const entText = `Keep answers short &${"mdash"}; never long &${"ndash"}; please`;
+  const sc = scrubMemoryContent(entText);
+  assert.ok(sc.cleaned && !sc.cleaned.includes(`&${"mdash"};`) && !sc.cleaned.includes(`&${"ndash"};`));
+}
+
 testSanitizerAndLinks();
 testSchemasAndRoutes();
 testExplanationsDefaultAndPendingSuppression();
 testMemoryScrubberAndPromptInjection();
 testPostConfirmFollowupsAndInputCard();
 testEdtechDoctorAndVisualBlocks();
+testReviewFixRegressions();
 console.log("EVAL_COPILOT_V216_CORE_OK");
