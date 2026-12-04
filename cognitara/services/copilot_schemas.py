@@ -679,8 +679,9 @@ def _finish_response_schema() -> Dict[str, Any]:
     return {
         "name": "finish_response",
         "description": (
-            "Deliver the final polished response to the user with clean Markdown, an optional short closing question, "
-            "and 2 to 3 crisp, role-safe follow-up suggestions."
+            "Deliver the final polished response to the user with clean Markdown, a concise descriptive 3-6 word chat title, "
+            "and strictly 1 or 2 genuinely contextual follow-ups in Gemini's exact 2 modes ('cards' with 2 next explorations, "
+            "or 'yes_no' with 1 closing question and 1 short affirmative pill)."
         ),
         "parameters": {
             "type": "object",
@@ -689,17 +690,33 @@ def _finish_response_schema() -> Dict[str, Any]:
                     "type": "string",
                     "description": "Clear, concise Markdown reply (supports $KaTeX$ and compact tables; no long dashes; no internal tool names).",
                 },
+                "thread_title": {
+                    "type": "string",
+                    "description": "Concise 3 to 6 word descriptive title summarizing the overall conversation topic (never verbatim 'hi' or filler).",
+                },
+                "followup_mode": {
+                    "type": "string",
+                    "enum": ["cards", "yes_no", "none"],
+                    "description": "'cards' for 2 distinct contextual explorations, 'yes_no' for 1 closing question + single Yes/action pill, or 'none'.",
+                },
                 "closing_question": {
                     "type": "string",
-                    "description": "Optional short conversational next-step question.",
+                    "description": "Used ONLY when followup_mode is 'yes_no': one crisp conversational next-step question.",
                 },
                 "followups": {
                     "type": "array",
-                    "items": {"type": "string"},
-                    "description": "2 to 3 short, specific, clickable next-step prompts permitted for this user's role.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {"type": "string", "description": "Short button/card text (e.g. 'Yes' for yes_no mode, or a concise exploration prompt for cards mode)."},
+                            "prompt": {"type": "string", "description": "Concrete self-contained prompt sent when clicked."},
+                        },
+                        "required": ["label", "prompt"],
+                    },
+                    "description": "Strictly 1 item for 'yes_no' mode or 2 items for 'cards' mode, derived strictly from what the user just asked and permitted for their role.",
                 },
             },
-            "required": ["reply_markdown", "followups"],
+            "required": ["reply_markdown", "followup_mode", "followups"],
         },
     }
 
@@ -773,18 +790,213 @@ _ADMIN_ONLY_FOLLOWUP_RE = re.compile(
     re.IGNORECASE,
 )
 _VENDOR_CLEAN_RE = re.compile(
-    r"\b(?:NVIDIA(?:\s*NIM)?|Google\s+Gemini|Gemini\s+\d[\d.]*|OpenRouter|Groq|OpenAI|Meta\s+Llama|Nemotron)\b",
+    r"\b(?:NVIDIA(?:\s*NIM)?|Google\s+Gemini|Gemini(?:\s+\d[\d.]*)?|OpenRouter|Groq|OpenAI|Meta\s+Llama|Nemotron)\b",
     re.IGNORECASE,
 )
 
+ALLOWED_FEEDBACK_REASONS: Tuple[str, ...] = (
+    "wrong_answer",
+    "ignored_instructions",
+    "forgot_context",
+    "tool_action_issue",
+    "incomplete",
+    "formatting_math",
+)
 
-def _clean_followup_label(raw: str) -> str:
+_GENERIC_TITLE_RE = re.compile(
+    r"^(?:new\s+conversation|new\s+chat|general\s+conversation|hi+|hey+|hello+|yo+|sup|good\s+(?:morning|afternoon|evening)|greetings|test(?:ing)?|help|copilot)[!.,?\s]*$",
+    re.IGNORECASE,
+)
+_LEADING_POLITE_RE = re.compile(
+    r"^(?:hi+|hey+|hello+|please|pls|kindly|can\s+you|could\s+you|would\s+you|i\s+want\s+(?:you\s+)?to|help\s+me(?:\s+to)?)\b[,:\s-]*",
+    re.IGNORECASE,
+)
+_CLOSING_Q_LEAD_RE = re.compile(
+    r"^(?:would\s+you\s+like(?:\s+me)?\s+to|want(?:\s+me)?\s+to|do\s+you\s+want(?:\s+me)?\s+to|should\s+i|shall\s+i)\s+",
+    re.IGNORECASE,
+)
+_ANAPHORIC_EXAM_RE = re.compile(
+    r"\b(?:the\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:told\s+you\s+to\s+create|created|made|set\s+up|asked\s+(?:you\s+)?to\s+create)|"
+    r"(?:recently|newly|just)\s+created\s+exam|that\s+(?:new\s+)?exam|this\s+(?:new\s+)?exam|"
+    r"the\s+new\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:created|made)|"
+    r"(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+(?:into|to|in)\s+it\b|"
+    r"(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+there\b)",
+    re.IGNORECASE,
+)
+_EXPLICIT_NEW_EXAM_RE = re.compile(
+    r"\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+exam\b|\bto\s+(?:a\s+)?new\s+exam\b",
+    re.IGNORECASE,
+)
+_NEW_EXAM_NAME_RE = re.compile(
+    r"\b(?:create|make|start)\s+(?:a\s+)?new\s+exam\s+(?:called|named|titled)\s+['\"]?([^'\",.!?\n]{2,80})",
+    re.IGNORECASE,
+)
+_HISTORY_CREATED_EXAM_RE = re.compile(
+    r"Created\s+exam\s+['\"]([^'\"]{2,90})['\"](?:\s*\(ID\s*#?(\d+))?",
+    re.IGNORECASE,
+)
+_HISTORY_DUPLICATED_EXAM_RE = re.compile(
+    r"Duplicated\s+exam[^'\"]*['\"]([^'\"]{2,90})['\"](?:\s*\(ID\s*#?(\d+))?",
+    re.IGNORECASE,
+)
+_SECRET_PATTERNS: Tuple[Tuple[re.Pattern, str], ...] = (
+    (re.compile(r"data:[a-zA-Z0-9/+.-]+;base64,[A-Za-z0-9+/=\s]{16,}", re.IGNORECASE), "[attachment-redacted]"),
+    (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE), "Bearer [redacted]"),
+    (re.compile(r"\b(?:sk-or-v1-|sk-|gsk_|nvapi-|AIza)[A-Za-z0-9._-]{8,}"), "[key-redacted]"),
+    (re.compile(r"\b(password|passwd|pwd|secret|api_key|token)\s*[:=]\s*['\"]?[^\s'\",;]{4,}['\"]?", re.IGNORECASE), r"\1=[redacted]"),
+)
+
+
+def _clean_followup_label(raw: str, max_len: int = 84) -> str:
     s = str(raw or "").strip()
     s = _VENDOR_CLEAN_RE.sub("CogniTara", s)
     s = s.replace("\u2014", " - ").replace("\u2013", "-")
-    s = re.sub(r"^[\-\*\u2022\u21b3>\s]+", "", s)
+    s = re.sub(r"^[\-\*\u2022\u21b3\u21aa>\s]+", "", s)
     s = re.sub(r"\s+", " ", s).strip()
-    return s[:84]
+    return s[:max_len]
+
+
+def _prompt_from_closing_question(closing_q: str) -> str:
+    base = _clean_followup_label(closing_q, max_len=160).rstrip("?").strip()
+    if not base:
+        return "Yes, please proceed"
+    stripped = _CLOSING_Q_LEAD_RE.sub("", base).strip()
+    if stripped and len(stripped) >= 4:
+        return stripped[0].upper() + stripped[1:]
+    return f"Yes, {base}"
+
+
+def normalize_followups_v2(
+    *,
+    role: str,
+    followup_mode: str = "",
+    closing_question: str = "",
+    raw_followups: Any = None,
+    context_hint: str = "",
+    page_context: Optional[Dict[str, Any]] = None,
+    tool_trace: Optional[Sequence[Dict[str, Any]]] = None,
+    staged_actions: Optional[Sequence[Dict[str, Any]]] = None,
+    denied_attempts: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Normalize follow-ups into Gemini's exact 2 modes (max 2 items, zero unrelated hardcoded filler):
+      - 'cards': 2 side-by-side exploration cards under 'To explore this further:' (closing_question cleared)
+      - 'yes_no': 1 closing question + 1 right-aligned affirmative pill (label + concrete prompt)
+      - 'none': no follow-up block
+    """
+    is_admin = role == "admin"
+    mode_in = str(followup_mode or "").strip().lower()
+    if mode_in not in ("cards", "yes_no", "none", ""):
+        mode_in = ""
+    cq = _clean_followup_label(closing_question, max_len=180)
+    if cq and not is_admin and _ADMIN_ONLY_FOLLOWUP_RE.search(cq):
+        cq = ""
+
+    parsed: List[Dict[str, str]] = []
+    seen = set()
+
+    def _push(label_raw: str, prompt_raw: str = "") -> None:
+        lbl = _clean_followup_label(label_raw, max_len=84)
+        prm = _clean_followup_label(prompt_raw or label_raw, max_len=180)
+        if not lbl or len(lbl) < 2:
+            return
+        if not is_admin and (_ADMIN_ONLY_FOLLOWUP_RE.search(lbl) or _ADMIN_ONLY_FOLLOWUP_RE.search(prm)):
+            return
+        key = lbl.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        parsed.append({"label": lbl, "prompt": prm or lbl})
+
+    if isinstance(raw_followups, (list, tuple)):
+        for item in raw_followups:
+            if isinstance(item, dict):
+                _push(str(item.get("label") or item.get("text") or item.get("prompt") or ""), str(item.get("prompt") or item.get("label") or ""))
+            else:
+                _push(str(item or ""))
+            if len(parsed) >= 2:
+                break
+
+    if mode_in == "none":
+        return {"followup_mode": "none", "closing_question": "", "followups": []}
+
+    # Mode B: explicit yes_no or 1 closing question with <= 1 follow-up
+    if mode_in == "yes_no" or (mode_in == "" and cq and len(parsed) <= 1):
+        if cq:
+            if parsed:
+                first = parsed[0]
+                lbl = first["label"] if len(first["label"]) <= 28 else "Yes"
+                prm = first["prompt"]
+                if prm.lower() in ("yes", "yes please", "sure", "ok", "okay"):
+                    prm = _prompt_from_closing_question(cq)
+                return {"followup_mode": "yes_no", "closing_question": cq, "followups": [{"label": lbl, "prompt": prm}]}
+            return {
+                "followup_mode": "yes_no",
+                "closing_question": cq,
+                "followups": [{"label": "Yes", "prompt": _prompt_from_closing_question(cq)}],
+            }
+
+    # Mode A: model supplied 2 valid follow-ups -> cards mode (strictly max 2, clear closing_question)
+    if len(parsed) >= 2:
+        return {"followup_mode": "cards", "closing_question": "", "followups": parsed[:2]}
+
+    # Model supplied 1 valid follow-up without closing_question
+    tools_used = {str(t.get("tool") or "") for t in (tool_trace or []) if isinstance(t, dict)}
+    actions_staged = {str(a.get("action_type") or "") for a in (staged_actions or []) if isinstance(a, dict)}
+    hint = str(context_hint or "").strip().lower()
+    if len(parsed) == 1 and not (tools_used or actions_staged or denied_attempts or hint in ("upload", "generated", "rbac_refusal")):
+        if cq:
+            return {"followup_mode": "yes_no", "closing_question": cq, "followups": [parsed[0]]}
+        return {"followup_mode": "cards", "closing_question": "", "followups": [parsed[0]]}
+
+    # Deterministic strictly topic-matched fallback ONLY when AI supplied 0 follow-ups (or 1 on a school tool turn)
+    exam_name = str((page_context or {}).get("exam_name") or "").strip()
+
+    fallback_pairs: List[str] = []
+    if hint == "upload":
+        fallback_pairs = ["Check answers for accuracy", "Add explanations to these questions"]
+    elif hint == "generated":
+        fallback_pairs = ["Make these questions harder", "Generate 5 more on this topic"]
+    elif denied_attempts or hint == "rbac_refusal":
+        fallback_pairs = ["Show my exams and status", "Find at-risk students in my classes"]
+    elif actions_staged & {"bulk_toggle_exams", "toggle_exam_active", "create_exam", "duplicate_exam"}:
+        fallback_pairs = ["Run pre-exam readiness check", "Check live exam attempts"]
+    elif actions_staged & {"pause_or_resume_attempt", "extend_attempt_time", "reset_attempt_warnings", "approve_resume_request", "force_submit_attempt"}:
+        fallback_pairs = ["Check remaining live attempts", "Show recent integrity warnings"]
+    elif "get_live_attempts" in tools_used or "get_warning_logs" in tools_used:
+        fallback_pairs = ["Show recent integrity warnings", "Check my active exams"]
+    elif "get_exam_item_difficulty" in tools_used or "get_exam_results_summary" in tools_used:
+        fallback_pairs = [
+            "Find at-risk students",
+            f"Audit answers in {exam_name}" if exam_name else "Compare class performance",
+        ]
+    elif "get_exam_readiness_audit" in tools_used:
+        fallback_pairs = ["Audit answer keys for this exam", "Generate 5 practice questions on this topic"]
+    elif "get_daily_briefing" in tools_used or "get_school_overview" in tools_used:
+        fallback_pairs = (
+            ["Review pending student approvals", "Find at-risk students"]
+            if is_admin
+            else ["Find at-risk students in my classes", "Check live exam attempts"]
+        )
+    elif "get_at_risk_students" in tools_used or "get_student_progression" in tools_used:
+        fallback_pairs = ["Compare class averages", "Generate 5 revision questions"]
+    elif hint == "general" and not tools_used and not actions_staged:
+        return {"followup_mode": "none", "closing_question": "", "followups": []}
+    elif tools_used or actions_staged:
+        fallback_pairs = (
+            ["Show pending student approvals", "Compare all classes"]
+            if is_admin
+            else ["Show my exams and status", "Check live exam attempts"]
+        )
+
+    for c in fallback_pairs:
+        _push(c)
+        if len(parsed) >= 2:
+            break
+
+    if not parsed:
+        return {"followup_mode": "none", "closing_question": "", "followups": []}
+    return {"followup_mode": "cards", "closing_question": "", "followups": parsed[:2]}
 
 
 def ensure_followups(
@@ -794,114 +1006,216 @@ def ensure_followups(
     staged_actions: Optional[Sequence[Dict[str, Any]]] = None,
     denied_attempts: Optional[Sequence[Dict[str, Any]]] = None,
     reply_markdown: str = "",
-    model_followups: Optional[Sequence[str]] = None,
+    model_followups: Optional[Sequence[Any]] = None,
+    context_hint: str = "",
 ) -> List[str]:
-    """Guarantee 2 to 3 crisp, role-safe, context-aware Gemini-style follow-up suggestions."""
-    is_admin = role == "admin"
-    out: List[str] = []
-    seen = set()
+    """Backwards-compatible wrapper returning max 2 role-safe follow-up prompt strings."""
+    res = normalize_followups_v2(
+        role=role,
+        raw_followups=list(model_followups or []),
+        context_hint=context_hint,
+        page_context=page_context,
+        tool_trace=tool_trace,
+        staged_actions=staged_actions,
+        denied_attempts=denied_attempts,
+    )
+    return [f["label"] for f in res["followups"]][:2]
 
-    def _add(item: str) -> None:
-        cleaned = _clean_followup_label(item)
-        if not cleaned or len(cleaned) < 4:
-            return
-        if not is_admin and _ADMIN_ONLY_FOLLOWUP_RE.search(cleaned):
-            return
-        key = cleaned.lower()
-        if key in seen:
-            return
-        seen.add(key)
-        out.append(cleaned)
 
-    for raw in model_followups or []:
-        _add(str(raw))
-        if len(out) >= 3:
-            return out[:3]
+def is_generic_thread_title(title: str) -> bool:
+    """Return True if a thread title is blank, default, or a bare greeting that should auto-upgrade."""
+    s = str(title or "").strip()
+    if not s or len(s) <= 2:
+        return True
+    return bool(_GENERIC_TITLE_RE.match(s))
 
-    tools_used = {str(t.get("tool") or "") for t in (tool_trace or []) if isinstance(t, dict)}
-    actions_staged = {str(a.get("action_type") or "") for a in (staged_actions or []) if isinstance(a, dict)}
+
+def normalize_thread_title(raw_title: str, fallback_prompt: str = "") -> str:
+    """Produce a clean, descriptive 3-60 char chat history title with zero vendor names or long dashes."""
+    s = str(raw_title or "").strip().strip('"\'`')
+    s = _VENDOR_CLEAN_RE.sub("CogniTara", s)
+    s = s.replace("\u2014", " - ").replace("\u2013", "-")
+    s = re.sub(r"[\r\n\t]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"[.!?;:,]+$", "", s).strip()
+    if s and not is_generic_thread_title(s):
+        return s[:60]
+
+    fb = str(fallback_prompt or "").strip()
+    fb = _VENDOR_CLEAN_RE.sub("CogniTara", fb)
+    fb = fb.replace("\u2014", " - ").replace("\u2013", "-")
+    fb = re.sub(r"[\r\n\t]+", " ", fb)
+    fb = re.sub(r"\s+", " ", fb).strip()
+    if not fb or is_generic_thread_title(fb):
+        return "General conversation"
+    stripped = _LEADING_POLITE_RE.sub("", fb).strip()
+    cand = stripped if len(stripped) >= 4 else fb
+    cand = re.sub(r"[.!?;:,]+$", "", cand).strip()
+    if not cand or is_generic_thread_title(cand):
+        return "General conversation"
+    cand = cand[0].upper() + cand[1:]
+    if len(cand) > 56:
+        cand = cand[:53].rsplit(" ", 1)[0].strip() + "..."
+    return cand[:60]
+
+
+def _pick_exam_result(exam: Dict[str, Any]) -> Dict[str, Any]:
+    secs = exam.get("sections") if isinstance(exam.get("sections"), list) else []
+    first_sec = secs[0] if secs and isinstance(secs[0], dict) else {}
+    sec_id = first_sec.get("id")
+    try:
+        sec_id_int = int(sec_id) if sec_id is not None else None
+    except (TypeError, ValueError):
+        sec_id_int = None
+    return {
+        "mode": "existing",
+        "exam_id": int(exam["id"]),
+        "exam_name": str(exam.get("name") or "").strip(),
+        "section_id": sec_id_int,
+        "section_name": str(first_sec.get("name") or "Section A").strip(),
+        "requested_new_name": "",
+    }
+
+
+def resolve_target_exam_from_context(
+    prompt: str,
+    history: Optional[Sequence[Dict[str, Any]]] = None,
+    accessible_exams: Optional[Sequence[Dict[str, Any]]] = None,
+    page_context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Resolve which exam/section an uploaded file or generated question batch should target:
+      1. Explicit new exam request ('create a new exam called X') -> mode='new'
+      2. Explicit exam name or ID mentioned in prompt -> matched against accessible_exams
+      3. Anaphoric reference ('the exam i just told you to create', 'that exam', 'into it') ->
+         resolved from recent history created/duplicated exam or most recently created accessible exam
+      4. Active exam page context (page_context.exam_id)
+    """
+    clean_prompt = str(prompt or "").strip()
+    p_low = clean_prompt.lower()
+    exams = [e for e in (accessible_exams or []) if isinstance(e, dict) and e.get("id") is not None]
+    by_id: Dict[int, Dict[str, Any]] = {}
+    for e in exams:
+        try:
+            by_id[int(e["id"])] = e
+        except (TypeError, ValueError):
+            pass
+
+    def _find_by_name(text_low: str) -> Optional[Dict[str, Any]]:
+        best = None
+        best_len = 0
+        for e in exams:
+            ename = str(e.get("name") or "").strip()
+            el = ename.lower()
+            if len(el) >= 3 and el in text_low and len(el) > best_len:
+                best = e
+                best_len = len(el)
+        if best:
+            return best
+        # Token overlap fallback for partial exam names (e.g. 'cognitara' matching 'CogniTara Entrance Exam')
+        words = [w for w in re.findall(r"[a-z0-9]{4,}", text_low) if w not in ("exam", "quiz", "test", "questions", "question", "these", "this", "that", "from", "into", "create", "created", "just", "told", "please", "section", "paper", "upload", "image", "photo", "file")]
+        if words:
+            for e in exams:
+                el = str(e.get("name") or "").lower()
+                if any(w in el for w in words):
+                    return e
+        return None
+
+    # 1. Explicit request to create a brand-new exam (guard against 'the exam i just told you to create')
+    if not _ANAPHORIC_EXAM_RE.search(clean_prompt) and _EXPLICIT_NEW_EXAM_RE.search(clean_prompt):
+        nm = _NEW_EXAM_NAME_RE.search(clean_prompt)
+        req_name = ""
+        if nm:
+            req_name = re.sub(r"\s+(?:and\s+add|with\s+these|for\s+my).*$", "", nm.group(1), flags=re.IGNORECASE).strip()
+        return {
+            "mode": "new",
+            "exam_id": None,
+            "exam_name": "",
+            "section_id": None,
+            "section_name": "Section A",
+            "requested_new_name": req_name[:90],
+        }
+
+    # 2. Explicit exam ID or name in prompt
+    id_match = re.search(r"\bexam\s*#?(\d+)\b", clean_prompt, re.IGNORECASE)
+    if id_match:
+        try:
+            eid = int(id_match.group(1))
+            if eid in by_id:
+                return _pick_exam_result(by_id[eid])
+        except (TypeError, ValueError):
+            pass
+
+    if not _ANAPHORIC_EXAM_RE.search(clean_prompt):
+        direct = _find_by_name(p_low)
+        if direct:
+            return _pick_exam_result(direct)
+
+    # 3. Anaphoric reference OR history scan for recently created/discussed exam
+    hist_list = list(history or [])
+    if _ANAPHORIC_EXAM_RE.search(clean_prompt) or hist_list:
+        for msg in reversed(hist_list[-12:]):
+            content = str((msg or {}).get("content") or "")
+            if not content:
+                continue
+            for pat in (_HISTORY_CREATED_EXAM_RE, _HISTORY_DUPLICATED_EXAM_RE):
+                m = pat.search(content)
+                if m:
+                    h_name = m.group(1).strip()
+                    h_id = m.group(2)
+                    if h_id:
+                        try:
+                            if int(h_id) in by_id:
+                                return _pick_exam_result(by_id[int(h_id)])
+                        except (TypeError, ValueError):
+                            pass
+                    matched = _find_by_name(h_name.lower())
+                    if matched:
+                        return _pick_exam_result(matched)
+            if _ANAPHORIC_EXAM_RE.search(clean_prompt):
+                matched_hist = _find_by_name(content.lower())
+                if matched_hist:
+                    return _pick_exam_result(matched_hist)
+
+        if _ANAPHORIC_EXAM_RE.search(clean_prompt) and exams:
+            newest = max(exams, key=lambda e: int(e.get("id") or 0))
+            return _pick_exam_result(newest)
+
+    # 4. Page context active exam
     ctx = page_context or {}
-    exam_name = str(ctx.get("exam_name") or "").strip()
+    if ctx.get("exam_id") is not None:
+        try:
+            peid = int(ctx["exam_id"])
+            if peid in by_id:
+                res = _pick_exam_result(by_id[peid])
+                if ctx.get("section_id") is not None:
+                    res["section_id"] = int(ctx["section_id"])
+                if ctx.get("section_name"):
+                    res["section_name"] = str(ctx["section_name"]).strip()
+                return res
+        except (TypeError, ValueError):
+            pass
 
-    candidates: List[str] = []
-    if denied_attempts:
-        candidates.extend([
-            "Give me my daily briefing",
-            "Show my exams and status",
-            "Find at-risk students in my classes",
-        ])
-    if actions_staged & {"bulk_toggle_exams", "toggle_exam_active", "create_exam", "duplicate_exam"}:
-        candidates.extend([
-            "Run pre-exam readiness check",
-            "Check live exam attempts",
-            "Compare my class averages",
-        ])
-    if actions_staged & {"pause_or_resume_attempt", "extend_attempt_time", "reset_attempt_warnings", "approve_resume_request", "force_submit_attempt"}:
-        candidates.extend([
-            "Check remaining live attempts",
-            "Show recent integrity warnings",
-            "Give me my daily briefing",
-        ])
-    if "get_live_attempts" in tools_used or "get_warning_logs" in tools_used:
-        candidates.extend([
-            "Show recent integrity warnings",
-            "Check my active exams",
-            "Run pre-exam readiness check",
-        ])
-    if "get_exam_item_difficulty" in tools_used or "get_exam_results_summary" in tools_used:
-        candidates.extend([
-            "Find at-risk students",
-            "Compare class performance",
-            f"Audit answers in {exam_name}" if exam_name else "Show hardest questions across my exams",
-        ])
-    if "get_exam_readiness_audit" in tools_used:
-        candidates.extend([
-            "Audit answer keys for this exam",
-            "Generate 5 practice questions on this topic",
-            "Check live exam attempts",
-        ])
-    if "get_daily_briefing" in tools_used or "get_school_overview" in tools_used:
-        if is_admin:
-            candidates.extend([
-                "Review pending student approvals",
-                "Find at-risk students",
-                "Compare all classes",
-            ])
-        else:
-            candidates.extend([
-                "Find at-risk students in my classes",
-                "Check live exam attempts",
-                "Compare my classes",
-            ])
-    if "get_at_risk_students" in tools_used or "get_student_progression" in tools_used:
-        candidates.extend([
-            "Compare class averages",
-            "Show the hardest exam questions",
-            "Generate 5 revision questions",
-        ])
+    return {
+        "mode": "unspecified",
+        "exam_id": None,
+        "exam_name": "",
+        "section_id": None,
+        "section_name": "Section A",
+        "requested_new_name": "",
+    }
 
-    # General role-safe defaults
-    if is_admin:
-        candidates.extend([
-            "Give me today's school briefing",
-            "Show pending student approvals",
-            "Compare all classes",
-            "Check live exam attempts",
-        ])
-    else:
-        candidates.extend([
-            "Give me my daily briefing",
-            "Show my exams and status",
-            "Check live exam attempts",
-            "Find at-risk students in my classes",
-        ])
 
-    for c in candidates:
-        _add(c)
-        if len(out) >= 3:
-            break
-
-    return out[:3]
+def sanitize_feedback_text(raw: str, max_len: int = 1200) -> str:
+    """Strip base64 blobs, auth tokens, API keys, passwords, and banned long dashes before HQ feedback storage."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    for pat, repl in _SECRET_PATTERNS:
+        s = pat.sub(repl, s)
+    s = _VENDOR_CLEAN_RE.sub("CogniTara", s)
+    s = s.replace("\u2014", " - ").replace("\u2013", "-")
+    return s[:max(1, int(max_len))].strip()
 
 
 _TEACHER_ADMIN_ONLY_RULES: List[Tuple[re.Pattern, str]] = [

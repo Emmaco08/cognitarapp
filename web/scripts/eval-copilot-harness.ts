@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import {
   ADMIN_ONLY_CAPABILITY_SUMMARY,
+  ALLOWED_FEEDBACK_REASONS,
   READ_TOOL_SCHEMAS,
   WRITE_ACTION_SCHEMAS,
   buildAppKnowledgeBlock,
@@ -13,6 +14,11 @@ import {
   buildOpenAiTools,
   ensureFollowups,
   isEmptyLookupNarration,
+  isGenericThreadTitle,
+  normalizeFollowupsV2,
+  normalizeThreadTitle,
+  resolveTargetExamFromContext,
+  sanitizeFeedbackText,
 } from "../lib/copilot-schemas";
 import {
   CopilotForbiddenError,
@@ -64,8 +70,57 @@ async function runTests() {
       toolTrace: [{ tool: "get_live_attempts" }],
       modelFollowups: ["Approve pending students", "View audit logs", "Show my exams"],
     });
-    assert.ok(fups.length >= 2 && fups.length <= 3);
+    assert.equal(fups.length, 2);
     assert.ok(fups.every((f) => !/pending students|audit logs/i.test(f)));
+  });
+
+  await check("v2.15.0 Task 1 TS Gemini 2-mode followups, smart titles, upload target resolver & feedback sanitizer", () => {
+    const cards = normalizeFollowupsV2({
+      role: "teacher",
+      followupMode: "cards",
+      closingQuestion: "Ignored in cards",
+      rawFollowups: ["Explore Ronaldo career trophies", "Compare Ronaldo and Messi", "Drop third"],
+      contextHint: "general",
+    });
+    assert.equal(cards.followup_mode, "cards");
+    assert.equal(cards.closing_question, "");
+    assert.equal(cards.followups.length, 2);
+    assert.ok(cards.followups.every((f) => !/daily briefing/i.test(f.label)));
+
+    const yn = normalizeFollowupsV2({
+      role: "teacher",
+      followupMode: "yes_no",
+      closingQuestion: "Want to compare general surgeons and specialists?",
+      rawFollowups: [{ label: "Yes", prompt: "Yes" }],
+    });
+    assert.equal(yn.followup_mode, "yes_no");
+    assert.equal(yn.followups.length, 1);
+    assert.equal(yn.followups[0].label, "Yes");
+    assert.ok(yn.followups[0].prompt.toLowerCase().includes("compare general surgeons"));
+
+    assert.equal(isGenericThreadTitle("hi"), true);
+    assert.equal(isGenericThreadTitle("Cristiano Ronaldo Overview"), false);
+    assert.equal(normalizeThreadTitle("", "hi"), "General conversation");
+    assert.equal(normalizeThreadTitle("CogniTara Exam Setup."), "CogniTara Exam Setup");
+
+    const resolved = resolveTargetExamFromContext({
+      prompt: "Add these questions to the exam i just told you to create",
+      history: [
+        { role: "user", content: "Create an exam called CogniTara" },
+        { role: "assistant", content: "Done.\n[Completed action: create_exam -> Created exam 'CogniTara' (ID 42, Section A)]" },
+      ],
+      accessibleExams: [
+        { id: 10, name: "SS 2 Physics", sections: [{ id: 101, name: "Section A" }] },
+        { id: 42, name: "CogniTara", sections: [{ id: 420, name: "Section A" }] },
+      ],
+    });
+    assert.equal(resolved.mode, "existing");
+    assert.equal(resolved.exam_id, 42);
+    assert.equal(resolved.section_id, 420);
+
+    assert.equal(ALLOWED_FEEDBACK_REASONS.length, 6);
+    const cleaned = sanitizeFeedbackText("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA Bearer eyJabc.def.ghi sk-1234567890abcdef");
+    assert.ok(!cleaned.includes("iVBORw0K") && !cleaned.includes("eyJabc") && !cleaned.includes("sk-123456"));
   });
 
   const teacher: PortalActor = {

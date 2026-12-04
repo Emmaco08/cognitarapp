@@ -693,7 +693,7 @@ function finishResponseDeclaration(): Record<string, unknown> {
   return {
     name: "finish_response",
     description:
-      "Deliver the final polished response to the user with clean Markdown, an optional short closing question, and 2 to 3 crisp, role-safe follow-up suggestions.",
+      "Deliver the final polished response to the user with clean Markdown, a concise descriptive 3-6 word chat title, and strictly 1 or 2 genuinely contextual follow-ups in Gemini's exact 2 modes ('cards' with 2 next explorations, or 'yes_no' with 1 closing question and 1 short affirmative pill).",
     parameters: {
       type: "object",
       properties: {
@@ -702,17 +702,43 @@ function finishResponseDeclaration(): Record<string, unknown> {
           description:
             "Clear, concise Markdown reply (supports $KaTeX$ and compact tables; no long dashes; no internal tool names).",
         },
+        thread_title: {
+          type: "string",
+          description:
+            "Concise 3 to 6 word descriptive title summarizing the overall conversation topic (never verbatim 'hi' or filler).",
+        },
+        followup_mode: {
+          type: "string",
+          enum: ["cards", "yes_no", "none"],
+          description:
+            "'cards' for 2 distinct contextual explorations, 'yes_no' for 1 closing question + single Yes/action pill, or 'none'.",
+        },
         closing_question: {
           type: "string",
-          description: "Optional short conversational next-step question.",
+          description: "Used ONLY when followup_mode is 'yes_no': one crisp conversational next-step question.",
         },
         followups: {
           type: "array",
-          items: { type: "string" },
-          description: "2 to 3 short, specific, clickable next-step prompts permitted for this user's role.",
+          items: {
+            type: "object",
+            properties: {
+              label: {
+                type: "string",
+                description:
+                  "Short button/card text (e.g. 'Yes' for yes_no mode, or a concise exploration prompt for cards mode).",
+              },
+              prompt: {
+                type: "string",
+                description: "Concrete self-contained prompt sent when clicked.",
+              },
+            },
+            required: ["label", "prompt"],
+          },
+          description:
+            "Strictly 1 item for 'yes_no' mode or 2 items for 'cards' mode, derived strictly from what the user just asked and permitted for their role.",
         },
       },
-      required: ["reply_markdown", "followups"],
+      required: ["reply_markdown", "followup_mode", "followups"],
     },
   };
 }
@@ -766,18 +792,209 @@ const ADMIN_ONLY_FOLLOWUP_RE =
   /\b(?:pending\s+students?|pending\s+approvals?|approve\s+(?:all\s+)?(?:pending\s+)?students?|audit\s+logs?|all\s+teachers|teacher\s+workload|add\s+(?:a\s+)?teachers?|add\s+(?:a\s+)?students?|promote\s+students?|school\s+settings|online\s+portal|deactivate\s+exams?|reset\s+(?:student\s+)?attempts?|delete\s+class(?:es)?)\b/i;
 
 const VENDOR_CLEAN_RE =
-  /\b(?:NVIDIA(?:\s*NIM)?|Google\s+Gemini|Gemini\s+\d[\d.]*|OpenRouter|Groq|OpenAI|Meta\s+Llama|Nemotron)\b/gi;
+  /\b(?:NVIDIA(?:\s*NIM)?|Google\s+Gemini|Gemini(?:\s+\d[\d.]*)?|OpenRouter|Groq|OpenAI|Meta\s+Llama|Nemotron)\b/gi;
 
-function cleanFollowupLabel(raw: string): string {
+export const ALLOWED_FEEDBACK_REASONS = [
+  "wrong_answer",
+  "ignored_instructions",
+  "forgot_context",
+  "tool_action_issue",
+  "incomplete",
+  "formatting_math",
+] as const;
+
+export type FeedbackReasonCode = (typeof ALLOWED_FEEDBACK_REASONS)[number];
+export type FollowupMode = "cards" | "yes_no" | "none";
+export interface FollowupItem {
+  label: string;
+  prompt: string;
+}
+
+const GENERIC_TITLE_RE =
+  /^(?:new\s+conversation|new\s+chat|general\s+conversation|hi+|hey+|hello+|yo+|sup|good\s+(?:morning|afternoon|evening)|greetings|test(?:ing)?|help|copilot)[!.,?\s]*$/i;
+const LEADING_POLITE_RE =
+  /^(?:hi+|hey+|hello+|please|pls|kindly|can\s+you|could\s+you|would\s+you|i\s+want\s+(?:you\s+)?to|help\s+me(?:\s+to)?)\b[,:\s-]*/i;
+const CLOSING_Q_LEAD_RE =
+  /^(?:would\s+you\s+like(?:\s+me)?\s+to|want(?:\s+me)?\s+to|do\s+you\s+want(?:\s+me)?\s+to|should\s+i|shall\s+i)\s+/i;
+const ANAPHORIC_EXAM_RE =
+  /\b(?:the\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:told\s+you\s+to\s+create|created|made|set\s+up|asked\s+(?:you\s+)?to\s+create)|(?:recently|newly|just)\s+created\s+exam|that\s+(?:new\s+)?exam|this\s+(?:new\s+)?exam|the\s+new\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:created|made)|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+(?:into|to|in)\s+it\b|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+there\b)/i;
+const EXPLICIT_NEW_EXAM_RE = /\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+exam\b|\bto\s+(?:a\s+)?new\s+exam\b/i;
+const NEW_EXAM_NAME_RE = /\b(?:create|make|start)\s+(?:a\s+)?new\s+exam\s+(?:called|named|titled)\s+['"]?([^'",.!?\n]{2,80})/i;
+const HISTORY_CREATED_EXAM_RE = /Created\s+exam\s+['"]([^'"]{2,90})['"](?:\s*\(ID\s*#?(\d+))?/i;
+const HISTORY_DUPLICATED_EXAM_RE = /Duplicated\s+exam[^'"]*['"]([^'"]{2,90})['"](?:\s*\(ID\s*#?(\d+))?/i;
+
+const SECRET_PATTERNS: Array<[RegExp, string]> = [
+  [/data:[a-zA-Z0-9/+.-]+;base64,[A-Za-z0-9+/=\s]{16,}/gi, "[attachment-redacted]"],
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, "Bearer [redacted]"],
+  [/\b(?:sk-or-v1-|sk-|gsk_|nvapi-|AIza)[A-Za-z0-9._-]{8,}/g, "[key-redacted]"],
+  [/\b(password|passwd|pwd|secret|api_key|token)\s*[:=]\s*['"]?[^\s'",;]{4,}['"]?/gi, "$1=[redacted]"],
+];
+
+function cleanFollowupLabel(raw: string, maxLen = 84): string {
   return String(raw || "")
     .trim()
     .replace(VENDOR_CLEAN_RE, "CogniTara")
     .replace(/\u2014/g, " - ")
     .replace(/\u2013/g, "-")
-    .replace(/^[\-*\u2022\u21b3>\s]+/, "")
+    .replace(/^[\-*\u2022\u21b3\u21aa>\s]+/, "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 84);
+    .slice(0, maxLen);
+}
+
+function promptFromClosingQuestion(closingQ: string): string {
+  const base = cleanFollowupLabel(closingQ, 160).replace(/\?+$/, "").trim();
+  if (!base) return "Yes, please proceed";
+  const stripped = base.replace(CLOSING_Q_LEAD_RE, "").trim();
+  if (stripped.length >= 4) return stripped[0].toUpperCase() + stripped.slice(1);
+  return `Yes, ${base}`;
+}
+
+export function normalizeFollowupsV2(params: {
+  role: AgentRole;
+  followupMode?: string;
+  closingQuestion?: string;
+  rawFollowups?: unknown;
+  contextHint?: string;
+  pageContext?: Record<string, unknown> | null;
+  toolTrace?: Array<{ tool?: string; label?: string }>;
+  stagedActions?: Array<{ action_type?: string }>;
+  deniedAttempts?: Array<{ name?: string; reason?: string }>;
+}): { followup_mode: FollowupMode; closing_question: string; followups: FollowupItem[] } {
+  const isAdmin = params.role === "admin";
+  const rawMode = String(params.followupMode || "").trim().toLowerCase();
+  const modeIn: FollowupMode | "" =
+    rawMode === "cards" || rawMode === "yes_no" || rawMode === "none" ? rawMode : "";
+  let cq = cleanFollowupLabel(params.closingQuestion || "", 180);
+  if (cq && !isAdmin && ADMIN_ONLY_FOLLOWUP_RE.test(cq)) cq = "";
+
+  const parsed: FollowupItem[] = [];
+  const seen = new Set<string>();
+
+  const push = (labelRaw: string, promptRaw = "") => {
+    const lbl = cleanFollowupLabel(labelRaw, 84);
+    const prm = cleanFollowupLabel(promptRaw || labelRaw, 180);
+    if (!lbl || lbl.length < 2) return;
+    if (!isAdmin && (ADMIN_ONLY_FOLLOWUP_RE.test(lbl) || ADMIN_ONLY_FOLLOWUP_RE.test(prm))) return;
+    const key = lbl.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    parsed.push({ label: lbl, prompt: prm || lbl });
+  };
+
+  if (Array.isArray(params.rawFollowups)) {
+    for (const item of params.rawFollowups) {
+      if (item && typeof item === "object") {
+        const obj = item as Record<string, unknown>;
+        push(String(obj.label || obj.text || obj.prompt || ""), String(obj.prompt || obj.label || ""));
+      } else {
+        push(String(item || ""));
+      }
+      if (parsed.length >= 2) break;
+    }
+  }
+
+  if (modeIn === "none") {
+    return { followup_mode: "none", closing_question: "", followups: [] };
+  }
+
+  if (modeIn === "yes_no" || (modeIn === "" && cq && parsed.length <= 1)) {
+    if (cq) {
+      if (parsed.length) {
+        const first = parsed[0];
+        const lbl = first.label.length <= 28 ? first.label : "Yes";
+        let prm = first.prompt;
+        if (["yes", "yes please", "sure", "ok", "okay"].includes(prm.toLowerCase())) {
+          prm = promptFromClosingQuestion(cq);
+        }
+        return { followup_mode: "yes_no", closing_question: cq, followups: [{ label: lbl, prompt: prm }] };
+      }
+      return {
+        followup_mode: "yes_no",
+        closing_question: cq,
+        followups: [{ label: "Yes", prompt: promptFromClosingQuestion(cq) }],
+      };
+    }
+  }
+
+  if (parsed.length >= 2) {
+    return { followup_mode: "cards", closing_question: "", followups: parsed.slice(0, 2) };
+  }
+
+  const toolsUsed = new Set((params.toolTrace || []).map((t) => String(t?.tool || "")));
+  const actionsStaged = new Set((params.stagedActions || []).map((a) => String(a?.action_type || "")));
+  const hint = String(params.contextHint || "").trim().toLowerCase();
+  const hasSchoolContext =
+    toolsUsed.size > 0 ||
+    actionsStaged.size > 0 ||
+    (params.deniedAttempts || []).length > 0 ||
+    hint === "upload" ||
+    hint === "generated" ||
+    hint === "rbac_refusal";
+
+  if (parsed.length === 1 && !hasSchoolContext) {
+    if (cq) {
+      return { followup_mode: "yes_no", closing_question: cq, followups: [parsed[0]] };
+    }
+    return { followup_mode: "cards", closing_question: "", followups: [parsed[0]] };
+  }
+
+  const examName = String(params.pageContext?.exam_name || "").trim();
+
+  let fallbackPairs: string[] = [];
+  if (hint === "upload") {
+    fallbackPairs = ["Check answers for accuracy", "Add explanations to these questions"];
+  } else if (hint === "generated") {
+    fallbackPairs = ["Make these questions harder", "Generate 5 more on this topic"];
+  } else if ((params.deniedAttempts || []).length > 0 || hint === "rbac_refusal") {
+    fallbackPairs = ["Show my exams and status", "Find at-risk students in my classes"];
+  } else if (
+    actionsStaged.has("bulk_toggle_exams") ||
+    actionsStaged.has("toggle_exam_active") ||
+    actionsStaged.has("create_exam") ||
+    actionsStaged.has("duplicate_exam")
+  ) {
+    fallbackPairs = ["Run pre-exam readiness check", "Check live exam attempts"];
+  } else if (
+    actionsStaged.has("pause_or_resume_attempt") ||
+    actionsStaged.has("extend_attempt_time") ||
+    actionsStaged.has("reset_attempt_warnings") ||
+    actionsStaged.has("approve_resume_request") ||
+    actionsStaged.has("force_submit_attempt")
+  ) {
+    fallbackPairs = ["Check remaining live attempts", "Show recent integrity warnings"];
+  } else if (toolsUsed.has("get_live_attempts") || toolsUsed.has("get_warning_logs")) {
+    fallbackPairs = ["Show recent integrity warnings", "Check my active exams"];
+  } else if (toolsUsed.has("get_exam_item_difficulty") || toolsUsed.has("get_exam_results_summary")) {
+    fallbackPairs = [
+      "Find at-risk students",
+      examName ? `Audit answers in ${examName}` : "Compare class performance",
+    ];
+  } else if (toolsUsed.has("get_exam_readiness_audit")) {
+    fallbackPairs = ["Audit answer keys for this exam", "Generate 5 practice questions on this topic"];
+  } else if (toolsUsed.has("get_daily_briefing") || toolsUsed.has("get_school_overview")) {
+    fallbackPairs = isAdmin
+      ? ["Review pending student approvals", "Find at-risk students"]
+      : ["Find at-risk students in my classes", "Check live exam attempts"];
+  } else if (toolsUsed.has("get_at_risk_students") || toolsUsed.has("get_student_progression")) {
+    fallbackPairs = ["Compare class averages", "Generate 5 revision questions"];
+  } else if (hint === "general" && toolsUsed.size === 0 && actionsStaged.size === 0) {
+    return { followup_mode: "none", closing_question: "", followups: [] };
+  } else if (toolsUsed.size > 0 || actionsStaged.size > 0) {
+    fallbackPairs = isAdmin
+      ? ["Show pending student approvals", "Compare all classes"]
+      : ["Show my exams and status", "Check live exam attempts"];
+  }
+
+  for (const c of fallbackPairs) {
+    push(c);
+    if (parsed.length >= 2) break;
+  }
+
+  if (!parsed.length) {
+    return { followup_mode: "none", closing_question: "", followups: [] };
+  }
+  return { followup_mode: "cards", closing_question: "", followups: parsed.slice(0, 2) };
 }
 
 export function ensureFollowups(params: {
@@ -787,102 +1004,195 @@ export function ensureFollowups(params: {
   stagedActions?: Array<{ action_type?: string }>;
   deniedAttempts?: Array<{ name?: string; reason?: string }>;
   replyMarkdown?: string;
-  modelFollowups?: string[];
+  modelFollowups?: Array<string | FollowupItem>;
+  contextHint?: string;
 }): string[] {
-  const isAdmin = params.role === "admin";
-  const out: string[] = [];
-  const seen = new Set<string>();
+  return normalizeFollowupsV2({
+    role: params.role,
+    rawFollowups: params.modelFollowups || [],
+    contextHint: params.contextHint,
+    pageContext: params.pageContext,
+    toolTrace: params.toolTrace,
+    stagedActions: params.stagedActions,
+    deniedAttempts: params.deniedAttempts,
+  }).followups.map((f) => f.label);
+}
 
-  const add = (item: string) => {
-    const cleaned = cleanFollowupLabel(item);
-    if (!cleaned || cleaned.length < 4) return;
-    if (!isAdmin && ADMIN_ONLY_FOLLOWUP_RE.test(cleaned)) return;
-    const key = cleaned.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(cleaned);
+export function isGenericThreadTitle(title: string): boolean {
+  const s = String(title || "").trim();
+  if (!s || s.length <= 2) return true;
+  return GENERIC_TITLE_RE.test(s);
+}
+
+export function normalizeThreadTitle(rawTitle: string, fallbackPrompt = ""): string {
+  let s = String(rawTitle || "").trim().replace(/^["'`]+|["'`]+$/g, "");
+  s = s.replace(VENDOR_CLEAN_RE, "CogniTara").replace(/\u2014/g, " - ").replace(/\u2013/g, "-");
+  s = s.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().replace(/[.!?;:,]+$/, "").trim();
+  if (s && !isGenericThreadTitle(s)) {
+    return s.slice(0, 60);
+  }
+  let fb = String(fallbackPrompt || "")
+    .trim()
+    .replace(VENDOR_CLEAN_RE, "CogniTara")
+    .replace(/\u2014/g, " - ")
+    .replace(/\u2013/g, "-")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!fb || isGenericThreadTitle(fb)) return "General conversation";
+  const stripped = fb.replace(LEADING_POLITE_RE, "").trim();
+  let cand = (stripped.length >= 4 ? stripped : fb).replace(/[.!?;:,]+$/, "").trim();
+  if (!cand || isGenericThreadTitle(cand)) return "General conversation";
+  cand = cand[0].toUpperCase() + cand.slice(1);
+  if (cand.length > 56) {
+    const cut = cand.slice(0, 53);
+    const sp = cut.lastIndexOf(" ");
+    cand = (sp > 20 ? cut.slice(0, sp) : cut).trim() + "...";
+  }
+  return cand.slice(0, 60);
+}
+
+export interface TargetExamResolution {
+  mode: "existing" | "new" | "unspecified";
+  exam_id: number | null;
+  exam_name: string;
+  section_id: number | null;
+  section_name: string;
+  requested_new_name: string;
+}
+
+function pickExamResult(exam: Record<string, any>): TargetExamResolution {
+  const secs = Array.isArray(exam.sections) ? exam.sections : [];
+  const firstSec = secs.length && typeof secs[0] === "object" ? secs[0] : {};
+  const secId = Number(firstSec?.id);
+  return {
+    mode: "existing",
+    exam_id: Number(exam.id),
+    exam_name: String(exam.name || "").trim(),
+    section_id: Number.isInteger(secId) && secId > 0 ? secId : null,
+    section_name: String(firstSec?.name || "Section A").trim(),
+    requested_new_name: "",
+  };
+}
+
+export function resolveTargetExamFromContext(params: {
+  prompt: string;
+  history?: Array<{ role?: string; content?: string }>;
+  accessibleExams?: Array<Record<string, any>>;
+  pageContext?: Record<string, unknown> | null;
+}): TargetExamResolution {
+  const cleanPrompt = String(params.prompt || "").trim();
+  const pLow = cleanPrompt.toLowerCase();
+  const exams = (params.accessibleExams || []).filter((e) => e && typeof e === "object" && Number.isInteger(Number(e.id)));
+  const byId = new Map<number, Record<string, any>>();
+  for (const e of exams) byId.set(Number(e.id), e);
+
+  const stopWords = new Set([
+    "exam", "quiz", "test", "questions", "question", "these", "this", "that", "from", "into",
+    "create", "created", "just", "told", "please", "section", "paper", "upload", "image", "photo", "file",
+  ]);
+  const findByName = (textLow: string): Record<string, any> | null => {
+    let best: Record<string, any> | null = null;
+    let bestLen = 0;
+    for (const e of exams) {
+      const el = String(e.name || "").trim().toLowerCase();
+      if (el.length >= 3 && textLow.includes(el) && el.length > bestLen) {
+        best = e;
+        bestLen = el.length;
+      }
+    }
+    if (best) return best;
+    const words = (textLow.match(/[a-z0-9]{4,}/g) || []).filter((w) => !stopWords.has(w));
+    if (words.length) {
+      for (const e of exams) {
+        const el = String(e.name || "").toLowerCase();
+        if (words.some((w) => el.includes(w))) return e;
+      }
+    }
+    return null;
   };
 
-  for (const raw of params.modelFollowups || []) {
-    add(String(raw || ""));
-    if (out.length >= 3) return out.slice(0, 3);
+  const isAnaphoric = ANAPHORIC_EXAM_RE.test(cleanPrompt);
+  if (!isAnaphoric && EXPLICIT_NEW_EXAM_RE.test(cleanPrompt)) {
+    const nm = NEW_EXAM_NAME_RE.exec(cleanPrompt);
+    const reqName = nm
+      ? nm[1].replace(/\s+(?:and\s+add|with\s+these|for\s+my).*$/i, "").trim().slice(0, 90)
+      : "";
+    return {
+      mode: "new",
+      exam_id: null,
+      exam_name: "",
+      section_id: null,
+      section_name: "Section A",
+      requested_new_name: reqName,
+    };
   }
 
-  const toolsUsed = new Set((params.toolTrace || []).map((t) => String(t?.tool || "")));
-  const actionsStaged = new Set((params.stagedActions || []).map((a) => String(a?.action_type || "")));
-  const examName = String(params.pageContext?.exam_name || "").trim();
+  const idMatch = /\bexam\s*#?(\d+)\b/i.exec(cleanPrompt);
+  if (idMatch) {
+    const eid = Number(idMatch[1]);
+    if (byId.has(eid)) return pickExamResult(byId.get(eid)!);
+  }
 
-  const candidates: string[] = [];
-  if ((params.deniedAttempts || []).length > 0) {
-    candidates.push(
-      "Give me my daily briefing",
-      "Show my exams and status",
-      "Find at-risk students in my classes"
-    );
+  if (!isAnaphoric) {
+    const direct = findByName(pLow);
+    if (direct) return pickExamResult(direct);
   }
-  if (
-    actionsStaged.has("bulk_toggle_exams") ||
-    actionsStaged.has("toggle_exam_active") ||
-    actionsStaged.has("create_exam") ||
-    actionsStaged.has("duplicate_exam")
-  ) {
-    candidates.push("Run pre-exam readiness check", "Check live exam attempts", "Compare my class averages");
-  }
-  if (
-    actionsStaged.has("pause_or_resume_attempt") ||
-    actionsStaged.has("extend_attempt_time") ||
-    actionsStaged.has("reset_attempt_warnings") ||
-    actionsStaged.has("approve_resume_request") ||
-    actionsStaged.has("force_submit_attempt")
-  ) {
-    candidates.push("Check remaining live attempts", "Show recent integrity warnings", "Give me my daily briefing");
-  }
-  if (toolsUsed.has("get_live_attempts") || toolsUsed.has("get_warning_logs")) {
-    candidates.push("Show recent integrity warnings", "Check my active exams", "Run pre-exam readiness check");
-  }
-  if (toolsUsed.has("get_exam_item_difficulty") || toolsUsed.has("get_exam_results_summary")) {
-    candidates.push(
-      "Find at-risk students",
-      "Compare class performance",
-      examName ? `Audit answers in ${examName}` : "Show hardest questions across my exams"
-    );
-  }
-  if (toolsUsed.has("get_exam_readiness_audit")) {
-    candidates.push("Audit answer keys for this exam", "Generate 5 practice questions on this topic", "Check live exam attempts");
-  }
-  if (toolsUsed.has("get_daily_briefing") || toolsUsed.has("get_school_overview")) {
-    if (isAdmin) {
-      candidates.push("Review pending student approvals", "Find at-risk students", "Compare all classes");
-    } else {
-      candidates.push("Find at-risk students in my classes", "Check live exam attempts", "Compare my classes");
+
+  const hist = params.history || [];
+  if (isAnaphoric || hist.length) {
+    for (let i = hist.length - 1; i >= Math.max(0, hist.length - 12); i--) {
+      const content = String(hist[i]?.content || "");
+      if (!content) continue;
+      for (const pat of [HISTORY_CREATED_EXAM_RE, HISTORY_DUPLICATED_EXAM_RE]) {
+        const m = pat.exec(content);
+        if (m) {
+          const hName = m[1].trim();
+          const hId = m[2] ? Number(m[2]) : NaN;
+          if (Number.isInteger(hId) && byId.has(hId)) return pickExamResult(byId.get(hId)!);
+          const matched = findByName(hName.toLowerCase());
+          if (matched) return pickExamResult(matched);
+        }
+      }
+      if (isAnaphoric) {
+        const matchedHist = findByName(content.toLowerCase());
+        if (matchedHist) return pickExamResult(matchedHist);
+      }
+    }
+    if (isAnaphoric && exams.length) {
+      const newest = exams.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a), exams[0]);
+      return pickExamResult(newest);
     }
   }
-  if (toolsUsed.has("get_at_risk_students") || toolsUsed.has("get_student_progression")) {
-    candidates.push("Compare class averages", "Show the hardest exam questions", "Generate 5 revision questions");
+
+  const ctx = params.pageContext || {};
+  const peid = Number(ctx.exam_id);
+  if (Number.isInteger(peid) && byId.has(peid)) {
+    const res = pickExamResult(byId.get(peid)!);
+    const psid = Number(ctx.section_id);
+    if (Number.isInteger(psid) && psid > 0) res.section_id = psid;
+    if (ctx.section_name) res.section_name = String(ctx.section_name).trim();
+    return res;
   }
 
-  if (isAdmin) {
-    candidates.push(
-      "Give me today's school briefing",
-      "Show pending student approvals",
-      "Compare all classes",
-      "Check live exam attempts"
-    );
-  } else {
-    candidates.push(
-      "Give me my daily briefing",
-      "Show my exams and status",
-      "Check live exam attempts",
-      "Find at-risk students in my classes"
-    );
-  }
+  return {
+    mode: "unspecified",
+    exam_id: null,
+    exam_name: "",
+    section_id: null,
+    section_name: "Section A",
+    requested_new_name: "",
+  };
+}
 
-  for (const c of candidates) {
-    add(c);
-    if (out.length >= 3) break;
+export function sanitizeFeedbackText(raw: string, maxLen = 1200): string {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  for (const [pat, repl] of SECRET_PATTERNS) {
+    s = s.replace(pat, repl);
   }
-
-  return out.slice(0, 3);
+  s = s.replace(VENDOR_CLEAN_RE, "CogniTara").replace(/\u2014/g, " - ").replace(/\u2013/g, "-");
+  return s.slice(0, Math.max(1, maxLen)).trim();
 }
 
 const TEACHER_ADMIN_ONLY_RULES: Array<[RegExp, string]> = [
