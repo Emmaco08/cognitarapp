@@ -168,6 +168,46 @@ def api_copilot_profile():
             pass
 
 
+@copilot_bp.route("/api/copilot/welcome", methods=["GET"])
+def api_copilot_welcome():
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn)
+        if err:
+            return err
+        try:
+            local_hour = int(request.args.get("local_hour")) if request.args.get("local_hour") is not None else time.localtime().tm_hour
+        except Exception:
+            local_hour = time.localtime().tm_hour
+        page_type = str(request.args.get("page_type") or "dashboard").strip()[:32]
+        raw_eid = request.args.get("exam_id")
+        try:
+            exam_id = int(raw_eid) if raw_eid and str(raw_eid).strip().isdigit() else None
+        except Exception:
+            exam_id = None
+        force_refresh = str(request.args.get("refresh") or "").strip().lower() in ("1", "true", "yes")
+
+        from cognitara.routes.teacher import _get_offline_ai_context
+        from cognitara.services.copilot_welcome import build_welcome_payload
+
+        ai_ctx = _get_offline_ai_context(conn)
+        payload = build_welcome_payload(
+            conn,
+            actor,
+            local_hour=local_hour,
+            page_type=page_type,
+            exam_id=exam_id,
+            force_refresh=force_refresh,
+            ai_ctx=ai_ctx,
+        )
+        return jsonify(payload), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @copilot_bp.route("/api/copilot/threads", methods=["GET", "POST"])
 def api_copilot_threads():
     conn = get_db_connection()

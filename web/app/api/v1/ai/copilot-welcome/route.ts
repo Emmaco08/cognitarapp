@@ -1,0 +1,131 @@
+/**
+ * Dynamic Time-of-Day & Page-Aware AI Welcome Endpoint.
+ *
+ * - GET  /api/v1/ai/copilot-welcome?local_hour=14&page_type=dashboard&exam_id=&refresh=0
+ *        Online Portal Teacher/Admin session only.
+ * - POST /api/v1/ai/copilot-welcome
+ *        Offline CogniTara Studio Cloud-Lease relay authenticated via Ed25519 `x-cognitara-license-lease`.
+ *
+ * Uses its OWN dedicated rate-limit bucket (`welcome:<actorKey>`, 12 AI calls/hr) so drawer opens NEVER
+ * consume the 60 turns/hr chat quota.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { getSql } from "@/lib/db";
+import { decryptSecret, verifyLicenseLeaseEnvelope } from "@/lib/crypto";
+import { ensureV290Schema, getPlatformSettings } from "@/lib/platform";
+import { requirePortalAccess } from "@/lib/portal-auth";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { buildProviderPoolFromSettings } from "@/lib/ai-question-parser";
+import { PortalActor } from "@/lib/copilot-tools";
+import {
+  collectPortalWelcomeSnapshot,
+  generateWelcomeFromSnapshot,
+  sanitizeRelayedWelcomeSnapshot,
+} from "@/lib/copilot-welcome";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 15;
+
+async function loadSchoolByok(schoolId: string | null) {
+  if (!schoolId) return null;
+  try {
+    await ensureV290Schema();
+    const sql = getSql();
+    const rows = await sql`
+      SELECT ai_provider, ai_api_key_enc, ai_model_override
+      FROM schools WHERE id = ${schoolId}::uuid LIMIT 1
+    `;
+    if (!rows.length) return null;
+    const r = rows[0] as Record<string, any>;
+    const provider = String(r.ai_provider || "").trim().toLowerCase();
+    const apiKey = decryptSecret(String(r.ai_api_key_enc || ""));
+    if (!provider || !apiKey) return null;
+    return { provider, apiKey, modelOverride: String(r.ai_model_override || "").trim() };
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const gate = await requirePortalAccess(req, ["teacher", "admin"]);
+  if (!gate.ok) return gate.response;
+  const { session } = gate;
+
+  const sp = req.nextUrl.searchParams;
+  const rawHour = Number(sp.get("local_hour"));
+  const localHour = Number.isFinite(rawHour) ? rawHour : new Date().getUTCHours();
+  const pageType = String(sp.get("page_type") || "dashboard").trim().slice(0, 32);
+  const rawExamId = Number(sp.get("exam_id"));
+  const examId = Number.isFinite(rawExamId) && rawExamId > 0 ? Math.floor(rawExamId) : null;
+  const forceRefresh = sp.get("refresh") === "1" || sp.get("refresh") === "true";
+
+  const actor: PortalActor = {
+    schoolId: session.schoolId,
+    role: session.role === "admin" ? "admin" : "teacher",
+    localId: session.localId,
+    username: session.username,
+    displayName: session.fullName || session.username,
+  };
+
+  const actorKey = `portal:${actor.schoolId}:${actor.role}:${actor.localId}`;
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(`welcome:${actorKey}:${ip}`, 12, 60 * 60 * 1000);
+
+  const [snapshot, settings, byok] = await Promise.all([
+    collectPortalWelcomeSnapshot({ actor, localHour, pageType, examId }),
+    getPlatformSettings(),
+    loadSchoolByok(actor.schoolId),
+  ]);
+  const pool = buildProviderPoolFromSettings(settings, byok);
+
+  const payload = await generateWelcomeFromSnapshot({
+    actorKey,
+    snapshot,
+    pool,
+    forceRefresh,
+    allowAi: rl.allowed,
+  });
+  return NextResponse.json(payload, { status: 200 });
+}
+
+export async function POST(req: NextRequest) {
+  const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
+  if (!leaseHeader) {
+    return NextResponse.json({ ok: false, error: "unauthorized", message: "Desktop licence lease required." }, { status: 401 });
+  }
+  const verified = verifyLicenseLeaseEnvelope(leaseHeader);
+  if (!verified.valid || !verified.licenseId) {
+    return NextResponse.json({ ok: false, error: "invalid_lease", message: "Desktop licence lease could not be verified." }, { status: 401 });
+  }
+
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const snapshot = sanitizeRelayedWelcomeSnapshot(body?.snapshot);
+  if (!snapshot) {
+    return NextResponse.json({ ok: false, message: "Invalid welcome snapshot." }, { status: 400 });
+  }
+
+  let schoolId: string | null = null;
+  try {
+    const sql = getSql();
+    const rows = await sql`SELECT school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`;
+    if (rows.length && rows[0].school_id) schoolId = String(rows[0].school_id);
+  } catch {
+    // ignore
+  }
+
+  const actorKey = `lease:${verified.licenseId}:${snapshot.role}:${snapshot.display_name.slice(0, 24)}`;
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(`welcome:${actorKey}:${ip}`, 12, 60 * 60 * 1000);
+  const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(schoolId)]);
+  const pool = buildProviderPoolFromSettings(settings, byok);
+
+  const payload = await generateWelcomeFromSnapshot({
+    actorKey,
+    snapshot,
+    pool,
+    forceRefresh: Boolean(body?.force_refresh),
+    allowAi: rl.allowed,
+  });
+  return NextResponse.json(payload, { status: 200 });
+}

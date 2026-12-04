@@ -478,3 +478,165 @@ def test_regenerate_increments_revision_and_resets_feedback(tmp_path):
     assert msg["feedback_reasons"] == []
     assert msg["feedback_comment"] == ""
     conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Task 3: Dynamic Time-of-Day & Page-Aware AI Welcome Personalizer
+# ---------------------------------------------------------------------------
+
+
+def test_welcome_endpoint_rbac_blocks_student(tmp_path, monkeypatch):
+    from flask import Flask
+    from cognitara.routes import copilot as copilot_routes
+
+    conn, tid, _ = _make_v215_db(tmp_path)
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    app.register_blueprint(copilot_routes.copilot_bp)
+    app.testing = True
+
+    class _NoCloseConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def close(self):
+            pass
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    monkeypatch.setattr(copilot_routes, "get_db_connection", lambda: _NoCloseConn(conn))
+
+    with app.test_client() as client:
+        # Unauthenticated guest -> 401
+        r_guest = client.get("/api/copilot/welcome?local_hour=9&page_type=dashboard")
+        assert r_guest.status_code == 401
+
+        # Signed-in student -> 403
+        with client.session_transaction() as sess:
+            sess["student_id"] = 99
+            sess["role"] = "student"
+        r_stu = client.get("/api/copilot/welcome?local_hour=9&page_type=dashboard")
+        assert r_stu.status_code == 403
+
+        # Signed-in teacher -> 200 with personalized starters
+        with client.session_transaction() as sess:
+            sess.clear()
+            sess["teacher_id"] = tid
+            sess["username"] = "makinde"
+        r_teach = client.get("/api/copilot/welcome?local_hour=14&page_type=dashboard")
+        assert r_teach.status_code == 200
+        data = r_teach.get_json()
+        assert data["ok"] is True
+        assert 3 <= len(data["starters"]) <= 4
+    conn.close()
+
+
+def test_welcome_time_buckets_and_live_school_state_signals(tmp_path):
+    from cognitara.services.copilot_tools import ActorContext
+    from cognitara.services.copilot_welcome import ALLOWED_STARTER_ICONS, build_welcome_payload, clear_welcome_cache
+
+    clear_welcome_cache()
+    conn, tid, aid = _make_v215_db(tmp_path)
+    # Seed an empty exam (0 questions) for Grade 11 owned by Mrs Makinde
+    conn.execute(
+        "INSERT INTO exams (name, class, duration, active, teacher_id, subject_tag) "
+        "VALUES ('Chemistry Mock 1', 'Grade 11', 45, 0, ?, 'Chemistry')",
+        (tid,),
+    )
+    conn.commit()
+
+    teacher = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+    w_morning = build_welcome_payload(conn, teacher, local_hour=6, page_type="dashboard", ai_ctx={})
+    w_afternoon = build_welcome_payload(conn, teacher, local_hour=14, page_type="dashboard", ai_ctx={})
+    w_evening = build_welcome_payload(conn, teacher, local_hour=20, page_type="dashboard", ai_ctx={})
+
+    assert w_morning["ok"] is True
+    assert w_afternoon["ok"] is True
+    assert w_evening["ok"] is True
+    assert w_morning["greeting_lead"] != w_afternoon["greeting_lead"]
+    assert w_afternoon["greeting_lead"] != w_evening["greeting_lead"]
+    assert "makinde" in w_morning["greeting_name"].lower()
+
+    for w in (w_morning, w_afternoon, w_evening):
+        assert 3 <= len(w["starters"]) <= 4
+        for s in w["starters"]:
+            assert s["icon"] in ALLOWED_STARTER_ICONS
+            assert s["label"] and s["prompt"]
+            # Teacher NEVER sees Admin-only starters
+            assert "pending" not in s["label"].lower()
+            assert "audit log" not in s["label"].lower()
+
+    # Empty exam signal should surface a starter mentioning Chemistry Mock 1
+    assert any("chemistry mock 1" in (s["label"] + " " + s["prompt"]).lower() for s in w_afternoon["starters"])
+    conn.close()
+
+
+def test_welcome_page_aware_starters_and_cache_isolation(tmp_path):
+    from cognitara.services.copilot_tools import ActorContext
+    from cognitara.services.copilot_welcome import build_welcome_payload, clear_welcome_cache
+
+    clear_welcome_cache()
+    conn, tid, _ = _make_v215_db(tmp_path)
+    conn.execute(
+        "INSERT INTO exams (name, class, duration, active, teacher_id, subject_tag) "
+        "VALUES ('Grade 11 Physics', 'Grade 11', 40, 0, ?, 'Physics')",
+        (tid,),
+    )
+    eid = int(conn.execute("SELECT id FROM exams WHERE name = 'Grade 11 Physics'").fetchone()["id"])
+    conn.commit()
+
+    teacher = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+    w_dash = build_welcome_payload(conn, teacher, local_hour=10, page_type="dashboard", ai_ctx={})
+    w_dash_2 = build_welcome_payload(conn, teacher, local_hour=10, page_type="dashboard", ai_ctx={})
+    w_qpage = build_welcome_payload(conn, teacher, local_hour=10, page_type="exam_questions", exam_id=eid, ai_ctx={})
+
+    assert w_dash["cached"] is False
+    assert w_dash_2["cached"] is True
+    assert w_qpage["cached"] is False
+    assert [s["label"] for s in w_dash["starters"]] != [s["label"] for s in w_qpage["starters"]]
+
+    # Rapid refresh=True within 90s throttle returns cached/rotated without raising
+    w_refresh = build_welcome_payload(conn, teacher, local_hour=10, page_type="dashboard", force_refresh=True, ai_ctx={})
+    assert w_refresh["ok"] is True
+    assert 3 <= len(w_refresh["starters"]) <= 4
+    conn.close()
+
+
+def test_welcome_sanitizes_ai_output_and_strips_vendor_names_and_dashes(tmp_path, monkeypatch):
+    from cognitara.services.copilot_tools import ActorContext
+    from cognitara.services import copilot_welcome as cw
+
+    cw.clear_welcome_cache()
+    conn, tid, _ = _make_v215_db(tmp_path)
+    teacher = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+
+    def fake_ai_call(snapshot, ai_ctx):
+        return {
+            "greeting_lead": "Gemini Afternoon — Ready to teach",
+            "starters": [
+                {"icon": "evil_script", "label": "Approve pending students", "prompt": "Approve pending students"},
+                {"icon": "edit", "label": "Draft Chemistry MCQs — Grade 11", "prompt": "Generate 5 Grade 11 Chemistry questions"},
+                {"icon": "chart", "label": "Review class accuracy", "prompt": "Show class accuracy for Grade 11"},
+                {"icon": "clock", "label": "Check live sessions", "prompt": "Check live exam attempts"},
+            ],
+        }
+
+    monkeypatch.setattr(cw, "_call_welcome_ai", fake_ai_call)
+    res = cw.build_welcome_payload(
+        conn,
+        teacher,
+        local_hour=15,
+        page_type="dashboard",
+        ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+    )
+    assert res["ok"] is True
+    assert res["source"] == "ai"
+    assert "gemini" not in res["greeting_lead"].lower()
+    assert "\u2014" not in res["greeting_lead"]
+    assert 3 <= len(res["starters"]) <= 4
+    for s in res["starters"]:
+        assert s["icon"] in cw.ALLOWED_STARTER_ICONS
+        assert "pending" not in s["label"].lower()
+        assert "\u2014" not in s["label"]
+    conn.close()
