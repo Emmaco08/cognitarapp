@@ -28,6 +28,7 @@ import {
 import {
   READ_TOOL_SCHEMAS,
   WRITE_ACTION_SCHEMAS,
+  detectTeacherAdminOnlyRequest,
   ensureFollowups,
   isEmptyLookupNarration,
 } from "./copilot-schemas";
@@ -559,6 +560,34 @@ export async function* runPortalAgentCopilot(params: {
   const ctx: Record<string, unknown> = { platform: "online", ...(params.pageContext || {}) };
   const stagedQs = Array.isArray(ctx.staged_questions) ? (ctx.staged_questions as Array<Record<string, unknown>>) : [];
   const activeSecId = ctx.section_id ? Number(ctx.section_id) : undefined;
+
+  // Path 0: Deterministic Teacher Admin-only fast-path refusal (zero wasted tool calls)
+  if (params.actor.role === "teacher" && attachmentsList.length === 0) {
+    const adminRefusal = detectTeacherAdminOnlyRequest(cleanMsg);
+    if (adminRefusal) {
+      yield {
+        event: "done",
+        payload: {
+          ok: true,
+          mode: "local",
+          provider: "rbac_guard",
+          provider_label: "",
+          reply_markdown: adminRefusal,
+          closing_question: "Would you like to check your own classes, exams, or live attempts instead?",
+          tool_trace: [],
+          question_patch: null,
+          proposed_actions: [],
+          followups: ensureFollowups({
+            role: "teacher",
+            pageContext: ctx,
+            deniedAttempts: [{ name: "admin_only", reason: adminRefusal }],
+            replyMarkdown: adminRefusal,
+          }),
+        },
+      };
+      return;
+    }
+  }
 
   // Path A: File/Photo Question Extraction Pipeline
   if (attachmentsList.length && isQuestionImportIntent(cleanMsg, attachmentsList)) {
@@ -1238,7 +1267,17 @@ export async function* runPortalAgentCopilot(params: {
         });
       }
 
-      const cleanReply = sanitizeCopilotMarkdown(step.reply_markdown) || "Done.";
+      const rawCleanReply = sanitizeCopilotMarkdown(step.reply_markdown);
+      const cleanReply =
+        (!rawCleanReply || /^i could not generate a response/i.test(rawCleanReply)) &&
+        (toolObservations.length > 0 || stagedActions.length > 0 || deniedAttempts.length > 0)
+          ? synthesizeFallbackReply({
+              actor: params.actor,
+              stagedActions,
+              deniedAttempts,
+              toolObservations,
+            })
+          : rawCleanReply || "Done.";
 
       // Anti-narration retry: never accept "Let me fetch that data for you" without a tool call
       if (

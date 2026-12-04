@@ -977,3 +977,85 @@ def test_online_tsx_option_b_parity():
     assert "nvidia nim" not in src.lower() and "groq" not in src.lower()
     assert not re.search(r"[\u2013\u2014]|&[mn]dash;|&#821[12];|&#x201[34];", src), "Banned long dash found in Online TSX"
 
+
+def test_teacher_admin_only_fast_path_and_empty_final_fallback(monkeypatch):
+    """Live-eval regression fix: deterministic Teacher RBAC refusal + grounded fallback on empty LLM final step."""
+    from cognitara.services import ai_agent_copilot as agent
+    from cognitara.services.copilot_schemas import detect_teacher_admin_only_request
+    from cognitara.services.copilot_tools import ActorContext
+
+    # Positive admin-only Teacher requests -> must return clear refusal string
+    for bad_msg in (
+        "approve all pending students",
+        "add a new teacher named Mr John",
+        "promote all Grade 11 students to Grade 12",
+        "change the school name to Apex High",
+        "show admin audit logs",
+        "clear warning logs",
+        "add a new class called SS 4",
+    ):
+        reason = detect_teacher_admin_only_request(bad_msg)
+        assert reason and "administrator" in reason.lower(), f"Expected Admin refusal for {bad_msg!r}, got {reason!r}"
+
+    # Teacher-safe requests -> must NOT be blocked by fast-path
+    for ok_msg in (
+        "how many students are in the school",
+        "how many students are doing exams currently",
+        "turn on all exams",
+        "generate 3 Grade 11 Chemistry questions on acids and bases",
+        "which students are at risk",
+        "compare my classes",
+    ):
+        assert detect_teacher_admin_only_request(ok_msg) is None, f"False positive Admin block on {ok_msg!r}"
+
+    conn = _make_v2_offline_db()
+    teacher = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
+
+    # Fast-path must refuse WITHOUT calling the LLM at all
+    llm_calls = []
+
+    def fail_if_called(**kwargs):
+        llm_calls.append(kwargs)
+        raise AssertionError("LLM should not be called for unmistakable Admin-only Teacher request")
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", fail_if_called)
+    done_refuse, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="approve all pending students",
+            history=[],
+            page_context={"route": "/teacher"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done_refuse and done_refuse["ok"] is True
+    assert llm_calls == []
+    assert done_refuse["proposed_actions"] == []
+    assert "administrator" in done_refuse["reply_markdown"].lower()
+    assert 2 <= len(done_refuse["followups"]) <= 3
+
+    # Empty final reply after a read tool call must synthesize grounded fallback instead of "I could not generate a response"
+    call_n = {"n": 0}
+
+    def empty_final_after_read(**kwargs):
+        call_n["n"] += 1
+        if call_n["n"] == 1:
+            return {"provider": "ai", "step": {"type": "tool_calls", "calls": [{"tool": "get_school_overview", "args": {}}]}}
+        return {"provider": "ai", "step": {"type": "final", "reply_markdown": "I could not generate a response. Please try again.", "proposed_actions": [], "followups": []}}
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", empty_final_after_read)
+    done_fb, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="how many exams do I have",
+            history=[],
+            page_context={"route": "/teacher"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done_fb and done_fb["ok"] is True
+    assert "could not generate a response" not in done_fb["reply_markdown"].lower()
+    assert "exam" in done_fb["reply_markdown"].lower()
+

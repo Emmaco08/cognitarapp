@@ -884,3 +884,51 @@ export function ensureFollowups(params: {
 
   return out.slice(0, 3);
 }
+
+const TEACHER_ADMIN_ONLY_RULES: Array<[RegExp, string]> = [
+  [
+    /\b(?:approve|reject|decline|review|show|list|view)\b[^.!?\n]{0,40}\bpending\s+(?:student|registration)s?\b|\bpending\s+(?:student|registration)s?\b[^.!?\n]{0,30}\b(?:approv|reject|decline)/i,
+    "reviewing, approving, or rejecting pending student registrations",
+  ],
+  [
+    /\b(?:add|create|register|hire|delete|remove|edit|update|reset\s+(?:the\s+)?password\s+(?:for|of))\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?teachers?\b|\b(?:list|show|view)\s+(?:all\s+)?teachers\b/i,
+    "creating, editing, listing, or managing teacher accounts",
+  ],
+  [
+    /\bpromote\b[^.!?\n]{0,40}\b(?:student|students|class|grade|ss\s*\d|jss\s*\d|primary\s*\d|year\s*\d)\b/i,
+    "promoting students across classes",
+  ],
+  [
+    /\b(?:change|update|edit|set|modify|rename)\b[^.!?\n]{0,35}\b(?:school\s+(?:name|settings?|term|session|motto)|academic\s+session|current\s+term|result\s+release\s+policy|max\s+warnings?)\b|\b(?:enable|disable|turn\s+(?:on|off)|toggle)\b[^.!?\n]{0,35}\b(?:online\s+(?:cloud\s+)?portal|teacher\s+portal|student\s+portal)\b/i,
+    "updating school settings or Online Portal access",
+  ],
+  [
+    /\b(?:add|create|delete|remove)\b[^.!?\n]{0,25}\b(?:a\s+)?(?:new\s+)?(?:school\s+)?class(?:es)?\b(?!\s+(?:exam|quiz|test|question|result))/i,
+    "adding or deleting school classes",
+  ],
+  [
+    /\b(?:add|create|register|delete|remove|reset\s+(?:the\s+)?password\s+(?:for|of))\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?students?\b/i,
+    "creating, deleting, or resetting passwords for student accounts",
+  ],
+  [/\b(?:audit\s+logs?|admin(?:istrator)?\s+logs?)\b/i, "viewing school administrative audit logs"],
+  [/\b(?:clear|delete|wipe|purge)\b[^.!?\n]{0,25}\bwarning\s+logs?\b/i, "clearing school warning logs"],
+  [/\b(?:deactivate|reactivate|archive|restore)\b[^.!?\n]{0,35}\bexams?\b/i, "deactivating or reactivating exams"],
+  [/\breset\b[^.!?\n]{0,35}\b(?:completed\s+)?(?:exam\s+)?attempts?\b/i, "resetting completed student exam attempts"],
+];
+
+export function detectTeacherAdminOnlyRequest(message: string): string | null {
+  const clean = String(message || "").trim();
+  if (!clean) return null;
+  for (const [pat, capability] of TEACHER_ADMIN_ONLY_RULES) {
+    if (pat.test(clean)) {
+      return (
+        `I cannot complete that request because **${capability}** requires **School Administrator** access. ` +
+        `Please ask a School Administrator to perform this action from the Admin portal.\n\n` +
+        `As a Teacher, I can help you with your assigned classes and exams (for example: activating or pausing your exams, ` +
+        `running pre-exam readiness checks, finding at-risk students, generating multiple-choice questions, or checking live attempts).`
+      );
+    }
+  }
+  return null;
+}
+

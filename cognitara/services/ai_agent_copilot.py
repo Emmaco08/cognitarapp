@@ -40,6 +40,7 @@ from cognitara.services.copilot_schemas import (
     build_app_knowledge_block,
     build_gemini_tool_declarations,
     build_openai_tools,
+    detect_teacher_admin_only_request,
     ensure_followups,
     is_empty_lookup_narration,
 )
@@ -1855,6 +1856,32 @@ def run_agent_copilot_stream(
     staged_qs = ctx.get("staged_questions") if isinstance(ctx.get("staged_questions"), list) else []
     active_sec_id = _safe_pos_int(ctx.get("section_id"))
 
+    # Path 0: Deterministic Teacher Admin-only fast-path refusal (zero wasted tool calls)
+    if actor.role == "teacher" and not attachments_list:
+        admin_refusal = detect_teacher_admin_only_request(clean_msg)
+        if admin_refusal:
+            yield {
+                "event": "done",
+                "payload": {
+                    "ok": True,
+                    "mode": "local",
+                    "provider": "rbac_guard",
+                    "provider_label": "",
+                    "reply_markdown": admin_refusal,
+                    "closing_question": "Would you like to check your own classes, exams, or live attempts instead?",
+                    "tool_trace": [],
+                    "question_patch": None,
+                    "proposed_actions": [],
+                    "followups": ensure_followups(
+                        role="teacher",
+                        page_context=ctx,
+                        denied_attempts=[{"target": "admin_only", "reason": admin_refusal}],
+                        reply_markdown=admin_refusal,
+                    ),
+                },
+            }
+            return
+
     # Path A: File/Photo Question Extraction Pipeline
     if attachments_list:
         from cognitara.services.copilot_tools import build_actor_profile
@@ -2480,7 +2507,14 @@ def run_agent_copilot_stream(
                     denied_attempts,
                 )
 
-            reply_md = sanitize_copilot_markdown(str(step.get("reply_markdown") or "Done.")) or "Done."
+            raw_reply_md = sanitize_copilot_markdown(str(step.get("reply_markdown") or ""))
+            if (
+                (not raw_reply_md or re.match(r"^i could not generate a response", raw_reply_md, re.I))
+                and (tool_observations or staged_actions or denied_attempts)
+            ):
+                reply_md = _synthesize_fallback_reply(actor, staged_actions, denied_attempts, tool_observations)
+            else:
+                reply_md = raw_reply_md or "Done."
 
             # Anti-narration retry: never exit with "Let me fetch that data for you" without calling a tool
             if (
