@@ -29,6 +29,7 @@ import { HqPaymentRow, HqPaymentsKpis, HqPaymentsTab } from "@/components/hq/HqP
 import { HqPaymentSettingsTab, HqSettingsData } from "@/components/hq/HqPaymentSettingsTab";
 import { HqCodeRow, HqCodesTab, HqPlanRow, HqPlansTab, HqRedemptionRow, HqSchoolRow, HqSchoolsTab } from "@/components/hq/HqSchoolsAndPlansTabs";
 import { HqErrorReportsTab } from "@/components/hq/HqErrorReportsTab";
+import { HqCopilotFeedbackTab } from "@/components/hq/HqCopilotFeedbackTab";
 import {
   HqAiImporterTab,
   HqBackupsTab,
@@ -54,6 +55,7 @@ type TabId =
   | "codes"
   | "backups"
   | "error_reports"
+  | "copilot_feedback"
   | "broadcasts"
   | "emails"
   | "ai_importer"
@@ -81,6 +83,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "codes", group: "Money", label: "Redeem & discount codes", icon: <IconGift size={15} /> },
   { id: "backups", group: "App control", label: "Cloud exam backups", icon: <IconCloud size={15} /> },
   { id: "error_reports", group: "App control", label: "Error reports", icon: <IconBan size={15} /> },
+  { id: "copilot_feedback", group: "App control", label: "Copilot feedback", icon: <IconStar size={15} /> },
   { id: "emails", group: "System", label: "Emails & OTP", icon: <IconMail size={15} /> },
   { id: "ai_importer", group: "System", label: "AI Document Importer", icon: <IconFileText size={15} /> },
   { id: "security", group: "System", label: "Staff & 2FA security", icon: <IconShield size={15} /> },
@@ -255,6 +258,7 @@ export default function DeveloperHqPage() {
     bans: (m.schools_banned || 0) + (m.schools_suspended || 0),
     payments: (m.paid_orders || 0) + (m.pending_orders || 0),
     codes: m.promo_codes_active || 0,
+    copilot_feedback: m.copilot_dislikes_new || 0,
   };
 
   return (
@@ -497,6 +501,10 @@ export default function DeveloperHqPage() {
           {tab === "backups" ? <HqBackupsTab onToast={showToast} /> : null}
 
           {tab === "error_reports" ? <HqErrorReportsTab onToast={showToast} /> : null}
+
+          {tab === "copilot_feedback" ? (
+            <HqCopilotFeedbackTab onToast={showToast} onRefreshOverview={() => void loadAllData()} />
+          ) : null}
 
           {tab === "broadcasts" && settings ? (
             <HqBroadcastsTab settings={settings} onSaveSettings={saveSettings} />

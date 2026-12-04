@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { PortalActor } from "@/lib/copilot-tools";
@@ -7,6 +8,7 @@ import {
   updatePortalMessageCardState,
   updatePortalMessageFeedback,
 } from "@/lib/copilot-history";
+import { upsertOrDeleteCopilotFeedbackReport } from "@/lib/copilot-feedback-hq";
 
 export const dynamic = "force-dynamic";
 
@@ -60,12 +62,43 @@ export async function POST(req: NextRequest) {
   const feedback = String(body.feedback || "").trim().toLowerCase();
   const reasons = Array.isArray(body.reasons) ? body.reasons.map((x) => String(x || "")) : [];
   const comment = String(body.comment || "");
+  const pageType = String(body.page_type || "").trim().slice(0, 32);
   try {
     const res = await updatePortalMessageFeedback(actor, messageId, feedback, { reasons, comment });
-    if (!res.ok) {
+    if (!res.ok || !res.message) {
       return NextResponse.json({ ok: false, error: "not_found", message: "Message not found." }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, revision: res.message?.revision ?? 1 }, { status: 200 });
+
+    // Forward sanitized report directly to Developer HQ feedback inbox (strictly HQ-only)
+    try {
+      const sql = getSql();
+      const sRows = (await sql`SELECT school_name FROM schools WHERE id = ${actor.schoolId}::uuid LIMIT 1`) as Array<
+        Record<string, any>
+      >;
+      const schoolName = String(sRows[0]?.school_name || "Online Portal School").trim();
+      await upsertOrDeleteCopilotFeedbackReport({
+        sourceKey: `online:${res.message.id}:r${res.message.revision}`,
+        platform: "online",
+        schoolId: actor.schoolId,
+        schoolName,
+        actorRole: actor.role,
+        actorName: actor.displayName || actor.username,
+        threadId: res.message.thread_id,
+        messageId: res.message.id,
+        messageRevision: res.message.revision,
+        feedback: feedback as "up" | "down" | "",
+        reasons: res.message.reasons,
+        comment: res.message.comment,
+        promptText: res.message.prompt,
+        replyMarkdown: res.message.reply_markdown,
+        toolTrace: res.message.tool_trace_json,
+        pageType,
+      });
+    } catch (hqErr) {
+      console.error("HQ copilot feedback mirror warning:", hqErr);
+    }
+
+    return NextResponse.json({ ok: true, revision: res.message.revision }, { status: 200 });
   } catch (err: any) {
     return NextResponse.json({ ok: false, message: String(err?.message || "Invalid feedback.") }, { status: 400 });
   }

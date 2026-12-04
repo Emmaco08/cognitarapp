@@ -16,12 +16,13 @@ Routes:
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections import defaultdict
 from typing import Dict, List, Optional
 from urllib.parse import urlparse
 
-from flask import Blueprint, Response, jsonify, request, session, stream_with_context
+from flask import Blueprint, Response, current_app, jsonify, request, session, stream_with_context
 
 from cognitara.database.connection import get_db_connection
 from cognitara.services.ai_agent_copilot import run_agent_copilot_stream, sanitize_copilot_error
@@ -29,6 +30,8 @@ from cognitara.services.copilot_history import (
     append_or_replace_message,
     create_thread,
     delete_thread,
+    enqueue_feedback_outbox,
+    flush_feedback_outbox_async,
     get_thread_with_messages,
     list_threads,
     load_thread_history_for_agent,
@@ -309,12 +312,39 @@ def api_copilot_feedback():
         feedback = str(body.get("feedback") or "").strip().lower()
         reasons = body.get("reasons") if isinstance(body.get("reasons"), list) else []
         comment = str(body.get("comment") or "")
+        page_type = str(body.get("page_type") or "")[:32]
         try:
             ok = update_message_feedback(conn, actor, message_id, feedback, reasons=reasons, comment=comment)
         except ValueError as ve:
             return jsonify({"ok": False, "message": str(ve)}), 400
         if not ok:
             return jsonify({"ok": False, "error": "not_found", "message": "Message not found."}), 404
+        try:
+            enqueue_feedback_outbox(
+                conn,
+                actor,
+                message_id,
+                feedback,
+                reasons,
+                comment,
+                page_type=page_type,
+            )
+            from cognitara.config import Config
+            from cognitara.routes.teacher import _get_offline_ai_context
+
+            ai_ctx = _get_offline_ai_context(conn)
+            db_path = (
+                current_app.config.get("DATABASE_NAME")
+                or os.environ.get("COGNITARA_DB_NAME")
+                or getattr(Config, "DATABASE_NAME", "")
+            )
+            flush_feedback_outbox_async(
+                db_path=str(db_path or ""),
+                cloud_base=str(ai_ctx.get("cloud_base") or ""),
+                lease_b64=str(ai_ctx.get("lease_b64") or ""),
+            )
+        except Exception:
+            pass
         return jsonify({"ok": True}), 200
     finally:
         try:

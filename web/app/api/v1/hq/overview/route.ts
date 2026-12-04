@@ -24,6 +24,7 @@ export async function GET(req: NextRequest) {
       referralRows,
       reviewRows,
       leadRows,
+      copilotFeedbackRows,
       recentPurchases,
       recentAudit,
       settings,
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest) {
       sql`SELECT COUNT(*) FILTER (WHERE status='credited')::int AS conversions, COALESCE(SUM(commission_amount_kobo) FILTER (WHERE status='credited'), 0)::bigint AS commission_kobo FROM referral_conversions`,
       sql`SELECT COUNT(*) FILTER (WHERE status='pending')::int AS pending_count, COUNT(*) FILTER (WHERE status='approved')::int AS approved_count FROM school_reviews`,
       sql`SELECT COUNT(*)::int AS total, COALESCE(SUM(download_count), 0)::int AS total_downloads FROM download_leads`.catch(() => [{ total: 0, total_downloads: 0 }]),
+      sql`SELECT COUNT(*) FILTER (WHERE feedback='down' AND status='new')::int AS dislikes_new FROM copilot_feedback_reports`.catch(() => [{ dislikes_new: 0 }]),
       sql`
         SELECT sp.id, sp.paystack_reference, sp.currency, sp.amount_minor, sp.original_amount_minor,
                sp.discount_amount_minor, sp.fee_minor, sp.customer_paid_minor, sp.is_test,
@@ -103,6 +105,7 @@ export async function GET(req: NextRequest) {
         reviews_approved: reviewRows[0]?.approved_count || 0,
         download_leads_total: Number((leadRows as any)?.[0]?.total || 0),
         download_leads_clicks: Number((leadRows as any)?.[0]?.total_downloads || 0),
+        copilot_dislikes_new: Number((copilotFeedbackRows as any)?.[0]?.dislikes_new || 0),
       },
       recent_purchases: recentPurchases,
       recent_audit: recentAudit,

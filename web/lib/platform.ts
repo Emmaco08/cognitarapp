@@ -181,6 +181,34 @@ export async function ensureV290Schema(): Promise<void> {
         )
       `;
       await sql`CREATE INDEX IF NOT EXISTS idx_error_reports_created ON error_reports(created_at DESC)`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS copilot_feedback_reports (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          source_key TEXT UNIQUE NOT NULL,
+          platform TEXT NOT NULL CHECK (platform IN ('online', 'offline')),
+          school_id UUID REFERENCES schools(id) ON DELETE SET NULL,
+          school_name TEXT NOT NULL DEFAULT '',
+          license_id UUID REFERENCES licenses(id) ON DELETE SET NULL,
+          actor_role TEXT NOT NULL CHECK (actor_role IN ('teacher', 'admin')),
+          actor_name TEXT NOT NULL DEFAULT '',
+          thread_id TEXT NOT NULL DEFAULT '',
+          message_id TEXT NOT NULL DEFAULT '',
+          message_revision INT NOT NULL DEFAULT 1,
+          feedback TEXT NOT NULL CHECK (feedback IN ('up', 'down')),
+          reasons_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          comment TEXT NOT NULL DEFAULT '',
+          prompt_text TEXT NOT NULL DEFAULT '',
+          reply_markdown TEXT NOT NULL DEFAULT '',
+          tool_trace_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          page_type TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewed', 'fixed', 'dismissed')),
+          hq_note TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`CREATE INDEX IF NOT EXISTS idx_copilot_feedback_hq_list ON copilot_feedback_reports(feedback, status, created_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_copilot_feedback_school ON copilot_feedback_reports(school_id, created_at DESC)`;
     })().catch((err) => {
       v290SchemaPromise = null;
       console.error("ensureV290Schema error:", err);

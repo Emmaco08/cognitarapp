@@ -29,10 +29,14 @@ import {
   validatePortalStagedAction,
   verifyCopilotUndoPayload,
 } from "../lib/copilot-tools";
+import { NextRequest } from "next/server";
 import {
   buildCopilotSystemPrompt,
   runSingleAgentStepWithWaterfall,
 } from "../lib/copilot-agent-prompt";
+import { sanitizeFeedbackReportInput } from "../lib/copilot-feedback-hq";
+import { POST as ingestFeedbackPost } from "../app/api/v1/ai/copilot-feedback/ingest/route";
+import { GET as hqFeedbackGet } from "../app/api/v1/hq/copilot-feedback/route";
 import { runPortalAgentCopilot } from "../lib/ai-agent-copilot";
 
 async function runTests() {
@@ -558,6 +562,61 @@ async function runTask4Tests(
     assert.ok(String(doneUpload.reply_markdown || "").toLowerCase().includes("cognitara"));
     assert.ok(doneUpload.followup_mode === "cards" || doneUpload.followup_mode === "yes_no");
     assert.ok(doneUpload.followups.length >= 1 && doneUpload.followups.length <= 2);
+  });
+
+  await check("v2.15.0 Task 4 HQ feedback sanitizer + Ed25519 ingest 401 + HQ-only 403", async () => {
+    const clean = sanitizeFeedbackReportInput({
+      sourceKey: "offline:lic123456789:msg_abc12345:r1",
+      platform: "offline",
+      actorRole: "teacher",
+      actorName: "Mrs Makinde",
+      feedback: "down",
+      reasons: ["forgot_context", "wrong_answer", "evil_reason"],
+      comment: "Forgot CogniTara exam sk-1234567890abcdefghij1234567890",
+      promptText: "Add image data:image/png;base64," + "A".repeat(300),
+      replyMarkdown: "Reply text",
+    });
+    assert.ok(clean);
+    assert.deepEqual(clean.reasons, ["forgot_context", "wrong_answer"]);
+    assert.ok(!clean.comment.includes("sk-1234567890"));
+    assert.ok(!clean.promptText.includes("data:image/png;base64,"));
+    assert.equal(clean.action, "upsert");
+
+    const delRec = sanitizeFeedbackReportInput({
+      sourceKey: "online:msg_abc12345:r1",
+      platform: "online",
+      actorRole: "teacher",
+      feedback: "",
+    });
+    assert.ok(delRec);
+    assert.equal(delRec.action, "delete");
+
+    // Ingest rejects missing lease header -> 401
+    const rNoLease = await ingestFeedbackPost(
+      new NextRequest("https://cognitara.net/api/v1/ai/copilot-feedback/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message_id: "msg_12345678", feedback: "down" }),
+      })
+    );
+    assert.equal(rNoLease.status, 401);
+
+    // Ingest rejects tampered lease header -> 401
+    const rBadLease = await ingestFeedbackPost(
+      new NextRequest("https://cognitara.net/api/v1/ai/copilot-feedback/ingest", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-cognitara-license-lease": "not-a-valid-ed25519-lease",
+        },
+        body: JSON.stringify({ message_id: "msg_12345678", feedback: "down" }),
+      })
+    );
+    assert.equal(rBadLease.status, 401);
+
+    // HQ feedback inbox rejects unauthenticated caller -> 403
+    const rNoHq = await hqFeedbackGet(new NextRequest("https://cognitara.net/api/v1/hq/copilot-feedback"));
+    assert.equal(rNoHq.status, 403);
   });
 }
 

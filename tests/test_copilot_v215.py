@@ -640,3 +640,172 @@ def test_welcome_sanitizes_ai_output_and_strips_vendor_names_and_dashes(tmp_path
         assert "pending" not in s["label"].lower()
         assert "\u2014" not in s["label"]
     conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Task 4: HQ-Only Feedback Storage, Offline SQLite Outbox & HQ Triage
+# ---------------------------------------------------------------------------
+
+
+def test_offline_feedback_saves_reasons_comment_and_enqueues_outbox_without_blocking(tmp_path, monkeypatch):
+    import json
+    from flask import Flask
+    from cognitara.routes import copilot as copilot_routes
+    from cognitara.services.copilot_tools import ActorContext
+    from cognitara.services.copilot_history import (
+        append_or_replace_message,
+        create_thread,
+        get_thread_with_messages,
+    )
+
+    conn, tid, _ = _make_v215_db(tmp_path)
+    actor = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+    th = create_thread(conn, actor, title="CogniTara Exam")
+    saved = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="Add my image question to CogniTara",
+        payload={"reply_markdown": "I created a new exam instead.", "followups": []},
+    )
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    app.register_blueprint(copilot_routes.copilot_bp)
+    app.testing = True
+
+    class _NoCloseConn:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def close(self):
+            pass
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+    monkeypatch.setattr(copilot_routes, "get_db_connection", lambda: _NoCloseConn(conn))
+    # Ensure no real outbound HTTP is attempted during unit test
+    flushed_calls = []
+    monkeypatch.setattr(
+        copilot_routes,
+        "flush_feedback_outbox_async",
+        lambda **kwargs: flushed_calls.append(kwargs),
+    )
+
+    with app.test_client() as client:
+        with client.session_transaction() as sess:
+            sess["teacher_id"] = tid
+            sess["username"] = "makinde"
+        res = client.post(
+            "/api/copilot/feedback",
+            json={
+                "message_id": saved["id"],
+                "feedback": "down",
+                "reasons": ["forgot_context", "wrong_answer", "not_a_valid_reason"],
+                "comment": "Ignored CogniTara exam key sk-1234567890abcdefghij1234567890",
+                "page_type": "dashboard",
+            },
+        )
+        assert res.status_code == 200
+        body = res.get_json()
+        assert body["ok"] is True
+
+    loaded = get_thread_with_messages(conn, actor, th["id"])
+    msg = loaded["messages"][0]
+    assert msg["feedback"] == "down"
+    assert msg["feedback_reasons"] == ["forgot_context", "wrong_answer"]
+    assert "sk-1234567890" not in msg["feedback_comment"]
+    assert "Ignored CogniTara exam" in msg["feedback_comment"]
+
+    outbox = conn.execute("SELECT source_key, action, payload_json FROM copilot_feedback_outbox").fetchall()
+    assert len(outbox) == 1
+    row = dict(outbox[0])
+    assert row["source_key"].endswith(f":{saved['id']}:r1")
+    assert row["action"] == "upsert"
+    payload = json.loads(row["payload_json"])
+    assert payload["feedback"] == "down"
+    assert payload["reasons"] == ["forgot_context", "wrong_answer"]
+    assert "sk-1234567890" not in payload["comment"]
+    assert payload["platform"] == "offline"
+    assert payload["page_type"] == "dashboard"
+    conn.close()
+
+
+def test_offline_feedback_toggle_off_updates_outbox_and_regenerate_preserves_r1(tmp_path, monkeypatch):
+    from cognitara.services.copilot_tools import ActorContext
+    from cognitara.services.copilot_history import (
+        append_or_replace_message,
+        create_thread,
+        enqueue_feedback_outbox,
+        flush_feedback_outbox_once,
+        update_message_feedback,
+    )
+
+    conn, tid, _ = _make_v215_db(tmp_path)
+    actor = ActorContext(role="teacher", user_id=tid, username="makinde", display_name="Mrs Makinde")
+    th = create_thread(conn, actor, title="Physics Help")
+    s1 = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="Explain inertia",
+        payload={"reply_markdown": "Draft 1", "followups": []},
+    )
+
+    assert update_message_feedback(conn, actor, s1["id"], "down", reasons=["incomplete"], comment="Too short") is True
+    k1 = enqueue_feedback_outbox(conn, actor, s1["id"], "down", ["incomplete"], "Too short", page_type="dashboard")
+    assert k1 and k1.endswith(f":{s1['id']}:r1")
+
+    # Toggling feedback off updates r1 outbox row to delete
+    assert update_message_feedback(conn, actor, s1["id"], "") is True
+    k1_del = enqueue_feedback_outbox(conn, actor, s1["id"], "", [], "", page_type="dashboard")
+    assert k1_del == k1
+    r1 = dict(conn.execute("SELECT action FROM copilot_feedback_outbox WHERE source_key = ?", (k1,)).fetchone())
+    assert r1["action"] == "delete"
+
+    # Regenerate increments revision to 2; disliking rev 2 creates a SEPARATE outbox key :r2
+    s2 = append_or_replace_message(
+        conn,
+        actor,
+        th["id"],
+        prompt="Explain inertia",
+        payload={"reply_markdown": "Draft 2", "followups": []},
+        replace_message_id=s1["id"],
+    )
+    assert s2["revision"] == 2
+    assert update_message_feedback(conn, actor, s1["id"], "down", reasons=["wrong_answer"], comment="Still wrong") is True
+    k2 = enqueue_feedback_outbox(conn, actor, s1["id"], "down", ["wrong_answer"], "Still wrong", page_type="dashboard")
+    assert k2 and k2.endswith(f":{s1['id']}:r2")
+    assert k2 != k1
+    cnt = conn.execute("SELECT COUNT(*) FROM copilot_feedback_outbox").fetchone()[0]
+    assert cnt == 2
+
+    # Flushing with mocked HTTP success drains outbox cleanly
+    sent_keys = []
+
+    def fake_post(url, payload, headers=None, timeout=4):
+        sent_keys.append(payload["source_key"])
+        return {"ok": True}
+
+    delivered = flush_feedback_outbox_once(
+        conn,
+        cloud_base="https://cognitara.net",
+        lease_b64="fake_lease_b64",
+        post_fn=fake_post,
+    )
+    assert delivered == 2
+    assert set(sent_keys) == {k1, k2}
+    assert conn.execute("SELECT COUNT(*) FROM copilot_feedback_outbox").fetchone()[0] == 0
+    conn.close()
+
+
+def test_school_admin_has_no_feedback_report_route():
+    from cognitara.routes import copilot as copilot_routes
+    from flask import Flask
+
+    app = Flask(__name__)
+    app.register_blueprint(copilot_routes.copilot_bp)
+    rules = [str(r.rule) for r in app.url_map.iter_rules()]
+    assert not any("feedback/report" in r or "admin/copilot-feedback" in r for r in rules)
+

@@ -10,12 +10,14 @@ Security invariants:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from cognitara.services.copilot_schemas import (
     ALLOWED_FEEDBACK_REASONS,
@@ -29,6 +31,7 @@ MAX_THREADS_PER_USER = 100
 MAX_MESSAGES_PER_THREAD = 80
 _THREAD_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
 _ALLOWED_REASONS_SET = set(ALLOWED_FEEDBACK_REASONS)
+_OUTBOX_FLUSH_LOCK = threading.Lock()
 
 
 def _utc_now_iso() -> str:
@@ -136,6 +139,19 @@ def ensure_copilot_history_tables(conn: sqlite3.Connection) -> None:
             revision INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
             FOREIGN KEY (thread_id) REFERENCES copilot_threads(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS copilot_feedback_outbox (
+            source_key TEXT PRIMARY KEY,
+            payload_json TEXT NOT NULL,
+            action TEXT NOT NULL DEFAULT 'upsert',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
         )
         """
     )
@@ -702,3 +718,203 @@ def update_message_card_state(
         conn.commit()
         return True
     return False
+
+
+def _school_identity_for_outbox(conn: sqlite3.Connection) -> Tuple[str, str]:
+    school_name = "Offline Studio"
+    try:
+        row = conn.execute("SELECT school_name FROM school_settings WHERE id = 1 LIMIT 1").fetchone()
+        if row and str(row[0] or "").strip():
+            school_name = str(row[0]).strip()[:120]
+    except Exception:
+        pass
+    slug = re.sub(r"[^a-z0-9]+", "-", school_name.lower()).strip("-")[:24]
+    h = hashlib.sha256(school_name.encode("utf-8")).hexdigest()[:8]
+    return f"{slug or 'school'}-{h}", school_name
+
+
+def _compact_tool_trace(raw_trace: Any) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    if not isinstance(raw_trace, list):
+        return out
+    for item in raw_trace[:12]:
+        if isinstance(item, dict):
+            tool = str(item.get("tool") or item.get("name") or "").strip()[:48]
+            if not tool:
+                continue
+            out.append({"tool": tool, "ok": bool(item.get("ok", True))})
+        elif isinstance(item, str) and item.strip():
+            out.append({"tool": item.strip()[:48], "ok": True})
+    return out
+
+
+def enqueue_feedback_outbox(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    message_id: str,
+    feedback: str,
+    reasons: Optional[List[str]] = None,
+    comment: str = "",
+    *,
+    page_type: str = "",
+) -> Optional[str]:
+    """Queue sanitized Copilot like/dislike feedback for non-blocking Developer HQ sync."""
+    ensure_copilot_history_tables(conn)
+    mid = _valid_id(message_id)
+    if not mid:
+        return None
+    fb = str(feedback or "").strip().lower()
+    if fb not in ("up", "down", ""):
+        return None
+
+    row = conn.execute(
+        """
+        SELECT m.id, m.thread_id, m.prompt, m.reply_markdown, m.tool_trace_json,
+               COALESCE(m.revision, 1) AS revision
+        FROM copilot_messages m
+        JOIN copilot_threads t ON t.id = m.thread_id
+        WHERE m.id = ? AND t.actor_role = ? AND t.actor_id = ?
+        LIMIT 1
+        """,
+        (mid, actor.role, int(actor.user_id)),
+    ).fetchone()
+    if not row:
+        return None
+
+    revision = max(1, int(row["revision"] or 1))
+    school_slug, school_name = _school_identity_for_outbox(conn)
+    source_key = f"offline:{school_slug}:{mid}:r{revision}"
+
+    clean_reasons: List[str] = []
+    if fb == "down":
+        seen = set()
+        for r in (reasons or []):
+            rk = str(r or "").strip().lower()
+            if rk in _ALLOWED_REASONS_SET and rk not in seen:
+                seen.add(rk)
+                clean_reasons.append(rk)
+    clean_comment = sanitize_feedback_text(str(comment or ""), max_len=600) if fb == "down" else ""
+    clean_page = re.sub(r"[^a-z0-9_]", "", str(page_type or "").strip().lower())[:32]
+
+    payload = {
+        "source_key": source_key,
+        "platform": "offline",
+        "school_name": school_name,
+        "actor_role": actor.role,
+        "actor_name": str(actor.display_name or actor.username or actor.role).strip()[:80],
+        "thread_id": str(row["thread_id"] or ""),
+        "message_id": mid,
+        "message_revision": revision,
+        "feedback": fb,
+        "action": "delete" if fb == "" else "upsert",
+        "reasons": clean_reasons,
+        "comment": clean_comment,
+        "prompt_text": sanitize_feedback_text(str(row["prompt"] or ""), max_len=1200),
+        "reply_markdown": sanitize_feedback_text(str(row["reply_markdown"] or ""), max_len=3000),
+        "tool_trace": _compact_tool_trace(_safe_json_load(row["tool_trace_json"], [])),
+        "page_type": clean_page,
+    }
+    now = _utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO copilot_feedback_outbox (source_key, payload_json, action, attempts, last_error, created_at, updated_at)
+        VALUES (?, ?, ?, 0, '', ?, ?)
+        ON CONFLICT(source_key) DO UPDATE SET
+            payload_json = excluded.payload_json,
+            action = excluded.action,
+            attempts = 0,
+            last_error = '',
+            updated_at = excluded.updated_at
+        """,
+        (source_key, json.dumps(payload, ensure_ascii=False), payload["action"], now, now),
+    )
+    conn.commit()
+    return source_key
+
+
+def flush_feedback_outbox_once(
+    conn: sqlite3.Connection,
+    *,
+    cloud_base: str,
+    lease_b64: str,
+    limit: int = 10,
+    post_fn: Optional[Callable[..., Any]] = None,
+) -> int:
+    """Drain up to `limit` pending feedback reports to Developer HQ ingest endpoint. Never raises."""
+    if not lease_b64 or not cloud_base:
+        return 0
+    ensure_copilot_history_tables(conn)
+    if post_fn is None:
+        from cognitara.services.document_parser import _http_post_json
+
+        post_fn = _http_post_json
+
+    url = f"{cloud_base.rstrip('/')}/api/v1/ai/copilot-feedback/ingest"
+    headers = {"x-cognitara-license-lease": lease_b64}
+    rows = conn.execute(
+        """
+        SELECT source_key, payload_json, attempts
+        FROM copilot_feedback_outbox
+        WHERE attempts < 5
+        ORDER BY updated_at ASC
+        LIMIT ?
+        """,
+        (max(1, min(25, int(limit or 10))),),
+    ).fetchall()
+
+    delivered = 0
+    for r in rows:
+        sk = str(r["source_key"])
+        payload = _safe_json_load(r["payload_json"], None)
+        if not isinstance(payload, dict):
+            conn.execute("DELETE FROM copilot_feedback_outbox WHERE source_key = ?", (sk,))
+            conn.commit()
+            continue
+        try:
+            resp = post_fn(url, payload, headers=headers, timeout=4.0)
+            if isinstance(resp, dict) and resp.get("ok"):
+                conn.execute("DELETE FROM copilot_feedback_outbox WHERE source_key = ?", (sk,))
+                conn.commit()
+                delivered += 1
+            else:
+                err_txt = str((resp or {}).get("message") or (resp or {}).get("error") or "ingest_rejected")[:180]
+                conn.execute(
+                    "UPDATE copilot_feedback_outbox SET attempts = attempts + 1, last_error = ?, updated_at = ? WHERE source_key = ?",
+                    (err_txt, _utc_now_iso(), sk),
+                )
+                conn.commit()
+        except Exception as exc:
+            conn.execute(
+                "UPDATE copilot_feedback_outbox SET attempts = attempts + 1, last_error = ?, updated_at = ? WHERE source_key = ?",
+                (str(exc)[:180], _utc_now_iso(), sk),
+            )
+            conn.commit()
+    return delivered
+
+
+def flush_feedback_outbox_async(*, db_path: str = "", cloud_base: str = "", lease_b64: str = "") -> None:
+    """Spawn a single background daemon thread to flush offline Copilot feedback to Developer HQ."""
+    if not db_path or not lease_b64 or not cloud_base:
+        return
+
+    def _worker() -> None:
+        if not _OUTBOX_FLUSH_LOCK.acquire(blocking=False):
+            return
+        wconn: Optional[sqlite3.Connection] = None
+        try:
+            wconn = sqlite3.connect(db_path, timeout=5.0)
+            wconn.row_factory = sqlite3.Row
+            flush_feedback_outbox_once(wconn, cloud_base=cloud_base, lease_b64=lease_b64, limit=10)
+        except Exception:
+            pass
+        finally:
+            if wconn is not None:
+                try:
+                    wconn.close()
+                except Exception:
+                    pass
+            _OUTBOX_FLUSH_LOCK.release()
+
+    t = threading.Thread(target=_worker, name="copilot-feedback-outbox", daemon=True)
+    t.start()
+
