@@ -205,24 +205,63 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
   };
 
   const curExam = String(snapshot.current_exam_name || "");
+  const curStudent = String((snapshot as unknown as Record<string, unknown>).current_student_name || "").trim();
+  const curClass = String((snapshot as unknown as Record<string, unknown>).current_class || "").trim();
   if (snapshot.page_type === "exam_questions" || snapshot.page_type === "questions") {
     const ref = curExam || "this exam";
     add("check", `Audit ${ref.slice(0, 26)}`, `Audit answer keys and formatting in ${ref}`);
-    add("edit", "Add explanations to all", `Add clear 1-sentence explanations to all questions in ${ref}`);
+    add("edit", "Remove explanations", `Remove explanations from all questions in ${ref}`);
     add("spark", "Draft 5 new MCQs", `Generate 5 original multiple-choice questions for ${ref}`);
-    add("shield", "Check exam readiness", `Run a pre-exam readiness check on ${ref}`);
+    add("layers", "Export printable paper", `Export printable exam paper for ${ref}`);
   } else if (snapshot.page_type === "import" || snapshot.page_type === "import_exam") {
     add("check", "Verify staged answer keys", "Check all staged questions for answer accuracy and formatting");
     add("layers", "Fix math and LaTeX", "Clean up math formulas with KaTeX across all staged questions");
-    add("edit", "Add explanations", "Add clear explanations to every staged question");
+    add("edit", "Strip numbering", "Remove manual numbering prefixes from all staged questions");
     add("spark", "Draft 5 extra questions", "Generate 5 additional MCQs matching these staged questions");
-  } else if (snapshot.page_type === "results" || snapshot.page_type === "analytics") {
-    add("chart", "Hardest exam questions", `Which questions were missed most in ${curExam || "my latest exam"}?`);
-    add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings");
+  } else if (snapshot.page_type === "exam_results" || snapshot.page_type === "results") {
+    const ref = curExam || "my latest exam";
+    add("shield", "Run Item Doctor", `/doctor on ${ref}`);
+    add("edit", "Draft report remarks", `/remarks for top and struggling students in ${ref}`);
+    add("layers", "Export marking scheme", `Export printable exam paper with marking scheme for ${ref}`);
     if (unreleasedExams.length) {
       add("bolt", `Release ${unreleasedExams[0].slice(0, 24)} results`, `Release results for ${unreleasedExams[0]}`);
+    } else {
+      add("users", "Find at-risk students", `Find students who scored below 50% in ${ref}`);
     }
+  } else if (snapshot.page_type === "exam_analytics" || snapshot.page_type === "analytics") {
+    const ref = curExam || "my latest exam";
+    add("shield", "Diagnose weak items", `/doctor on ${ref}`);
+    add("chart", "Hardest exam questions", `Which questions were missed most in ${ref}?`);
+    add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings");
     add("spark", "Compare class averages", "Compare class average scores across my exams");
+  } else if (snapshot.page_type === "live_support") {
+    add("clock", "Check paused & live exams", "Show all live in-progress exam attempts, paused timers, and resume requests");
+    add("shield", "Check integrity warnings", "Show recent warning logs across active exams");
+    add("bolt", "Manage active exams", "List currently active exams and live student counts");
+    add("chart", "Today's briefing", "Give me today's daily briefing");
+  } else if (snapshot.page_type === "student_profile") {
+    const stRef = curStudent || "this student";
+    add("edit", "Draft report-card remark", `/remarks for ${stRef}`);
+    add("chart", "Analyze score trend", `Summarize exam performance and weak topics for ${stRef}`);
+    add("spark", "Draft remediation quiz", `Generate 5 targeted practice questions for ${stRef}'s weakest topics`);
+    add("users", "Compare class average", "Compare class average scores across my exams");
+  } else if (snapshot.page_type === "exam_settings") {
+    const ref = curExam || "this exam";
+    add("shield", "Run readiness audit", `Run a pre-exam readiness check on ${ref}`);
+    add("layers", "Build Bloom's blueprint", `/blueprint for ${ref}`);
+    add("edit", "Manage sections", `Show sections for ${ref}`);
+    add("bolt", "Duplicate exam", `Duplicate ${ref} for a makeup session`);
+  } else if (snapshot.page_type === "class_analytics") {
+    const clsRef = curClass || assignedClasses[0] || "my class";
+    add("chart", `Summarize ${clsRef.slice(0, 22)}`, `Show class analytics for ${clsRef}`);
+    add("users", "Find at-risk students", `Find students scoring below 50% in ${clsRef}`);
+    add("spark", "Compare all classes", "Compare exam performance across classes");
+    add("edit", "Draft class remarks", `/remarks for students in ${clsRef}`);
+  } else if (snapshot.page_type === "common_entrance" && isAdmin) {
+    add("chart", "School daily briefing", "Give me today's school-wide daily briefing");
+    add("users", "Review pending approvals", "Show pending student registrations ready for approval");
+    add("shield", "Audit exam readiness", "Run a pre-exam readiness check on our upcoming exams");
+    add("layers", "Compare all classes", "Compare exam performance across all classes");
   }
 
   if (isAdmin && snapshot.pending_approvals_count > 0) {

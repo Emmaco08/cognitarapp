@@ -26,6 +26,7 @@ import {
   sanitizeCopilotMarkdown,
   shouldIncludeExplanations,
 } from "./copilot-agent-prompt";
+import { buildPortalVisualBlocksFromObservations } from "./copilot-edtech";
 import {
   READ_TOOL_SCHEMAS,
   WRITE_ACTION_SCHEMAS,
@@ -977,6 +978,22 @@ export async function* runPortalAgentCopilot(params: {
   const stagedActions: StagedCard[] = [];
   let stagedInputCard: Record<string, unknown> | null = null;
   const deniedAttempts: Array<{ target: string; reason: string }> = [];
+
+  const collectEdtechExtras = (qPatch?: Record<string, unknown> | null) => {
+    const visualBlocks = buildPortalVisualBlocksFromObservations(toolObservations, qPatch || null);
+    let printableCard: Record<string, unknown> | null = null;
+    for (let i = toolObservations.length - 1; i >= 0; i--) {
+      const obs = toolObservations[i];
+      if (obs && obs.tool === "export_exam_paper" && !obs.error && obs.result && typeof obs.result === "object") {
+        const pc = (obs.result as Record<string, unknown>).printable_card;
+        if (pc && typeof pc === "object") {
+          printableCard = pc as Record<string, unknown>;
+          break;
+        }
+      }
+    }
+    return { visualBlocks, printableCard };
+  };
   const seenReadCalls = new Set<string>();
   let narrationRetried = false;
   let forceRequiredNext = false;
@@ -1090,6 +1107,7 @@ export async function* runPortalAgentCopilot(params: {
       patchObj.default_target = "__new__";
       patchObj.requested_new_name = targetMeta.requested_new_name;
     }
+    const { visualBlocks } = collectEdtechExtras(patchObj);
     return {
       ok: true,
       mode: "ai",
@@ -1101,6 +1119,8 @@ export async function* runPortalAgentCopilot(params: {
       thread_title: normalizeThreadTitle(`${topic} Questions`),
       tool_trace: trace,
       question_patch: patchObj,
+      visual_blocks: visualBlocks,
+      printable_card: null,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
       memory_events: memoryEvents,
       working_state_patch: wsPatchAccum,
@@ -1675,6 +1695,7 @@ export async function* runPortalAgentCopilot(params: {
           deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
           hasPendingCards: Boolean(stagedInputCard),
         });
+        const { visualBlocks, printableCard } = collectEdtechExtras();
         yield {
           event: "done",
           payload: {
@@ -1689,6 +1710,8 @@ export async function* runPortalAgentCopilot(params: {
             tool_trace: toolTrace,
             question_patch: null,
             input_card: stagedInputCard,
+            visual_blocks: visualBlocks,
+            printable_card: printableCard,
             proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
             memory_events: memoryEvents,
             working_state_patch: wsPatchAccum,
@@ -1782,6 +1805,7 @@ export async function* runPortalAgentCopilot(params: {
         deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
         hasPendingCards: Boolean(stagedInputCard),
       });
+      const { visualBlocks, printableCard } = collectEdtechExtras();
       yield {
         event: "done",
         payload: {
@@ -1796,6 +1820,8 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: toolTrace,
           question_patch: null,
           input_card: stagedInputCard,
+          visual_blocks: visualBlocks,
+          printable_card: printableCard,
           proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
           memory_events: memoryEvents,
           working_state_patch: wsPatchAccum,
@@ -1824,6 +1850,7 @@ export async function* runPortalAgentCopilot(params: {
     deniedAttempts: deniedAttempts.map((d) => ({ name: d.target, reason: d.reason })),
     hasPendingCards: Boolean(stagedInputCard),
   });
+  const { visualBlocks, printableCard } = collectEdtechExtras();
   yield {
     event: "done",
     payload: {
@@ -1838,6 +1865,8 @@ export async function* runPortalAgentCopilot(params: {
       tool_trace: toolTrace,
       question_patch: null,
       input_card: stagedInputCard,
+      visual_blocks: visualBlocks,
+      printable_card: printableCard,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
       memory_events: memoryEvents,
       working_state_patch: wsPatchAccum,

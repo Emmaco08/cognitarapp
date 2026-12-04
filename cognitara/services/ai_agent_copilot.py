@@ -2593,6 +2593,19 @@ def run_agent_copilot_stream(
     staged_actions: List[Dict[str, Any]] = []
     staged_input_card: Optional[Dict[str, Any]] = None
     denied_attempts: List[Dict[str, str]] = []
+
+    def _collect_edtech_extras(q_patch: Optional[Dict[str, Any]] = None) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        from cognitara.services.copilot_edtech import build_visual_blocks_from_observations
+
+        v_blocks = build_visual_blocks_from_observations(tool_observations, question_patch=q_patch)
+        p_card: Optional[Dict[str, Any]] = None
+        for obs in reversed(tool_observations):
+            if isinstance(obs, dict) and obs.get("tool") == "export_exam_paper" and not obs.get("error"):
+                res_o = obs.get("result")
+                if isinstance(res_o, dict) and isinstance(res_o.get("printable_card"), dict):
+                    p_card = res_o["printable_card"]
+                    break
+        return v_blocks, p_card
     seen_read_calls = set()
     narration_retried = False
     force_required_next = False
@@ -2710,6 +2723,8 @@ def run_agent_copilot_stream(
         if target_meta.get("mode") == "new":
             patch_obj["default_target"] = "__new__"
             patch_obj["requested_new_name"] = str(target_meta.get("requested_new_name") or "")
+        from cognitara.services.copilot_edtech import build_visual_blocks_from_observations
+        gen_visuals = build_visual_blocks_from_observations(tool_observations, question_patch=patch_obj)
         return {
             "ok": True,
             "mode": "ai",
@@ -2721,6 +2736,8 @@ def run_agent_copilot_stream(
             "thread_title": normalize_thread_title(f"{topic} Questions"),
             "tool_trace": trace,
             "question_patch": patch_obj,
+            "visual_blocks": gen_visuals,
+            "printable_card": None,
             "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
             "memory_events": memory_events,
             "working_state_patch": ws_patch_accum,
@@ -3207,6 +3224,7 @@ def run_agent_copilot_stream(
                     denied_attempts=denied_attempts,
                     has_pending_cards=bool(staged_input_card),
                 )
+                v_blocks, p_card = _collect_edtech_extras()
                 yield {
                     "event": "done",
                     "payload": {
@@ -3221,6 +3239,8 @@ def run_agent_copilot_stream(
                         "tool_trace": tool_trace,
                         "question_patch": None,
                         "input_card": staged_input_card,
+                        "visual_blocks": v_blocks,
+                        "printable_card": p_card,
                         "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
                         "memory_events": memory_events,
                         "working_state_patch": ws_patch_accum,
@@ -3312,6 +3332,7 @@ def run_agent_copilot_stream(
                 denied_attempts=denied_attempts,
                 has_pending_cards=bool(staged_input_card),
             )
+            v_blocks, p_card = _collect_edtech_extras()
             yield {
                 "event": "done",
                 "payload": {
@@ -3326,6 +3347,8 @@ def run_agent_copilot_stream(
                     "tool_trace": tool_trace,
                     "question_patch": None,
                     "input_card": staged_input_card,
+                    "visual_blocks": v_blocks,
+                    "printable_card": p_card,
                     "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
                     "memory_events": memory_events,
                     "working_state_patch": ws_patch_accum,
@@ -3348,6 +3371,7 @@ def run_agent_copilot_stream(
         denied_attempts=denied_attempts,
         has_pending_cards=bool(staged_input_card),
     )
+    v_blocks, p_card = _collect_edtech_extras()
     yield {
         "event": "done",
         "payload": {
@@ -3362,6 +3386,8 @@ def run_agent_copilot_stream(
             "tool_trace": tool_trace,
             "question_patch": None,
             "input_card": staged_input_card,
+            "visual_blocks": v_blocks,
+            "printable_card": p_card,
             "proposed_actions": staged_actions[:MAX_PROPOSED_ACTIONS],
             "memory_events": memory_events,
             "working_state_patch": ws_patch_accum,

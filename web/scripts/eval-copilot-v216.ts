@@ -13,6 +13,8 @@ import {
 } from "../lib/copilot-agent-prompt";
 import { sanitizeRelayedMemoryContext, scrubMemoryContent } from "../lib/copilot-memory";
 import { buildPostConfirmFollowups, CopilotInputCardError } from "../lib/copilot-tools-v2";
+import { buildPortalVisualBlocksFromObservations, computePortalExamItemDoctor } from "../lib/copilot-edtech";
+import { buildDeterministicWelcome } from "../lib/copilot-welcome";
 
 function testSanitizerAndLinks() {
   const raw = [
@@ -210,9 +212,91 @@ function testPostConfirmFollowupsAndInputCard() {
   assert.deepEqual(err.missingFields, ["name"]);
 }
 
+function testEdtechDoctorAndVisualBlocks() {
+  const qs = [
+    { local_id: 1, question: "Miskeyed Q", option1: "18", option2: "36", option3: "12", option4: "44", answer: "44" },
+    { local_id: 2, question: "Dead distractor Q", option1: "7", option2: "1", option3: "14", option4: "999", answer: "7" },
+    { local_id: 3, question: "Giveaway Q", option1: "O", option2: "H", option3: "N", option4: "C", answer: "O" },
+  ];
+  // Low sample (<5 attempts) must NOT flag dead distractors
+  const low = computePortalExamItemDoctor({
+    examId: 10,
+    examName: "Low Quiz",
+    examClass: "Grade 11",
+    questions: qs.slice(0, 1),
+    attempts: [
+      { id: "a1", percentage: 100, answers_json: { "1": "44" } },
+      { id: "a2", percentage: 0, answers_json: { "1": "18" } },
+    ],
+  });
+  assert.equal(low.ok, true);
+  assert.equal(low.low_sample, true);
+  assert.equal((low.summary as any).dead_distractor_items, 0);
+
+  // Full sample (8 attempts) flags broken, dead distractor, and giveaway + visual_blocks
+  const pcts = [25, 35, 45, 55, 65, 75, 88, 95];
+  const full = computePortalExamItemDoctor({
+    examId: 11,
+    examName: "Chemistry Midterm",
+    examClass: "Grade 11",
+    questions: qs,
+    attempts: pcts.map((pct, i) => ({
+      id: `s${i}`,
+      percentage: pct,
+      answers_json: {
+        "1": i === 0 ? "44" : "18",
+        "2": i >= 3 ? "7" : i % 2 === 0 ? "1" : "14",
+        "3": "O",
+      },
+    })),
+  });
+  assert.equal(full.ok, true);
+  assert.equal(full.low_sample, false);
+  assert.ok((full.summary as any).broken_items >= 1);
+  assert.ok((full.summary as any).dead_distractor_items >= 1);
+  assert.ok((full.summary as any).giveaway_items >= 1);
+  assert.ok((full.visual_blocks as any[]).some((b) => b.type === "kpi_strip"));
+  assert.ok((full.visual_blocks as any[]).some((b) => b.type === "bar_chart"));
+
+  const vis = buildPortalVisualBlocksFromObservations(
+    [
+      {
+        tool: "get_exam_readiness_audit",
+        result: { exam_name: "Physics", ready: true, score: 92, checks: [{ ok: true, label: "Active sections" }] },
+      },
+    ],
+    { ops: [{ question: { bloom_level: "Remember" } }, { question: { bloom_level: "Apply" } }] }
+  );
+  assert.ok(vis.some((b) => b.type === "readiness_ring" && b.score === 92));
+  assert.ok(vis.some((b) => b.type === "bar_chart" && String(b.title).includes("Bloom")));
+
+  const wRes = buildDeterministicWelcome({
+    role: "teacher",
+    display_name: "Makinde",
+    local_hour: 14,
+    time_bucket: "afternoon",
+    page_type: "exam_results",
+    current_exam_name: "Cognitara",
+    assigned_classes: ["Grade 11"],
+    subjects: ["Chemistry"],
+    total_exams: 2,
+    active_exams: 1,
+    empty_exams: [],
+    unreleased_exams: [],
+    active_exam_names: [],
+    live_attempts_count: 0,
+    paused_attempts_count: 0,
+    pending_approvals_count: 0,
+    recent_thread_titles: [],
+  });
+  const combined = wRes.starters.map((s) => s.prompt.toLowerCase()).join(" ");
+  assert.ok(combined.includes("doctor") || combined.includes("remark") || combined.includes("marking scheme"));
+}
+
 testSanitizerAndLinks();
 testSchemasAndRoutes();
 testExplanationsDefaultAndPendingSuppression();
 testMemoryScrubberAndPromptInjection();
 testPostConfirmFollowupsAndInputCard();
+testEdtechDoctorAndVisualBlocks();
 console.log("EVAL_COPILOT_V216_CORE_OK");

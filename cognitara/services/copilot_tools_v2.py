@@ -450,6 +450,22 @@ def run_v2_read_tool(
     _resolve_exam_for_actor = helpers["resolve_exam_for_actor"]
     get_teacher_assigned_classes = helpers["get_teacher_assigned_classes"]
 
+    if tool_name in ("get_exam_item_doctor", "export_exam_paper", "list_ce_exams", "get_ce_exam_summary"):
+        from cognitara.services.copilot_edtech import (
+            tool_exam_item_doctor,
+            tool_export_exam_paper,
+            tool_get_ce_exam_summary,
+            tool_list_ce_exams,
+        )
+        if tool_name == "get_exam_item_doctor":
+            return tool_exam_item_doctor(conn, actor, params)
+        if tool_name == "export_exam_paper":
+            return tool_export_exam_paper(conn, actor, params)
+        if tool_name == "list_ce_exams":
+            return tool_list_ce_exams(conn, actor)
+        if tool_name == "get_ce_exam_summary":
+            return tool_get_ce_exam_summary(conn, actor, params)
+
     if tool_name == "get_daily_briefing":
         exams = _get_accessible_exams(conn, actor)
         exam_ids = [int(e["id"]) for e in exams]

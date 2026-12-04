@@ -337,24 +337,63 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
         seen_labels.add(key)
         starters.append({"icon": ic, "label": lbl, "prompt": prm})
 
-    # Page-specific priority starters
+    # Page-specific priority starters (deep 40+ page contexts)
+    cur_student = str(snapshot.get("current_student_name") or snapshot.get("page_student_name") or "").strip()
+    cur_class = str(snapshot.get("current_class") or snapshot.get("page_class") or "").strip()
     if page_type in ("exam_questions", "questions"):
         ex_ref = cur_exam or "this exam"
         _add("check", f"Audit {ex_ref[:26]}", f"Audit answer keys and formatting in {ex_ref}")
-        _add("edit", "Add explanations to all", f"Add clear 1-sentence explanations to all questions in {ex_ref}")
+        _add("edit", "Remove explanations", f"Remove explanations from all questions in {ex_ref}")
         _add("spark", "Draft 5 new MCQs", f"Generate 5 original multiple-choice questions for {ex_ref}")
-        _add("shield", "Check exam readiness", f"Run a pre-exam readiness check on {ex_ref}")
+        _add("layers", "Export printable paper", f"Export printable exam paper for {ex_ref}")
     elif page_type in ("import", "import_exam"):
         _add("check", "Verify staged answer keys", "Check all staged questions for answer accuracy and formatting")
         _add("layers", "Fix math and LaTeX", "Clean up math formulas with KaTeX across all staged questions")
-        _add("edit", "Add explanations", "Add clear explanations to every staged question")
+        _add("edit", "Strip numbering", "Remove manual numbering prefixes from all staged questions")
         _add("spark", "Draft 5 extra questions", "Generate 5 additional MCQs matching these staged questions")
-    elif page_type in ("results", "analytics"):
-        _add("chart", "Hardest exam questions", f"Which questions were missed most in {cur_exam or 'my latest exam'}?")
-        _add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings")
+    elif page_type in ("exam_results", "results"):
+        ex_ref = cur_exam or "my latest exam"
+        _add("shield", "Run Item Doctor", f"/doctor on {ex_ref}")
+        _add("edit", "Draft report remarks", f"/remarks for top and struggling students in {ex_ref}")
+        _add("layers", "Export marking scheme", f"Export printable exam paper with marking scheme for {ex_ref}")
         if unreleased:
             _add("bolt", f"Release {unreleased[0][:24]} results", f"Release results for {unreleased[0]}")
+        else:
+            _add("users", "Find at-risk students", f"Find students who scored below 50% in {ex_ref}")
+    elif page_type in ("exam_analytics", "analytics"):
+        ex_ref = cur_exam or "my latest exam"
+        _add("shield", "Diagnose weak items", f"/doctor on {ex_ref}")
+        _add("chart", "Hardest exam questions", f"Which questions were missed most in {ex_ref}?")
+        _add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings")
         _add("spark", "Compare class averages", "Compare class average scores across my exams")
+    elif page_type == "live_support":
+        _add("clock", "Check paused & live exams", "Show all live in-progress exam attempts, paused timers, and resume requests")
+        _add("shield", "Check integrity warnings", "Show recent warning logs across active exams")
+        _add("bolt", "Manage active exams", "List currently active exams and live student counts")
+        _add("chart", "Today's briefing", "Give me today's daily briefing")
+    elif page_type == "student_profile":
+        st_ref = cur_student or "this student"
+        _add("edit", "Draft report-card remark", f"/remarks for {st_ref}")
+        _add("chart", "Analyze score trend", f"Summarize exam performance and weak topics for {st_ref}")
+        _add("spark", "Draft remediation quiz", f"Generate 5 targeted practice questions for {st_ref}'s weakest topics")
+        _add("users", "Compare class average", "Compare class average scores across my exams")
+    elif page_type == "exam_settings":
+        ex_ref = cur_exam or "this exam"
+        _add("shield", "Run readiness audit", f"Run a pre-exam readiness check on {ex_ref}")
+        _add("layers", "Build Bloom's blueprint", f"/blueprint for {ex_ref}")
+        _add("edit", "Manage sections", f"Show sections for {ex_ref}")
+        _add("bolt", "Duplicate exam", f"Duplicate {ex_ref} for a makeup session")
+    elif page_type == "class_analytics":
+        cls_ref = cur_class or (classes[0] if classes else "my class")
+        _add("chart", f"Summarize {cls_ref[:22]}", f"Show class analytics for {cls_ref}")
+        _add("users", "Find at-risk students", f"Find students scoring below 50% in {cls_ref}")
+        _add("spark", "Compare all classes", "Compare exam performance across classes")
+        _add("edit", "Draft class remarks", f"/remarks for students in {cls_ref}")
+    elif page_type == "common_entrance" and is_admin:
+        _add("chart", "Common Entrance overview", "List all Common Entrance exams and candidate pass rates")
+        _add("edit", "Create Common Entrance exam", "Create a new Common Entrance exam for JSS 1")
+        _add("shield", "Check active CE exams", "Show which Common Entrance exams are currently active")
+        _add("users", "School daily briefing", "Give me today's school-wide daily briefing")
 
     # High-urgency live-state signals
     if is_admin and pending_cnt > 0:

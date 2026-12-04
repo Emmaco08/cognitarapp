@@ -312,6 +312,8 @@ const V2_READ_TOOL_NAMES = new Set([
   "get_exam_sections",
   "get_school_settings_summary",
   "get_teacher_workload",
+  "get_exam_item_doctor",
+  "export_exam_paper",
 ]);
 
 export async function runPortalV2ReadTool(
@@ -321,6 +323,12 @@ export async function runPortalV2ReadTool(
   h: PortalV2Helpers
 ): Promise<Record<string, unknown> | null> {
   if (!V2_READ_TOOL_NAMES.has(toolName)) return null;
+  if (toolName === "get_exam_item_doctor" || toolName === "export_exam_paper") {
+    const { runPortalExamItemDoctor, runPortalExportExamPaper } = await import("./copilot-edtech");
+    return toolName === "get_exam_item_doctor"
+      ? runPortalExamItemDoctor(actor, args, h)
+      : runPortalExportExamPaper(actor, args, h);
+  }
   const sql = getSql();
 
   if (toolName === "get_daily_briefing") {
