@@ -16,8 +16,9 @@ import re
 import secrets
 import sqlite3
 import time
+import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from cognitara.services.copilot_tools import ActorContext
 
@@ -30,8 +31,12 @@ ALLOWED_MEMORY_CATEGORIES = (
 )
 ALLOWED_MEMORY_SOURCES = ("auto", "explicit", "manual")
 MAX_MEMORIES_PER_ACTOR = 30
+MAX_PLAYBOOKS_PER_SCHOOL = 15
+MAX_SAVED_PROMPTS_PER_ACTOR = 12
 MAX_MEMORY_CHARS = 180
 MIN_MEMORY_CHARS = 3
+MAX_SAVED_PROMPT_TITLE_CHARS = 80
+MAX_SAVED_PROMPT_CHARS = 600
 
 _PROMPT_INJECTION_RE = re.compile(
     r"(?:ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+instructions?"
@@ -67,6 +72,18 @@ _VENDOR_RE = re.compile(
     re.IGNORECASE,
 )
 
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+
+
+def to_sync_uuid(raw_id: Any) -> str:
+    """Normalize an ID to canonical lowercase UUID (converting legacy mem_* IDs deterministically)."""
+    s = str(raw_id or "").strip()
+    if _UUID_RE.match(s):
+        return s.lower()
+    if not s:
+        return str(uuid.uuid4())
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"cognitara-copilot:{s}"))
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -88,8 +105,17 @@ def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
     return row is not None
 
 
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> set:
+    if not _table_exists(conn, table_name):
+        return set()
+    return {
+        r[1] if not isinstance(r, sqlite3.Row) else r["name"]
+        for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    }
+
+
 def ensure_copilot_memory_tables(conn: sqlite3.Connection) -> None:
-    """Create memory, preference, and undo snapshot tables idempotently."""
+    """Create memory, preference, school playbook, saved prompt, and undo snapshot tables idempotently."""
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS copilot_memories (
@@ -101,10 +127,15 @@ def ensure_copilot_memory_tables(conn: sqlite3.Connection) -> None:
             source TEXT NOT NULL DEFAULT 'auto',
             active INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT DEFAULT NULL
         )
         """
     )
+    mem_cols = _table_columns(conn, "copilot_memories")
+    if "deleted_at" not in mem_cols:
+        conn.execute("ALTER TABLE copilot_memories ADD COLUMN deleted_at TEXT DEFAULT NULL")
+
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_copilot_memories_actor "
         "ON copilot_memories (actor_role, actor_id, active, updated_at DESC)"
@@ -119,6 +150,41 @@ def ensure_copilot_memory_tables(conn: sqlite3.Connection) -> None:
             PRIMARY KEY (actor_role, actor_id)
         )
         """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS copilot_school_playbooks (
+            id TEXT PRIMARY KEY,
+            category TEXT NOT NULL DEFAULT 'general',
+            content TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT DEFAULT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_copilot_playbooks_active "
+        "ON copilot_school_playbooks (active, updated_at DESC)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS copilot_saved_prompts (
+            id TEXT PRIMARY KEY,
+            actor_role TEXT NOT NULL,
+            actor_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT DEFAULT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_copilot_saved_prompts_actor "
+        "ON copilot_saved_prompts (actor_role, actor_id, updated_at DESC)"
     )
     conn.execute(
         """
@@ -139,10 +205,7 @@ def ensure_copilot_memory_tables(conn: sqlite3.Connection) -> None:
     )
 
     if _table_exists(conn, "copilot_threads"):
-        cols = {
-            r[1] if not isinstance(r, sqlite3.Row) else r["name"]
-            for r in conn.execute("PRAGMA table_info(copilot_threads)").fetchall()
-        }
+        cols = _table_columns(conn, "copilot_threads")
         if "working_state_json" not in cols:
             conn.execute(
                 "ALTER TABLE copilot_threads ADD COLUMN working_state_json TEXT NOT NULL DEFAULT '{}'"
@@ -243,7 +306,7 @@ def list_memories(
             """
             SELECT id, category, content, source, active, created_at, updated_at
             FROM copilot_memories
-            WHERE actor_role = ? AND actor_id = ? AND active = 1
+            WHERE actor_role = ? AND actor_id = ? AND active = 1 AND deleted_at IS NULL
             ORDER BY updated_at DESC, created_at DESC
             LIMIT ?
             """,
@@ -254,7 +317,7 @@ def list_memories(
             """
             SELECT id, category, content, source, active, created_at, updated_at
             FROM copilot_memories
-            WHERE actor_role = ? AND actor_id = ?
+            WHERE actor_role = ? AND actor_id = ? AND deleted_at IS NULL
             ORDER BY active DESC, updated_at DESC, created_at DESC
             LIMIT 60
             """,
@@ -271,7 +334,7 @@ def _ensure_active_memory_slot(
     """Ensure room for 1 newly active memory row, evicting oldest auto item if needed. Returns error string or None."""
     active_count = int(
         conn.execute(
-            "SELECT COUNT(*) AS c FROM copilot_memories WHERE actor_role = ? AND actor_id = ? AND active = 1",
+            "SELECT COUNT(*) AS c FROM copilot_memories WHERE actor_role = ? AND actor_id = ? AND active = 1 AND deleted_at IS NULL",
             (actor.role, int(actor.user_id)),
         ).fetchone()["c"]
         or 0
@@ -282,7 +345,7 @@ def _ensure_active_memory_slot(
     victims = conn.execute(
         """
         SELECT id FROM copilot_memories
-        WHERE actor_role = ? AND actor_id = ? AND active = 1 AND source = 'auto'
+        WHERE actor_role = ? AND actor_id = ? AND active = 1 AND deleted_at IS NULL AND source = 'auto'
         ORDER BY updated_at ASC, created_at ASC
         LIMIT ?
         """,
@@ -293,8 +356,12 @@ def _ensure_active_memory_slot(
             return f"Memory limit ({MAX_MEMORIES_PER_ACTOR}) reached with saved manual preferences. Remove an old memory first."
         if not victims:
             return f"You already have {MAX_MEMORIES_PER_ACTOR} saved memories. Delete one in Memory Manager to add another."
+    now = _now_iso()
     for v in victims:
-        conn.execute("DELETE FROM copilot_memories WHERE id = ?", (v["id"],))
+        conn.execute(
+            "UPDATE copilot_memories SET active = 0, deleted_at = ?, updated_at = ? WHERE id = ?",
+            (now, now, v["id"]),
+        )
     return None
 
 
@@ -319,7 +386,7 @@ def save_memory(
         """
         SELECT id, category, content, source, active, created_at, updated_at
         FROM copilot_memories
-        WHERE actor_role = ? AND actor_id = ? AND lower(content) = lower(?)
+        WHERE actor_role = ? AND actor_id = ? AND lower(content) = lower(?) AND deleted_at IS NULL
         LIMIT 1
         """,
         (actor.role, int(actor.user_id), cleaned),
@@ -333,7 +400,7 @@ def save_memory(
         conn.execute(
             """
             UPDATE copilot_memories
-            SET category = ?, content = ?, source = ?, active = 1, updated_at = ?
+            SET category = ?, content = ?, source = ?, active = 1, deleted_at = NULL, updated_at = ?
             WHERE id = ?
             """,
             (cat, cleaned, new_src, now, existing["id"]),
@@ -350,11 +417,11 @@ def save_memory(
     if slot_err:
         return {"ok": False, "error": slot_err}
 
-    mid = f"mem_{secrets.token_hex(8)}"
+    mid = str(uuid.uuid4())
     conn.execute(
         """
-        INSERT INTO copilot_memories (id, actor_role, actor_id, category, content, source, active, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+        INSERT INTO copilot_memories (id, actor_role, actor_id, category, content, source, active, created_at, updated_at, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)
         """,
         (mid, actor.role, int(actor.user_id), cat, cleaned, src, now, now),
     )
@@ -383,7 +450,7 @@ def update_memory(
         """
         SELECT id, category, content, source, active, created_at, updated_at
         FROM copilot_memories
-        WHERE id = ? AND actor_role = ? AND actor_id = ?
+        WHERE id = ? AND actor_role = ? AND actor_id = ? AND deleted_at IS NULL
         """,
         (mid, actor.role, int(actor.user_id)),
     ).fetchone()
@@ -407,7 +474,7 @@ def update_memory(
         """
         UPDATE copilot_memories
         SET content = ?, category = ?, active = ?, source = CASE WHEN source = 'auto' THEN 'manual' ELSE source END, updated_at = ?
-        WHERE id = ? AND actor_role = ? AND actor_id = ?
+        WHERE id = ? AND actor_role = ? AND actor_id = ? AND deleted_at IS NULL
         """,
         (new_content, new_cat, new_active, now, mid, actor.role, int(actor.user_id)),
     )
@@ -428,10 +495,15 @@ def delete_memory(
     delete_all: bool = False,
 ) -> Dict[str, Any]:
     ensure_copilot_memory_tables(conn)
+    now = _now_iso()
     if delete_all:
         cur = conn.execute(
-            "DELETE FROM copilot_memories WHERE actor_role = ? AND actor_id = ?",
-            (actor.role, int(actor.user_id)),
+            """
+            UPDATE copilot_memories
+            SET active = 0, deleted_at = ?, updated_at = ?
+            WHERE actor_role = ? AND actor_id = ? AND deleted_at IS NULL
+            """,
+            (now, now, actor.role, int(actor.user_id)),
         )
         conn.commit()
         return {"ok": True, "deleted_count": int(cur.rowcount or 0), "deleted": []}
@@ -439,14 +511,18 @@ def delete_memory(
     mid = str(memory_id or "").strip()
     if mid:
         row = conn.execute(
-            "SELECT id, category, content FROM copilot_memories WHERE id = ? AND actor_role = ? AND actor_id = ?",
+            "SELECT id, category, content FROM copilot_memories WHERE id = ? AND actor_role = ? AND actor_id = ? AND deleted_at IS NULL",
             (mid, actor.role, int(actor.user_id)),
         ).fetchone()
         if not row:
             return {"ok": False, "error": "Memory not found.", "deleted_count": 0, "deleted": []}
         conn.execute(
-            "DELETE FROM copilot_memories WHERE id = ? AND actor_role = ? AND actor_id = ?",
-            (mid, actor.role, int(actor.user_id)),
+            """
+            UPDATE copilot_memories
+            SET active = 0, deleted_at = ?, updated_at = ?
+            WHERE id = ? AND actor_role = ? AND actor_id = ? AND deleted_at IS NULL
+            """,
+            (now, now, mid, actor.role, int(actor.user_id)),
         )
         conn.commit()
         return {
@@ -460,7 +536,7 @@ def delete_memory(
         rows = conn.execute(
             """
             SELECT id, category, content FROM copilot_memories
-            WHERE actor_role = ? AND actor_id = ?
+            WHERE actor_role = ? AND actor_id = ? AND deleted_at IS NULL
             ORDER BY updated_at DESC
             """,
             (actor.role, int(actor.user_id)),
@@ -477,7 +553,10 @@ def delete_memory(
             return {"ok": False, "error": "No matching saved memory found.", "deleted_count": 0, "deleted": []}
         deleted_items = []
         for r in matched[:5]:
-            conn.execute("DELETE FROM copilot_memories WHERE id = ?", (r["id"],))
+            conn.execute(
+                "UPDATE copilot_memories SET active = 0, deleted_at = ?, updated_at = ? WHERE id = ?",
+                (now, now, r["id"]),
+            )
             deleted_items.append({"id": str(r["id"]), "category": str(r["category"]), "content": str(r["content"])})
         conn.commit()
         return {"ok": True, "deleted_count": len(deleted_items), "deleted": deleted_items}
@@ -696,3 +775,777 @@ def consume_undo_snapshot(
         return data if isinstance(data, dict) else None
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------------------
+# v2.17.0: School Style Playbooks (Admin CRUD, Teacher read-only)
+# ---------------------------------------------------------------------------
+
+
+def _row_to_playbook(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "category": str(row["category"] or "general"),
+        "content": str(row["content"] or ""),
+        "active": bool(int(row["active"] or 0)),
+        "created_at": str(row["created_at"] or ""),
+        "updated_at": str(row["updated_at"] or ""),
+    }
+
+
+def list_school_playbooks(
+    conn: sqlite3.Connection,
+    *,
+    active_only: bool = False,
+) -> List[Dict[str, Any]]:
+    ensure_copilot_memory_tables(conn)
+    if active_only:
+        rows = conn.execute(
+            """
+            SELECT id, category, content, active, created_at, updated_at
+            FROM copilot_school_playbooks
+            WHERE active = 1 AND deleted_at IS NULL
+            ORDER BY updated_at DESC, created_at DESC
+            LIMIT ?
+            """,
+            (MAX_PLAYBOOKS_PER_SCHOOL,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT id, category, content, active, created_at, updated_at
+            FROM copilot_school_playbooks
+            WHERE deleted_at IS NULL
+            ORDER BY active DESC, updated_at DESC, created_at DESC
+            LIMIT 40
+            """
+        ).fetchall()
+    return [_row_to_playbook(r) for r in rows]
+
+
+def save_school_playbook(
+    conn: sqlite3.Connection,
+    *,
+    category: str = "general",
+    content: str,
+) -> Dict[str, Any]:
+    ensure_copilot_memory_tables(conn)
+    cleaned, err = scrub_memory_content(content)
+    if err or not cleaned:
+        return {"ok": False, "error": err or "Invalid playbook rule."}
+    cat = _normalize_category(category)
+    now = _now_iso()
+
+    existing = conn.execute(
+        """
+        SELECT id, category, content, active, created_at, updated_at
+        FROM copilot_school_playbooks
+        WHERE lower(content) = lower(?) AND deleted_at IS NULL
+        LIMIT 1
+        """,
+        (cleaned,),
+    ).fetchone()
+    if existing:
+        if int(existing["active"] or 0) == 0:
+            active_count = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS c FROM copilot_school_playbooks WHERE active = 1 AND deleted_at IS NULL"
+                ).fetchone()["c"]
+                or 0
+            )
+            if active_count >= MAX_PLAYBOOKS_PER_SCHOOL:
+                return {
+                    "ok": False,
+                    "error": f"School Playbook limit ({MAX_PLAYBOOKS_PER_SCHOOL}) reached. Delete or pause a rule first.",
+                }
+        conn.execute(
+            """
+            UPDATE copilot_school_playbooks
+            SET category = ?, content = ?, active = 1, deleted_at = NULL, updated_at = ?
+            WHERE id = ?
+            """,
+            (cat, cleaned, now, existing["id"]),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id, category, content, active, created_at, updated_at FROM copilot_school_playbooks WHERE id = ?",
+            (existing["id"],),
+        ).fetchone()
+        return {"ok": True, "deduped": True, "playbook": _row_to_playbook(row)}
+
+    active_count = int(
+        conn.execute(
+            "SELECT COUNT(*) AS c FROM copilot_school_playbooks WHERE active = 1 AND deleted_at IS NULL"
+        ).fetchone()["c"]
+        or 0
+    )
+    if active_count >= MAX_PLAYBOOKS_PER_SCHOOL:
+        return {
+            "ok": False,
+            "error": f"School Playbook limit ({MAX_PLAYBOOKS_PER_SCHOOL}) reached. Delete or pause a rule first.",
+        }
+
+    pid = str(uuid.uuid4())
+    conn.execute(
+        """
+        INSERT INTO copilot_school_playbooks (id, category, content, active, created_at, updated_at, deleted_at)
+        VALUES (?, ?, ?, 1, ?, ?, NULL)
+        """,
+        (pid, cat, cleaned, now, now),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT id, category, content, active, created_at, updated_at FROM copilot_school_playbooks WHERE id = ?",
+        (pid,),
+    ).fetchone()
+    return {"ok": True, "deduped": False, "playbook": _row_to_playbook(row)}
+
+
+def update_school_playbook(
+    conn: sqlite3.Connection,
+    playbook_id: str,
+    *,
+    content: Optional[str] = None,
+    category: Optional[str] = None,
+    active: Optional[bool] = None,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    ensure_copilot_memory_tables(conn)
+    pid = str(playbook_id or "").strip()
+    if not pid:
+        return None, "Playbook ID is required."
+    existing = conn.execute(
+        """
+        SELECT id, category, content, active, created_at, updated_at
+        FROM copilot_school_playbooks
+        WHERE id = ? AND deleted_at IS NULL
+        """,
+        (pid,),
+    ).fetchone()
+    if not existing:
+        return None, "Playbook rule not found."
+
+    new_content = str(existing["content"])
+    if content is not None:
+        cleaned, err = scrub_memory_content(content)
+        if err or not cleaned:
+            return None, err or "Invalid playbook rule."
+        new_content = cleaned
+    new_cat = _normalize_category(category) if category is not None else str(existing["category"])
+    new_active = (1 if active else 0) if active is not None else int(existing["active"])
+    if new_active == 1 and int(existing["active"] or 0) == 0:
+        active_count = int(
+            conn.execute(
+                "SELECT COUNT(*) AS c FROM copilot_school_playbooks WHERE active = 1 AND deleted_at IS NULL"
+            ).fetchone()["c"]
+            or 0
+        )
+        if active_count >= MAX_PLAYBOOKS_PER_SCHOOL:
+            return None, f"School Playbook limit ({MAX_PLAYBOOKS_PER_SCHOOL}) reached. Delete or pause a rule first."
+    now = _now_iso()
+    conn.execute(
+        """
+        UPDATE copilot_school_playbooks
+        SET content = ?, category = ?, active = ?, updated_at = ?
+        WHERE id = ? AND deleted_at IS NULL
+        """,
+        (new_content, new_cat, new_active, now, pid),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT id, category, content, active, created_at, updated_at FROM copilot_school_playbooks WHERE id = ?",
+        (pid,),
+    ).fetchone()
+    return _row_to_playbook(row), None
+
+
+def delete_school_playbook(conn: sqlite3.Connection, playbook_id: str) -> Dict[str, Any]:
+    ensure_copilot_memory_tables(conn)
+    pid = str(playbook_id or "").strip()
+    if not pid:
+        return {"ok": False, "error": "Playbook ID is required.", "deleted_count": 0}
+    row = conn.execute(
+        "SELECT id, category, content FROM copilot_school_playbooks WHERE id = ? AND deleted_at IS NULL",
+        (pid,),
+    ).fetchone()
+    if not row:
+        return {"ok": False, "error": "Playbook rule not found.", "deleted_count": 0}
+    now = _now_iso()
+    conn.execute(
+        "UPDATE copilot_school_playbooks SET active = 0, deleted_at = ?, updated_at = ? WHERE id = ?",
+        (now, now, pid),
+    )
+    conn.commit()
+    return {"ok": True, "deleted_count": 1}
+
+
+# ---------------------------------------------------------------------------
+# v2.17.0: Saved Prompt Templates (Actor-scoped, cap 12)
+# ---------------------------------------------------------------------------
+
+
+def scrub_saved_prompt(raw_title: Any, raw_prompt: Any) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """Validate and clean a saved prompt template title and body."""
+    title = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(raw_title or ""))
+    title = title.replace("\u2014", " - ").replace("\u2013", " - ")
+    title = re.sub(r"&(?:m|n)dash;", " - ", title, flags=re.IGNORECASE)
+    title = _VENDOR_RE.sub("CogniTara AI", title)
+    title = re.sub(r"\s+", " ", title).strip()
+
+    prompt = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(raw_prompt or ""))
+    prompt = prompt.replace("\u2014", " - ").replace("\u2013", " - ")
+    prompt = re.sub(r"&(?:m|n)dash;", " - ", prompt, flags=re.IGNORECASE)
+    prompt = _VENDOR_RE.sub("CogniTara AI", prompt)
+    prompt = re.sub(r"\s+", " ", prompt).strip()
+
+    if len(title) < 2:
+        return None, None, "Prompt title is too short (minimum 2 characters)."
+    if len(title) > MAX_SAVED_PROMPT_TITLE_CHARS:
+        title = title[:MAX_SAVED_PROMPT_TITLE_CHARS].rstrip(" ,;:-")
+    if len(prompt) < 3:
+        return None, None, "Prompt text is too short (minimum 3 characters)."
+    if len(prompt) > MAX_SAVED_PROMPT_CHARS:
+        prompt = prompt[:MAX_SAVED_PROMPT_CHARS].rstrip(" ,;:-")
+    if _PROMPT_INJECTION_RE.search(title) or _PROMPT_INJECTION_RE.search(prompt):
+        return None, None, "Saved prompt cannot contain instruction-override or role-escalation text."
+    if _SECRET_OR_PII_RE.search(title) or _SECRET_OR_PII_RE.search(prompt):
+        return None, None, "Saved prompt cannot store API keys, tokens, passwords, emails, or phone numbers."
+    return title, prompt, None
+
+
+def _row_to_saved_prompt(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "title": str(row["title"] or ""),
+        "prompt": str(row["prompt"] or ""),
+        "created_at": str(row["created_at"] or ""),
+        "updated_at": str(row["updated_at"] or ""),
+    }
+
+
+def list_saved_prompts(conn: sqlite3.Connection, actor: ActorContext) -> List[Dict[str, Any]]:
+    ensure_copilot_memory_tables(conn)
+    rows = conn.execute(
+        """
+        SELECT id, title, prompt, created_at, updated_at
+        FROM copilot_saved_prompts
+        WHERE actor_role = ? AND actor_id = ? AND deleted_at IS NULL
+        ORDER BY updated_at DESC, created_at DESC
+        LIMIT ?
+        """,
+        (actor.role, int(actor.user_id), MAX_SAVED_PROMPTS_PER_ACTOR),
+    ).fetchall()
+    return [_row_to_saved_prompt(r) for r in rows]
+
+
+def save_saved_prompt(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    *,
+    title: str,
+    prompt: str,
+) -> Dict[str, Any]:
+    ensure_copilot_memory_tables(conn)
+    clean_title, clean_prompt, err = scrub_saved_prompt(title, prompt)
+    if err or not clean_title or not clean_prompt:
+        return {"ok": False, "error": err or "Invalid saved prompt."}
+    now = _now_iso()
+
+    existing = conn.execute(
+        """
+        SELECT id FROM copilot_saved_prompts
+        WHERE actor_role = ? AND actor_id = ? AND lower(title) = lower(?) AND deleted_at IS NULL
+        LIMIT 1
+        """,
+        (actor.role, int(actor.user_id), clean_title),
+    ).fetchone()
+    if existing:
+        conn.execute(
+            """
+            UPDATE copilot_saved_prompts
+            SET title = ?, prompt = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (clean_title, clean_prompt, now, existing["id"]),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id, title, prompt, created_at, updated_at FROM copilot_saved_prompts WHERE id = ?",
+            (existing["id"],),
+        ).fetchone()
+        return {"ok": True, "deduped": True, "saved_prompt": _row_to_saved_prompt(row)}
+
+    cnt = int(
+        conn.execute(
+            "SELECT COUNT(*) AS c FROM copilot_saved_prompts WHERE actor_role = ? AND actor_id = ? AND deleted_at IS NULL",
+            (actor.role, int(actor.user_id)),
+        ).fetchone()["c"]
+        or 0
+    )
+    if cnt >= MAX_SAVED_PROMPTS_PER_ACTOR:
+        return {
+            "ok": False,
+            "error": f"You already have {MAX_SAVED_PROMPTS_PER_ACTOR} saved prompts. Delete one to add another.",
+        }
+
+    sp_id = str(uuid.uuid4())
+    conn.execute(
+        """
+        INSERT INTO copilot_saved_prompts (id, actor_role, actor_id, title, prompt, created_at, updated_at, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
+        """,
+        (sp_id, actor.role, int(actor.user_id), clean_title, clean_prompt, now, now),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT id, title, prompt, created_at, updated_at FROM copilot_saved_prompts WHERE id = ?",
+        (sp_id,),
+    ).fetchone()
+    return {"ok": True, "deduped": False, "saved_prompt": _row_to_saved_prompt(row)}
+
+
+def update_saved_prompt(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    prompt_id: str,
+    *,
+    title: Optional[str] = None,
+    prompt: Optional[str] = None,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    ensure_copilot_memory_tables(conn)
+    sp_id = str(prompt_id or "").strip()
+    if not sp_id:
+        return None, "Saved prompt ID is required."
+    existing = conn.execute(
+        """
+        SELECT id, title, prompt, created_at, updated_at
+        FROM copilot_saved_prompts
+        WHERE id = ? AND actor_role = ? AND actor_id = ? AND deleted_at IS NULL
+        """,
+        (sp_id, actor.role, int(actor.user_id)),
+    ).fetchone()
+    if not existing:
+        return None, "Saved prompt not found."
+    raw_t = title if title is not None else str(existing["title"])
+    raw_p = prompt if prompt is not None else str(existing["prompt"])
+    clean_title, clean_prompt, err = scrub_saved_prompt(raw_t, raw_p)
+    if err or not clean_title or not clean_prompt:
+        return None, err or "Invalid saved prompt."
+    now = _now_iso()
+    conn.execute(
+        """
+        UPDATE copilot_saved_prompts
+        SET title = ?, prompt = ?, updated_at = ?
+        WHERE id = ? AND actor_role = ? AND actor_id = ? AND deleted_at IS NULL
+        """,
+        (clean_title, clean_prompt, now, sp_id, actor.role, int(actor.user_id)),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT id, title, prompt, created_at, updated_at FROM copilot_saved_prompts WHERE id = ?",
+        (sp_id,),
+    ).fetchone()
+    return _row_to_saved_prompt(row), None
+
+
+def delete_saved_prompt(conn: sqlite3.Connection, actor: ActorContext, prompt_id: str) -> Dict[str, Any]:
+    ensure_copilot_memory_tables(conn)
+    sp_id = str(prompt_id or "").strip()
+    if not sp_id:
+        return {"ok": False, "error": "Saved prompt ID is required.", "deleted_count": 0}
+    row = conn.execute(
+        "SELECT id FROM copilot_saved_prompts WHERE id = ? AND actor_role = ? AND actor_id = ? AND deleted_at IS NULL",
+        (sp_id, actor.role, int(actor.user_id)),
+    ).fetchone()
+    if not row:
+        return {"ok": False, "error": "Saved prompt not found.", "deleted_count": 0}
+    now = _now_iso()
+    conn.execute(
+        "UPDATE copilot_saved_prompts SET deleted_at = ?, updated_at = ? WHERE id = ?",
+        (now, now, sp_id),
+    )
+    conn.commit()
+    return {"ok": True, "deleted_count": 1}
+
+
+# ---------------------------------------------------------------------------
+# v2.17.0: Two-Way Desktop <-> Cloud Last-Write-Wins (LWW) + Tombstone Sync
+# ---------------------------------------------------------------------------
+
+
+def _parse_iso_epoch(raw: Any) -> float:
+    s = str(raw or "").strip()
+    if not s:
+        return 0.0
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
+def _record_lww_ts(row: Dict[str, Any]) -> float:
+    return max(
+        _parse_iso_epoch(row.get("updated_at")),
+        _parse_iso_epoch(row.get("deleted_at")),
+        _parse_iso_epoch(row.get("created_at")),
+    )
+
+
+def merge_copilot_records_lww(
+    local_rows: Sequence[Dict[str, Any]],
+    remote_rows: Sequence[Dict[str, Any]],
+    *,
+    key_fields: Tuple[str, ...] = ("id",),
+) -> List[Dict[str, Any]]:
+    """
+    Pure Last-Write-Wins (LWW) merge preserving deleted_at tombstones.
+    - Strictly newer updated_at/deleted_at wins (prevents stale active rows resurrecting tombstones,
+      while allowing a newer edit after T2 to cleanly win).
+    - On equal timestamps, a tombstone wins so deletes are never dropped silently.
+    """
+    merged: Dict[Tuple[str, ...], Dict[str, Any]] = {}
+
+    def _make_key(r: Dict[str, Any]) -> Optional[Tuple[str, ...]]:
+        parts: List[str] = []
+        for f in key_fields:
+            val = r.get(f)
+            if val is None or str(val).strip() == "":
+                return None
+            if f == "id":
+                parts.append(to_sync_uuid(val))
+            else:
+                parts.append(str(val).strip().lower())
+        return tuple(parts)
+
+    def _normalize_row(r: Dict[str, Any]) -> Dict[str, Any]:
+        out = dict(r)
+        if "id" in out and out["id"] is not None:
+            out["id"] = to_sync_uuid(out["id"])
+        del_at = out.get("deleted_at")
+        if del_at is not None and str(del_at).strip() == "":
+            del_at = None
+        out["deleted_at"] = str(del_at).strip() if del_at is not None else None
+        if "active" in out:
+            out["active"] = False if out["deleted_at"] else bool(out["active"])
+        return out
+
+    for src in (local_rows or []):
+        if not isinstance(src, dict):
+            continue
+        k = _make_key(src)
+        if k is not None:
+            merged[k] = _normalize_row(src)
+
+    for rem in (remote_rows or []):
+        if not isinstance(rem, dict):
+            continue
+        k = _make_key(rem)
+        if k is None:
+            continue
+        norm_rem = _normalize_row(rem)
+        if k not in merged:
+            merged[k] = norm_rem
+            continue
+        cur = merged[k]
+        cur_ts = _record_lww_ts(cur)
+        rem_ts = _record_lww_ts(norm_rem)
+        if rem_ts > cur_ts:
+            merged[k] = norm_rem
+        elif rem_ts == cur_ts and norm_rem.get("deleted_at") and not cur.get("deleted_at"):
+            merged[k] = norm_rem
+
+    return list(merged.values())
+
+
+def merge_copilot_sync_delta_into_sqlite(
+    conn: sqlite3.Connection,
+    delta: Dict[str, Any],
+    *,
+    teacher_map: Optional[Dict[int, int]] = None,
+) -> Dict[str, int]:
+    """
+    Apply Online Portal Copilot delta arrays (`copilot_memories`, `copilot_actor_prefs`,
+    `copilot_school_playbooks`, `copilot_saved_prompts`) into local SQLite via LWW + tombstones.
+    """
+    ensure_copilot_memory_tables(conn)
+    tmap = teacher_map or {}
+    now = _now_iso()
+
+    def _map_actor_id(role: str, raw_id: Any) -> Optional[int]:
+        oid = _safe_pos_int(raw_id)
+        if oid is None:
+            return None
+        if role == "teacher":
+            return int(tmap.get(oid, oid))
+        return oid
+
+    # 1. copilot_memories
+    rem_mems_raw = delta.get("copilot_memories") or []
+    merged_memories = 0
+    if isinstance(rem_mems_raw, list) and rem_mems_raw:
+        local_mem_rows = [
+            {
+                "id": to_sync_uuid(r["id"]),
+                "orig_id": str(r["id"]),
+                "actor_role": str(r["actor_role"]),
+                "actor_id": int(r["actor_id"]),
+                "category": str(r["category"] or "general"),
+                "content": str(r["content"] or ""),
+                "source": str(r["source"] or "auto"),
+                "active": bool(int(r["active"] or 0)),
+                "created_at": str(r["created_at"] or now),
+                "updated_at": str(r["updated_at"] or now),
+                "deleted_at": r["deleted_at"],
+            }
+            for r in conn.execute(
+                "SELECT id, actor_role, actor_id, category, content, source, active, created_at, updated_at, deleted_at FROM copilot_memories"
+            ).fetchall()
+        ]
+        orig_id_by_uuid = {r["id"]: r["orig_id"] for r in local_mem_rows}
+        rem_mems: List[Dict[str, Any]] = []
+        for m in rem_mems_raw:
+            if not isinstance(m, dict):
+                continue
+            role = "admin" if str(m.get("actor_role") or "").lower() == "admin" else "teacher"
+            aid = _map_actor_id(role, m.get("actor_local_id") or m.get("actor_id"))
+            if aid is None:
+                continue
+            del_at = m.get("deleted_at")
+            cleaned, scrub_err = scrub_memory_content(m.get("content"))
+            if scrub_err and not del_at:
+                continue
+            rem_mems.append(
+                {
+                    "id": to_sync_uuid(m.get("id")),
+                    "actor_role": role,
+                    "actor_id": aid,
+                    "category": _normalize_category(m.get("category")),
+                    "content": cleaned or str(m.get("content") or "")[:MAX_MEMORY_CHARS],
+                    "source": _normalize_source(m.get("source")),
+                    "active": False if del_at else bool(m.get("active", True)),
+                    "created_at": str(m.get("created_at") or now),
+                    "updated_at": str(m.get("updated_at") or now),
+                    "deleted_at": str(del_at) if del_at else None,
+                }
+            )
+        winners = merge_copilot_records_lww(local_mem_rows, rem_mems, key_fields=("id",))
+        for w in winners:
+            target_id = orig_id_by_uuid.get(w["id"], w["id"])
+            conn.execute(
+                """
+                INSERT INTO copilot_memories (id, actor_role, actor_id, category, content, source, active, created_at, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    category = excluded.category,
+                    content = excluded.content,
+                    source = excluded.source,
+                    active = excluded.active,
+                    updated_at = excluded.updated_at,
+                    deleted_at = excluded.deleted_at
+                """,
+                (
+                    target_id,
+                    w["actor_role"],
+                    int(w["actor_id"]),
+                    w["category"],
+                    w["content"],
+                    w["source"],
+                    1 if (w.get("active") and not w.get("deleted_at")) else 0,
+                    str(w.get("created_at") or now),
+                    str(w.get("updated_at") or now),
+                    w.get("deleted_at"),
+                ),
+            )
+            merged_memories += 1
+
+    # 2. copilot_actor_prefs
+    rem_prefs_raw = delta.get("copilot_actor_prefs") or []
+    merged_actor_prefs = 0
+    if isinstance(rem_prefs_raw, list) and rem_prefs_raw:
+        local_prefs = [
+            {
+                "actor_role": str(r["actor_role"]),
+                "actor_id": int(r["actor_id"]),
+                "memory_enabled": bool(int(r["memory_enabled"] or 0)),
+                "updated_at": str(r["updated_at"] or now),
+            }
+            for r in conn.execute(
+                "SELECT actor_role, actor_id, memory_enabled, updated_at FROM copilot_actor_prefs"
+            ).fetchall()
+        ]
+        rem_prefs: List[Dict[str, Any]] = []
+        for p in rem_prefs_raw:
+            if not isinstance(p, dict):
+                continue
+            role = "admin" if str(p.get("actor_role") or "").lower() == "admin" else "teacher"
+            aid = _map_actor_id(role, p.get("actor_local_id") or p.get("actor_id"))
+            if aid is None:
+                continue
+            rem_prefs.append(
+                {
+                    "actor_role": role,
+                    "actor_id": aid,
+                    "memory_enabled": bool(p.get("memory_enabled", True)),
+                    "updated_at": str(p.get("updated_at") or now),
+                }
+            )
+        winners = merge_copilot_records_lww(local_prefs, rem_prefs, key_fields=("actor_role", "actor_id"))
+        for w in winners:
+            conn.execute(
+                """
+                INSERT INTO copilot_actor_prefs (actor_role, actor_id, memory_enabled, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(actor_role, actor_id) DO UPDATE SET
+                    memory_enabled = excluded.memory_enabled,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    w["actor_role"],
+                    int(w["actor_id"]),
+                    1 if w.get("memory_enabled", True) else 0,
+                    str(w.get("updated_at") or now),
+                ),
+            )
+            merged_actor_prefs += 1
+
+    # 3. copilot_school_playbooks
+    rem_pb_raw = delta.get("copilot_school_playbooks") or []
+    merged_playbooks = 0
+    if isinstance(rem_pb_raw, list) and rem_pb_raw:
+        local_pbs = [
+            {
+                "id": to_sync_uuid(r["id"]),
+                "category": str(r["category"] or "general"),
+                "content": str(r["content"] or ""),
+                "active": bool(int(r["active"] or 0)),
+                "created_at": str(r["created_at"] or now),
+                "updated_at": str(r["updated_at"] or now),
+                "deleted_at": r["deleted_at"],
+            }
+            for r in conn.execute(
+                "SELECT id, category, content, active, created_at, updated_at, deleted_at FROM copilot_school_playbooks"
+            ).fetchall()
+        ]
+        rem_pbs: List[Dict[str, Any]] = []
+        for pb in rem_pb_raw:
+            if not isinstance(pb, dict):
+                continue
+            del_at = pb.get("deleted_at")
+            cleaned, scrub_err = scrub_memory_content(pb.get("content"))
+            if scrub_err and not del_at:
+                continue
+            rem_pbs.append(
+                {
+                    "id": to_sync_uuid(pb.get("id")),
+                    "category": _normalize_category(pb.get("category")),
+                    "content": cleaned or str(pb.get("content") or "")[:MAX_MEMORY_CHARS],
+                    "active": False if del_at else bool(pb.get("active", True)),
+                    "created_at": str(pb.get("created_at") or now),
+                    "updated_at": str(pb.get("updated_at") or now),
+                    "deleted_at": str(del_at) if del_at else None,
+                }
+            )
+        winners = merge_copilot_records_lww(local_pbs, rem_pbs, key_fields=("id",))
+        for w in winners:
+            conn.execute(
+                """
+                INSERT INTO copilot_school_playbooks (id, category, content, active, created_at, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    category = excluded.category,
+                    content = excluded.content,
+                    active = excluded.active,
+                    updated_at = excluded.updated_at,
+                    deleted_at = excluded.deleted_at
+                """,
+                (
+                    w["id"],
+                    w["category"],
+                    w["content"],
+                    1 if (w.get("active") and not w.get("deleted_at")) else 0,
+                    str(w.get("created_at") or now),
+                    str(w.get("updated_at") or now),
+                    w.get("deleted_at"),
+                ),
+            )
+            merged_playbooks += 1
+
+    # 4. copilot_saved_prompts
+    rem_sp_raw = delta.get("copilot_saved_prompts") or []
+    merged_saved_prompts = 0
+    if isinstance(rem_sp_raw, list) and rem_sp_raw:
+        local_sps = [
+            {
+                "id": to_sync_uuid(r["id"]),
+                "actor_role": str(r["actor_role"]),
+                "actor_id": int(r["actor_id"]),
+                "title": str(r["title"] or ""),
+                "prompt": str(r["prompt"] or ""),
+                "created_at": str(r["created_at"] or now),
+                "updated_at": str(r["updated_at"] or now),
+                "deleted_at": r["deleted_at"],
+            }
+            for r in conn.execute(
+                "SELECT id, actor_role, actor_id, title, prompt, created_at, updated_at, deleted_at FROM copilot_saved_prompts"
+            ).fetchall()
+        ]
+        rem_sps: List[Dict[str, Any]] = []
+        for sp in rem_sp_raw:
+            if not isinstance(sp, dict):
+                continue
+            role = "admin" if str(sp.get("actor_role") or "").lower() == "admin" else "teacher"
+            aid = _map_actor_id(role, sp.get("actor_local_id") or sp.get("actor_id"))
+            if aid is None:
+                continue
+            del_at = sp.get("deleted_at")
+            ct, cp, scrub_err = scrub_saved_prompt(sp.get("title"), sp.get("prompt"))
+            if scrub_err and not del_at:
+                continue
+            rem_sps.append(
+                {
+                    "id": to_sync_uuid(sp.get("id")),
+                    "actor_role": role,
+                    "actor_id": aid,
+                    "title": ct or str(sp.get("title") or "")[:MAX_SAVED_PROMPT_TITLE_CHARS],
+                    "prompt": cp or str(sp.get("prompt") or "")[:MAX_SAVED_PROMPT_CHARS],
+                    "created_at": str(sp.get("created_at") or now),
+                    "updated_at": str(sp.get("updated_at") or now),
+                    "deleted_at": str(del_at) if del_at else None,
+                }
+            )
+        winners = merge_copilot_records_lww(local_sps, rem_sps, key_fields=("id",))
+        for w in winners:
+            conn.execute(
+                """
+                INSERT INTO copilot_saved_prompts (id, actor_role, actor_id, title, prompt, created_at, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title,
+                    prompt = excluded.prompt,
+                    updated_at = excluded.updated_at,
+                    deleted_at = excluded.deleted_at
+                """,
+                (
+                    w["id"],
+                    w["actor_role"],
+                    int(w["actor_id"]),
+                    w["title"],
+                    w["prompt"],
+                    str(w.get("created_at") or now),
+                    str(w.get("updated_at") or now),
+                    w.get("deleted_at"),
+                ),
+            )
+            merged_saved_prompts += 1
+
+    return {
+        "merged_memories": merged_memories,
+        "merged_actor_prefs": merged_actor_prefs,
+        "merged_playbooks": merged_playbooks,
+        "merged_saved_prompts": merged_saved_prompts,
+    }
+

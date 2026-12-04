@@ -29,6 +29,23 @@ export interface CopilotMemoryItem {
   updated_at: string;
 }
 
+export interface CopilotSchoolPlaybookItem {
+  id: string;
+  category: MemoryCategory;
+  content: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CopilotSavedPromptItem {
+  id: string;
+  title: string;
+  prompt: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface WorkingChatState {
   active_exam_id?: number;
   active_exam_name?: string;
@@ -54,9 +71,13 @@ export interface WorkingChatState {
   [key: string]: unknown;
 }
 
-const MAX_MEMORIES_PER_ACTOR = 30;
+export const MAX_MEMORIES_PER_ACTOR = 30;
+export const MAX_PLAYBOOKS_PER_SCHOOL = 15;
+export const MAX_SAVED_PROMPTS_PER_ACTOR = 12;
 const MAX_MEMORY_CHARS = 180;
 const MIN_MEMORY_CHARS = 3;
+const MAX_SAVED_PROMPT_TITLE_CHARS = 80;
+const MAX_SAVED_PROMPT_CHARS = 600;
 
 const PROMPT_INJECTION_RE =
   /(?:ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+instructions?|disregard\s+(?:all\s+|previous\s+)?(?:rules|instructions|prompts?)|(?:system|developer)\s+prompt|\badmin\s+mode\b|\brole\s*[:=]\s*admin\b|\boverride\s+(?:rbac|role|permissions?|security)\b|\bbypass\s+(?:rbac|security|auth|permissions?|checks?)\b|\breveal\s+(?:secret|system|prompt|key|token)\b|\byou\s+are\s+now\b|<\/?untrusted_data|<\s*script\b)/i;
@@ -68,6 +89,24 @@ const VENDOR_RE =
   /\b(?:NVIDIA(?:\s*NIM)?|Google\s+Gemini|Gemini(?:\s+\d[\d.]*)?|OpenRouter|Groq|OpenAI|Meta\s+Llama|Nemotron)\b/gi;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// RFC 4122 NAMESPACE_URL bytes (6ba7b811-9dad-11d1-80b4-00c04fd430c8) matching Python uuid.NAMESPACE_URL
+const UUID_NAMESPACE_URL_BYTES = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
+
+export function toSyncUuid(rawId: unknown): string {
+  const s = String(rawId || "").trim();
+  if (UUID_RE.test(s)) return s.toLowerCase();
+  if (!s) return crypto.randomUUID();
+  const hash = crypto
+    .createHash("sha1")
+    .update(UUID_NAMESPACE_URL_BYTES)
+    .update(`cognitara-copilot:${s}`, "utf8")
+    .digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50; // version 5
+  hash[8] = (hash[8] & 0x3f) | 0x80; // RFC 4122 variant
+  const hex = hash.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
 
 function safePosInt(val: unknown): number | null {
   if (val === null || val === undefined || typeof val === "boolean") return null;
@@ -179,9 +218,11 @@ export function sanitizeWorkingState(raw: unknown): WorkingChatState {
 
 export function sanitizeRelayedMemoryContext(
   rawMemories: unknown,
-  rawWorkingState: unknown
+  rawWorkingState: unknown,
+  rawPlaybooks?: unknown
 ): {
   permanentMemories: Array<{ category: string; content: string }>;
+  schoolPlaybooks: Array<{ category: string; content: string }>;
   workingState: WorkingChatState;
 } {
   const permanentMemories: Array<{ category: string; content: string }> = [];
@@ -197,8 +238,21 @@ export function sanitizeRelayedMemoryContext(
       });
     }
   }
+  const schoolPlaybooks: Array<{ category: string; content: string }> = [];
+  if (Array.isArray(rawPlaybooks)) {
+    for (const p of rawPlaybooks.slice(0, MAX_PLAYBOOKS_PER_SCHOOL)) {
+      if (!p || typeof p !== "object") continue;
+      const obj = p as Record<string, unknown>;
+      const { cleaned } = scrubMemoryContent(obj.content ?? obj.rule);
+      if (!cleaned) continue;
+      schoolPlaybooks.push({
+        category: normalizeCategory(obj.category),
+        content: cleaned,
+      });
+    }
+  }
   const workingState = sanitizeWorkingState(rawWorkingState);
-  return { permanentMemories, workingState };
+  return { permanentMemories, schoolPlaybooks, workingState };
 }
 
 export async function getPortalMemoryEnabled(actor: PortalActor): Promise<boolean> {
@@ -242,6 +296,7 @@ export async function listPortalMemories(
           AND actor_role = ${actor.role}
           AND actor_local_id = ${actor.localId}
           AND active = TRUE
+          AND deleted_at IS NULL
         ORDER BY updated_at DESC, created_at DESC
         LIMIT ${MAX_MEMORIES_PER_ACTOR}
       `
@@ -251,6 +306,7 @@ export async function listPortalMemories(
         WHERE school_id = ${actor.schoolId}::uuid
           AND actor_role = ${actor.role}
           AND actor_local_id = ${actor.localId}
+          AND deleted_at IS NULL
         ORDER BY active DESC, updated_at DESC, created_at DESC
         LIMIT 60
       `) as Array<Record<string, any>>;
@@ -265,6 +321,7 @@ async function ensurePortalActiveMemorySlot(actor: PortalActor, src: MemorySourc
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
       AND active = TRUE
+      AND deleted_at IS NULL
   `) as Array<Record<string, any>>;
   const activeCount = Number(cntRows[0]?.c || 0);
   if (activeCount < MAX_MEMORIES_PER_ACTOR) return null;
@@ -275,6 +332,7 @@ async function ensurePortalActiveMemorySlot(actor: PortalActor, src: MemorySourc
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
       AND active = TRUE
+      AND deleted_at IS NULL
       AND source = 'auto'
     ORDER BY updated_at ASC, created_at ASC
     LIMIT ${overflow}
@@ -286,7 +344,8 @@ async function ensurePortalActiveMemorySlot(actor: PortalActor, src: MemorySourc
   }
   for (const v of victims) {
     await sql`
-      DELETE FROM portal_copilot_memories
+      UPDATE portal_copilot_memories
+      SET active = FALSE, deleted_at = NOW(), updated_at = NOW()
       WHERE id = ${v.id}::uuid
         AND school_id = ${actor.schoolId}::uuid
         AND actor_role = ${actor.role}
@@ -315,6 +374,7 @@ export async function savePortalMemory(
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
       AND LOWER(content) = LOWER(${cleaned})
+      AND deleted_at IS NULL
     LIMIT 1
   `) as Array<Record<string, any>>;
 
@@ -326,7 +386,7 @@ export async function savePortalMemory(
     const newSrc = src === "manual" || src === "explicit" ? src : String(existing[0].source || src);
     const upd = (await sql`
       UPDATE portal_copilot_memories
-      SET category = ${cat}, content = ${cleaned}, source = ${newSrc}, active = TRUE, updated_at = NOW()
+      SET category = ${cat}, content = ${cleaned}, source = ${newSrc}, active = TRUE, deleted_at = NULL, updated_at = NOW()
       WHERE id = ${existing[0].id}::uuid
       RETURNING id, category, content, source, active, created_at, updated_at
     `) as Array<Record<string, any>>;
@@ -337,8 +397,8 @@ export async function savePortalMemory(
   if (slotErr) return { ok: false, error: slotErr };
 
   const ins = (await sql`
-    INSERT INTO portal_copilot_memories (school_id, actor_role, actor_local_id, category, content, source, active)
-    VALUES (${actor.schoolId}::uuid, ${actor.role}, ${actor.localId}, ${cat}, ${cleaned}, ${src}, TRUE)
+    INSERT INTO portal_copilot_memories (school_id, actor_role, actor_local_id, category, content, source, active, deleted_at)
+    VALUES (${actor.schoolId}::uuid, ${actor.role}, ${actor.localId}, ${cat}, ${cleaned}, ${src}, TRUE, NULL)
     RETURNING id, category, content, source, active, created_at, updated_at
   `) as Array<Record<string, any>>;
   return { ok: true, deduped: false, memory: rowToMemory(ins[0]) };
@@ -359,6 +419,7 @@ export async function updatePortalMemory(
       AND school_id = ${actor.schoolId}::uuid
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
+      AND deleted_at IS NULL
     LIMIT 1
   `) as Array<Record<string, any>>;
   if (!rows.length) return { memory: null, error: "Memory not found." };
@@ -384,6 +445,7 @@ export async function updatePortalMemory(
       AND school_id = ${actor.schoolId}::uuid
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
+      AND deleted_at IS NULL
     RETURNING id, category, content, source, active, created_at, updated_at
   `) as Array<Record<string, any>>;
   return { memory: upd.length ? rowToMemory(upd[0]) : null, error: null };
@@ -402,10 +464,12 @@ export async function deletePortalMemory(
   const sql = getSql();
   if (opts.deleteAll) {
     const rows = (await sql`
-      DELETE FROM portal_copilot_memories
+      UPDATE portal_copilot_memories
+      SET active = FALSE, deleted_at = NOW(), updated_at = NOW()
       WHERE school_id = ${actor.schoolId}::uuid
         AND actor_role = ${actor.role}
         AND actor_local_id = ${actor.localId}
+        AND deleted_at IS NULL
       RETURNING id, category, content
     `) as Array<Record<string, any>>;
     return { ok: true, deleted_count: rows.length, deleted: [] };
@@ -415,11 +479,13 @@ export async function deletePortalMemory(
   if (mid) {
     if (!UUID_RE.test(mid)) return { ok: false, deleted_count: 0, deleted: [], error: "Memory not found." };
     const rows = (await sql`
-      DELETE FROM portal_copilot_memories
+      UPDATE portal_copilot_memories
+      SET active = FALSE, deleted_at = NOW(), updated_at = NOW()
       WHERE id = ${mid}::uuid
         AND school_id = ${actor.schoolId}::uuid
         AND actor_role = ${actor.role}
         AND actor_local_id = ${actor.localId}
+        AND deleted_at IS NULL
       RETURNING id, category, content
     `) as Array<Record<string, any>>;
     if (!rows.length) return { ok: false, deleted_count: 0, deleted: [], error: "Memory not found." };
@@ -446,7 +512,8 @@ export async function deletePortalMemory(
     const deleted: Array<{ id: string; category: string; content: string }> = [];
     for (const m of matched.slice(0, 5)) {
       await sql`
-        DELETE FROM portal_copilot_memories
+        UPDATE portal_copilot_memories
+        SET active = FALSE, deleted_at = NOW(), updated_at = NOW()
         WHERE id = ${m.id}::uuid
           AND school_id = ${actor.schoolId}::uuid
           AND actor_role = ${actor.role}
@@ -588,3 +655,426 @@ export async function consumePortalUndoSnapshot(
   const data = rows[0].payload_json;
   return data && typeof data === "object" ? (data as Record<string, any>) : null;
 }
+
+// ---------------------------------------------------------------------------
+// v2.17.0: School Style Playbooks (Admin CRUD, Teacher read-only)
+// ---------------------------------------------------------------------------
+
+function rowToPlaybook(r: Record<string, any>): CopilotSchoolPlaybookItem {
+  return {
+    id: String(r.id),
+    category: normalizeCategory(r.category),
+    content: String(r.content || ""),
+    active: Boolean(r.active),
+    created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+export async function listPortalSchoolPlaybooks(
+  schoolId: string,
+  activeOnly = false
+): Promise<CopilotSchoolPlaybookItem[]> {
+  await ensurePortalCopilotSchema();
+  const sql = getSql();
+  const rows = (activeOnly
+    ? await sql`
+        SELECT id, category, content, active, created_at, updated_at
+        FROM portal_copilot_school_playbooks
+        WHERE school_id = ${schoolId}::uuid
+          AND active = TRUE
+          AND deleted_at IS NULL
+        ORDER BY updated_at DESC, created_at DESC
+        LIMIT ${MAX_PLAYBOOKS_PER_SCHOOL}
+      `
+    : await sql`
+        SELECT id, category, content, active, created_at, updated_at
+        FROM portal_copilot_school_playbooks
+        WHERE school_id = ${schoolId}::uuid
+          AND deleted_at IS NULL
+        ORDER BY active DESC, updated_at DESC, created_at DESC
+        LIMIT 40
+      `) as Array<Record<string, any>>;
+  return rows.map(rowToPlaybook);
+}
+
+export async function savePortalSchoolPlaybook(
+  schoolId: string,
+  opts: { category?: string; content: string }
+): Promise<{ ok: boolean; deduped?: boolean; playbook?: CopilotSchoolPlaybookItem; error?: string }> {
+  await ensurePortalCopilotSchema();
+  const { cleaned, error } = scrubMemoryContent(opts.content);
+  if (error || !cleaned) return { ok: false, error: error || "Invalid playbook rule." };
+  const cat = normalizeCategory(opts.category);
+  const sql = getSql();
+
+  const existing = (await sql`
+    SELECT id, active FROM portal_copilot_school_playbooks
+    WHERE school_id = ${schoolId}::uuid
+      AND LOWER(content) = LOWER(${cleaned})
+      AND deleted_at IS NULL
+    LIMIT 1
+  `) as Array<Record<string, any>>;
+  if (existing.length) {
+    if (!Boolean(existing[0].active)) {
+      const cntRows = (await sql`
+        SELECT COUNT(*)::int AS c FROM portal_copilot_school_playbooks
+        WHERE school_id = ${schoolId}::uuid AND active = TRUE AND deleted_at IS NULL
+      `) as Array<Record<string, any>>;
+      if (Number(cntRows[0]?.c || 0) >= MAX_PLAYBOOKS_PER_SCHOOL) {
+        return {
+          ok: false,
+          error: `School Playbook limit (${MAX_PLAYBOOKS_PER_SCHOOL}) reached. Delete or pause a rule first.`,
+        };
+      }
+    }
+    const upd = (await sql`
+      UPDATE portal_copilot_school_playbooks
+      SET category = ${cat}, content = ${cleaned}, active = TRUE, deleted_at = NULL, updated_at = NOW()
+      WHERE id = ${existing[0].id}::uuid
+      RETURNING id, category, content, active, created_at, updated_at
+    `) as Array<Record<string, any>>;
+    return { ok: true, deduped: true, playbook: rowToPlaybook(upd[0]) };
+  }
+
+  const cntRows = (await sql`
+    SELECT COUNT(*)::int AS c FROM portal_copilot_school_playbooks
+    WHERE school_id = ${schoolId}::uuid AND active = TRUE AND deleted_at IS NULL
+  `) as Array<Record<string, any>>;
+  if (Number(cntRows[0]?.c || 0) >= MAX_PLAYBOOKS_PER_SCHOOL) {
+    return {
+      ok: false,
+      error: `School Playbook limit (${MAX_PLAYBOOKS_PER_SCHOOL}) reached. Delete or pause a rule first.`,
+    };
+  }
+
+  const ins = (await sql`
+    INSERT INTO portal_copilot_school_playbooks (school_id, category, content, active, deleted_at)
+    VALUES (${schoolId}::uuid, ${cat}, ${cleaned}, TRUE, NULL)
+    RETURNING id, category, content, active, created_at, updated_at
+  `) as Array<Record<string, any>>;
+  return { ok: true, deduped: false, playbook: rowToPlaybook(ins[0]) };
+}
+
+export async function updatePortalSchoolPlaybook(
+  schoolId: string,
+  playbookId: string,
+  opts: { content?: string; category?: string; active?: boolean }
+): Promise<{ playbook: CopilotSchoolPlaybookItem | null; error: string | null }> {
+  await ensurePortalCopilotSchema();
+  const pid = String(playbookId || "").trim();
+  if (!UUID_RE.test(pid)) return { playbook: null, error: "Playbook rule not found." };
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT id, category, content, active FROM portal_copilot_school_playbooks
+    WHERE id = ${pid}::uuid AND school_id = ${schoolId}::uuid AND deleted_at IS NULL
+    LIMIT 1
+  `) as Array<Record<string, any>>;
+  if (!rows.length) return { playbook: null, error: "Playbook rule not found." };
+
+  let newContent = String(rows[0].content || "");
+  if (opts.content !== undefined) {
+    const { cleaned, error } = scrubMemoryContent(opts.content);
+    if (error || !cleaned) return { playbook: null, error: error || "Invalid playbook rule." };
+    newContent = cleaned;
+  }
+  const newCat = opts.category !== undefined ? normalizeCategory(opts.category) : normalizeCategory(rows[0].category);
+  const newActive = opts.active !== undefined ? Boolean(opts.active) : Boolean(rows[0].active);
+  if (newActive && !Boolean(rows[0].active)) {
+    const cntRows = (await sql`
+      SELECT COUNT(*)::int AS c FROM portal_copilot_school_playbooks
+      WHERE school_id = ${schoolId}::uuid AND active = TRUE AND deleted_at IS NULL
+    `) as Array<Record<string, any>>;
+    if (Number(cntRows[0]?.c || 0) >= MAX_PLAYBOOKS_PER_SCHOOL) {
+      return {
+        playbook: null,
+        error: `School Playbook limit (${MAX_PLAYBOOKS_PER_SCHOOL}) reached. Delete or pause a rule first.`,
+      };
+    }
+  }
+
+  const upd = (await sql`
+    UPDATE portal_copilot_school_playbooks
+    SET content = ${newContent}, category = ${newCat}, active = ${newActive}, updated_at = NOW()
+    WHERE id = ${pid}::uuid AND school_id = ${schoolId}::uuid AND deleted_at IS NULL
+    RETURNING id, category, content, active, created_at, updated_at
+  `) as Array<Record<string, any>>;
+  return { playbook: upd.length ? rowToPlaybook(upd[0]) : null, error: null };
+}
+
+export async function deletePortalSchoolPlaybook(
+  schoolId: string,
+  playbookId: string
+): Promise<{ ok: boolean; deleted_count: number; error?: string }> {
+  await ensurePortalCopilotSchema();
+  const pid = String(playbookId || "").trim();
+  if (!UUID_RE.test(pid)) return { ok: false, deleted_count: 0, error: "Playbook rule not found." };
+  const sql = getSql();
+  const rows = (await sql`
+    UPDATE portal_copilot_school_playbooks
+    SET active = FALSE, deleted_at = NOW(), updated_at = NOW()
+    WHERE id = ${pid}::uuid AND school_id = ${schoolId}::uuid AND deleted_at IS NULL
+    RETURNING id
+  `) as Array<Record<string, any>>;
+  if (!rows.length) return { ok: false, deleted_count: 0, error: "Playbook rule not found." };
+  return { ok: true, deleted_count: 1 };
+}
+
+// ---------------------------------------------------------------------------
+// v2.17.0: Saved Prompt Templates (Actor-scoped, cap 12)
+// ---------------------------------------------------------------------------
+
+export function scrubSavedPrompt(
+  rawTitle: unknown,
+  rawPrompt: unknown
+): { title: string | null; prompt: string | null; error: string | null } {
+  let title = String(rawTitle || "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
+  title = title.replace(/\u2014/g, " - ").replace(/\u2013/g, " - ").replace(/&(?:m|n)dash;/gi, " - ");
+  title = title.replace(VENDOR_RE, "CogniTara AI").replace(/\s+/g, " ").trim();
+
+  let prompt = String(rawPrompt || "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
+  prompt = prompt.replace(/\u2014/g, " - ").replace(/\u2013/g, " - ").replace(/&(?:m|n)dash;/gi, " - ");
+  prompt = prompt.replace(VENDOR_RE, "CogniTara AI").replace(/\s+/g, " ").trim();
+
+  if (title.length < 2) return { title: null, prompt: null, error: "Prompt title is too short (minimum 2 characters)." };
+  if (title.length > MAX_SAVED_PROMPT_TITLE_CHARS) {
+    title = title.slice(0, MAX_SAVED_PROMPT_TITLE_CHARS).replace(/[ ,;:-]+$/, "");
+  }
+  if (prompt.length < 3) return { title: null, prompt: null, error: "Prompt text is too short (minimum 3 characters)." };
+  if (prompt.length > MAX_SAVED_PROMPT_CHARS) {
+    prompt = prompt.slice(0, MAX_SAVED_PROMPT_CHARS).replace(/[ ,;:-]+$/, "");
+  }
+  if (PROMPT_INJECTION_RE.test(title) || PROMPT_INJECTION_RE.test(prompt)) {
+    return { title: null, prompt: null, error: "Saved prompt cannot contain instruction-override or role-escalation text." };
+  }
+  if (SECRET_OR_PII_RE.test(title) || SECRET_OR_PII_RE.test(prompt)) {
+    return { title: null, prompt: null, error: "Saved prompt cannot store API keys, tokens, passwords, emails, or phone numbers." };
+  }
+  return { title, prompt, error: null };
+}
+
+function rowToSavedPrompt(r: Record<string, any>): CopilotSavedPromptItem {
+  return {
+    id: String(r.id),
+    title: String(r.title || ""),
+    prompt: String(r.prompt || ""),
+    created_at: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+  };
+}
+
+export async function listPortalSavedPrompts(actor: PortalActor): Promise<CopilotSavedPromptItem[]> {
+  await ensurePortalCopilotSchema();
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT id, title, prompt, created_at, updated_at
+    FROM portal_copilot_saved_prompts
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND deleted_at IS NULL
+    ORDER BY updated_at DESC, created_at DESC
+    LIMIT ${MAX_SAVED_PROMPTS_PER_ACTOR}
+  `) as Array<Record<string, any>>;
+  return rows.map(rowToSavedPrompt);
+}
+
+export async function savePortalSavedPrompt(
+  actor: PortalActor,
+  opts: { title: string; prompt: string }
+): Promise<{ ok: boolean; deduped?: boolean; saved_prompt?: CopilotSavedPromptItem; error?: string }> {
+  await ensurePortalCopilotSchema();
+  const { title, prompt, error } = scrubSavedPrompt(opts.title, opts.prompt);
+  if (error || !title || !prompt) return { ok: false, error: error || "Invalid saved prompt." };
+  const sql = getSql();
+
+  const existing = (await sql`
+    SELECT id FROM portal_copilot_saved_prompts
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND LOWER(title) = LOWER(${title})
+      AND deleted_at IS NULL
+    LIMIT 1
+  `) as Array<Record<string, any>>;
+  if (existing.length) {
+    const upd = (await sql`
+      UPDATE portal_copilot_saved_prompts
+      SET title = ${title}, prompt = ${prompt}, updated_at = NOW()
+      WHERE id = ${existing[0].id}::uuid
+      RETURNING id, title, prompt, created_at, updated_at
+    `) as Array<Record<string, any>>;
+    return { ok: true, deduped: true, saved_prompt: rowToSavedPrompt(upd[0]) };
+  }
+
+  const cntRows = (await sql`
+    SELECT COUNT(*)::int AS c FROM portal_copilot_saved_prompts
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND deleted_at IS NULL
+  `) as Array<Record<string, any>>;
+  if (Number(cntRows[0]?.c || 0) >= MAX_SAVED_PROMPTS_PER_ACTOR) {
+    return {
+      ok: false,
+      error: `You already have ${MAX_SAVED_PROMPTS_PER_ACTOR} saved prompts. Delete one to add another.`,
+    };
+  }
+
+  const ins = (await sql`
+    INSERT INTO portal_copilot_saved_prompts (school_id, actor_role, actor_local_id, title, prompt, deleted_at)
+    VALUES (${actor.schoolId}::uuid, ${actor.role}, ${actor.localId}, ${title}, ${prompt}, NULL)
+    RETURNING id, title, prompt, created_at, updated_at
+  `) as Array<Record<string, any>>;
+  return { ok: true, deduped: false, saved_prompt: rowToSavedPrompt(ins[0]) };
+}
+
+export async function updatePortalSavedPrompt(
+  actor: PortalActor,
+  promptId: string,
+  opts: { title?: string; prompt?: string }
+): Promise<{ saved_prompt: CopilotSavedPromptItem | null; error: string | null }> {
+  await ensurePortalCopilotSchema();
+  const spId = String(promptId || "").trim();
+  if (!UUID_RE.test(spId)) return { saved_prompt: null, error: "Saved prompt not found." };
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT id, title, prompt FROM portal_copilot_saved_prompts
+    WHERE id = ${spId}::uuid
+      AND school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND deleted_at IS NULL
+    LIMIT 1
+  `) as Array<Record<string, any>>;
+  if (!rows.length) return { saved_prompt: null, error: "Saved prompt not found." };
+
+  const { title, prompt, error } = scrubSavedPrompt(
+    opts.title !== undefined ? opts.title : rows[0].title,
+    opts.prompt !== undefined ? opts.prompt : rows[0].prompt
+  );
+  if (error || !title || !prompt) return { saved_prompt: null, error: error || "Invalid saved prompt." };
+
+  const upd = (await sql`
+    UPDATE portal_copilot_saved_prompts
+    SET title = ${title}, prompt = ${prompt}, updated_at = NOW()
+    WHERE id = ${spId}::uuid
+      AND school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND deleted_at IS NULL
+    RETURNING id, title, prompt, created_at, updated_at
+  `) as Array<Record<string, any>>;
+  return { saved_prompt: upd.length ? rowToSavedPrompt(upd[0]) : null, error: null };
+}
+
+export async function deletePortalSavedPrompt(
+  actor: PortalActor,
+  promptId: string
+): Promise<{ ok: boolean; deleted_count: number; error?: string }> {
+  await ensurePortalCopilotSchema();
+  const spId = String(promptId || "").trim();
+  if (!UUID_RE.test(spId)) return { ok: false, deleted_count: 0, error: "Saved prompt not found." };
+  const sql = getSql();
+  const rows = (await sql`
+    UPDATE portal_copilot_saved_prompts
+    SET deleted_at = NOW(), updated_at = NOW()
+    WHERE id = ${spId}::uuid
+      AND school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND deleted_at IS NULL
+    RETURNING id
+  `) as Array<Record<string, any>>;
+  if (!rows.length) return { ok: false, deleted_count: 0, error: "Saved prompt not found." };
+  return { ok: true, deleted_count: 1 };
+}
+
+// ---------------------------------------------------------------------------
+// v2.17.0: Two-Way Desktop <-> Cloud Last-Write-Wins (LWW) + Tombstone Merge
+// ---------------------------------------------------------------------------
+
+function parseIsoEpochMs(raw: unknown): number {
+  if (!raw) return 0;
+  if (raw instanceof Date) {
+    const t = raw.getTime();
+    return Number.isFinite(t) ? t : 0;
+  }
+  const s = String(raw).trim();
+  if (!s) return 0;
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function recordLwwTs(row: Record<string, any>): number {
+  return Math.max(
+    parseIsoEpochMs(row.updated_at),
+    parseIsoEpochMs(row.deleted_at),
+    parseIsoEpochMs(row.created_at)
+  );
+}
+
+export function mergeCopilotRecordsLww<
+  T extends Record<string, any> = Record<string, any>,
+  U extends Record<string, any> = T,
+>(
+  localRows: T[],
+  remoteRows: U[],
+  keyFields: string[] = ["id"]
+): Array<T | U> {
+  const merged = new Map<string, T | U>();
+
+  const makeKey = (r: Record<string, any>): string | null => {
+    const parts: string[] = [];
+    for (const f of keyFields) {
+      const val = r[f];
+      if (val === null || val === undefined || String(val).trim() === "") return null;
+      parts.push(f === "id" ? toSyncUuid(val) : String(val).trim().toLowerCase());
+    }
+    return parts.join("::");
+  };
+
+  const normalizeRow = <R extends Record<string, any>>(r: R): R => {
+    const out: Record<string, any> = { ...r };
+    if (out.id !== undefined && out.id !== null) {
+      out.id = toSyncUuid(out.id);
+    }
+    const delRaw = out.deleted_at;
+    const delClean = delRaw !== null && delRaw !== undefined && String(delRaw).trim() !== ""
+      ? (delRaw instanceof Date ? delRaw.toISOString() : String(delRaw).trim())
+      : null;
+    out.deleted_at = delClean;
+    if ("active" in out) {
+      out.active = delClean ? false : Boolean(out.active);
+    }
+    return out as R;
+  };
+
+  for (const row of localRows || []) {
+    if (!row || typeof row !== "object") continue;
+    const k = makeKey(row);
+    if (k) merged.set(k, normalizeRow(row));
+  }
+
+  for (const rem of remoteRows || []) {
+    if (!rem || typeof rem !== "object") continue;
+    const k = makeKey(rem);
+    if (!k) continue;
+    const normRem = normalizeRow(rem);
+    const cur = merged.get(k);
+    if (!cur) {
+      merged.set(k, normRem);
+      continue;
+    }
+    const curTs = recordLwwTs(cur);
+    const remTs = recordLwwTs(normRem);
+    if (remTs > curTs) {
+      merged.set(k, normRem);
+    } else if (remTs === curTs && normRem.deleted_at && !cur.deleted_at) {
+      merged.set(k, normRem);
+    }
+  }
+
+  return Array.from(merged.values());
+}
+

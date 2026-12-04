@@ -91,9 +91,11 @@ export async function ensurePortalCopilotSchema(): Promise<void> {
           source TEXT NOT NULL DEFAULT 'auto',
           active BOOLEAN NOT NULL DEFAULT TRUE,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          deleted_at TIMESTAMPTZ DEFAULT NULL
         )
       `;
+      await sql`ALTER TABLE portal_copilot_memories ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ DEFAULT NULL`;
       await sql`
         CREATE INDEX IF NOT EXISTS idx_portal_copilot_memories_actor
         ON portal_copilot_memories (school_id, actor_role, actor_local_id, active, updated_at DESC)
@@ -107,6 +109,39 @@ export async function ensurePortalCopilotSchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           PRIMARY KEY (school_id, actor_role, actor_local_id)
         )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_school_playbooks (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          category TEXT NOT NULL DEFAULT 'general',
+          content TEXT NOT NULL,
+          active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          deleted_at TIMESTAMPTZ DEFAULT NULL
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_playbooks_school
+        ON portal_copilot_school_playbooks (school_id, active, updated_at DESC)
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_saved_prompts (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          prompt TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          deleted_at TIMESTAMPTZ DEFAULT NULL
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_saved_prompts_actor
+        ON portal_copilot_saved_prompts (school_id, actor_role, actor_local_id, updated_at DESC)
       `;
       await sql`
         CREATE TABLE IF NOT EXISTS portal_copilot_undo_snapshots (

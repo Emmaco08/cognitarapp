@@ -1734,9 +1734,22 @@ def api_internal_portal_merge_online():
             if att_uuid:
                 ack_attempt_ids.append(att_uuid)
 
+        from cognitara.services.copilot_memory import merge_copilot_sync_delta_into_sqlite
+
+        copilot_sync_stats = merge_copilot_sync_delta_into_sqlite(
+            conn,
+            delta,
+            teacher_map=teacher_map,
+        )
+
         conn.commit()
     finally:
         conn.close()
+
+    merged_memories = int(copilot_sync_stats.get("merged_memories") or 0)
+    merged_actor_prefs = int(copilot_sync_stats.get("merged_actor_prefs") or 0)
+    merged_playbooks = int(copilot_sync_stats.get("merged_playbooks") or 0)
+    merged_saved_prompts = int(copilot_sync_stats.get("merged_saved_prompts") or 0)
 
     total_changes = (
         merged_exams
@@ -1748,6 +1761,9 @@ def api_internal_portal_merge_online():
         + merged_teachers
         + merged_students
         + merged_scores
+        + merged_memories
+        + merged_playbooks
+        + merged_saved_prompts
     )
     parts: List[str] = []
     if merged_exams or updated_exams:
@@ -1760,6 +1776,10 @@ def api_internal_portal_merge_online():
         parts.append(f"{merged_scores} result(s)")
     if merged_teachers or merged_students:
         parts.append(f"{merged_teachers + merged_students} account(s)")
+    if merged_memories or merged_playbooks or merged_saved_prompts:
+        parts.append(
+            f"{merged_memories + merged_playbooks + merged_saved_prompts} Copilot setting(s)"
+        )
 
     summary_msg = (
         f"Imported {', '.join(parts)} from CogniTara Cloud into this PC."
@@ -1778,6 +1798,10 @@ def api_internal_portal_merge_online():
         "merged_questions": merged_questions,
         "updated_questions": updated_questions,
         "merged_scores": merged_scores,
+        "merged_memories": merged_memories,
+        "merged_actor_prefs": merged_actor_prefs,
+        "merged_playbooks": merged_playbooks,
+        "merged_saved_prompts": merged_saved_prompts,
         "total_changes": total_changes,
         "acknowledged_attempt_ids": ack_attempt_ids,
         "acknowledged_exam_ids": sorted(exam_map.keys()),

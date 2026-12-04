@@ -42,13 +42,21 @@ from cognitara.services.copilot_history import (
 )
 from cognitara.services.copilot_memory import (
     delete_memory,
+    delete_saved_prompt,
+    delete_school_playbook,
     get_memory_enabled,
     get_thread_working_state,
     list_memories,
+    list_saved_prompts,
+    list_school_playbooks,
     merge_thread_working_state,
     save_memory,
+    save_saved_prompt,
+    save_school_playbook,
     set_memory_enabled,
     update_memory,
+    update_saved_prompt,
+    update_school_playbook,
 )
 from cognitara.services.copilot_tools import ActorContext, build_actor_profile, execute_write_action
 from cognitara.services.copilot_uploads import (
@@ -475,6 +483,138 @@ def api_copilot_memories():
         dres = delete_memory(conn, actor, memory_id=mid, query=query, delete_all=delete_all)
         if not dres.get("ok"):
             return jsonify({"ok": False, "message": str(dres.get("error") or "Memory not found.")}), 404
+        return jsonify({"ok": True, "deleted_count": dres.get("deleted_count", 0)}), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+@copilot_bp.route("/api/copilot/playbooks", methods=["GET", "POST", "PATCH", "DELETE"])
+def api_copilot_playbooks():
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn, check_origin=(request.method != "GET"))
+        if err:
+            return err
+
+        if request.method == "GET":
+            return jsonify({
+                "ok": True,
+                "can_edit": actor.role == "admin",
+                "playbooks": list_school_playbooks(conn, active_only=False),
+            }), 200
+
+        if actor.role != "admin":
+            return jsonify({
+                "ok": False,
+                "error": "forbidden",
+                "message": "Only School Administrators can edit the School Style Playbook.",
+            }), 403
+
+        if not _allow_rate(f"pb_write:{actor.role}:{actor.user_id}:{_client_ip()}", limit=60, window_sec=60):
+            return jsonify({"ok": False, "error": "rate_limited", "message": "Too many playbook updates. Wait a moment."}), 429
+
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            res = save_school_playbook(
+                conn,
+                category=str(body.get("category") or "general"),
+                content=str(body.get("content") or ""),
+            )
+            if not res.get("ok"):
+                return jsonify({"ok": False, "error": "invalid_playbook", "message": str(res.get("error") or "Invalid playbook rule.")}), 400
+            return jsonify({
+                "ok": True,
+                "playbook": res["playbook"],
+                "deduped": bool(res.get("deduped")),
+                "can_edit": True,
+            }), 200
+
+        if request.method == "PATCH":
+            body = request.get_json(silent=True) or {}
+            pid = str(body.get("id") or "").strip()
+            updated, uerr = update_school_playbook(
+                conn,
+                pid,
+                content=body.get("content") if "content" in body else None,
+                category=body.get("category") if "category" in body else None,
+                active=bool(body.get("active")) if "active" in body else None,
+            )
+            if uerr or not updated:
+                status = 404 if uerr == "Playbook rule not found." else 400
+                return jsonify({"ok": False, "message": uerr or "Could not update playbook rule."}), status
+            return jsonify({"ok": True, "playbook": updated, "can_edit": True}), 200
+
+        # DELETE
+        body = request.get_json(silent=True) or {}
+        pid = str(request.args.get("id") or body.get("id") or "").strip()
+        dres = delete_school_playbook(conn, pid)
+        if not dres.get("ok"):
+            return jsonify({"ok": False, "message": str(dres.get("error") or "Playbook rule not found.")}), 404
+        return jsonify({"ok": True, "deleted_count": dres.get("deleted_count", 0)}), 200
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+@copilot_bp.route("/api/copilot/saved-prompts", methods=["GET", "POST", "PATCH", "DELETE"])
+def api_copilot_saved_prompts():
+    conn = get_db_connection()
+    try:
+        actor, err = _require_copilot_actor(conn, check_origin=(request.method != "GET"))
+        if err:
+            return err
+
+        if request.method == "GET":
+            return jsonify({
+                "ok": True,
+                "saved_prompts": list_saved_prompts(conn, actor),
+            }), 200
+
+        if not _allow_rate(f"sp_write:{actor.role}:{actor.user_id}:{_client_ip()}", limit=60, window_sec=60):
+            return jsonify({"ok": False, "error": "rate_limited", "message": "Too many saved prompt updates. Wait a moment."}), 429
+
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            res = save_saved_prompt(
+                conn,
+                actor,
+                title=str(body.get("title") or ""),
+                prompt=str(body.get("prompt") or ""),
+            )
+            if not res.get("ok"):
+                return jsonify({"ok": False, "error": "invalid_saved_prompt", "message": str(res.get("error") or "Invalid saved prompt.")}), 400
+            return jsonify({
+                "ok": True,
+                "saved_prompt": res["saved_prompt"],
+                "deduped": bool(res.get("deduped")),
+            }), 200
+
+        if request.method == "PATCH":
+            body = request.get_json(silent=True) or {}
+            sp_id = str(body.get("id") or "").strip()
+            updated, uerr = update_saved_prompt(
+                conn,
+                actor,
+                sp_id,
+                title=body.get("title") if "title" in body else None,
+                prompt=body.get("prompt") if "prompt" in body else None,
+            )
+            if uerr or not updated:
+                status = 404 if uerr == "Saved prompt not found." else 400
+                return jsonify({"ok": False, "message": uerr or "Could not update saved prompt."}), status
+            return jsonify({"ok": True, "saved_prompt": updated}), 200
+
+        # DELETE
+        body = request.get_json(silent=True) or {}
+        sp_id = str(request.args.get("id") or body.get("id") or "").strip()
+        dres = delete_saved_prompt(conn, actor, sp_id)
+        if not dres.get("ok"):
+            return jsonify({"ok": False, "message": str(dres.get("error") or "Saved prompt not found.")}), 404
         return jsonify({"ok": True, "deleted_count": dres.get("deleted_count", 0)}), 200
     finally:
         try:

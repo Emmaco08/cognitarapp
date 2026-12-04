@@ -297,7 +297,11 @@ export async function POST(req: NextRequest) {
     }
 
     const { sanitizeRelayedMemoryContext } = await import("@/lib/copilot-memory");
-    const relayedMem = sanitizeRelayedMemoryContext(body.permanent_memories, body.working_state);
+    const relayedMem = sanitizeRelayedMemoryContext(
+      body.permanent_memories,
+      body.working_state,
+      body.school_playbooks
+    );
 
     const out = await runSingleAgentStepWithWaterfall({
       pool,
@@ -312,6 +316,7 @@ export async function POST(req: NextRequest) {
       toolChoiceMode,
       stagedActionsSummary,
       permanentMemories: relayedMem.permanentMemories,
+      schoolPlaybooks: relayedMem.schoolPlaybooks,
       workingState: relayedMem.workingState,
     });
 

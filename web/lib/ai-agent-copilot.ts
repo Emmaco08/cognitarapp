@@ -703,10 +703,11 @@ export async function* runPortalAgentCopilot(params: {
   const stagedQs = Array.isArray(ctx.staged_questions) ? (ctx.staged_questions as Array<Record<string, unknown>>) : [];
   const activeSecId = ctx.section_id ? Number(ctx.section_id) : undefined;
 
-  // Tier 1 Permanent User Memory & Tier 2 Working Chat State
+  // Tier 1 Permanent User Memory, School Style Playbooks & Tier 2 Working Chat State
   const memMod = await import("./copilot-memory");
   let memoryEnabled = true;
   let permanentMemories: Array<{ id?: string; category: string; content: string; active?: boolean }> = [];
+  let schoolPlaybooks: Array<{ id?: string; category: string; content: string; active?: boolean }> = [];
   if (!ov.runStep) {
     try {
       memoryEnabled = await memMod.getPortalMemoryEnabled(params.actor);
@@ -714,6 +715,11 @@ export async function* runPortalAgentCopilot(params: {
     } catch {
       memoryEnabled = true;
       permanentMemories = [];
+    }
+    try {
+      schoolPlaybooks = await memMod.listPortalSchoolPlaybooks(params.actor.schoolId, true);
+    } catch {
+      schoolPlaybooks = [];
     }
   }
 
@@ -783,7 +789,7 @@ export async function* runPortalAgentCopilot(params: {
     let extracted: Array<Record<string, unknown>> = [...attLocalQs];
     let usedMode = "local";
     let usedProvider = "local";
-    const incUploadExp = shouldIncludeExplanations(cleanMsg, undefined, permanentMemories);
+    const incUploadExp = shouldIncludeExplanations(cleanMsg, undefined, permanentMemories, schoolPlaybooks);
 
     if (needsAi) {
       yield { event: "status", label: "Extracting questions from your upload..." };
@@ -1083,7 +1089,7 @@ export async function* runPortalAgentCopilot(params: {
   }) => {
     const topic = String(spec.topic || cleanMsg).trim().slice(0, 300);
     const count = Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
-    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories);
+    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories, schoolPlaybooks);
     const passageInstr =
       spec.with_passage || spec.passage_content
         ? `${spec.instructions || ""} Base all questions strictly on the shared comprehension passage about ${topic}.`.trim()
@@ -1234,7 +1240,7 @@ export async function* runPortalAgentCopilot(params: {
     const reqCount = spec.count != null
       ? Math.max(1, Math.min(25, Math.round(Number(spec.count) || 5)))
       : Math.max(1, Math.min(25, srcQs.length || 5));
-    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories);
+    const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories, schoolPlaybooks);
     const sampleStems = srcQs
       .slice(0, 15)
       .map((q: any, idx: number) => `${idx + 1}. ${String(q.question || "").slice(0, 160)}`)
@@ -1471,6 +1477,7 @@ export async function* runPortalAgentCopilot(params: {
         toolChoiceMode,
         stagedActionsSummary: stagedActions.map((a) => `${a.action_type}: ${a.title}`),
         permanentMemories,
+        schoolPlaybooks,
         workingState: wsLive,
       });
     } catch (err: any) {
