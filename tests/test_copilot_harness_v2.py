@@ -905,7 +905,7 @@ def test_harness_v2_tool_unsupported_fallback_and_question_generation(monkeypatc
 
 
 def test_copilot_v214_css_and_cache_buster():
-    """Task 5: monochrome slash command palette CSS, byte-identical mirror, balanced braces, and ?v=2.14.0."""
+    """Task 5: monochrome slash command palette CSS, byte-identical mirror, balanced braces, and ?v=2.15.0."""
     css_offline_path = REPO_ROOT / "static/css/cognitara-teacher-studio.css"
     css_online_path = REPO_ROOT / "web/public/static/css/cognitara-teacher-studio.css"
     css_text = css_offline_path.read_text(encoding="utf-8")
@@ -931,10 +931,10 @@ def test_copilot_v214_css_and_cache_buster():
         "templates/import_exam.html",
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "cognitara-ai-copilot.js') }}?v=2.14.0" in txt, f"Missing ?v=2.14.0 in {rel}"
+        assert "cognitara-ai-copilot.js') }}?v=2.15.0" in txt, f"Missing ?v=2.15.0 in {rel}"
 
     layout_txt = (REPO_ROOT / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
-    assert "cognitara-teacher-studio.css?v=2.14.0" in layout_txt, "Missing ?v=2.14.0 in web/app/p-host/layout.tsx"
+    assert "cognitara-teacher-studio.css?v=2.15.0" in layout_txt, "Missing ?v=2.15.0 in web/app/p-host/layout.tsx"
 
 
 def test_offline_js_option_b_features():

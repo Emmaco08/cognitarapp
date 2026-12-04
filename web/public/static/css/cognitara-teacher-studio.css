@@ -2450,9 +2450,9 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   flex: 1 1 auto !important;
   width: 100% !important;
   min-width: 0 !important;
-  min-height: 34px !important;
+  min-height: 36px !important;
   max-height: 150px !important;
-  padding: 7px 2px !important;
+  padding: 8px 2px !important;
   margin: 0 !important;
   border: 0 !important;
   outline: none !important;
@@ -2461,7 +2461,7 @@ html[data-theme="dark"] .ct-cop-root[data-wide="true"] .ct-cop-drawer {
   color: var(--cop-ink) !important;
   font-family: var(--cop-font) !important;
   font-size: 14px !important;
-  line-height: 1.45 !important;
+  line-height: 1.42 !important;
   resize: none !important;
 }
 .ct-cop-root .ct-cop-composer__input::placeholder {
@@ -3341,20 +3341,12 @@ html[data-theme="dark"] .ct-cop-ambient__grain {
   100% { transform: translate3d(-10%, -4%, 0) scale(0.98) rotate(-10deg); }
 }
 
-/* ---- Personalized Empty Greeting Subtitle ---- */
+/* ---- Personalized Empty Greeting Spacing ---- */
 .ct-cop-greet {
-  margin: 0 0 10px;
+  margin: 0 0 22px;
 }
 .ct-cop-greet__sub {
-  margin: 0 0 26px;
-  font-size: 12.8px;
-  line-height: 1.48;
-  color: var(--cop-ink-3);
-  max-width: 340px;
-}
-.ct-cop-greet__sub:empty {
-  display: none;
-  margin-bottom: 20px;
+  display: none !important;
 }
 
 /* ---- Gemini Soft-Edge Streaming Reveal ---- */
@@ -3367,14 +3359,120 @@ html[data-theme="dark"] .ct-cop-ambient__grain {
   to { opacity: 1; filter: blur(0); }
 }
 
-/* ---- Gemini Closing Question & Right-Aligned Follow-Up Replies ---- */
+/* ---- Gemini 2-Mode Follow-Ups (ABOVE Toolbar) ---- */
 .ct-cop-closing-q {
-  margin: 4px 0 2px;
+  margin: 8px 0 4px;
   font-size: 14px;
   line-height: 1.52;
   color: var(--cop-ink);
   font-weight: 450;
 }
+.ct-cop-fup-block {
+  margin: 12px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ct-cop-fup-head {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--cop-ink-2);
+  letter-spacing: -0.005em;
+}
+.ct-cop-fup-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ct-cop-fup-cards--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ct-cop-fup-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 78px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  border: 1px solid var(--cop-line);
+  background: var(--cop-well);
+  color: var(--cop-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 200ms var(--cop-spring), box-shadow 160ms ease;
+}
+.ct-cop-fup-card:active {
+  transform: scale(0.98);
+}
+.ct-cop-fup-card__txt {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: var(--cop-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.ct-cop-fup-card__arr {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cop-ink-3);
+  transition: color 140ms ease, transform 180ms var(--cop-ease-out);
+}
+.ct-cop-fup-yesno {
+  display: flex;
+  justify-content: flex-end;
+  margin: 6px 0 8px;
+}
+.ct-cop-fup-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 92%;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  color: var(--cop-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 200ms var(--cop-spring);
+}
+.ct-cop-fup-pill:active {
+  transform: scale(0.97);
+}
+.ct-cop-fup-pill__arr {
+  display: inline-flex;
+  align-items: center;
+  color: var(--cop-ink-3);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ct-cop-fup-card:hover {
+    background: var(--cop-elev);
+    border-color: var(--cop-line-3);
+    transform: translate3d(0, -1px, 0);
+    box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.22);
+  }
+  .ct-cop-fup-card:hover .ct-cop-fup-card__arr {
+    color: var(--cop-ink);
+    transform: translate3d(2px, 0, 0);
+  }
+  .ct-cop-fup-pill:hover {
+    background: var(--cop-elev);
+    border-color: var(--cop-line-3);
+    transform: translate3d(-1px, -1px, 0);
+  }
+}
+
 .ct-cop-followups--gemini {
   display: flex;
   flex-direction: column;
@@ -3418,32 +3516,62 @@ html[data-theme="dark"] .ct-cop-ambient__grain {
   }
 }
 
-/* ---- Gemini Per-Reply Action Toolbar ---- */
+/* ---- Gemini Per-Reply Action Toolbar & Obvious Active Feedback States ---- */
 .ct-cop-toolbar {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin-top: 2px;
+  gap: 4px;
+  margin-top: 4px;
 }
 .ct-cop-tbtn {
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--cop-ink-3);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--cop-ease-out);
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, padding 180ms var(--cop-ease-out), transform 140ms var(--cop-ease-out);
 }
 .ct-cop-tbtn:active { transform: scale(0.92); }
 .ct-cop-tbtn:disabled { opacity: 0.35; cursor: not-allowed; }
 .ct-cop-tbtn[data-active="true"] {
   background: var(--cop-well);
   color: var(--cop-ink);
+}
+.ct-cop-tbtn--fb {
+  width: auto;
+  min-width: 30px;
+  padding: 0 7px;
+  gap: 5px;
+}
+.ct-cop-tbtn--fb .ct-cop-tbtn__lbl {
+  display: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ct-cop-tbtn--fb[data-active="true"] {
+  background: var(--cop-cta);
+  color: var(--cop-cta-ink);
+  border-color: var(--cop-cta);
+  padding: 0 11px 0 9px;
+  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.28);
+  animation: ctCopThumbPop 260ms var(--cop-spring) both;
+}
+.ct-cop-tbtn--fb[data-active="true"] .ct-cop-tbtn__lbl {
+  display: inline;
+}
+@keyframes ctCopThumbPop {
+  0% { transform: scale(0.86); }
+  55% { transform: scale(1.07); }
+  100% { transform: scale(1); }
 }
 .ct-cop-tbtn--speak {
   margin-left: auto;
@@ -3453,11 +3581,171 @@ html[data-theme="dark"] .ct-cop-ambient__grain {
   color: var(--cop-cta-ink);
 }
 @media (hover: hover) and (pointer: fine) {
-  .ct-cop-tbtn:hover:not(:disabled) {
+  .ct-cop-tbtn:hover:not(:disabled):not([data-active="true"]) {
     background: var(--cop-well);
     color: var(--cop-ink);
   }
+  .ct-cop-tbtn--fb[data-active="true"]:hover:not(:disabled) {
+    background: var(--cop-cta-hover);
+    color: var(--cop-cta-ink);
+  }
 }
+
+/* ---- Optional Inline Dislike Feedback Card (HQ-Only Reporting) ---- */
+.ct-cop-fbcard {
+  margin-top: 8px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-well);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: ct-cop-pop-in 180ms var(--cop-ease-out) both;
+}
+.ct-cop-fbcard__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ct-cop-fbcard__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cop-ink);
+  letter-spacing: -0.005em;
+}
+.ct-cop-fbcard__close {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--cop-ink-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ct-cop-fbcard__close:hover {
+  background: var(--cop-elev);
+  color: var(--cop-ink);
+}
+.ct-cop-fbchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ct-cop-fbchip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-surface);
+  color: var(--cop-ink-2);
+  font-family: inherit;
+  font-size: 11.8px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+.ct-cop-fbchip:active {
+  transform: scale(0.96);
+}
+.ct-cop-fbchip[data-selected="true"] {
+  background: var(--cop-cta);
+  color: var(--cop-cta-ink);
+  border-color: var(--cop-cta);
+}
+.ct-cop-fbcard__input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  max-height: 120px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cop-line-2);
+  background: var(--cop-surface);
+  color: var(--cop-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.42;
+  resize: vertical;
+  outline: none;
+}
+.ct-cop-fbcard__input:focus {
+  border-color: var(--cop-ink);
+}
+.ct-cop-fbcard__input::placeholder {
+  color: var(--cop-ink-3);
+}
+.ct-cop-fbcard__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ct-cop-fbcard__hint {
+  font-size: 11px;
+  color: var(--cop-ink-3);
+}
+.ct-cop-fbcard__acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.ct-cop-fbcard__btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--cop-line-2);
+  background: transparent;
+  color: var(--cop-ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.ct-cop-fbcard__btn:hover:not(:disabled) {
+  background: var(--cop-elev);
+  color: var(--cop-ink);
+}
+.ct-cop-fbcard__btn--primary {
+  background: var(--cop-cta);
+  color: var(--cop-cta-ink);
+  border-color: var(--cop-cta);
+}
+.ct-cop-fbcard__btn--primary:hover:not(:disabled) {
+  background: var(--cop-cta-hover);
+  color: var(--cop-cta-ink);
+}
+.ct-cop-fbcard__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ct-cop-fbstatus {
+  margin-top: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.8px;
+  color: var(--cop-ink-3);
+}
+.ct-cop-fbstatus__edit {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cop-ink);
+  font-family: inherit;
+  font-size: 11.8px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .ct-cop-export-pop {
   position: absolute;
   left: 0;
@@ -4063,6 +4351,10 @@ html[data-theme="dark"] .ct-cop-dropzone {
   .ct-cop-done__dot .ct-cop-ico polyline,
   .ct-cop-followup,
   .ct-cop-followup--reply,
+  .ct-cop-fup-card,
+  .ct-cop-fup-pill,
+  .ct-cop-tbtn--fb[data-active="true"],
+  .ct-cop-fbcard,
   .ct-cop-trace__list > li,
   .ct-cop-export-pop,
   .ct-cop-slash,
