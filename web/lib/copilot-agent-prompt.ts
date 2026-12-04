@@ -17,7 +17,13 @@ import {
   repairLatexJson,
 } from "./ai-question-parser";
 
-export type AgentRole = "admin" | "teacher";
+import {
+  READ_TOOL_SCHEMAS,
+  WRITE_ACTION_SCHEMAS,
+  type AgentRole,
+} from "./copilot-schemas";
+
+export type { AgentRole };
 
 export interface ProposedAgentAction {
   action_type: string;
@@ -31,7 +37,7 @@ export interface ProposedAgentAction {
 export type AgentStep =
   | {
       type: "tool_calls";
-      calls: Array<{ tool: string; args: Record<string, unknown> }>;
+      calls: Array<{ tool: string; args: Record<string, unknown>; call_id?: string }>;
     }
   | {
       type: "delegate_question_copilot";
@@ -40,6 +46,18 @@ export type AgentStep =
       exam_id?: number;
       section_id?: number;
       exam_name?: string;
+    }
+  | {
+      type: "generate_exam_questions";
+      topic: string;
+      count: number;
+      class_name?: string;
+      subject?: string;
+      difficulty?: string;
+      exam_id?: number;
+      exam_name?: string;
+      section_id?: number;
+      instructions?: string;
     }
   | {
       type: "final";
@@ -52,110 +70,31 @@ export type AgentStep =
 export const READ_TOOL_CATALOG: Record<
   string,
   { roles: AgentRole[]; label: string; description: string }
-> = {
-  get_school_overview: {
-    roles: ["admin", "teacher"],
-    label: "Checking school overview...",
-    description:
-      "Counts of exams, students, teachers, completed attempts, average score, and recent warnings.",
-  },
-  list_exams: {
-    roles: ["admin", "teacher"],
-    label: "Listing exams...",
-    description:
-      "Lists accessible exams with class, active/deactivated state, duration, question count, attempt count, and average score. Optional args: class_name, query, active_only.",
-  },
-  get_exam_results_summary: {
-    roles: ["admin", "teacher"],
-    label: "Checking exam results...",
-    description:
-      "Exam-level stats (attempt count, average, median, high, low, pass rate, top 5 and bottom 5 students). Args: exam_id or exam_name.",
-  },
-  get_exam_item_difficulty: {
-    roles: ["admin", "teacher"],
-    label: "Analyzing per-question difficulty...",
-    description:
-      "Per-question accuracy, wrong rate, and most common wrong option sorted hardest-first (or easiest-first with order='easiest'). Args: exam_id or exam_name, order.",
-  },
-  get_exam_questions: {
-    roles: ["admin", "teacher"],
-    label: "Reading exam questions...",
-    description:
-      "Loads questions, options A-D, answers, and explanations for an exam or section. Args: exam_id or exam_name, section_id (optional), limit (default 30).",
-  },
-  search_students: {
-    roles: ["admin", "teacher"],
-    label: "Searching students...",
-    description:
-      "Searches accessible students by query (name/username), class_name, or status. Args: query, class_name, status.",
-  },
-  get_student_performance: {
-    roles: ["admin", "teacher"],
-    label: "Checking student performance...",
-    description:
-      "Detailed exam history, average vs class average, best/worst subjects, and warnings for one student. Args: student_id or student_name.",
-  },
-  get_class_analytics: {
-    roles: ["admin", "teacher"],
-    label: "Analyzing class performance...",
-    description:
-      "Class-level average score, pass rate, and weakest exams. Optional args: class_name.",
-  },
-  compare_classes: {
-    roles: ["admin", "teacher"],
-    label: "Comparing classes...",
-    description:
-      "Compares average score, pass rate, and attempt counts across accessible classes or exams.",
-  },
-  list_pending_students: {
-    roles: ["admin"],
-    label: "Checking pending student approvals...",
-    description:
-      "Lists pending student registrations awaiting admin approval. Optional arg: class_name.",
-  },
-  list_teachers: {
-    roles: ["admin"],
-    label: "Checking teachers directory...",
-    description: "Lists teachers, assigned classes, form class, and exam counts.",
-  },
-  get_warning_logs: {
-    roles: ["admin", "teacher"],
-    label: "Reviewing integrity warning logs...",
-    description: "Recent anti-cheat warnings. Optional args: exam_id, student_name, limit.",
-  },
-  get_audit_logs: {
-    roles: ["admin"],
-    label: "Checking audit logs...",
-    description: "Recent administrative audit log entries. Optional arg: limit.",
-  },
-  get_live_attempts: {
-    roles: ["admin", "teacher"],
-    label: "Checking live exam attempts...",
-    description: "Currently in-progress or paused student attempts. Optional arg: exam_id.",
-  },
-};
+> = Object.fromEntries(
+  Object.entries(READ_TOOL_SCHEMAS).map(([name, schema]) => [
+    name,
+    {
+      roles: [...schema.roles],
+      label: schema.label,
+      description: schema.description,
+    },
+  ])
+);
 
 export const WRITE_ACTION_CATALOG: Record<
   string,
-  { roles: AgentRole[]; reversible: boolean }
-> = {
-  toggle_exam_active: { roles: ["admin", "teacher"], reversible: true },
-  deactivate_exam: { roles: ["admin"], reversible: true },
-  reactivate_exam: { roles: ["admin"], reversible: true },
-  toggle_result_release: { roles: ["admin", "teacher"], reversible: true },
-  create_exam: { roles: ["admin", "teacher"], reversible: true },
-  insert_questions_to_exam: { roles: ["admin", "teacher"], reversible: true },
-  update_exam_settings: { roles: ["admin", "teacher"], reversible: true },
-  pause_or_resume_attempt: { roles: ["admin", "teacher"], reversible: true },
-  approve_pending_students: { roles: ["admin"], reversible: false },
-  reject_pending_student: { roles: ["admin"], reversible: false },
-  reset_student_attempt: { roles: ["admin"], reversible: false },
-  add_class: { roles: ["admin"], reversible: true },
-  create_student: { roles: ["admin"], reversible: true },
-  create_teacher: { roles: ["admin"], reversible: true },
-  toggle_online_portal: { roles: ["admin"], reversible: true },
-  navigate: { roles: ["admin", "teacher"], reversible: false },
-};
+  { roles: AgentRole[]; reversible: boolean; cautionary?: boolean; description?: string }
+> = Object.fromEntries(
+  Object.entries(WRITE_ACTION_SCHEMAS).map(([name, schema]) => [
+    name,
+    {
+      roles: [...schema.roles],
+      reversible: Boolean(schema.reversible),
+      cautionary: Boolean(schema.cautionary),
+      description: schema.description,
+    },
+  ])
+);
 
 const PROVIDER_LABELS: Record<AiProviderId, string> = {
   nvidia: "",
@@ -168,6 +107,9 @@ const INTERNAL_TOOL_NAMES = Array.from(
   new Set([
     ...Object.keys(READ_TOOL_CATALOG),
     ...Object.keys(WRITE_ACTION_CATALOG),
+    "stage_action",
+    "generate_exam_questions",
+    "finish_response",
     "delegate_question_copilot",
     "TOOL_OBSERVATIONS",
     "untrusted_data",

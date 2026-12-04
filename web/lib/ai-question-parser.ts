@@ -600,3 +600,183 @@ export async function parseQuestionsWithFreeAiWaterfall(params: {
 
   return { ok: false, questions: [], errors };
 }
+
+const TOPIC_GEN_SYSTEM_PROMPT = [
+  "You are an expert CBT exam question author for CogniTara.",
+  "Generate original, accurate, syllabus-appropriate multiple-choice questions for the requested topic.",
+  "Return ONLY a valid JSON array (no markdown fences, no commentary) where each item has:",
+  '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"...","mandatory":false}',
+  "Rules:",
+  "1. Generate the exact requested number of distinct, unambiguous questions with 4 plausible options each (option1..option4) and NO leading 'A.'/'1.' prefixes.",
+  "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 - 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.",
+  "3. Double-check every calculation and set answer strictly to 'A', 'B', 'C', or 'D' matching the verified correct option.",
+  "4. Include a clear 1-sentence explanation for each question.",
+  "5. Do not use long dashes; use plain ASCII hyphens or commas.",
+].join("\n");
+
+export async function generateQuestionsFromTopicWithWaterfall(params: {
+  pool: AiProviderSpec[];
+  topic: string;
+  count?: number;
+  className?: string;
+  subject?: string;
+  difficulty?: string;
+  instructions?: string;
+}): Promise<{
+  ok: boolean;
+  provider?: AiProviderId;
+  providerLabel?: string;
+  model?: string;
+  questions: ExtractedAiQuestion[];
+  errors: string[];
+}> {
+  const { pool } = params;
+  const topic = String(params.topic || "").trim().slice(0, 300);
+  const count = Math.max(1, Math.min(25, Math.round(Number(params.count || 5) || 5)));
+  const className = String(params.className || "").trim().slice(0, 80);
+  const subject = String(params.subject || "").trim().slice(0, 80);
+  const difficulty = ["easy", "medium", "hard", "mixed"].includes(String(params.difficulty || "").trim().toLowerCase())
+    ? String(params.difficulty).trim().toLowerCase()
+    : "mixed";
+  const instructions = String(params.instructions || "").trim().slice(0, 500);
+  const errors: string[] = [];
+
+  if (!topic) {
+    return { ok: false, questions: [], errors: ["Provide a topic to generate questions."] };
+  }
+  if (!pool.length) {
+    return {
+      ok: false,
+      questions: [],
+      errors: ["AI service is not configured yet. Ask your administrator to configure AI settings."],
+    };
+  }
+
+  const promptLines = [
+    `Generate exactly ${count} multiple-choice question(s) on the topic: ${topic}.`,
+    className ? `Target class / grade level: ${className}.` : "",
+    subject ? `Subject: ${subject}.` : "",
+    `Difficulty level: ${difficulty}.`,
+    instructions ? `Additional instructions: ${instructions}` : "",
+    "Return ONLY the raw JSON array.",
+  ].filter(Boolean);
+  const userPrompt = promptLines.join("\n");
+
+  const endpointMap: Record<Exclude<AiProviderId, "gemini">, string> = {
+    groq: "https://api.groq.com/openai/v1/chat/completions",
+    nvidia: "https://integrate.api.nvidia.com/v1/chat/completions",
+    openrouter: "https://openrouter.ai/api/v1/chat/completions",
+  };
+
+  for (const spec of pool) {
+    try {
+      if (spec.id === "gemini") {
+        const candidateModels = Array.from(
+          new Set([spec.textModel, "gemini-2.5-flash", "gemini-2.5-flash-lite"].filter(Boolean))
+        );
+        for (const m of candidateModels) {
+          try {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
+            const json = await fetchJsonWithTimeout(url, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": spec.apiKey,
+              },
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: TOPIC_GEN_SYSTEM_PROMPT }] },
+                contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+                generationConfig: {
+                  temperature: 0.35,
+                  maxOutputTokens: 4096,
+                  responseMimeType: "application/json",
+                },
+              }),
+            });
+            const cParts = json?.candidates?.[0]?.content?.parts || [];
+            const rawText = cParts.map((p: any) => String(p?.text || "")).join("");
+            const generated = extractQuestionsJsonFromAiText(rawText).slice(0, count);
+            if (generated.length > 0) {
+              return {
+                ok: true,
+                provider: "gemini",
+                providerLabel: "",
+                model: m,
+                questions: generated,
+                errors,
+              };
+            }
+          } catch (err: any) {
+            const st = Number(err?.status || 0);
+            if (st === 401 || st === 403) throw err;
+          }
+        }
+        errors.push("AI provider returned 0 questions.");
+        continue;
+      }
+
+      const baseModel = spec.id === "nvidia" ? normalizeNvidiaModel(spec.textModel, false) : spec.textModel;
+      const fallbackModels: Record<Exclude<AiProviderId, "gemini">, string[]> = {
+        groq: [baseModel, "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b"],
+        nvidia: [
+          baseModel,
+          "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "nvidia/nemotron-3.5-bolt-e4b",
+        ],
+        openrouter: [baseModel, "openrouter/free"],
+      };
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${spec.apiKey}`,
+      };
+      if (spec.id === "openrouter") {
+        headers["HTTP-Referer"] = "https://cognitara.net";
+        headers["X-Title"] = "CogniTara CBT Copilot";
+      }
+
+      for (const m of Array.from(new Set(fallbackModels[spec.id].filter(Boolean)))) {
+        try {
+          const bodyPayload: Record<string, unknown> = {
+            model: m,
+            temperature: 0.35,
+            max_tokens: 4096,
+            messages: [
+              { role: "system", content: TOPIC_GEN_SYSTEM_PROMPT },
+              { role: "user", content: userPrompt },
+            ],
+          };
+          if (spec.id === "nvidia" && m.toLowerCase().startsWith("nvidia/nemotron-")) {
+            bodyPayload.chat_template_kwargs = { enable_thinking: false };
+          }
+          const json = await fetchJsonWithTimeout(endpointMap[spec.id], {
+            method: "POST",
+            headers,
+            body: JSON.stringify(bodyPayload),
+          });
+          const msg = json?.choices?.[0]?.message || {};
+          const rawText = String(msg.content || msg.reasoning_content || "");
+          const generated = extractQuestionsJsonFromAiText(rawText).slice(0, count);
+          if (generated.length > 0) {
+            return {
+              ok: true,
+              provider: spec.id,
+              providerLabel: "",
+              model: m,
+              questions: generated,
+              errors,
+            };
+          }
+        } catch (err: any) {
+          const st = Number(err?.status || 0);
+          if (st === 401 || st === 403) throw err;
+        }
+      }
+      errors.push("AI provider returned 0 questions.");
+    } catch (err: any) {
+      errors.push(String(err?.message || "Question generation failed.").slice(0, 160));
+    }
+  }
+
+  return { ok: false, questions: [], errors };
+}
