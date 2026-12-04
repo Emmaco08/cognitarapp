@@ -15,8 +15,17 @@ import { decryptSecret, verifyLicenseLeaseEnvelope } from "@/lib/crypto";
 import { ensureV290Schema, getPlatformSettings } from "@/lib/platform";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { buildProviderPoolFromSettings } from "@/lib/ai-question-parser";
-import { AgentRole, runSingleAgentStepWithWaterfall, sanitizeCopilotError } from "@/lib/copilot-agent-prompt";
+import {
+  buildProviderPoolFromSettings,
+  generateQuestionsFromTopicWithWaterfall,
+} from "@/lib/ai-question-parser";
+import {
+  AgentRole,
+  ToolChoiceMode,
+  ToolObservation,
+  runSingleAgentStepWithWaterfall,
+  sanitizeCopilotError,
+} from "@/lib/copilot-agent-prompt";
 import { isSameOriginRequest } from "@/lib/copilot-history";
 import { sanitizeRelayedActorProfile, validateDataUrlImage } from "@/lib/copilot-uploads";
 
@@ -24,9 +33,10 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const MAX_RELAY_BODY_BYTES = 2_500_000;
+const MAX_SUBSTEPS_PER_TURN = 7;
 
-// In-memory per-turn sub-step ledger so a single user turn with up to 3 tool rounds + 1 final
-// consumes only 1 rate-limit credit instead of 4.
+// In-memory per-turn sub-step ledger so a single user turn with up to 5 tool rounds + retry + final
+// consumes only 1 rate-limit credit instead of 7.
 const _turnStepCounts = new Map<string, { count: number; expiresAt: number }>();
 
 function peekTurnSubstep(actorKey: string, turnId: string): { isNewTurn: boolean; exceeded: boolean } {
@@ -41,7 +51,7 @@ function peekTurnSubstep(actorKey: string, turnId: string): { isNewTurn: boolean
   if (!existing || existing.expiresAt <= now) {
     return { isNewTurn: true, exceeded: false };
   }
-  if (existing.count >= 4) {
+  if (existing.count >= MAX_SUBSTEPS_PER_TURN) {
     return { isNewTurn: false, exceeded: true };
   }
   return { isNewTurn: false, exceeded: false };
@@ -167,46 +177,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Invalid JSON payload." }, { status: 400 });
     }
 
-    const message = String(body.message || "").trim().slice(0, 1500);
-    if (!message) {
-      return NextResponse.json({ ok: false, message: "Message is required." }, { status: 400 });
-    }
-
-    const requestedRole: AgentRole = String(body.role || "").toLowerCase() === "admin" ? "admin" : "teacher";
-    const role: AgentRole = caller.verifiedRole || requestedRole;
-    const pageContext =
-      body.page_context && typeof body.page_context === "object" && !Array.isArray(body.page_context)
-        ? (body.page_context as Record<string, unknown>)
-        : {};
-    const history = Array.isArray(body.history)
-      ? (body.history as Array<{ role: string; content: string }>).slice(-10)
-      : [];
-    const toolObservations = Array.isArray(body.tool_observations)
-      ? (body.tool_observations as Array<{ tool: string; args?: Record<string, unknown>; result?: unknown; error?: string }>).slice(0, 12)
-      : [];
     const turnId = String(body.turn_id || "").trim().slice(0, 48) || `auto-${Date.now()}`;
-    const actorProfile = sanitizeRelayedActorProfile(body.actor_profile);
-    const attachmentText = String(body.attachment_text || "").trim().slice(0, 18000);
-
-    const validatedImages: string[] = [];
-    if (Array.isArray(body.images)) {
-      let totalImgBytes = 0;
-      for (const rawImg of body.images.slice(0, 3)) {
-        const chk = validateDataUrlImage(rawImg);
-        if (!chk.ok) {
-          return NextResponse.json({ ok: false, error: "invalid_image", message: chk.error }, { status: 400 });
-        }
-        totalImgBytes += chk.dataUrl.length;
-        if (totalImgBytes > MAX_RELAY_BODY_BYTES) {
-          return NextResponse.json(
-            { ok: false, error: "payload_too_large", message: "Attached images exceed the 2.5 MB relay limit." },
-            { status: 413 }
-          );
-        }
-        validatedImages.push(chk.dataUrl);
-      }
-    }
-
     const ip = getClientIp(req);
     const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(caller.schoolId)]);
     const maxTurnsPerHour = byok ? 250 : 60;
@@ -234,6 +205,92 @@ export async function POST(req: NextRequest) {
     recordTurnSubstep(caller.actorKey, turnId);
 
     const pool = buildProviderPoolFromSettings(settings, byok);
+
+    // Mode B: Topic-based original MCQ generation relay for Offline Studio Cloud Lease schools
+    if (String(body.mode || "").trim().toLowerCase() === "generate_questions") {
+      const topic = String(body.topic || "").trim().slice(0, 300);
+      if (!topic) {
+        return NextResponse.json({ ok: false, message: "Topic is required to generate questions." }, { status: 400 });
+      }
+      const gen = await generateQuestionsFromTopicWithWaterfall({
+        pool,
+        topic,
+        count: Number(body.count || 5),
+        className: String(body.class_name || "").trim().slice(0, 80),
+        subject: String(body.subject || "").trim().slice(0, 80),
+        difficulty: String(body.difficulty || "mixed").trim().slice(0, 20),
+        instructions: String(body.instructions || "").trim().slice(0, 500),
+      });
+      if (!gen.ok || !gen.questions.length) {
+        return NextResponse.json(
+          { ok: false, message: sanitizeCopilotError(gen.errors?.[0] || "Could not generate questions right now.") },
+          { status: 502 }
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        provider: "ai",
+        provider_label: "",
+        questions: gen.questions,
+      });
+    }
+
+    const message = String(body.message || "").trim().slice(0, 1500);
+    if (!message) {
+      return NextResponse.json({ ok: false, message: "Message is required." }, { status: 400 });
+    }
+
+    const requestedRole: AgentRole = String(body.role || "").toLowerCase() === "admin" ? "admin" : "teacher";
+    const role: AgentRole = caller.verifiedRole || requestedRole;
+    const pageContext =
+      body.page_context && typeof body.page_context === "object" && !Array.isArray(body.page_context)
+        ? (body.page_context as Record<string, unknown>)
+        : {};
+    const history = Array.isArray(body.history)
+      ? (body.history as Array<{ role: string; content: string }>).slice(-10)
+      : [];
+    const toolObservations: ToolObservation[] = Array.isArray(body.tool_observations)
+      ? (body.tool_observations as Array<Record<string, unknown>>).slice(0, 20).map((o) => ({
+          round: typeof o?.round === "number" ? o.round : undefined,
+          call_id: o?.call_id ? String(o.call_id).slice(0, 64) : undefined,
+          tool: String(o?.tool || "").trim().slice(0, 64),
+          args: o?.args && typeof o.args === "object" && !Array.isArray(o.args) ? (o.args as Record<string, unknown>) : {},
+          result: o?.result,
+          error: o?.error ? String(o.error).slice(0, 400) : undefined,
+        }))
+      : [];
+    const rawMode = String(body.tool_choice_mode || "auto").trim().toLowerCase();
+    const toolChoiceMode: ToolChoiceMode =
+      rawMode === "required" || rawMode === "none" ? rawMode : "auto";
+    const stagedActionsSummary = Array.isArray(body.staged_actions_summary)
+      ? body.staged_actions_summary
+          .map((s) => String(s || "").trim().slice(0, 160))
+          .filter(Boolean)
+          .slice(0, 6)
+      : undefined;
+
+    const actorProfile = sanitizeRelayedActorProfile(body.actor_profile);
+    const attachmentText = String(body.attachment_text || "").trim().slice(0, 18000);
+
+    const validatedImages: string[] = [];
+    if (Array.isArray(body.images)) {
+      let totalImgBytes = 0;
+      for (const rawImg of body.images.slice(0, 3)) {
+        const chk = validateDataUrlImage(rawImg);
+        if (!chk.ok) {
+          return NextResponse.json({ ok: false, error: "invalid_image", message: chk.error }, { status: 400 });
+        }
+        totalImgBytes += chk.dataUrl.length;
+        if (totalImgBytes > MAX_RELAY_BODY_BYTES) {
+          return NextResponse.json(
+            { ok: false, error: "payload_too_large", message: "Attached images exceed the 2.5 MB relay limit." },
+            { status: 413 }
+          );
+        }
+        validatedImages.push(chk.dataUrl);
+      }
+    }
+
     const out = await runSingleAgentStepWithWaterfall({
       pool,
       role,
@@ -244,6 +301,8 @@ export async function POST(req: NextRequest) {
       toolObservations,
       images: validatedImages.length ? validatedImages : undefined,
       attachmentText: attachmentText || undefined,
+      toolChoiceMode,
+      stagedActionsSummary,
     });
 
     return NextResponse.json({

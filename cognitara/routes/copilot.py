@@ -352,7 +352,8 @@ def api_copilot_chat():
     if not message and validated_atts["attachments"]:
         message = "Extract questions from the attached file."
     history = body.get("history") if isinstance(body.get("history"), list) else []
-    page_context = body.get("page_context") if isinstance(body.get("page_context"), dict) else {}
+    page_context = dict(body.get("page_context")) if isinstance(body.get("page_context"), dict) else {}
+    page_context.setdefault("platform", "offline")
     req_thread_id = str(body.get("thread_id") or "").strip()
     regenerate_message_id = str(body.get("regenerate_message_id") or "").strip() or None
 

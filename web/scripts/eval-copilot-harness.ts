@@ -23,6 +23,11 @@ import {
   validatePortalStagedAction,
   verifyCopilotUndoPayload,
 } from "../lib/copilot-tools";
+import {
+  buildCopilotSystemPrompt,
+  runSingleAgentStepWithWaterfall,
+} from "../lib/copilot-agent-prompt";
+import { runPortalAgentCopilot } from "../lib/ai-agent-copilot";
 
 async function runTests() {
   let passed = 0;
@@ -137,10 +142,302 @@ async function runTests() {
     );
   });
 
+  await runTask4Tests(check, teacher);
+
   if (process.exitCode && process.exitCode !== 0) {
     process.exit(process.exitCode);
   }
   console.log(`\nALL ${passed} TS HARNESS CHECKS PASSED`);
+}
+
+async function runTask4Tests(
+  check: (name: string, fn: () => void | Promise<void>) => Promise<void>,
+  teacher: PortalActor
+) {
+  await check("Task 4 TS buildCopilotSystemPrompt embeds App Knowledge & role boundaries", () => {
+    const tPrompt = buildCopilotSystemPrompt("teacher", { route: "/teacher", platform: "online" }, {
+      display_name: "Mrs Makinde",
+      school_name: "Maitrebuilder",
+      assigned_classes: ["Grade 11"],
+      accessible_exams: [{ id: 11, name: "Mathematics Multiple Choice Quiz", class_name: "Grade 11", active: false }],
+    });
+    assert.ok(tPrompt.includes("/teacher/exams-management"));
+    assert.ok(tPrompt.includes("MUST REFUSE"));
+    assert.ok(tPrompt.includes("Mathematics Multiple Choice Quiz"));
+    assert.ok(!tPrompt.includes("/admin/school-settings"));
+  });
+
+  await check("Task 4 TS OpenAI tool-unsupported HTTP 400 falls back cleanly to JSON mode", async () => {
+    const origFetch = globalThis.fetch;
+    const seenBodies: any[] = [];
+    globalThis.fetch = (async (_url: any, init: any) => {
+      const body = JSON.parse(String(init?.body || "{}"));
+      seenBodies.push(body);
+      if (body.tools) {
+        return new Response(JSON.stringify({ error: { message: "Tool use is not supported by this model" } }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: '{"type":"final","reply_markdown":"JSON fallback OK.","proposed_actions":[],"followups":["Show my exams"]}',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as any;
+    try {
+      const res = await runSingleAgentStepWithWaterfall({
+        pool: [{ id: "openrouter", label: "OpenRouter", apiKey: "sk-test", textModel: "openrouter/free", visionModel: "openrouter/free" }],
+        role: "teacher",
+        pageContext: { route: "/teacher", platform: "online" },
+        history: [],
+        message: "hello",
+        toolObservations: [],
+        toolChoiceMode: "auto",
+      });
+      assert.equal(res.step.type, "final");
+      assert.ok((res.step as any).reply_markdown.includes("JSON fallback OK"));
+      assert.ok(seenBodies.some((b) => Array.isArray(b.tools)));
+      assert.ok(seenBodies.some((b) => !b.tools));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  await check("Task 4 TS Gemini native functionCall + anti-narration + write auto-promotion + RBAC post-guard + dedup", async () => {
+    const collect = async (gen: AsyncGenerator<any>) => {
+      let done: any = null;
+      for await (const ev of gen) {
+        if (ev.event === "done") done = ev.payload;
+      }
+      return done;
+    };
+
+    // 1. Anti-narration retry -> toolChoiceMode="required" -> real data + guaranteed followups
+    const seenModes: string[] = [];
+    const done1 = await collect(
+      runPortalAgentCopilot({
+        actor: teacher,
+        message: "how many students are doing exams currently",
+        history: [],
+        pageContext: { route: "/teacher", platform: "online" },
+        pool: [{ id: "gemini", label: "Gemini", apiKey: "fake", textModel: "gemini-2.5-flash", visionModel: "gemini-2.5-flash" }],
+        testOverrides: {
+          buildActorProfile: async () => ({
+            display_name: "Mrs Makinde",
+            username: "makinde",
+            role: "teacher",
+            school_name: "Maitrebuilder",
+            current_term: "First Term",
+            academic_session: "2026/2027",
+            assigned_classes: ["Grade 11"],
+            form_class: "Grade 11",
+            subjects: ["Mathematics"],
+            exam_count: 2,
+            active_exam_count: 1,
+            pending_approvals_count: 0,
+            accessible_exams: [{ id: 11, name: "Mathematics Multiple Choice Quiz", class_name: "Grade 11", subject_tag: "Mathematics", active: false, sections: [{ id: 101, name: "Section A" }] }],
+          }),
+          runReadTool: async (_a, name) => {
+            if (name === "get_live_attempts") return { scope: "teacher", live_attempts: [], count: 0, paused_count: 0, resume_requests_count: 0 };
+            return { exams: [{ id: 11, name: "Mathematics Multiple Choice Quiz", class: "Grade 11", active: false }], total_matched: 1 };
+          },
+          validateStagedAction: async (_a, actionType, p) => {
+            if (actionType === "approve_pending_students") throw new CopilotForbiddenError("Admin only");
+            return { params: { ...p, exam_id: 11 }, details: ["Exam: Mathematics Multiple Choice Quiz (Grade 11)"] };
+          },
+          runStep: async (args: any) => {
+            seenModes.push(args.toolChoiceMode || "auto");
+            if (seenModes.length === 1) {
+              return {
+                provider: "gemini" as const,
+                provider_label: "",
+                model: "gemini-2.5-flash",
+                step: {
+                  type: "final" as const,
+                  reply_markdown: "I need to check the live attempts data. Let me fetch that information.",
+                  proposed_actions: [],
+                  followups: [],
+                },
+              };
+            }
+            if (!args.toolObservations.length) {
+              return {
+                provider: "gemini" as const,
+                provider_label: "",
+                model: "gemini-2.5-flash",
+                step: { type: "tool_calls" as const, calls: [{ tool: "get_live_attempts", args: {} }] },
+              };
+            }
+            return {
+              provider: "gemini" as const,
+              provider_label: "",
+              model: "gemini-2.5-flash",
+              step: {
+                type: "final" as const,
+                reply_markdown: "There are currently **0** students taking exams in your assigned classes.",
+                proposed_actions: [],
+                followups: [],
+              },
+            };
+          },
+        },
+      })
+    );
+    assert.equal(done1.ok, true);
+    assert.ok(seenModes.includes("required"));
+    assert.ok(done1.reply_markdown.includes("**0**"));
+    assert.ok(done1.followups.length >= 2 && done1.followups.length <= 3);
+
+    // 2. Write-in-read-slot auto-promotion + RBAC post-guard
+    const doneRbac = await collect(
+      runPortalAgentCopilot({
+        actor: teacher,
+        message: "approve all pending students",
+        history: [],
+        pageContext: { route: "/teacher", platform: "online" },
+        pool: [{ id: "gemini", label: "Gemini", apiKey: "fake", textModel: "gemini-2.5-flash", visionModel: "gemini-2.5-flash" }],
+        testOverrides: {
+          buildActorProfile: async () => null,
+          validateStagedAction: async (_a, actionType) => {
+            if (actionType === "approve_pending_students") throw new CopilotForbiddenError("Admin only");
+            return { params: {}, details: [] };
+          },
+          runStep: async () => ({
+            provider: "gemini" as const,
+            provider_label: "",
+            model: "gemini-2.5-flash",
+            step: {
+              type: "final" as const,
+              reply_markdown: "Click Confirm below to approve all pending students!",
+              proposed_actions: [
+                { action_type: "approve_pending_students", title: "Approve", details: [], cautionary: true, params: { approve_all: true } },
+              ],
+              followups: ["Approve pending students"],
+            },
+          }),
+        },
+      })
+    );
+    assert.equal(doneRbac.ok, true);
+    assert.equal(doneRbac.proposed_actions.length, 0);
+    assert.match(doneRbac.reply_markdown, /administrator/i);
+    assert.ok(!/click confirm/i.test(doneRbac.reply_markdown));
+    assert.ok(doneRbac.followups.length >= 2);
+
+    // 3. Write-in-read-slot auto-promotion + dedup + forced final synthesis (never "maximum tool lookup")
+    const seenModes3: string[] = [];
+    const done3 = await collect(
+      runPortalAgentCopilot({
+        actor: teacher,
+        message: "turn on quiz 11",
+        history: [],
+        pageContext: { route: "/teacher", platform: "online" },
+        pool: [{ id: "gemini", label: "Gemini", apiKey: "fake", textModel: "gemini-2.5-flash", visionModel: "gemini-2.5-flash" }],
+        testOverrides: {
+          buildActorProfile: async () => null,
+          validateStagedAction: async (_a, _t, p) => ({ params: { ...p, exam_id: 11 }, details: ["Exam: Quiz 11"] }),
+          runStep: async (args: any) => {
+            seenModes3.push(args.toolChoiceMode || "auto");
+            if (seenModes3.length === 1) {
+              return {
+                provider: "gemini" as const,
+                provider_label: "",
+                model: "gemini-2.5-flash",
+                step: { type: "tool_calls" as const, calls: [{ tool: "toggle_exam_active", args: { exam_id: 11, active: true } }] },
+              };
+            }
+            return {
+              provider: "gemini" as const,
+              provider_label: "",
+              model: "gemini-2.5-flash",
+              step: { type: "final" as const, reply_markdown: "Ready to activate Quiz 11.", proposed_actions: [], followups: [] },
+            };
+          },
+        },
+      })
+    );
+    assert.equal(done3.ok, true);
+    assert.equal(done3.proposed_actions.length, 1);
+    assert.equal(done3.proposed_actions[0].action_type, "toggle_exam_active");
+    assert.equal(done3.proposed_actions[0].params.exam_id, 11);
+
+    // 4. generate_exam_questions native call -> reviewable question_patch with source_mode="generated"
+    const doneGen = await collect(
+      runPortalAgentCopilot({
+        actor: teacher,
+        message: "generate 2 Grade 11 Math questions on quadratic equations",
+        history: [],
+        pageContext: { route: "/teacher", platform: "online" },
+        pool: [{ id: "gemini", label: "Gemini", apiKey: "fake", textModel: "gemini-2.5-flash", visionModel: "gemini-2.5-flash" }],
+        testOverrides: {
+          buildActorProfile: async () => ({
+            display_name: "Mrs Makinde",
+            username: "makinde",
+            role: "teacher",
+            school_name: "Maitrebuilder",
+            current_term: "First Term",
+            academic_session: "2026/2027",
+            assigned_classes: ["Grade 11"],
+            form_class: "Grade 11",
+            subjects: ["Mathematics"],
+            exam_count: 1,
+            active_exam_count: 0,
+            pending_approvals_count: 0,
+            accessible_exams: [{ id: 11, name: "Mathematics Multiple Choice Quiz", class_name: "Grade 11", subject_tag: "Mathematics", active: false, sections: [{ id: 101, name: "Section A" }] }],
+          }),
+          runStep: async () => ({
+            provider: "gemini" as const,
+            provider_label: "",
+            model: "gemini-2.5-flash",
+            step: {
+              type: "tool_calls" as const,
+              calls: [
+                {
+                  tool: "generate_exam_questions",
+                  args: { topic: "Quadratic Equations", count: 2, class_name: "Grade 11", subject: "Mathematics" },
+                },
+              ],
+            },
+          }),
+          generateQuestions: async () => ({
+            ok: true,
+            provider: "gemini" as const,
+            providerLabel: "",
+            model: "gemini-2.5-flash",
+            questions: [
+              {
+                section: "Section A",
+                question: "Solve $x^2 - 5x + 6 = 0$.",
+                option1: "$x = 2$ or $3$",
+                option2: "$x = -2$ or $-3$",
+                option3: "$x = 1$ or $6$",
+                option4: "$x = -1$ or $6$",
+                answer: "A" as const,
+                answer_detected: true,
+                explanation: "Factoring gives $(x-2)(x-3)=0$.",
+                mandatory: false,
+              },
+            ],
+            errors: [],
+          }),
+        },
+      })
+    );
+    assert.equal(doneGen.ok, true);
+    assert.equal(doneGen.question_patch?.source_mode, "generated");
+    assert.equal(doneGen.question_patch?.target_exam_id, 11);
+    assert.equal(doneGen.question_patch?.ops?.length, 1);
+    assert.equal(doneGen.question_patch?.ops?.[0]?.op, "add");
+    assert.ok(doneGen.followups.length >= 2);
+  });
 }
 
 void runTests();

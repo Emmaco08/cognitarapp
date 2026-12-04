@@ -1,10 +1,14 @@
 /**
- * CogniTara Global Agentic Copilot - Online Cloud Portal 3-Tier Agent Orchestrator.
+ * CogniTara Global Agentic Copilot - Online Cloud Portal 3-Tier Agent Orchestrator (Harness v2).
  * Mirrors Offline Studio (`cognitara/services/ai_agent_copilot.py`) 1-to-1.
  */
 
 import { getSql } from "./db";
-import { AiProviderSpec, parseQuestionsWithFreeAiWaterfall } from "./ai-question-parser";
+import {
+  AiProviderSpec,
+  generateQuestionsFromTopicWithWaterfall,
+  parseQuestionsWithFreeAiWaterfall,
+} from "./ai-question-parser";
 import {
   normalizeCopilotQuestions,
   resolveStoredAnswerLetter,
@@ -14,26 +18,71 @@ import {
 import {
   ProposedAgentAction,
   READ_TOOL_CATALOG,
+  ToolChoiceMode,
+  ToolObservation,
   WRITE_ACTION_CATALOG,
   runSingleAgentStepWithWaterfall,
   sanitizeCopilotError,
   sanitizeCopilotMarkdown,
 } from "./copilot-agent-prompt";
 import {
+  READ_TOOL_SCHEMAS,
+  WRITE_ACTION_SCHEMAS,
+  ensureFollowups,
+  isEmptyLookupNarration,
+} from "./copilot-schemas";
+import {
+  CopilotForbiddenError,
   PortalActor,
+  PortalActorProfile,
   buildPortalActorProfile,
   resolvePortalExamForActor,
   runPortalReadTool,
   safeRelativeHref,
+  validatePortalStagedAction,
 } from "./copilot-tools";
 import { ValidatedAttachment, isQuestionImportIntent } from "./copilot-uploads";
 
-const MAX_TOOL_ROUNDS = 3;
+const MAX_TOOL_ROUNDS = 5;
+const MAX_PROPOSED_ACTIONS = 6;
+
+const CLEAR_REFUSAL_RE =
+  /\b(cannot|can't|unable|don't have|do not have|not permitted|not allowed|administrator|admin access|admin only|restricted|school admin)\b/i;
 
 export type AgentStreamEvent =
   | { event: "status"; label: string }
   | { event: "done"; payload: Record<string, unknown> }
   | { event: "error"; message: string };
+
+export interface PortalAgentTestOverrides {
+  buildActorProfile?: (actor: PortalActor) => Promise<PortalActorProfile | null>;
+  runReadTool?: (actor: PortalActor, tool: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  validateStagedAction?: (
+    actor: PortalActor,
+    actionType: string,
+    params: Record<string, unknown>
+  ) => Promise<{ params: Record<string, unknown>; details: string[] }>;
+  runStep?: typeof runSingleAgentStepWithWaterfall;
+  generateQuestions?: typeof generateQuestionsFromTopicWithWaterfall;
+}
+
+function canonicalStringify(val: unknown): string {
+  const sortDeep = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sortDeep);
+    if (v && typeof v === "object") {
+      const rec = v as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(rec).sort()) out[k] = sortDeep(rec[k]);
+      return out;
+    }
+    return v;
+  };
+  try {
+    return JSON.stringify(sortDeep(val));
+  } catch {
+    return String(val);
+  }
+}
 
 async function loadSectionQuestionsForDelegate(
   actor: PortalActor,
@@ -127,30 +176,140 @@ async function loadSectionQuestionsForDelegate(
   };
 }
 
-function sanitizeProposedActions(
-  actor: PortalActor,
-  raw: ProposedAgentAction[]
-): Array<ProposedAgentAction & { reversible: boolean }> {
-  const out: Array<ProposedAgentAction & { reversible: boolean }> = [];
-  for (const a of raw || []) {
-    const meta = WRITE_ACTION_CATALOG[a.action_type];
-    if (!meta || !meta.roles.includes(actor.role)) continue;
-    const params = { ...(a.params || {}) };
-    if (a.action_type === "navigate") {
-      const safe = safeRelativeHref(params.href);
-      if (!safe) continue;
-      params.href = safe;
-    }
-    out.push({
-      action_type: a.action_type,
-      title: String(a.title || a.action_type).slice(0, 120),
-      details: (a.details || []).slice(0, 6),
-      cautionary: Boolean(a.cautionary) || (!meta.reversible && a.action_type !== "navigate"),
-      reversible: meta.reversible,
-      params,
-    });
+type StagedCard = ProposedAgentAction & { reversible: boolean };
+
+async function tryStageAction(params: {
+  actor: PortalActor;
+  actionType: string;
+  title?: string;
+  details?: string[];
+  cautionary?: boolean;
+  actionParams: Record<string, unknown>;
+  stagedActions: StagedCard[];
+  deniedAttempts: Array<{ target: string; reason: string }>;
+  validateFn: (
+    actor: PortalActor,
+    actionType: string,
+    p: Record<string, unknown>
+  ) => Promise<{ params: Record<string, unknown>; details: string[] }>;
+}): Promise<{ ok: true; card: StagedCard } | { ok: false; forbidden: boolean; error: string }> {
+  const { actor, actionType, stagedActions, deniedAttempts, validateFn } = params;
+  const schema = WRITE_ACTION_SCHEMAS[actionType];
+  const meta = WRITE_ACTION_CATALOG[actionType];
+  if (!schema || !meta) {
+    return { ok: false, forbidden: false, error: `Unsupported action: ${actionType}` };
   }
-  return out;
+  if (!schema.roles.includes(actor.role)) {
+    const reason = `'${actionType}' requires School Administrator access.`;
+    deniedAttempts.push({ target: actionType, reason });
+    return { ok: false, forbidden: true, error: reason };
+  }
+
+  let validated: { params: Record<string, unknown>; details: string[] };
+  try {
+    validated = await validateFn(actor, actionType, { ...(params.actionParams || {}) });
+  } catch (err: any) {
+    const isForb = err instanceof CopilotForbiddenError || Number(err?.status) === 403;
+    const msg = String(err?.message || (isForb ? "Permission denied." : "Invalid action parameters."));
+    if (isForb) {
+      deniedAttempts.push({ target: actionType, reason: msg });
+    }
+    return { ok: false, forbidden: isForb, error: msg };
+  }
+
+  if (actionType === "navigate") {
+    const safe = safeRelativeHref(validated.params.href);
+    if (!safe) return { ok: false, forbidden: false, error: "Invalid navigation target." };
+    if (actor.role === "teacher" && safe.toLowerCase().startsWith("/admin")) {
+      const reason = "Administrator pages require School Administrator access.";
+      deniedAttempts.push({ target: actionType, reason });
+      return { ok: false, forbidden: true, error: reason };
+    }
+    validated.params.href = safe;
+  }
+
+  const cleanTitle =
+    sanitizeCopilotMarkdown(String(params.title || actionType.replace(/_/g, " "))).slice(0, 120) ||
+    actionType.replace(/_/g, " ");
+  const mergedDetails: string[] = [];
+  const seenD = new Set<string>();
+  for (const d of [...(params.details || []), ...(validated.details || [])]) {
+    const s = sanitizeCopilotMarkdown(String(d || "")).slice(0, 160);
+    if (s && !seenD.has(s.toLowerCase())) {
+      seenD.add(s.toLowerCase());
+      mergedDetails.push(s);
+      if (mergedDetails.length >= 6) break;
+    }
+  }
+
+  const card: StagedCard = {
+    action_type: actionType,
+    title: cleanTitle,
+    details: mergedDetails,
+    cautionary: Boolean(params.cautionary) || Boolean(schema.cautionary) || (!schema.reversible && actionType !== "navigate"),
+    reversible: Boolean(schema.reversible),
+    params: validated.params,
+  };
+
+  // Deduplicate identical action_type + params
+  const key = `${card.action_type}:${canonicalStringify(card.params)}`;
+  const already = stagedActions.some((a) => `${a.action_type}:${canonicalStringify(a.params)}` === key);
+  if (!already && stagedActions.length < MAX_PROPOSED_ACTIONS) {
+    stagedActions.push(card);
+  }
+  return { ok: true, card };
+}
+
+function enforceRbacRefusalReply(
+  role: PortalActor["role"],
+  replyMd: string,
+  deniedAttempts: Array<{ target: string; reason: string }>,
+  stagedActions: StagedCard[]
+): string {
+  if (role !== "teacher" || !deniedAttempts.length || stagedActions.length > 0) {
+    return replyMd;
+  }
+  if (CLEAR_REFUSAL_RE.test(replyMd) && !/\bclick\s+confirm\b/i.test(replyMd)) {
+    return replyMd;
+  }
+  return "I cannot complete that request because it requires School Administrator access. Please ask a School Administrator to perform it, or let me know what you would like to check or manage within your assigned classes.";
+}
+
+function synthesizeFallbackReply(params: {
+  actor: PortalActor;
+  stagedActions: StagedCard[];
+  deniedAttempts: Array<{ target: string; reason: string }>;
+  toolObservations: ToolObservation[];
+}): string {
+  const { actor, stagedActions, deniedAttempts, toolObservations } = params;
+  if (stagedActions.length) {
+    const titles = stagedActions.map((a) => `- **${a.title}**`).join("\n");
+    return `I have prepared the requested action(s) below for your confirmation:\n\n${titles}\n\nReview the details and click **Confirm** when ready.`;
+  }
+  if (actor.role === "teacher" && deniedAttempts.length) {
+    return "I cannot complete that request because it requires School Administrator access. Please ask a School Administrator to perform it, or let me know what you would like to check or manage within your assigned classes.";
+  }
+  const lastGood = [...toolObservations].reverse().find((o) => o.result && !o.error);
+  if (lastGood && typeof lastGood.result === "object" && lastGood.result !== null) {
+    const r = lastGood.result as Record<string, any>;
+    if (lastGood.tool === "list_exams" && Array.isArray(r.exams)) {
+      if (!r.exams.length) return "There are currently **0** matching exams in your scope.";
+      const lines = [
+        `Found **${r.exams.length}** exam(s):`,
+        "",
+        ...r.exams.slice(0, 12).map((e: any) => `- **${e.name}** (${e.class}) - ${e.active ? "Active" : "Inactive"}`),
+      ];
+      return lines.join("\n");
+    }
+    if (lastGood.tool === "get_live_attempts") {
+      return `There are currently **${Number(r.count || 0)}** live in-progress attempt(s) in your scope (${Number(r.paused_count || 0)} paused, ${Number(r.resume_requests_count || 0)} resume request(s)).`;
+    }
+    if (lastGood.tool === "get_school_overview") {
+      const base = `In your current scope, there are **${Number(r.approved_students || 0)}** approved student(s), **${Number(r.total_exams || 0)}** exam(s) (${Number(r.active_exams || 0)} active), and **${Number(r.live_in_progress_attempts || 0)}** live attempt(s).`;
+      return r.scope_note ? `${base}\n\n${r.scope_note}` : base;
+    }
+  }
+  return "I checked your available school data, but need a little more detail to finish. Tell me the specific exam, class, or student you want to work on.";
 }
 
 async function tryLocalPortalFallback(
@@ -202,16 +361,21 @@ async function tryLocalPortalFallback(
         }
         reply = lines.join("\n");
       }
+      const trace = [{ tool: "get_exam_item_difficulty", label: `Checked item difficulty for ${data.exam_name}` }];
       return {
         ok: true,
         mode: "local",
         provider: "local",
         provider_label: "",
         reply_markdown: reply,
-        tool_trace: [{ tool: "get_exam_item_difficulty", label: `Checked item difficulty for ${data.exam_name}` }],
+        tool_trace: trace,
         question_patch: null,
         proposed_actions: [],
-        followups: ["Summarize exam results", "Show exam questions"],
+        followups: ensureFollowups({
+          role: actor.role,
+          toolTrace: trace,
+          modelFollowups: ["Summarize exam results", "Show exam questions"],
+        }),
       };
     } catch {
       return null;
@@ -240,16 +404,23 @@ async function tryLocalPortalFallback(
           },
         ]
       : [];
+    const trace = [{ tool: "list_pending_students", label: "Checked pending approvals" }];
     return {
       ok: true,
       mode: "local",
       provider: "local",
       provider_label: "",
       reply_markdown: reply,
-      tool_trace: [{ tool: "list_pending_students", label: "Checked pending approvals" }],
+      tool_trace: trace,
       question_patch: null,
       proposed_actions: actions,
-      followups: ["Show active exams"],
+      followups: ensureFollowups({
+        role: actor.role,
+        pageContext,
+        toolTrace: trace,
+        stagedActions: actions,
+        modelFollowups: ["Show active exams", "Give me a daily briefing"],
+      }),
     };
   }
 
@@ -259,18 +430,36 @@ async function tryLocalPortalFallback(
 function matchPortalTargetExam(
   message: string,
   pageContext: Record<string, unknown>,
-  actorProfile: Record<string, any> | null
+  actorProfile: Record<string, any> | null,
+  explicitExamId?: number,
+  explicitExamName?: string,
+  explicitSectionId?: number
 ): { exam_id: number | null; exam_name: string; section_id: number | null; section_name: string } {
-  const ctxExamId = pageContext.exam_id ? Number(pageContext.exam_id) : null;
-  const ctxSecId = pageContext.section_id ? Number(pageContext.section_id) : null;
+  const ctxExamId = explicitExamId || (pageContext.exam_id ? Number(pageContext.exam_id) : null);
+  const ctxSecId = explicitSectionId || (pageContext.section_id ? Number(pageContext.section_id) : null);
   const accessible = Array.isArray(actorProfile?.accessible_exams) ? actorProfile!.accessible_exams : [];
-  const lowMsg = String(message || "").toLowerCase();
+  const lowMsg = `${explicitExamName || ""} ${message || ""}`.trim().toLowerCase();
+
+  if (explicitExamId) {
+    const exactId = accessible.find((e: any) => Number(e.id) === Number(explicitExamId));
+    if (exactId) {
+      const secs = Array.isArray(exactId.sections) ? exactId.sections : [];
+      const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
+      return {
+        exam_id: Number(exactId.id) || null,
+        exam_name: String(exactId.name || ""),
+        section_id: Number(secMatch.id) || ctxSecId,
+        section_name: String(secMatch.name || "Section A"),
+      };
+    }
+  }
 
   let best: any = null;
   let bestScore = 0;
   for (const ex of accessible) {
     const ename = String(ex?.name || "").trim().toLowerCase();
     const eclass = String(ex?.class_name || ex?.class || "").trim().toLowerCase();
+    const esub = String(ex?.subject_tag || "").trim().toLowerCase();
     let score = 0;
     if (ename && lowMsg.includes(ename)) {
       score += ename.length + 10;
@@ -279,18 +468,20 @@ function matchPortalTargetExam(
       score += words.filter((w) => lowMsg.includes(w)).length * 4;
     }
     if (eclass && lowMsg.includes(eclass)) score += 6;
+    if (esub && esub !== "general" && lowMsg.includes(esub)) score += 5;
     if (score > bestScore) {
       bestScore = score;
       best = ex;
     }
   }
   if (best && bestScore >= 4) {
-    const firstSec = Array.isArray(best.sections) && best.sections.length ? best.sections[0] : {};
+    const secs = Array.isArray(best.sections) ? best.sections : [];
+    const secMatch = secs.find((s: any) => Number(s.id) === (ctxSecId || 0)) || secs[0] || {};
     return {
       exam_id: Number(best.id) || null,
       exam_name: String(best.name || ""),
-      section_id: Number(firstSec.id) || null,
-      section_name: String(firstSec.name || "Section A"),
+      section_id: Number(secMatch.id) || null,
+      section_name: String(secMatch.name || "Section A"),
     };
   }
   if (ctxExamId) {
@@ -336,7 +527,15 @@ export async function* runPortalAgentCopilot(params: {
     combinedText: string;
     localQuestions: Array<Record<string, unknown>>;
   } | null;
+  testOverrides?: PortalAgentTestOverrides;
 }): AsyncGenerator<AgentStreamEvent> {
+  const ov = params.testOverrides || {};
+  const buildProfileFn = ov.buildActorProfile || buildPortalActorProfile;
+  const runReadFn = ov.runReadTool || runPortalReadTool;
+  const validateStageFn = ov.validateStagedAction || validatePortalStagedAction;
+  const runStepFn = ov.runStep || runSingleAgentStepWithWaterfall;
+  const genQuestionsFn = ov.generateQuestions || generateQuestionsFromTopicWithWaterfall;
+
   const attBundle = params.validatedAttachments || {
     attachments: [],
     images: [],
@@ -357,13 +556,13 @@ export async function* runPortalAgentCopilot(params: {
     return;
   }
 
-  const ctx = params.pageContext || {};
+  const ctx: Record<string, unknown> = { platform: "online", ...(params.pageContext || {}) };
   const stagedQs = Array.isArray(ctx.staged_questions) ? (ctx.staged_questions as Array<Record<string, unknown>>) : [];
   const activeSecId = ctx.section_id ? Number(ctx.section_id) : undefined;
 
   // Path A: File/Photo Question Extraction Pipeline
   if (attachmentsList.length && isQuestionImportIntent(cleanMsg, attachmentsList)) {
-    const actorProfile = await buildPortalActorProfile(params.actor).catch(() => null);
+    const actorProfile = await buildProfileFn(params.actor).catch(() => null);
     const needsAi = attachmentsList.some((a) => a.needs_ai_rescue) || attLocalQs.length === 0;
     let extracted: Array<Record<string, unknown>> = [...attLocalQs];
     let usedMode = "local";
@@ -408,7 +607,11 @@ export async function* runPortalAgentCopilot(params: {
           tool_trace: [],
           question_patch: null,
           proposed_actions: [],
-          followups: ["Summarize this file", "Explain what is in this image"],
+          followups: ensureFollowups({
+            role: params.actor.role,
+            pageContext: ctx,
+            modelFollowups: ["Summarize this file", "Explain what is in this image"],
+          }),
         },
       };
       return;
@@ -460,7 +663,11 @@ export async function* runPortalAgentCopilot(params: {
           provider_label: "",
         },
         proposed_actions: [],
-        followups: ["Add explanations to these", "Check answers for accuracy"],
+        followups: ensureFollowups({
+          role: params.actor.role,
+          pageContext: ctx,
+          modelFollowups: ["Add explanations to these", "Check answers for accuracy"],
+        }),
       },
     };
     return;
@@ -491,12 +698,12 @@ export async function* runPortalAgentCopilot(params: {
             section_name: String(ctx.section_name || "Staged questions"),
           },
           proposed_actions: [],
-          followups: [],
+          followups: ensureFollowups({ role: params.actor.role, pageContext: { ...ctx, page_type: "questions" } }),
         },
       };
       return;
     }
-  } else if (!attachmentsList.length && activeSecId) {
+  } else if (!attachmentsList.length && activeSecId && !ov.runStep) {
     const loaded = await loadSectionQuestionsForDelegate(
       params.actor,
       ctx.exam_id ? Number(ctx.exam_id) : undefined,
@@ -526,7 +733,7 @@ export async function* runPortalAgentCopilot(params: {
               section_name: loaded.data.section_name,
             },
             proposed_actions: [],
-            followups: [],
+            followups: ensureFollowups({ role: params.actor.role, pageContext: { ...ctx, page_type: "questions" } }),
           },
         };
         return;
@@ -534,18 +741,215 @@ export async function* runPortalAgentCopilot(params: {
     }
   }
 
-  // Tier 2: Multi-step Agent Loop
-  const toolObservations: Array<{ tool: string; args?: Record<string, unknown>; result?: unknown; error?: string }> = [];
+  // Tier 2: Harness v2 Multi-Step Native Tool Loop
+  const toolObservations: ToolObservation[] = [];
   const toolTrace: Array<{ tool: string; label: string }> = [];
+  const stagedActions: StagedCard[] = [];
+  const deniedAttempts: Array<{ target: string; reason: string }> = [];
+  const seenReadCalls = new Set<string>();
+  let narrationRetried = false;
+  let forceRequiredNext = false;
+  let forceNextNone = false;
   let lastProvider = "ai";
 
-  const actorProfile = await buildPortalActorProfile(params.actor).catch(() => null);
+  const actorProfile = await buildProfileFn(params.actor).catch(() => null);
   yield { event: "status", label: attachmentsList.length ? "Inspecting your upload..." : "Thinking..." };
 
+  const handleGenerateQuestions = async (spec: {
+    topic: string;
+    count?: number;
+    class_name?: string;
+    subject?: string;
+    difficulty?: string;
+    exam_id?: number;
+    exam_name?: string;
+    section_id?: number;
+    instructions?: string;
+  }) => {
+    const topic = String(spec.topic || cleanMsg).trim().slice(0, 300);
+    const count = Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
+    const genRes = await genQuestionsFn({
+      pool: params.pool,
+      topic,
+      count,
+      className: spec.class_name || String(ctx.class_name || ""),
+      subject: spec.subject || "",
+      difficulty: spec.difficulty || "mixed",
+      instructions: spec.instructions || "",
+    });
+    if (!genRes.ok || !genRes.questions.length) {
+      return {
+        ok: false,
+        message: sanitizeCopilotError(genRes.errors?.[0] || "Could not generate questions right now."),
+      };
+    }
+    const targetMeta = matchPortalTargetExam(
+      `${spec.exam_name || ""} ${spec.class_name || ""} ${spec.subject || ""} ${cleanMsg}`,
+      ctx,
+      actorProfile as any,
+      spec.exam_id,
+      spec.exam_name,
+      spec.section_id
+    );
+    const tMode = stagedQs.length ? "staged" : "live";
+    const ops = genRes.questions.slice(0, 25).map((q) => ({
+      op: "add",
+      question: {
+        section: String(q.section || targetMeta.section_name || "Section A"),
+        question: String(q.question || "").trim(),
+        option1: String(q.option1 || "").trim(),
+        option2: String(q.option2 || "").trim(),
+        option3: String(q.option3 || "").trim(),
+        option4: String(q.option4 || "").trim(),
+        answer: q.answer === "B" || q.answer === "C" || q.answer === "D" ? q.answer : "A",
+        explanation: String(q.explanation || "").trim(),
+        mandatory: Boolean(q.mandatory),
+      },
+    }));
+    const trace = [...toolTrace, { tool: "generate_exam_questions", label: `Generated ${ops.length} question(s) on ${topic}` }];
+    return {
+      ok: true,
+      mode: "ai",
+      provider: "ai",
+      provider_label: "",
+      reply_markdown: sanitizeCopilotMarkdown(
+        `Generated **${ops.length}** original multiple-choice question(s) on **${topic}**. Review them below, choose a target exam and section (or create a new exam), and click **Apply** to save.`
+      ),
+      closing_question: "Would you like me to adjust difficulty or generate more questions on this topic?",
+      tool_trace: trace,
+      question_patch: {
+        summary: `Generated ${ops.length} question(s) on ${topic}`,
+        ops,
+        source_mode: "generated",
+        target_mode: tMode,
+        target_exam_id: targetMeta.exam_id,
+        target_section_id: targetMeta.section_id,
+        exam_name: targetMeta.exam_name,
+        section_name: targetMeta.section_name,
+        provider: "ai",
+        provider_label: "",
+      },
+      proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      followups: ensureFollowups({
+        role: params.actor.role,
+        pageContext: { ...ctx, page_type: "questions" },
+        toolTrace: trace,
+        modelFollowups: ["Make these questions harder", "Generate 5 more on this topic", "Audit exam readiness"],
+      }),
+    };
+  };
+
+  const handleDelegateQuestions = async (spec: {
+    prompt?: string;
+    target_mode?: string;
+    exam_id?: number;
+    section_id?: number;
+    exam_name?: string;
+  }) => {
+    const qPrompt = String(spec.prompt || cleanMsg).trim();
+    const tMode: "staged" | "live" = spec.target_mode === "staged" && stagedQs.length > 0 ? "staged" : "live";
+
+    let rawQs: Array<Record<string, unknown>> = [];
+    let targetExamId: number | null = ctx.exam_id ? Number(ctx.exam_id) : null;
+    let targetSectionId: number | null = activeSecId ?? null;
+    let examName = String(ctx.exam_name || "Import preview");
+    let sectionName = String(ctx.section_name || "Section A");
+
+    if (tMode === "staged") {
+      rawQs = stagedQs;
+    } else {
+      const loaded = await loadSectionQuestionsForDelegate(
+        params.actor,
+        spec.exam_id || (ctx.exam_id ? Number(ctx.exam_id) : undefined),
+        spec.section_id || activeSecId,
+        spec.exam_name || (ctx.exam_name ? String(ctx.exam_name) : undefined)
+      );
+      if (loaded.error || !loaded.data) {
+        return {
+          ok: true,
+          mode: "ai",
+          provider: lastProvider,
+          provider_label: "",
+          reply_markdown: sanitizeCopilotMarkdown(loaded.error || "Tell me which exam section you want to edit."),
+          closing_question: "",
+          tool_trace: toolTrace,
+          question_patch: null,
+          proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+          followups: ensureFollowups({
+            role: params.actor.role,
+            pageContext: { ...ctx, page_type: "questions" },
+            toolTrace,
+          }),
+        };
+      }
+      rawQs = loaded.data.questions;
+      targetExamId = loaded.data.exam_id;
+      targetSectionId = loaded.data.section_id;
+      examName = loaded.data.exam_name;
+      sectionName = loaded.data.section_name;
+    }
+
+    const norm = normalizeCopilotQuestions(rawQs, sectionName);
+    const det = tryRunDeterministicCopilot(qPrompt, norm);
+    let qRes = det;
+    if (!qRes) {
+      const wf = await runAiQuestionCopilotWaterfall({
+        pool: params.pool,
+        prompt: qPrompt,
+        questions: norm,
+        context: { exam_name: examName, section_name: sectionName, default_section: sectionName },
+      });
+      if (!wf.ok) {
+        return {
+          ok: false,
+          message: sanitizeCopilotError(wf.errors.join("; ") || "Question Copilot could not process this request."),
+        };
+      }
+      qRes = wf.data;
+    }
+
+    const { model: _omitModel, ...qResNoModel } = qRes as unknown as Record<string, unknown>;
+    const qProv = qRes.mode === "local" ? "local" : "ai";
+    return {
+      ok: true,
+      mode: qRes.mode,
+      provider: qProv,
+      provider_label: "",
+      reply_markdown: sanitizeCopilotMarkdown(qRes.summary || "Prepared your question changes."),
+      closing_question: "",
+      tool_trace: toolTrace,
+      question_patch: {
+        ...qResNoModel,
+        provider: qProv,
+        provider_label: "",
+        target_mode: tMode,
+        target_exam_id: targetExamId,
+        target_section_id: targetSectionId,
+        exam_name: examName,
+        section_name: sectionName,
+      },
+      proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      followups: ensureFollowups({
+        role: params.actor.role,
+        pageContext: { ...ctx, page_type: "questions" },
+        toolTrace,
+        modelFollowups: ["Audit exam readiness", "Add explanations to all questions"],
+      }),
+    };
+  };
+
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    const isFinalRound = round >= MAX_TOOL_ROUNDS || forceNextNone;
+    const toolChoiceMode: ToolChoiceMode = isFinalRound
+      ? "none"
+      : forceRequiredNext
+        ? "required"
+        : "auto";
+    forceRequiredNext = false;
+
     let llmOut: Awaited<ReturnType<typeof runSingleAgentStepWithWaterfall>>;
     try {
-      llmOut = await runSingleAgentStepWithWaterfall({
+      llmOut = await runStepFn({
         pool: params.pool,
         role: params.actor.role,
         pageContext: ctx,
@@ -555,9 +959,11 @@ export async function* runPortalAgentCopilot(params: {
         toolObservations,
         images: round === 0 ? attImages : undefined,
         attachmentText: attText || undefined,
+        toolChoiceMode,
+        stagedActionsSummary: stagedActions.map((a) => `${a.action_type}: ${a.title}`),
       });
     } catch (err: any) {
-      const fb = await tryLocalPortalFallback(params.actor, cleanMsg, ctx);
+      const fb = ov.runStep ? null : await tryLocalPortalFallback(params.actor, cleanMsg, ctx).catch(() => null);
       if (fb) {
         yield { event: "done", payload: fb };
         return;
@@ -575,120 +981,281 @@ export async function* runPortalAgentCopilot(params: {
     lastProvider = "ai";
     const step = llmOut.step;
 
-    if (step.type === "tool_calls" && round < MAX_TOOL_ROUNDS) {
-      for (const call of step.calls.slice(0, 4)) {
-        const meta = READ_TOOL_CATALOG[call.tool];
-        const stepLabel = meta?.label || "Checking school data...";
-        yield { event: "status", label: stepLabel };
-        try {
-          const res = await runPortalReadTool(params.actor, call.tool, call.args || {});
-          toolObservations.push({ tool: call.tool, args: call.args, result: res });
-          toolTrace.push({ tool: call.tool, label: stepLabel.replace(/\.+$/, "") });
-        } catch (te: any) {
-          toolObservations.push({ tool: call.tool, args: call.args, error: String(te?.message || "Tool error") });
-        }
-      }
-      continue;
+    if (step.type === "generate_exam_questions") {
+      yield { event: "status", label: "Generating original exam questions..." };
+      const payload = await handleGenerateQuestions(step);
+      yield { event: "done", payload };
+      return;
     }
 
     if (step.type === "delegate_question_copilot") {
       yield { event: "status", label: "Reviewing questions..." };
-      const qPrompt = step.prompt || cleanMsg;
-      const tMode: "staged" | "live" = step.target_mode === "staged" && stagedQs.length > 0 ? "staged" : "live";
-
-      let rawQs: Array<Record<string, unknown>> = [];
-      let targetExamId: number | null = ctx.exam_id ? Number(ctx.exam_id) : null;
-      let targetSectionId: number | null = activeSecId ?? null;
-      let examName = String(ctx.exam_name || "Import preview");
-      let sectionName = String(ctx.section_name || "Section A");
-
-      if (tMode === "staged") {
-        rawQs = stagedQs;
-      } else {
-        const loaded = await loadSectionQuestionsForDelegate(
-          params.actor,
-          step.exam_id || (ctx.exam_id ? Number(ctx.exam_id) : undefined),
-          step.section_id || activeSecId,
-          step.exam_name || (ctx.exam_name ? String(ctx.exam_name) : undefined)
-        );
-        if (loaded.error || !loaded.data) {
-          yield {
-            event: "done",
-            payload: {
-              ok: true,
-              mode: "ai",
-              provider: lastProvider,
-              provider_label: "",
-              reply_markdown: sanitizeCopilotMarkdown(loaded.error || "Tell me which exam section you want to edit."),
-              closing_question: "",
-              tool_trace: toolTrace,
-              question_patch: null,
-              proposed_actions: [],
-              followups: [],
-            },
-          };
-          return;
-        }
-        rawQs = loaded.data.questions;
-        targetExamId = loaded.data.exam_id;
-        targetSectionId = loaded.data.section_id;
-        examName = loaded.data.exam_name;
-        sectionName = loaded.data.section_name;
-      }
-
-      const norm = normalizeCopilotQuestions(rawQs, sectionName);
-      const det = tryRunDeterministicCopilot(qPrompt, norm);
-      let qRes = det;
-      if (!qRes) {
-        const wf = await runAiQuestionCopilotWaterfall({
-          pool: params.pool,
-          prompt: qPrompt,
-          questions: norm,
-          context: { exam_name: examName, section_name: sectionName, default_section: sectionName },
-        });
-        if (!wf.ok) {
-          yield {
-            event: "done",
-            payload: {
-              ok: false,
-              message: sanitizeCopilotError(wf.errors.join("; ") || "Question Copilot could not process this request."),
-            },
-          };
-          return;
-        }
-        qRes = wf.data;
-      }
-
-      const { model: _omitModel, ...qResNoModel } = qRes as unknown as Record<string, unknown>;
-      const qProv = qRes.mode === "local" ? "local" : "ai";
-      yield {
-        event: "done",
-        payload: {
-          ok: true,
-          mode: qRes.mode,
-          provider: qProv,
-          provider_label: "",
-          reply_markdown: sanitizeCopilotMarkdown(qRes.summary || "Prepared your question changes."),
-          closing_question: "",
-          tool_trace: toolTrace,
-          question_patch: {
-            ...qResNoModel,
-            provider: qProv,
-            provider_label: "",
-            target_mode: tMode,
-            target_exam_id: targetExamId,
-            target_section_id: targetSectionId,
-            exam_name: examName,
-            section_name: sectionName,
-          },
-          proposed_actions: [],
-          followups: [],
-        },
-      };
+      const payload = await handleDelegateQuestions(step);
+      yield { event: "done", payload };
       return;
     }
 
+    if (step.type === "tool_calls") {
+      if (isFinalRound) {
+        break;
+      }
+      let finishCallArgs: Record<string, unknown> | null = null;
+      let delegateCallArgs: Record<string, unknown> | null = null;
+      let generateCallArgs: Record<string, unknown> | null = null;
+      let madeFreshProgress = false;
+      let hadDuplicate = false;
+      let ranNewRead = false;
+
+      for (let ci = 0; ci < step.calls.slice(0, 6).length; ci++) {
+        const call = step.calls[ci];
+        const tname = String(call.tool || "").trim();
+        const targs = call.args && typeof call.args === "object" ? call.args : {};
+        const cid = call.call_id || `r${round}_c${ci}`;
+
+        if (tname === "finish_response") {
+          finishCallArgs = targs;
+          continue;
+        }
+        if (tname === "delegate_question_copilot") {
+          delegateCallArgs = targs;
+          continue;
+        }
+        if (tname === "generate_exam_questions") {
+          generateCallArgs = targs;
+          continue;
+        }
+
+        if (tname === "stage_action") {
+          const atype = String(targs.action_type || "").trim();
+          const aparams =
+            targs.params && typeof targs.params === "object" && !Array.isArray(targs.params)
+              ? (targs.params as Record<string, unknown>)
+              : {};
+          const stageRes = await tryStageAction({
+            actor: params.actor,
+            actionType: atype,
+            title: String(targs.title || ""),
+            details: Array.isArray(targs.details) ? targs.details.map(String) : [],
+            cautionary: Boolean(targs.cautionary),
+            actionParams: aparams,
+            stagedActions,
+            deniedAttempts,
+            validateFn: validateStageFn,
+          });
+          madeFreshProgress = true;
+          if (stageRes.ok) {
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: "stage_action",
+              args: targs,
+              result: {
+                staged: true,
+                action_type: stageRes.card.action_type,
+                title: stageRes.card.title,
+                params: stageRes.card.params,
+                details: stageRes.card.details,
+              },
+            });
+          } else {
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: "stage_action",
+              args: targs,
+              error: stageRes.error,
+            });
+          }
+          continue;
+        }
+
+        // Write-action-in-read-slot auto-promotion (never throws "Unknown read tool"!)
+        if (WRITE_ACTION_SCHEMAS[tname] && !READ_TOOL_SCHEMAS[tname]) {
+          const stageRes = await tryStageAction({
+            actor: params.actor,
+            actionType: tname,
+            title: String(targs.title || tname.replace(/_/g, " ")),
+            details: Array.isArray(targs.details) ? targs.details.map(String) : [],
+            cautionary: Boolean(targs.cautionary),
+            actionParams: targs,
+            stagedActions,
+            deniedAttempts,
+            validateFn: validateStageFn,
+          });
+          madeFreshProgress = true;
+          if (stageRes.ok) {
+            toolObservations.push({
+              round,
+              call_id: cid,
+              tool: tname,
+              args: targs,
+              result: {
+                staged: true,
+                action_type: stageRes.card.action_type,
+                title: stageRes.card.title,
+                params: stageRes.card.params,
+                details: stageRes.card.details,
+                note: "Confirmation card staged for user approval. Now summarize clearly for the user.",
+              },
+            });
+          } else {
+            toolObservations.push({ round, call_id: cid, tool: tname, args: targs, error: stageRes.error });
+          }
+          continue;
+        }
+
+        // Valid read tool
+        const readSchema = READ_TOOL_SCHEMAS[tname];
+        if (!readSchema) {
+          toolObservations.push({
+            round,
+            call_id: cid,
+            tool: tname,
+            args: targs,
+            error: `Unknown tool '${tname}'. Use only declared read tools, stage_action, generate_exam_questions, delegate_question_copilot, or finish_response.`,
+          });
+          continue;
+        }
+
+        const dedupKey = `${tname}:${canonicalStringify(targs)}`;
+        if (seenReadCalls.has(dedupKey)) {
+          hadDuplicate = true;
+          toolObservations.push({
+            round,
+            call_id: cid,
+            tool: tname,
+            args: targs,
+            result: {
+              already_fetched: true,
+              note: "This exact lookup was already executed earlier in this turn. Use the earlier data and answer the user now.",
+            },
+          });
+          continue;
+        }
+
+        seenReadCalls.add(dedupKey);
+        const stepLabel = readSchema.label || READ_TOOL_CATALOG[tname]?.label || "Checking school data...";
+        yield { event: "status", label: stepLabel };
+        try {
+          const res = await runReadFn(params.actor, tname, targs);
+          toolObservations.push({ round, call_id: cid, tool: tname, args: targs, result: res });
+          toolTrace.push({ tool: tname, label: stepLabel.replace(/\.+$/, "") });
+          madeFreshProgress = true;
+          ranNewRead = true;
+        } catch (te: any) {
+          const isForb = te instanceof CopilotForbiddenError || Number(te?.status) === 403;
+          const msg = String(te?.message || "Tool error");
+          if (isForb) {
+            deniedAttempts.push({ target: tname, reason: msg });
+          }
+          toolObservations.push({ round, call_id: cid, tool: tname, args: targs, error: msg });
+          madeFreshProgress = true;
+        }
+      }
+
+      if (generateCallArgs) {
+        yield { event: "status", label: "Generating original exam questions..." };
+        const payload = await handleGenerateQuestions({
+          topic: String(generateCallArgs.topic || cleanMsg),
+          count: Number(generateCallArgs.count || 5),
+          class_name: generateCallArgs.class_name ? String(generateCallArgs.class_name) : undefined,
+          subject: generateCallArgs.subject ? String(generateCallArgs.subject) : undefined,
+          difficulty: generateCallArgs.difficulty ? String(generateCallArgs.difficulty) : undefined,
+          exam_id: generateCallArgs.exam_id ? Number(generateCallArgs.exam_id) : undefined,
+          exam_name: generateCallArgs.exam_name ? String(generateCallArgs.exam_name) : undefined,
+          section_id: generateCallArgs.section_id ? Number(generateCallArgs.section_id) : undefined,
+          instructions: generateCallArgs.instructions ? String(generateCallArgs.instructions) : undefined,
+        });
+        yield { event: "done", payload };
+        return;
+      }
+
+      if (delegateCallArgs) {
+        yield { event: "status", label: "Reviewing questions..." };
+        const payload = await handleDelegateQuestions({
+          prompt: String(delegateCallArgs.prompt || cleanMsg),
+          target_mode: String(delegateCallArgs.target_mode || "live"),
+          exam_id: delegateCallArgs.exam_id ? Number(delegateCallArgs.exam_id) : undefined,
+          section_id: delegateCallArgs.section_id ? Number(delegateCallArgs.section_id) : undefined,
+          exam_name: delegateCallArgs.exam_name ? String(delegateCallArgs.exam_name) : undefined,
+        });
+        yield { event: "done", payload };
+        return;
+      }
+
+      if (finishCallArgs && !ranNewRead) {
+        const rawReply =
+          sanitizeCopilotMarkdown(String(finishCallArgs.reply_markdown || finishCallArgs.reply || step.assistant_text || "")) ||
+          synthesizeFallbackReply({ actor: params.actor, stagedActions, deniedAttempts, toolObservations });
+        const finalReply = enforceRbacRefusalReply(params.actor.role, rawReply, deniedAttempts, stagedActions);
+        const closingQ = sanitizeCopilotMarkdown(String(finishCallArgs.closing_question || "")).slice(0, 180);
+        const modelFups = Array.isArray(finishCallArgs.followups) ? finishCallArgs.followups.map(String) : [];
+        yield {
+          event: "done",
+          payload: {
+            ok: true,
+            mode: "ai",
+            provider: lastProvider,
+            provider_label: "",
+            reply_markdown: finalReply,
+            closing_question: closingQ,
+            tool_trace: toolTrace,
+            question_patch: null,
+            proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+            followups: ensureFollowups({
+              role: params.actor.role,
+              pageContext: ctx,
+              toolTrace,
+              stagedActions,
+              deniedAttempts: deniedAttempts.map((d) => ({ action_type: d.target, reason: d.reason })),
+              replyMarkdown: finalReply,
+              modelFollowups: modelFups,
+            }),
+          },
+        };
+        return;
+      }
+
+      if (hadDuplicate && !madeFreshProgress) {
+        forceNextNone = true;
+      }
+      continue;
+    }
+
     if (step.type === "final") {
+      // Stage any JSON-mode proposed_actions[] through the exact same RBAC + validator pipeline
+      for (const a of (step.proposed_actions || []).slice(0, MAX_PROPOSED_ACTIONS)) {
+        await tryStageAction({
+          actor: params.actor,
+          actionType: a.action_type,
+          title: a.title,
+          details: a.details,
+          cautionary: a.cautionary,
+          actionParams: a.params || {},
+          stagedActions,
+          deniedAttempts,
+          validateFn: validateStageFn,
+        });
+      }
+
+      const cleanReply = sanitizeCopilotMarkdown(step.reply_markdown) || "Done.";
+
+      // Anti-narration retry: never accept "Let me fetch that data for you" without a tool call
+      if (
+        !narrationRetried &&
+        round === 0 &&
+        toolObservations.length === 0 &&
+        stagedActions.length === 0 &&
+        deniedAttempts.length === 0 &&
+        isEmptyLookupNarration(cleanReply)
+      ) {
+        narrationRetried = true;
+        forceRequiredNext = true;
+        yield { event: "status", label: "Checking school data..." };
+        continue;
+      }
+
+      const guardedReply = enforceRbacRefusalReply(params.actor.role, cleanReply, deniedAttempts, stagedActions);
       yield {
         event: "done",
         payload: {
@@ -696,18 +1263,34 @@ export async function* runPortalAgentCopilot(params: {
           mode: "ai",
           provider: lastProvider,
           provider_label: "",
-          reply_markdown: sanitizeCopilotMarkdown(step.reply_markdown) || "Done.",
-          closing_question: sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180),
+          reply_markdown: guardedReply,
+          closing_question:
+            guardedReply === cleanReply ? sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180) : "",
           tool_trace: toolTrace,
           question_patch: null,
-          proposed_actions: sanitizeProposedActions(params.actor, step.proposed_actions || []),
-          followups: (step.followups || []).slice(0, 3),
+          proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+          followups: ensureFollowups({
+            role: params.actor.role,
+            pageContext: ctx,
+            toolTrace,
+            stagedActions,
+            deniedAttempts: deniedAttempts.map((d) => ({ action_type: d.target, reason: d.reason })),
+            replyMarkdown: guardedReply,
+            modelFollowups: step.followups || [],
+          }),
         },
       };
       return;
     }
   }
 
+  // Grounded synthesis safety net: NEVER return "maximum tool lookup steps"
+  const safeReply = synthesizeFallbackReply({
+    actor: params.actor,
+    stagedActions,
+    deniedAttempts,
+    toolObservations,
+  });
   yield {
     event: "done",
     payload: {
@@ -715,12 +1298,19 @@ export async function* runPortalAgentCopilot(params: {
       mode: "ai",
       provider: lastProvider,
       provider_label: "",
-      reply_markdown: "I reached the maximum tool lookup steps for this message. Please specify a single exam or class.",
+      reply_markdown: safeReply,
       closing_question: "",
       tool_trace: toolTrace,
       question_patch: null,
-      proposed_actions: [],
-      followups: [],
+      proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      followups: ensureFollowups({
+        role: params.actor.role,
+        pageContext: ctx,
+        toolTrace,
+        stagedActions,
+        deniedAttempts: deniedAttempts.map((d) => ({ action_type: d.target, reason: d.reason })),
+        replyMarkdown: safeReply,
+      }),
     },
   };
 }

@@ -850,7 +850,7 @@ def test_review_security_and_contract_regressions():
     )
     assert len(sanitized) == 1 and sanitized[0]["params"]["href"] == "/admin/results"
 
-    # Important #10: Non-numeric section_id in page_context does not crash with ValueError; max tool rounds returns clean fallback
+    # Important #10: Non-numeric section_id in page_context does not crash with ValueError; looping tool calls synthesize a grounded fallback instead of failing with max lookup steps
     with patch(
         "cognitara.services.ai_agent_copilot._call_agent_llm_step",
         return_value={"provider": "test", "provider_label": "Test", "step": {"type": "tool_calls", "calls": [{"tool": "get_school_overview", "args": {}}]}},
@@ -866,7 +866,10 @@ def test_review_security_and_contract_regressions():
             )
         )
         assert evts[-1]["event"] == "done"
-        assert "maximum tool lookup steps" in evts[-1]["payload"]["reply_markdown"].lower()
+        reply_lc = evts[-1]["payload"]["reply_markdown"].lower()
+        assert "maximum tool lookup steps" not in reply_lc
+        assert "approved student" in reply_lc or "exam" in reply_lc
+        assert 2 <= len(evts[-1]["payload"].get("followups") or []) <= 3
 
     # Critical #1 & #2 in Offline JS: verify applyQuestionPatch sends updates/remove_ids/additions (NOT {ops:...}) and safeRelativeHref rejects javascript:
     root = Path(__file__).resolve().parents[1]

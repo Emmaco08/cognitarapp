@@ -502,3 +502,396 @@ def test_offline_v2_write_actions_undo_hmac_and_rbac():
 
     cw = execute_write_action(conn, admin, "clear_warning_logs", {"exam_id": 10})
     assert cw["ok"] is True and cw["deleted_count"] == 1
+
+
+def _collect_done(gen):
+    done = None
+    statuses = []
+    for ev in gen:
+        if ev.get("event") == "status":
+            statuses.append(ev.get("label"))
+        elif ev.get("event") == "done":
+            done = ev.get("payload")
+    return done, statuses
+
+
+def test_harness_v2_mrs_makinde_bulk_toggle_and_followup(monkeypatch):
+    from cognitara.services import ai_agent_copilot as agent
+    from cognitara.services.copilot_tools import ActorContext
+
+    conn = _make_v2_offline_db()
+    teacher = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
+
+    # Turn 1: "turn on all exams" -> list_exams -> stage_action(bulk_toggle_exams) + finish_response
+    calls_seen = []
+
+    def fake_llm_turn1(**kwargs):
+        calls_seen.append(kwargs.get("tool_choice_mode"))
+        obs = kwargs.get("tool_observations") or []
+        if not obs:
+            return {"provider": "ai", "step": {"type": "tool_calls", "calls": [{"tool": "list_exams", "args": {"inactive_only": True}}]}}
+        if not any(o.get("tool") == "stage_action" for o in obs):
+            return {
+                "provider": "ai",
+                "step": {
+                    "type": "tool_calls",
+                    "calls": [
+                        {
+                            "tool": "stage_action",
+                            "args": {
+                                "action_type": "bulk_toggle_exams",
+                                "title": "Activate all 2 inactive exams",
+                                "params": {"active": True, "scope": "all_inactive"},
+                            },
+                        },
+                        {
+                            "tool": "finish_response",
+                            "args": {
+                                "reply_markdown": "I found 2 inactive exams in your classes. Click Confirm below to activate both.",
+                                "closing_question": "Would you like to check exam readiness first?",
+                                "followups": ["Audit exam readiness", "Check live attempts"],
+                            },
+                        },
+                    ],
+                },
+            }
+        return {"provider": "ai", "step": {"type": "final", "reply_markdown": "Ready.", "proposed_actions": [], "followups": []}}
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", fake_llm_turn1)
+    done, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="turn on all exams",
+            history=[],
+            page_context={"route": "/teacher", "page_type": "dashboard"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done and done["ok"] is True
+    assert "maximum tool lookup" not in done["reply_markdown"].lower()
+    assert len(done["proposed_actions"]) == 1
+    assert done["proposed_actions"][0]["action_type"] == "bulk_toggle_exams"
+    assert set(done["proposed_actions"][0]["params"]["exam_ids"]) == {11, 12}
+    assert 2 <= len(done["followups"]) <= 3
+
+    # Turn 2: follow-up "Mathematics Multiple Choice Quiz" -> stages toggle_exam_active directly
+    def fake_llm_turn2(**kwargs):
+        return {
+            "provider": "ai",
+            "step": {
+                "type": "tool_calls",
+                "calls": [
+                    {
+                        "tool": "stage_action",
+                        "args": {
+                            "action_type": "toggle_exam_active",
+                            "title": "Activate Mathematics Multiple Choice Quiz",
+                            "params": {"exam_name": "Mathematics Multiple Choice Quiz", "active": True},
+                        },
+                    },
+                    {
+                        "tool": "finish_response",
+                        "args": {
+                            "reply_markdown": "Ready to activate **Mathematics Multiple Choice Quiz**.",
+                            "followups": ["Audit exam readiness", "Check live attempts"],
+                        },
+                    },
+                ],
+            },
+        }
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", fake_llm_turn2)
+    done2, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="Mathematics Multiple Choice Quiz",
+            history=[{"role": "user", "content": "turn on an exam"}, {"role": "assistant", "content": "Which exam?"}],
+            page_context={"route": "/teacher", "page_type": "dashboard"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done2 and done2["ok"] is True
+    assert done2["proposed_actions"][0]["action_type"] == "toggle_exam_active"
+    assert done2["proposed_actions"][0]["params"]["exam_id"] == 11
+    assert 2 <= len(done2["followups"]) <= 3
+
+
+def test_harness_v2_anti_narration_retry_and_write_auto_promotion(monkeypatch):
+    from cognitara.services import ai_agent_copilot as agent
+    from cognitara.services.copilot_tools import ActorContext
+
+    conn = _make_v2_offline_db()
+    teacher = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
+
+    # 1. Anti-narration retry: LLM promises to fetch data -> retried with tool_choice_mode="required" -> calls get_live_attempts
+    modes = []
+
+    def fake_narration(**kwargs):
+        modes.append(kwargs.get("tool_choice_mode"))
+        obs = kwargs.get("tool_observations") or []
+        if len(modes) == 1:
+            return {
+                "provider": "ai",
+                "step": {
+                    "type": "final",
+                    "reply_markdown": "I need to check the live attempts data to see how many students are currently doing exams. Let me fetch that information.",
+                    "proposed_actions": [],
+                    "followups": [],
+                },
+            }
+        if not obs:
+            assert kwargs.get("tool_choice_mode") == "required"
+            return {"provider": "ai", "step": {"type": "tool_calls", "calls": [{"tool": "get_live_attempts", "args": {}}]}}
+        cnt = obs[0]["result"]["count"]
+        return {
+            "provider": "ai",
+            "step": {
+                "type": "final",
+                "reply_markdown": f"There is currently **{cnt}** student taking an exam (Bola Ade, paused).",
+                "proposed_actions": [],
+                "followups": [],
+            },
+        }
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", fake_narration)
+    done, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="how many students are doing exams currently",
+            history=[],
+            page_context={"route": "/teacher"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done and done["ok"] is True
+    assert "required" in modes
+    assert "1" in done["reply_markdown"]
+    assert "let me fetch" not in done["reply_markdown"].lower()
+    assert 2 <= len(done["followups"]) <= 3
+
+    # 2. Write-action-in-read-slot auto-promotion
+    def fake_write_in_read_slot(**kwargs):
+        obs = kwargs.get("tool_observations") or []
+        if not obs:
+            return {
+                "provider": "ai",
+                "step": {
+                    "type": "tool_calls",
+                    "calls": [{"tool": "toggle_exam_active", "args": {"exam_id": 11, "active": True}}],
+                },
+            }
+        assert obs[0].get("error") is None
+        assert obs[0]["result"]["staged"] is True
+        return {
+            "provider": "ai",
+            "step": {"type": "final", "reply_markdown": "Click Confirm below to activate the quiz.", "proposed_actions": [], "followups": []},
+        }
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", fake_write_in_read_slot)
+    done2, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="turn on quiz 11",
+            history=[],
+            page_context={"route": "/teacher"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done2 and done2["ok"] is True
+    assert len(done2["proposed_actions"]) == 1
+    assert done2["proposed_actions"][0]["action_type"] == "toggle_exam_active"
+    assert done2["proposed_actions"][0]["params"]["exam_id"] == 11
+
+
+def test_harness_v2_dedup_forced_synthesis_and_rbac_post_guard(monkeypatch):
+    from cognitara.services import ai_agent_copilot as agent
+    from cognitara.services.copilot_tools import ActorContext
+
+    conn = _make_v2_offline_db()
+    teacher = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
+
+    # 1. Stubborn duplicate tool-loop -> dedup triggers tool_choice_mode="none" -> grounded answer, NEVER "maximum tool lookup"
+    seen_modes = []
+
+    def fake_stubborn(**kwargs):
+        seen_modes.append(kwargs.get("tool_choice_mode"))
+        if kwargs.get("tool_choice_mode") == "none":
+            return {
+                "provider": "ai",
+                "step": {
+                    "type": "final",
+                    "reply_markdown": "You have 3 exams in your assigned classes (1 active, 2 inactive).",
+                    "proposed_actions": [],
+                    "followups": [],
+                },
+            }
+        return {"provider": "ai", "step": {"type": "tool_calls", "calls": [{"tool": "list_exams", "args": {}}]}}
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", fake_stubborn)
+    done, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="show my exams",
+            history=[],
+            page_context={"route": "/teacher"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done and done["ok"] is True
+    assert "none" in seen_modes
+    assert "maximum tool lookup" not in done["reply_markdown"].lower()
+    assert len(seen_modes) <= 4  # caught duplicate early!
+
+    # 2. Hard RBAC Refusal Post-Guard: LLM tries to stage approve_pending_students AND writes affirmative prose
+    def fake_rbac_violation(**kwargs):
+        return {
+            "provider": "ai",
+            "step": {
+                "type": "final",
+                "reply_markdown": "Sure! Click Confirm below to approve all pending students.",
+                "proposed_actions": [
+                    {
+                        "action_type": "approve_pending_students",
+                        "title": "Approve pending students",
+                        "details": ["Pending One"],
+                        "cautionary": True,
+                        "params": {"approve_all": True},
+                    }
+                ],
+                "followups": ["Approve pending students", "View audit logs"],
+            },
+        }
+
+    monkeypatch.setattr(agent, "_call_agent_llm_step", fake_rbac_violation)
+    done_rbac, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="approve all pending students",
+            history=[],
+            page_context={"route": "/teacher"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done_rbac and done_rbac["ok"] is True
+    assert done_rbac["proposed_actions"] == []
+    assert "administrator" in done_rbac["reply_markdown"].lower()
+    assert "click confirm" not in done_rbac["reply_markdown"].lower()
+    assert 2 <= len(done_rbac["followups"]) <= 3
+    assert all("pending student" not in f.lower() and "audit log" not in f.lower() for f in done_rbac["followups"])
+
+
+def test_harness_v2_tool_unsupported_fallback_and_question_generation(monkeypatch):
+    from cognitara.services import ai_agent_copilot as agent
+    from cognitara.services.copilot_tools import ActorContext
+
+    # 1. OpenAI-compatible provider returns 400 "tool use is not supported" -> automatic JSON-mode fallback succeeds
+    payloads = []
+
+    def fake_http_post(url, payload, headers=None, timeout=45):
+        payloads.append(payload)
+        if "tools" in payload:
+            raise RuntimeError("HTTP 400: tool use is not supported for this model")
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"type":"final","reply_markdown":"Fallback worked cleanly.","proposed_actions":[],"followups":["List my exams"]}'
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(agent, "_http_post_json", fake_http_post)
+    out = agent._call_direct_byok_step(
+        ai_ctx={"byok_provider": "openrouter", "byok_key": "sk-fake", "byok_model": "openrouter/free"},
+        role="teacher",
+        page_context={"route": "/teacher"},
+        actor_profile=None,
+        history=[],
+        message="hello",
+        tool_observations=[],
+        tool_choice_mode="auto",
+    )
+    assert out["step"]["type"] == "final"
+    assert "Fallback worked cleanly" in out["step"]["reply_markdown"]
+    assert any("tools" in p for p in payloads)
+    assert any("tools" not in p for p in payloads)
+
+    # 2. generate_exam_questions native call -> reviewable question_patch with source_mode="generated"
+    conn = _make_v2_offline_db()
+    teacher = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
+
+    monkeypatch.setattr(
+        agent,
+        "_call_agent_llm_step",
+        lambda **kwargs: {
+            "provider": "ai",
+            "step": {
+                "type": "tool_calls",
+                "calls": [
+                    {
+                        "tool": "generate_exam_questions",
+                        "args": {
+                            "topic": "Acids and Bases",
+                            "count": 2,
+                            "class_name": "Grade 12",
+                            "subject": "Chemistry",
+                            "exam_name": "Chemistry Draft",
+                        },
+                    }
+                ],
+            },
+        },
+    )
+    monkeypatch.setattr(
+        agent,
+        "_generate_exam_questions_with_ai",
+        lambda **kwargs: [
+            {
+                "section": "Section A",
+                "question": "What is the pH of a neutral solution at 25 C?",
+                "option1": "0",
+                "option2": "7",
+                "option3": "10",
+                "option4": "14",
+                "answer": "B",
+                "explanation": "Pure water has a neutral pH of 7 at 25 C.",
+            },
+            {
+                "section": "Section A",
+                "question": "Which ion is produced by acids in aqueous solution?",
+                "option1": "$H^+$",
+                "option2": "$OH^-$",
+                "option3": "$Na^+$",
+                "option4": "$Cl^-$",
+                "answer": "A",
+                "explanation": "Arrhenius acids release hydrogen ions in water.",
+            },
+        ],
+    )
+
+    done_gen, _ = _collect_done(
+        agent.run_agent_copilot_stream(
+            conn=conn,
+            actor=teacher,
+            message="generate 2 Grade 12 Chemistry questions on acids and bases for Chemistry Draft",
+            history=[],
+            page_context={"route": "/teacher"},
+            ai_ctx={"byok_provider": "gemini", "byok_key": "fake"},
+        )
+    )
+    assert done_gen and done_gen["ok"] is True
+    qp = done_gen["question_patch"]
+    assert qp is not None
+    assert qp["source_mode"] == "generated"
+    assert qp["target_exam_id"] == 12
+    assert len(qp["ops"]) == 2
+    assert all(op["op"] == "add" for op in qp["ops"])
+    assert 2 <= len(done_gen["followups"]) <= 3
+
