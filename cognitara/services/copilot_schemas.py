@@ -416,6 +416,49 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
         ),
         "parameters": {"type": "object", "properties": {}},
     },
+    "search_question_bank": {
+        "roles": ("admin", "teacher"),
+        "label": "Searching cross-exam question bank...",
+        "description": (
+            "Searches questions across the user's accessible exams by keyword, subject, exam_id, or historical difficulty_band "
+            "('easy' >75%, 'medium' 45-75%, 'hard' <45%, 'unrated'). Returns stems, options, answers, historical accuracy, and remix-ready items."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keyword or topic phrase to search across stems, options, and subjects."},
+                "subject": {"type": "string", "description": "Optional subject filter."},
+                "exam_id": {"type": "integer", "description": "Optional single exam ID filter."},
+                "difficulty_band": {"type": "string", "enum": ["easy", "medium", "hard", "unrated"], "description": "Optional historical difficulty band filter."},
+                "limit": {"type": "integer", "description": "Max questions to return (1-25, default 12)."},
+            },
+        },
+    },
+    "analyze_syllabus_coverage": {
+        "roles": ("admin", "teacher"),
+        "label": "Mapping syllabus topic coverage...",
+        "description": (
+            "Compares an exam's questions against a list of curriculum/syllabus topics to identify covered vs uncovered topics and topic balance."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_id": {"type": "integer", "description": "Target exam ID."},
+                "exam_name": {"type": "string", "description": "Target exam title if exam_id is unknown."},
+                "topics": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "List of syllabus/curriculum topics to audit against the exam questions (2-20 topics).",
+                },
+            },
+        },
+    },
+    "get_grading_scales": {
+        "roles": ("admin",),
+        "label": "Checking school grading scales...",
+        "description": "Admin-only: reads the school's active grading scale rules and available presets (WAEC 9-Point, Standard A-F, IGCSE).",
+        "parameters": {"type": "object", "properties": {}},
+    },
 }
 
 WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
@@ -717,6 +760,38 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "description": "Admin-only (Offline Studio): rename a Common Entrance exam section in place. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
         "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
     },
+    "create_question_group": {
+        "roles": ("admin", "teacher"),
+        "reversible": True,
+        "cautionary": False,
+        "description": (
+            "Create a comprehension passage, case study, sequence, or instruction group inside an exam section "
+            "and optionally link existing question_ids to it. Params: {exam_id or exam_name, section_id or section_name, "
+            "group_name, group_type?: 'comprehension'|'passage'|'case_study'|'sequence'|'normal'|'instruction', group_content?, instruction_text?, question_ids?: int[]}."
+        ),
+        "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, group_name: str, group_type?: str, group_content?: str, instruction_text?: str, question_ids?: int[]}",
+    },
+    "move_questions_between_sections": {
+        "roles": ("admin", "teacher"),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Move one or more questions from their current section into another section of the same exam. Params: {exam_id or exam_name, question_ids: int[], target_section_id or target_section_name}.",
+        "params_doc": "{exam_id?: int, exam_name?: str, question_ids: int[], target_section_id?: int, target_section_name?: str}",
+    },
+    "delete_exam_questions": {
+        "roles": ("admin", "teacher"),
+        "reversible": True,
+        "cautionary": True,
+        "description": "Delete specific questions from an un-attempted exam (blocked if any student attempts exist, live or completed; reversible via 30-min Undo snapshot). Params: {exam_id or exam_name, question_ids: int[]}.",
+        "params_doc": "{exam_id?: int, exam_name?: str, question_ids: int[]}",
+    },
+    "update_grading_scale": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": True,
+        "description": "Admin-only: switch the school's active grading scale to a preset ('waec'|'standard_af'|'igcse') or contiguous 0-100 custom rules. Applies to future attempts only; existing completed results stay untouched.",
+        "params_doc": "{preset?: 'waec'|'standard_af'|'igcse', scheme_name?: str, rules?: [{grade_label, min_percentage, max_percentage, remark?, grade_point?}]}",
+    },
     "execute_plan": {
         "roles": ("admin", "teacher"),
         "reversible": True,
@@ -725,6 +800,186 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "params_doc": "{title: str, steps: [{action_type: str, title: str, params: dict}]}",
     },
 }
+
+
+def normalize_question_group_type(raw: Any) -> str:
+    """Normalize friendly group types onto the exact student-exam template enum: comprehension | sequence | normal."""
+    s = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if s in ("comprehension", "passage", "case_study", "reading_passage", "stimulus", "data_table"):
+        return "comprehension"
+    if s == "sequence":
+        return "sequence"
+    return "normal"
+
+
+GRADING_SCALE_PRESETS: Dict[str, Dict[str, Any]] = {
+    "waec": {
+        "name": "WAEC 9-Point Scale",
+        "description": "Official West African Examinations Council 9-point secondary grading standard",
+        "rules": [
+            {"grade_label": "A1", "min_percentage": 75.0, "max_percentage": 100.0, "grade_point": 4.0, "remark": "Excellent", "badge_color": "#059669"},
+            {"grade_label": "B2", "min_percentage": 70.0, "max_percentage": 75.0, "grade_point": 3.5, "remark": "Very Good", "badge_color": "#10b981"},
+            {"grade_label": "B3", "min_percentage": 65.0, "max_percentage": 70.0, "grade_point": 3.0, "remark": "Good", "badge_color": "#34d399"},
+            {"grade_label": "C4", "min_percentage": 60.0, "max_percentage": 65.0, "grade_point": 2.5, "remark": "Credit", "badge_color": "#3b82f6"},
+            {"grade_label": "C5", "min_percentage": 55.0, "max_percentage": 60.0, "grade_point": 2.0, "remark": "Credit", "badge_color": "#60a5fa"},
+            {"grade_label": "C6", "min_percentage": 50.0, "max_percentage": 55.0, "grade_point": 1.5, "remark": "Credit", "badge_color": "#818cf8"},
+            {"grade_label": "D7", "min_percentage": 45.0, "max_percentage": 50.0, "grade_point": 1.0, "remark": "Pass", "badge_color": "#f59e0b"},
+            {"grade_label": "E8", "min_percentage": 40.0, "max_percentage": 45.0, "grade_point": 0.5, "remark": "Pass", "badge_color": "#fb923c"},
+            {"grade_label": "F9", "min_percentage": 0.0, "max_percentage": 40.0, "grade_point": 0.0, "remark": "Fail", "badge_color": "#ef4444"},
+        ],
+    },
+    "standard_af": {
+        "name": "Standard A-F Scale",
+        "description": "Standard 5-tier letter grading scale (A, B, C, D, F)",
+        "rules": [
+            {"grade_label": "A", "min_percentage": 70.0, "max_percentage": 100.0, "grade_point": 4.0, "remark": "Excellent", "badge_color": "#059669"},
+            {"grade_label": "B", "min_percentage": 60.0, "max_percentage": 70.0, "grade_point": 3.0, "remark": "Very Good", "badge_color": "#10b981"},
+            {"grade_label": "C", "min_percentage": 50.0, "max_percentage": 60.0, "grade_point": 2.0, "remark": "Good", "badge_color": "#3b82f6"},
+            {"grade_label": "D", "min_percentage": 40.0, "max_percentage": 50.0, "grade_point": 1.0, "remark": "Pass", "badge_color": "#f59e0b"},
+            {"grade_label": "F", "min_percentage": 0.0, "max_percentage": 40.0, "grade_point": 0.0, "remark": "Fail", "badge_color": "#ef4444"},
+        ],
+    },
+    "igcse": {
+        "name": "IGCSE Grading Scale",
+        "description": "Cambridge IGCSE A*-U grading scale",
+        "rules": [
+            {"grade_label": "A*", "min_percentage": 90.0, "max_percentage": 100.0, "grade_point": 4.0, "remark": "Distinction", "badge_color": "#059669"},
+            {"grade_label": "A", "min_percentage": 80.0, "max_percentage": 90.0, "grade_point": 3.7, "remark": "Excellent", "badge_color": "#10b981"},
+            {"grade_label": "B", "min_percentage": 70.0, "max_percentage": 80.0, "grade_point": 3.3, "remark": "Very Good", "badge_color": "#34d399"},
+            {"grade_label": "C", "min_percentage": 60.0, "max_percentage": 70.0, "grade_point": 2.7, "remark": "Good", "badge_color": "#3b82f6"},
+            {"grade_label": "D", "min_percentage": 50.0, "max_percentage": 60.0, "grade_point": 2.0, "remark": "Satisfactory", "badge_color": "#60a5fa"},
+            {"grade_label": "E", "min_percentage": 40.0, "max_percentage": 50.0, "grade_point": 1.3, "remark": "Pass", "badge_color": "#f59e0b"},
+            {"grade_label": "F", "min_percentage": 30.0, "max_percentage": 40.0, "grade_point": 0.7, "remark": "Marginal", "badge_color": "#fb923c"},
+            {"grade_label": "G", "min_percentage": 20.0, "max_percentage": 30.0, "grade_point": 0.3, "remark": "Low Pass", "badge_color": "#f87171"},
+            {"grade_label": "U", "min_percentage": 0.0, "max_percentage": 20.0, "grade_point": 0.0, "remark": "Ungraded", "badge_color": "#ef4444"},
+        ],
+    },
+}
+
+
+def validate_grading_rules_contiguous(rules: Any) -> Tuple[bool, str, List[Dict[str, Any]]]:
+    """Validate that grading rules contiguously cover [0.0, 100.0] with no gaps or overlaps."""
+    if not isinstance(rules, list) or len(rules) < 2:
+        return False, "A grading scale must contain at least 2 contiguous grade tiers.", []
+    eps = 1e-4
+    normalized: List[Dict[str, Any]] = []
+    seen_labels: set = set()
+    for idx, r in enumerate(rules):
+        if not isinstance(r, dict):
+            return False, f"Tier {idx + 1} must be an object.", []
+        label = str(r.get("grade_label") or r.get("grade") or "").strip()[:16]
+        if not label:
+            return False, f"Tier {idx + 1} is missing a grade_label.", []
+        if label.upper() in seen_labels:
+            return False, f"Duplicate grade label '{label}' detected.", []
+        seen_labels.add(label.upper())
+        try:
+            min_p = float(r["min_percentage"])
+            max_p = float(r["max_percentage"])
+        except Exception:
+            return False, f"Invalid min_percentage or max_percentage for tier '{label}'.", []
+        if min_p < 0.0 or max_p > 100.0:
+            return False, f"Tier '{label}' bounds [{min_p}, {max_p}] fall outside [0, 100].", []
+        if min_p >= max_p:
+            return False, f"Tier '{label}' min ({min_p}%) must be strictly less than max ({max_p}%).", []
+        normalized.append(
+            {
+                "grade_label": label,
+                "min_percentage": round(min_p, 2),
+                "max_percentage": round(max_p, 2),
+                "grade_point": round(float(r.get("grade_point") or 0.0), 2),
+                "remark": str(r.get("remark") or label).strip()[:40] or label,
+                "badge_color": str(r.get("badge_color") or "#111111").strip()[:20] or "#111111",
+            }
+        )
+    normalized.sort(key=lambda x: x["min_percentage"])
+    if abs(normalized[0]["min_percentage"] - 0.0) > eps:
+        return False, f"Lowest tier must start at 0% (starts at {normalized[0]['min_percentage']}%).", []
+    if abs(normalized[-1]["max_percentage"] - 100.0) > eps:
+        return False, f"Highest tier must end at 100% (ends at {normalized[-1]['max_percentage']}%).", []
+    for i in range(1, len(normalized)):
+        prev_max = normalized[i - 1]["max_percentage"]
+        curr_min = normalized[i]["min_percentage"]
+        gap = curr_min - prev_max
+        if gap > eps:
+            return False, f"Coverage gap of {gap:.2f}% between '{normalized[i - 1]['grade_label']}' and '{normalized[i]['grade_label']}'.", []
+        if gap < -eps:
+            return False, f"Coverage overlap of {abs(gap):.2f}% between '{normalized[i - 1]['grade_label']}' and '{normalized[i]['grade_label']}'.", []
+    # Return highest grade first for display consistency while preserving display_order
+    desc = list(reversed(normalized))
+    for i, item in enumerate(desc):
+        item["display_order"] = i + 1
+    return True, "Valid", desc
+
+
+_SYLLABUS_STOPWORDS = frozenset({
+    "and", "the", "of", "in", "to", "for", "with", "on", "a", "an", "by", "from", "basic", "intro", "introduction",
+})
+
+
+def compute_syllabus_coverage_matrix(
+    exam_name: str,
+    exam_id: int,
+    topics: List[str],
+    questions: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Deterministically match syllabus topics against exam questions and compute coverage metrics."""
+    clean_topics = [str(t or "").strip()[:100] for t in (topics or []) if str(t or "").strip()][:20]
+    total_q = len(questions)
+    rows: List[Dict[str, Any]] = []
+    matched_q_ids: set = set()
+
+    for topic in clean_topics:
+        t_low = topic.lower()
+        tokens = [w for w in re.findall(r"[a-z0-9]{3,}", t_low) if w not in _SYLLABUS_STOPWORDS]
+        hits: List[int] = []
+        for q in questions:
+            qid = int(q.get("id") or q.get("local_id") or 0)
+            hay = " ".join(
+                str(q.get(k) or "") for k in ("question", "option1", "option2", "option3", "option4", "section_name")
+            ).lower()
+            if not hay:
+                continue
+            matched = False
+            if t_low in hay:
+                matched = True
+            elif tokens:
+                hit_toks = sum(1 for tk in tokens if tk in hay or (len(tk) >= 5 and tk[:5] in hay))
+                needed = 1 if len(tokens) <= 2 else max(2, (len(tokens) + 1) // 2)
+                if hit_toks >= needed:
+                    matched = True
+            if matched:
+                hits.append(qid)
+                if qid:
+                    matched_q_ids.add(qid)
+        pct = round((len(hits) / total_q) * 100.0, 1) if total_q else 0.0
+        rows.append(
+            {
+                "topic": topic,
+                "count": len(hits),
+                "pct": pct,
+                "covered": len(hits) > 0,
+                "sample_question_ids": hits[:6],
+            }
+        )
+
+    covered_topics = [r["topic"] for r in rows if r["covered"]]
+    uncovered_topics = [r["topic"] for r in rows if not r["covered"]]
+    coverage_pct = round((len(covered_topics) / len(rows)) * 100.0, 1) if rows else 0.0
+    return {
+        "ok": True,
+        "exam_id": int(exam_id),
+        "exam_name": exam_name,
+        "total_questions": total_q,
+        "matched_questions": len(matched_q_ids),
+        "topics_audited": len(rows),
+        "covered_count": len(covered_topics),
+        "uncovered_count": len(uncovered_topics),
+        "coverage_pct": coverage_pct,
+        "covered_topics": covered_topics,
+        "uncovered_topics": uncovered_topics,
+        "topics": rows,
+    }
 
 PLAN_STEP_ACTION_ALLOWLIST: Tuple[str, ...] = (
     "create_exam",
@@ -998,6 +1253,12 @@ def _generate_exam_questions_schema() -> Dict[str, Any]:
                     "type": "object",
                     "description": "Optional Bloom's cognitive distribution map (e.g. {'Remember': 3, 'Understand': 3, 'Apply': 2, 'Analyze': 2}) for /blueprint generation.",
                 },
+                "with_passage": {
+                    "type": "boolean",
+                    "description": "Set true when generating comprehension/reading-passage or case-study questions that share a single stimulus passage.",
+                },
+                "passage_title": {"type": "string", "description": "Optional title for the shared comprehension passage or case study."},
+                "passage_content": {"type": "string", "description": "Optional teacher-provided passage text to base all generated questions on."},
                 "instructions": {"type": "string", "description": "Optional extra instructions (e.g. WAEC style, named sections, calculations)."},
             },
             "required": ["topic"],

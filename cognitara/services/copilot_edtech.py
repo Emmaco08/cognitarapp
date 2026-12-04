@@ -565,4 +565,27 @@ def build_visual_blocks_from_observations(
                 }
             )
 
+    for obs in obs_list:
+        if not isinstance(obs, dict) or obs.get("error"):
+            continue
+        if str(obs.get("tool") or "").strip() == "analyze_syllabus_coverage":
+            res = obs.get("result")
+            if isinstance(res, dict):
+                t_rows = res.get("topics") if isinstance(res.get("topics"), list) else []
+                max_cnt = max([int(r.get("count") or 0) for r in t_rows] + [1])
+                bar_rows = [
+                    {"label": str(r.get("topic") or "")[:28], "value": int(r.get("count") or 0), "max": max_cnt}
+                    for r in t_rows[:12]
+                    if str(r.get("topic") or "").strip()
+                ]
+                if bar_rows:
+                    _push(
+                        {
+                            "type": "bar_chart",
+                            "title": f"Syllabus Coverage ({res.get('coverage_pct', 0)}%)",
+                            "unit": " Qs",
+                            "rows": bar_rows,
+                        }
+                    )
+
     return blocks[:2]

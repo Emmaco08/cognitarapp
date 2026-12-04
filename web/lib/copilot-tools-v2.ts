@@ -9,7 +9,15 @@ import crypto from "node:crypto";
 import { getSql } from "./db";
 import { finalizePortalAttempt } from "./portal-grading";
 import { hashWerkzeugPassword } from "./werkzeug-password";
-import { PLAN_STEP_ACTION_ALLOWLIST, WRITE_ACTION_SCHEMAS, nextProgressionClass } from "./copilot-schemas";
+import {
+  GRADING_SCALE_PRESETS,
+  PLAN_STEP_ACTION_ALLOWLIST,
+  WRITE_ACTION_SCHEMAS,
+  computeSyllabusCoverageMatrix,
+  nextProgressionClass,
+  normalizeQuestionGroupType,
+  validateGradingRulesContiguous,
+} from "./copilot-schemas";
 import { consumePortalUndoSnapshot, savePortalUndoSnapshot } from "./copilot-memory";
 import {
   runPortalClassRemediationPlan,
@@ -327,6 +335,13 @@ const V2_READ_TOOL_NAMES = new Set([
   "get_teacher_workload",
   "get_exam_item_doctor",
   "export_exam_paper",
+  "get_student_exam_script",
+  "get_exam_integrity_forensics",
+  "get_class_remediation_plan",
+  "get_principal_executive_digest",
+  "search_question_bank",
+  "analyze_syllabus_coverage",
+  "get_grading_scales",
 ]);
 
 export async function runPortalV2ReadTool(
@@ -821,6 +836,165 @@ export async function runPortalV2ReadTool(
     return runPortalPrincipalExecutiveDigest(actor);
   }
 
+  if (toolName === "search_question_bank") {
+    const exams = await h.getAccessibleExams(actor);
+    if (!exams.length) return { ok: true, total_matches: 0, questions: [] };
+    const examById = new Map<number, Record<string, any>>();
+    for (const e of exams) examById.set(Number(e.local_id), e);
+    let targetEids: number[];
+    if (args.exam_id !== undefined && args.exam_id !== null && args.exam_id !== "") {
+      const ex = await h.resolvePortalExamForActor(actor, args.exam_id);
+      targetEids = [Number(ex.local_id)];
+    } else {
+      targetEids = Array.from(examById.keys());
+    }
+    const subjFilter = String(args.subject || "").trim().toLowerCase();
+    if (subjFilter) {
+      targetEids = targetEids.filter((eid) => {
+        const ex = examById.get(eid) || {};
+        return (
+          String(ex.subject_tag || "").toLowerCase().includes(subjFilter) ||
+          String(ex.name || "").toLowerCase().includes(subjFilter)
+        );
+      });
+    }
+    if (!targetEids.length) return { ok: true, total_matches: 0, questions: [] };
+
+    const qStr = String(args.query || "").trim().toLowerCase();
+    const bandFilter = String(args.difficulty_band || "").trim().toLowerCase();
+    const limit = Math.max(1, Math.min(25, Number(args.limit) || 12));
+
+    const qRows = (await sql`
+      SELECT q.local_id, q.exam_local_id, q.question, q.option1, q.option2, q.option3, q.option4, q.answer,
+             COALESCE(q.explanation, '') AS explanation,
+             COALESCE(es.section_name, 'Section A') AS section_name
+      FROM portal_questions q
+      LEFT JOIN portal_exam_sections es ON es.school_id = q.school_id AND es.local_id = q.section_local_id
+      WHERE q.school_id = ${actor.schoolId}::uuid AND q.exam_local_id = ANY(${targetEids}::int[])
+      ORDER BY q.local_id DESC LIMIT 400
+    `) as Array<Record<string, any>>;
+
+    const attRows = (await sql`
+      SELECT exam_local_id, answers_json
+      FROM portal_attempts
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ANY(${targetEids}::int[]) AND submitted = TRUE
+      LIMIT 300
+    `) as Array<Record<string, any>>;
+
+    const { isStudentAnswerCorrect } = await import("./portal-grading");
+    const statsByQid = new Map<number, { att: number; ok: number }>();
+    const qById = new Map<number, Record<string, any>>();
+    for (const q of qRows) qById.set(Number(q.local_id), q);
+    for (const att of attRows) {
+      const ansObj = att.answers_json && typeof att.answers_json === "object" ? (att.answers_json as Record<string, unknown>) : {};
+      for (const [k, v] of Object.entries(ansObj)) {
+        const qid = Number(String(k).replace(/^q/i, ""));
+        const q = qById.get(qid);
+        if (!q || !v) continue;
+        const cur = statsByQid.get(qid) || { att: 0, ok: 0 };
+        cur.att += 1;
+        if (
+          isStudentAnswerCorrect(v, {
+            answer: String(q.answer || ""),
+            option1: String(q.option1 || ""),
+            option2: String(q.option2 || ""),
+            option3: String(q.option3 || ""),
+            option4: String(q.option4 || ""),
+          })
+        ) {
+          cur.ok += 1;
+        }
+        statsByQid.set(qid, cur);
+      }
+    }
+
+    const matches: Array<Record<string, unknown>> = [];
+    for (const r of qRows) {
+      const qid = Number(r.local_id);
+      const eid = Number(r.exam_local_id);
+      const ex = examById.get(eid) || {};
+      const hay = `${r.question || ""} ${r.option1 || ""} ${r.option2 || ""} ${r.option3 || ""} ${r.option4 || ""} ${ex.name || ""} ${ex.subject_tag || ""}`.toLowerCase();
+      if (qStr && !hay.includes(qStr)) continue;
+      const st = statsByQid.get(qid) || { att: 0, ok: 0 };
+      let acc: number | null = null;
+      let band = "unrated";
+      if (st.att > 0) {
+        acc = Math.round((st.ok / st.att) * 1000) / 10;
+        band = acc < 45 ? "hard" : acc <= 75 ? "medium" : "easy";
+      }
+      if (bandFilter && band !== bandFilter) continue;
+      matches.push({
+        question_id: qid,
+        exam_id: eid,
+        exam_name: String(ex.name || `Exam #${eid}`),
+        subject: String(ex.subject_tag || "General"),
+        class_name: String(ex.exam_class || ""),
+        section: String(r.section_name || "Section A"),
+        question: String(r.question || ""),
+        option1: String(r.option1 || ""),
+        option2: String(r.option2 || ""),
+        option3: String(r.option3 || ""),
+        option4: String(r.option4 || ""),
+        answer: String(r.answer || ""),
+        explanation: String(r.explanation || ""),
+        attempts_count: st.att,
+        accuracy_pct: acc,
+        difficulty_band: band,
+      });
+      if (matches.length >= limit) break;
+    }
+    return {
+      ok: true,
+      query: qStr,
+      difficulty_band: bandFilter || "all",
+      total_matches: matches.length,
+      questions: matches,
+    };
+  }
+
+  if (toolName === "analyze_syllabus_coverage") {
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const eid = Number(ex.local_id);
+    let rawTopics: string[] = [];
+    if (Array.isArray(args.topics)) {
+      rawTopics = args.topics.map((t) => String(t || "").trim()).filter(Boolean);
+    } else if (typeof args.topics === "string") {
+      rawTopics = args.topics.split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean);
+    }
+    if (!rawTopics.length) throw new h.BadRequestError("Provide a list of syllabus topics to audit against the exam.");
+    const qRows = (await sql`
+      SELECT q.local_id, q.question, q.option1, q.option2, q.option3, q.option4,
+             COALESCE(es.section_name, '') AS section_name
+      FROM portal_questions q
+      LEFT JOIN portal_exam_sections es ON es.school_id = q.school_id AND es.local_id = q.section_local_id
+      WHERE q.school_id = ${actor.schoolId}::uuid AND q.exam_local_id = ${eid}
+    `) as Array<Record<string, any>>;
+    return computeSyllabusCoverageMatrix({
+      examName: String(ex.name || `Exam #${eid}`),
+      examId: eid,
+      topics: rawTopics,
+      questions: qRows,
+    });
+  }
+
+  if (toolName === "get_grading_scales") {
+    if (actor.role !== "admin") {
+      throw new h.ForbiddenError("Grading scale management requires School Administrator access.");
+    }
+    const rows = (await sql`
+      SELECT grading_rules_json FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1
+    `) as Array<Record<string, any>>;
+    const rawRules = Array.isArray(rows[0]?.grading_rules_json) && rows[0].grading_rules_json.length
+      ? rows[0].grading_rules_json
+      : GRADING_SCALE_PRESETS.waec.rules;
+    return {
+      ok: true,
+      active_scheme: { name: Array.isArray(rows[0]?.grading_rules_json) && rows[0].grading_rules_json.length ? "Active School Grading Scale" : "WAEC 9-Point Scale" },
+      active_rules: rawRules,
+      presets: Object.keys(GRADING_SCALE_PRESETS),
+    };
+  }
+
   return null;
 }
 
@@ -907,6 +1081,10 @@ const V2_WRITE_ACTION_NAMES = new Set([
   "update_school_settings",
   "delete_class",
   "clear_warning_logs",
+  "create_question_group",
+  "move_questions_between_sections",
+  "delete_exam_questions",
+  "update_grading_scale",
 ]);
 
 export async function executePortalV2WriteAction(
@@ -2349,6 +2527,285 @@ export async function executePortalV2WriteAction(
     };
   }
 
+  if (actionType === "create_question_group") {
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const gid = h.requirePositiveInt(undoPayload.group_id, "group_id");
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      await h.resolvePortalExamForActor(actor, eid);
+      const prevLinks = Array.isArray(undoPayload.prev_links) ? (undoPayload.prev_links as Array<Record<string, any>>) : [];
+      for (const lnk of prevLinks.slice(0, 100)) {
+        const qid = h.requirePositiveInt(lnk.question_id, "question_id");
+        const prevG = lnk.prev_group_id ?? null;
+        await sql`
+          UPDATE portal_questions SET group_local_id = ${prevG}, updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}
+        `;
+      }
+      await sql`
+        UPDATE portal_questions SET group_local_id = NULL, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND group_local_id = ${gid}
+      `;
+      await sql`DELETE FROM portal_exam_groups WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${gid}`;
+      await h.audit(`Undid question group #${gid} in exam #${eid}`);
+      return { ok: true, message: "Removed question group and unlinked its questions.", refresh_hint: "questions" };
+    }
+
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const ename = String(ex.name || `Exam #${eid}`);
+    let sec: Record<string, any> | null = null;
+    if (params.section_id) {
+      const sidQ = h.requirePositiveInt(params.section_id, "section_id");
+      const sr = (await sql`SELECT local_id, section_name FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${sidQ} LIMIT 1`) as Array<Record<string, any>>;
+      sec = sr[0] || null;
+    } else if (params.section_name) {
+      const snQ = String(params.section_name || "").trim().toLowerCase();
+      const srs = (await sql`SELECT local_id, section_name FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} ORDER BY section_order ASC, local_id ASC`) as Array<Record<string, any>>;
+      sec = srs.find((s) => String(s.section_name || "").trim().toLowerCase() === snQ) || null;
+    } else {
+      const sr = (await sql`SELECT local_id, section_name FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} ORDER BY section_order ASC, local_id ASC LIMIT 1`) as Array<Record<string, any>>;
+      sec = sr[0] || null;
+    }
+    if (!sec) throw new h.BadRequestError(`Could not find target section inside '${ename}'.`);
+    const sid = Number(sec.local_id);
+    const sname = String(sec.section_name || "Section A");
+
+    const gname = String(params.group_name || "").trim().slice(0, 140);
+    if (!gname) throw new h.BadRequestError("Provide a group_name for the comprehension passage or question group.");
+    const gtype = normalizeQuestionGroupType(params.group_type || "comprehension");
+    const gcontent = String(params.group_content || "").trim().slice(0, 8000);
+    const ginstr = String(params.instruction_text || "").trim().slice(0, 1000);
+
+    const maxG = await sql`
+      SELECT GREATEST(400000, COALESCE(MAX(local_id), 400000))::int AS max_id,
+             COALESCE(MAX(display_order), 0)::int AS max_ord
+      FROM portal_exam_groups WHERE school_id = ${actor.schoolId}::uuid
+    `;
+    const gid = Number(maxG[0]?.max_id || 400000) + 1;
+    const gord = Number(maxG[0]?.max_ord || 0) + 1;
+
+    await sql`
+      INSERT INTO portal_exam_groups (school_id, local_id, exam_local_id, section_local_id, group_name, group_type, group_content, instruction_text, display_order)
+      VALUES (${actor.schoolId}::uuid, ${gid}, ${eid}, ${sid}, ${gname}, ${gtype}, ${gcontent}, ${ginstr}, ${gord})
+    `;
+
+    const rawQids = Array.isArray(params.question_ids) ? params.question_ids : [];
+    const prevLinks: Array<{ question_id: number; prev_group_id: number | null }> = [];
+    let linkedCnt = 0;
+    for (const rqid of rawQids.slice(0, 100)) {
+      const qid = h.requirePositiveInt(rqid, "question_id");
+      const qr = (await sql`
+        SELECT local_id, group_local_id FROM portal_questions
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid} LIMIT 1
+      `) as Array<Record<string, any>>;
+      if (!qr.length) continue;
+      prevLinks.push({ question_id: qid, prev_group_id: qr[0].group_local_id ?? null });
+      await sql`
+        UPDATE portal_questions SET group_local_id = ${gid}, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}
+      `;
+      linkedCnt += 1;
+    }
+
+    await h.audit(`Created ${gtype} group '${gname}' (#${gid}) in '${ename}' (linked ${linkedCnt} question(s))`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: ename,
+      section_id: sid,
+      section_name: sname,
+      created_group_id: gid,
+      group_name: gname,
+      group_type: gtype,
+      linked_count: linkedCnt,
+      message: `Created ${gtype} group '${gname}' in '${ename}' (${sname})${linkedCnt ? ` and linked ${linkedCnt} question(s).` : "."}`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, { exam_id: eid, group_id: gid, prev_links: prevLinks }),
+      refresh_hint: "questions",
+    };
+  }
+
+  if (actionType === "move_questions_between_sections") {
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      await h.resolvePortalExamForActor(actor, eid);
+      const prevSections = Array.isArray(undoPayload.prev_sections) ? (undoPayload.prev_sections as Array<Record<string, any>>) : [];
+      let restored = 0;
+      for (const it of prevSections.slice(0, 100)) {
+        const qid = h.requirePositiveInt(it.question_id, "question_id");
+        const prevSid = h.requirePositiveInt(it.prev_section_id, "prev_section_id");
+        await sql`
+          UPDATE portal_questions SET section_local_id = ${prevSid}, updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}
+        `;
+        restored += 1;
+      }
+      await h.audit(`Undid moving ${restored} question(s) in exam #${eid}`);
+      return { ok: true, restored_count: restored, message: `Moved ${restored} question(s) back to their original section(s).`, refresh_hint: "questions" };
+    }
+
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const ename = String(ex.name || `Exam #${eid}`);
+    let targetSec: Record<string, any> | null = null;
+    if (params.target_section_id) {
+      const tsid = h.requirePositiveInt(params.target_section_id, "target_section_id");
+      const sr = (await sql`SELECT local_id, section_name FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${tsid} LIMIT 1`) as Array<Record<string, any>>;
+      targetSec = sr[0] || null;
+    } else if (params.target_section_name) {
+      const tsn = String(params.target_section_name || "").trim().toLowerCase();
+      const srs = (await sql`SELECT local_id, section_name FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`) as Array<Record<string, any>>;
+      targetSec = srs.find((s) => String(s.section_name || "").trim().toLowerCase() === tsn) || null;
+    }
+    if (!targetSec) throw new h.BadRequestError(`Target section not found inside '${ename}'.`);
+    const destSid = Number(targetSec.local_id);
+    const destSname = String(targetSec.section_name || "Section");
+
+    const rawQids = Array.isArray(params.question_ids) ? params.question_ids : [];
+    if (!rawQids.length) throw new h.BadRequestError("Specify at least one question_id to move.");
+    const prevSections: Array<{ question_id: number; prev_section_id: number }> = [];
+    let moved = 0;
+    for (const rqid of rawQids.slice(0, 100)) {
+      const qid = h.requirePositiveInt(rqid, "question_id");
+      const qr = (await sql`SELECT local_id, section_local_id FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid} LIMIT 1`) as Array<Record<string, any>>;
+      if (!qr.length) continue;
+      const prevSid = Number(qr[0].section_local_id || 0);
+      if (prevSid === destSid) continue;
+      prevSections.push({ question_id: qid, prev_section_id: prevSid });
+      await sql`UPDATE portal_questions SET section_local_id = ${destSid}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}`;
+      moved += 1;
+    }
+    if (!moved) throw new h.BadRequestError("No matching questions needed to be moved to that section.");
+    await h.audit(`Moved ${moved} question(s) to '${destSname}' in '${ename}' (#${eid})`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: ename,
+      section_id: destSid,
+      section_name: destSname,
+      moved_count: moved,
+      message: `Moved ${moved} question(s) to '${destSname}' in '${ename}'.`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, { exam_id: eid, prev_sections: prevSections }),
+      refresh_hint: "questions",
+    };
+  }
+
+  if (actionType === "delete_exam_questions") {
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      const snapId = String(undoPayload.snapshot_id || "").trim();
+      const ex = await h.resolvePortalExamForActor(actor, eid);
+      const snap = snapId ? await consumePortalUndoSnapshot(actor, snapId, actionType) : null;
+      const rowsToRestore = Array.isArray((snap as any)?.rows) ? ((snap as any).rows as Array<Record<string, any>>) : [];
+      if (!rowsToRestore.length) throw new h.BadRequestError("Undo snapshot expired or was already restored.");
+      for (const r of rowsToRestore) {
+        await sql`
+          INSERT INTO portal_questions (
+            school_id, local_id, exam_local_id, section_local_id, group_local_id,
+            question, option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory, created_online, updated_at
+          ) VALUES (
+            ${actor.schoolId}::uuid, ${Number(r.local_id)}, ${eid}, ${r.section_local_id ?? null}, ${r.group_local_id ?? null},
+            ${String(r.question || "")}, ${String(r.option1 || "")}, ${String(r.option2 || "")}, ${String(r.option3 || "")}, ${String(r.option4 || "")},
+            ${String(r.answer || "")}, ${String(r.explanation || "")}, ${String(r.image_data || "")}, ${Number(r.display_order || 0)}, ${Boolean(r.mandatory)}, TRUE, NOW()
+          ) ON CONFLICT (school_id, local_id) DO NOTHING
+        `;
+      }
+      await h.audit(`Restored ${rowsToRestore.length} deleted question(s) into '${ex.name}' (#${eid})`);
+      return {
+        ok: true,
+        exam_id: eid,
+        exam_name: String(ex.name || ""),
+        restored_count: rowsToRestore.length,
+        message: `Restored ${rowsToRestore.length} deleted question(s) into '${ex.name}'.`,
+        refresh_hint: "questions",
+      };
+    }
+
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const eid = Number(ex.local_id);
+    const ename = String(ex.name || `Exam #${eid}`);
+    // Builder Check #2: strictly block if ANY attempt (live OR completed) exists!
+    const attCntRows = await sql`SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+    const attCnt = Number(attCntRows[0]?.cnt || 0);
+    if (attCnt > 0) {
+      throw new h.BadRequestError(
+        `Cannot delete questions from '${ename}' because ${attCnt} student attempt(s) already exist. Duplicate the exam instead to edit a clean copy.`
+      );
+    }
+    const rawQids = Array.isArray(params.question_ids) ? params.question_ids : [];
+    const qids = rawQids.slice(0, 100).map((x) => h.requirePositiveInt(x, "question_id"));
+    if (!qids.length) throw new h.BadRequestError("Specify at least one question_id to delete.");
+    const rows = (await sql`
+      SELECT * FROM portal_questions
+      WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ANY(${qids}::int[])
+    `) as Array<Record<string, any>>;
+    if (!rows.length) throw new h.BadRequestError(`None of those question IDs belong to '${ename}'.`);
+    const delIds = rows.map((r) => Number(r.local_id));
+    const snapId = await savePortalUndoSnapshot(actor, actionType, { exam_id: eid, rows });
+    await sql`DELETE FROM portal_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ANY(${delIds}::int[])`;
+    await h.audit(`Deleted ${delIds.length} question(s) from un-attempted exam '${ename}' (#${eid})`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: ename,
+      deleted_count: delIds.length,
+      message: `Deleted ${delIds.length} question(s) from '${ename}'. You can Undo within 30 minutes.`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, { exam_id: eid, snapshot_id: snapId, count: delIds.length }),
+      refresh_hint: "questions",
+    };
+  }
+
+  if (actionType === "update_grading_scale") {
+    if (actor.role !== "admin") {
+      throw new h.ForbiddenError("Updating grading scales requires School Administrator access.");
+    }
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, actionType, undoPayload, h.ForbiddenError);
+      const snapId = String(undoPayload.snapshot_id || "").trim();
+      const snap = snapId ? await consumePortalUndoSnapshot(actor, snapId, actionType) : null;
+      const prevRules = Array.isArray((snap as any)?.prev_rules) ? (snap as any).prev_rules : [];
+      await sql`
+        UPDATE portal_school_settings
+        SET grading_rules_json = ${JSON.stringify(prevRules)}::jsonb, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid
+      `;
+      await h.audit("Undid grading scale update on Online Cloud Portal");
+      return { ok: true, message: "Restored the previous active school grading scale.", refresh_hint: "settings" };
+    }
+
+    const presetKey = String(params.preset || "").trim().toLowerCase().replace(/-/g, "_");
+    let schemeName = String(params.scheme_name || "Custom Grading Scale").trim().slice(0, 100);
+    let rawRules: unknown = params.rules;
+    if (presetKey) {
+      const preset = GRADING_SCALE_PRESETS[presetKey];
+      if (!preset) throw new h.BadRequestError(`Unknown grading preset '${presetKey}'. Choose one of: waec, standard_af, igcse.`);
+      schemeName = String(params.scheme_name || preset.name).trim().slice(0, 100);
+      rawRules = preset.rules;
+    }
+    const val = validateGradingRulesContiguous(rawRules);
+    if (!val.ok) throw new h.BadRequestError(val.message);
+
+    const prevRows = (await sql`SELECT grading_rules_json FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1`) as Array<Record<string, any>>;
+    const prevRules = Array.isArray(prevRows[0]?.grading_rules_json) ? prevRows[0].grading_rules_json : [];
+    const snapId = await savePortalUndoSnapshot(actor, actionType, { prev_rules: prevRules });
+    await sql`
+      UPDATE portal_school_settings
+      SET grading_rules_json = ${JSON.stringify(val.rules)}::jsonb, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid
+    `;
+    await h.audit(`Updated active school grading scale to '${schemeName}' (future attempts only)`);
+    return {
+      ok: true,
+      scheme_name: schemeName,
+      tier_count: val.rules.length,
+      message: `Switched active grading scale to '${schemeName}' (${val.rules.length} tiers). Applies to future exam attempts only.`,
+      undo_payload: signV2UndoPayload(secret, actor, actionType, { snapshot_id: snapId }),
+      refresh_hint: "settings",
+    };
+  }
+
   return null;
 }
 
@@ -2728,6 +3185,63 @@ export async function validatePortalV2StagedAction(
       details.push(`Scope: All approved students in ${fromCls}`);
     }
     details.push(`Progression: ${fromCls} -> ${toCls}`);
+  } else if (actionType === "create_question_group") {
+    const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name);
+    p.exam_id = Number(ex.local_id);
+    p.exam_name = String(ex.name);
+    const gname = String(p.group_name || "").trim().slice(0, 140);
+    if (!gname) throw new h.BadRequestError("Provide a group_name for the comprehension passage or question group.");
+    const gtype = normalizeQuestionGroupType(p.group_type || "comprehension");
+    p.group_name = gname;
+    p.group_type = gtype;
+    details.push(`Exam: ${ex.name}`, `Group: ${gname} (${gtype})`);
+    if (Array.isArray(p.question_ids) && p.question_ids.length) {
+      details.push(`Link questions: ${p.question_ids.length}`);
+    }
+  } else if (actionType === "move_questions_between_sections") {
+    const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name);
+    const eid = Number(ex.local_id);
+    p.exam_id = eid;
+    p.exam_name = String(ex.name);
+    const rawQids = Array.isArray(p.question_ids) ? p.question_ids : [];
+    const qids = rawQids.slice(0, 100).map((x) => h.requirePositiveInt(x, "question_id"));
+    if (!qids.length) throw new h.BadRequestError("Specify at least one question_id to move.");
+    p.question_ids = qids;
+    details.push(`Exam: ${ex.name}`, `Move ${qids.length} question(s) -> ${String(p.target_section_name || p.target_section_id || "Target Section")}`);
+  } else if (actionType === "delete_exam_questions") {
+    const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name);
+    const eid = Number(ex.local_id);
+    const sql = getSql();
+    const attRows = await sql`SELECT COUNT(*)::int AS cnt FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+    const attCnt = Number(attRows[0]?.cnt || 0);
+    if (attCnt > 0) {
+      throw new h.BadRequestError(
+        `Cannot delete questions from '${ex.name}' because ${attCnt} student attempt(s) already exist. Duplicate the exam instead to edit a clean copy.`
+      );
+    }
+    const rawQids = Array.isArray(p.question_ids) ? p.question_ids : [];
+    const qids = rawQids.slice(0, 100).map((x) => h.requirePositiveInt(x, "question_id"));
+    if (!qids.length) throw new h.BadRequestError("Specify at least one question_id to delete.");
+    p.exam_id = eid;
+    p.exam_name = String(ex.name);
+    p.question_ids = qids;
+    details.push(`Exam: ${ex.name}`, `Delete: ${qids.length} question(s) (Undo available for 30 min)`);
+  } else if (actionType === "update_grading_scale") {
+    if (actor.role !== "admin") {
+      throw new h.ForbiddenError("Updating grading scales requires School Administrator access.");
+    }
+    const presetKey = String(p.preset || "").trim().toLowerCase().replace(/-/g, "_");
+    let rawRules: unknown = p.rules;
+    let sname = String(p.scheme_name || "Custom Grading Scale");
+    if (presetKey) {
+      const preset = GRADING_SCALE_PRESETS[presetKey];
+      if (!preset) throw new h.BadRequestError(`Unknown grading preset '${presetKey}'. Choose one of: waec, standard_af, igcse.`);
+      rawRules = preset.rules;
+      sname = String(p.scheme_name || preset.name);
+    }
+    const val = validateGradingRulesContiguous(rawRules);
+    if (!val.ok) throw new h.BadRequestError(val.message);
+    details.push(`Scale: ${sname} (${val.rules.length} contiguous tiers)`, "Policy: Future attempts only (completed scores preserved)");
   }
 
   return { params: p, details };

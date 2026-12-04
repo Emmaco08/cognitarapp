@@ -1076,11 +1076,18 @@ export async function* runPortalAgentCopilot(params: {
     section_id?: number;
     include_explanations?: boolean;
     bloom_split?: Record<string, number> | null;
+    with_passage?: boolean;
+    passage_title?: string;
+    passage_content?: string;
     instructions?: string;
   }) => {
     const topic = String(spec.topic || cleanMsg).trim().slice(0, 300);
     const count = Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
     const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories);
+    const passageInstr =
+      spec.with_passage || spec.passage_content
+        ? `${spec.instructions || ""} Base all questions strictly on the shared comprehension passage about ${topic}.`.trim()
+        : spec.instructions || "";
     const genRes = await genQuestionsFn({
       pool: params.pool,
       topic,
@@ -1088,7 +1095,7 @@ export async function* runPortalAgentCopilot(params: {
       className: spec.class_name || String(ctx.class_name || ""),
       subject: spec.subject || "",
       difficulty: spec.difficulty || "mixed",
-      instructions: spec.instructions || "",
+      instructions: passageInstr,
       includeExplanations: incExp,
       bloomSplit: spec.bloom_split || null,
     });
@@ -1166,6 +1173,18 @@ export async function* runPortalAgentCopilot(params: {
       provider: "ai",
       provider_label: "",
     };
+    if (spec.with_passage || String(spec.passage_content || "").trim()) {
+      const pTitle = String(spec.passage_title || `${topic} Passage`).trim().slice(0, 140);
+      const pContent =
+        String(spec.passage_content || "").trim().slice(0, 8000) ||
+        `Read the stimulus on ${topic} carefully and use it to answer the ${ops.length} linked questions below.`;
+      patchObj.passage_group = {
+        group_name: pTitle,
+        group_type: "comprehension",
+        group_content: pContent,
+        instruction_text: `Read '${pTitle}' carefully and answer the questions that follow.`,
+      };
+    }
     if (targetMeta.mode === "new") {
       patchObj.default_target = "__new__";
       patchObj.requested_new_name = targetMeta.requested_new_name;
@@ -1927,6 +1946,9 @@ export async function* runPortalAgentCopilot(params: {
             generateCallArgs.bloom_split && typeof generateCallArgs.bloom_split === "object"
               ? (generateCallArgs.bloom_split as Record<string, number>)
               : null,
+          with_passage: Boolean(generateCallArgs.with_passage),
+          passage_title: generateCallArgs.passage_title ? String(generateCallArgs.passage_title) : undefined,
+          passage_content: generateCallArgs.passage_content ? String(generateCallArgs.passage_content) : undefined,
           instructions: generateCallArgs.instructions ? String(generateCallArgs.instructions) : undefined,
         });
         yield { event: "done", payload };

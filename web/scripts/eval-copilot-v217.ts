@@ -668,13 +668,139 @@ async function runTask3Checks() {
   console.log("EVAL_COPILOT_V217_TASK3_OK");
 }
 
+async function runTask4Checks() {
+  const {
+    GRADING_SCALE_PRESETS,
+    READ_TOOL_SCHEMAS,
+    WRITE_ACTION_SCHEMAS,
+    computeSyllabusCoverageMatrix,
+    normalizeQuestionGroupType,
+    validateGradingRulesContiguous,
+  } = await import("../lib/copilot-schemas");
+
+  // 1. Group type normalization (Builder Check #1)
+  assert.equal(normalizeQuestionGroupType("passage"), "comprehension");
+  assert.equal(normalizeQuestionGroupType("case_study"), "comprehension");
+  assert.equal(normalizeQuestionGroupType("comprehension"), "comprehension");
+  assert.equal(normalizeQuestionGroupType("sequence"), "sequence");
+  assert.equal(normalizeQuestionGroupType("instruction"), "normal");
+  assert.equal(normalizeQuestionGroupType("normal"), "normal");
+
+  // 2. Contiguous 0-100 grading scale validation (Builder Check #3)
+  assert.equal(validateGradingRulesContiguous(GRADING_SCALE_PRESETS.waec.rules).ok, true);
+  assert.equal(validateGradingRulesContiguous(GRADING_SCALE_PRESETS.standard_af.rules).ok, true);
+  assert.equal(validateGradingRulesContiguous(GRADING_SCALE_PRESETS.igcse.rules).ok, true);
+  const gapRes = validateGradingRulesContiguous([
+    { grade_label: "F", min_percentage: 0, max_percentage: 50, remark: "Fail" },
+    { grade_label: "A", min_percentage: 60, max_percentage: 100, remark: "Pass" },
+  ]);
+  assert.equal(gapRes.ok, false);
+  assert.ok(gapRes.message.toLowerCase().includes("gap"));
+  const overlapRes = validateGradingRulesContiguous([
+    { grade_label: "F", min_percentage: 0, max_percentage: 55, remark: "Fail" },
+    { grade_label: "A", min_percentage: 50, max_percentage: 100, remark: "Pass" },
+  ]);
+  assert.equal(overlapRes.ok, false);
+  assert.ok(overlapRes.message.toLowerCase().includes("overlap"));
+
+  // 3. Schema RBAC parity
+  assert.deepEqual(READ_TOOL_SCHEMAS.get_grading_scales.roles, ["admin"]);
+  assert.deepEqual(WRITE_ACTION_SCHEMAS.update_grading_scale.roles, ["admin"]);
+  assert.ok(READ_TOOL_SCHEMAS.search_question_bank.roles.includes("teacher"));
+  assert.ok(READ_TOOL_SCHEMAS.analyze_syllabus_coverage.roles.includes("teacher"));
+  assert.ok(WRITE_ACTION_SCHEMAS.create_question_group.roles.includes("teacher"));
+  assert.ok(WRITE_ACTION_SCHEMAS.move_questions_between_sections.roles.includes("teacher"));
+  assert.ok(WRITE_ACTION_SCHEMAS.delete_exam_questions.roles.includes("teacher"));
+
+  // 4. Syllabus coverage matrix & bar_chart visual block
+  const syl = computeSyllabusCoverageMatrix({
+    examName: "CHEMISTRY",
+    examId: 10,
+    topics: ["Stoichiometry", "Acids and Bases", "Electrolysis", "Organic Chemistry", "Nuclear Physics"],
+    questions: [
+      { local_id: 1, question: "Calculate molar mass in stoichiometry", option1: "98", option2: "49", option3: "32", option4: "64" },
+      { local_id: 2, question: "Neutral pH of acids and bases", option1: "1", option2: "7", option3: "10", option4: "14" },
+      { local_id: 3, question: "Gas at cathode in electrolysis", option1: "H2", option2: "O2", option3: "Cl2", option4: "N2" },
+    ],
+  });
+  assert.equal(syl.covered_count, 3);
+  assert.equal(syl.uncovered_count, 2);
+  const sylVisuals = buildPortalVisualBlocksFromObservations([{ tool: "analyze_syllabus_coverage", result: syl }]);
+  assert.ok(sylVisuals.some((b: any) => b.type === "bar_chart" && String(b.title).includes("Syllabus Coverage")));
+
+  // 5. generate_exam_questions with with_passage=true attaches passage_group to question_patch
+  const pEvents: any[] = [];
+  for await (const ev of runPortalAgentCopilot({
+    actor: teacherActor,
+    message: "Generate 2 comprehension passage questions on Acid Rain for Testing",
+    pageContext: { page_type: "exams_management" },
+    history: [],
+    pool: [],
+    workingState: {},
+    testOverrides: {
+      buildActorProfile: async () => fakeProfile as any,
+      runStep: async () => ({
+        provider: "nvidia" as const,
+        provider_label: "",
+        model: "test",
+        step: {
+          type: "tool_calls" as const,
+          calls: [
+            {
+              call_id: "c1",
+              tool: "generate_exam_questions",
+              args: {
+                topic: "Acid Rain",
+                count: 2,
+                exam_name: "Testing",
+                with_passage: true,
+                passage_title: "Acid Rain Case Study",
+                passage_content: "Sulfur dioxide dissolves in rainwater to form sulfurous acid.",
+              },
+            },
+          ],
+        },
+      }),
+      generateQuestions: async () => ({
+        ok: true,
+        provider: "nvidia" as const,
+        questions: [
+          {
+            section: "Section A",
+            question: "Which gas causes acid rain in the passage?",
+            option1: "Sulfur dioxide",
+            option2: "Helium",
+            option3: "Argon",
+            option4: "Neon",
+            answer: "A",
+            answer_detected: true,
+            explanation: "",
+            mandatory: false,
+          },
+        ],
+        errors: [],
+      }),
+    },
+  })) {
+    pEvents.push(ev);
+  }
+  const pDone = pEvents.find((e) => e.event === "done")?.payload;
+  assert.ok(pDone?.ok);
+  assert.equal(pDone.question_patch?.passage_group?.group_type, "comprehension");
+  assert.equal(pDone.question_patch?.passage_group?.group_name, "Acid Rain Case Study");
+
+  console.log("EVAL_COPILOT_V217_TASK4_OK");
+}
+
 (async () => {
   await runTask1Checks();
   await runTask2Checks();
   await runTask3Checks();
+  await runTask4Checks();
 })().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
 
 

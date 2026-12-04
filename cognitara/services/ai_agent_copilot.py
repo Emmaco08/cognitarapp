@@ -2839,6 +2839,17 @@ def run_agent_copilot_stream(
             "provider": "ai",
             "provider_label": "",
         }
+        if bool(spec.get("with_passage")) or str(spec.get("passage_content") or "").strip():
+            p_title = str(spec.get("passage_title") or f"{topic} Passage").strip()[:140]
+            p_content = str(spec.get("passage_content") or "").strip()[:8000]
+            if not p_content:
+                p_content = f"Read the stimulus on {topic} carefully and use it to answer the {len(ops)} linked questions below."
+            patch_obj["passage_group"] = {
+                "group_name": p_title,
+                "group_type": "comprehension",
+                "group_content": p_content,
+                "instruction_text": f"Read '{p_title}' carefully and answer the questions that follow.",
+            }
         if target_meta.get("mode") == "new":
             patch_obj["default_target"] = "__new__"
             patch_obj["requested_new_name"] = str(target_meta.get("requested_new_name") or "")

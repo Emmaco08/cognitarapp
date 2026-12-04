@@ -413,6 +413,50 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
       "Admin-only (/principal): school-wide executive digest covering total students, pending approvals, active/total exams, class pass-rate rankings, and integrity warning totals.",
     parameters: { type: "object", properties: {} },
   },
+  search_question_bank: {
+    roles: ["admin", "teacher"],
+    label: "Searching cross-exam question bank...",
+    description:
+      "Searches questions across the user's accessible exams by keyword, subject, exam_id, or historical difficulty_band ('easy' >75%, 'medium' 45-75%, 'hard' <45%, 'unrated'). Returns stems, options, answers, historical accuracy, and remix-ready items.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Keyword or topic phrase to search across stems, options, and subjects." },
+        subject: { type: "string", description: "Optional subject filter." },
+        exam_id: { type: "integer", description: "Optional single exam ID filter." },
+        difficulty_band: {
+          type: "string",
+          enum: ["easy", "medium", "hard", "unrated"],
+          description: "Optional historical difficulty band filter.",
+        },
+        limit: { type: "integer", description: "Max questions to return (1-25, default 12)." },
+      },
+    },
+  },
+  analyze_syllabus_coverage: {
+    roles: ["admin", "teacher"],
+    label: "Mapping syllabus topic coverage...",
+    description:
+      "Compares an exam's questions against a list of curriculum/syllabus topics to identify covered vs uncovered topics and topic balance.",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_id: { type: "integer", description: "Target exam ID." },
+        exam_name: { type: "string", description: "Target exam title if exam_id is unknown." },
+        topics: {
+          type: "array",
+          items: { type: "string" },
+          description: "List of syllabus/curriculum topics to audit against the exam questions (2-20 topics).",
+        },
+      },
+    },
+  },
+  get_grading_scales: {
+    roles: ["admin"],
+    label: "Checking school grading scales...",
+    description: "Admin-only: reads the school's active grading scale rules and available presets (WAEC 9-Point, Standard A-F, IGCSE).",
+    parameters: { type: "object", properties: {} },
+  },
 };
 
 export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
@@ -724,6 +768,39 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     description: "Admin-only (Offline Studio): rename a Common Entrance exam section in place. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
     params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
   },
+  create_question_group: {
+    roles: ["admin", "teacher"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Create a comprehension passage, case study, sequence, or instruction group inside an exam section and optionally link existing question_ids to it.",
+    params_doc:
+      "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, group_name: str, group_type?: str, group_content?: str, instruction_text?: str, question_ids?: int[]}",
+  },
+  move_questions_between_sections: {
+    roles: ["admin", "teacher"],
+    reversible: true,
+    cautionary: false,
+    description: "Move one or more questions from their current section into another section of the same exam.",
+    params_doc: "{exam_id?: int, exam_name?: str, question_ids: int[], target_section_id?: int, target_section_name?: str}",
+  },
+  delete_exam_questions: {
+    roles: ["admin", "teacher"],
+    reversible: true,
+    cautionary: true,
+    description:
+      "Delete specific questions from an un-attempted exam (blocked if any student attempts exist, live or completed; reversible via 30-min Undo snapshot).",
+    params_doc: "{exam_id?: int, exam_name?: str, question_ids: int[]}",
+  },
+  update_grading_scale: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: true,
+    description:
+      "Admin-only: switch the school's active grading scale to a preset ('waec'|'standard_af'|'igcse') or contiguous 0-100 custom rules. Applies to future attempts only.",
+    params_doc:
+      "{preset?: 'waec'|'standard_af'|'igcse', scheme_name?: str, rules?: [{grade_label, min_percentage, max_percentage, remark?, grade_point?}]}",
+  },
   execute_plan: {
     roles: ["admin", "teacher"],
     reversible: true,
@@ -732,6 +809,209 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     params_doc: "{title: str, steps: [{action_type: str, title: str, params: dict}]}",
   },
 };
+
+export function normalizeQuestionGroupType(raw: unknown): "comprehension" | "sequence" | "normal" {
+  const s = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[-\s]+/g, "_");
+  if (["comprehension", "passage", "case_study", "reading_passage", "stimulus", "data_table"].includes(s)) {
+    return "comprehension";
+  }
+  if (s === "sequence") return "sequence";
+  return "normal";
+}
+
+export interface NormalizedGradingRule {
+  grade_label: string;
+  min_percentage: number;
+  max_percentage: number;
+  grade_point: number;
+  remark: string;
+  badge_color: string;
+  display_order: number;
+}
+
+export const GRADING_SCALE_PRESETS: Record<string, { name: string; description: string; rules: Omit<NormalizedGradingRule, "display_order">[] }> = {
+  waec: {
+    name: "WAEC 9-Point Scale",
+    description: "Official West African Examinations Council 9-point secondary grading standard",
+    rules: [
+      { grade_label: "A1", min_percentage: 75, max_percentage: 100, grade_point: 4.0, remark: "Excellent", badge_color: "#059669" },
+      { grade_label: "B2", min_percentage: 70, max_percentage: 75, grade_point: 3.5, remark: "Very Good", badge_color: "#10b981" },
+      { grade_label: "B3", min_percentage: 65, max_percentage: 70, grade_point: 3.0, remark: "Good", badge_color: "#34d399" },
+      { grade_label: "C4", min_percentage: 60, max_percentage: 65, grade_point: 2.5, remark: "Credit", badge_color: "#3b82f6" },
+      { grade_label: "C5", min_percentage: 55, max_percentage: 60, grade_point: 2.0, remark: "Credit", badge_color: "#60a5fa" },
+      { grade_label: "C6", min_percentage: 50, max_percentage: 55, grade_point: 1.5, remark: "Credit", badge_color: "#818cf8" },
+      { grade_label: "D7", min_percentage: 45, max_percentage: 50, grade_point: 1.0, remark: "Pass", badge_color: "#f59e0b" },
+      { grade_label: "E8", min_percentage: 40, max_percentage: 45, grade_point: 0.5, remark: "Pass", badge_color: "#fb923c" },
+      { grade_label: "F9", min_percentage: 0, max_percentage: 40, grade_point: 0.0, remark: "Fail", badge_color: "#ef4444" },
+    ],
+  },
+  standard_af: {
+    name: "Standard A-F Scale",
+    description: "Standard 5-tier letter grading scale (A, B, C, D, F)",
+    rules: [
+      { grade_label: "A", min_percentage: 70, max_percentage: 100, grade_point: 4.0, remark: "Excellent", badge_color: "#059669" },
+      { grade_label: "B", min_percentage: 60, max_percentage: 70, grade_point: 3.0, remark: "Very Good", badge_color: "#10b981" },
+      { grade_label: "C", min_percentage: 50, max_percentage: 60, grade_point: 2.0, remark: "Good", badge_color: "#3b82f6" },
+      { grade_label: "D", min_percentage: 40, max_percentage: 50, grade_point: 1.0, remark: "Pass", badge_color: "#f59e0b" },
+      { grade_label: "F", min_percentage: 0, max_percentage: 40, grade_point: 0.0, remark: "Fail", badge_color: "#ef4444" },
+    ],
+  },
+  igcse: {
+    name: "IGCSE Grading Scale",
+    description: "Cambridge IGCSE A*-U grading scale",
+    rules: [
+      { grade_label: "A*", min_percentage: 90, max_percentage: 100, grade_point: 4.0, remark: "Distinction", badge_color: "#059669" },
+      { grade_label: "A", min_percentage: 80, max_percentage: 90, grade_point: 3.7, remark: "Excellent", badge_color: "#10b981" },
+      { grade_label: "B", min_percentage: 70, max_percentage: 80, grade_point: 3.3, remark: "Very Good", badge_color: "#34d399" },
+      { grade_label: "C", min_percentage: 60, max_percentage: 70, grade_point: 2.7, remark: "Good", badge_color: "#3b82f6" },
+      { grade_label: "D", min_percentage: 50, max_percentage: 60, grade_point: 2.0, remark: "Satisfactory", badge_color: "#60a5fa" },
+      { grade_label: "E", min_percentage: 40, max_percentage: 50, grade_point: 1.3, remark: "Pass", badge_color: "#f59e0b" },
+      { grade_label: "F", min_percentage: 30, max_percentage: 40, grade_point: 0.7, remark: "Marginal", badge_color: "#fb923c" },
+      { grade_label: "G", min_percentage: 20, max_percentage: 30, grade_point: 0.3, remark: "Low Pass", badge_color: "#f87171" },
+      { grade_label: "U", min_percentage: 0, max_percentage: 20, grade_point: 0.0, remark: "Ungraded", badge_color: "#ef4444" },
+    ],
+  },
+};
+
+export function validateGradingRulesContiguous(
+  rules: unknown
+): { ok: boolean; message: string; rules: NormalizedGradingRule[] } {
+  if (!Array.isArray(rules) || rules.length < 2) {
+    return { ok: false, message: "A grading scale must contain at least 2 contiguous grade tiers.", rules: [] };
+  }
+  const eps = 1e-4;
+  const normalized: NormalizedGradingRule[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i] as Record<string, unknown>;
+    if (!r || typeof r !== "object") {
+      return { ok: false, message: `Tier ${i + 1} must be an object.`, rules: [] };
+    }
+    const label = String(r.grade_label || r.grade || "").trim().slice(0, 16);
+    if (!label) return { ok: false, message: `Tier ${i + 1} is missing a grade_label.`, rules: [] };
+    if (seen.has(label.toUpperCase())) return { ok: false, message: `Duplicate grade label '${label}' detected.`, rules: [] };
+    seen.add(label.toUpperCase());
+    const minP = Number(r.min_percentage);
+    const maxP = Number(r.max_percentage);
+    if (!Number.isFinite(minP) || !Number.isFinite(maxP)) {
+      return { ok: false, message: `Invalid min_percentage or max_percentage for tier '${label}'.`, rules: [] };
+    }
+    if (minP < 0 || maxP > 100) {
+      return { ok: false, message: `Tier '${label}' bounds [${minP}, ${maxP}] fall outside [0, 100].`, rules: [] };
+    }
+    if (minP >= maxP) {
+      return { ok: false, message: `Tier '${label}' min (${minP}%) must be strictly less than max (${maxP}%).`, rules: [] };
+    }
+    normalized.push({
+      grade_label: label,
+      min_percentage: Math.round(minP * 100) / 100,
+      max_percentage: Math.round(maxP * 100) / 100,
+      grade_point: Math.round((Number(r.grade_point) || 0) * 100) / 100,
+      remark: String(r.remark || label).trim().slice(0, 40) || label,
+      badge_color: String(r.badge_color || "#111111").trim().slice(0, 20) || "#111111",
+      display_order: 0,
+    });
+  }
+  normalized.sort((a, b) => a.min_percentage - b.min_percentage);
+  if (Math.abs(normalized[0].min_percentage - 0) > eps) {
+    return { ok: false, message: `Lowest tier must start at 0% (starts at ${normalized[0].min_percentage}%).`, rules: [] };
+  }
+  if (Math.abs(normalized[normalized.length - 1].max_percentage - 100) > eps) {
+    return {
+      ok: false,
+      message: `Highest tier must end at 100% (ends at ${normalized[normalized.length - 1].max_percentage}%).`,
+      rules: [],
+    };
+  }
+  for (let i = 1; i < normalized.length; i++) {
+    const gap = normalized[i].min_percentage - normalized[i - 1].max_percentage;
+    if (gap > eps) {
+      return {
+        ok: false,
+        message: `Coverage gap of ${gap.toFixed(2)}% between '${normalized[i - 1].grade_label}' and '${normalized[i].grade_label}'.`,
+        rules: [],
+      };
+    }
+    if (gap < -eps) {
+      return {
+        ok: false,
+        message: `Coverage overlap of ${Math.abs(gap).toFixed(2)}% between '${normalized[i - 1].grade_label}' and '${normalized[i].grade_label}'.`,
+        rules: [],
+      };
+    }
+  }
+  const desc = [...normalized].reverse().map((item, idx) => ({ ...item, display_order: idx + 1 }));
+  return { ok: true, message: "Valid", rules: desc };
+}
+
+const SYLLABUS_STOPWORDS = new Set([
+  "and", "the", "of", "in", "to", "for", "with", "on", "a", "an", "by", "from", "basic", "intro", "introduction",
+]);
+
+export function computeSyllabusCoverageMatrix(params: {
+  examName: string;
+  examId: number;
+  topics: string[];
+  questions: Array<Record<string, unknown>>;
+}): Record<string, unknown> {
+  const cleanTopics = (params.topics || [])
+    .map((t) => String(t || "").trim().slice(0, 100))
+    .filter(Boolean)
+    .slice(0, 20);
+  const questions = params.questions || [];
+  const totalQ = questions.length;
+  const rows: Array<{ topic: string; count: number; pct: number; covered: boolean; sample_question_ids: number[] }> = [];
+  const matchedIds = new Set<number>();
+
+  for (const topic of cleanTopics) {
+    const tLow = topic.toLowerCase();
+    const tokens = (tLow.match(/[a-z0-9]{3,}/g) || []).filter((w) => !SYLLABUS_STOPWORDS.has(w));
+    const hits: number[] = [];
+    for (const q of questions) {
+      const qid = Number(q.id ?? q.local_id ?? 0);
+      const hay = [q.question, q.option1, q.option2, q.option3, q.option4, q.section_name]
+        .map((v) => String(v || ""))
+        .join(" ")
+        .toLowerCase();
+      if (!hay) continue;
+      let matched = false;
+      if (hay.includes(tLow)) {
+        matched = true;
+      } else if (tokens.length) {
+        const hitToks = tokens.filter((tk) => hay.includes(tk) || (tk.length >= 5 && hay.includes(tk.slice(0, 5)))).length;
+        const needed = tokens.length <= 2 ? 1 : Math.max(2, Math.floor((tokens.length + 1) / 2));
+        if (hitToks >= needed) matched = true;
+      }
+      if (matched) {
+        hits.push(qid);
+        if (qid) matchedIds.add(qid);
+      }
+    }
+    const pct = totalQ ? Math.round((hits.length / totalQ) * 1000) / 10 : 0;
+    rows.push({ topic, count: hits.length, pct, covered: hits.length > 0, sample_question_ids: hits.slice(0, 6) });
+  }
+
+  const coveredTopics = rows.filter((r) => r.covered).map((r) => r.topic);
+  const uncoveredTopics = rows.filter((r) => !r.covered).map((r) => r.topic);
+  const coveragePct = rows.length ? Math.round((coveredTopics.length / rows.length) * 1000) / 10 : 0;
+  return {
+    ok: true,
+    exam_id: params.examId,
+    exam_name: params.examName,
+    total_questions: totalQ,
+    matched_questions: matchedIds.size,
+    topics_audited: rows.length,
+    covered_count: coveredTopics.length,
+    uncovered_count: uncoveredTopics.length,
+    coverage_pct: coveragePct,
+    covered_topics: coveredTopics,
+    uncovered_topics: uncoveredTopics,
+    topics: rows,
+  };
+}
 
 export const PLAN_STEP_ACTION_ALLOWLIST = new Set<string>([
   "create_exam",
@@ -998,6 +1278,12 @@ function generateExamQuestionsDeclaration(): Record<string, unknown> {
           type: "object",
           description: "Optional Bloom's cognitive distribution map (e.g. {'Remember': 3, 'Understand': 3, 'Apply': 2, 'Analyze': 2}).",
         },
+        with_passage: {
+          type: "boolean",
+          description: "Set true when generating comprehension/reading-passage or case-study questions that share a single stimulus passage.",
+        },
+        passage_title: { type: "string", description: "Optional title for the shared comprehension passage or case study." },
+        passage_content: { type: "string", description: "Optional teacher-provided passage text to base all generated questions on." },
         instructions: { type: "string", description: "Optional extra instructions (e.g. WAEC style, named sections, calculations)." },
       },
       required: ["topic"],

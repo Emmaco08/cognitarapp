@@ -467,6 +467,28 @@ export function buildPortalVisualBlocksFromObservations(
       if (barRows.length) {
         push({ type: "bar_chart", title: "Performance Comparison", unit: "%", rows: barRows });
       }
+      continue;
+    }
+
+    if (tool === "analyze_syllabus_coverage") {
+      const tRows = Array.isArray(res.topics) ? (res.topics as Array<Record<string, any>>) : [];
+      const maxCnt = Math.max(1, ...tRows.map((r) => Number(r?.count || 0)));
+      const barRows = tRows
+        .slice(0, 12)
+        .map((r) => ({
+          label: String(r?.topic || "").trim().slice(0, 28),
+          value: Number(r?.count || 0),
+          max: maxCnt,
+        }))
+        .filter((r) => Boolean(r.label));
+      if (barRows.length) {
+        push({
+          type: "bar_chart",
+          title: `Syllabus Coverage (${Number(res.coverage_pct ?? 0)}%)`,
+          unit: " Qs",
+          rows: barRows,
+        });
+      }
     }
   }
 

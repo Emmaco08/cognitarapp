@@ -53,16 +53,18 @@ def _sign_insert_undo_payload(
     created_exam_id: Optional[int],
     created_section_id: Optional[int],
     created_section_ids: Optional[List[int]] = None,
+    created_group_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     exp = int(time.time()) + _UNDO_TTL_SECONDS
     ids_csv = ",".join(str(int(x)) for x in inserted_ids)
     csec_ids = [int(x) for x in (created_section_ids or []) if int(x) > 0]
     csec_csv = ",".join(str(x) for x in csec_ids)
+    cg_part = f"|g:{int(created_group_id)}" if created_group_id else ""
     msg = (
         f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|"
-        f"{int(created_exam_id or 0)}|{ids_csv}|{csec_csv}|{exp}"
+        f"{int(created_exam_id or 0)}|{ids_csv}|{csec_csv}{cg_part}|{exp}"
         if csec_ids
-        else f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}|{exp}"
+        else f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}{cg_part}|{exp}"
     )
     sig = hmac.new(_get_undo_hmac_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
     return {
@@ -71,6 +73,7 @@ def _sign_insert_undo_payload(
         "created_exam_id": int(created_exam_id) if created_exam_id else None,
         "created_section_id": int(created_section_id) if created_section_id else None,
         "created_section_ids": csec_ids,
+        "created_group_id": int(created_group_id) if created_group_id else None,
         "undo_exp": exp,
         "undo_sig": sig,
     }
@@ -83,6 +86,7 @@ def _verify_insert_undo_payload(
     created_exam_id: Optional[int],
     up: Dict[str, Any],
     created_section_ids: Optional[List[int]] = None,
+    created_group_id: Optional[int] = None,
 ) -> None:
     raw_sig = str(up.get("undo_sig") or "").strip()
     raw_exp = up.get("undo_exp")
@@ -97,11 +101,12 @@ def _verify_insert_undo_payload(
     ids_csv = ",".join(str(int(x)) for x in inserted_ids)
     csec_ids = [int(x) for x in (created_section_ids or []) if int(x) > 0]
     csec_csv = ",".join(str(x) for x in csec_ids)
+    cg_part = f"|g:{int(created_group_id)}" if created_group_id else ""
     msg = (
         f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|"
-        f"{int(created_exam_id or 0)}|{ids_csv}|{csec_csv}|{exp}"
+        f"{int(created_exam_id or 0)}|{ids_csv}|{csec_csv}{cg_part}|{exp}"
         if csec_ids
-        else f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}|{exp}"
+        else f"local|{actor.role}|{int(actor.user_id)}|insert_questions_to_exam|{int(exam_id)}|{int(created_exam_id or 0)}|{ids_csv}{cg_part}|{exp}"
     )
     expected = hmac.new(_get_undo_hmac_secret(), msg.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(raw_sig, expected):
@@ -1959,12 +1964,16 @@ def _exec_insert_questions_to_exam(
         ids = [int(x) for x in raw_ids if not isinstance(x, bool) and str(x).isdigit() and int(x) > 0]
         raw_csec = up.get("created_section_ids") if isinstance(up.get("created_section_ids"), list) else []
         created_sec_ids = [int(x) for x in raw_csec if not isinstance(x, bool) and str(x).isdigit() and int(x) > 0]
+        raw_cgid = up.get("created_group_id")
+        created_gid = _require_int(raw_cgid, "created_group_id") if raw_cgid not in (None, "", 0) else None
         eid = _require_int(up.get("exam_id") or up.get("created_exam_id"), "exam_id")
         created_eid_raw = up.get("created_exam_id")
         created_eid = _require_int(created_eid_raw, "created_exam_id") if created_eid_raw not in (None, "", 0) else None
 
-        # Verify server-signed HMAC undo token binding actor, exam, created_exam_id, inserted_ids, and created_section_ids
-        _verify_insert_undo_payload(actor, eid, ids, created_eid, up, created_section_ids=created_sec_ids)
+        # Verify server-signed HMAC undo token binding actor, exam, created_exam_id, inserted_ids, created_section_ids, and created_group_id
+        _verify_insert_undo_payload(
+            actor, eid, ids, created_eid, up, created_section_ids=created_sec_ids, created_group_id=created_gid
+        )
 
         exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
         if actor.role == "teacher" and created_eid is not None and int(created_eid) == eid:
@@ -1976,12 +1985,17 @@ def _exec_insert_questions_to_exam(
             ph = ",".join("?" for _ in ids)
             conn.execute(f"DELETE FROM questions WHERE exam_id = ? AND id IN ({ph})", [eid] + ids)
 
+        if created_gid is not None and _table_exists(conn, "exam_question_groups"):
+            conn.execute("DELETE FROM exam_question_groups WHERE id = ? AND exam_id = ?", (created_gid, eid))
+
         removed_sections = 0
         removed_exam = False
         if created_eid is not None and int(created_eid) == eid:
             att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
             rem_q = int(conn.execute("SELECT COUNT(*) FROM questions WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
             if att_cnt == 0 and rem_q == 0:
+                if _table_exists(conn, "exam_question_groups"):
+                    conn.execute("DELETE FROM exam_question_groups WHERE exam_id = ?", (eid,))
                 conn.execute("DELETE FROM exam_sections WHERE exam_id = ?", (eid,))
                 conn.execute("DELETE FROM exams WHERE id = ?", (eid,))
                 removed_exam = True
@@ -2055,7 +2069,9 @@ def _exec_insert_questions_to_exam(
     created_exam_id: Optional[int] = None
     created_section_id: Optional[int] = None
     created_section_ids: List[int] = []
+    created_group_id: Optional[int] = None
     create_spec = p.get("create_exam") if isinstance(p.get("create_exam"), dict) else None
+    passage_spec = p.get("passage_group") if isinstance(p.get("passage_group"), dict) else None
     default_sec_name = "Section A"
 
     try:
@@ -2094,6 +2110,42 @@ def _exec_insert_questions_to_exam(
                     sec_id = int(cur_s.lastrowid)
                     created_section_ids.append(sec_id)
 
+        # Optional atomic comprehension passage / case-study group
+        if passage_spec and str(passage_spec.get("group_name") or "").strip():
+            from cognitara.services.copilot_schemas import normalize_question_group_type
+
+            gname = str(passage_spec.get("group_name") or "").strip()[:140]
+            gtype = normalize_question_group_type(passage_spec.get("group_type") or "comprehension")
+            gcontent = str(passage_spec.get("group_content") or "").strip()[:8000]
+            ginstr = str(passage_spec.get("instruction_text") or "").strip()[:1000]
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS exam_question_groups (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    exam_id INTEGER NOT NULL,
+                    section_id INTEGER NOT NULL,
+                    group_name TEXT NOT NULL,
+                    group_type TEXT DEFAULT 'normal',
+                    group_content TEXT,
+                    group_image TEXT,
+                    instruction_text TEXT,
+                    display_order INTEGER DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            max_gord = int(
+                conn.execute("SELECT COALESCE(MAX(display_order), 0) FROM exam_question_groups WHERE exam_id = ? AND section_id = ?", (eid, sec_id)).fetchone()[0]
+                or 0
+            )
+            cur_g = conn.execute(
+                "INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, instruction_text, display_order) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (eid, sec_id, gname, gtype, gcontent, ginstr, max_gord + 1),
+            )
+            created_group_id = int(cur_g.lastrowid)
+
         # Build case-insensitive map of existing sections so multi-section batches atomically create missing sections
         existing_secs = conn.execute(
             "SELECT id, section_name, section_order FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC",
@@ -2114,6 +2166,7 @@ def _exec_insert_questions_to_exam(
         has_exp = "explanation" in q_cols
         has_sec = "section_id" in q_cols
         has_img = "image_data" in q_cols
+        has_grp = "group_id" in q_cols
 
         inserted_ids: List[int] = []
         for item in prepared_qs:
@@ -2150,6 +2203,9 @@ def _exec_insert_questions_to_exam(
             if has_sec and item_sec_id is not None:
                 cols.append("section_id")
                 vals.append(item_sec_id)
+            if has_grp and created_group_id is not None:
+                cols.append("group_id")
+                vals.append(created_group_id)
             if has_img:
                 cols.append("image_data")
                 vals.append(item["image_data"])
@@ -2175,6 +2231,7 @@ def _exec_insert_questions_to_exam(
         "section_id": sec_id,
         "section_name": default_sec_name,
         "created_section_ids": created_section_ids,
+        "created_group_id": created_group_id,
         "has_explanations": has_explanations,
         "inserted_count": len(inserted_ids),
         "href": href,
@@ -2190,6 +2247,7 @@ def _exec_insert_questions_to_exam(
             created_exam_id,
             created_section_id,
             created_section_ids=created_section_ids,
+            created_group_id=created_group_id,
         ),
         "refresh_hint": "questions",
     }

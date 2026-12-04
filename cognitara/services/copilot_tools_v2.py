@@ -955,6 +955,171 @@ def run_v2_read_tool(
 
         return run_principal_executive_digest(conn)
 
+    if tool_name == "search_question_bank":
+        exams = _get_accessible_exams(conn, actor)
+        if not exams:
+            return {"ok": True, "total_matches": 0, "questions": []}
+        exam_by_id = {int(e["id"]): e for e in exams}
+        exam_filter = params.get("exam_id")
+        if exam_filter not in (None, ""):
+            ex = _resolve_exam_for_actor(conn, actor, exam_id=exam_filter)
+            target_eids = [int(ex["id"])]
+        else:
+            target_eids = list(exam_by_id.keys())
+
+        subj_filter = str(params.get("subject") or "").strip().lower()
+        if subj_filter:
+            target_eids = [
+                eid
+                for eid in target_eids
+                if subj_filter in str(exam_by_id[eid].get("subject_tag") or "").lower()
+                or subj_filter in str(exam_by_id[eid].get("name") or "").lower()
+            ]
+        if not target_eids:
+            return {"ok": True, "total_matches": 0, "questions": []}
+
+        q_str = str(params.get("query") or "").strip().lower()
+        band_filter = str(params.get("difficulty_band") or "").strip().lower()
+        try:
+            limit = max(1, min(25, int(params.get("limit") or 12)))
+        except Exception:
+            limit = 12
+
+        ph = ",".join("?" for _ in target_eids)
+        q_cols = _table_columns(conn, "questions")
+        sec_join = "LEFT JOIN exam_sections es ON es.id = q.section_id" if "section_id" in q_cols and _table_exists(conn, "exam_sections") else ""
+        sec_sel = ", COALESCE(es.section_name, 'Section A') AS section_name" if sec_join else ", 'Section A' AS section_name"
+        exp_sel = ", COALESCE(q.explanation, '') AS explanation" if "explanation" in q_cols else ", '' AS explanation"
+        q_rows = conn.execute(
+            f"SELECT q.id, q.exam_id, q.question, q.option1, q.option2, q.option3, q.option4, q.answer{exp_sel}{sec_sel} "
+            f"FROM questions q {sec_join} WHERE q.exam_id IN ({ph}) ORDER BY q.id DESC LIMIT 400",
+            target_eids,
+        ).fetchall()
+
+        # Compute historical accuracy per question from exam_question_responses (if available)
+        stats_by_qid: Dict[int, Tuple[int, int]] = {}
+        if q_rows and _table_exists(conn, "exam_question_responses"):
+            qids = [int(r["id"]) for r in q_rows]
+            qph = ",".join("?" for _ in qids)
+            stat_rows = conn.execute(
+                f"SELECT question_id, COUNT(*) AS att_cnt, SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS ok_cnt "
+                f"FROM exam_question_responses WHERE question_id IN ({qph}) GROUP BY question_id",
+                qids,
+            ).fetchall()
+            for sr in stat_rows:
+                stats_by_qid[int(sr["question_id"])] = (int(sr["att_cnt"] or 0), int(sr["ok_cnt"] or 0))
+
+        matches: List[Dict[str, Any]] = []
+        for r in q_rows:
+            qid = int(r["id"])
+            eid = int(r["exam_id"])
+            ex = exam_by_id.get(eid) or {}
+            hay = f"{r['question'] or ''} {r['option1'] or ''} {r['option2'] or ''} {r['option3'] or ''} {r['option4'] or ''} {ex.get('name') or ''} {ex.get('subject_tag') or ''}".lower()
+            if q_str and q_str not in hay:
+                continue
+            att_cnt, ok_cnt = stats_by_qid.get(qid, (0, 0))
+            if att_cnt > 0:
+                acc = round((ok_cnt / att_cnt) * 100.0, 1)
+                band = "hard" if acc < 45.0 else ("medium" if acc <= 75.0 else "easy")
+            else:
+                acc = None
+                band = "unrated"
+            if band_filter and band != band_filter:
+                continue
+            matches.append(
+                {
+                    "question_id": qid,
+                    "exam_id": eid,
+                    "exam_name": str(ex.get("name") or f"Exam #{eid}"),
+                    "subject": str(ex.get("subject_tag") or "General"),
+                    "class_name": str(ex.get("class") or ""),
+                    "section": str(r["section_name"] or "Section A"),
+                    "question": str(r["question"] or ""),
+                    "option1": str(r["option1"] or ""),
+                    "option2": str(r["option2"] or ""),
+                    "option3": str(r["option3"] or ""),
+                    "option4": str(r["option4"] or ""),
+                    "answer": str(r["answer"] or ""),
+                    "explanation": str(r["explanation"] or ""),
+                    "attempts_count": att_cnt,
+                    "accuracy_pct": acc,
+                    "difficulty_band": band,
+                }
+            )
+            if len(matches) >= limit:
+                break
+        return {
+            "ok": True,
+            "query": q_str,
+            "difficulty_band": band_filter or "all",
+            "total_matches": len(matches),
+            "questions": matches,
+        }
+
+    if tool_name == "analyze_syllabus_coverage":
+        from cognitara.services.copilot_schemas import compute_syllabus_coverage_matrix
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        raw_topics = params.get("topics") if isinstance(params.get("topics"), list) else []
+        if isinstance(params.get("topics"), str):
+            raw_topics = [t.strip() for t in re.split(r"[,;\n]+", str(params.get("topics"))) if t.strip()]
+        if not raw_topics:
+            raise ValueError("Provide a list of syllabus topics to audit against the exam.")
+        q_cols = _table_columns(conn, "questions")
+        sec_join = "LEFT JOIN exam_sections es ON es.id = q.section_id" if "section_id" in q_cols and _table_exists(conn, "exam_sections") else ""
+        sec_sel = ", COALESCE(es.section_name, '') AS section_name" if sec_join else ", '' AS section_name"
+        q_rows = conn.execute(
+            f"SELECT q.id, q.question, q.option1, q.option2, q.option3, q.option4{sec_sel} FROM questions q {sec_join} WHERE q.exam_id = ?",
+            (eid,),
+        ).fetchall()
+        return compute_syllabus_coverage_matrix(
+            str(ex.get("name") or f"Exam #{eid}"),
+            eid,
+            [str(t) for t in raw_topics],
+            [dict(r) for r in q_rows],
+        )
+
+    if tool_name == "get_grading_scales":
+        if actor.role != "admin":
+            raise PermissionError("Grading scale management requires School Administrator access.")
+        from cognitara.services.copilot_schemas import GRADING_SCALE_PRESETS
+
+        active_id = None
+        if _table_exists(conn, "school_settings") and "active_grading_scheme_id" in _table_columns(conn, "school_settings"):
+            srow = conn.execute("SELECT active_grading_scheme_id FROM school_settings WHERE id = 1").fetchone()
+            if srow and srow["active_grading_scheme_id"]:
+                active_id = int(srow["active_grading_scheme_id"])
+
+        schemes_out: List[Dict[str, Any]] = []
+        active_scheme: Dict[str, Any] = {"id": active_id, "name": "WAEC 9-Point Scale", "description": ""}
+        active_rules: List[Dict[str, Any]] = []
+        if _table_exists(conn, "grading_schemes"):
+            sc_rows = conn.execute("SELECT id, name, description, scheme_type, is_default FROM grading_schemes ORDER BY is_default DESC, id ASC").fetchall()
+            for sc in sc_rows:
+                item = dict(sc)
+                schemes_out.append(item)
+                if active_id is None and int(item.get("is_default") or 0) == 1:
+                    active_id = int(item["id"])
+                if active_id is not None and int(item["id"]) == active_id:
+                    active_scheme = item
+        if active_id is not None and _table_exists(conn, "grading_scheme_rules"):
+            r_rows = conn.execute(
+                "SELECT grade_label, min_percentage, max_percentage, grade_point, remark, badge_color, display_order "
+                "FROM grading_scheme_rules WHERE scheme_id = ? ORDER BY min_percentage DESC",
+                (active_id,),
+            ).fetchall()
+            active_rules = [dict(r) for r in r_rows]
+        if not active_rules:
+            active_rules = list(GRADING_SCALE_PRESETS["waec"]["rules"])
+        return {
+            "ok": True,
+            "active_scheme": active_scheme,
+            "active_rules": active_rules,
+            "schemes": schemes_out,
+            "presets": list(GRADING_SCALE_PRESETS.keys()),
+        }
+
     return None
 
 
@@ -2606,6 +2771,340 @@ def execute_v2_write_action(
             "refresh_hint": "common_entrance",
         }
 
+    if action_type == "create_question_group":
+        from cognitara.services.copilot_schemas import normalize_question_group_type
+
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, undo_payload)
+            gid = _require_int(undo_payload.get("group_id"), "group_id")
+            eid = _require_int(undo_payload.get("exam_id"), "exam_id")
+            _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            prev_links = undo_payload.get("prev_links") if isinstance(undo_payload.get("prev_links"), list) else []
+            q_cols = _table_columns(conn, "questions")
+            if "group_id" in q_cols:
+                for lnk in prev_links[:100]:
+                    qid = _require_int(lnk.get("question_id"), "question_id")
+                    prev_g = lnk.get("prev_group_id")
+                    conn.execute("UPDATE questions SET group_id = ? WHERE id = ? AND exam_id = ?", (prev_g, qid, eid))
+                conn.execute("UPDATE questions SET group_id = NULL WHERE group_id = ? AND exam_id = ?", (gid, eid))
+            if _table_exists(conn, "exam_question_groups"):
+                conn.execute("DELETE FROM exam_question_groups WHERE id = ? AND exam_id = ?", (gid, eid))
+            _write_audit(conn, actor, f"Undid question group #{gid} in exam #{eid}")
+            conn.commit()
+            return {"ok": True, "message": "Removed question group and unlinked its questions.", "refresh_hint": "questions"}
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        ename = str(ex.get("name") or f"Exam #{eid}")
+        sec = None
+        if params.get("section_id"):
+            sid_q = _require_int(params.get("section_id"), "section_id")
+            sec = conn.execute("SELECT id, section_name FROM exam_sections WHERE id = ? AND exam_id = ?", (sid_q, eid)).fetchone()
+        elif params.get("section_name"):
+            sn_q = str(params.get("section_name") or "").strip().lower()
+            secs = conn.execute("SELECT id, section_name FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC", (eid,)).fetchall()
+            sec = next((s for s in secs if str(s["section_name"] or "").strip().lower() == sn_q), None)
+        else:
+            sec = conn.execute("SELECT id, section_name FROM exam_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC LIMIT 1", (eid,)).fetchone()
+        if not sec:
+            raise ValueError(f"Could not find target section inside '{ename}'.")
+        sid = int(sec["id"])
+        sname = str(sec["section_name"] or "Section A")
+
+        gname = str(params.get("group_name") or "").strip()[:140]
+        if not gname:
+            raise ValueError("Provide a group_name for the comprehension passage or question group.")
+        gtype = normalize_question_group_type(params.get("group_type") or "comprehension")
+        gcontent = str(params.get("group_content") or "").strip()[:8000]
+        ginstr = str(params.get("instruction_text") or "").strip()[:1000]
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS exam_question_groups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                exam_id INTEGER NOT NULL,
+                section_id INTEGER NOT NULL,
+                group_name TEXT NOT NULL,
+                group_type TEXT DEFAULT 'normal',
+                group_content TEXT,
+                group_image TEXT,
+                instruction_text TEXT,
+                display_order INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        max_ord = int(
+            conn.execute("SELECT COALESCE(MAX(display_order), 0) FROM exam_question_groups WHERE exam_id = ? AND section_id = ?", (eid, sid)).fetchone()[0]
+            or 0
+        )
+        cur = conn.execute(
+            "INSERT INTO exam_question_groups (exam_id, section_id, group_name, group_type, group_content, instruction_text, display_order) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (eid, sid, gname, gtype, gcontent, ginstr, max_ord + 1),
+        )
+        gid = int(cur.lastrowid)
+
+        raw_qids = params.get("question_ids") if isinstance(params.get("question_ids"), list) else []
+        prev_links: List[Dict[str, Any]] = []
+        linked_cnt = 0
+        if raw_qids and "group_id" in _table_columns(conn, "questions"):
+            for rqid in raw_qids[:100]:
+                qid = _require_int(rqid, "question_id")
+                qrow = conn.execute("SELECT id, group_id FROM questions WHERE id = ? AND exam_id = ?", (qid, eid)).fetchone()
+                if not qrow:
+                    continue
+                prev_links.append({"question_id": qid, "prev_group_id": qrow["group_id"]})
+                conn.execute("UPDATE questions SET group_id = ? WHERE id = ? AND exam_id = ?", (gid, qid, eid))
+                linked_cnt += 1
+
+        _write_audit(conn, actor, f"Created {gtype} group '{gname}' (#{gid}) in '{ename}' (linked {linked_cnt} question(s))")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": ename,
+            "section_id": sid,
+            "section_name": sname,
+            "created_group_id": gid,
+            "group_name": gname,
+            "group_type": gtype,
+            "linked_count": linked_cnt,
+            "message": f"Created {gtype} group '{gname}' in '{ename}' ({sname})" + (f" and linked {linked_cnt} question(s)." if linked_cnt else "."),
+            "undo_payload": sign_copilot_undo_payload(secret, actor, action_type, {"exam_id": eid, "group_id": gid, "prev_links": prev_links}),
+            "refresh_hint": "questions",
+        }
+
+    if action_type == "move_questions_between_sections":
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, undo_payload)
+            eid = _require_int(undo_payload.get("exam_id"), "exam_id")
+            _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            prev_map = undo_payload.get("prev_sections") if isinstance(undo_payload.get("prev_sections"), list) else []
+            restored = 0
+            for item in prev_map[:100]:
+                qid = _require_int(item.get("question_id"), "question_id")
+                prev_sid = _require_int(item.get("prev_section_id"), "prev_section_id")
+                conn.execute("UPDATE questions SET section_id = ? WHERE id = ? AND exam_id = ?", (prev_sid, qid, eid))
+                restored += 1
+            _write_audit(conn, actor, f"Undid moving {restored} question(s) in exam #{eid}")
+            conn.commit()
+            return {"ok": True, "restored_count": restored, "message": f"Moved {restored} question(s) back to their original section(s).", "refresh_hint": "questions"}
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        ename = str(ex.get("name") or f"Exam #{eid}")
+        target_sec = None
+        if params.get("target_section_id"):
+            tsid = _require_int(params.get("target_section_id"), "target_section_id")
+            target_sec = conn.execute("SELECT id, section_name FROM exam_sections WHERE id = ? AND exam_id = ?", (tsid, eid)).fetchone()
+        elif params.get("target_section_name"):
+            tsn = str(params.get("target_section_name") or "").strip().lower()
+            secs = conn.execute("SELECT id, section_name FROM exam_sections WHERE exam_id = ?", (eid,)).fetchall()
+            target_sec = next((s for s in secs if str(s["section_name"] or "").strip().lower() == tsn), None)
+        if not target_sec:
+            raise ValueError(f"Target section not found inside '{ename}'.")
+        dest_sid = int(target_sec["id"])
+        dest_sname = str(target_sec["section_name"] or "Section")
+
+        raw_qids = params.get("question_ids") if isinstance(params.get("question_ids"), list) else []
+        if not raw_qids:
+            raise ValueError("Specify at least one question_id to move.")
+        prev_sections: List[Dict[str, int]] = []
+        moved = 0
+        for rqid in raw_qids[:100]:
+            qid = _require_int(rqid, "question_id")
+            qrow = conn.execute("SELECT id, section_id FROM questions WHERE id = ? AND exam_id = ?", (qid, eid)).fetchone()
+            if not qrow:
+                continue
+            prev_sid = int(qrow["section_id"] or 0)
+            if prev_sid == dest_sid:
+                continue
+            prev_sections.append({"question_id": qid, "prev_section_id": prev_sid})
+            conn.execute("UPDATE questions SET section_id = ? WHERE id = ? AND exam_id = ?", (dest_sid, qid, eid))
+            moved += 1
+        if moved == 0:
+            raise ValueError("No matching questions needed to be moved to that section.")
+
+        _write_audit(conn, actor, f"Moved {moved} question(s) to '{dest_sname}' in '{ename}' (#{eid})")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": ename,
+            "section_id": dest_sid,
+            "section_name": dest_sname,
+            "moved_count": moved,
+            "message": f"Moved {moved} question(s) to '{dest_sname}' in '{ename}'.",
+            "undo_payload": sign_copilot_undo_payload(secret, actor, action_type, {"exam_id": eid, "prev_sections": prev_sections}),
+            "refresh_hint": "questions",
+        }
+
+    if action_type == "delete_exam_questions":
+        from cognitara.services.copilot_memory import consume_undo_snapshot, save_undo_snapshot
+
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, undo_payload)
+            eid = _require_int(undo_payload.get("exam_id"), "exam_id")
+            snap_id = str(undo_payload.get("snapshot_id") or "").strip()
+            ex = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+            snap = consume_undo_snapshot(conn, actor, snap_id, action_type) if snap_id else None
+            rows_to_restore = list(snap.get("rows") or []) if isinstance(snap, dict) else []
+            if not rows_to_restore:
+                raise ValueError("Undo snapshot expired or was already restored.")
+            q_cols = _table_columns(conn, "questions")
+            restored = 0
+            for r in rows_to_restore:
+                if not isinstance(r, dict):
+                    continue
+                cols = [k for k in r.keys() if k in q_cols and k != "id"]
+                vals = [r[k] for k in cols]
+                ph = ",".join("?" for _ in cols)
+                conn.execute(f"INSERT INTO questions ({', '.join(cols)}) VALUES ({ph})", vals)
+                restored += 1
+            _write_audit(conn, actor, f"Restored {restored} deleted question(s) into '{ex['name']}' (#{eid})")
+            conn.commit()
+            return {
+                "ok": True,
+                "exam_id": eid,
+                "exam_name": str(ex.get("name") or ""),
+                "restored_count": restored,
+                "message": f"Restored {restored} deleted question(s) into '{ex['name']}'.",
+                "refresh_hint": "questions",
+            }
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        eid = int(ex["id"])
+        ename = str(ex.get("name") or f"Exam #{eid}")
+        # Builder Check #2: strictly block if ANY attempt (live OR completed) exists!
+        if _table_exists(conn, "scores"):
+            att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+            if att_cnt > 0:
+                raise ValueError(
+                    f"Cannot delete questions from '{ename}' because {att_cnt} student attempt(s) already exist. "
+                    "Duplicate the exam instead to edit a clean copy."
+                )
+
+        raw_qids = params.get("question_ids") if isinstance(params.get("question_ids"), list) else []
+        qids = [_require_int(x, "question_id") for x in raw_qids[:100]]
+        if not qids:
+            raise ValueError("Specify at least one question_id to delete.")
+        ph = ",".join("?" for _ in qids)
+        rows = conn.execute(f"SELECT * FROM questions WHERE exam_id = ? AND id IN ({ph})", [eid] + qids).fetchall()
+        if not rows:
+            raise ValueError(f"None of those question IDs belong to '{ename}'.")
+        snap_rows = [dict(r) for r in rows]
+        del_ids = [int(r["id"]) for r in rows]
+        snap_id = save_undo_snapshot(conn, actor, action_type, {"exam_id": eid, "rows": snap_rows})
+        dph = ",".join("?" for _ in del_ids)
+        conn.execute(f"DELETE FROM questions WHERE exam_id = ? AND id IN ({dph})", [eid] + del_ids)
+        _write_audit(conn, actor, f"Deleted {len(del_ids)} question(s) from un-attempted exam '{ename}' (#{eid})")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": ename,
+            "deleted_count": len(del_ids),
+            "message": f"Deleted {len(del_ids)} question(s) from '{ename}'. You can Undo within 30 minutes.",
+            "undo_payload": sign_copilot_undo_payload(secret, actor, action_type, {"exam_id": eid, "snapshot_id": snap_id, "count": len(del_ids)}),
+            "refresh_hint": "questions",
+        }
+
+    if action_type == "update_grading_scale":
+        if actor.role != "admin":
+            raise PermissionError("Updating grading scales requires School Administrator access.")
+        from cognitara.services.copilot_schemas import GRADING_SCALE_PRESETS, validate_grading_rules_contiguous
+
+        if undo:
+            verify_copilot_undo_payload(secret, actor, action_type, undo_payload)
+            prev_sid = undo_payload.get("prev_active_scheme_id")
+            created_sid = undo_payload.get("created_scheme_id")
+            if prev_sid is not None and _table_exists(conn, "school_settings") and "active_grading_scheme_id" in _table_columns(conn, "school_settings"):
+                conn.execute("UPDATE school_settings SET active_grading_scheme_id = ? WHERE id = 1", (int(prev_sid),))
+            if created_sid is not None and _table_exists(conn, "grading_schemes"):
+                if _table_exists(conn, "grading_scheme_rules"):
+                    conn.execute("DELETE FROM grading_scheme_rules WHERE scheme_id = ?", (int(created_sid),))
+                conn.execute("DELETE FROM grading_schemes WHERE id = ?", (int(created_sid),))
+            _write_audit(conn, actor, f"Undid grading scale update (restored scheme #{prev_sid})")
+            conn.commit()
+            return {"ok": True, "message": "Restored the previous active school grading scale.", "refresh_hint": "settings"}
+
+        preset_key = str(params.get("preset") or "").strip().lower().replace("-", "_")
+        if preset_key:
+            preset = GRADING_SCALE_PRESETS.get(preset_key)
+            if not preset:
+                raise ValueError(f"Unknown grading preset '{preset_key}'. Choose one of: waec, standard_af, igcse.")
+            scheme_name = str(params.get("scheme_name") or preset["name"]).strip()[:100]
+            scheme_desc = str(preset.get("description") or "").strip()[:240]
+            raw_rules = preset["rules"]
+        else:
+            scheme_name = str(params.get("scheme_name") or "Custom Grading Scale").strip()[:100]
+            scheme_desc = str(params.get("description") or "Custom contiguous 0-100 grading scale").strip()[:240]
+            raw_rules = params.get("rules")
+
+        ok_rules, err_msg, clean_rules = validate_grading_rules_contiguous(raw_rules)
+        if not ok_rules:
+            raise ValueError(err_msg)
+
+        prev_active_id = None
+        if _table_exists(conn, "school_settings") and "active_grading_scheme_id" in _table_columns(conn, "school_settings"):
+            srow = conn.execute("SELECT active_grading_scheme_id FROM school_settings WHERE id = 1").fetchone()
+            if srow and srow["active_grading_scheme_id"] is not None:
+                prev_active_id = int(srow["active_grading_scheme_id"])
+
+        created_scheme_id = None
+        target_scheme_id = None
+        if _table_exists(conn, "grading_schemes"):
+            existing = conn.execute(
+                "SELECT id FROM grading_schemes WHERE LOWER(name) = LOWER(?) AND scheme_type = 'school' LIMIT 1",
+                (scheme_name,),
+            ).fetchone()
+            if existing and preset_key:
+                target_scheme_id = int(existing["id"])
+            else:
+                cur_sc = conn.execute(
+                    "INSERT INTO grading_schemes (name, description, scheme_type, is_default) VALUES (?, ?, 'school', 0)",
+                    (scheme_name, scheme_desc),
+                )
+                target_scheme_id = int(cur_sc.lastrowid)
+                created_scheme_id = target_scheme_id
+                if _table_exists(conn, "grading_scheme_rules"):
+                    for r in clean_rules:
+                        conn.execute(
+                            "INSERT INTO grading_scheme_rules (scheme_id, grade_label, min_percentage, max_percentage, grade_point, remark, badge_color, display_order) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (
+                                target_scheme_id,
+                                r["grade_label"],
+                                r["min_percentage"],
+                                r["max_percentage"],
+                                r["grade_point"],
+                                r["remark"],
+                                r["badge_color"],
+                                r["display_order"],
+                            ),
+                        )
+            if _table_exists(conn, "school_settings") and "active_grading_scheme_id" in _table_columns(conn, "school_settings"):
+                conn.execute("UPDATE school_settings SET active_grading_scheme_id = ? WHERE id = 1", (target_scheme_id,))
+
+        _write_audit(conn, actor, f"Updated active school grading scale to '{scheme_name}' (future attempts only)")
+        conn.commit()
+        return {
+            "ok": True,
+            "scheme_id": target_scheme_id,
+            "scheme_name": scheme_name,
+            "tier_count": len(clean_rules),
+            "message": f"Switched active grading scale to '{scheme_name}' ({len(clean_rules)} tiers). Applies to future exam attempts only.",
+            "undo_payload": sign_copilot_undo_payload(
+                secret,
+                actor,
+                action_type,
+                {"prev_active_scheme_id": prev_active_id, "created_scheme_id": created_scheme_id},
+            ),
+            "refresh_hint": "settings",
+        }
+
     return None
 
 
@@ -2914,6 +3413,83 @@ def validate_staged_action_params(
         else:
             details.append(f"Scope: All approved students in {from_cls}")
         details.append(f"Progression: {from_cls} -> {to_cls}")
+
+    elif action_type == "create_question_group":
+        from cognitara.services.copilot_schemas import normalize_question_group_type
+
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
+        p["exam_id"] = int(ex["id"])
+        p["exam_name"] = str(ex["name"])
+        gname = str(p.get("group_name") or "").strip()[:140]
+        if not gname:
+            raise ValueError("Provide a group_name for the comprehension passage or question group.")
+        gtype = normalize_question_group_type(p.get("group_type") or "comprehension")
+        p["group_name"] = gname
+        p["group_type"] = gtype
+        details.extend([f"Exam: {ex['name']}", f"Group: {gname} ({gtype})"])
+        if isinstance(p.get("question_ids"), list) and p["question_ids"]:
+            details.append(f"Link questions: {len(p['question_ids'])}")
+
+    elif action_type == "move_questions_between_sections":
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
+        eid = int(ex["id"])
+        p["exam_id"] = eid
+        p["exam_name"] = str(ex["name"])
+        qids = [_require_int(x, "question_id") for x in (p.get("question_ids") if isinstance(p.get("question_ids"), list) else [])[:100]]
+        if not qids:
+            raise ValueError("Specify at least one question_id to move.")
+        tsec = None
+        if p.get("target_section_id"):
+            tsid = _require_int(p.get("target_section_id"), "target_section_id")
+            tsec = conn.execute("SELECT id, section_name FROM exam_sections WHERE id = ? AND exam_id = ?", (tsid, eid)).fetchone()
+        elif p.get("target_section_name"):
+            tsn = str(p.get("target_section_name") or "").strip().lower()
+            secs = conn.execute("SELECT id, section_name FROM exam_sections WHERE exam_id = ?", (eid,)).fetchall()
+            tsec = next((s for s in secs if str(s["section_name"] or "").strip().lower() == tsn), None)
+        if not tsec:
+            raise ValueError(f"Target section not found inside '{ex['name']}'.")
+        p["target_section_id"] = int(tsec["id"])
+        p["target_section_name"] = str(tsec["section_name"])
+        p["question_ids"] = qids
+        details.extend([f"Exam: {ex['name']}", f"Move {len(qids)} question(s) -> {tsec['section_name']}"])
+
+    elif action_type == "delete_exam_questions":
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
+        eid = int(ex["id"])
+        if _table_exists(conn, "scores"):
+            att_cnt = int(conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0)
+            if att_cnt > 0:
+                raise ValueError(
+                    f"Cannot delete questions from '{ex['name']}' because {att_cnt} student attempt(s) already exist. "
+                    "Duplicate the exam instead to edit a clean copy."
+                )
+        qids = [_require_int(x, "question_id") for x in (p.get("question_ids") if isinstance(p.get("question_ids"), list) else [])[:100]]
+        if not qids:
+            raise ValueError("Specify at least one question_id to delete.")
+        p["exam_id"] = eid
+        p["exam_name"] = str(ex["name"])
+        p["question_ids"] = qids
+        details.extend([f"Exam: {ex['name']}", f"Delete: {len(qids)} question(s) (Undo available for 30 min)"])
+
+    elif action_type == "update_grading_scale":
+        if actor.role != "admin":
+            raise PermissionError("Updating grading scales requires School Administrator access.")
+        from cognitara.services.copilot_schemas import GRADING_SCALE_PRESETS, validate_grading_rules_contiguous
+
+        preset_key = str(p.get("preset") or "").strip().lower().replace("-", "_")
+        if preset_key:
+            preset = GRADING_SCALE_PRESETS.get(preset_key)
+            if not preset:
+                raise ValueError(f"Unknown grading preset '{preset_key}'. Choose one of: waec, standard_af, igcse.")
+            raw_rules = preset["rules"]
+            sname = str(p.get("scheme_name") or preset["name"])
+        else:
+            raw_rules = p.get("rules")
+            sname = str(p.get("scheme_name") or "Custom Grading Scale")
+        ok_r, err_r, clean_r = validate_grading_rules_contiguous(raw_rules)
+        if not ok_r:
+            raise ValueError(err_r)
+        details.extend([f"Scale: {sname} ({len(clean_r)} contiguous tiers)", "Policy: Future attempts only (completed scores preserved)"])
 
     return p, details
 
