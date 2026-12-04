@@ -308,7 +308,7 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
     bucket = str(snapshot.get("time_bucket") or "morning")
     leads = _TIME_GREETINGS.get(bucket) or _TIME_GREETINGS["morning"]
     greeting_lead = leads[rotation_idx % len(leads)]
-    greeting_name = str(snapshot.get("display_name") or ("Administrator" if is_admin else "Teacher")).strip()
+    greeting_name = _scrub_welcome_text(str(snapshot.get("display_name") or "")) or ("Administrator" if is_admin else "Teacher")
 
     page_type = str(snapshot.get("page_type") or "dashboard")
     cur_exam = str(snapshot.get("current_exam_name") or "").strip()
@@ -325,8 +325,8 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
 
     def _add(icon: str, label: str, prompt: str) -> None:
         ic = icon if icon in _ALLOWED_ICON_SET else "spark"
-        lbl = sanitize_copilot_markdown(label)[:46]
-        prm = sanitize_copilot_markdown(prompt)[:160]
+        lbl = _scrub_welcome_text(label)[:46]
+        prm = _scrub_welcome_text(prompt)[:160]
         if not lbl or not prm:
             return
         if not is_admin and (_ADMIN_ONLY_FOLLOWUP_RE.search(lbl) or _ADMIN_ONLY_FOLLOWUP_RE.search(prm)):

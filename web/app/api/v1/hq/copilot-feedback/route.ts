@@ -36,7 +36,8 @@ export async function GET(req: NextRequest) {
     const stParam = ALLOWED_STATUSES.has(statusFilter) ? statusFilter : null;
     const plParam = platformFilter === "online" || platformFilter === "offline" ? platformFilter : null;
     const rsnParam = ALLOWED_REASONS_SET.has(reasonFilter) ? reasonFilter : null;
-    const likeParam = q ? `%${q.toLowerCase()}%` : null;
+    const escapedQ = q.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    const likeParam = escapedQ ? `%${escapedQ}%` : null;
 
     const sql = getSql();
     const [reports, countsRows, reasonRows] = await Promise.all([
@@ -52,11 +53,11 @@ export async function GET(req: NextRequest) {
           AND (${rsnParam}::text IS NULL OR reasons_json ? ${rsnParam})
           AND (
             ${likeParam}::text IS NULL
-            OR LOWER(school_name) LIKE ${likeParam}
-            OR LOWER(actor_name) LIKE ${likeParam}
-            OR LOWER(prompt_text) LIKE ${likeParam}
-            OR LOWER(reply_markdown) LIKE ${likeParam}
-            OR LOWER(comment) LIKE ${likeParam}
+            OR LOWER(school_name) LIKE ${likeParam} ESCAPE '\'
+            OR LOWER(actor_name) LIKE ${likeParam} ESCAPE '\'
+            OR LOWER(prompt_text) LIKE ${likeParam} ESCAPE '\'
+            OR LOWER(reply_markdown) LIKE ${likeParam} ESCAPE '\'
+            OR LOWER(comment) LIKE ${likeParam} ESCAPE '\'
           )
         ORDER BY created_at DESC
         LIMIT 250
@@ -126,7 +127,10 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Invalid feedback report ID." }, { status: 400 });
     }
     const status = String(body?.status || "").trim().toLowerCase();
-    const validStatus = ALLOWED_STATUSES.has(status) ? status : null;
+    if (status && !ALLOWED_STATUSES.has(status)) {
+      return NextResponse.json({ ok: false, message: "Invalid triage status." }, { status: 400 });
+    }
+    const validStatus = status ? status : null;
     const hqNote = body?.hq_note !== undefined ? String(body.hq_note || "").trim().slice(0, 1000) : null;
 
     const sql = getSql();
@@ -174,7 +178,10 @@ export async function DELETE(req: NextRequest) {
     }
 
     const sql = getSql();
-    await sql`DELETE FROM copilot_feedback_reports WHERE id = ${id}::uuid`;
+    const deleted = (await sql`DELETE FROM copilot_feedback_reports WHERE id = ${id}::uuid RETURNING id`) as Array<Record<string, any>>;
+    if (!deleted.length) {
+      return NextResponse.json({ ok: false, message: "Feedback report not found." }, { status: 404 });
+    }
 
     await logDeveloperAudit({
       actorUserId: hq.user.id,

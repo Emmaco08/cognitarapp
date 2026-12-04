@@ -37,7 +37,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "rate_limited", message: "Too many feedback sync requests." }, { status: 429 });
   }
 
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const rawText = await req.text().catch(() => "");
+  if (!rawText || rawText.length > 65536) {
+    return NextResponse.json({ ok: false, message: "Invalid or oversized JSON payload." }, { status: 400 });
+  }
+  let body: Record<string, unknown> | null = null;
+  try {
+    const parsed = JSON.parse(rawText);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      body = parsed as Record<string, unknown>;
+    }
+  } catch {
+    body = null;
+  }
   if (!body) {
     return NextResponse.json({ ok: false, message: "Invalid JSON payload." }, { status: 400 });
   }
@@ -53,22 +65,27 @@ export async function POST(req: NextRequest) {
   try {
     const sql = getSql();
     const rows = (await sql`
-      SELECT l.school_id, s.school_name
+      SELECT l.status, l.school_id, s.school_name
       FROM licenses l
       LEFT JOIN schools s ON s.id = l.school_id
       WHERE l.id = ${verified.licenseId}::uuid
       LIMIT 1
     `) as Array<Record<string, any>>;
-    if (rows.length) {
-      if (rows[0].school_id) schoolId = String(rows[0].school_id);
-      if (rows[0].school_name) schoolName = String(rows[0].school_name);
+    if (!rows.length) {
+      return NextResponse.json({ ok: false, error: "invalid_lease", message: "License not found." }, { status: 403 });
     }
+    const licStatus = String(rows[0].status || "").toLowerCase();
+    if (licStatus === "revoked" || licStatus === "suspended") {
+      return NextResponse.json({ ok: false, error: "license_revoked", message: "License is no longer active." }, { status: 403 });
+    }
+    if (rows[0].school_id) schoolId = String(rows[0].school_id);
+    if (rows[0].school_name) schoolName = String(rows[0].school_name);
   } catch {
-    // Non-fatal: fall back to lease schoolName
+    return NextResponse.json({ ok: false, error: "license_check_failed", message: "Could not verify license status." }, { status: 503 });
   }
 
-  // Bind source_key strictly to the verified licenseId namespace
-  const scopedKey = `offline:${verified.licenseId.slice(0, 12)}:${msgId}:r${rev}`;
+  // Bind source_key strictly to the verified full licenseId namespace
+  const scopedKey = `offline:${verified.licenseId}:${msgId}:r${rev}`;
   const rawFb = String(body.feedback || "").trim().toLowerCase();
   if (rawFb !== "up" && rawFb !== "down" && rawFb !== "") {
     return NextResponse.json({ ok: false, message: "Invalid feedback value." }, { status: 400 });

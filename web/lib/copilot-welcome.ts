@@ -181,15 +181,21 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
   const isAdmin = snapshot.role === "admin";
   const leads = TIME_GREETINGS[snapshot.time_bucket] || TIME_GREETINGS.morning;
   const greetingLead = leads[Math.abs(rotationIdx) % leads.length];
-  const greetingName = snapshot.display_name || (isAdmin ? "Administrator" : "Teacher");
+  const greetingName = scrubWelcomeText(snapshot.display_name || "") || (isAdmin ? "Administrator" : "Teacher");
+
+  const emptyExams = Array.isArray(snapshot.empty_exams) ? snapshot.empty_exams : [];
+  const unreleasedExams = Array.isArray(snapshot.unreleased_exams) ? snapshot.unreleased_exams : [];
+  const activeExamNames = Array.isArray(snapshot.active_exam_names) ? snapshot.active_exam_names : [];
+  const subjects = Array.isArray(snapshot.subjects) ? snapshot.subjects : [];
+  const assignedClasses = Array.isArray(snapshot.assigned_classes) ? snapshot.assigned_classes : [];
 
   const starters: WelcomeStarter[] = [];
   const seen = new Set<string>();
 
   const add = (icon: string, label: string, prompt: string) => {
     const ic: StarterIcon = ALLOWED_ICON_SET.has(icon) ? (icon as StarterIcon) : "spark";
-    const lbl = sanitizeCopilotMarkdown(label).slice(0, 46);
-    const prm = sanitizeCopilotMarkdown(prompt).slice(0, 160);
+    const lbl = scrubWelcomeText(label).slice(0, 46);
+    const prm = scrubWelcomeText(prompt).slice(0, 160);
     if (!lbl || !prm) return;
     if (!isAdmin && (ADMIN_ONLY_STARTER_RE.test(lbl) || ADMIN_ONLY_STARTER_RE.test(prm))) return;
     const key = lbl.toLowerCase();
@@ -198,7 +204,7 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
     starters.push({ icon: ic, label: lbl, prompt: prm });
   };
 
-  const curExam = snapshot.current_exam_name;
+  const curExam = String(snapshot.current_exam_name || "");
   if (snapshot.page_type === "exam_questions" || snapshot.page_type === "questions") {
     const ref = curExam || "this exam";
     add("check", `Audit ${ref.slice(0, 26)}`, `Audit answer keys and formatting in ${ref}`);
@@ -213,8 +219,8 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
   } else if (snapshot.page_type === "results" || snapshot.page_type === "analytics") {
     add("chart", "Hardest exam questions", `Which questions were missed most in ${curExam || "my latest exam"}?`);
     add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings");
-    if (snapshot.unreleased_exams.length) {
-      add("bolt", `Release ${snapshot.unreleased_exams[0].slice(0, 24)} results`, `Release results for ${snapshot.unreleased_exams[0]}`);
+    if (unreleasedExams.length) {
+      add("bolt", `Release ${unreleasedExams[0].slice(0, 24)} results`, `Release results for ${unreleasedExams[0]}`);
     }
     add("spark", "Compare class averages", "Compare class average scores across my exams");
   }
@@ -227,24 +233,24 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
     const n = snapshot.live_attempts_count;
     add("clock", `Monitor ${n} live attempt${n === 1 ? "" : "s"}`, "Check live in-progress exam attempts and any paused students");
   }
-  if (snapshot.empty_exams.length) {
-    const ex0 = snapshot.empty_exams[0];
+  if (emptyExams.length) {
+    const ex0 = emptyExams[0];
     const shortEx = ex0.length <= 22 ? ex0 : `${ex0.slice(0, 19).trimEnd()}...`;
     add("edit", `Add questions to ${shortEx}`, `Generate 5 original multiple-choice questions for ${ex0}`);
   }
-  if (snapshot.unreleased_exams.length) {
-    const exU = snapshot.unreleased_exams[0];
+  if (unreleasedExams.length) {
+    const exU = unreleasedExams[0];
     const shortU = exU.length <= 20 ? exU : `${exU.slice(0, 17).trimEnd()}...`;
     add("bolt", `Release ${shortU} results`, `Release results for ${exU}`);
   }
-  if (snapshot.active_exam_names.length) {
-    const exA = snapshot.active_exam_names[0];
+  if (activeExamNames.length) {
+    const exA = activeExamNames[0];
     const shortA = exA.length <= 22 ? exA : `${exA.slice(0, 19).trimEnd()}...`;
     add("shield", `Check ${shortA} status`, `Summarize live attempts and results for ${exA}`);
   }
 
-  const subj = snapshot.subjects[0] || "";
-  const cls = snapshot.assigned_classes[0] || "";
+  const subj = subjects[0] || "";
+  const cls = assignedClasses[0] || "";
   if (subj && cls) {
     add("spark", `Draft ${cls} ${subj} quiz`, `Generate 5 multiple-choice questions on ${subj} for ${cls}`);
   } else if (subj) {
@@ -416,7 +422,7 @@ export async function generateWelcomeFromSnapshot(params: {
   snapshot: WelcomeSnapshot;
   pool: AiProviderSpec[];
   forceRefresh?: boolean;
-  allowAi?: boolean;
+  allowAi?: boolean | (() => boolean);
 }): Promise<WelcomePayload> {
   const now = Date.now();
   if (_welcomeCache.size > 500) {
@@ -455,7 +461,8 @@ export async function generateWelcomeFromSnapshot(params: {
 
   let result = fallback;
   _lastRefreshAt.set(params.actorKey, now);
-  if (params.allowAi !== false && params.pool.length) {
+  const aiAllowed = typeof params.allowAi === "function" ? params.allowAi() : params.allowAi !== false;
+  if (aiAllowed && params.pool.length) {
     const rawAi = await callWelcomeAiWithWaterfall(params.pool, params.snapshot).catch(() => null);
     if (rawAi && (rawAi.greeting_lead || rawAi.starters)) {
       result = sanitizeAiWelcome(rawAi, params.snapshot, fallback);

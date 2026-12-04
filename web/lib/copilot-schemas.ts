@@ -693,7 +693,7 @@ function finishResponseDeclaration(): Record<string, unknown> {
   return {
     name: "finish_response",
     description:
-      "Deliver the final polished response to the user with clean Markdown, a concise descriptive 3-6 word chat title, and strictly 1 or 2 genuinely contextual follow-ups in Gemini's exact 2 modes ('cards' with 2 next explorations, or 'yes_no' with 1 closing question and 1 short affirmative pill).",
+      "Deliver the final polished response to the user (call this IMMEDIATELY without school read tools for greetings, casual chat, or general-knowledge questions, OR after completing any needed data lookup/stage_action). Includes clean Markdown, a concise 3-6 word chat title, and strictly 1 or 2 genuinely contextual follow-ups ('cards' with 2 next explorations, 'yes_no' with 1 closing question + 1 short affirmative pill, or 'none').",
     parameters: {
       type: "object",
       properties: {
@@ -827,7 +827,13 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/data:[a-zA-Z0-9/+.-]+;base64,[A-Za-z0-9+/=\s]{16,}/gi, "[attachment-redacted]"],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, "Bearer [redacted]"],
   [/\b(?:sk-or-v1-|sk-|gsk_|nvapi-|AIza)[A-Za-z0-9._-]{8,}/g, "[key-redacted]"],
+  [/\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{12,}/g, "[key-redacted]"],
+  [/\bct_[A-Za-z0-9_-]{20,}\b/g, "[token-redacted]"],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/g, "[jwt-redacted]"],
   [/\b(password|passwd|pwd|secret|api_key|token)\s*[:=]\s*['"]?[^\s'",;]{4,}['"]?/gi, "$1=[redacted]"],
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email-redacted]"],
+  [/<(?:script|iframe|style|object|embed)\b[^>]*>[\s\S]*?<\/(?:script|iframe|style|object|embed)>/gi, ""],
+  [/<\/?(?:script|iframe|style|object|embed)\b[^>]*>/gi, ""],
 ];
 
 function cleanFollowupLabel(raw: string, maxLen = 84): string {
@@ -1168,10 +1174,16 @@ export function resolveTargetExamFromContext(params: {
   const ctx = params.pageContext || {};
   const peid = Number(ctx.exam_id);
   if (Number.isInteger(peid) && byId.has(peid)) {
-    const res = pickExamResult(byId.get(peid)!);
+    const examObj = byId.get(peid)!;
+    const res = pickExamResult(examObj);
     const psid = Number(ctx.section_id);
-    if (Number.isInteger(psid) && psid > 0) res.section_id = psid;
-    if (ctx.section_name) res.section_name = String(ctx.section_name).trim();
+    if (Number.isInteger(psid) && psid > 0 && Array.isArray(examObj.sections)) {
+      const ownedSec = examObj.sections.find((s) => Number(s.id) === psid);
+      if (ownedSec) {
+        res.section_id = Number(ownedSec.id);
+        res.section_name = String(ownedSec.name || res.section_name || "Section A").trim();
+      }
+    }
     return res;
   }
 

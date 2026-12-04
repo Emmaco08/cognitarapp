@@ -117,7 +117,7 @@
   }
 
   function icoSvg(name, cls) {
-    var key = ICONS[name] ? name : "spark";
+    var key = Object.prototype.hasOwnProperty.call(ICONS, name) ? name : "spark";
     return (
       '<svg class="ct-cop-ico' +
       (cls ? " " + cls : "") +

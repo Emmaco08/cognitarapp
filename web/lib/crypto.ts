@@ -196,15 +196,30 @@ export function verifyLicenseLeaseEnvelope(rawB64: string): {
     if (!crypto.verify(null, msg, pub, sig)) {
       return { valid: false };
     }
-    const expiresAt = env.payload.expires_at ? Date.parse(String(env.payload.expires_at)) : null;
-    if (expiresAt && Number.isFinite(expiresAt) && Date.now() > expiresAt + 7 * 86400 * 1000) {
+    // Reject signed revocation tombstones (same Ed25519 key, must never authenticate as a lease)
+    if (env.payload.tombstone_id || env.payload.revoked_at) {
       return { valid: false };
+    }
+    // Require lease-specific fields
+    const licenseKey = String(env.payload.license_key || "").trim();
+    const hwidHash = String(env.payload.hwid_hash || "").trim();
+    const issuedAt = String(env.payload.issued_at || "").trim();
+    const leaseSeconds = Number(env.payload.lease_seconds || 0);
+    if (!licenseKey || !hwidHash || !issuedAt || !Number.isFinite(leaseSeconds) || leaseSeconds <= 0) {
+      return { valid: false };
+    }
+    const rawExpires = env.payload.expires_at;
+    if (rawExpires !== null && rawExpires !== undefined && rawExpires !== "") {
+      const expiresAt = Date.parse(String(rawExpires));
+      if (!Number.isFinite(expiresAt) || Date.now() > expiresAt + 7 * 86400 * 1000) {
+        return { valid: false };
+      }
     }
     return {
       valid: true,
       licenseId: String(env.payload.license_id || ""),
       schoolName: String(env.payload.school_name || ""),
-      hwidHash: String(env.payload.hwid_hash || ""),
+      hwidHash,
       planTier: String(env.payload.plan_tier || ""),
     };
   } catch {

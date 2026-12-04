@@ -799,9 +799,9 @@ def enqueue_feedback_outbox(
     payload = {
         "source_key": source_key,
         "platform": "offline",
-        "school_name": school_name,
+        "school_name": sanitize_feedback_text(str(school_name or ""), max_len=120),
         "actor_role": actor.role,
-        "actor_name": str(actor.display_name or actor.username or actor.role).strip()[:80],
+        "actor_name": sanitize_feedback_text(str(actor.display_name or actor.username or actor.role), max_len=80),
         "thread_id": str(row["thread_id"] or ""),
         "message_id": mid,
         "message_revision": revision,

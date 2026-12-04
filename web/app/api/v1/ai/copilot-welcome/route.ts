@@ -70,7 +70,6 @@ export async function GET(req: NextRequest) {
 
   const actorKey = `portal:${actor.schoolId}:${actor.role}:${actor.localId}`;
   const ip = getClientIp(req);
-  const rl = checkRateLimit(`welcome:${actorKey}:${ip}`, 12, 60 * 60 * 1000);
 
   const [snapshot, settings, byok] = await Promise.all([
     collectPortalWelcomeSnapshot({ actor, localHour, pageType, examId }),
@@ -84,7 +83,7 @@ export async function GET(req: NextRequest) {
     snapshot,
     pool,
     forceRefresh,
-    allowAi: rl.allowed,
+    allowAi: () => checkRateLimit(`welcome:${actorKey}:${ip}`, 12, 60 * 60 * 1000).allowed,
   });
   return NextResponse.json(payload, { status: 200 });
 }
@@ -108,15 +107,23 @@ export async function POST(req: NextRequest) {
   let schoolId: string | null = null;
   try {
     const sql = getSql();
-    const rows = await sql`SELECT school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`;
-    if (rows.length && rows[0].school_id) schoolId = String(rows[0].school_id);
+    const rows = (await sql`SELECT status, school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`) as Array<Record<string, any>>;
+    if (!rows.length) {
+      return NextResponse.json({ ok: false, error: "invalid_lease", message: "License not found." }, { status: 403 });
+    }
+    const licStatus = String(rows[0].status || "").toLowerCase();
+    if (licStatus === "revoked" || licStatus === "suspended") {
+      return NextResponse.json({ ok: false, error: "license_revoked", message: "License is no longer active." }, { status: 403 });
+    }
+    if (rows[0].school_id) schoolId = String(rows[0].school_id);
   } catch {
-    // ignore
+    return NextResponse.json({ ok: false, error: "license_check_failed", message: "Could not verify license status." }, { status: 503 });
   }
 
-  const actorKey = `lease:${verified.licenseId}:${snapshot.role}:${snapshot.display_name.slice(0, 24)}`;
+  // Strictly scope quota & cooldown key to server-verified licenseId (never client-controlled display_name)
   const ip = getClientIp(req);
-  const rl = checkRateLimit(`welcome:${actorKey}:${ip}`, 12, 60 * 60 * 1000);
+  const quotaKey = `welcome:lease:${verified.licenseId}:${ip}`;
+  const actorKey = `lease:${verified.licenseId}:${snapshot.role}`;
   const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(schoolId)]);
   const pool = buildProviderPoolFromSettings(settings, byok);
 
@@ -125,7 +132,7 @@ export async function POST(req: NextRequest) {
     snapshot,
     pool,
     forceRefresh: Boolean(body?.force_refresh),
-    allowAi: rl.allowed,
+    allowAi: () => checkRateLimit(quotaKey, 24, 60 * 60 * 1000).allowed,
   });
   return NextResponse.json(payload, { status: 200 });
 }

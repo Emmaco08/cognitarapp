@@ -809,3 +809,38 @@ def test_school_admin_has_no_feedback_report_route():
     rules = [str(r.rule) for r in app.url_map.iter_rules()]
     assert not any("feedback/report" in r or "admin/copilot-feedback" in r for r in rules)
 
+
+def test_security_hardening_feedback_redacts_emails_tokens_html_and_target_exam_blocks_unverified_ids():
+    from cognitara.services.copilot_schemas import resolve_target_exam_from_context, sanitize_feedback_text
+    from cognitara.services.ai_agent_copilot import _match_target_exam_from_message
+
+    scrubbed = sanitize_feedback_text(
+        "Contact teacher@school.edu.ng with sk_live_1234567890abcdef and ct_abcdefghijklmnopqrstuvwxyz0123 and <script>alert(1)</script> ok"
+    )
+    assert "teacher@school.edu.ng" not in scrubbed
+    assert "[email-redacted]" in scrubbed
+    assert "sk_live_" not in scrubbed
+    assert "ct_abcdefgh" not in scrubbed
+    assert "<script" not in scrubbed.lower()
+
+    # Empty accessible_exams MUST NOT fall back to client-supplied page_context.exam_id
+    res_empty = _match_target_exam_from_message(
+        message="add these questions",
+        actor_profile={"accessible_exams": []},
+        page_context={"exam_id": 999, "exam_name": "Admin Secret Exam", "section_id": 888},
+    )
+    assert res_empty["exam_id"] is None
+    assert res_empty["section_id"] is None
+
+    # Foreign section_id in page_context MUST NOT override exam's real sections
+    res_foreign_sec = resolve_target_exam_from_context(
+        prompt="add this question",
+        history=[],
+        accessible_exams=[{"id": 10, "name": "Chem Quiz", "sections": [{"id": 101, "name": "Section A"}]}],
+        page_context={"exam_id": 10, "section_id": 99999, "section_name": "Admin Section"},
+    )
+    assert res_foreign_sec["exam_id"] == 10
+    assert res_foreign_sec["section_id"] == 101
+    assert res_foreign_sec["section_name"] == "Section A"
+
+

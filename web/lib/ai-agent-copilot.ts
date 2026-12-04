@@ -465,7 +465,7 @@ function matchPortalTargetExam(
         mode: "existing",
         exam_id: Number(exactId.id) || null,
         exam_name: String(exactId.name || ""),
-        section_id: Number(secMatch.id) || ctxSecId,
+        section_id: Number(secMatch.id) || null,
         section_name: String(secMatch.name || "Section A"),
         requested_new_name: "",
       };
@@ -485,7 +485,7 @@ function matchPortalTargetExam(
       if (matchEx && Array.isArray(matchEx.sections)) {
         const secMatch = matchEx.sections.find((s: any) => Number(s.id) === ctxSecId);
         if (secMatch) {
-          resolved.section_id = Number(secMatch.id) || ctxSecId;
+          resolved.section_id = Number(secMatch.id) || null;
           resolved.section_name = String(secMatch.name || "Section A");
         }
       }
@@ -511,9 +511,9 @@ function matchPortalTargetExam(
   }
   return {
     mode: "unspecified",
-    exam_id: pageContext.exam_id ? Number(pageContext.exam_id) : null,
-    exam_name: String(pageContext.exam_name || ""),
-    section_id: ctxSecId,
+    exam_id: null,
+    exam_name: "",
+    section_id: null,
     section_name: "Section A",
     requested_new_name: "",
   };
@@ -1055,7 +1055,7 @@ export async function* runPortalAgentCopilot(params: {
       ? "none"
       : forceRequiredNext
         ? "required"
-        : "auto";
+        : "required";
     forceRequiredNext = false;
 
     let llmOut: Awaited<ReturnType<typeof runSingleAgentStepWithWaterfall>>;
@@ -1301,7 +1301,7 @@ export async function* runPortalAgentCopilot(params: {
         const finalReply = enforceRbacRefusalReply(params.actor.role, rawReply, deniedAttempts, stagedActions);
         const closingQ = sanitizeCopilotMarkdown(String(finishCallArgs.closing_question || "")).slice(0, 180);
         const rawFMode = String(finishCallArgs.followup_mode || "").trim().toLowerCase();
-        const thTitle = sanitizeCopilotMarkdown(String(finishCallArgs.thread_title || "")).slice(0, 72);
+        const thTitle = normalizeThreadTitle(String(finishCallArgs.thread_title || ""), cleanMsg);
         const ctxHint =
           deniedAttempts.length && !stagedActions.length
             ? "rbac_refusal"
@@ -1416,7 +1416,7 @@ export async function* runPortalAgentCopilot(params: {
           reply_markdown: guardedReply,
           closing_question: fup.closing_question,
           followup_mode: fup.followup_mode,
-          thread_title: sanitizeCopilotMarkdown(step.thread_title || "").slice(0, 72),
+          thread_title: normalizeThreadTitle(step.thread_title || "", cleanMsg),
           tool_trace: toolTrace,
           question_patch: null,
           proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
@@ -1451,6 +1451,7 @@ export async function* runPortalAgentCopilot(params: {
       reply_markdown: safeReply,
       closing_question: safeFup.closing_question,
       followup_mode: safeFup.followup_mode,
+      thread_title: normalizeThreadTitle("", cleanMsg),
       tool_trace: toolTrace,
       question_patch: null,
       proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),

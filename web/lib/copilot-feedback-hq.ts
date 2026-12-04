@@ -89,7 +89,7 @@ export function sanitizeFeedbackReportInput(input: FeedbackReportInput): Sanitiz
   const cleanReasons: string[] = [];
   if (feedback === "down" && Array.isArray(input.reasons)) {
     const seen = new Set<string>();
-    for (const r of input.reasons) {
+    for (const r of input.reasons.slice(0, 20)) {
       const rk = String(r || "").trim().toLowerCase();
       if (ALLOWED_REASONS_SET.has(rk) && !seen.has(rk)) {
         seen.add(rk);
@@ -103,10 +103,11 @@ export function sanitizeFeedbackReportInput(input: FeedbackReportInput): Sanitiz
     for (const item of input.toolTrace.slice(0, 12)) {
       if (item && typeof item === "object") {
         const o = item as Record<string, unknown>;
-        const tool = String(o.tool || o.name || "").trim().slice(0, 48);
+        const tool = String(o.tool || o.name || "").trim().replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 48);
         if (tool) compactTrace.push({ tool, ok: o.ok !== false });
       } else if (typeof item === "string" && item.trim()) {
-        compactTrace.push({ tool: item.trim().slice(0, 48), ok: true });
+        const tool = item.trim().replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 48);
+        if (tool) compactTrace.push({ tool, ok: true });
       }
     }
   }
@@ -126,8 +127,8 @@ export function sanitizeFeedbackReportInput(input: FeedbackReportInput): Sanitiz
     licenseId: cleanUuidOrNull(input.licenseId),
     actorRole,
     actorName: sanitizeFeedbackText(String(input.actorName || actorRole), 80),
-    threadId: String(input.threadId || "").trim().slice(0, 64),
-    messageId: String(input.messageId || "").trim().slice(0, 64),
+    threadId: String(input.threadId || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64),
+    messageId: String(input.messageId || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64),
     messageRevision: revNum,
     feedback,
     action,

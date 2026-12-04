@@ -617,6 +617,91 @@ async function runTask4Tests(
     // HQ feedback inbox rejects unauthenticated caller -> 403
     const rNoHq = await hqFeedbackGet(new NextRequest("https://cognitara.net/api/v1/hq/copilot-feedback"));
     assert.equal(rNoHq.status, 403);
+
+    // Email, Paystack/session/JWT tokens, and script tags are scrubbed
+    const scrubbed = sanitizeFeedbackText(
+      "Email admin@school.edu.ng key sk_live_1234567890abcdef tok ct_abcdefghijklmnopqrstuvwxyz0123 <script>alert(1)</script>"
+    );
+    assert.ok(!scrubbed.includes("admin@school.edu.ng"));
+    assert.ok(scrubbed.includes("[email-redacted]"));
+    assert.ok(!scrubbed.includes("sk_live_"));
+    assert.ok(!scrubbed.includes("ct_abcdefgh"));
+    assert.ok(!scrubbed.toLowerCase().includes("<script"));
+
+    // Foreign section_id in pageContext is rejected when not owned by target exam
+    const foreignSec = resolveTargetExamFromContext({
+      prompt: "add these questions",
+      history: [],
+      accessibleExams: [{ id: 10, name: "Chem Quiz", sections: [{ id: 101, name: "Section A" }] }],
+      pageContext: { exam_id: 10, section_id: 99999, section_name: "Admin Section" },
+    });
+    assert.equal(foreignSec.exam_id, 10);
+    assert.equal(foreignSec.section_id, 101);
+    assert.equal(foreignSec.section_name, "Section A");
+
+    // Signed revocation tombstone MUST NEVER pass verifyLicenseLeaseEnvelope (hermetic ephemeral Ed25519 keypair)
+    const nodeCrypto = await import("node:crypto");
+    const cryptoMod = await import("../lib/crypto");
+    const prevKey = process.env.COGNITARA_ED25519_PRIVATE_KEY_B64;
+    try {
+      const { privateKey } = nodeCrypto.generateKeyPairSync("ed25519");
+      const pkcs8 = privateKey.export({ format: "der", type: "pkcs8" }) as Buffer;
+      process.env.COGNITARA_ED25519_PRIVATE_KEY_B64 = pkcs8.toString("base64");
+      const tomb = cryptoMod.signRevocationTombstone({
+        licenseId: "11111111-2222-3333-4444-555555555555",
+        reasonCode: "revoked_by_hq",
+        reasonDetail: "Test revocation",
+      });
+      const forgedB64 = Buffer.from(
+        JSON.stringify({ payload: tomb.tombstone, ed25519_sig: tomb.ed25519_sig }),
+        "utf8"
+      ).toString("base64url");
+      assert.equal(cryptoMod.verifyLicenseLeaseEnvelope(forgedB64).valid, false);
+
+      // Genuine signed annual AND lifetime leases MUST pass verifyLicenseLeaseEnvelope
+      const nowIso = new Date().toISOString();
+      const futureIso = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+      const annualLease = cryptoMod.signLicenseLease({
+        licenseId: "11111111-2222-3333-4444-555555555555",
+        licenseKey: "CGNT-TEST-2026-9999-AAAA",
+        hwidHash: "abc123hwidhash",
+        schoolName: "Horizon Academy",
+        planTier: "annual",
+        planSlug: "annual",
+        planName: "Annual Plan",
+        issuedAtIso: nowIso,
+        expiresAtIso: futureIso,
+        paidDurationSeconds: 365 * 86400,
+        leaseSeconds: 86400,
+      });
+      const okAnnual = cryptoMod.verifyLicenseLeaseEnvelope(
+        Buffer.from(JSON.stringify(annualLease), "utf8").toString("base64url")
+      );
+      assert.equal(okAnnual.valid, true);
+      assert.equal(okAnnual.licenseId, "11111111-2222-3333-4444-555555555555");
+
+      const lifetimeLease = cryptoMod.signLicenseLease({
+        licenseId: "22222222-3333-4444-5555-666666666666",
+        licenseKey: "CGNT-LIFE-2026-9999-BBBB",
+        hwidHash: "def456hwidhash",
+        schoolName: "Lifetime School",
+        planTier: "lifetime",
+        planSlug: "lifetime",
+        planName: "Lifetime Plan",
+        issuedAtIso: nowIso,
+        expiresAtIso: null,
+        paidDurationSeconds: null,
+        leaseSeconds: 86400 * 30,
+      });
+      const okLifetime = cryptoMod.verifyLicenseLeaseEnvelope(
+        Buffer.from(JSON.stringify(lifetimeLease), "utf8").toString("base64url")
+      );
+      assert.equal(okLifetime.valid, true);
+      assert.equal(okLifetime.licenseId, "22222222-3333-4444-5555-666666666666");
+    } finally {
+      if (prevKey === undefined) delete process.env.COGNITARA_ED25519_PRIVATE_KEY_B64;
+      else process.env.COGNITARA_ED25519_PRIVATE_KEY_B64 = prevKey;
+    }
   });
 }
 

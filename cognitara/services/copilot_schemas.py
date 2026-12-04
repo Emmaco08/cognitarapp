@@ -679,9 +679,10 @@ def _finish_response_schema() -> Dict[str, Any]:
     return {
         "name": "finish_response",
         "description": (
-            "Deliver the final polished response to the user with clean Markdown, a concise descriptive 3-6 word chat title, "
-            "and strictly 1 or 2 genuinely contextual follow-ups in Gemini's exact 2 modes ('cards' with 2 next explorations, "
-            "or 'yes_no' with 1 closing question and 1 short affirmative pill)."
+            "Deliver the final polished response to the user (call this IMMEDIATELY without school read tools for greetings, casual chat, "
+            "or general-knowledge questions, OR after completing any needed data lookup/stage_action). Includes clean Markdown, "
+            "a concise descriptive 3-6 word chat title, and strictly 1 or 2 genuinely contextual follow-ups in Gemini's exact 2 modes "
+            "('cards' with 2 next explorations, 'yes_no' with 1 closing question + 1 short affirmative pill, or 'none')."
         ),
         "parameters": {
             "type": "object",
@@ -843,7 +844,13 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern, str], ...] = (
     (re.compile(r"data:[a-zA-Z0-9/+.-]+;base64,[A-Za-z0-9+/=\s]{16,}", re.IGNORECASE), "[attachment-redacted]"),
     (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}", re.IGNORECASE), "Bearer [redacted]"),
     (re.compile(r"\b(?:sk-or-v1-|sk-|gsk_|nvapi-|AIza)[A-Za-z0-9._-]{8,}"), "[key-redacted]"),
+    (re.compile(r"\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{12,}"), "[key-redacted]"),
+    (re.compile(r"\bct_[A-Za-z0-9_-]{20,}\b"), "[token-redacted]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b"), "[jwt-redacted]"),
     (re.compile(r"\b(password|passwd|pwd|secret|api_key|token)\s*[:=]\s*['\"]?[^\s'\",;]{4,}['\"]?", re.IGNORECASE), r"\1=[redacted]"),
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[email-redacted]"),
+    (re.compile(r"<(?:script|iframe|style|object|embed)\b[^>]*>[\s\S]*?</(?:script|iframe|style|object|embed)>", re.IGNORECASE), ""),
+    (re.compile(r"</?(?:script|iframe|style|object|embed)\b[^>]*>", re.IGNORECASE), ""),
 )
 
 
@@ -1187,11 +1194,15 @@ def resolve_target_exam_from_context(
         try:
             peid = int(ctx["exam_id"])
             if peid in by_id:
-                res = _pick_exam_result(by_id[peid])
+                exam_obj = by_id[peid]
+                res = _pick_exam_result(exam_obj)
                 if ctx.get("section_id") is not None:
-                    res["section_id"] = int(ctx["section_id"])
-                if ctx.get("section_name"):
-                    res["section_name"] = str(ctx["section_name"]).strip()
+                    psid = int(ctx["section_id"])
+                    secs = exam_obj.get("sections") or []
+                    owned = next((s for s in secs if int(s.get("id") or 0) == psid), None)
+                    if owned:
+                        res["section_id"] = int(owned["id"])
+                        res["section_name"] = str(owned.get("name") or res["section_name"] or "Section A").strip()
                 return res
         except (TypeError, ValueError):
             pass
