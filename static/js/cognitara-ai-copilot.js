@@ -1288,7 +1288,13 @@
       return;
     }
     el.hidden = false;
-    var cats = ["general", "grading", "formatting", "curriculum", "workflow"];
+    var cats = [
+      { value: "general", label: "General" },
+      { value: "question_style", label: "Question style" },
+      { value: "exam_defaults", label: "Exam defaults" },
+      { value: "tone", label: "Tone" },
+      { value: "curriculum", label: "Curriculum" },
+    ];
     var listHtml = "";
     if (state.memLoading && !state.memories.length) {
       listHtml = '<div class="ct-cop-hist__empty">Loading saved preferences...</div>';
@@ -1301,7 +1307,7 @@
           return (
             '<div class="ct-cop-mem-item">' +
             '  <div class="ct-cop-mem-item__main">' +
-            '    <span class="ct-cop-mem-cat">' + escHtml(m.category || "general") + "</span>" +
+            '    <span class="ct-cop-mem-cat">' + escHtml(String(m.category || "general").replace(/_/g, " ")) + "</span>" +
             '    <span class="ct-cop-mem-item__txt">' + escHtml(m.content || "") + "</span>" +
             "  </div>" +
             '  <button type="button" class="ct-cop-mem-item__del" data-cop-act="del-mem" data-mid="' + escHtml(m.id) + '" aria-label="Delete memory">Remove</button>' +
@@ -1325,9 +1331,9 @@
       "  </label>" +
       '  <div class="ct-cop-mem-form">' +
       '    <div class="ct-cop-mem-form__row">' +
-      '      <select class="ct-cop-formcard__input" data-cop-mem-cat="1" style="max-width:130px" aria-label="Memory category">' +
+      '      <select class="ct-cop-formcard__input" data-cop-mem-cat="1" style="max-width:142px" aria-label="Memory category">' +
       cats.map(function (c) {
-        return '<option value="' + c + '"' + (state.memDraftCat === c ? " selected" : "") + ">" + c.charAt(0).toUpperCase() + c.slice(1) + "</option>";
+        return '<option value="' + c.value + '"' + (state.memDraftCat === c.value ? " selected" : "") + ">" + c.label + "</option>";
       }).join("") +
       "      </select>" +
       '      <input type="text" id="ctCopMemInput" class="ct-cop-formcard__input" data-cop-mem-input="1" maxlength="200" placeholder="e.g. Never add explanations unless I ask" value="' + escHtml(state.memDraftText || "") + '" aria-label="New memory preference" />' +
@@ -3185,7 +3191,7 @@
     var card = turn && turn.input_card;
     if (!card || turn.historical) return;
     var vals = turn.inputValues || {};
-    var params = Object.assign({}, card.preset_params || {});
+    var params = Object.assign({}, card.hidden_params || {}, card.preset_params || {});
     if (!isUndo) {
       var missing = [];
       (card.fields || []).forEach(function (f) {

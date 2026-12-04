@@ -32,6 +32,7 @@ export interface InputCardPayload {
   subtitle?: string;
   submit_label: string;
   fields: InputCardField[];
+  preset_params?: Record<string, unknown>;
   hidden_params?: Record<string, unknown>;
 }
 
@@ -164,7 +165,7 @@ export async function buildPortalInputCardForAction(
         { name: "section_name", label: "Current Section", type: "text", required: true, value: String(p.section_name || ws.active_section_name || "Section A").trim() },
         { name: "new_name", label: "New Section Name", type: "text", required: true, value: String(p.new_name || "").trim(), placeholder: "e.g. Math Blitz" },
       ],
-      hidden_params: p.exam_id ? { exam_id: p.exam_id } : undefined,
+      preset_params: p.exam_id ? { exam_id: p.exam_id } : undefined,
     };
   }
   if (actionType === "add_exam_section") {
@@ -178,7 +179,7 @@ export async function buildPortalInputCardForAction(
         { name: "exam_name", label: "Exam Name", type: "text", required: true, value: exName, placeholder: "e.g. Cognitara" },
         { name: "section_name", label: "New Section Name", type: "text", required: true, value: String(p.section_name || "").trim(), placeholder: "e.g. Section B" },
       ],
-      hidden_params: p.exam_id ? { exam_id: p.exam_id } : undefined,
+      preset_params: p.exam_id ? { exam_id: p.exam_id } : undefined,
     };
   }
   if (actionType === "duplicate_exam") {

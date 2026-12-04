@@ -562,8 +562,9 @@ async function runTask4Tests(
     assert.equal(doneUpload.question_patch?.target_section_id, 300042);
     assert.ok(!String(doneUpload.reply_markdown || "").toLowerCase().includes("or create a new exam"));
     assert.ok(String(doneUpload.reply_markdown || "").toLowerCase().includes("cognitara"));
-    assert.ok(doneUpload.followup_mode === "cards" || doneUpload.followup_mode === "yes_no");
-    assert.ok(doneUpload.followups.length >= 1 && doneUpload.followups.length <= 2);
+    // v2.16.0: suppress follow-ups while the extracted question review card is pending confirmation
+    assert.equal(doneUpload.followup_mode, "none");
+    assert.equal(doneUpload.followups.length, 0);
   });
 
   await check("v2.15.0 Task 4 HQ feedback sanitizer + Ed25519 ingest 401 + HQ-only 403", async () => {

@@ -383,9 +383,9 @@ def test_create_exam_returns_created_ids_and_upload_targets_it_from_history(tmp_
     assert patch["target_section_id"] == res["created_section_id"]
     assert "or create a new exam" not in done["reply_markdown"].lower()
     assert "cognitara" in done["reply_markdown"].lower()
-    assert done["followup_mode"] in ("cards", "yes_no")
-    assert 1 <= len(done["followups"]) <= 2
-    assert all("daily briefing" not in (f["label"] if isinstance(f, dict) else str(f)).lower() for f in done["followups"])
+    # v2.16.0: suppress follow-ups while the extracted question review card is pending confirmation
+    assert done["followup_mode"] == "none"
+    assert done["followups"] == []
     conn.close()
 
 

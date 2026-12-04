@@ -2889,7 +2889,12 @@ export function GlobalCopilotDrawer() {
       if (!isUndo && turn.inputCardState === "running") return;
       if (isUndo && !turn.inputCardUndo) return;
 
-      const params: Record<string, unknown> = { ...(card.preset_params || {}) };
+      const cardRec = card as unknown as Record<string, unknown>;
+      const hiddenP =
+        cardRec.hidden_params && typeof cardRec.hidden_params === "object"
+          ? (cardRec.hidden_params as Record<string, unknown>)
+          : {};
+      const params: Record<string, unknown> = { ...hiddenP, ...(card.preset_params || {}) };
       if (!isUndo) {
         const vals = turn.inputValues || {};
         for (const f of card.fields || []) {
@@ -3573,14 +3578,20 @@ export function GlobalCopilotDrawer() {
                 <div className="ct-cop-mem-form__row">
                   <select
                     className="ct-cop-formcard__input"
-                    style={{ maxWidth: 130 }}
+                    style={{ maxWidth: 142 }}
                     aria-label="Memory category"
                     value={memDraftCat}
                     onChange={(e) => setMemDraftCat(e.target.value)}
                   >
-                    {["general", "grading", "formatting", "curriculum", "workflow"].map((c) => (
-                      <option key={c} value={c}>
-                        {c.charAt(0).toUpperCase() + c.slice(1)}
+                    {[
+                      { value: "general", label: "General" },
+                      { value: "question_style", label: "Question style" },
+                      { value: "exam_defaults", label: "Exam defaults" },
+                      { value: "tone", label: "Tone" },
+                      { value: "curriculum", label: "Curriculum" },
+                    ].map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
                       </option>
                     ))}
                   </select>
@@ -3624,7 +3635,7 @@ export function GlobalCopilotDrawer() {
                   {memories.map((m) => (
                     <div className="ct-cop-mem-item" key={m.id}>
                       <div className="ct-cop-mem-item__main">
-                        <span className="ct-cop-mem-cat">{m.category || "general"}</span>
+                        <span className="ct-cop-mem-cat">{String(m.category || "general").replace(/_/g, " ")}</span>
                         <span className="ct-cop-mem-item__txt">{m.content}</span>
                       </div>
                       <button

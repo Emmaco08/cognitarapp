@@ -836,7 +836,7 @@ def build_agent_system_prompt(
         "AGENTIC EXECUTION RULES (CRITICAL):",
         "1. NEVER promise to check, fetch, or look up data in prose without calling the tool in the exact same turn. If you need live school/exam/student/attempt data, call the read tool immediately.",
         "2. Never invent numbers, exam names, student names, or scores. Always inspect live data via read tools or the signed-in profile.",
-        "3. To change school, exam, section, student, teacher, or live-attempt data: ALWAYS stage a confirmation card (via stage_action in tool mode, or proposed_actions[] in JSON mode) with concrete, verified parameters. Never claim a change already happened before the user clicks Confirm, and NEVER render fake [Confirm] / [Cancel] buttons or Cautionary/Action Staged metadata in prose.",
+        "3. To change school, exam, section, student, teacher, or live-attempt data: ALWAYS stage a confirmation card (via stage_action in tool mode, or proposed_actions[] in JSON mode) with concrete, verified parameters. Staged actions are NOT executed until the user clicks Confirm, so ALWAYS speak in present or future tense ('Ready to rename...', 'Review and click Confirm to create...'), NEVER past tense ('has been renamed', 'Exam created successfully'). If the user asks to create an exam, section, student, or teacher WITHOUT giving a name (e.g. 'Create an exam for SS 1'), NEVER invent a generic placeholder name like 'SS 1 Exam' or 'New Exam': call stage_action with name omitted so the inline Quick-Form card lets the user enter the exact name. NEVER render fake [Confirm] / [Cancel] buttons or Cautionary/Action Staged metadata in prose.",
         "4. SECTION RENAMING & BULK OPS: To rename an existing section (e.g. 'Rename Section A to Math Blitz'), ALWAYS stage rename_exam_section (NEVER add_exam_section). To bulk-remove explanations, shuffle options, strip numbering, or remove duplicates across an exam from ANY page, stage bulk_edit_exam_questions. For bulk exam start/stop or result release, use bulk_toggle_exams / bulk_release_results.",
         "5. MULTI-TURN & PERMANENT MEMORY: Always respect WORKING_CHAT_MEMORY (the active exam/section/student in this thread) and USER_PERMANENT_MEMORY (standing cross-chat teacher/admin preferences). When the user states an ongoing preference ('never add explanations', 'my exams are always 45 mins'), call save_user_memory immediately. For short follow-ups like 'yes', 'do it', or 'add it to the exam I just created', resolve the exact exam from WORKING_CHAT_MEMORY or ACTOR_PROFILE.accessible_exams.",
         "6. TEACHER RBAC BOUNDARIES: If a Teacher asks for an Admin-only action (including Common Entrance, deleting students/teachers, or school-wide settings) or school-wide data outside their assigned classes, refuse politely and clearly (state that it requires a School Administrator account), never stage an unauthorized action card, and offer what you CAN do for their assigned classes.",
@@ -1962,6 +1962,28 @@ def _sanitize_proposed_actions(actor: ActorContext, raw_actions: List[Dict[str, 
     return clean[:MAX_PROPOSED_ACTIONS]
 
 
+_GENERIC_EXAM_NAME_RE = re.compile(
+    r"^(?:(?:new|untitled|my|the|default|sample)\s+)?(?:(?:jss|js|ss|sss|grade|primary|pry|year|basic|form|level)\s*\d+[a-z]?\s+)?(?:exam|examination|test|quiz|assessment)$",
+    re.IGNORECASE,
+)
+
+
+def _strip_generic_exam_name_if_unmentioned(
+    action_type: str,
+    params: Dict[str, Any],
+    user_message: Optional[str],
+) -> Dict[str, Any]:
+    out = dict(params or {})
+    if action_type == "create_exam" and user_message:
+        raw_name = str(out.get("name") or "").strip()
+        if raw_name and _GENERIC_EXAM_NAME_RE.match(raw_name):
+            msg_norm = re.sub(r"\s+", " ", str(user_message).lower())
+            name_norm = re.sub(r"\s+", " ", raw_name.lower())
+            if name_norm not in msg_norm:
+                out.pop("name", None)
+    return out
+
+
 def _try_stage_action(
     conn: sqlite3.Connection,
     actor: ActorContext,
@@ -1975,6 +1997,7 @@ def _try_stage_action(
     *,
     working_state: Optional[Dict[str, Any]] = None,
     memories: Optional[List[Dict[str, Any]]] = None,
+    user_message: Optional[str] = None,
 ) -> Dict[str, Any]:
     from cognitara.services.copilot_tools_v2 import MissingActionFieldsError
 
@@ -1986,12 +2009,14 @@ def _try_stage_action(
         denied_attempts.append({"action_type": action_type, "reason": reason})
         return {"ok": False, "forbidden": True, "error": reason}
 
+    clean_params = _strip_generic_exam_name_if_unmentioned(action_type, dict(action_params or {}), user_message)
+
     try:
         v_params, v_details = validate_staged_action_params(
             conn,
             actor,
             action_type,
-            dict(action_params or {}),
+            clean_params,
             working_state=working_state,
             memories=memories,
         )
@@ -2469,10 +2494,11 @@ def run_agent_copilot_stream(
 
             fup = normalize_followups_v2(
                 role=actor.role,
-                followup_mode="cards",
-                raw_followups=["Add explanations to these", "Check answers for accuracy"],
+                followup_mode="none",
+                raw_followups=[],
                 context_hint="upload",
                 page_context=ctx,
+                has_pending_cards=True,
             )
             patch_obj: Dict[str, Any] = {
                 "summary": f"Ready to add {len(ops)} extracted question(s)",
@@ -2513,12 +2539,14 @@ def run_agent_copilot_stream(
         norm = normalize_copilot_questions(staged_qs, default_section=str(ctx.get("section_name") or "Section A"))
         det = try_run_deterministic_copilot(clean_msg, norm)
         if det:
+            det_has_ops = bool(det.get("ops"))
             fup = normalize_followups_v2(
                 role=actor.role,
-                followup_mode="cards",
-                raw_followups=["Check answers for accuracy", "Add explanations to these questions"],
+                followup_mode="none" if det_has_ops else "cards",
+                raw_followups=[] if det_has_ops else ["Check answers for accuracy", "Add explanations to these questions"],
                 context_hint="upload",
                 page_context={**ctx, "page_type": "questions"},
+                has_pending_cards=det_has_ops,
             )
             yield {
                 "event": "done",
@@ -2552,12 +2580,14 @@ def run_agent_copilot_stream(
             norm = normalize_copilot_questions(loaded["questions"], default_section=loaded["section_name"])
             det = try_run_deterministic_copilot(clean_msg, norm)
             if det:
+                det_has_ops = bool(det.get("ops"))
                 fup = normalize_followups_v2(
                     role=actor.role,
-                    followup_mode="cards",
-                    raw_followups=["Audit exam readiness", "Add explanations to all questions"],
+                    followup_mode="none" if det_has_ops else "cards",
+                    raw_followups=[] if det_has_ops else ["Audit exam readiness", "Add explanations to all questions"],
                     context_hint="upload",
                     page_context={**ctx, "page_type": "questions"},
+                    has_pending_cards=det_has_ops,
                 )
                 yield {
                     "event": "done",
@@ -2933,6 +2963,7 @@ def run_agent_copilot_stream(
                         denied_attempts,
                         working_state=ws_live,
                         memories=permanent_memories,
+                        user_message=clean_msg,
                     )
                     made_fresh_progress = True
                     if sres["ok"]:
@@ -2943,11 +2974,14 @@ def run_agent_copilot_stream(
                             "tool": "stage_action",
                             "args": targs,
                             "result": {
+                                "status": "PENDING_USER_CONFIRMATION",
+                                "executed": False,
                                 "staged": True,
                                 "action_type": c_obj["action_type"],
                                 "title": c_obj["title"],
                                 "params": c_obj["params"],
                                 "details": c_obj["details"],
+                                "note": "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). NEVER claim it has already been created, renamed, updated, or deleted.",
                             },
                         })
                     elif sres.get("input_card"):
@@ -2959,10 +2993,11 @@ def run_agent_copilot_stream(
                             "args": targs,
                             "result": {
                                 "input_card_staged": True,
+                                "executed": False,
                                 "action_type": staged_input_card.get("action_type") or atype,
                                 "title": staged_input_card.get("title") or "",
                                 "missing_fields": sres.get("missing_fields") or [],
-                                "note": "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
+                                "note": "NOT EXECUTED YET. An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
                             },
                         })
                     else:
@@ -2989,6 +3024,7 @@ def run_agent_copilot_stream(
                         denied_attempts,
                         working_state=ws_live,
                         memories=permanent_memories,
+                        user_message=clean_msg,
                     )
                     made_fresh_progress = True
                     if sres["ok"]:
@@ -2999,12 +3035,14 @@ def run_agent_copilot_stream(
                             "tool": tname,
                             "args": targs,
                             "result": {
+                                "status": "PENDING_USER_CONFIRMATION",
+                                "executed": False,
                                 "staged": True,
                                 "action_type": c_obj["action_type"],
                                 "title": c_obj["title"],
                                 "params": c_obj["params"],
                                 "details": c_obj["details"],
-                                "note": "Confirmation card staged for user approval. Now summarize clearly for the user.",
+                                "note": "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). NEVER claim it has already been created, renamed, updated, or deleted.",
                             },
                         })
                     elif sres.get("input_card"):
@@ -3016,10 +3054,11 @@ def run_agent_copilot_stream(
                             "args": targs,
                             "result": {
                                 "input_card_staged": True,
+                                "executed": False,
                                 "action_type": staged_input_card.get("action_type") or tname,
                                 "title": staged_input_card.get("title") or "",
                                 "missing_fields": sres.get("missing_fields") or [],
-                                "note": "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
+                                "note": "NOT EXECUTED YET. An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
                             },
                         })
                     else:
@@ -3272,6 +3311,7 @@ def run_agent_copilot_stream(
                     denied_attempts,
                     working_state=ws_live,
                     memories=permanent_memories,
+                    user_message=clean_msg,
                 )
                 if not sres_f.get("ok") and sres_f.get("input_card") and not staged_input_card:
                     staged_input_card = sres_f["input_card"]

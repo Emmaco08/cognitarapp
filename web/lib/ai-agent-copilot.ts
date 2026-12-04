@@ -217,6 +217,7 @@ async function tryStageAction(params: {
   deniedAttempts: Array<{ target: string; reason: string }>;
   workingState?: Record<string, unknown> | null;
   memories?: Array<{ content?: string }>;
+  userMessage?: string;
   validateFn: (
     actor: PortalActor,
     actionType: string,
@@ -239,9 +240,23 @@ async function tryStageAction(params: {
     return { ok: false, forbidden: true, error: reason };
   }
 
+  const cleanActionParams: Record<string, unknown> = { ...(params.actionParams || {}) };
+  if (actionType === "create_exam" && params.userMessage) {
+    const rawName = String(cleanActionParams.name || "").trim();
+    const genericExamRe =
+      /^(?:(?:new|untitled|my|the|default|sample)\s+)?(?:(?:jss|js|ss|sss|grade|primary|pry|year|basic|form|level)\s*\d+[a-z]?\s+)?(?:exam|examination|test|quiz|assessment)$/i;
+    if (rawName && genericExamRe.test(rawName)) {
+      const msgNorm = String(params.userMessage).toLowerCase().replace(/\s+/g, " ");
+      const nameNorm = rawName.toLowerCase().replace(/\s+/g, " ");
+      if (!msgNorm.includes(nameNorm)) {
+        delete cleanActionParams.name;
+      }
+    }
+  }
+
   let validated: { params: Record<string, unknown>; details: string[] };
   try {
-    validated = await validateFn(actor, actionType, { ...(params.actionParams || {}) }, {
+    validated = await validateFn(actor, actionType, cleanActionParams, {
       workingState: params.workingState,
       memories: params.memories,
     });
@@ -845,10 +860,11 @@ export async function* runPortalAgentCopilot(params: {
     }
     const fup = normalizeFollowupsV2({
       role: params.actor.role,
-      followupMode: "cards",
-      rawFollowups: ["Add explanations to these", "Check answers for accuracy"],
+      followupMode: "none",
+      rawFollowups: [],
       contextHint: "upload",
       pageContext: ctx,
+      hasPendingCards: true,
     });
     const patchObj: Record<string, unknown> = {
       summary: `Ready to add ${ops.length} extracted question(s)`,
@@ -891,12 +907,14 @@ export async function* runPortalAgentCopilot(params: {
     const norm = normalizeCopilotQuestions(stagedQs, String(ctx.section_name || "Section A"));
     const det = tryRunDeterministicCopilot(cleanMsg, norm);
     if (det) {
+      const detHasOps = Array.isArray(det.ops) && det.ops.length > 0;
       const fup = normalizeFollowupsV2({
         role: params.actor.role,
-        followupMode: "cards",
-        rawFollowups: ["Check answers for accuracy", "Add explanations to these questions"],
+        followupMode: detHasOps ? "none" : "cards",
+        rawFollowups: detHasOps ? [] : ["Check answers for accuracy", "Add explanations to these questions"],
         contextHint: "upload",
         pageContext: { ...ctx, page_type: "questions" },
+        hasPendingCards: detHasOps,
       });
       yield {
         event: "done",
@@ -935,12 +953,14 @@ export async function* runPortalAgentCopilot(params: {
       const norm = normalizeCopilotQuestions(loaded.data.questions, loaded.data.section_name);
       const det = tryRunDeterministicCopilot(cleanMsg, norm);
       if (det) {
+        const detHasOps = Array.isArray(det.ops) && det.ops.length > 0;
         const fup = normalizeFollowupsV2({
           role: params.actor.role,
-          followupMode: "cards",
-          rawFollowups: ["Audit exam readiness", "Add explanations to all questions"],
+          followupMode: detHasOps ? "none" : "cards",
+          rawFollowups: detHasOps ? [] : ["Audit exam readiness", "Add explanations to all questions"],
           contextHint: "upload",
           pageContext: { ...ctx, page_type: "questions" },
+          hasPendingCards: detHasOps,
         });
         yield {
           event: "done",
@@ -1353,6 +1373,7 @@ export async function* runPortalAgentCopilot(params: {
             deniedAttempts,
             workingState: wsLive,
             memories: permanentMemories,
+            userMessage: cleanMsg,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
@@ -1363,11 +1384,14 @@ export async function* runPortalAgentCopilot(params: {
               tool: "stage_action",
               args: targs,
               result: {
+                status: "PENDING_USER_CONFIRMATION",
+                executed: false,
                 staged: true,
                 action_type: stageRes.card.action_type,
                 title: stageRes.card.title,
                 params: stageRes.card.params,
                 details: stageRes.card.details,
+                note: "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). NEVER claim it has already been created, renamed, updated, or deleted.",
               },
             });
           } else if (stageRes.input_card) {
@@ -1379,10 +1403,11 @@ export async function* runPortalAgentCopilot(params: {
               args: targs,
               result: {
                 input_card_staged: true,
+                executed: false,
                 action_type: stagedInputCard.action_type || atype,
                 title: stagedInputCard.title || "",
                 missing_fields: stageRes.missing_fields || [],
-                note: "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
+                note: "NOT EXECUTED YET. An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
               },
             });
           } else {
@@ -1410,6 +1435,7 @@ export async function* runPortalAgentCopilot(params: {
             deniedAttempts,
             workingState: wsLive,
             memories: permanentMemories,
+            userMessage: cleanMsg,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
@@ -1420,12 +1446,14 @@ export async function* runPortalAgentCopilot(params: {
               tool: tname,
               args: targs,
               result: {
+                status: "PENDING_USER_CONFIRMATION",
+                executed: false,
                 staged: true,
                 action_type: stageRes.card.action_type,
                 title: stageRes.card.title,
                 params: stageRes.card.params,
                 details: stageRes.card.details,
-                note: "Confirmation card staged for user approval. Now summarize clearly for the user.",
+                note: "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). NEVER claim it has already been created, renamed, updated, or deleted.",
               },
             });
           } else if (stageRes.input_card) {
@@ -1437,10 +1465,11 @@ export async function* runPortalAgentCopilot(params: {
               args: targs,
               result: {
                 input_card_staged: true,
+                executed: false,
                 action_type: stagedInputCard.action_type || tname,
                 title: stagedInputCard.title || "",
                 missing_fields: stageRes.missing_fields || [],
-                note: "An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
+                note: "NOT EXECUTED YET. An inline Quick-Form card has been shown to collect the missing fields directly. Write one brief sentence inviting the user to fill the form below and finish now.",
               },
             });
           } else {
@@ -1741,6 +1770,7 @@ export async function* runPortalAgentCopilot(params: {
           deniedAttempts,
           workingState: wsLive,
           memories: permanentMemories,
+          userMessage: cleanMsg,
           validateFn: validateStageFn,
         });
         if (!sres.ok && sres.input_card && !stagedInputCard) {
