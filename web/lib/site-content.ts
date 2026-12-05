@@ -15,6 +15,27 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.18.0",
+    date: "December 5, 2026",
+    title: "Free Live Web Browsing & Teacher Copilot Reliability Polish",
+    summary:
+      "CogniTara Copilot can now search the live internet and read public webpages completely free with zero external API keys and strict SSRF protection, displaying monochrome Web Sources citation cards and safe clickable links across both Offline Desktop Studio and the Online Cloud Portal. This release also resolves six real-world Teacher Copilot issues discovered during live mobile testing.",
+    newItems: [
+      "Free Live Web Browsing (/web, web_search, read_webpage): zero-API-key internet research blending live web search, Wikipedia encyclopedic extracts, current news feeds, and instant reference answers with strict SSRF validation on every redirect hop.",
+      "Monochrome Web Sources Citation Cards & Safe External Links: Copilot now renders deduplicated clickable source cards (up to 5 sources with domains and snippets), supports /web in the slash palette, and adds Search the web to the + Smart Workflows menu.",
+    ],
+    improvedItems: [
+      "Scaled Bloom's Taxonomy Balance bars relative to the highest category count (using Qs units) and aligned generated-question copy to say Add N questions matching the action button.",
+      "Prioritized teacher-owned exams over internal technical prefixes (such as ce_exam) in welcome starters, synced active exam chips cleanly when switching exams, and shipped as a fast delta update preserving Python runtime ABI (py311-v2).",
+    ],
+    fixedItems: [
+      "Fixed Workspace Snapshot showing 0 Students on Teacher daily briefings by reading students_in_scope and skipping duplicate-call stubs.",
+      "Fixed Postgres portal_exam_sections.updated_at errors during section renames and edits, and suppressed redundant closing questions whenever a confirmation card is pending.",
+      "Fixed raw SVG XML leaking into Copilot Markdown replies and upgraded right-angled triangle diagrams to label custom side measurements (such as 6 cm, 8 cm, and 10 cm) from arrays, named keys, or titles.",
+      "Fixed Form Teacher promotion truthfulness so subject teachers never see contradictory Class Teacher claims or promotion actions, and eliminated duplicate closing questions across replies.",
+    ],
+  },
+  {
     version: "v2.17.0",
     date: "December 4, 2026",
     title: "Teacher & Admin Copilot Perfection, PlanCard Rollback, STEM Diagrams & Clean Topbar",

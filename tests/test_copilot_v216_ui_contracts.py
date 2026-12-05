@@ -26,10 +26,10 @@ def test_v216_css_classes_mirror_braces_and_cache_busters():
     ):
         assert cls in css_offline, f"Missing CSS class {cls}"
     layout_src = (REPO / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
-    assert "cognitara-teacher-studio.css?v=2.16.0" in layout_src or "cognitara-teacher-studio.css?v=2.17.0" in layout_src
+    assert "cognitara-teacher-studio.css?v=2.16.0" in layout_src or "cognitara-teacher-studio.css?v=2.18.0" in layout_src
     for tpl in ("templates/_ct_shell.html", "templates/exam_questions.html", "templates/import_exam.html"):
         tpl_src = (REPO / tpl).read_text(encoding="utf-8")
-        assert "cognitara-ai-copilot.js') }}?v=2.16.0" in tpl_src or "cognitara-ai-copilot.js') }}?v=2.17.0" in tpl_src
+        assert "cognitara-ai-copilot.js') }}?v=2.16.0" in tpl_src or "cognitara-ai-copilot.js') }}?v=2.18.0" in tpl_src
 
 
 def _run_node_copilot_harness(script_body: str) -> dict:

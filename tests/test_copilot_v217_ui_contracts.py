@@ -1,7 +1,7 @@
 """Strict TDD UI contract tests for CogniTara Copilot v2.17.0 (Task 7):
 - Removal of per-message Copilot header (.ct-cop-ai__head) and 'Checked N live sources' pill (.ct-cop-trace)
 - Teacher Topbar single-row fix (no simultaneous hamburger + sidebar-collapse icons, no 2-line username, no truncated Dashboard)
-- Byte-identical CSS mirrors (?v=2.17.0)
+- Byte-identical CSS mirrors (?v=2.18.0)
 - Redesigned Add-Question card (compact dest bar, 4 options A-D, 1-tap answer switch, inline edit, passage banner, sticky footer)
 - Multi-step Plan Cards, inline STEM Diagrams + 720x440 PNG rasterizer, Reteach Sheet print, 2-tab Memory/Playbook,
   Saved Prompts, Copy Plain Text, 5-file drag-and-drop, 5 new slash commands, Ctrl/Cmd+K, and immediate accessible_exams prepend.
@@ -60,10 +60,10 @@ def test_v217_css_mirrors_topbar_fix_and_new_classes():
 
     # Cache busters bumped to v2.17.0
     layout_tsx = (REPO / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
-    assert "cognitara-teacher-studio.css?v=2.17.0" in layout_tsx
-    assert "cognitara-web.css?v=2.17.0" in layout_tsx
+    assert "cognitara-teacher-studio.css?v=2.18.0" in layout_tsx
+    assert "cognitara-web.css?v=2.18.0" in layout_tsx
     for tpl in ("templates/_ct_shell.html", "templates/exam_questions.html", "templates/import_exam.html"):
-        assert "cognitara-ai-copilot.js') }}?v=2.17.0" in (REPO / tpl).read_text(encoding="utf-8")
+        assert "cognitara-ai-copilot.js') }}?v=2.18.0" in (REPO / tpl).read_text(encoding="utf-8")
 
 
 def test_circled_copilot_header_and_live_sources_pill_removed_everywhere():

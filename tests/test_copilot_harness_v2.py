@@ -934,13 +934,13 @@ def test_copilot_v214_css_and_cache_buster():
     ):
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert (
-            "cognitara-ai-copilot.js') }}?v=2.17.0" in txt
+            "cognitara-ai-copilot.js') }}?v=2.18.0" in txt
             or "cognitara-ai-copilot.js') }}?v=2.16.0" in txt
         ), f"Missing v2.17.0 cache-buster in {rel}"
 
     layout_txt = (REPO_ROOT / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
     assert (
-        "cognitara-teacher-studio.css?v=2.17.0" in layout_txt
+        "cognitara-teacher-studio.css?v=2.18.0" in layout_txt
         or "cognitara-teacher-studio.css?v=2.16.0" in layout_txt
     ), "Missing v2.17.0 cache-buster in web/app/p-host/layout.tsx"
 
