@@ -71,6 +71,7 @@ export interface CogniTaraDesktopBridge {
   downloadUpdate: () => Promise<any>;
   cancelUpdateDownload: () => Promise<any>;
   installUpdateNow: () => Promise<any>;
+  installViaSetup: () => Promise<any>;
   // v2.9.0 Redeem Codes, Admin-Controlled Single-Use Trial & HQ Error Reports
   redeemLicenseCode: (payload: { code: string; school_name?: string; email?: string }) => Promise<any>;
   checkTrialEligibility: () => Promise<any>;
@@ -180,6 +181,7 @@ const api: CogniTaraDesktopBridge = {
   downloadUpdate: () => ipcRenderer.invoke("updater:download"),
   cancelUpdateDownload: () => ipcRenderer.invoke("updater:cancel"),
   installUpdateNow: () => ipcRenderer.invoke("updater:install"),
+  installViaSetup: () => ipcRenderer.invoke("updater:installViaSetup"),
   redeemLicenseCode: (payload) => ipcRenderer.invoke("cloud:redeemCode", payload),
   checkTrialEligibility: () => ipcRenderer.invoke("cloud:checkTrial"),
   claimHqTrial: (schoolName) => ipcRenderer.invoke("cloud:claimTrial", schoolName),

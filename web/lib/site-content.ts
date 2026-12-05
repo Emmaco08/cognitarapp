@@ -15,6 +15,25 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.20.0",
+    date: "December 5, 2026",
+    title: "Native Win32 In-App Updater & Self-Healing Setup Fallback",
+    summary:
+      "CogniTara Studio v2.20.0 replaces all PowerShell update scripts with an in-process Node zlib archive extractor and a compiled native Rust Win32 helper binary (cognitara-updater.exe), permanently eliminating PowerShell #< CLIXML errors, Windows Defender script-obfuscation blocks, and Group Policy execution restrictions across school and IT-managed PCs.",
+    newItems: [
+      "Compiled Native Win32 Update Engine (cognitara-updater.exe): handles UAC elevation via ShellExecuteExW, waits on the parent Electron process handle, sweeps lingering child processes inside the install folder, clears read-only file attributes, performs a 25-retry transactional swap with SHA-256 verification and automatic rollback, and relaunches Studio cleanly in the user's own Windows session.",
+      "One-Click Install via Setup Recovery Button: if any locked-down machine ever blocks in-place file replacement, the update recovery card now offers a direct Install via Setup action that downloads CogniTara-Studio-Setup-x64.exe, verifies its SHA-256 checksum, stops the local exam server safely, and launches the Setup wizard.",
+    ],
+    improvedItems: [
+      "In-Process Zero-Shell Delta Extraction: delta ZIP packages are now extracted directly inside Electron using Node zlib with strict Zip-Slip path validation and per-file SHA-256 checks before elevation is requested.",
+      "Direct Setup Installer Policy URL & Stale Cache Cleanup: the cloud update policy endpoint now serves the resolved direct GitHub Release Setup .exe URL, superseded cached delta patches are cleared automatically when newer versions ship, and the bottom-right update ready dock fits cleanly without text truncation.",
+    ],
+    fixedItems: [
+      "Fixed #< CLIXML update failures caused by Windows PowerShell 5.1 XML remoting stderr initialization when -EncodedCommand scripts were blocked by antivirus, Attack Surface Reduction rules, or Group Policy.",
+      "Fixed cross-account UAC relaunch issues when an IT administrator enters separate credentials on a standard teacher or lab user session.",
+    ],
+  },
+  {
     version: "v2.19.0",
     date: "December 5, 2026",
     title: "Executive Admin Copilot & Online Common Entrance Studio",

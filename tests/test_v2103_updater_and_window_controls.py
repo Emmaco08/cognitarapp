@@ -29,7 +29,7 @@ UPDATER_DIST = DESKTOP_DIR / "dist" / "main" / "updater.js"
 def test_version_and_abi_invariants():
     pkg = json.loads((DESKTOP_DIR / "package.json").read_text(encoding="utf-8"))
     ver = pkg["version"]
-    assert ver == "2.19.0"
+    assert ver == "2.20.0"
 
     after_pack = (DESKTOP_DIR / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
     assert 'const ENGINE_RUNTIME_ABI = "py311-v2";' in after_pack
@@ -43,6 +43,9 @@ def test_version_and_abi_invariants():
 
     cargo_toml = (DESKTOP_DIR / "setup" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
     assert f'version = "{ver}"' in cargo_toml
+
+    updater_cargo = (DESKTOP_DIR / "updater" / "Cargo.toml").read_text(encoding="utf-8")
+    assert f'version = "{ver}"' in updater_cargo
 
     license_guard = (REPO_ROOT / "cognitara" / "security" / "license_guard.py").read_text(encoding="utf-8")
     assert f'"app_version": "{ver}"' in license_guard
@@ -369,50 +372,13 @@ const { StudioUpdater } = require(process.argv[1]);
   const receipt2 = updater.consumeRecentUpdateCompletion();
   assert.strictEqual(receipt2, null, "consumeRecentUpdateCompletion must consume once and delete marker");
 
-  // TEST 8: writeDeltaApplyScript + buildElevatedLauncherArgs + writeFullUpdateApplyScript contracts
-  const psTestDir = path.join(tmpRoot, "ps-check");
-  fs.mkdirSync(psTestDir, { recursive: true });
-  const psScriptPath = path.join(psTestDir, "apply_delta_patch.ps1");
-  const psJobPath = path.join(psTestDir, "delta-job.json");
-  const psReadyPath = path.join(psTestDir, "delta-ready.txt");
-  updater.writeDeltaApplyScript(psScriptPath, psJobPath, psReadyPath);
-  const rawBytes = fs.readFileSync(psScriptPath);
-  assert.strictEqual(rawBytes[0], 0xef, "Delta script must start with UTF-8 BOM for PowerShell 5.1");
-  assert.strictEqual(rawBytes[1], 0xbb);
-  assert.strictEqual(rawBytes[2], 0xbf);
-  const psText = rawBytes.toString("utf8");
-  assert.ok(!psText.includes("param("), "Delta script must read JSON job file instead of long CLI param(...)");
-  assert.ok(!psText.includes("Get-FileHash"), "Delta script must NOT rely on Get-FileHash .psm1 module (breaks under modified PSModulePath)");
-  assert.ok(psText.includes("SHA256]::Create()"), "Delta script must compute SHA-256 via built-in .NET CLR Cryptography");
-  assert.ok(psText.includes("ConvertFrom-Json"), "Delta script must parse JSON job manifest");
-  assert.ok(psText.includes("READY:$PID"), "Delta script must write READY:$PID handshake");
-  assert.ok(psText.includes("Stop-InstallDirProcesses"), "Delta script must sweep locked processes inside InstallDir");
-  assert.ok(psText.includes("Post-copy verification failed"), "Delta script must verify SHA-256 post-copy");
-  assert.ok(psText.includes("explorer.exe"), "Delta script must relaunch Studio de-elevated via explorer.exe");
-  assert.ok(psText.includes("^[A-Za-z]:\\\\Program$"), "Delta script must keep C:\\Program safety guard");
-
-  const shortEnc = updater.buildElevatedLauncherArgs("C:\\ProgramData\\CogniTara\\updates\\apply_delta_patch.ps1");
-  assert.ok(
-    shortEnc.innerEncoded.length < 250,
-    `Elevated innerEncoded must stay tiny (<250 chars), got ${shortEnc.innerEncoded.length}`
-  );
-  const longUserEnc = updater.buildElevatedLauncherArgs(
-    "C:\\Users\\O'Brien School Administrator Account\\AppData\\Roaming\\cognitara-studio-desktop\\updates\\apply_delta_patch.ps1"
-  );
-  assert.ok(
-    longUserEnc.innerEncoded.length < 450,
-    `Spaced username innerEncoded must stay well under ShellExecuteExW 2048-char limit, got ${longUserEnc.innerEncoded.length}`
-  );
-  assert.ok(
-    longUserEnc.innerCommand.includes("O''Brien"),
-    "Apostrophes in Windows usernames must be safely single-quote escaped"
-  );
-
-  const fullPsPath = path.join(psTestDir, "apply_full_update.ps1");
-  updater.writeFullUpdateApplyScript(fullPsPath, path.join(psTestDir, "full-job.json"), psReadyPath);
-  const fullPsText = fs.readFileSync(fullPsPath, "utf8");
-  assert.ok(fullPsText.includes("--updated /S /allusers --force-run /D=$trimmedInstall"));
-  assert.ok(fullPsText.includes("READY:$PID"));
+  // TEST 8: Native updater helper staging copies binary outside installDir so resources/updater is never locked
+  const bundledUpdaterDir = path.join(resourcesDir, "updater");
+  fs.mkdirSync(bundledUpdaterDir, { recursive: true });
+  fs.writeFileSync(path.join(bundledUpdaterDir, "cognitara-updater.exe"), "MZ_FAKE_HELPER", "utf8");
+  const runnerCopy = updater.stageUpdaterRunnerBinary(path.join(dataDirPath, "updates"));
+  assert.ok(fs.existsSync(runnerCopy), "stageUpdaterRunnerBinary must stage runnable copy into updates dir");
+  assert.notStrictEqual(runnerCopy, path.join(bundledUpdaterDir, "cognitara-updater.exe"));
 
   // TEST 9: UAC cancellation & FAILED handshake must NEVER exit Electron or finalize tray teardown
   const testZipPath = path.join(tmpRoot, "staged-patch.zip");
@@ -432,7 +398,11 @@ const { StudioUpdater } = require(process.argv[1]);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.writeFileSync(dst, deltaPayload);
   };
-  updater.launchElevatedDeltaScript = async () => {
+  let relaunchWatcherCalls = 0;
+  updater.spawnRelaunchWatcher = () => {
+    relaunchWatcherCalls += 1;
+  };
+  updater.launchElevatedNativeJob = async () => {
     throw new Error("Administrator approval was canceled. Click Try again and choose Yes on the Windows prompt.");
   };
 
@@ -444,13 +414,13 @@ const { StudioUpdater } = require(process.argv[1]);
   assert.strictEqual(updater.getState().status, "downloaded", "Studio must remain open in downloaded state for Try again");
   assert.strictEqual(finalizeExitCalls, 0, "onFinalizeExitForInstall MUST NOT be called when UAC is canceled");
   assert.strictEqual(appExitCalls, 0, "app.exit(0) MUST NOT be called when UAC is canceled");
+  assert.strictEqual(relaunchWatcherCalls, 0, "Relaunch watcher MUST NOT spawn when UAC is canceled");
   assert.strictEqual(fs.existsSync(updater.getPendingCompletionMarkerPath()), false, "Completion marker must be cleaned up on cancel");
 
   // FAILED: handshake from helper must also abort cleanly without exiting
-  updater.launchElevatedDeltaScript = async (scriptPathArg) => {
-    const readyFile = path.join(path.dirname(scriptPathArg), "delta-ready.txt");
+  updater.launchElevatedNativeJob = async (_runnerExe, jobPathArg) => {
+    const readyFile = path.join(path.dirname(jobPathArg), "delta-ready.txt");
     fs.writeFileSync(readyFile, "FAILED:Simulated JSON parse error", "utf8");
-    return { startedPid: 4242 };
   };
   const failedHandshakeRes = await updater.installUpdateNow();
   assert.strictEqual(failedHandshakeRes.ok, false, "FAILED handshake must abort cleanly");
@@ -458,18 +428,20 @@ const { StudioUpdater } = require(process.argv[1]);
   assert.strictEqual(finalizeExitCalls, 0, "onFinalizeExitForInstall MUST NOT run on FAILED handshake");
   assert.strictEqual(appExitCalls, 0, "app.exit(0) MUST NOT run on FAILED handshake");
 
-  // TEST 10: Successful READY: handshake triggers onFinalizeExitForInstall + app.exit(0)
-  updater.launchElevatedDeltaScript = async (scriptPathArg) => {
-    const dir = path.dirname(scriptPathArg);
-    const jobJson = JSON.parse(fs.readFileSync(path.join(dir, "delta-job.json"), "utf8"));
+  // TEST 10: Successful READY: handshake spawns user-session relaunch watcher + triggers onFinalizeExitForInstall + app.exit(0)
+  updater.launchElevatedNativeJob = async (_runnerExe, jobPathArg) => {
+    const dir = path.dirname(jobPathArg);
+    const jobJson = JSON.parse(fs.readFileSync(jobPathArg, "utf8"));
+    assert.strictEqual(jobJson.mode, "delta");
     assert.strictEqual(jobJson.targetVersion, "2.10.3");
+    assert.strictEqual(jobJson.relaunchDelegated, true);
     assert.strictEqual(jobJson.readyFilePath, path.join(dir, "delta-ready.txt"));
     assert.strictEqual(jobJson.resultFilePath, path.join(dir, "delta-result.json"));
     fs.writeFileSync(jobJson.readyFilePath, "READY:8888", "utf8");
-    return { startedPid: 8888 };
   };
   const okInstallRes = await updater.installUpdateNow();
   assert.strictEqual(okInstallRes.ok, true, "Install with READY handshake must succeed");
+  assert.strictEqual(relaunchWatcherCalls, 1, "User-session relaunch watcher must spawn once after READY");
   assert.strictEqual(finalizeExitCalls, 1, "onFinalizeExitForInstall must run exactly once after READY");
   await new Promise((r) => setTimeout(r, 340));
   assert.strictEqual(appExitCalls, 1, "app.exit(0) must run after READY handshake + 250ms UI paint");

@@ -76,13 +76,15 @@ jobs:
           cache: "npm"
           cache-dependency-path: desktop/package-lock.json
 
-      - name: Set up Rust toolchain (for custom Tauri v2 setup app)
+      - name: Set up Rust toolchain (for custom Tauri v2 setup & native Win32 updater)
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust cargo build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop/setup/src-tauri
+          workspaces: |
+            desktop/setup/src-tauri
+            desktop/updater
 
       - name: Install Python dependencies & PyInstaller
         shell: pwsh
@@ -118,11 +120,21 @@ jobs:
             tests/test_v210_delta_and_portal_sync.py `
             tests/test_v2102_fixes.py `
             tests/test_document_question_importer.py `
+            tests/test_admin_copilot_v219.py `
             -v
 
-      - name: Run Rust unit tests for custom setup app
+      - name: Run Rust unit tests & build native Win32 updater helper (cognitara-updater.exe)
         shell: pwsh
-        run: cargo test --manifest-path desktop/setup/src-tauri/Cargo.toml
+        run: |
+          cargo test --manifest-path desktop/setup/src-tauri/Cargo.toml
+          cargo test --manifest-path desktop/updater/Cargo.toml
+          cargo build --release --manifest-path desktop/updater/Cargo.toml
+          New-Item -ItemType Directory -Path "desktop/resources/updater" -Force | Out-Null
+          $srcUpdater = "desktop/updater/target/release/cognitara-updater.exe"
+          if (-not (Test-Path $srcUpdater)) { throw "Missing built cognitara-updater.exe at $srcUpdater" }
+          Copy-Item -Path $srcUpdater -Destination "desktop/resources/updater/cognitara-updater.exe" -Force
+          $verOut = & "desktop/resources/updater/cognitara-updater.exe" --version
+          Write-Host "Built native Win32 updater helper: $verOut"
 
       - name: Generate NSIS fallback artwork bitmaps
         shell: pwsh
@@ -134,7 +146,7 @@ jobs:
           COGNITARA_USE_PYARMOR: ${{ inputs.use_pyarmor == true && '1' || '0' }}
         run: python desktop/build_engine.py
 
-      - name: Sign cognitara-engine.exe (Azure Trusted Signing)
+      - name: Sign cognitara-engine.exe & cognitara-updater.exe (Azure Trusted Signing)
         if: steps.signing.outputs.mode == 'azure'
         uses: azure/trusted-signing-action@v0.5.11
         with:
@@ -144,13 +156,14 @@ jobs:
           endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
-          files-folder: desktop/resources/engine
-          files-folder-filter: cognitara-engine.exe
+          files-folder: desktop/resources
+          files-folder-recurse: true
+          files-folder-filter: cognitara-engine.exe,cognitara-updater.exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.digicert.com
           timestamp-digest: SHA256
 
-      - name: Sign cognitara-engine.exe (PFX)
+      - name: Sign cognitara-engine.exe & cognitara-updater.exe (PFX)
         if: steps.signing.outputs.mode == 'pfx'
         shell: pwsh
         env:
@@ -161,7 +174,7 @@ jobs:
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_CSC_LINK))
           $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $signtool) { throw "signtool.exe not found on runner" }
-          & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WIN_CSC_KEY_PASSWORD "desktop/resources/engine/cognitara-engine.exe"
+          & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WIN_CSC_KEY_PASSWORD "desktop/resources/engine/cognitara-engine.exe" "desktop/resources/updater/cognitara-updater.exe"
           Remove-Item $pfx -Force -ErrorAction SilentlyContinue
 
       - name: Install Electron desktop dependencies
@@ -305,13 +318,16 @@ jobs:
           if (-not (Test-Path "$defaultDir\resources\runtime-fingerprint.json")) {
             throw "CRITICAL: Missing $defaultDir\resources\runtime-fingerprint.json required for small delta updates!"
           }
+          if (-not (Test-Path "$defaultDir\resources\updater\cognitara-updater.exe")) {
+            throw "CRITICAL: Missing $defaultDir\resources\updater\cognitara-updater.exe after silent install!"
+          }
           if (Test-Path "C:\Program\CogniTara Studio.exe") {
             throw "CRITICAL REGRESSION: /D= truncated to C:\Program!"
           }
           if (-not (Test-Path "C:\ProgramData\CogniTara\data\logs")) {
             throw "CRITICAL: Missing C:\ProgramData\CogniTara\data\logs!"
           }
-          Write-Host "PASS [1/3]: Installed cleanly into $defaultDir"
+          Write-Host "PASS [1/3]: Installed cleanly into $defaultDir (including native cognitara-updater.exe)"
 
           # Verify HKLM uninstall entry + InstallLocation matches $defaultDir
           $foundReg = $false
@@ -327,83 +343,85 @@ jobs:
           }
           if (-not $foundReg) { throw "HKLM Uninstall entry for CogniTara Studio not found!" }
 
-          # 1b. REAL Windows PowerShell 5.1 End-to-End Delta Patch Update Test on C:\Program Files\CogniTara Studio
-          Write-Host "Running REAL Windows PowerShell 5.1 E2E Delta Update Test on $defaultDir..."
+          # 1b. REAL Zero-PowerShell Native Rust cognitara-updater.exe + Node extractZipNative E2E Test on C:\Program Files\CogniTara Studio
+          Write-Host "Running REAL Native Rust cognitara-updater.exe + Node extractZipNative E2E Delta Test on $defaultDir..."
           $e2eWorkDir = "C:\ProgramData\CogniTara\updates"
           New-Item -ItemType Directory -Path $e2eWorkDir -Force | Out-Null
           $e2eZip = Join-Path $e2eWorkDir "e2e-patch.zip"
           $e2eManifest = Join-Path $e2eWorkDir "e2e-manifest.json"
-          $e2eScript = Join-Path $e2eWorkDir "apply_delta_patch.ps1"
+          $e2eStage = Join-Path $e2eWorkDir "e2e-stage"
+          $e2eRunner = Join-Path $e2eWorkDir "cognitara-updater-run.exe"
           $e2eJob = Join-Path $e2eWorkDir "delta-job.json"
           $e2eReady = Join-Path $e2eWorkDir "delta-ready.txt"
           $e2eResult = Join-Path $e2eWorkDir "delta-result.json"
           $e2eLog = Join-Path $e2eWorkDir "delta_update.log"
           Copy-Item "desktop/release/CogniTara-Studio-Patch-$pkgVer-x64.zip" $e2eZip -Force
           Copy-Item "desktop/release/patch-manifest.json" $e2eManifest -Force
+          Copy-Item "$defaultDir\resources\updater\cognitara-updater.exe" $e2eRunner -Force
           Remove-Item $e2eReady,$e2eResult,$e2eLog -Force -ErrorAction SilentlyContinue
+          Remove-Item $e2eStage -Recurse -Force -ErrorAction SilentlyContinue
 
           $manifestObj = Get-Content $e2eManifest -Raw -Encoding UTF8 | ConvertFrom-Json
           $expectedAsarSha = ($manifestObj.files | Where-Object { $_.path -eq "resources/app.asar" } | Select-Object -First 1).sha256.ToLowerInvariant()
           $expectedFpSha = ($manifestObj.files | Where-Object { $_.path -eq "resources/runtime-fingerprint.json" } | Select-Object -First 1).sha256.ToLowerInvariant()
-          if (-not $expectedAsarSha -or -not $expectedFpSha) { throw "Manifest missing core SHA-256 entries!" }
-
-          # Simulate an older installed version + stale template file inside C:\Program Files\CogniTara Studio
-          [System.IO.File]::WriteAllText("$defaultDir\resources\app.asar", "OLD-SENTINEL-APP-ASAR-V2103")
-          [System.IO.File]::WriteAllText("$defaultDir\resources\runtime-fingerprint.json", '{"app_version":"2.10.3"}')
-          $staleTemplate = "$defaultDir\resources\engine\_internal\templates\_e2e_stale_delta_test.html"
-          [System.IO.File]::WriteAllText($staleTemplate, "<!-- stale file that delta patch must remove -->")
-
-          # Spawn real dummy parent process so the helper exercises parent-PID wait + READY handshake
-          $dummyParent = Start-Process -FilePath "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoProfile","-Command","Start-Sleep -Seconds 30" -PassThru -WindowStyle Hidden
-          $jobPayload = @{
-            parentPid = $dummyParent.Id
-            installDir = $defaultDir
-            zipPath = $e2eZip
-            manifestPath = $e2eManifest
-            appExe = "$defaultDir\CogniTara Studio.exe"
-            targetVersion = $pkgVer
-            logPath = $e2eLog
-            preStagedDir = ""
-            readyFilePath = $e2eReady
-            resultFilePath = $e2eResult
-            skipRelaunch = $true
+          $expectedUpdSha = ($manifestObj.files | Where-Object { $_.path -eq "resources/updater/cognitara-updater.exe" } | Select-Object -First 1).sha256.ToLowerInvariant()
+          if (-not $expectedAsarSha -or -not $expectedFpSha -or -not $expectedUpdSha) {
+            throw "Manifest missing core SHA-256 entries (app.asar / runtime-fingerprint.json / cognitara-updater.exe)!"
           }
-          [System.IO.File]::WriteAllText($e2eJob, ($jobPayload | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
 
-          # Generate apply_delta_patch.ps1 & exact innerEncoded via the real compiled desktop/dist/main/updater.js
-          $nodeGen = @'
+          # Verify pure in-process Node.js extractZipNative from compiled desktop/dist/main/updater.js
+          $nodeExtract = @'
           const Module = require("module");
           const orig = Module._load;
           Module._load = function (req, parent, isMain) {
-            if (req === "electron") return { app: { isPackaged: true, getVersion: () => "2.10.3", getAppPath: () => process.cwd(), getPath: () => process.env.TEMP, exit: () => {} }, shell: {} };
+            if (req === "electron") return { app: { isPackaged: true, getVersion: () => "2.19.0", getAppPath: () => process.cwd(), getPath: () => process.env.TEMP, exit: () => {} }, shell: {} };
             if (req === "electron-updater") return { autoUpdater: { on: () => {} } };
             return orig.apply(this, arguments);
           };
-          const { StudioUpdater } = require(process.argv[1]);
-          const u = new StudioUpdater({
-            onStatusChanged: () => {},
-            onConfirmBeforeInstall: async () => true,
-            onShutdownServicesForInstall: async () => {},
-            getAutoUpdateEnabled: () => true,
-            getCloudUrl: () => "https://cognitara.net",
-          });
-          u.writeDeltaApplyScript(process.argv[2], process.argv[3], process.argv[4]);
-          const enc = u.buildElevatedLauncherArgs(process.argv[2]);
-          if (enc.innerEncoded.length >= 300) {
-            throw new Error("innerEncoded too long: " + enc.innerEncoded.length);
-          }
-          process.stdout.write(enc.innerEncoded);
+          const { extractZipNative, sanitizeUpdateError } = require(process.argv[1]);
+          const count = extractZipNative(process.argv[2], process.argv[3]);
+          if (count < 3) throw new Error("Unexpected extracted count: " + count);
+          if (sanitizeUpdateError("#< CLIXML\r\n").includes("CLIXML")) throw new Error("CLIXML sanitizer failed");
+          process.stdout.write("EXTRACTED:" + count);
           '@
           $updaterJs = (Resolve-Path "desktop/dist/main/updater.js").Path
-          $innerEncoded = node -e $nodeGen $updaterJs $e2eScript $e2eJob $e2eReady
-          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($innerEncoded)) {
-            throw "Failed to generate apply_delta_patch.ps1 via compiled updater.js"
+          $extOut = node -e $nodeExtract $updaterJs $e2eZip $e2eStage
+          if ($LASTEXITCODE -ne 0 -or -not ("$extOut" -match "^EXTRACTED:\d+")) {
+            throw "Node extractZipNative smoke check failed: $extOut"
           }
-          Write-Host "Generated apply_delta_patch.ps1 cleanly (innerEncoded=$($innerEncoded.Length) chars)"
+          Write-Host "Verified pure Node extractZipNative on Windows ($extOut)"
 
-          # Execute via real Windows PowerShell 5.1 with exact production arguments
-          $winPs51 = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
-          $deltaProc = Start-Process -FilePath $winPs51 -ArgumentList "-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-WindowStyle","Hidden","-EncodedCommand",$innerEncoded -PassThru -WindowStyle Hidden
+          # Simulate an older installed version + read-only app.asar + stale template inside C:\Program Files\CogniTara Studio
+          [System.IO.File]::WriteAllText("$defaultDir\resources\app.asar", "OLD-SENTINEL-APP-ASAR-V219")
+          Set-ItemProperty -Path "$defaultDir\resources\app.asar" -Name IsReadOnly -Value $true
+          [System.IO.File]::WriteAllText("$defaultDir\resources\runtime-fingerprint.json", '{"app_version":"2.19.0"}')
+          $staleTemplate = "$defaultDir\resources\engine\_internal\templates\_e2e_stale_delta_test.html"
+          [System.IO.File]::WriteAllText($staleTemplate, "<!-- stale file that native Rust updater must remove -->")
+
+          # Spawn real dummy parent process so cognitara-updater.exe exercises Win32 OpenProcess(SYNCHRONIZE) + READY handshake
+          $dummyParent = Start-Process -FilePath "C:\Windows\System32\ping.exe" -ArgumentList "127.0.0.1","-n","30" -PassThru -WindowStyle Hidden
+          $jobPayload = @{
+            mode = "delta"
+            parentPid = $dummyParent.Id
+            installDir = $defaultDir
+            appExe = "$defaultDir\CogniTara Studio.exe"
+            targetVersion = $pkgVer
+            zipPath = $e2eZip
+            manifestPath = $e2eManifest
+            preStagedDir = $e2eStage
+            setupExePath = ""
+            perMachine = $true
+            readyFilePath = $e2eReady
+            resultFilePath = $e2eResult
+            elevateResultPath = ""
+            logPath = $e2eLog
+            skipRelaunch = $true
+            relaunchDelegated = $false
+          }
+          [System.IO.File]::WriteAllText($e2eJob, ($jobPayload | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
+
+          # Execute the real compiled Rust Win32 updater binary (zero PowerShell!)
+          $deltaProc = Start-Process -FilePath $e2eRunner -ArgumentList "--apply","--job",$e2eJob -PassThru -WindowStyle Hidden
 
           # Verify READY: handshake arrives WHILE parent process is still alive
           $readyOk = $false
@@ -413,16 +431,16 @@ jobs:
               $txt = (Get-Content $e2eReady -Raw -ErrorAction SilentlyContinue).Trim()
               if ($txt -and $txt.StartsWith("READY:")) {
                 $readyOk = $true
-                Write-Host "Observed live Windows PowerShell 5.1 handshake: $txt"
+                Write-Host "Observed live native Rust Win32 helper handshake: $txt"
                 break
               }
             }
-            Start-Sleep -Milliseconds 100
+            Start-Sleep -Milliseconds 90
           }
           if (-not $readyOk) {
             Stop-Process -Id $dummyParent.Id -Force -ErrorAction SilentlyContinue
             if (Test-Path $e2eLog) { Get-Content $e2eLog | Write-Host }
-            throw "CRITICAL: Delta helper did not emit READY: handshake within 15s!"
+            throw "CRITICAL: Native Rust cognitara-updater.exe did not emit READY: handshake within 15s!"
           }
 
           # Simulate Electron calling app.exit(0) after READY handshake
@@ -434,20 +452,22 @@ jobs:
             Write-Host "------------------------"
           }
           if (-not $exited -or $deltaProc.ExitCode -ne 0) {
-            throw "CRITICAL: Windows PowerShell 5.1 delta helper failed (exited=$exited, exitCode=$($deltaProc.ExitCode))"
+            throw "CRITICAL: Native Rust cognitara-updater.exe failed (exited=$exited, exitCode=$($deltaProc.ExitCode))"
           }
-          if (-not (Test-Path $e2eResult)) { throw "CRITICAL: Missing delta-result.json after delta apply!" }
+          if (-not (Test-Path $e2eResult)) { throw "CRITICAL: Missing delta-result.json after native delta apply!" }
           $resObj = Get-Content $e2eResult -Raw -Encoding UTF8 | ConvertFrom-Json
           if (-not $resObj.ok) { throw "CRITICAL: delta-result.json reported failure: $($resObj.error)" }
 
           $actualAsarSha = (Get-FileHash "$defaultDir\resources\app.asar" -Algorithm SHA256).Hash.ToLowerInvariant()
           $actualFpSha = (Get-FileHash "$defaultDir\resources\runtime-fingerprint.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $actualUpdSha = (Get-FileHash "$defaultDir\resources\updater\cognitara-updater.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualAsarSha -ne $expectedAsarSha) { throw "CRITICAL: app.asar SHA-256 mismatch after delta apply! ($actualAsarSha vs $expectedAsarSha)" }
           if ($actualFpSha -ne $expectedFpSha) { throw "CRITICAL: runtime-fingerprint.json SHA-256 mismatch after delta apply!" }
-          if (Test-Path $staleTemplate) { throw "CRITICAL: Stale template file was not pruned by delta helper!" }
+          if ($actualUpdSha -ne $expectedUpdSha) { throw "CRITICAL: cognitara-updater.exe SHA-256 mismatch after self-update!" }
+          if (Test-Path $staleTemplate) { throw "CRITICAL: Stale template file was not pruned by native Rust helper!" }
           if (Test-Path "C:\Program") { throw "CRITICAL REGRESSION: Delta apply created stray C:\Program!" }
           Remove-Item $e2eWorkDir -Recurse -Force -ErrorAction SilentlyContinue
-          Write-Host "PASS [1b/3]: REAL Windows PowerShell 5.1 delta patch applied & SHA-256 verified in $defaultDir!"
+          Write-Host "PASS [1b/3]: REAL Native Rust Win32 cognitara-updater.exe delta patch applied & SHA-256 verified in $defaultDir!"
 
           # Uninstall test 1 cleanly (NSIS _?= runs synchronously so -Wait truly waits for completion)
           $un1 = "$defaultDir\Uninstall CogniTara Studio.exe"
@@ -537,17 +557,17 @@ jobs:
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $patchMb = [Math]::Round((Get-Item $patchZip).Length / 1MB, 2)
           $notes = @'
-          CogniTara Studio __VER__ - Bulletproof Windows In-App Updater, Smart Document Importer & NVIDIA Nemotron 3.5 AI Rescue
+          CogniTara Studio __VER__ - Native Win32 In-App Updater, Self-Healing Setup Fallback & Executive Admin Copilot
 
           ### Downloads
-          - **Recommended Direct Installer (New & Upgrading from <=2.11.0):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome borderless portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes. Updating in-place preserves all exam data in `C:\ProgramData\CogniTara`.
-          - **Small Differential Update Channel (Existing Installations from 2.11.1+):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Downloaded automatically inside CogniTara Studio to apply only changed app files silently in-place without re-downloading the full installer.
+          - **Recommended Direct Installer (New Installations & One-Time Upgrade from <=2.19.0):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes. Installing over an existing copy preserves all exam data and backups in `C:\ProgramData\CogniTara`.
+          - **Small Differential Update Channel (2.20.0+):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Extracted in-process via Node `zlib` and applied atomically via the native Win32 `cognitara-updater.exe` helper without invoking PowerShell.
           - **Runtime Differential Fallback:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically when upgrading across native runtime ABI versions).
 
           ### What's Fixed & Improved in __VER__
-          - **Bulletproof Windows In-App Updater (Program Files & Per-User):** Eliminated Windows `ShellExecuteExW` parameter overflow via a compact JSON job manifest (~160-char elevated command), added a live UAC and helper-ready handshake before Studio closes, added full Chromium/engine process-lock sweeping with 20-retry atomic copies and post-copy SHA-256 verification, and switched post-update relaunch to de-elevated `explorer.exe` so Studio always reopens visibly with the Finish Celebration card.
-          - **Fixed Tier 2 Full Updates & UAC Cancel Recovery:** Full-runtime NSIS updates now elevate cleanly with `/allusers /D=<installDir>`, and canceling UAC or encountering a helper error keeps Studio open with an actionable error card and one-click Try again.
-          - **Includes All v2.11.0 Features:** Zero-cost offline Smart Document-to-Questions Importer (`.docx`, digital `.pdf`, `.xlsx`, `.csv`, `.txt`, `.rtf`) plus free NVIDIA Nemotron 3.5 Lightning & Super VL 120B Vision OCR AI Rescue and School BYOK AI Settings.
+          - **Zero-PowerShell Native Win32 Update Engine (`cognitara-updater.exe`):** Replaced all PowerShell `-EncodedCommand` extraction, elevation, and file-swap scripts with in-process Node `zlib` extraction and a compiled native Rust Win32 helper (`ShellExecuteExW`, Toolhelp process sweep, read-only attribute clearing, 25-retry transactional swap with SHA-256 verification and automatic rollback, plus user-session relaunch watcher). Eliminates `#< CLIXML` and Windows Defender ASR / Group Policy script blocks permanently.
+          - **One-Click `Install via Setup` Self-Healing Fallback:** Added an `Install via Setup` recovery action directly on the update error screen that downloads `CogniTara-Studio-Setup-__VER__-x64.exe`, verifies its SHA-256 checksum, stops the local exam server safely, and opens the Setup wizard natively.
+          - **Includes Executive Admin Copilot & Teacher Copilot Web Browsing:** Dedicated role-pure Admin Copilot, Online Common Entrance Admissions Studio, and free SSRF-safe live web search.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

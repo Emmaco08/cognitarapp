@@ -1,5 +1,5 @@
 /**
- * CogniTara Studio: Single-Flight Differential In-App Auto-Updater
+ * CogniTara Studio: Zero-Shell Native Differential In-App Auto-Updater
  *
  * Architecture guarantees:
  * 1. Zero double-downloads:
@@ -11,13 +11,11 @@
  *    - Distinguishes transient network errors from true native ABI mismatches so a
  *      network hiccup never triggers an unwanted full-app download.
  *
- * 2. Real installation progress & portrait Installation Card UI:
- *    - Emits live `"installing"` progress milestones (0% -> 95%) while stopping the
- *      LAN exam server, extracting the delta ZIP to %TEMP%, verifying every single
- *      file's SHA-256 checksum, backing up existing files, and launching the atomic
- *      in-place swap script (with safe UTF-16LE Base64 elevation for Program Files).
- *    - Persists `pending-update-complete.json` so on relaunch Studio presents the
- *      finish celebration card confirming the version upgrade and preserved exam data.
+ * 2. Zero external shell scripts:
+ *    - Extracts delta ZIP archives in-process via Node.js `zlib` with strict Zip-Slip
+ *      protection and per-file SHA-256 verification.
+ *    - Applies updates via the compiled native Rust Win32 helper (`cognitara-updater.exe`)
+ *      with transactional rollback and a self-healing `installViaSetup()` fallback.
  */
 
 import { app, shell } from "electron";
@@ -27,8 +25,8 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as http from "http";
 import * as https from "https";
-import * as os from "os";
 import * as path from "path";
+import * as zlib from "zlib";
 import {
   DesktopReleaseNoteItem,
   RecentUpdateCompletionInfo,
@@ -70,6 +68,184 @@ type DeltaProbeResult =
   | { kind: "abi_mismatch"; manifest?: DeltaPatchManifest; reason: string }
   | { kind: "unavailable"; reason: string }
   | { kind: "network_error"; reason: string };
+
+export function sanitizeUpdateError(raw: unknown): string {
+  const input =
+    raw instanceof Error
+      ? raw.message || String(raw)
+      : typeof raw === "string"
+      ? raw
+      : String(raw ?? "");
+  let text = input
+    .replace(/^\uFEFF/, "")
+    .replace(/_x000[dDaA]_/g, "\n")
+    .replace(/_x0009_/g, " ");
+
+  // Extract structured XML error lines if any external OS component ever emitted CLIXML
+  const sMatches: string[] = [];
+  const sRe = /<S\s+S="(?:Error|Warning|Message)"[^>]*>([\s\S]*?)<\/S>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = sRe.exec(text)) !== null) {
+    const seg = m[1]
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .trim();
+    if (seg) sMatches.push(seg);
+  }
+  if (sMatches.length > 0) {
+    text = sMatches.join(" ");
+  }
+
+  text = text
+    .replace(/#<\s*CLIXML\b/gi, "")
+    .replace(/<Objs[\s\S]*?<\/Objs>/gi, "")
+    .replace(/<\/?[A-Za-z][A-Za-z0-9:_-]*(?:\s[^>]*)?>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!text) {
+    return "Windows blocked the background update helper. Click Install via Setup to complete the update cleanly.";
+  }
+  return text.slice(0, 480);
+}
+
+function resolveSafeZipEntryPath(baseDir: string, rawEntryName: string): string {
+  const trimmed = String(rawEntryName || "").trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("\\") ||
+    trimmed.includes(":") ||
+    trimmed.includes("\0")
+  ) {
+    throw new Error(`Unsafe archive path in update package: ${rawEntryName}`);
+  }
+  const normalized = trimmed.replace(/\\/g, "/");
+  const segments = normalized.split("/");
+  const cleanParts: string[] = [];
+  for (const seg of segments) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      throw new Error(`Unsafe path traversal entry in update package: ${rawEntryName}`);
+    }
+    cleanParts.push(seg);
+  }
+  if (cleanParts.length === 0) {
+    throw new Error(`Unsafe degenerate path in update package: ${rawEntryName}`);
+  }
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, ...cleanParts);
+  const rel = path.relative(resolvedBase, resolvedTarget);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`Unsafe archive target outside stage folder: ${rawEntryName}`);
+  }
+  return resolvedTarget;
+}
+
+/**
+ * Pure in-process PKZIP Central Directory extractor (Method 0 Stored + Method 8 Deflate).
+ * Spawns zero external processes and enforces strict Zip-Slip path containment.
+ */
+export function extractZipNative(zipPath: string, stageDir: string): number {
+  const data = fs.readFileSync(zipPath);
+  if (data.length < 22) {
+    throw new Error("Update archive is too small to be a valid ZIP file.");
+  }
+
+  const maxSearch = Math.min(data.length, 65_557);
+  let eocdOffset = -1;
+  for (let pos = data.length - 22; pos >= data.length - maxSearch; pos--) {
+    if (data.readUInt32LE(pos) === 0x06054b50) {
+      eocdOffset = pos;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw new Error("Corrupt update package: ZIP End-of-Central-Directory missing.");
+  }
+
+  const totalEntries = data.readUInt16LE(eocdOffset + 10);
+  const cdSize = data.readUInt32LE(eocdOffset + 12);
+  const cdOffset = data.readUInt32LE(eocdOffset + 16);
+  if (cdOffset + cdSize > data.length) {
+    throw new Error("Corrupt update package: ZIP Central Directory truncated.");
+  }
+
+  fs.mkdirSync(stageDir, { recursive: true });
+  let cursor = cdOffset;
+  let extractedFiles = 0;
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (cursor + 46 > data.length || data.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error("Corrupt update package: invalid ZIP Central Directory header.");
+    }
+    const method = data.readUInt16LE(cursor + 10);
+    const compSize = data.readUInt32LE(cursor + 20);
+    const uncompSize = data.readUInt32LE(cursor + 24);
+    const nameLen = data.readUInt16LE(cursor + 28);
+    const extraLen = data.readUInt16LE(cursor + 30);
+    const commentLen = data.readUInt16LE(cursor + 32);
+    const localOffset = data.readUInt32LE(cursor + 42);
+
+    const nameStart = cursor + 46;
+    const nameEnd = nameStart + nameLen;
+    if (nameEnd > data.length) {
+      throw new Error("Corrupt update package: truncated entry filename.");
+    }
+    const rawName = data.subarray(nameStart, nameEnd).toString("utf8");
+    cursor = nameEnd + extraLen + commentLen;
+
+    if (rawName.endsWith("/") || rawName.endsWith("\\")) {
+      const dirTarget = resolveSafeZipEntryPath(stageDir, rawName);
+      fs.mkdirSync(dirTarget, { recursive: true });
+      continue;
+    }
+
+    const outPath = resolveSafeZipEntryPath(stageDir, rawName);
+    if (localOffset + 30 > data.length || data.readUInt32LE(localOffset) !== 0x04034b50) {
+      throw new Error(`Corrupt update package: invalid Local Header for ${rawName}.`);
+    }
+    const localNameLen = data.readUInt16LE(localOffset + 26);
+    const localExtraLen = data.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const dataEnd = dataStart + compSize;
+    if (dataEnd > data.length) {
+      throw new Error(`Corrupt update package: truncated data stream for ${rawName}.`);
+    }
+
+    const compSlice = data.subarray(dataStart, dataEnd);
+    let outBuf: Buffer;
+    if (method === 0) {
+      outBuf = compSlice;
+    } else if (method === 8) {
+      outBuf = zlib.inflateRawSync(compSlice);
+    } else {
+      throw new Error(`Unsupported ZIP compression method ${method} for ${rawName}.`);
+    }
+
+    if (outBuf.length !== uncompSize) {
+      throw new Error(
+        `Decompressed size mismatch for ${rawName} (expected ${uncompSize}, got ${outBuf.length}).`
+      );
+    }
+
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    if (fs.existsSync(outPath)) {
+      try {
+        fs.chmodSync(outPath, 0o666);
+      } catch {
+        // ignore
+      }
+    }
+    fs.writeFileSync(outPath, outBuf);
+    extractedFiles++;
+  }
+
+  return extractedFiles;
+}
 
 export function getInstalledAppVersion(): string {
   try {
@@ -118,10 +294,6 @@ function parseNotesToHighlights(rawText: string | null): DesktopReleaseNoteItem[
     if (out.length >= 8) break;
   }
   return out;
-}
-
-function psSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`;
 }
 
 function fmtSizeShort(bytes: number | null | undefined): string {
@@ -360,7 +532,7 @@ export class StudioUpdater {
     const markerPath = this.getPendingCompletionMarkerPath();
     if (!fs.existsSync(markerPath)) {
       if (deltaResult && !deltaResult.ok && deltaResult.error) {
-        this.state.error = `Previous update could not finish: ${deltaResult.error}`;
+        this.state.error = `Previous update could not finish: ${sanitizeUpdateError(deltaResult.error)}`;
       }
       return null;
     }
@@ -383,7 +555,7 @@ export class StudioUpdater {
         };
       }
       if (deltaResult && !deltaResult.ok && deltaResult.error) {
-        this.state.error = `Previous update to v${parsed?.toVersion || deltaResult.toVersion || "latest"} rolled back: ${deltaResult.error}`;
+        this.state.error = `Previous update to v${parsed?.toVersion || deltaResult.toVersion || "latest"} rolled back: ${sanitizeUpdateError(deltaResult.error)}`;
       }
       return null;
     } catch {
@@ -944,46 +1116,12 @@ export class StudioUpdater {
     }
   }
 
-  private extractZipToStageDir(zipPath: string, stageDir: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      fs.mkdirSync(stageDir, { recursive: true });
-      const cmd = [
-        "Add-Type -AssemblyName System.IO.Compression.FileSystem;",
-        `[System.IO.Compression.ZipFile]::ExtractToDirectory(${psSingleQuote(zipPath)}, ${psSingleQuote(stageDir)});`,
-      ].join(" ");
-      const encoded = Buffer.from(cmd, "utf16le").toString("base64");
-      execFile(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
-        { windowsHide: true, timeout: 60_000 },
-        (err, _stdout, stderr) => {
-          if (err) {
-            return reject(new Error(stderr?.trim() || err.message || "Failed to extract update package."));
-          }
-          resolve();
-        }
-      );
-    });
-  }
-
-  private resolvePowerShellExe(): string {
-    if (process.platform === "win32" && process.env.SystemRoot) {
-      const full = path.join(
-        process.env.SystemRoot,
-        "System32",
-        "WindowsPowerShell",
-        "v1.0",
-        "powershell.exe"
-      );
-      if (fs.existsSync(full)) {
-        return full;
-      }
-    }
-    return "powershell.exe";
+  private async extractZipToStageDir(zipPath: string, stageDir: string): Promise<void> {
+    extractZipNative(zipPath, stageDir);
   }
 
   private resolveDeltaWorkDir(dataDir: string): string {
-    // Prefer space-free C:\ProgramData\CogniTara\updates when writable (short path, zero spaces in usernames)
+    // Prefer shared C:\ProgramData\CogniTara\updates when writable so cross-user UAC accounts can access staged files
     if (process.platform === "win32" && dataDir) {
       const candidate = path.join(dataDir, "updates");
       try {
@@ -999,64 +1137,110 @@ export class StudioUpdater {
     return this.getUpdatesDir();
   }
 
-  public buildElevatedLauncherArgs(scriptPath: string): {
-    psExe: string;
-    innerCommand: string;
-    innerEncoded: string;
-    outerCommand: string;
-    outerEncoded: string;
-  } {
-    const psExe = this.resolvePowerShellExe();
-    const innerCommand = `& ${psSingleQuote(scriptPath)}`;
-    const innerEncoded = Buffer.from(innerCommand, "utf16le").toString("base64");
-    const outerCommand = [
-      "$ErrorActionPreference = 'Stop';",
-      `$p = Start-Process -FilePath ${psSingleQuote(psExe)} -Verb RunAs -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-EncodedCommand','${innerEncoded}';`,
-      "Write-Output ('STARTED:' + $(if ($p) { $p.Id } else { 0 }));",
-    ].join(" ");
-    const outerEncoded = Buffer.from(outerCommand, "utf16le").toString("base64");
-    return { psExe, innerCommand, innerEncoded, outerCommand, outerEncoded };
+  public resolveBundledUpdaterExe(): string {
+    const candidates = [
+      path.join(process.resourcesPath, "updater", "cognitara-updater.exe"),
+      path.join(process.resourcesPath, "updater", "cognitara-updater"),
+      path.join(app.getAppPath(), "..", "resources", "updater", "cognitara-updater.exe"),
+      path.join(app.getAppPath(), "..", "updater", "target", "release", "cognitara-updater.exe"),
+      path.join(app.getAppPath(), "..", "updater", "target", "release", "cognitara-updater"),
+      path.join(app.getAppPath(), "..", "updater", "target", "debug", "cognitara-updater"),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return candidate;
+        }
+      } catch {
+        // continue
+      }
+    }
+    throw new Error(
+      "Update helper binary (cognitara-updater.exe) is missing from installation. Click Install via Setup to complete the update."
+    );
   }
 
-  private launchElevatedDeltaScript(scriptPath: string): Promise<{ startedPid: number | null }> {
-    const { psExe, outerEncoded } = this.buildElevatedLauncherArgs(scriptPath);
+  private stageUpdaterRunnerBinary(workDir: string): string {
+    const srcExe = this.resolveBundledUpdaterExe();
+    const ext = srcExe.toLowerCase().endsWith(".exe") ? ".exe" : "";
+    const runnerPath = path.join(workDir, `cognitara-updater-run-${process.pid}${ext}`);
+    fs.mkdirSync(workDir, { recursive: true });
+    fs.copyFileSync(srcExe, runnerPath);
+    try {
+      fs.chmodSync(runnerPath, 0o755);
+    } catch {
+      // ignore on Windows
+    }
+    return runnerPath;
+  }
+
+  private launchElevatedNativeJob(
+    runnerExe: string,
+    jobFilePath: string,
+    elevateResultPath: string
+  ): Promise<void> {
     return new Promise((resolve, reject) => {
       execFile(
-        psExe,
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-WindowStyle",
-          "Hidden",
-          "-EncodedCommand",
-          outerEncoded,
-        ],
+        runnerExe,
+        ["--elevate", "--job", jobFilePath],
         { windowsHide: true, timeout: 120_000 },
         (err, stdout, stderr) => {
-          if (err) {
-            const detail = `${stderr || ""} ${err.message || ""}`.trim();
-            if (/canceled by the user|cancelled by the user|1223/i.test(detail)) {
-              return reject(
-                new Error(
-                  "Administrator approval was canceled. Click Try again and choose Yes on the Windows prompt."
-                )
-              );
+          let parsedElev: {
+            ok?: boolean;
+            code?: number;
+            error?: string;
+            detail?: string;
+          } | null = null;
+          try {
+            if (elevateResultPath && fs.existsSync(elevateResultPath)) {
+              parsedElev = JSON.parse(fs.readFileSync(elevateResultPath, "utf8"));
+            } else if (stdout && stdout.trim().startsWith("{")) {
+              parsedElev = JSON.parse(stdout.trim());
             }
+          } catch {
+            // ignore parse noise
+          }
+
+          const exitCode = typeof (err as any)?.code === "number" ? (err as any).code : 0;
+          if (
+            exitCode === 2 ||
+            parsedElev?.code === 1223 ||
+            parsedElev?.error === "UAC_CANCELED"
+          ) {
             return reject(
               new Error(
-                stderr?.trim() ||
-                  err.message ||
-                  "Could not start the elevated Windows update helper."
+                "Administrator approval was canceled. Click Try again and choose Yes on the Windows prompt."
               )
             );
           }
-          const match = String(stdout || "").match(/STARTED:(\d+)/);
-          resolve({ startedPid: match ? parseInt(match[1], 10) : null });
+
+          if (err || (parsedElev && parsedElev.ok === false)) {
+            const rawDetail =
+              parsedElev?.detail ||
+              stderr?.trim() ||
+              stdout?.trim() ||
+              err?.message ||
+              "Could not start the elevated Windows update helper.";
+            return reject(new Error(sanitizeUpdateError(rawDetail)));
+          }
+
+          resolve();
         }
       );
     });
+  }
+
+  private spawnRelaunchWatcher(runnerExe: string, jobFilePath: string): void {
+    try {
+      const watcher = spawn(runnerExe, ["--relaunch-when-done", "--job", jobFilePath], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      watcher.unref();
+    } catch {
+      // Non-fatal; helper has explorer.exe fallback if not delegated
+    }
   }
 
   private async waitForReadySignal(
@@ -1077,14 +1261,16 @@ export class StudioUpdater {
           if (content.startsWith("FAILED:")) {
             return {
               ok: false,
-              error: content.slice("FAILED:".length).trim() || "Update helper failed to initialize.",
+              error: sanitizeUpdateError(
+                content.slice("FAILED:".length).trim() || "Update helper failed to initialize."
+              ),
             };
           }
         }
       } catch {
         // retry while file is being written
       }
-      await sleep(100);
+      await sleep(90);
     }
     return { ok: false };
   }
@@ -1097,373 +1283,10 @@ export class StudioUpdater {
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
-      return lines.slice(-3).join(" | ").slice(0, 320);
+      return sanitizeUpdateError(lines.slice(-3).join(" | ")).slice(0, 320);
     } catch {
       return "";
     }
-  }
-
-  public writeDeltaApplyScript(
-    scriptPath: string,
-    jobFilePath: string,
-    fallbackReadyPath = ""
-  ): void {
-    const psScript = [
-      "$ErrorActionPreference = 'Stop'",
-      `$jobPath = ${psSingleQuote(jobFilePath)}`,
-      `$fallbackReady = ${psSingleQuote(fallbackReadyPath)}`,
-      "$utf8NoBom = New-Object System.Text.UTF8Encoding $false",
-      "try {",
-      "  Add-Type -AssemblyName System.IO.Compression.FileSystem",
-      "  $job = Get-Content -Path $jobPath -Raw -Encoding UTF8 | ConvertFrom-Json",
-      "} catch {",
-      "  if ($fallbackReady) {",
-      "    try { [System.IO.File]::WriteAllText($fallbackReady, ('FAILED:' + $_.Exception.Message), $utf8NoBom) } catch {}",
-      "  }",
-      "  exit 1",
-      "}",
-      "$ParentPid = [int]$job.parentPid",
-      "$InstallDir = [System.IO.Path]::GetFullPath([string]$job.installDir)",
-      "if (Test-Path -LiteralPath $InstallDir) { $InstallDir = (Resolve-Path -LiteralPath $InstallDir).Path }",
-      "$ZipPath = [string]$job.zipPath",
-      "$ManifestPath = [string]$job.manifestPath",
-      "$AppExe = [string]$job.appExe",
-      "$TargetVersion = [string]$job.targetVersion",
-      "$LogPath = [string]$job.logPath",
-      "$PreStagedDir = [string]$job.preStagedDir",
-      "$ReadyFilePath = [string]$job.readyFilePath",
-      "$ResultFilePath = [string]$job.resultFilePath",
-      "$SkipRelaunch = [bool]$job.skipRelaunch",
-      "function Write-Log([string]$msg) {",
-      "  try {",
-      "    $ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')",
-      "    $logParent = Split-Path -Parent $LogPath",
-      "    if ($logParent -and -not (Test-Path $logParent)) { New-Item -ItemType Directory -Path $logParent -Force | Out-Null }",
-      "    Add-Content -Path $LogPath -Value \"[$ts] $msg\" -Encoding UTF8 -ErrorAction SilentlyContinue",
-      "  } catch {}",
-      "}",
-      "function Write-Result([bool]$ok, [string]$errMsg) {",
-      "  if (-not $ResultFilePath) { return }",
-      "  try {",
-      "    $obj = @{ ok = $ok; toVersion = $TargetVersion; error = $errMsg; finishedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }",
-      "    $json = $obj | ConvertTo-Json -Compress",
-      "    [System.IO.File]::WriteAllText($ResultFilePath, $json, $utf8NoBom)",
-      "  } catch {}",
-      "}",
-      "function Get-Sha256Hex([string]$filePath) {",
-      "  $sha = [System.Security.Cryptography.SHA256]::Create()",
-      "  $fs = [System.IO.File]::OpenRead($filePath)",
-      "  try {",
-      "    $bytes = $sha.ComputeHash($fs)",
-      "    return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()",
-      "  } finally {",
-      "    $fs.Dispose()",
-      "    $sha.Dispose()",
-      "  }",
-      "}",
-      "function Get-InstallDirProcessIds([string]$normDir) {",
-      "  $ids = New-Object 'System.Collections.Generic.HashSet[int]'",
-      "  try {",
-      "    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {",
-      "      $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ProcessId -ne $PID }",
-      "      foreach ($proc in $procs) {",
-      "        if ($proc.ExecutablePath.ToLowerInvariant().StartsWith($normDir)) {",
-      "          [void]$ids.Add([int]$proc.ProcessId)",
-      "        }",
-      "      }",
-      "    }",
-      "  } catch {}",
-      "  foreach ($name in @('CogniTara Studio', 'cognitara-engine')) {",
-      "    Get-Process -Name $name -ErrorAction SilentlyContinue | ForEach-Object {",
-      "      try {",
-      "        if ($_.Id -ne $PID -and $_.Path -and $_.Path.ToLowerInvariant().StartsWith($normDir)) {",
-      "          [void]$ids.Add([int]$_.Id)",
-      "        }",
-      "      } catch {}",
-      "    }",
-      "  }",
-      "  return @($ids)",
-      "}",
-      "function Stop-InstallDirProcesses([string]$normDir) {",
-      "  foreach ($procId in (Get-InstallDirProcessIds $normDir)) {",
-      "    Write-Log \"Stopping lingering process PID $procId\"",
-      "    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue",
-      "  }",
-      "}",
-      "function Relaunch-App {",
-      "  if ($SkipRelaunch) { Write-Log 'SkipRelaunch set; exiting helper cleanly.'; return }",
-      "  try {",
-      "    if (-not (Test-Path $AppExe)) { Write-Log \"Relaunch skipped: missing $AppExe\"; return }",
-      "    $isElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
-      "    $launched = $false",
-      "    if ($isElevated -and (Get-Process -Name 'explorer' -ErrorAction SilentlyContinue)) {",
-      "      try {",
-      "        # Launch via explorer.exe so Studio reopens de-elevated in the interactive user session",
-      "        Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $AppExe + '\"') | Out-Null",
-      "        $normCheck = $InstallDir.TrimEnd('\\').ToLowerInvariant()",
-      "        for ($poll = 0; $poll -lt 10; $poll++) {",
-      "          Start-Sleep -Milliseconds 500",
-      "          $running = Get-Process -Name 'CogniTara Studio' -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -and $_.Path.ToLowerInvariant().StartsWith($normCheck) } catch { $false } }",
-      "          if ($running) { $launched = $true; Write-Log 'Relaunched Studio cleanly via explorer.exe.'; break }",
-      "        }",
-      "      } catch {",
-      "        Write-Log \"explorer.exe relaunch fallback: $($_.Exception.Message)\"",
-      "      }",
-      "    }",
-      "    if (-not $launched) {",
-      "      Start-Process -FilePath $AppExe -ArgumentList '--updated' -WorkingDirectory $InstallDir | Out-Null",
-      "      Write-Log 'Relaunched Studio via Start-Process.'",
-      "    }",
-      "  } catch {",
-      "    Write-Log \"Relaunch error: $($_.Exception.Message)\"",
-      "  }",
-      "}",
-      "# Immediately signal Electron that the helper (elevated if required) is alive and ready",
-      "if ($ReadyFilePath) {",
-      "  [System.IO.File]::WriteAllText($ReadyFilePath, \"READY:$PID\", $utf8NoBom)",
-      "}",
-      "Write-Log \"Delta helper PID $PID started for v$TargetVersion in $InstallDir (parentPid=$ParentPid)\"",
-      "# Safety guard: refuse to run if $InstallDir was truncated to C:\\Program or lacks CogniTara Studio.exe",
-      "$trimmedInstall = $InstallDir.TrimEnd('\\')",
-      "if ($trimmedInstall -match '^[A-Za-z]:\\\\Program$' -or -not (Test-Path (Join-Path $trimmedInstall 'CogniTara Studio.exe'))) {",
-      "  $msg = \"Refusing unsafe InstallDir '$InstallDir' (missing CogniTara Studio.exe).\"",
-      "  Write-Log \"ABORT: $msg\"",
-      "  Write-Result $false $msg",
-      "  Remove-Item -Path $ReadyFilePath -Force -ErrorAction SilentlyContinue",
-      "  Relaunch-App",
-      "  exit 1",
-      "}",
-      "# 1. Wait for Electron main process to exit cleanly (up to 30 seconds)",
-      "$deadline = (Get-Date).AddSeconds(30)",
-      "while ((Get-Date) -lt $deadline) {",
-      "  if ($ParentPid -le 0 -or -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }",
-      "  Start-Sleep -Milliseconds 150",
-      "}",
-      "Start-Sleep -Milliseconds 350",
-      "# Ensure NO Electron GPU/renderer/crashpad or engine child processes still lock resources\\app.asar",
-      "$normInstall = $trimmedInstall.ToLowerInvariant() + '\\'",
-      "Stop-InstallDirProcesses $normInstall",
-      "$lockWait = (Get-Date).AddSeconds(5)",
-      "while ((Get-Date) -lt $lockWait) {",
-      "  $still = @(Get-InstallDirProcessIds $normInstall)",
-      "  if ($still.Count -eq 0) { break }",
-      "  Stop-InstallDirProcesses $normInstall",
-      "  Start-Sleep -Milliseconds 250",
-      "}",
-      "$manifest = Get-Content -Path $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json",
-      "$usingPreStage = ($PreStagedDir -and (Test-Path $PreStagedDir -PathType Container))",
-      "$stageDir = if ($usingPreStage) { $PreStagedDir } else { Join-Path ([System.IO.Path]::GetTempPath()) (\"ct-delta-stage-\" + [Guid]::NewGuid().ToString('N')) }",
-      "$backupDir = Join-Path ([System.IO.Path]::GetTempPath()) (\"ct-delta-backup-\" + [Guid]::NewGuid().ToString('N'))",
-      "try {",
-      "  if (-not $usingPreStage) {",
-      "    New-Item -ItemType Directory -Path $stageDir -Force | Out-Null",
-      "    [System.IO.Compression.ZipFile]::ExtractToDirectory($ZipPath, $stageDir)",
-      "  }",
-      "  New-Item -ItemType Directory -Path $backupDir -Force | Out-Null",
-      "  # 2. Verify every staged file exists (and hash if not pre-verified)",
-      "  $expectedRel = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)",
-      "  foreach ($f in $manifest.files) {",
-      "    $relWin = ($f.path -replace '/', '\\')",
-      "    [void]$expectedRel.Add($relWin)",
-      "    $stagedFile = Join-Path $stageDir $relWin",
-      "    if (-not (Test-Path $stagedFile)) { throw \"Missing staged file: $($f.path)\" }",
-      "    if (-not $usingPreStage) {",
-      "      $actual = Get-Sha256Hex $stagedFile",
-      "      if ($actual -ne $f.sha256.ToLowerInvariant()) {",
-      "        throw \"Checksum mismatch for $($f.path)\"",
-      "      }",
-      "    }",
-      "  }",
-      "  Write-Log \"Verified $($manifest.files.Count) delta files cleanly (preStaged=$usingPreStage).\"",
-      "  # 3. Backup existing targets for atomic rollback on failure",
-      "  $backupTargets = @('resources\\app.asar', 'resources\\runtime-fingerprint.json', 'resources\\engine\\cognitara_app.zip')",
-      "  foreach ($md in $manifest.managed_dirs) { $backupTargets += ($md -replace '/', '\\') }",
-      "  foreach ($rel in $backupTargets) {",
-      "    $src = Join-Path $InstallDir $rel",
-      "    if (Test-Path $src) {",
-      "      $dst = Join-Path $backupDir $rel",
-      "      $dstParent = Split-Path -Parent $dst",
-      "      if (-not (Test-Path $dstParent)) { New-Item -ItemType Directory -Path $dstParent -Force | Out-Null }",
-      "      Copy-Item -Path $src -Destination $dst -Recurse -Force",
-      "    }",
-      "  }",
-      "  # 4. Copy verified delta files into $InstallDir with generous retry + lock sweep",
-      "  foreach ($f in $manifest.files) {",
-      "    $relWin = ($f.path -replace '/', '\\')",
-      "    $src = Join-Path $stageDir $relWin",
-      "    $dst = Join-Path $InstallDir $relWin",
-      "    $dstParent = Split-Path -Parent $dst",
-      "    if (-not (Test-Path $dstParent)) { New-Item -ItemType Directory -Path $dstParent -Force | Out-Null }",
-      "    for ($attempt = 1; $attempt -le 20; $attempt++) {",
-      "      try {",
-      "        [System.IO.File]::Copy($src, $dst, $true)",
-      "        break",
-      "      } catch {",
-      "        if ($attempt -eq 20) { throw \"Could not replace $relWin after 20 attempts: $($_.Exception.Message)\" }",
-      "        if ($attempt -eq 3 -or $attempt -eq 8) { Stop-InstallDirProcesses $normInstall }",
-      "        Start-Sleep -Milliseconds 400",
-      "      }",
-      "    }",
-      "  }",
-      "  # 4b. Post-copy integrity verification on core app.asar & runtime-fingerprint.json",
-      "  foreach ($f in $manifest.files) {",
-      "    if ($f.path -eq 'resources/app.asar' -or $f.path -eq 'resources/runtime-fingerprint.json') {",
-      "      $relWin = ($f.path -replace '/', '\\')",
-      "      $dstCheck = Join-Path $InstallDir $relWin",
-      "      $actualDst = Get-Sha256Hex $dstCheck",
-      "      if ($actualDst -ne $f.sha256.ToLowerInvariant()) {",
-      "        throw \"Post-copy verification failed for $($f.path)\"",
-      "      }",
-      "    }",
-      "  }",
-      "  # 5. Remove stale files inside managed_dirs (templates, static)",
-      "  foreach ($md in $manifest.managed_dirs) {",
-      "    $mdWin = ($md -replace '/', '\\')",
-      "    $absDir = Join-Path $InstallDir $mdWin",
-      "    if (Test-Path $absDir) {",
-      "      Get-ChildItem -Path $absDir -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {",
-      "        $relItem = $_.FullName.Substring($trimmedInstall.Length + 1)",
-      "        if (-not $expectedRel.Contains($relItem)) {",
-      "          Remove-Item -Path $_.FullName -Force -ErrorAction SilentlyContinue",
-      "        }",
-      "      }",
-      "    }",
-      "  }",
-      "  # 6. Best-effort sync of Windows Uninstall DisplayVersion",
-      "  foreach ($regRoot in @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall')) {",
-      "    try {",
-      "      Get-ChildItem $regRoot -ErrorAction SilentlyContinue | ForEach-Object {",
-      "        $props = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue",
-      "        if ($props.DisplayName -and $props.DisplayName.StartsWith('CogniTara Studio')) {",
-      "          Set-ItemProperty -Path $_.PSPath -Name 'DisplayVersion' -Value $TargetVersion -ErrorAction SilentlyContinue",
-      "        }",
-      "      }",
-      "    } catch {}",
-      "  }",
-      "  # 7. Self-heal stray C:\\Program created by v2.10.0 space-splitting bug (strictly CogniTara-only)",
-      "  try {",
-      "    $strayProg = 'C:\\Program'",
-      "    if ((Test-Path $strayProg -PathType Container) -and ((Test-Path 'C:\\Program\\resources\\runtime-fingerprint.json') -or (Test-Path 'C:\\Program\\resources\\engine\\cognitara_app.zip'))) {",
-      "      Remove-Item -Path 'C:\\Program\\resources\\app.asar','C:\\Program\\resources\\runtime-fingerprint.json','C:\\Program\\resources\\engine\\cognitara_app.zip' -Force -ErrorAction SilentlyContinue",
-      "      Remove-Item -Path 'C:\\Program\\resources\\engine\\_internal\\templates','C:\\Program\\resources\\engine\\_internal\\static' -Recurse -Force -ErrorAction SilentlyContinue",
-      "      foreach ($d in @('C:\\Program\\resources\\engine\\_internal','C:\\Program\\resources\\engine','C:\\Program\\resources','C:\\Program')) {",
-      "        if ((Test-Path $d -PathType Container) -and (@(Get-ChildItem -Path $d -Force -ErrorAction SilentlyContinue).Count -eq 0)) {",
-      "          Remove-Item -Path $d -Force -ErrorAction SilentlyContinue",
-      "        }",
-      "      }",
-      "    }",
-      "  } catch {}",
-      "  Write-Log \"Delta update v$TargetVersion applied and verified cleanly. Relaunching Studio.\"",
-      "  Write-Result $true ''",
-      "  Remove-Item -Path $ZipPath -Force -ErrorAction SilentlyContinue",
-      "  Remove-Item -Path $ManifestPath -Force -ErrorAction SilentlyContinue",
-      "} catch {",
-      "  $errText = $_.Exception.Message",
-      "  Write-Log \"ERROR applying delta update: $errText. Rolling back.\"",
-      "  Write-Result $false $errText",
-      "  try {",
-      "    if (Test-Path $backupDir) {",
-      "      Get-ChildItem -Path $backupDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {",
-      "        $relBack = $_.FullName.Substring($backupDir.TrimEnd('\\').Length + 1)",
-      "        $restoreDst = Join-Path $InstallDir $relBack",
-      "        $rp = Split-Path -Parent $restoreDst",
-      "        if (-not (Test-Path $rp)) { New-Item -ItemType Directory -Path $rp -Force | Out-Null }",
-      "        [System.IO.File]::Copy($_.FullName, $restoreDst, $true)",
-      "      }",
-      "    }",
-      "  } catch {}",
-      "} finally {",
-      "  Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue",
-      "  Remove-Item -Path $backupDir -Recurse -Force -ErrorAction SilentlyContinue",
-      "  Remove-Item -Path $ReadyFilePath -Force -ErrorAction SilentlyContinue",
-      "  Relaunch-App",
-      "}",
-      "",
-    ].join("\r\n");
-
-    // Prefix UTF-8 BOM (\uFEFF) so Windows PowerShell 5.1 always decodes Unicode paths cleanly
-    fs.writeFileSync(scriptPath, `\uFEFF${psScript}`, "utf8");
-  }
-
-  public writeFullUpdateApplyScript(
-    scriptPath: string,
-    jobFilePath: string,
-    fallbackReadyPath = ""
-  ): void {
-    const psScript = [
-      "$ErrorActionPreference = 'Stop'",
-      `$jobPath = ${psSingleQuote(jobFilePath)}`,
-      `$fallbackReady = ${psSingleQuote(fallbackReadyPath)}`,
-      "$utf8NoBom = New-Object System.Text.UTF8Encoding $false",
-      "try {",
-      "  $job = Get-Content -Path $jobPath -Raw -Encoding UTF8 | ConvertFrom-Json",
-      "} catch {",
-      "  if ($fallbackReady) {",
-      "    try { [System.IO.File]::WriteAllText($fallbackReady, ('FAILED:' + $_.Exception.Message), $utf8NoBom) } catch {}",
-      "  }",
-      "  exit 1",
-      "}",
-      "$ParentPid = [int]$job.parentPid",
-      "$InstallDir = [System.IO.Path]::GetFullPath([string]$job.installDir)",
-      "$InstallerPath = [string]$job.installerPath",
-      "$TargetVersion = [string]$job.targetVersion",
-      "$LogPath = [string]$job.logPath",
-      "$ReadyFilePath = [string]$job.readyFilePath",
-      "function Write-Log([string]$msg) {",
-      "  try {",
-      "    $ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')",
-      "    $logParent = Split-Path -Parent $LogPath",
-      "    if ($logParent -and -not (Test-Path $logParent)) { New-Item -ItemType Directory -Path $logParent -Force | Out-Null }",
-      "    Add-Content -Path $LogPath -Value \"[$ts] $msg\" -Encoding UTF8 -ErrorAction SilentlyContinue",
-      "  } catch {}",
-      "}",
-      "if ($ReadyFilePath) {",
-      "  [System.IO.File]::WriteAllText($ReadyFilePath, \"READY:$PID\", $utf8NoBom)",
-      "}",
-      "Write-Log \"Full-update helper PID $PID started for v$TargetVersion into $InstallDir\"",
-      "try {",
-      "  $trimmedInstall = $InstallDir.TrimEnd('\\')",
-      "  $deadline = (Get-Date).AddSeconds(30)",
-      "  while ((Get-Date) -lt $deadline) {",
-      "    if ($ParentPid -le 0 -or -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }",
-      "    Start-Sleep -Milliseconds 150",
-      "  }",
-      "  Start-Sleep -Milliseconds 350",
-      "  $normInstall = $trimmedInstall.ToLowerInvariant() + '\\'",
-      "  try {",
-      "    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {",
-      "      $procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ProcessId -ne $PID }",
-      "      foreach ($proc in $procs) {",
-      "        if ($proc.ExecutablePath.ToLowerInvariant().StartsWith($normInstall)) {",
-      "          Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue",
-      "        }",
-      "      }",
-      "    }",
-      "  } catch {}",
-      "  foreach ($name in @('CogniTara Studio', 'cognitara-engine')) {",
-      "    Get-Process -Name $name -ErrorAction SilentlyContinue | ForEach-Object {",
-      "      try {",
-      "        if ($_.Id -ne $PID -and $_.Path -and $_.Path.ToLowerInvariant().StartsWith($normInstall)) {",
-      "          Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue",
-      "        }",
-      "      } catch {}",
-      "    }",
-      "  }",
-      "  if (-not (Test-Path $InstallerPath)) { throw \"Missing full update installer: $InstallerPath\" }",
-      "  # NSIS requires /D= to be last and unquoted (spaces allowed).",
-      "  $argStr = \"--updated /S /allusers --force-run /D=$trimmedInstall\"",
-      "  Write-Log \"Launching NSIS installer: $InstallerPath $argStr\"",
-      "  $proc = Start-Process -FilePath $InstallerPath -ArgumentList $argStr -PassThru -Wait",
-      "  Write-Log \"NSIS installer exited with code $($proc.ExitCode)\"",
-      "} catch {",
-      "  Write-Log \"ERROR running full update installer: $($_.Exception.Message)\"",
-      "} finally {",
-      "  Remove-Item -Path $ReadyFilePath -Force -ErrorAction SilentlyContinue",
-      "}",
-      "",
-    ].join("\r\n");
-
-    fs.writeFileSync(scriptPath, `\uFEFF${psScript}`, "utf8");
   }
 
   public init(): void {
@@ -1704,7 +1527,7 @@ export class StudioUpdater {
       return this.getState();
     }
 
-    // If a verified delta update is already staged for a newer version, preserve it!
+    // If a verified delta update is already staged for the latest version, preserve it!
     if (
       this.state.status === "downloaded" &&
       this.stagedDeltaZipPath &&
@@ -1719,6 +1542,10 @@ export class StudioUpdater {
       ) {
         return this.getState();
       }
+      // Superseded by an even newer release: clear stale staged delta pointers
+      this.stagedDeltaZipPath = null;
+      this.stagedDeltaManifestPath = null;
+      this.stagedDeltaVersion = null;
     }
 
     this.cachedManifestByVersion.clear();
@@ -1740,6 +1567,9 @@ export class StudioUpdater {
     }
 
     if (!targetVer) {
+      this.stagedDeltaZipPath = null;
+      this.stagedDeltaManifestPath = null;
+      this.stagedDeltaVersion = null;
       if (!policy && !gh) {
         this.setState({
           status: "offline",
@@ -1759,6 +1589,12 @@ export class StudioUpdater {
         checkedAt: Date.now(),
       });
       return this.getState();
+    }
+
+    if (this.stagedDeltaVersion && this.stagedDeltaVersion !== targetVer) {
+      this.stagedDeltaZipPath = null;
+      this.stagedDeltaManifestPath = null;
+      this.stagedDeltaVersion = null;
     }
 
     // Populate metadata from HQ policy + GitHub Release
@@ -2060,6 +1896,8 @@ export class StudioUpdater {
     }
   }
 
+  public skipHelperRelaunchForTests = false;
+
   public async installUpdateNow(): Promise<{ ok: boolean; canceled?: boolean; error?: string }> {
     if (this.installInProgress) {
       return { ok: true };
@@ -2090,8 +1928,9 @@ export class StudioUpdater {
     );
     const patchSize = this.state.patchSizeBytes || this.state.total || null;
     const sizeText = fmtSizeShort(patchSize);
+    const skipRelaunch = Boolean(this.skipHelperRelaunchForTests);
 
-    // 1. Immediately present the beloved Portrait Installation Card UI
+    // 1. Present Portrait Installation Card UI
     this.setState({
       status: "installing",
       installPercent: 8,
@@ -2102,7 +1941,7 @@ export class StudioUpdater {
       dataDir,
       requiresElevation: false,
     });
-    await sleep(240);
+    await sleep(220);
 
     // 2. Safely stop local exam server & flush SQLite WAL
     this.setState({
@@ -2119,25 +1958,26 @@ export class StudioUpdater {
       installStage: "Exam records safely saved",
       installDetail: `Data in ${dataDir} stays untouched`,
     });
-    await sleep(200);
+    await sleep(180);
 
-    // Tier 1: Delta Patch pre-staged extraction + per-file SHA-256 verification + atomic swap
+    // Tier 1: Zero-shell in-process ZIP extraction + SHA-256 verification + native Rust swap
     if (isDelta && this.stagedDeltaZipPath && this.stagedDeltaManifestPath) {
       const workDir = this.resolveDeltaWorkDir(dataDir);
-      const scriptPath = path.join(workDir, "apply_delta_patch.ps1");
       const jobFilePath = path.join(workDir, "delta-job.json");
       const readyFilePath = path.join(workDir, "delta-ready.txt");
       const resultFilePath = path.join(workDir, "delta-result.json");
+      const elevateResultPath = path.join(workDir, "elevate-result.json");
       const logPath = path.join(workDir, "delta_update.log");
       const appExe = process.execPath;
       const zipPath = this.stagedDeltaZipPath;
       const manifestPath = this.stagedDeltaManifestPath;
+      // Stage inside shared workDir (C:\ProgramData\CogniTara\updates) so cross-account UAC admins have full access
       const stageDir = path.join(
-        os.tmpdir(),
-        `ct-delta-stage-${crypto.randomBytes(6).toString("hex")}`
+        workDir,
+        `stage-${targetVer}-${crypto.randomBytes(4).toString("hex")}`
       );
 
-      for (const stale of [readyFilePath, resultFilePath]) {
+      for (const stale of [readyFilePath, resultFilePath, elevateResultPath]) {
         try {
           if (fs.existsSync(stale)) fs.unlinkSync(stale);
         } catch {
@@ -2146,7 +1986,7 @@ export class StudioUpdater {
       }
 
       try {
-        // 3. Extract verified ZIP into temp staging folder (never needs elevation)
+        // 3. Extract verified ZIP in-process via Node zlib (zero child processes)
         this.setState({
           status: "installing",
           installPercent: 35,
@@ -2171,8 +2011,7 @@ export class StudioUpdater {
         let verified = 0;
         let lastUiEmit = Date.now();
         for (const entry of manifest.files) {
-          const relWin = entry.path.replace(/\//g, path.sep);
-          const stagedFile = path.join(stageDir, relWin);
+          const stagedFile = resolveSafeZipEntryPath(stageDir, entry.path);
           if (!fs.existsSync(stagedFile)) {
             throw new Error(`Missing staged update file: ${entry.path}`);
           }
@@ -2194,7 +2033,12 @@ export class StudioUpdater {
           }
         }
 
-        // 5. Write completion marker so relaunched Studio displays the Finish Celebration Card
+        // 5. Stage a copy of cognitara-updater.exe outside installDir so resources\updater\cognitara-updater.exe is never locked
+        const runnerExe = this.stageUpdaterRunnerBinary(workDir);
+        const directWrite = this.canWriteToInstallDir(installDir);
+        const delegateRelaunchToUserSession = !directWrite && !skipRelaunch;
+
+        // 6. Write completion marker so relaunched Studio displays the Finish Celebration Card
         this.writePendingCompletionMarker({
           fromVersion: fromVer,
           toVersion: targetVer,
@@ -2205,23 +2049,25 @@ export class StudioUpdater {
           completedAt: Date.now(),
         });
 
-        // 6. Write JSON job manifest + UTF-8 BOM PowerShell script (keeps elevated cmd ~160 chars)
         const jobPayload = {
+          mode: "delta",
           parentPid: process.pid,
           installDir,
-          zipPath,
-          manifestPath,
           appExe,
           targetVersion: targetVer,
-          logPath,
+          zipPath,
+          manifestPath,
           preStagedDir: stageDir,
+          setupExePath: "",
+          perMachine: !directWrite,
           readyFilePath,
           resultFilePath,
-          skipRelaunch: false,
+          elevateResultPath,
+          logPath,
+          skipRelaunch,
+          relaunchDelegated: delegateRelaunchToUserSession,
         };
         fs.writeFileSync(jobFilePath, JSON.stringify(jobPayload, null, 2), "utf8");
-        this.writeDeltaApplyScript(scriptPath, jobFilePath, readyFilePath);
-        const directWrite = this.canWriteToInstallDir(installDir);
 
         if (!directWrite) {
           this.setState({
@@ -2231,9 +2077,8 @@ export class StudioUpdater {
             installDetail: "Click Yes on the Windows prompt to finish updating",
             requiresElevation: true,
           });
-          await sleep(160);
-          // Keep Studio open while UAC prompt is active; if canceled, catch block recovers cleanly
-          await this.launchElevatedDeltaScript(scriptPath);
+          await sleep(140);
+          await this.launchElevatedNativeJob(runnerExe, jobFilePath, elevateResultPath);
         } else {
           this.setState({
             status: "installing",
@@ -2242,30 +2087,16 @@ export class StudioUpdater {
             installDetail: `Installing to ${installDir}`,
             requiresElevation: false,
           });
-          await sleep(120);
-          const { psExe, innerEncoded } = this.buildElevatedLauncherArgs(scriptPath);
-          const child = spawn(
-            psExe,
-            [
-              "-NoProfile",
-              "-NonInteractive",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-WindowStyle",
-              "Hidden",
-              "-EncodedCommand",
-              innerEncoded,
-            ],
-            {
-              detached: true,
-              stdio: "ignore",
-              windowsHide: true,
-            }
-          );
+          await sleep(100);
+          const child = spawn(runnerExe, ["--apply", "--job", jobFilePath], {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          });
           child.unref();
         }
 
-        // 7. Confirm helper process is alive and ready BEFORE quitting Electron
+        // 7. Confirm native helper process is alive and ready BEFORE quitting Electron
         this.setState({
           status: "installing",
           installPercent: 91,
@@ -2279,8 +2110,12 @@ export class StudioUpdater {
             ready.error ||
               (logTail
                 ? `Windows update helper failed to start: ${logTail}`
-                : "Windows update helper did not respond in time. Please click Try again or run CogniTara Studio Setup.")
+                : "Windows update helper did not respond in time. Click Install via Setup to complete the update.")
           );
+        }
+
+        if (delegateRelaunchToUserSession) {
+          this.spawnRelaunchWatcher(runnerExe, jobFilePath);
         }
 
         this.setState({
@@ -2313,7 +2148,7 @@ export class StudioUpdater {
         } catch {
           // ignore
         }
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = sanitizeUpdateError(err);
         this.installInProgress = false;
         this.setState({
           status: "downloaded",
@@ -2326,7 +2161,7 @@ export class StudioUpdater {
       }
     }
 
-    // Tier 2: Full runtime update via electron-updater (elevated helper for Program Files)
+    // Tier 2: Full runtime update via electron-updater (elevated native Rust helper for Program Files)
     const directWriteFull = this.canWriteToInstallDir(installDir);
     const fullInstallerPath: string | null =
       (autoUpdater as any).installerPath ||
@@ -2350,15 +2185,18 @@ export class StudioUpdater {
       fs.existsSync(fullInstallerPath)
     ) {
       const workDir = this.resolveDeltaWorkDir(dataDir);
-      const scriptPath = path.join(workDir, "apply_full_update.ps1");
       const jobFilePath = path.join(workDir, "full-update-job.json");
       const readyFilePath = path.join(workDir, "full-update-ready.txt");
+      const resultFilePath = path.join(workDir, "full-update-result.json");
+      const elevateResultPath = path.join(workDir, "full-elevate-result.json");
       const logPath = path.join(workDir, "full_update.log");
 
-      try {
-        if (fs.existsSync(readyFilePath)) fs.unlinkSync(readyFilePath);
-      } catch {
-        // ignore
+      for (const stale of [readyFilePath, resultFilePath, elevateResultPath]) {
+        try {
+          if (fs.existsSync(stale)) fs.unlinkSync(stale);
+        } catch {
+          // ignore
+        }
       }
 
       try {
@@ -2368,25 +2206,37 @@ export class StudioUpdater {
           installStage: "Preparing runtime update…",
           installDetail: `Updating CogniTara Studio to v${targetVer}`,
         });
-        await sleep(200);
+        await sleep(160);
+
+        const runnerExe = this.stageUpdaterRunnerBinary(workDir);
+        const delegateRelaunch = !skipRelaunch;
 
         fs.writeFileSync(
           jobFilePath,
           JSON.stringify(
             {
+              mode: "full",
               parentPid: process.pid,
               installDir,
-              installerPath: fullInstallerPath,
+              appExe: process.execPath,
               targetVersion: targetVer,
-              logPath,
+              zipPath: "",
+              manifestPath: "",
+              preStagedDir: "",
+              setupExePath: fullInstallerPath,
+              perMachine: true,
               readyFilePath,
+              resultFilePath,
+              elevateResultPath,
+              logPath,
+              skipRelaunch,
+              relaunchDelegated: delegateRelaunch,
             },
             null,
             2
           ),
           "utf8"
         );
-        this.writeFullUpdateApplyScript(scriptPath, jobFilePath, readyFilePath);
 
         this.setState({
           status: "installing",
@@ -2395,8 +2245,8 @@ export class StudioUpdater {
           installDetail: "Click Yes on the Windows prompt to install the full update",
           requiresElevation: true,
         });
-        await sleep(160);
-        await this.launchElevatedDeltaScript(scriptPath);
+        await sleep(140);
+        await this.launchElevatedNativeJob(runnerExe, jobFilePath, elevateResultPath);
 
         this.setState({
           status: "installing",
@@ -2411,8 +2261,12 @@ export class StudioUpdater {
             ready.error ||
               (logTail
                 ? `Full update helper failed to start: ${logTail}`
-                : "Windows update installer did not respond in time. Please click Try again.")
+                : "Windows update installer did not respond in time. Click Install via Setup to complete the update.")
           );
+        }
+
+        if (delegateRelaunch) {
+          this.spawnRelaunchWatcher(runnerExe, jobFilePath);
         }
 
         this.setState({
@@ -2439,7 +2293,7 @@ export class StudioUpdater {
         } catch {
           // ignore
         }
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = sanitizeUpdateError(err);
         this.installInProgress = false;
         this.setState({
           status: "downloaded",
@@ -2458,7 +2312,7 @@ export class StudioUpdater {
       installStage: "Preparing runtime update…",
       installDetail: `Updating CogniTara Studio to v${targetVer}`,
     });
-    await sleep(320);
+    await sleep(300);
 
     this.setState({
       status: "installing",
@@ -2479,5 +2333,276 @@ export class StudioUpdater {
       autoUpdater.quitAndInstall(true, true);
     }, 350);
     return { ok: true };
+  }
+
+  /**
+   * Tier 3 Self-Healing Escape Hatch ("Install via Setup"):
+   * Downloads the standalone signed/verified `CogniTara-Studio-Setup-<ver>-x64.exe`
+   * installer directly from GitHub Releases, verifies SHA-256 when `SHA256SUMS.txt` is
+   * available, saves exam records & stops the LAN server, and opens the Setup wizard
+   * directly via Electron's native C++ `shell.openPath(...)`.
+   */
+  public async installViaSetup(): Promise<{ ok: boolean; canceled?: boolean; error?: string }> {
+    if (this.installInProgress) {
+      return { ok: true };
+    }
+    const targetVer = (
+      this.state.availableVersion ||
+      this.stagedDeltaVersion ||
+      this.policy?.latest_version ||
+      ""
+    )
+      .replace(/^v/i, "")
+      .trim();
+
+    if (!targetVer) {
+      return { ok: false, error: "No target update version available." };
+    }
+
+    const allowed = await this.callbacks.onConfirmBeforeInstall();
+    if (!allowed) {
+      return { ok: false, canceled: true };
+    }
+
+    this.installInProgress = true;
+    this.downloadCancelRequested = false;
+    const installDir = path.dirname(process.execPath);
+    const dataDir =
+      this.callbacks.getDataDir?.() ||
+      (process.platform === "win32" ? "C:\\ProgramData\\CogniTara" : app.getPath("userData"));
+    const workDir = this.resolveDeltaWorkDir(dataDir);
+    const setupAssetName = `CogniTara-Studio-Setup-${targetVer}-x64.exe`;
+    const candidatePolicyUrl = String(
+      this.state.downloadUrl || this.policy?.download_url || ""
+    ).trim();
+    const directSetupUrl =
+      candidatePolicyUrl && /\.exe(\?|$)/i.test(candidatePolicyUrl)
+        ? candidatePolicyUrl
+        : `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/${setupAssetName}`;
+    const sumsUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/SHA256SUMS.txt`;
+    const destSetup = path.join(workDir, setupAssetName);
+
+    try {
+      this.setState({
+        status: "installing",
+        installPercent: 10,
+        installStage: "Preparing Setup installer…",
+        installDetail: `Fetching CogniTara Studio v${targetVer} Setup`,
+        installError: null,
+        installDir,
+        dataDir,
+        requiresElevation: false,
+      });
+
+      const sumsText = await this.fetchTextWithRedirects(sumsUrl);
+      const expectedSha = this.parseExpectedSha256(sumsText, setupAssetName);
+
+      let needDownload = true;
+      if (fs.existsSync(destSetup)) {
+        const st = fs.statSync(destSetup);
+        if (st.size >= 64 * 1024) {
+          if (expectedSha) {
+            const existingSha = await computeFileSha256(destSetup);
+            if (existingSha === expectedSha) {
+              needDownload = false;
+            }
+          } else {
+            needDownload = false;
+          }
+        }
+      }
+
+      if (needDownload) {
+        const dl = await this.downloadFileWithInstallProgress(
+          directSetupUrl,
+          destSetup,
+          targetVer,
+          12,
+          78,
+          64 * 1024
+        );
+        if (expectedSha && dl.sha256 !== expectedSha) {
+          try {
+            fs.unlinkSync(dl.path);
+          } catch {
+            // ignore
+          }
+          throw new Error("Downloaded Setup installer failed SHA-256 verification. Please retry.");
+        }
+      }
+
+      this.setState({
+        status: "installing",
+        installPercent: 85,
+        installStage: "Stopping local exam server…",
+        installDetail: "Saving exam records before launching Setup",
+      });
+      await this.callbacks.onShutdownServicesForInstall();
+
+      this.writePendingCompletionMarker({
+        fromVersion: this.state.currentVersion,
+        toVersion: targetVer,
+        installDir,
+        dataDir,
+        updateMode: "full",
+        patchSizeBytes: fs.statSync(destSetup).size,
+        completedAt: Date.now(),
+      });
+
+      this.setState({
+        status: "installing",
+        installPercent: 95,
+        installStage: "Opening CogniTara Studio Setup…",
+        installDetail: "Follow the Setup window to complete your update",
+      });
+
+      const openErr = await shell.openPath(destSetup);
+      if (openErr && openErr.trim()) {
+        throw new Error(`Windows could not open Setup installer: ${openErr}`);
+      }
+
+      this.callbacks.onFinalizeExitForInstall?.();
+      setTimeout(() => {
+        app.exit(0);
+      }, 300);
+      return { ok: true };
+    } catch (err) {
+      const msg = sanitizeUpdateError(err);
+      this.installInProgress = false;
+      this.setState({
+        status: "downloaded",
+        installPercent: 0,
+        installStage: null,
+        installDetail: null,
+        installError: msg,
+      });
+      return { ok: false, error: msg };
+    }
+  }
+
+  private downloadFileWithInstallProgress(
+    downloadUrl: string,
+    destPath: string,
+    targetVer: string,
+    startPct: number,
+    endPct: number,
+    minBytes = 64 * 1024
+  ): Promise<{ path: string; sha256: string; size: number }> {
+    const partPath = `${destPath}.part`;
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+
+    return new Promise((resolve, reject) => {
+      const visit = (currentUrl: string, hops: number) => {
+        if (hops <= 0) {
+          return reject(new Error("Too many redirects while downloading Setup installer."));
+        }
+        let parsed: URL;
+        try {
+          parsed = new URL(currentUrl);
+        } catch (err) {
+          return reject(err);
+        }
+        const transport = parsed.protocol === "http:" ? http : https;
+        const req = transport.get(
+          parsed,
+          {
+            headers: {
+              "User-Agent": `CogniTara-Studio-Updater/${this.state.currentVersion}`,
+              Accept: "application/octet-stream, */*",
+            },
+          },
+          (res) => {
+            const status = res.statusCode || 0;
+            if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
+              res.resume();
+              return visit(new URL(res.headers.location, currentUrl).toString(), hops - 1);
+            }
+            if (status < 200 || status >= 300) {
+              res.resume();
+              return reject(new Error(`Setup download failed with HTTP ${status}.`));
+            }
+
+            const total = parseInt(String(res.headers["content-length"] || "0"), 10) || 0;
+            const hash = crypto.createHash("sha256");
+            const out = fs.createWriteStream(partPath);
+            let transferred = 0;
+            let lastEmit = 0;
+            let settled = false;
+
+            const failAndClean = (err: Error) => {
+              if (settled) return;
+              settled = true;
+              try {
+                out.destroy();
+              } catch {
+                // ignore
+              }
+              try {
+                if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+              } catch {
+                // ignore
+              }
+              reject(err);
+            };
+
+            res.on("data", (chunk: Buffer) => {
+              transferred += chunk.length;
+              hash.update(chunk);
+              const now = Date.now();
+              if (now - lastEmit >= 120 || (total > 0 && transferred >= total)) {
+                const frac = total > 0 ? Math.min(1, transferred / total) : 0.4;
+                const mappedPct = Math.round(startPct + frac * (endPct - startPct));
+                const detail =
+                  total > 0
+                    ? `${fmtSizeShort(transferred)} / ${fmtSizeShort(total)}`
+                    : `${fmtSizeShort(transferred)} downloaded`;
+                this.setState({
+                  status: "installing",
+                  installPercent: mappedPct,
+                  installStage: `Downloading Setup v${targetVer}…`,
+                  installDetail: detail,
+                });
+                lastEmit = now;
+              }
+            });
+
+            res.on("error", (err) => failAndClean(err));
+            out.on("error", (err) => failAndClean(err));
+
+            out.on("finish", () => {
+              if (settled) return;
+              out.close(() => {
+                if (settled) return;
+                try {
+                  const stat = fs.statSync(partPath);
+                  if (stat.size < minBytes) {
+                    fs.unlinkSync(partPath);
+                    return failAndClean(new Error("Downloaded Setup installer is incomplete."));
+                  }
+                  const sha256 = hash.digest("hex").toLowerCase();
+                  if (fs.existsSync(destPath)) {
+                    fs.unlinkSync(destPath);
+                  }
+                  fs.renameSync(partPath, destPath);
+                  settled = true;
+                  resolve({ path: destPath, sha256, size: stat.size });
+                } catch (err) {
+                  failAndClean(err instanceof Error ? err : new Error(String(err)));
+                }
+              });
+            });
+
+            res.pipe(out);
+          }
+        );
+
+        req.setTimeout(60_000, () => {
+          req.destroy(new Error("Connection timed out while downloading Setup installer."));
+        });
+        req.on("error", (err) => reject(err));
+      };
+
+      visit(downloadUrl, 8);
+    });
   }
 }

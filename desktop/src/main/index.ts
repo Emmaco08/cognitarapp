@@ -1191,6 +1191,10 @@ function registerIpcHandlers(): void {
     return updater ? updater.installUpdateNow() : { ok: false };
   });
 
+  ipcMain.handle("updater:installViaSetup", async () => {
+    return updater ? updater.installViaSetup() : { ok: false };
+  });
+
   // ---- CogniTara Cloud Account (Neon Postgres + Vercel + Offline Cache) ----
   ipcMain.handle("cloud:getSession", () => {
     return cloudAuth ? cloudAuth.getSession() : null;

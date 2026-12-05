@@ -85,11 +85,14 @@ def test_wsgi_early_safe_stream_and_engine_spec_hardening(tmp_path):
     spec_text = open(os.path.join(ROOT_DIR, "desktop", "cognitara-engine.spec"), "r", encoding="utf-8").read()
     assert "disable_windowed_traceback=True" in spec_text
 
-    # Verify updater.ts uses nested -EncodedCommand (zero spaced tokens in Start-Process -ArgumentList)
+    # Verify updater.ts is zero-PowerShell and delegates to native Rust Win32 helper (v2.20.0+)
     updater_ts = open(os.path.join(ROOT_DIR, "desktop", "src", "main", "updater.ts"), "r", encoding="utf-8").read()
-    assert "'-EncodedCommand','${innerEncoded}'" in updater_ts
-    assert "Refusing unsafe InstallDir" in updater_ts
-    assert "Self-heal stray C:\\\\Program" in updater_ts
+    updater_rs = open(os.path.join(ROOT_DIR, "desktop", "updater", "src", "lib.rs"), "r", encoding="utf-8").read()
+    assert "powershell" not in updater_ts.lower()
+    assert "-EncodedCommand" not in updater_ts
+    assert "cognitara-updater.exe" in updater_ts
+    assert "Refusing unsafe installation path" in updater_rs
+    assert "cleanup_legacy_c_program_artifact" in updater_rs
 
     # Verify installer.nsh includes conservative CogniTara-only C:\Program cleanup
     nsh_text = open(os.path.join(ROOT_DIR, "desktop", "installer", "installer.nsh"), "r", encoding="utf-8").read()

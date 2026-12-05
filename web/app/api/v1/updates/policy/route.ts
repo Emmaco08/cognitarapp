@@ -52,7 +52,7 @@ export async function GET() {
     ]);
     const latestFromConfig = pickNewerSemver(
       (s.latest_desktop_version || LATEST_WINDOWS_RELEASE.version).replace(/^v/i, ""),
-      (LATEST_WINDOWS_RELEASE.version || "2.19.0").replace(/^v/i, "")
+      (LATEST_WINDOWS_RELEASE.version || "2.20.0").replace(/^v/i, "")
     );
     const latestVersion = pickNewerSemver(
       latestFromConfig,
@@ -60,6 +60,10 @@ export async function GET() {
     );
     const fallback = buildFallbackNotes(latestVersion);
     const releaseNotes = s.desktop_release_notes.length > 0 ? s.desktop_release_notes : fallback.notes;
+
+    const directInstallerUrl =
+      (ghRelease?.url && /\.exe(\?|$)/i.test(ghRelease.url) ? ghRelease.url : "") ||
+      `https://github.com/Emmaco08/cognitarapp/releases/download/v${latestVersion}/CogniTara-Studio-Setup-${latestVersion}-x64.exe`;
 
     return NextResponse.json({
       ok: true,
@@ -73,13 +77,14 @@ export async function GET() {
       release_notes: releaseNotes,
       allow_trial_activation: Boolean(s.allow_trial_activation),
       free_trial_days: Math.max(1, Number(s.free_trial_days || 7)),
-      download_url: "https://cognitara.net/api/v1/download/windows",
+      download_url: directInstallerUrl,
       release_url: `https://github.com/Emmaco08/cognitarapp/releases/tag/v${latestVersion}`,
       checked_at: new Date().toISOString(),
     });
   } catch (err) {
     console.error("Updates policy GET error:", err);
     const fallback = buildFallbackNotes(LATEST_WINDOWS_RELEASE.version);
+    const fallbackVer = LATEST_WINDOWS_RELEASE.version.replace(/^v/i, "");
     return NextResponse.json({
       ok: true,
       latest_version: LATEST_WINDOWS_RELEASE.version,
@@ -90,7 +95,7 @@ export async function GET() {
       release_notes: fallback.notes,
       allow_trial_activation: true,
       free_trial_days: 7,
-      download_url: "https://cognitara.net/api/v1/download/windows",
+      download_url: `https://github.com/Emmaco08/cognitarapp/releases/download/v${fallbackVer}/CogniTara-Studio-Setup-${fallbackVer}-x64.exe`,
       release_url: LATEST_WINDOWS_RELEASE.releaseUrl,
       checked_at: new Date().toISOString(),
     });

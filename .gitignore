@@ -106,7 +106,9 @@ desktop/node_modules/
 desktop/dist/
 desktop/release/
 desktop/resources/engine/
+desktop/resources/updater/*.exe
 desktop/setup/src-tauri/target/
+desktop/updater/target/
 desktop/setup/payload/payload.exe
 desktop/setup/payload/manifest.json
 

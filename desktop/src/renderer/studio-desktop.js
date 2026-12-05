@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.19.0",
+    version: "2.20.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -3590,6 +3590,11 @@
     showInstallCardStage("finish");
   }
 
+  function cleanRendererUpdateError(raw) {
+    var txt = String(raw || "").replace(/#<\s*CLIXML\b/gi, "").replace(/<Objs[\s\S]*?<\/Objs>/gi, "").replace(/<\/?[A-Za-z][A-Za-z0-9:_-]*(?:\s[^>]*)?>/g, " ").replace(/\s+/g, " ").trim();
+    return txt || "Windows blocked the background update helper. Click Install via Setup to complete the update.";
+  }
+
   function showInstallErrorCard(errMsg, upd) {
     var fromVer = (upd && upd.currentVersion) || state.version;
     var toVer = (upd && upd.availableVersion) || "";
@@ -3598,7 +3603,7 @@
       $("#uinstVerPill").textContent = toVer ? ("v" + fromVer + " → v" + toVer) : ("v" + fromVer);
     }
     if ($("#uinstErrDetail")) {
-      $("#uinstErrDetail").textContent = String(errMsg || "The update installer could not apply the patch.");
+      $("#uinstErrDetail").textContent = cleanRendererUpdateError(errMsg);
     }
     showInstallCardStage("error");
   }
@@ -3965,7 +3970,7 @@
       if ($("#autoUpdPct")) $("#autoUpdPct").textContent = "100%";
       if ($("#autoUpdSub")) {
         $("#autoUpdSub").textContent = isDelta
-          ? "Verified delta patch ready. Installs cleanly on restart."
+          ? "Verified delta patch ready. Installs on restart."
           : "Verified update package ready to install.";
       }
       if ($("#autoUpdBar")) $("#autoUpdBar").style.setProperty("--p", "1");
@@ -4220,8 +4225,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.19.0",
-        releaseTitle: "CogniTara Studio 2.19.0",
+        availableVersion: "2.20.0",
+        releaseTitle: "CogniTara Studio 2.20.0",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4269,7 +4274,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.19.0",
+      availableVersion: "2.20.0",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4294,7 +4299,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.19.0",
+        toVersion: base.availableVersion || "2.20.0",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -4427,8 +4432,32 @@
       openExternalUrl("https://cognitara.net/changelogs");
     });
   }
+  async function triggerInstallViaSetup(btnEl) {
+    if (btnEl) btnEl.disabled = true;
+    if (!bridge || typeof bridge.installViaSetup !== "function") {
+      var fallbackUrl = (state.updateState && state.updateState.downloadUrl) || "https://cognitara.net/download";
+      openExternalUrl(fallbackUrl);
+      if (btnEl) btnEl.disabled = false;
+      return;
+    }
+    var res = await bridge.installViaSetup().catch(function (err) {
+      return { ok: false, error: err && err.message ? err.message : "Could not download Setup installer" };
+    });
+    if (btnEl) btnEl.disabled = false;
+    if (res && res.canceled) {
+      toast("Update postponed while exams are running");
+    } else if (!res || !res.ok) {
+      showInstallErrorCard((res && res.error) || "Could not launch CogniTara Studio Setup.", state.updateState);
+    }
+  }
+
   if ($("#uinstErrCloseBtn")) {
     $("#uinstErrCloseBtn").addEventListener("click", closeInstallOverlay);
+  }
+  if ($("#uinstErrSetupBtn")) {
+    $("#uinstErrSetupBtn").addEventListener("click", function () {
+      triggerInstallViaSetup(this);
+    });
   }
   if ($("#uinstErrRetryBtn")) {
     $("#uinstErrRetryBtn").addEventListener("click", function () {
@@ -5755,8 +5784,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.19.0",
-        releaseTitle: "CogniTara Studio 2.19.0",
+        availableVersion: "2.20.0",
+        releaseTitle: "CogniTara Studio 2.20.0",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -5815,10 +5844,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.19.0",
-          releaseTitle: "CogniTara Studio 2.19.0 Delta Update",
+          minRequiredVersion: "2.20.0",
+          releaseTitle: "CogniTara Studio 2.20.0 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.19.0 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.20.0 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -5855,7 +5884,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.19.0",
+          toVersion: "2.20.0",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",

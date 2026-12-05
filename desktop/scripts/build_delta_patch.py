@@ -36,6 +36,9 @@ REQUIRED_FILES = [
     "resources/runtime-fingerprint.json",
     "resources/engine/cognitara_app.zip",
 ]
+OPTIONAL_FILES = [
+    "resources/updater/cognitara-updater.exe",
+]
 
 
 def sha256_file(path: str) -> str:
@@ -55,6 +58,11 @@ def collect_patch_entries(unpacked_dir: str) -> list[tuple[str, str]]:
         if not os.path.isfile(abs_path):
             raise FileNotFoundError(f"Missing required delta-patch input file: {abs_path}")
         entries.append((abs_path, rel_posix))
+
+    for rel_posix in OPTIONAL_FILES:
+        abs_path = os.path.join(unpacked_dir, rel_posix.replace("/", os.sep))
+        if os.path.isfile(abs_path):
+            entries.append((abs_path, rel_posix))
 
     for managed_dir in MANAGED_DIRS:
         abs_dir = os.path.join(unpacked_dir, managed_dir.replace("/", os.sep))

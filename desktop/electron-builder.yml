@@ -15,6 +15,10 @@ extraResources:
     to: engine
     filter:
       - "**/*"
+  - from: resources/updater
+    to: updater
+    filter:
+      - "**/*"
 publish:
   - provider: github
     owner: Emmaco08
