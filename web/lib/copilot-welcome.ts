@@ -183,9 +183,14 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
   const greetingLead = leads[Math.abs(rotationIdx) % leads.length];
   const greetingName = scrubWelcomeText(snapshot.display_name || "") || (isAdmin ? "Administrator" : "Teacher");
 
-  const emptyExams = Array.isArray(snapshot.empty_exams) ? snapshot.empty_exams : [];
-  const unreleasedExams = Array.isArray(snapshot.unreleased_exams) ? snapshot.unreleased_exams : [];
-  const activeExamNames = Array.isArray(snapshot.active_exam_names) ? snapshot.active_exam_names : [];
+  const techRe = /^(?:ce_|test_|tmp_|debug_|sample_)/i;
+  const rawEmpty = Array.isArray(snapshot.empty_exams) ? snapshot.empty_exams.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  const rawUnreleased = Array.isArray(snapshot.unreleased_exams) ? snapshot.unreleased_exams.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  const rawActive = Array.isArray(snapshot.active_exam_names) ? snapshot.active_exam_names.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  const hasRealAny = [...rawEmpty, ...rawUnreleased, ...rawActive].some((n) => !techRe.test(n));
+  const emptyExams = hasRealAny ? rawEmpty.filter((n) => !techRe.test(n)) : rawEmpty;
+  const unreleasedExams = hasRealAny ? rawUnreleased.filter((n) => !techRe.test(n)) : rawUnreleased;
+  const activeExamNames = hasRealAny ? rawActive.filter((n) => !techRe.test(n)) : rawActive;
   const subjects = Array.isArray(snapshot.subjects) ? snapshot.subjects : [];
   const assignedClasses = Array.isArray(snapshot.assigned_classes) ? snapshot.assigned_classes : [];
 
@@ -562,10 +567,22 @@ export async function collectPortalWelcomeSnapshot(params: {
     for (const r of qRows as Array<Record<string, any>>) {
       qCountMap.set(Number(r.exam_local_id), Number(r.cnt || 0));
     }
-    for (const ex of accessible.slice(0, 25)) {
+    const techExamRe = /^(?:ce_|test_|tmp_|debug_|sample_)/i;
+    const candidateExams = accessible.slice(0, 25);
+    const hasNonTech = candidateExams.some((x) => !techExamRe.test(String(x.name || "").trim()));
+    const orderedExams = [...candidateExams].sort((a, b) => {
+      const aTech = techExamRe.test(String(a.name || "").trim()) ? 1 : 0;
+      const bTech = techExamRe.test(String(b.name || "").trim()) ? 1 : 0;
+      if (aTech !== bTech) return aTech - bTech;
+      const aOwn = a.owned_by_actor === false ? 1 : 0;
+      const bOwn = b.owned_by_actor === false ? 1 : 0;
+      return aOwn - bOwn;
+    });
+    for (const ex of orderedExams) {
       const eid = Number(ex.id);
       const ename = String(ex.name || "").trim().slice(0, 70);
       if (!ename) continue;
+      if (hasNonTech && techExamRe.test(ename)) continue;
       if (ex.active) activeExamNames.push(ename);
       if ((qCountMap.get(eid) || 0) === 0 && emptyExams.length < 3) {
         emptyExams.push(ename);

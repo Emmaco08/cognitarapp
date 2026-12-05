@@ -55,6 +55,8 @@
     trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
     memory: '<path d="M12 2a7 7 0 0 0-7 7c0 2.7 1.5 5 3.7 6.2L9 19h6l.3-3.8C17.5 14 19 11.7 19 9a7 7 0 0 0-7-7z"/><line x1="9" y1="22" x2="15" y2="22"/>',
     print: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14.5 14.5 0 0 1 0 18 14.5 14.5 0 0 1 0-18z"/>',
+    external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
   };
 
   var DISLIKE_REASONS = [
@@ -171,6 +173,26 @@
     return s;
   }
 
+  function safeExternalHttpUrl(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!s || !/^https?:\/\/[^\s<>"'`\x00-\x1f\x7f]+$/i.test(s)) return null;
+    try {
+      var u = new URL(s);
+      if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+      return u.href;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function isClosingQDuplicate(replyMd, closingQ) {
+    var cq = String(closingQ || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (!cq) return false;
+    var md = String(replyMd || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (!md) return false;
+    return md.slice(-Math.max(cq.length + 40, 220)).indexOf(cq) !== -1;
+  }
+
   function csrfHeaders(extra) {
     var h = Object.assign({}, extra || {});
     try {
@@ -212,17 +234,21 @@
       maths.push(m);
       return "\u0000MATH" + idx + "\u0000";
     });
-    // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management" or "[Exam Control] (/admin/exams-management)"
-    s = s.replace(/\[([^\]\n]{1,120})\]\s+\((\/[A-Za-z0-9_\-\/?=&.%#]+)\)/g, "[$1]($2)");
+    // Auto-repair malformed relative/external links like "[Exam Control] (/admin/exams-management)"
+    s = s.replace(/\[([^\]\n]{1,120})\]\s+\((\/[A-Za-z0-9_\-\/?=&.%#]+|https?:\/\/[^\s)\n]+)\)/g, "[$1]($2)");
     s = s.replace(/\[([^\]\n]{1,120})\]\s+(\/[A-Za-z0-9_\-\/?=&.%#]+)/g, "[$1]($2)");
     var links = [];
     s = s.replace(/\[([^\]\n]{1,120})\]\(([^)\s\n]+)\)/g, function (_, rawLabel, rawHref) {
       var unescapedHref = String(rawHref || "").replace(/&amp;/g, "&");
       var safe = safeRelativeHref(unescapedHref);
+      var ext = safe ? null : safeExternalHttpUrl(unescapedHref);
       var idx = links.length;
       if (safe) {
         var safeAttr = escHtml(safe);
         links.push('<a class="ct-cop-md__link" href="' + safeAttr + '" data-cop-nav="' + safeAttr + '">' + rawLabel + "</a>");
+      } else if (ext) {
+        var extAttr = escHtml(ext);
+        links.push('<a class="ct-cop-md__link ct-cop-md__link--ext" href="' + extAttr + '" target="_blank" rel="noopener noreferrer">' + rawLabel + "</a>");
       } else {
         links.push(rawLabel);
       }
@@ -847,6 +873,7 @@
   }
 
   var SLASH_COMMANDS = [
+    { cmd: "/web", title: "Search the web", desc: "Search live internet sources, curricula, and teaching resources", mode: "fill", template: "Search the web for ", roles: ["admin", "teacher"], ico: "globe" },
     { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
     { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["admin", "teacher"], ico: "layers" },
     { cmd: "/doctor", title: "Item & distractor doctor", desc: "Analyze item accuracy, discrimination, and dead distractors", mode: "fill", template: "Run the item and distractor doctor on ", roles: ["admin", "teacher"], ico: "shield" },
@@ -879,6 +906,7 @@
   function getSmartWorkflowsForRole(role) {
     var r = role === "admin" ? "admin" : "teacher";
     var workflows = [
+      { ico: "globe", label: "Search the web", mode: "fill", value: "Search the web for " },
       { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
       { ico: "layers", label: "Exam blueprint builder", mode: "fill", value: "Build an exam blueprint with Bloom's balance for " },
       { ico: "shield", label: "Exam integrity forensics", mode: "fill", value: "Run exam integrity forensics on " },
@@ -2895,6 +2923,43 @@
             "</div>"
           );
         }
+      } else if (b.type === "web_sources" && Array.isArray(b.items) && b.items.length) {
+        var validSrc = [];
+        for (var si = 0; si < b.items.length && validSrc.length < 5; si++) {
+          var sItem = b.items[si];
+          var safeU = sItem && safeExternalHttpUrl(sItem.url);
+          if (!safeU) continue;
+          validSrc.push({
+            title: String(sItem.title || sItem.domain || safeU).trim(),
+            url: safeU,
+            domain: String(sItem.domain || "").trim() || safeU.replace(/^https?:\/\//i, "").split("/")[0],
+            snippet: String(sItem.snippet || "").trim(),
+          });
+        }
+        if (validSrc.length) {
+          out.push(
+            '<div class="ct-cop-vis-web" role="region" aria-label="' + escHtml(b.title || "Web Sources") + '">' +
+            '  <div class="ct-cop-vis-web__head">' +
+            '    <span class="ct-cop-vis-web__title">' + icoSvg("globe", "ct-cop-ico--sm") + "<span>" + escHtml(b.title || "Web Sources") + "</span></span>" +
+            '    <span class="ct-cop-vis-web__meta">' + escHtml(validSrc.length + (validSrc.length === 1 ? " source" : " sources")) + "</span>" +
+            "  </div>" +
+            '  <div class="ct-cop-vis-web__list">' +
+            validSrc.map(function (src) {
+              return (
+                '<a class="ct-cop-vis-web__item" href="' + escHtml(src.url) + '" target="_blank" rel="noopener noreferrer">' +
+                '  <div class="ct-cop-vis-web__row">' +
+                '    <span class="ct-cop-vis-web__domain">' + escHtml(src.domain) + "</span>" +
+                '    <span class="ct-cop-vis-web__ext">' + icoSvg("external", "ct-cop-ico--sm") + "</span>" +
+                "  </div>" +
+                '  <div class="ct-cop-vis-web__name">' + escHtml(src.title) + "</div>" +
+                (src.snippet ? '  <div class="ct-cop-vis-web__snip">' + escHtml(src.snippet) + "</div>" : "") +
+                "</a>"
+              );
+            }).join("") +
+            "  </div>" +
+            "</div>"
+          );
+        }
       }
     });
     out.push("</div>");
@@ -3183,8 +3248,9 @@
     var items = norm.items;
     var mode = norm.mode;
     var html = [];
+    var showClosingQ = Boolean(t.closing_question && !postList && !isClosingQDuplicate(t.reply_markdown, t.closing_question));
     if (mode === "yes_no" && items.length) {
-      if (t.closing_question && !postList) {
+      if (showClosingQ) {
         html.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
       }
       var f0 = items[0];
@@ -3197,7 +3263,7 @@
       );
       return html.join("");
     }
-    if (t.closing_question && !postList) {
+    if (showClosingQ) {
       html.push('<p class="ct-cop-closing-q">' + formatInlineMd(escHtml(t.closing_question)) + "</p>");
     }
     if (mode === "cards" && items.length) {

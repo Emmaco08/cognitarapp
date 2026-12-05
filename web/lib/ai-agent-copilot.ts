@@ -31,6 +31,7 @@ import {
   READ_TOOL_SCHEMAS,
   WRITE_ACTION_SCHEMAS,
   convertUnaskedHowToNavigate,
+  dedupeClosingQuestion,
   detectTeacherAdminOnlyRequest,
   isEmptyLookupNarration,
   normalizeFollowupsV2,
@@ -221,6 +222,7 @@ async function tryStageAction(params: {
   workingState?: Record<string, unknown> | null;
   memories?: Array<{ content?: string }>;
   userMessage?: string;
+  actorProfile?: Record<string, any> | null;
   validateFn: (
     actor: PortalActor,
     actionType: string,
@@ -231,7 +233,7 @@ async function tryStageAction(params: {
   | { ok: true; card: StagedCard }
   | { ok: false; forbidden: boolean; error: string; input_card?: Record<string, unknown>; missing_fields?: string[] }
 > {
-  const { actor, actionType, stagedActions, deniedAttempts, validateFn } = params;
+  const { actor, actionType, stagedActions, deniedAttempts, validateFn, actorProfile } = params;
   const schema = WRITE_ACTION_SCHEMAS[actionType];
   const meta = WRITE_ACTION_CATALOG[actionType];
   if (!schema || !meta) {
@@ -239,6 +241,17 @@ async function tryStageAction(params: {
   }
   if (!schema.roles.includes(actor.role)) {
     const reason = `'${actionType}' requires School Administrator access.`;
+    deniedAttempts.push({ target: actionType, reason });
+    return { ok: false, forbidden: true, error: reason };
+  }
+  if (
+    actor.role === "teacher" &&
+    actionType === "promote_students" &&
+    actorProfile &&
+    (actorProfile.is_form_teacher === false || actorProfile.can_promote_students === false || !String(actorProfile.form_class || "").trim())
+  ) {
+    const reason =
+      "Your account is not assigned as a Form Teacher for any class. Only an assigned Form Teacher for the student's class or a School Administrator can promote students.";
     deniedAttempts.push({ target: actionType, reason });
     return { ok: false, forbidden: true, error: reason };
   }
@@ -354,7 +367,18 @@ function synthesizeFallbackReply(params: {
   if (actor.role === "teacher" && deniedAttempts.length) {
     return "I cannot complete that request because it requires School Administrator access. Please ask a School Administrator to perform it, or let me know what you would like to check or manage within your assigned classes.";
   }
-  const lastGood = [...toolObservations].reverse().find((o) => o.result && !o.error);
+  const lastGood = [...toolObservations]
+    .reverse()
+    .find(
+      (o) =>
+        o.result &&
+        !o.error &&
+        !(
+          typeof o.result === "object" &&
+          o.result !== null &&
+          ((o.result as Record<string, unknown>).already_fetched || (o.result as Record<string, unknown>).ok === false)
+        )
+    );
   if (lastGood && typeof lastGood.result === "object" && lastGood.result !== null) {
     const r = lastGood.result as Record<string, any>;
     if (lastGood.tool === "list_exams" && Array.isArray(r.exams)) {
@@ -373,7 +397,7 @@ function synthesizeFallbackReply(params: {
       );
       const actEx = Number(r.active_exams_count ?? r.active_exams ?? 0);
       const inactEx = Number(r.inactive_exams_count ?? Math.max(0, totalEx - actEx));
-      const studs = Number(r.approved_students ?? r.total_students ?? 0);
+      const studs = Number(r.approved_students ?? r.total_students ?? r.students_in_scope ?? 0);
       const live = Number(r.live_attempts_count ?? r.live_in_progress_attempts ?? 0);
       return `You currently have **${totalEx}** exam(s) (**${actEx}** active, **${inactEx}** inactive), **${studs}** student(s) in your scope, and **${live}** live attempt(s) right now.`;
     }
@@ -461,6 +485,26 @@ function synthesizeFallbackReply(params: {
     }
     if (lastGood.tool === "get_principal_executive_digest") {
       return `School Executive Digest: **${Number(r.total_students || 0)}** student(s), **${Number(r.total_exams || 0)}** exam(s), **${Number(r.total_attempts || 0)}** attempt(s), school average **${r.school_average_percentage ?? 0}%**.`;
+    }
+    if (lastGood.tool === "web_search") {
+      const items = Array.isArray(r.results) ? r.results : [];
+      if (items.length) {
+        const qTxt = String(r.query || "your query");
+        return (
+          `Here are the top live web results for **${qTxt}**:\n\n` +
+          items
+            .slice(0, 5)
+            .map((it: any) => `- [${String(it.title || it.domain || "Source")}](${String(it.url || "")}): ${String(it.snippet || "").slice(0, 180)}`)
+            .join("\n")
+        );
+      }
+      return String(r.message || "No live web results were returned for that query.");
+    }
+    if (lastGood.tool === "read_webpage") {
+      const title = String(r.title || r.domain || "Webpage");
+      const url = String(r.url || "");
+      const excerpt = String(r.content || "").slice(0, 420);
+      return url ? `Summary from [${title}](${url}):\n\n${excerpt}` : `Summary from **${title}**:\n\n${excerpt}`;
     }
   }
   if (actorProfile && typeof actorProfile === "object" && Number.isFinite(Number(actorProfile.exam_count))) {
@@ -736,8 +780,22 @@ export async function* runPortalAgentCopilot(params: {
 
   const recordWs = async (patch: Record<string, unknown>) => {
     const cleanP: Record<string, unknown> = {};
+    const prevExamId = wsLive.active_exam_id != null ? Number(wsLive.active_exam_id) : null;
+    const nextExamId =
+      patch.active_exam_id != null && Number(patch.active_exam_id) > 0 ? Number(patch.active_exam_id) : null;
+    const switchedExam = Boolean(nextExamId && prevExamId && nextExamId !== prevExamId);
     for (const [k, v] of Object.entries(patch)) {
       if (v !== null && v !== undefined && v !== "") cleanP[k] = v;
+    }
+    if (switchedExam) {
+      if (cleanP.active_section_id === undefined) {
+        cleanP.active_section_id = null;
+        delete wsLive.active_section_id;
+      }
+      if (cleanP.active_section_name === undefined) {
+        cleanP.active_section_name = "";
+        wsLive.active_section_name = "";
+      }
     }
     if (!Object.keys(cleanP).length) return;
     Object.assign(wsLive, cleanP);
@@ -1149,14 +1207,15 @@ export async function* runPortalAgentCopilot(params: {
     });
     const trace = [...toolTrace, { tool: "generate_exam_questions", label: `Generated ${ops.length} question(s) on ${topic}` }];
     let genReply = "";
+    const addBtnLabel = `Add ${ops.length} ${ops.length === 1 ? "question" : "questions"}`;
     if (targetMeta.mode === "existing" && targetMeta.exam_id) {
-      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}** for **${targetMeta.exam_name}** (${targetMeta.section_name || "Section A"}). Review them below and click **Apply** to save.`;
+      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}** for **${targetMeta.exam_name}** (${targetMeta.section_name || "Section A"}). Review them below and click **${addBtnLabel}** to save.`;
     } else if (targetMeta.mode === "new") {
       const reqName = String(targetMeta.requested_new_name || "").trim();
       const namePart = reqName ? ` called **${reqName}**` : "";
       genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}** for a new exam${namePart}. Review them below and click **Create & Add**.`;
     } else {
-      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}**. Review them below, choose a target exam and section (or create a new exam), and click **Apply** to save.`;
+      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}**. Review them below, choose a target exam and section (or create a new exam), and click **${addBtnLabel}** to save.`;
     }
     const fup = normalizeFollowupsV2({
       role: params.actor.role,
@@ -1632,10 +1691,20 @@ export async function* runPortalAgentCopilot(params: {
             workingState: wsLive,
             memories: permanentMemories,
             userMessage: cleanMsg,
+            actorProfile,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
           if (stageRes.ok) {
+            const cParams = (stageRes.card.params || {}) as Record<string, unknown>;
+            if (cParams.exam_id || cParams.exam_name) {
+              await recordWs({
+                active_exam_id: cParams.exam_id,
+                active_exam_name: cParams.exam_name || "",
+                active_section_id: cParams.section_id,
+                active_section_name: cParams.section_name || "",
+              });
+            }
             toolObservations.push({
               round,
               call_id: cid,
@@ -1649,7 +1718,7 @@ export async function* runPortalAgentCopilot(params: {
                 title: stageRes.card.title,
                 params: stageRes.card.params,
                 details: stageRes.card.details,
-                note: "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). NEVER claim it has already been created, renamed, updated, or deleted.",
+                note: "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). Do NOT append a closing question like 'Would you like to proceed?' and NEVER claim it has already been executed.",
               },
             });
           } else if (stageRes.input_card) {
@@ -1693,10 +1762,20 @@ export async function* runPortalAgentCopilot(params: {
             workingState: wsLive,
             memories: permanentMemories,
             userMessage: cleanMsg,
+            actorProfile,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
           if (stageRes.ok) {
+            const cParams = (stageRes.card.params || {}) as Record<string, unknown>;
+            if (cParams.exam_id || cParams.exam_name) {
+              await recordWs({
+                active_exam_id: cParams.exam_id,
+                active_exam_name: cParams.exam_name || "",
+                active_section_id: cParams.section_id,
+                active_section_name: cParams.section_name || "",
+              });
+            }
             toolObservations.push({
               round,
               call_id: cid,
@@ -1710,7 +1789,7 @@ export async function* runPortalAgentCopilot(params: {
                 title: stageRes.card.title,
                 params: stageRes.card.params,
                 details: stageRes.card.details,
-                note: "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). NEVER claim it has already been created, renamed, updated, or deleted.",
+                note: "NOT EXECUTED YET. Confirmation card is waiting for the user to click Confirm. Write 1 brief sentence in present or future tense ('Ready to...', 'Review and click Confirm to...'). Do NOT append a closing question like 'Would you like to proceed?' and NEVER claim it has already been executed.",
               },
             });
           } else if (stageRes.input_card) {
@@ -2107,6 +2186,11 @@ export async function* runPortalAgentCopilot(params: {
               replyMarkdown: finalReply,
               permanentMemories: permanentMemories as any,
             });
+        const cleanFinalReply = dedupeClosingQuestion(finalReply, fup.closing_question, {
+          hasPendingCards:
+            Boolean(stagedInputCard || stagedPlanCard) || finalActions.some((a) => a.action_type !== "navigate"),
+          followupMode: fup.followup_mode,
+        });
         const { visualBlocks, printableCard } = collectEdtechExtras();
         yield {
           event: "done",
@@ -2115,7 +2199,7 @@ export async function* runPortalAgentCopilot(params: {
             mode: "ai",
             provider: lastProvider,
             provider_label: "",
-            reply_markdown: finalReply,
+            reply_markdown: cleanFinalReply,
             closing_question: fup.closing_question,
             followup_mode: fup.followup_mode,
             thread_title: thTitle,
@@ -2134,7 +2218,8 @@ export async function* runPortalAgentCopilot(params: {
         return;
       }
 
-      if (hadDuplicate && !madeFreshProgress) {
+      const webCallsDone = toolObservations.filter((o) => o.tool === "web_search" || o.tool === "read_webpage").length;
+      if ((hadDuplicate && !madeFreshProgress) || webCallsDone >= 2) {
         forceNextNone = true;
       }
       continue;
@@ -2155,9 +2240,20 @@ export async function* runPortalAgentCopilot(params: {
           workingState: wsLive,
           memories: permanentMemories,
           userMessage: cleanMsg,
+          actorProfile,
           validateFn: validateStageFn,
         });
-        if (!sres.ok && sres.input_card && !stagedInputCard) {
+        if (sres.ok) {
+          const cParams = (sres.card.params || {}) as Record<string, unknown>;
+          if (cParams.exam_id || cParams.exam_name) {
+            await recordWs({
+              active_exam_id: cParams.exam_id,
+              active_exam_name: cParams.exam_name || "",
+              active_section_id: cParams.section_id,
+              active_section_name: cParams.section_name || "",
+            });
+          }
+        } else if (sres.input_card && !stagedInputCard) {
           stagedInputCard = sres.input_card;
         }
       }
@@ -2241,6 +2337,11 @@ export async function* runPortalAgentCopilot(params: {
             replyMarkdown: guardedReply,
             permanentMemories: permanentMemories as any,
           });
+      const cleanGuardedReply = dedupeClosingQuestion(guardedReply, fup.closing_question, {
+        hasPendingCards:
+          Boolean(stagedInputCard || stagedPlanCard) || finalActionsF.some((a) => a.action_type !== "navigate"),
+        followupMode: fup.followup_mode,
+      });
       const { visualBlocks, printableCard } = collectEdtechExtras();
       yield {
         event: "done",
@@ -2249,7 +2350,7 @@ export async function* runPortalAgentCopilot(params: {
           mode: "ai",
           provider: lastProvider,
           provider_label: "",
-          reply_markdown: guardedReply,
+          reply_markdown: cleanGuardedReply,
           closing_question: fup.closing_question,
           followup_mode: fup.followup_mode,
           thread_title: normalizeThreadTitle(step.thread_title || "", cleanMsg),
@@ -2305,6 +2406,11 @@ export async function* runPortalAgentCopilot(params: {
         replyMarkdown: safeReply,
         permanentMemories: permanentMemories as any,
       });
+  const cleanSafeReply = dedupeClosingQuestion(safeReply, safeFup.closing_question, {
+    hasPendingCards:
+      Boolean(stagedInputCard || stagedPlanCard) || safeActions.some((a) => a.action_type !== "navigate"),
+    followupMode: safeFup.followup_mode,
+  });
   const { visualBlocks, printableCard } = collectEdtechExtras();
   yield {
     event: "done",
@@ -2313,7 +2419,7 @@ export async function* runPortalAgentCopilot(params: {
       mode: "ai",
       provider: lastProvider,
       provider_label: "",
-      reply_markdown: safeReply,
+      reply_markdown: cleanSafeReply,
       closing_question: safeFup.closing_question,
       followup_mode: safeFup.followup_mode,
       thread_title: normalizeThreadTitle("", cleanMsg),

@@ -186,9 +186,17 @@ interface InputCardData {
 }
 
 interface VisualBlockData {
-  type: "kpi_strip" | "bar_chart" | "readiness_ring" | "diagram_preview";
+  type: "kpi_strip" | "bar_chart" | "readiness_ring" | "diagram_preview" | "web_sources";
   title?: string;
-  items?: Array<{ label: string; value: string | number }>;
+  query?: string;
+  items?: Array<{
+    label?: string;
+    value?: string | number;
+    title?: string;
+    url?: string;
+    domain?: string;
+    snippet?: string;
+  }>;
   unit?: string;
   rows?: Array<{ label: string; value: number; max?: number }>;
   score?: number;
@@ -571,6 +579,20 @@ const ICONS: Record<string, React.ReactNode> = {
       <rect x="6" y="14" width="12" height="8" />
     </>
   ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <path d="M12 3a14.5 14.5 0 0 1 0 18 14.5 14.5 0 0 1 0-18z" />
+    </>
+  ),
+  external: (
+    <>
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+      <polyline points="15 3 21 3 21 9" />
+      <line x1="10" y1="14" x2="21" y2="3" />
+    </>
+  ),
 };
 
 const DISLIKE_REASONS: Array<{ id: string; label: string }> = [
@@ -691,6 +713,26 @@ function safeRelativeHref(raw: unknown): string | null {
   const s = String(raw || "").trim();
   if (!s || !/^\/(?![\/\\])[^\x00-\x1f\x7f]*$/.test(s)) return null;
   return s;
+}
+
+function safeExternalHttpUrl(raw: unknown): string | null {
+  const s = String(raw || "").trim();
+  if (!s || !/^https?:\/\/[^\s<>"'`\x00-\x1f\x7f]+$/i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+function isClosingQDuplicate(replyMd: string, closingQ: string): boolean {
+  const cq = String(closingQ || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!cq) return false;
+  const md = String(replyMd || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!md) return false;
+  return md.slice(-Math.max(cq.length + 40, 220)).includes(cq);
 }
 
 function prefersReducedMotion(): boolean {
@@ -1251,6 +1293,7 @@ function rasterizeSvgToPngDataUri(svgStr: string): Promise<string> {
 }
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
+  { cmd: "/web", title: "Search the web", desc: "Search live internet sources, curricula, and teaching resources", mode: "fill", template: "Search the web for ", roles: ["admin", "teacher"], ico: "globe" },
   { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
   { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["admin", "teacher"], ico: "layers" },
   { cmd: "/doctor", title: "Item & distractor doctor", desc: "Analyze item accuracy, discrimination, and dead distractors", mode: "fill", template: "Run the item and distractor doctor on ", roles: ["admin", "teacher"], ico: "shield" },
@@ -1288,6 +1331,7 @@ interface SmartWorkflowItem {
 
 function getSmartWorkflowsForRole(role: "admin" | "teacher"): SmartWorkflowItem[] {
   const list: SmartWorkflowItem[] = [
+    { ico: "globe", label: "Search the web", mode: "fill", value: "Search the web for " },
     { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
     { ico: "layers", label: "Exam blueprint builder", mode: "fill", value: "Build an exam blueprint with Bloom's balance for " },
     { ico: "shield", label: "Exam integrity forensics", mode: "fill", value: "Run exam integrity forensics on " },
@@ -1641,9 +1685,9 @@ function renderInlineNodes(
   keyPrefix: string,
   onNavigate?: (href: string) => void
 ): React.ReactNode[] {
-  // Auto-repair malformed relative links like "[Exam Control] /admin/exams-management" or "[Exam Control] (/admin/exams-management)"
+  // Auto-repair malformed relative/external links like "[Exam Control] (/admin/exams-management)"
   const repaired = String(text || "")
-    .replace(/\[([^\]\n]{1,120})\]\s+\((\/[A-Za-z0-9_\-\/?=&.%#]+)\)/g, "[$1]($2)")
+    .replace(/\[([^\]\n]{1,120})\]\s+\((\/[A-Za-z0-9_\-\/?=&.%#]+|https?:\/\/[^\s)\n]+)\)/g, "[$1]($2)")
     .replace(/\[([^\]\n]{1,120})\]\s+(\/[A-Za-z0-9_\-\/?=&.%#]+)/g, "[$1]($2)");
   const tokenRe =
     /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^\n$]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\[[^\]\n]{1,120}\]\([^)\s\n]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\*)\*[^*\n]+\*(?!\*))/g;
@@ -1666,6 +1710,7 @@ function renderInlineNodes(
       if (lm) {
         const labelTxt = lm[1];
         const safe = safeRelativeHref(lm[2]);
+        const ext = safe ? null : safeExternalHttpUrl(lm[2]);
         if (safe) {
           parts.push(
             <a
@@ -1679,6 +1724,18 @@ function renderInlineNodes(
                   onNavigate(safe);
                 }
               }}
+            >
+              {labelTxt}
+            </a>
+          );
+        } else if (ext) {
+          parts.push(
+            <a
+              key={`${keyPrefix}-ext${idx++}`}
+              className="ct-cop-md__link ct-cop-md__link--ext"
+              href={ext}
+              target="_blank"
+              rel="noopener noreferrer"
             >
               {labelTxt}
             </a>
@@ -4833,6 +4890,64 @@ export function GlobalCopilotDrawer() {
                                         </div>
                                       );
                                     }
+                                    if (b.type === "web_sources" && Array.isArray(b.items) && b.items.length > 0) {
+                                      const validSrc = b.items
+                                        .slice(0, 5)
+                                        .map((s) => {
+                                          const safeU = safeExternalHttpUrl(s?.url);
+                                          if (!safeU) return null;
+                                          return {
+                                            title: String(s?.title || s?.domain || safeU).trim(),
+                                            url: safeU,
+                                            domain:
+                                              String(s?.domain || "").trim() ||
+                                              safeU.replace(/^https?:\/\//i, "").split("/")[0],
+                                            snippet: String(s?.snippet || "").trim(),
+                                          };
+                                        })
+                                        .filter((x): x is { title: string; url: string; domain: string; snippet: string } => Boolean(x));
+                                      if (!validSrc.length) return null;
+                                      return (
+                                        <div
+                                          className="ct-cop-vis-web"
+                                          role="region"
+                                          aria-label={b.title || "Web Sources"}
+                                          key={`vis-${bi}`}
+                                        >
+                                          <div className="ct-cop-vis-web__head">
+                                            <span className="ct-cop-vis-web__title">
+                                              <CopIcon name="globe" sm />
+                                              <span>{b.title || "Web Sources"}</span>
+                                            </span>
+                                            <span className="ct-cop-vis-web__meta">
+                                              {validSrc.length} {validSrc.length === 1 ? "source" : "sources"}
+                                            </span>
+                                          </div>
+                                          <div className="ct-cop-vis-web__list">
+                                            {validSrc.map((src, si) => (
+                                              <a
+                                                key={`ws-${bi}-${si}`}
+                                                className="ct-cop-vis-web__item"
+                                                href={src.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                              >
+                                                <div className="ct-cop-vis-web__row">
+                                                  <span className="ct-cop-vis-web__domain">{src.domain}</span>
+                                                  <span className="ct-cop-vis-web__ext">
+                                                    <CopIcon name="external" sm />
+                                                  </span>
+                                                </div>
+                                                <div className="ct-cop-vis-web__name">{src.title}</div>
+                                                {src.snippet ? (
+                                                  <div className="ct-cop-vis-web__snip">{src.snippet}</div>
+                                                ) : null}
+                                              </a>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      );
+                                    }
                                     return null;
                                   })}
                                 </div>
@@ -5525,13 +5640,18 @@ export function GlobalCopilotDrawer() {
                                       : normalizeTurnFollowups(t.followups, t.followup_mode);
                                     const items = normF.items;
                                     const mode = normF.mode;
+                                    const showClosingQ = Boolean(
+                                      t.closing_question &&
+                                        !hasPost &&
+                                        !isClosingQDuplicate(t.reply_markdown || "", t.closing_question)
+                                    );
                                     if (mode === "yes_no" && items.length > 0) {
                                       const f0 = items[0];
                                       return (
                                         <>
-                                          {t.closing_question && !hasPost ? (
+                                          {showClosingQ ? (
                                             <p className="ct-cop-closing-q">
-                                              {renderInlineNodes(t.closing_question, `cq-${t.id}`, navigateFromCopilot)}
+                                              {renderInlineNodes(t.closing_question || "", `cq-${t.id}`, navigateFromCopilot)}
                                             </p>
                                           ) : null}
                                           <div className="ct-cop-fup-yesno">
@@ -5551,9 +5671,9 @@ export function GlobalCopilotDrawer() {
                                     }
                                     return (
                                       <>
-                                        {t.closing_question && !hasPost ? (
+                                        {showClosingQ ? (
                                           <p className="ct-cop-closing-q">
-                                            {renderInlineNodes(t.closing_question, `cq-${t.id}`, navigateFromCopilot)}
+                                            {renderInlineNodes(t.closing_question || "", `cq-${t.id}`, navigateFromCopilot)}
                                           </p>
                                         ) : null}
                                         {mode === "cards" && items.length > 0 ? (

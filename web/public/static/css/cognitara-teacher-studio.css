@@ -5369,6 +5369,106 @@ html[data-theme="dark"] .ct-cop-dropzone {
   font-weight: 550;
 }
 
+/* Live Web Sources Citation Card (Monochrome Editorial) */
+.ct-cop-vis-web {
+  border: 1px solid var(--cop-line-2);
+  border-radius: 13px;
+  background: var(--cop-surface);
+  overflow: hidden;
+}
+.ct-cop-vis-web__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--cop-well);
+  border-bottom: 1px solid var(--cop-line);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cop-ink);
+}
+.ct-cop-vis-web__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ct-cop-vis-web__meta {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cop-ink-3);
+  white-space: nowrap;
+}
+.ct-cop-vis-web__list {
+  display: flex;
+  flex-direction: column;
+}
+.ct-cop-vis-web__item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  text-decoration: none;
+  color: inherit;
+  border-top: 1px solid var(--cop-line);
+  transition: background-color 140ms ease;
+}
+.ct-cop-vis-web__item:first-child {
+  border-top: 0;
+}
+.ct-cop-vis-web__item:hover,
+.ct-cop-vis-web__item:focus-visible {
+  background: var(--cop-well);
+  outline: none;
+}
+.ct-cop-vis-web__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ct-cop-vis-web__domain {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--cop-ink-3);
+  letter-spacing: 0.01em;
+  max-width: 82%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ct-cop-vis-web__ext {
+  flex: 0 0 auto;
+  color: var(--cop-ink-3);
+}
+.ct-cop-vis-web__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--cop-ink);
+}
+.ct-cop-vis-web__item:hover .ct-cop-vis-web__name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ct-cop-vis-web__snip {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--cop-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ct-cop-md__link--ext {
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+
 /* 2-Tab Memory Manager (My Memory | School Playbook) */
 .ct-cop-mem-tabs {
   display: grid;

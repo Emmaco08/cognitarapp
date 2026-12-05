@@ -802,13 +802,25 @@ def run_v2_read_tool(
             ]
             delta = round(timeline[-1]["percentage"] - timeline[0]["percentage"], 1) if len(timeline) >= 2 else 0.0
             trend = "insufficient_data" if len(timeline) < 2 else ("improving" if delta >= 5.0 else ("declining" if delta <= -5.0 else "steady"))
+            student_cls = str(target.get("class") or "").strip()
+            actor_form_cls = ""
+            if actor.role == "teacher" and _table_exists(conn, "teachers") and "class_teacher_of" in _table_columns(conn, "teachers"):
+                t_row = conn.execute("SELECT class_teacher_of FROM teachers WHERE id = ?", (actor.user_id,)).fetchone()
+                if t_row:
+                    actor_form_cls = str(t_row["class_teacher_of"] or "").strip()
+            can_promote = actor.role == "admin" or (
+                bool(actor_form_cls) and actor_form_cls.lower() == student_cls.lower()
+            )
             return {
                 "student_id": sid,
                 "full_name": str(target.get("full_name") or target.get("username") or ""),
-                "class": str(target.get("class") or ""),
+                "class": student_cls,
                 "delta_pct": delta,
                 "trend": trend,
                 "timeline": timeline[-20:],
+                "actor_is_form_teacher": bool(actor_form_cls),
+                "actor_form_class": actor_form_cls,
+                "can_promote_this_student": can_promote,
             }
 
         # Class-level progression summary
@@ -1138,6 +1150,22 @@ def run_v2_read_tool(
             }
         ]
         return rendered
+
+    if tool_name == "web_search":
+        from cognitara.services.copilot_web import run_web_search
+
+        q = str(params.get("query") or "").strip()
+        try:
+            mx = int(params.get("max_results") or 5)
+        except Exception:
+            mx = 5
+        return run_web_search(q, max_results=mx)
+
+    if tool_name == "read_webpage":
+        from cognitara.services.copilot_web import run_read_webpage
+
+        target_url = str(params.get("url") or "").strip()
+        return run_read_webpage(target_url)
 
     return None
 

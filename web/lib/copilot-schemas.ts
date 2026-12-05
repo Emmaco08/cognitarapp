@@ -480,9 +480,40 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
           description: "Diagram family to render.",
         },
         title: { type: "string", description: "Diagram title/caption." },
-        spec: { type: "object", description: "Structured numeric/label parameters for the diagram." },
+        spec: {
+          type: "object",
+          description:
+            "Structured numeric/label parameters for the diagram. For geometry_triangle pass sides as ['6 cm', '8 cm', '10 cm'] (or a/b/c) and vertices ['A', 'B', 'C'] and right_angle: true.",
+        },
       },
       required: ["diagram_type", "title"],
+    },
+  },
+  web_search: {
+    roles: ["admin", "teacher"],
+    label: "Searching the web...",
+    description:
+      "Free live internet web search (no API key required). Use whenever the user asks about live/recent information, external exam board syllabi (WAEC, JAMB, NECO, IGCSE, SAT), current events, world facts, or research material to build lesson notes or exam questions. Do NOT use web_search for internal CogniTara school/exam/student records (use CogniTara database tools for those).",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Concise web search query." },
+        max_results: { type: "integer", description: "Number of results to return (1-8, default 5)." },
+      },
+      required: ["query"],
+    },
+  },
+  read_webpage: {
+    roles: ["admin", "teacher"],
+    label: "Reading webpage...",
+    description:
+      "Fetches and extracts readable text from a public https:// or http:// webpage URL (strict SSRF protection). Use after web_search when deeper article details are needed, or when the user pastes a web URL to summarize or turn into exam questions.",
+    parameters: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Public http:// or https:// webpage URL to read." },
+      },
+      required: ["url"],
     },
   },
 };
@@ -1526,6 +1557,60 @@ function promptFromClosingQuestion(closingQ: string): string {
   return `Yes, ${base}`;
 }
 
+const PROMOTE_FOLLOWUP_RE = /\bpromot(?:e|ed|ing|ion)\b/i;
+const CLOSING_Q_START_RE =
+  /^(?:would\s+you\s+like|shall\s+i|should\s+i|do\s+you\s+want|want\s+me\s+to|ready\s+to\s+proceed|go\s+ahead|can\s+i\s+help|is\s+there\s+anything\s+else|let\s+me\s+know\s+if\s+you)\b/i;
+const TRAILING_CLOSING_SENT_RE =
+  /([.!:])\s+(?:would\s+you\s+like|shall\s+i|should\s+i|do\s+you\s+want|want\s+me\s+to|ready\s+to\s+proceed|go\s+ahead|can\s+i\s+help|is\s+there\s+anything\s+else)\b[^.!?\n]*\?\s*$/i;
+
+export function dedupeClosingQuestion(
+  replyMarkdown: string,
+  closingQuestion = "",
+  opts?: { hasPendingCards?: boolean; followupMode?: string }
+): string {
+  let s = String(replyMarkdown || "").trim();
+  if (!s) return s;
+  const cq = String(closingQuestion || "").trim();
+  const mode = String(opts?.followupMode || "").trim().toLowerCase();
+  const shouldStrip = Boolean(opts?.hasPendingCards) || Boolean(cq) || mode === "yes_no" || mode === "cards";
+  if (!shouldStrip) return s;
+
+  const cqNorm = cq.replace(/\s+/g, " ").trim().toLowerCase();
+  for (let pass = 0; pass < 2; pass++) {
+    const parts = s.split(/\n+/);
+    if (parts.length >= 2) {
+      const lastP = parts[parts.length - 1].trim();
+      const rest = parts.slice(0, -1).join("\n").trim();
+      const lastNorm = lastP.replace(/\s+/g, " ").trim().toLowerCase();
+      const isRedundantPara =
+        Boolean(lastP) &&
+        ((Boolean(cqNorm) && (lastNorm === cqNorm || lastNorm.includes(cqNorm) || cqNorm.includes(lastNorm))) ||
+          (lastP.endsWith("?") && CLOSING_Q_START_RE.test(lastP)));
+      if (isRedundantPara && rest.replace(/\s+/g, "").length >= 12) {
+        s = rest;
+        continue;
+      }
+    }
+    const m = TRAILING_CLOSING_SENT_RE.exec(s);
+    if (m) {
+      const candidate = s.slice(0, m.index + 1).trim();
+      if (candidate.replace(/\s+/g, "").length >= 12) {
+        s = candidate;
+        continue;
+      }
+    }
+    if (cqNorm && s.toLowerCase().endsWith(cqNorm)) {
+      const candidate = s.slice(0, s.length - cq.length).trim();
+      if (candidate.replace(/\s+/g, "").length >= 12) {
+        s = candidate;
+        continue;
+      }
+    }
+    break;
+  }
+  return s.trim();
+}
+
 export function normalizeFollowupsV2(params: {
   role: AgentRole;
   followupMode?: string;
@@ -1551,14 +1636,19 @@ export function normalizeFollowupsV2(params: {
   }
 
   const isAdmin = params.role === "admin";
+  const ws = (params.workingState && typeof params.workingState === "object" ? params.workingState : {}) as Record<string, any>;
+  const prof = (params.actorProfile && typeof params.actorProfile === "object" ? params.actorProfile : {}) as Record<string, any>;
+  const hasProfile = Object.keys(prof).length > 0;
+  const teacherCannotPromote =
+    !isAdmin && hasProfile && !Boolean(prof.is_form_teacher) && !String(prof.form_class || "").trim();
+
   const rawMode = String(params.followupMode || "").trim().toLowerCase();
   const modeIn: FollowupMode | "" =
     rawMode === "cards" || rawMode === "yes_no" || rawMode === "none" ? rawMode : "";
   let cq = cleanFollowupLabel(params.closingQuestion || "", 180);
   if (cq && !isAdmin && ADMIN_ONLY_FOLLOWUP_RE.test(cq)) cq = "";
+  if (cq && teacherCannotPromote && PROMOTE_FOLLOWUP_RE.test(cq)) cq = "";
 
-  const ws = (params.workingState && typeof params.workingState === "object" ? params.workingState : {}) as Record<string, any>;
-  const prof = (params.actorProfile && typeof params.actorProfile === "object" ? params.actorProfile : {}) as Record<string, any>;
   const stopToks = new Set(["the", "and", "for", "with", "this", "that", "please", "can", "you"]);
   const recentList = (params.recentPrompts || [])
     .slice(-3)
@@ -1603,6 +1693,7 @@ export function normalizeFollowupsV2(params: {
     const prm = cleanFollowupLabel(promptRaw || labelRaw, 180);
     if (!lbl || lbl.length < 2) return;
     if (!isAdmin && (ADMIN_ONLY_FOLLOWUP_RE.test(lbl) || ADMIN_ONLY_FOLLOWUP_RE.test(prm))) return;
+    if (teacherCannotPromote && (PROMOTE_FOLLOWUP_RE.test(lbl) || PROMOTE_FOLLOWUP_RE.test(prm))) return;
     if (memForbidsExp && /\badd\s+(?:brief\s+)?explanations?\b/i.test(`${lbl} ${prm}`)) return;
     if (!skipDedup && isRecentDuplicate(lbl, prm)) return;
     const key = lbl.toLowerCase();
@@ -1629,9 +1720,27 @@ export function normalizeFollowupsV2(params: {
 
   if (modeIn === "yes_no" || (modeIn === "" && cq && parsed.length <= 1)) {
     if (cq) {
+      const orM = /(?:,\s*or\s+|\s+or\s+(?:would\s+you|help\s+with|check|show|view|try)\b)/i.exec(cq);
+      if (orM) {
+        const trimmed = cq.slice(0, orM.index).replace(/[\s,;:-]+$/, "");
+        if (trimmed.length >= 16) {
+          cq = trimmed.endsWith("?") ? trimmed : `${trimmed}?`;
+        } else {
+          cq = "";
+        }
+      }
+    }
+    if (cq) {
+      if (!cq.endsWith("?")) cq = `${cq.replace(/[.!]+$/, "")}?`;
       if (parsed.length) {
         const first = parsed[0];
-        const lbl = first.label.length <= 28 ? first.label : "Yes";
+        let lbl = first.label;
+        if (
+          lbl.length > 20 ||
+          (CLOSING_Q_START_RE.test(cq) && !/^(?:yes|sure|open\b|go\s+ahead|do\s+it|confirm)\b/i.test(lbl))
+        ) {
+          lbl = "Yes";
+        }
         let prm = first.prompt;
         if (["yes", "yes please", "sure", "ok", "okay"].includes(prm.toLowerCase())) {
           prm = promptFromClosingQuestion(cq);
@@ -1751,6 +1860,11 @@ export function normalizeFollowupsV2(params: {
     fallbackItems = [
       ["Draft parent progress briefs", "Draft concise parent WhatsApp progress briefs for these struggling students"],
       ["Generate 5 revision questions", activeExam ? `Generate 5 targeted revision questions for ${activeExam}` : "Generate 5 targeted revision questions"],
+    ];
+  } else if (toolsUsed.has("web_search") || toolsUsed.has("read_webpage")) {
+    fallbackItems = [
+      ["Generate 5 MCQs from this", activeExam ? `Generate 5 original multiple-choice questions based on this topic for ${activeExam}` : "Generate 5 original multiple-choice questions based on this topic"],
+      ["Summarize teaching points", "Summarize the key classroom teaching points and common misconceptions from these sources"],
     ];
   } else {
     if (isAdmin) {

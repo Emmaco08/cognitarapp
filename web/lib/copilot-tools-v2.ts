@@ -20,6 +20,7 @@ import {
 } from "./copilot-schemas";
 import { consumePortalUndoSnapshot, savePortalUndoSnapshot } from "./copilot-memory";
 import { renderStemDiagramSvg, validatePngDataUri } from "./copilot-diagrams";
+import { runPortalReadWebpage, runPortalWebSearch } from "./copilot-web";
 import {
   runPortalClassRemediationPlan,
   runPortalExamIntegrityForensics,
@@ -345,6 +346,8 @@ export const V2_READ_TOOL_NAMES = new Set([
   "analyze_syllabus_coverage",
   "get_grading_scales",
   "generate_stem_diagram",
+  "web_search",
+  "read_webpage",
 ]);
 
 export async function runPortalV2ReadTool(
@@ -661,13 +664,28 @@ export async function runPortalV2ReadTool(
       }));
       const delta = timeline.length >= 2 ? Math.round((timeline[timeline.length - 1].percentage - timeline[0].percentage) * 10) / 10 : 0;
       const trend = timeline.length < 2 ? "insufficient_data" : delta >= 5 ? "improving" : delta <= -5 ? "declining" : "steady";
+      const studentCls = String(target.student_class || "").trim();
+      let actorFormCls = "";
+      if (actor.role === "teacher") {
+        const tRows = (await sql`
+          SELECT class_teacher_of FROM portal_teachers
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId} LIMIT 1
+        `) as Array<{ class_teacher_of?: string | null }>;
+        actorFormCls = String(tRows[0]?.class_teacher_of || "").trim();
+      }
+      const canPromote =
+        actor.role === "admin" ||
+        (Boolean(actorFormCls) && actorFormCls.toLowerCase() === studentCls.toLowerCase());
       return {
         student_id: sid,
         full_name: String(target.full_name || target.username || ""),
-        class: String(target.student_class || ""),
+        class: studentCls,
         delta_pct: delta,
         trend,
         timeline: timeline.slice(-20),
+        actor_is_form_teacher: Boolean(actorFormCls),
+        actor_form_class: actorFormCls,
+        can_promote_this_student: canPromote,
       };
     }
 
@@ -1016,6 +1034,17 @@ export async function runPortalV2ReadTool(
         },
       ],
     };
+  }
+
+  if (toolName === "web_search") {
+    const q = String(args.query || "").trim();
+    const mx = Number.isFinite(Number(args.max_results)) && Number(args.max_results) > 0 ? Number(args.max_results) : 5;
+    return runPortalWebSearch(q, mx);
+  }
+
+  if (toolName === "read_webpage") {
+    const targetUrl = String(args.url || "").trim();
+    return runPortalReadWebpage(targetUrl);
   }
 
   return null;
@@ -2031,8 +2060,12 @@ export async function executePortalV2WriteAction(
       const prevName = String(undoPayload.prev_name || "").trim();
       const ex = await h.resolvePortalExamForActor(actor, eid);
       await sql`
-        UPDATE portal_exam_sections SET section_name = ${prevName}, updated_at = NOW()
+        UPDATE portal_exam_sections SET section_name = ${prevName}
         WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+      `;
+      await sql`
+        UPDATE portal_exams SET updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
       `;
       await h.audit(`Undid section rename in '${ex.name}' back to '${prevName}'`);
       return {
@@ -2062,8 +2095,12 @@ export async function executePortalV2WriteAction(
       throw new h.BadRequestError(`Another section named '${newName}' already exists in '${ex.name}'.`);
     }
     await sql`
-      UPDATE portal_exam_sections SET section_name = ${newName}, updated_at = NOW()
+      UPDATE portal_exam_sections SET section_name = ${newName}
       WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+    `;
+    await sql`
+      UPDATE portal_exams SET updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
     `;
     await h.audit(`Renamed section '${oldName}' to '${newName}' in '${ex.name}' (#${eid})`);
     return {
@@ -2094,8 +2131,7 @@ export async function executePortalV2WriteAction(
               section_order = ${prevOrder},
               questions_to_show = ${Number(undoPayload.prev_questions_to_show ?? 0)},
               randomize = ${Boolean(undoPayload.prev_randomize)},
-              active = ${undoPayload.prev_active !== false},
-              updated_at = NOW()
+              active = ${undoPayload.prev_active !== false}
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
         `;
       } else {
@@ -2103,11 +2139,14 @@ export async function executePortalV2WriteAction(
           UPDATE portal_exam_sections
           SET questions_to_show = ${Number(undoPayload.prev_questions_to_show ?? 0)},
               randomize = ${Boolean(undoPayload.prev_randomize)},
-              active = ${undoPayload.prev_active !== false},
-              updated_at = NOW()
+              active = ${undoPayload.prev_active !== false}
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
         `;
       }
+      await sql`
+        UPDATE portal_exams SET updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+      `;
       await h.audit(`Restored section #${sid} settings in '${ex.name}'`);
       return { ok: true, exam_id: eid, exam_name: String(ex.name || ""), message: `Restored previous section settings in '${ex.name}'.`, refresh_hint: "exams" };
     }
@@ -2144,8 +2183,12 @@ export async function executePortalV2WriteAction(
     const nextAct = params.active !== undefined ? h.parseBool(params.active, prevAct) : prevAct;
     await sql`
       UPDATE portal_exam_sections
-      SET section_name = ${nextName}, section_order = ${nextOrder}, questions_to_show = ${nextQts}, randomize = ${nextRand}, active = ${nextAct}, updated_at = NOW()
+      SET section_name = ${nextName}, section_order = ${nextOrder}, questions_to_show = ${nextQts}, randomize = ${nextRand}, active = ${nextAct}
       WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid} AND exam_local_id = ${eid}
+    `;
+    await sql`
+      UPDATE portal_exams SET updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
     `;
     await h.audit(`Updated section '${nextName}' in '${ex.name}' (#${eid})`);
     return {
@@ -2180,12 +2223,16 @@ export async function executePortalV2WriteAction(
       const restoredSid = Number(maxSec[0]?.m || 300000) + 1;
       const sname = String(undoPayload.section_name || "Restored Section").slice(0, 100);
       await sql`
-        INSERT INTO portal_exam_sections (school_id, local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active, updated_at)
+        INSERT INTO portal_exam_sections (school_id, local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active)
         VALUES (
           ${actor.schoolId}::uuid, ${restoredSid}, ${eid}, ${sname},
           ${Number(undoPayload.section_order || 1)}, ${Number(undoPayload.questions_to_show || 0)},
-          ${Boolean(undoPayload.randomize)}, ${undoPayload.active !== false}, NOW()
+          ${Boolean(undoPayload.randomize)}, ${undoPayload.active !== false}
         )
+      `;
+      await sql`
+        UPDATE portal_exams SET updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
       `;
       await h.audit(`Restored deleted empty section '${sname}' in '${ex.name}'`);
       return { ok: true, exam_id: eid, exam_name: String(ex.name || ""), message: `Restored section '${sname}' in '${ex.name}'.`, refresh_hint: "exams" };

@@ -648,7 +648,15 @@ def merge_thread_working_state(
         return {}
     cur = get_thread_working_state(conn, actor, tid)
     merged = dict(cur)
+    prev_eid = cur.get("active_exam_id")
+    next_eid = _safe_pos_int(patch.get("active_exam_id"))
+    if next_eid and prev_eid and next_eid != prev_eid:
+        merged.pop("active_section_id", None)
+        merged.pop("active_section_name", None)
     for k, v in patch.items():
+        if k in ("active_section_id", "active_section_name") and (v is None or v == ""):
+            merged.pop(k, None)
+            continue
         if v is None or v == "":
             continue
         if k == "append_created_exam" and isinstance(v, dict):

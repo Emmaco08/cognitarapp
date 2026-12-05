@@ -154,10 +154,100 @@ function renderCoordinateGraphSvg(title: string, spec: Record<string, unknown>):
   return svgWrap(title, parts.join(""));
 }
 
+function fmtMeasure(val: unknown, unit = ""): string {
+  if (val === null || val === undefined) return "";
+  const s = String(val).trim();
+  if (!s) return "";
+  if (unit && /^-?\d+(?:\.\d+)?$/.test(s)) return `${s} ${unit}`;
+  return s;
+}
+
+function pickByKeys(obj: Record<string, unknown>, keys: string[]): unknown {
+  for (const k of keys) {
+    if (Object.prototype.hasOwnProperty.call(obj, k)) {
+      const v = obj[k];
+      if (v !== null && v !== undefined && String(v).trim() !== "") return v;
+    }
+  }
+  return undefined;
+}
+
+function resolveTriangleSpec(title: string, spec: Record<string, unknown>): { verts: string[]; sides: string[]; rightAngle: boolean } {
+  let verts: string[] = ["A", "B", "C"];
+  if (Array.isArray(spec.vertices) && spec.vertices.length >= 3) {
+    verts = ["A", "B", "C"].map((d, i) => String(spec.vertices ? (spec.vertices as unknown[])[i] ?? d : d).trim().slice(0, 20) || d);
+  } else if (typeof spec.vertices === "string") {
+    const cleaned = spec.vertices.replace(/[^A-Za-z0-9]/g, "");
+    if (cleaned.length >= 3) verts = [cleaned[0], cleaned[1], cleaned[2]];
+  }
+
+  let rightAngle = spec.right_angle !== false;
+  if (spec.right_angle === undefined && /\b(equilateral|isosceles|obtuse|acute)\b/i.test(title || "")) {
+    if (!/\bright[\s-]*angled?\b/i.test(title || "")) rightAngle = false;
+  }
+
+  const unit = String(spec.unit || spec.units || "").trim().slice(0, 12);
+  let sides: string[] = [];
+
+  const k0 = ["a", "side_a", "ab", "height", "opposite", "vertical", "leg1", "leg_1", "leg_a", "side1", "side_1"];
+  const k1 = ["b", "side_b", "bc", "base", "adjacent", "horizontal", "leg2", "leg_2", "leg_b", "side2", "side_2"];
+  const k2 = ["c", "side_c", "ac", "hypotenuse", "hyp", "diagonal", "slant", "side3", "side_3"];
+
+  if (Array.isArray(spec.sides) && spec.sides.length >= 3) {
+    sides = [0, 1, 2].map((i) => fmtMeasure((spec.sides as unknown[])[i], unit));
+  } else if (spec.sides && typeof spec.sides === "object" && !Array.isArray(spec.sides)) {
+    const low: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(spec.sides as Record<string, unknown>)) low[k.trim().toLowerCase()] = v;
+    const c0 = pickByKeys(low, k0);
+    const c1 = pickByKeys(low, k1);
+    const c2 = pickByKeys(low, k2);
+    if (c0 !== undefined || c1 !== undefined || c2 !== undefined) {
+      sides = [fmtMeasure(c0 ?? "a", unit), fmtMeasure(c1 ?? "b", unit), fmtMeasure(c2 ?? "c", unit)];
+    } else {
+      const vals = Object.values(spec.sides as Record<string, unknown>);
+      if (vals.length >= 3) sides = [0, 1, 2].map((i) => fmtMeasure(vals[i], unit));
+    }
+  }
+
+  if (sides.length < 3 || sides.some((s) => !s)) {
+    const low: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(spec)) low[k.trim().toLowerCase()] = v;
+    const c0 = pickByKeys(low, k0);
+    const c1 = pickByKeys(low, k1);
+    const c2 = pickByKeys(low, k2);
+    if (c0 !== undefined || c1 !== undefined || c2 !== undefined) {
+      sides = [fmtMeasure(c0 ?? "a", unit), fmtMeasure(c1 ?? "b", unit), fmtMeasure(c2 ?? "c", unit)];
+    } else if (Array.isArray(spec.labels) && spec.labels.length >= 3) {
+      sides = [0, 1, 2].map((i) => fmtMeasure((spec.labels as unknown[])[i], unit));
+    }
+  }
+
+  if (sides.length < 3 || sides.some((s) => !s)) {
+    const srcText = `${title || ""} ${String(spec.caption || "")} ${String(spec.description || "")}`;
+    const matches = Array.from(srcText.matchAll(/\b(\d+(?:\.\d+)?\s*(?:cm|mm|m|km|in|ft|units?))\b/gi)).map((m) =>
+      m[1].trim().replace(/\s+/g, " ")
+    );
+    if (matches.length >= 3) {
+      const picked = matches.slice(0, 3);
+      if (rightAngle) {
+        const numOf = (lbl: string) => {
+          const m = lbl.match(/^(\d+(?:\.\d+)?)/);
+          return m ? Number(m[1]) : 0;
+        };
+        picked.sort((x, y) => numOf(x) - numOf(y));
+      }
+      sides = picked;
+    }
+  }
+
+  if (sides.length < 3 || sides.some((s) => !s)) {
+    sides = ["a", "b", "c"];
+  }
+  return { verts, sides, rightAngle };
+}
+
 function renderTriangleSvg(title: string, spec: Record<string, unknown>): string {
-  const verts = Array.isArray(spec.vertices) && spec.vertices.length >= 3 ? spec.vertices : ["A", "B", "C"];
-  const sides = Array.isArray(spec.sides) && spec.sides.length >= 3 ? spec.sides : ["a", "b", "c"];
-  const rightAngle = spec.right_angle !== false;
+  const { verts, sides, rightAngle } = resolveTriangleSpec(title, spec);
   const ax = rightAngle ? 210 : 360;
   const ay = rightAngle ? 110 : 95;
   const bx = 210;
@@ -169,9 +259,9 @@ function renderTriangleSvg(title: string, spec: Record<string, unknown>): string
     `<text x="${ax - 16}" y="${ay - 10}" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">${escXml(verts[0], 20)}</text>`,
     `<text x="${bx - 22}" y="${by + 20}" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">${escXml(verts[1], 20)}</text>`,
     `<text x="${cx + 12}" y="${cy + 20}" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">${escXml(verts[2], 20)}</text>`,
-    `<text x="${((ax + bx) / 2 - 28).toFixed(1)}" y="${((ay + by) / 2 + 5).toFixed(1)}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="14" fill="#111111">${escXml(sides[0], 24)}</text>`,
-    `<text x="${((bx + cx) / 2).toFixed(1)}" y="${by + 28}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" fill="#111111">${escXml(sides[1], 24)}</text>`,
-    `<text x="${((ax + cx) / 2 + 24).toFixed(1)}" y="${((ay + cy) / 2 - 12).toFixed(1)}" font-family="Inter, Arial, sans-serif" font-size="14" fill="#111111">${escXml(sides[2], 24)}</text>`,
+    `<text x="${((ax + bx) / 2 - 22).toFixed(1)}" y="${((ay + by) / 2 + 5).toFixed(1)}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#111111">${escXml(sides[0], 24)}</text>`,
+    `<text x="${((bx + cx) / 2).toFixed(1)}" y="${by + 28}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#111111">${escXml(sides[1], 24)}</text>`,
+    `<text x="${((ax + cx) / 2 + 18).toFixed(1)}" y="${((ay + cy) / 2 - 12).toFixed(1)}" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#111111">${escXml(sides[2], 24)}</text>`,
   ];
   if (rightAngle) {
     parts.push(`<polyline points="${bx},${by - 22} ${bx + 22},${by - 22} ${bx + 22},${by}" fill="none" stroke="#111111" stroke-width="1.8"/>`);

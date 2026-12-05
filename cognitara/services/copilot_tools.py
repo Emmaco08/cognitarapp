@@ -924,6 +924,14 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
             """,
             (cls_name,),
         ).fetchone()
+    actor_form_cls = ""
+    if actor.role == "teacher" and _table_exists(conn, "teachers") and "class_teacher_of" in _table_columns(conn, "teachers"):
+        t_row = conn.execute("SELECT class_teacher_of FROM teachers WHERE id = ?", (actor.user_id,)).fetchone()
+        if t_row:
+            actor_form_cls = str(t_row["class_teacher_of"] or "").strip()
+    can_promote = actor.role == "admin" or (
+        bool(actor_form_cls) and actor_form_cls.lower() == cls_name.strip().lower()
+    )
     return {
         "student_id": tid,
         "full_name": str(target.get("full_name") or target.get("username") or ""),
@@ -935,6 +943,9 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
         "best_pct": max(pcts) if pcts else None,
         "lowest_pct": min(pcts) if pcts else None,
         "history": history[:20],
+        "actor_is_form_teacher": bool(actor_form_cls),
+        "actor_form_class": actor_form_cls,
+        "can_promote_this_student": can_promote,
     }
 
 
@@ -1785,6 +1796,10 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
         is_act = bool(e.get("active")) and not bool(e.get("deactivated"))
         if is_act:
             active_count += 1
+        t_owner = e.get("teacher_id")
+        owned_by_actor = actor.role == "admin" or (
+            t_owner is not None and str(t_owner).strip() != "" and int(t_owner) == int(actor.user_id)
+        )
         accessible_exams.append(
             {
                 "id": eid,
@@ -1792,6 +1807,7 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
                 "class_name": str(e.get("class") or ""),
                 "subject_tag": str(e.get("subject_tag") or "General"),
                 "active": is_act,
+                "owned_by_actor": owned_by_actor,
                 "sections": sec_map.get(eid) or [],
             }
         )
@@ -1808,6 +1824,7 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
                 conn.execute("SELECT COUNT(*) FROM students WHERE status = 'pending'").fetchone()[0] or 0
             )
 
+    is_form_teacher = bool(form_class) if actor.role == "teacher" else False
     return {
         "display_name": actor.display_name,
         "username": actor.username,
@@ -1817,6 +1834,8 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
         "academic_session": academic_session,
         "assigned_classes": assigned_classes[:20],
         "form_class": form_class,
+        "is_form_teacher": is_form_teacher,
+        "can_promote_students": actor.role == "admin" or is_form_teacher,
         "subjects": subjects[:12],
         "exam_count": len(exams),
         "active_exam_count": active_count,

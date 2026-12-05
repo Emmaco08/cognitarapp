@@ -375,14 +375,56 @@ export function buildPortalVisualBlocksFromObservations(
     blocks.push(block);
   };
 
-  const cleanObs = (observations || []).filter((o) => o && !o.error && o.result && typeof o.result === "object");
+  const cleanObs = (observations || []).filter(
+    (o) =>
+      o &&
+      !o.error &&
+      o.result &&
+      typeof o.result === "object" &&
+      !(o.result as Record<string, unknown>).already_fetched
+  );
   const hasStudentFocus = cleanObs.some((o) =>
     ["get_student_performance", "get_student_progression", "get_student_exam_script"].includes(String(o.tool || ""))
   );
 
+  // Merge web_search and read_webpage citations into one clean deduplicated Web Sources card
+  const mergedWebItems: Array<Record<string, unknown>> = [];
+  const seenWebUrls = new Set<string>();
+  let webQuery = "";
+  for (const obs of [...cleanObs].reverse()) {
+    const tool = String(obs.tool || "");
+    if (tool !== "web_search" && tool !== "read_webpage") continue;
+    const res = obs.result as Record<string, any>;
+    if (!webQuery && res.query) webQuery = String(res.query);
+    if (Array.isArray(res.visual_blocks)) {
+      for (const b of res.visual_blocks) {
+        if (b && typeof b === "object" && (b as any).type === "web_sources" && Array.isArray((b as any).items)) {
+          for (const it of (b as any).items) {
+            const u = String(it?.url || "").trim();
+            const key = u.replace(/\/+$/, "").toLowerCase();
+            if (!u || seenWebUrls.has(key)) continue;
+            seenWebUrls.add(key);
+            mergedWebItems.push(it);
+            if (mergedWebItems.length >= 5) break;
+          }
+        }
+      }
+    }
+  }
+  if (mergedWebItems.length) {
+    push({
+      type: "web_sources",
+      title: "Web Sources",
+      query: webQuery,
+      items: mergedWebItems.slice(0, 5),
+    });
+  }
+
   for (const obs of [...cleanObs].reverse()) {
     const res = obs.result as Record<string, any>;
     const tool = String(obs.tool || "");
+
+    if (tool === "web_search" || tool === "read_webpage") continue;
 
     if (
       [
@@ -437,10 +479,10 @@ export function buildPortalVisualBlocksFromObservations(
 
     if (tool === "get_daily_briefing" || tool === "get_school_overview") {
       if (hasStudentFocus) continue;
-      const students = Number(res.approved_students ?? res.total_students ?? 0);
+      const students = Number(res.approved_students ?? res.total_students ?? res.students_in_scope ?? 0);
       const activeEx = Number(res.active_exams ?? res.active_exams_count ?? 0);
       const liveAtt = Number(res.live_in_progress_attempts ?? res.live_attempts_count ?? 0);
-      const compAtt = Number(res.completed_attempts ?? res.unreleased_exams_count ?? 0);
+      const compAtt = Number(res.completed_attempts ?? res.unreleased_exams_count ?? res.unreleased_graded_exams ?? 0);
       push({
         type: "kpi_strip",
         title: "Workspace Snapshot",
@@ -499,15 +541,15 @@ export function buildPortalVisualBlocksFromObservations(
       const bl = blRaw ? blRaw.charAt(0).toUpperCase() + blRaw.slice(1).toLowerCase() : "";
       if (bl in counts) counts[bl] += 1;
     }
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const entries = Object.entries(counts).filter(([, cnt]) => cnt > 0);
+    const total = entries.reduce((a, [, cnt]) => a + cnt, 0);
+    const maxCnt = Math.max(1, ...entries.map(([, cnt]) => cnt));
     if (total > 0) {
       push({
         type: "bar_chart",
-        title: "Bloom's Taxonomy Balance",
-        unit: "",
-        rows: Object.entries(counts)
-          .filter(([, cnt]) => cnt > 0)
-          .map(([lvl, cnt]) => ({ label: lvl, value: cnt, max: total })),
+        title: `Bloom's Taxonomy Balance (${total} Qs)`,
+        unit: " Qs",
+        rows: entries.map(([lvl, cnt]) => ({ label: lvl, value: cnt, max: maxCnt })),
       });
     }
   }

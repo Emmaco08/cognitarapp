@@ -988,6 +988,238 @@ async function runReviewFixesChecks() {
   console.log("EVAL_COPILOT_V217_REVIEW_FIXES_OK");
 }
 
+async function runV218Checks() {
+  const { dedupeClosingQuestion, normalizeFollowupsV2 } = await import("../lib/copilot-schemas");
+  const { buildDeterministicWelcome } = await import("../lib/copilot-welcome");
+  const { renderStemDiagramSvg } = await import("../lib/copilot-diagrams");
+  const { sanitizeCopilotMarkdown } = await import("../lib/copilot-agent-prompt");
+  const { validatePublicWebUrl, extractReadableTextFromHtml, isPublicIpAddress } = await import("../lib/copilot-web");
+  const { sanitizeWorkingState } = await import("../lib/copilot-memory");
+  const { V2_READ_TOOL_NAMES } = await import("../lib/copilot-tools-v2");
+
+  // Bug #1: Welcome starter skips internal/technical ce_exam when real exams exist
+  const welcome = buildDeterministicWelcome({
+    role: "teacher",
+    display_name: "Makinde Ade",
+    local_hour: 10,
+    time_bucket: "morning",
+    page_type: "dashboard",
+    current_exam_name: "",
+    subjects: ["Chemistry"],
+    assigned_classes: ["Grade 11"],
+    total_exams: 3,
+    active_exams: 2,
+    active_exam_names: ["ce_exam", "CHEMISTRY"],
+    empty_exams: ["ce_exam"],
+    live_attempts_count: 0,
+    paused_attempts_count: 0,
+    unreleased_exams: [],
+    pending_approvals_count: 0,
+    recent_thread_titles: [],
+  });
+  const welcomeJoined = JSON.stringify(welcome).toLowerCase();
+  assert.ok(!welcomeJoined.includes("ce_exam"), `Welcome starter must skip ce_exam, got ${welcomeJoined}`);
+
+  // Bug #2: Workspace Snapshot uses students_in_scope (23) rather than 0
+  const snapBlocks = buildPortalVisualBlocksFromObservations([
+    {
+      tool: "get_school_overview",
+      result: {
+        students_in_scope: 23,
+        active_exams: 2,
+        live_in_progress_attempts: 0,
+        completed_attempts: 14,
+        unreleased_graded_exams: 1,
+      },
+    },
+  ]);
+  const snap = snapBlocks.find((b: any) => String(b?.title || "").toLowerCase() === "workspace snapshot");
+  assert.ok(snap, "Expected Workspace Snapshot block");
+  const stuItem = ((snap as any).items || []).find((it: any) => String(it.label || "").toLowerCase() === "students");
+  assert.equal(String(stuItem?.value), "23", `Expected Students: 23, got ${stuItem?.value}`);
+
+  // Bug #3: Bloom's Taxonomy Balance scales bars to max count with ' Qs' unit
+  const bloomBlocks = buildPortalVisualBlocksFromObservations([], {
+    ops: [
+      { question: { bloom_level: "Remember" } },
+      { question: { bloom_level: "Remember" } },
+      { question: { bloom_level: "Remember" } },
+      { question: { bloom_level: "Remember" } },
+      { question: { bloom_level: "Understand" } },
+      { question: { bloom_level: "Understand" } },
+      { question: { bloom_level: "Apply" } },
+      { question: { bloom_level: "Analyze" } },
+    ],
+  });
+  const bloom = bloomBlocks.find((b: any) => String(b?.title || "").toLowerCase().includes("bloom"));
+  assert.ok(bloom, "Expected Bloom's Taxonomy Balance block");
+  assert.equal((bloom as any).unit, " Qs");
+  assert.equal((bloom as any).rows?.[0]?.max, 4, `Bloom bar row.max should scale to maxCnt (4), got ${(bloom as any).rows?.[0]?.max}`);
+
+  // Bug #4: sanitizeWorkingState & stage_action sync active_exam and clear stale section
+  const wsClean = sanitizeWorkingState({
+    active_exam_id: 20,
+    active_exam_name: "Testing",
+    active_section_id: null,
+    active_section_name: "",
+  });
+  assert.equal(wsClean.active_exam_id, 20);
+  assert.equal(wsClean.active_exam_name, "Testing");
+  assert.equal(wsClean.active_section_id, undefined);
+  assert.equal(wsClean.active_section_name, undefined);
+
+  // Full stream: rename_exam_section stages cleanly, updates working_state_patch to Testing & drops closing question
+  const renameEvents: any[] = [];
+  for await (const ev of runPortalAgentCopilot({
+    actor: teacherActor,
+    message: "Rename Section A in Testing to Fundamentals",
+    pageContext: { page_type: "exams_management" },
+    history: [],
+    pool: [],
+    workingState: { active_exam_id: 10, active_exam_name: "CHEMISTRY", active_section_id: 101, active_section_name: "Redox and Electrolysis" },
+    testOverrides: {
+      buildActorProfile: async () => fakeProfile as any,
+      validateStagedAction: async (_a, _t, p) => ({
+        params: { exam_id: 20, exam_name: "Testing", section_id: 201, new_name: "Fundamentals", ...p },
+        details: ["Rename Section A to Fundamentals in Testing"],
+      }),
+      runStep: async () => ({
+        provider: "nvidia" as const,
+        provider_label: "",
+        model: "test",
+        step: {
+          type: "tool_calls" as const,
+          calls: [
+            {
+              call_id: "c1",
+              tool: "stage_action",
+              args: { action_type: "rename_exam_section", title: "Rename section in Testing", params: { exam_id: 20, section_id: 201, new_name: "Fundamentals" } },
+            },
+            {
+              call_id: "c2",
+              tool: "finish_response",
+              args: {
+                reply_markdown: "Ready to rename **Section A** to **Fundamentals** in **Testing**.",
+                thread_title: "Rename Section in Testing",
+                followup_mode: "yes_no",
+                closing_question: "Would you like me to apply this rename?",
+                followups: [{ label: "Yes", prompt: "Apply the rename" }],
+              },
+            },
+          ],
+        },
+      }),
+    },
+  })) {
+    renameEvents.push(ev);
+  }
+  const renameDone = renameEvents.find((e) => e.event === "done")?.payload;
+  assert.ok(renameDone?.ok);
+  assert.equal(renameDone.proposed_actions?.length, 1);
+  assert.equal(renameDone.closing_question || "", "", "Pending action card must suppress redundant closing question");
+  assert.equal(renameDone.working_state_patch?.active_exam_id, 20);
+  assert.equal(renameDone.working_state_patch?.active_exam_name, "Testing");
+
+  // Bug #5a: Flexible right-angled triangle accepts sides=[6,8,10] + unit='cm' AND title fallback
+  const tri1 = renderStemDiagramSvg("triangle", "Right-angled triangle", { sides: [6, 8, 10], unit: "cm" });
+  assert.ok(tri1.svg.includes("6 cm") && tri1.svg.includes("8 cm") && tri1.svg.includes("10 cm"), "Triangle SVG must label 6 cm, 8 cm, 10 cm");
+  const tri2 = renderStemDiagramSvg("triangle", "Right-angled triangle with sides 6 cm, 8 cm, and hypotenuse 10 cm", {});
+  assert.ok(tri2.svg.includes("6 cm") && tri2.svg.includes("8 cm") && tri2.svg.includes("10 cm"), "Title fallback must label 6 cm, 8 cm, 10 cm");
+
+  // Bug #5b: sanitizeCopilotMarkdown strips raw SVG tags, fenced svg, and data:image/svg+xml
+  const cleanedSvg = sanitizeCopilotMarkdown(
+    "Here is your diagram:\n```svg\n<svg><rect/></svg>\n```\n<svg width='10'><path d='M0 0'/></svg>\n![tri](data:image/svg+xml;base64,AAAA)\nDone."
+  );
+  assert.ok(!cleanedSvg.includes("<svg"), "sanitizeCopilotMarkdown must strip inline SVG tags");
+  assert.ok(!cleanedSvg.includes("data:image/svg"), "sanitizeCopilotMarkdown must strip SVG data URIs");
+  assert.ok(cleanedSvg.includes("Done."));
+
+  // Bug #6: Non-Form-Teacher promotion refusal blocks promotion followups + dedupeClosingQuestion stops duplicates
+  const nonFormFollow = normalizeFollowupsV2({
+    role: "teacher",
+    followupMode: "yes_no",
+    closingQuestion: "Would you like me to promote Abdulazeez to Grade 12, or view his results?",
+    rawFollowups: [{ label: "Yes, promote", prompt: "Promote Abdulazeez to Grade 12" }],
+    actorProfile: { ...fakeProfile, is_form_teacher: false, can_promote_students: false, form_class: "" } as any,
+  });
+  assert.ok(
+    !JSON.stringify(nonFormFollow).toLowerCase().includes("promote"),
+    `Non-Form Teacher must not receive promotion offer, got ${JSON.stringify(nonFormFollow)}`
+  );
+
+  const dedupedReply = dedupeClosingQuestion(
+    "You are not assigned as a Form Teacher.\n\nWould you like me to inspect Abdulazeez's subject scores instead?",
+    "Would you like me to inspect Abdulazeez's subject scores instead?"
+  );
+  assert.ok(!dedupedReply.includes("Would you like me to inspect"), "Duplicate closing question must be stripped from reply body");
+  assert.ok(dedupedReply.includes("not assigned as a Form Teacher"));
+
+  // Bug #6b: Mode B yes_no strips compound ', or ...' and keeps crisp 'Yes' pill
+  const yesNoClean = normalizeFollowupsV2({
+    role: "teacher",
+    followupMode: "yes_no",
+    closingQuestion: "Would you like me to open the Import Exam page, or generate questions instead?",
+    rawFollowups: [{ label: "Yes, open Import Exam", prompt: "Open Import Exam page" }],
+    actorProfile: fakeProfile as any,
+  });
+  assert.equal(yesNoClean.followup_mode, "yes_no");
+  assert.ok(!String(yesNoClean.closing_question || "").toLowerCase().includes(", or "), "Compound ', or ' should be simplified");
+  assert.equal(yesNoClean.followups[0]?.label, "Yes");
+
+  // Web Browsing: V2_READ_TOOL_NAMES includes web_search & read_webpage, SSRF blocks private/internal URLs & IPs
+  assert.ok(V2_READ_TOOL_NAMES.has("web_search"));
+  assert.ok(V2_READ_TOOL_NAMES.has("read_webpage"));
+  assert.equal(isPublicIpAddress("127.0.0.1"), false);
+  assert.equal(isPublicIpAddress("169.254.169.254"), false);
+  assert.equal(isPublicIpAddress("10.0.0.1"), false);
+  assert.equal(isPublicIpAddress("192.168.1.5"), false);
+  assert.equal(isPublicIpAddress("::ffff:127.0.0.1"), false);
+  assert.equal(isPublicIpAddress("8.8.8.8"), true);
+
+  for (const badUrl of [
+    "http://localhost:3000/secret",
+    "http://127.0.0.1/admin",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://10.0.0.5/internal",
+    "http://192.168.1.1/router",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+  ]) {
+    const check = await validatePublicWebUrl(badUrl, { resolveDns: false });
+    assert.ok(Boolean(check.error), `SSRF guard must block ${badUrl}`);
+  }
+  const okUrl = await validatePublicWebUrl("https://en.wikipedia.org/wiki/Electrolysis", { resolveDns: false });
+  assert.equal(okUrl.error, null);
+
+  // Web HTML extraction + web_sources visual block collection
+  const readable = extractReadableTextFromHtml(
+    "<html><head><title>Electrolysis Guide</title><style>body{color:red}</style></head><body><script>evil()</script><h1>Faraday's Laws</h1><p>Mass deposited is proportional to charge.</p></body></html>"
+  );
+  assert.equal(readable.title, "Electrolysis Guide");
+  assert.ok(readable.content.includes("Faraday's Laws") && !readable.content.includes("evil()"));
+
+  const webBlocks = buildPortalVisualBlocksFromObservations([
+    {
+      tool: "web_search",
+      result: {
+        ok: true,
+        query: "WAEC chemistry electrolysis",
+        visual_blocks: [
+          {
+            type: "web_sources",
+            title: "Web Sources",
+            query: "WAEC chemistry electrolysis",
+            items: [{ title: "Electrolysis - Wikipedia", url: "https://en.wikipedia.org/wiki/Electrolysis", domain: "en.wikipedia.org", snippet: "Electrolysis uses electric current." }],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.ok(webBlocks.some((b: any) => b?.type === "web_sources"), "Expected web_sources visual block to be collected");
+
+  console.log("EVAL_COPILOT_V218_FIXES_AND_WEB_OK");
+}
+
 (async () => {
   await runTask1Checks();
   await runTask2Checks();
@@ -996,6 +1228,7 @@ async function runReviewFixesChecks() {
   await runTask5Checks();
   await runTask6Checks();
   await runReviewFixesChecks();
+  await runV218Checks();
 })().catch((err) => {
   console.error(err);
   process.exit(1);

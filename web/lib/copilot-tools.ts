@@ -922,17 +922,32 @@ export async function runPortalReadTool(
             JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
             WHERE a.school_id = ${actor.schoolId}::uuid AND a.submitted = TRUE AND s.student_class = ${String(target.student_class || "")}
           `;
+    const studentCls = String(target.student_class || "").trim();
+    let actorFormCls = "";
+    if (actor.role === "teacher") {
+      const tRows = (await sql`
+        SELECT class_teacher_of FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId} LIMIT 1
+      `) as Array<{ class_teacher_of?: string | null }>;
+      actorFormCls = String(tRows[0]?.class_teacher_of || "").trim();
+    }
+    const canPromote =
+      actor.role === "admin" ||
+      (Boolean(actorFormCls) && actorFormCls.toLowerCase() === studentCls.toLowerCase());
     return {
       student_id: sid,
       full_name: String(target.full_name || target.username || ""),
       username: String(target.username || ""),
-      class: String(target.student_class || ""),
+      class: studentCls,
       exams_taken: history.length,
       average_pct: pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : 0,
       class_average_pct: cAvgRow[0]?.avg_pct != null ? Math.round(Number(cAvgRow[0].avg_pct) * 10) / 10 : null,
       best_pct: pcts.length ? Math.max(...pcts) : null,
       lowest_pct: pcts.length ? Math.min(...pcts) : null,
       history,
+      actor_is_form_teacher: Boolean(actorFormCls),
+      actor_form_class: actorFormCls,
+      can_promote_this_student: canPromote,
     };
   }
 
@@ -2269,6 +2284,8 @@ export interface PortalActorProfile {
   academic_session: string;
   assigned_classes: string[];
   form_class: string;
+  is_form_teacher?: boolean;
+  can_promote_students?: boolean;
   subjects: string[];
   exam_count: number;
   active_exam_count: number;
@@ -2279,6 +2296,7 @@ export interface PortalActorProfile {
     class_name: string;
     subject_tag: string;
     active: boolean;
+    owned_by_actor?: boolean;
     sections: Array<{ id: number; name: string }>;
   }>;
 }
@@ -2357,12 +2375,16 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
     const eid = Number(e.local_id);
     const isAct = Boolean(e.active) && !Boolean(e.deactivated);
     if (isAct) activeCount += 1;
+    const ownedByActor =
+      actor.role === "admin" ||
+      (e.teacher_local_id != null && Number(e.teacher_local_id) === Number(actor.localId));
     return {
       id: eid,
       name: String(e.name || `Exam #${eid}`),
       class_name: String(e.exam_class || ""),
       subject_tag: String(e.subject_tag || "General"),
       active: isAct,
+      owned_by_actor: ownedByActor,
       sections: secMap.get(eid) || [],
     };
   });
@@ -2376,6 +2398,7 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
     pendingCount = Number(pend[0]?.cnt || 0);
   }
 
+  const isFormTeacher = actor.role === "teacher" && Boolean(formClass);
   return {
     display_name: actor.displayName,
     username: actor.username,
@@ -2385,6 +2408,8 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
     academic_session: academicSession,
     assigned_classes: assignedClasses.slice(0, 20),
     form_class: formClass,
+    is_form_teacher: isFormTeacher,
+    can_promote_students: actor.role === "admin" || isFormTeacher,
     subjects: subjects.slice(0, 12),
     exam_count: exams.length,
     active_exam_count: activeCount,

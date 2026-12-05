@@ -13,6 +13,8 @@ export async function ensurePortalAuthoringSchema(): Promise<void> {
       await sql`ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS image_data TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS group_image_data TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS specialisations_by_class_json JSONB NOT NULL DEFAULT '{}'::jsonb`;
+      await sql`ALTER TABLE portal_exam_sections ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+      await sql`ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
     })().catch((err) => {
       _portalV210Ready = null;
       throw err;

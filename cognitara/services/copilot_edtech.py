@@ -440,16 +440,61 @@ def build_visual_blocks_from_observations(
         seen.add(key)
         blocks.append(block)
 
-    obs_list = [o for o in list(observations or []) if isinstance(o, dict) and not o.get("error")]
+    obs_list = [
+        o
+        for o in list(observations or [])
+        if isinstance(o, dict)
+        and not o.get("error")
+        and isinstance(o.get("result"), dict)
+        and not o["result"].get("already_fetched")
+    ]
     has_student_focus = any(
         str(o.get("tool") or "") in ("get_student_performance", "get_student_progression", "get_student_exam_script")
         for o in obs_list
     )
 
+    # Merge web_search and read_webpage citations into one clean deduplicated Web Sources card
+    merged_web_items: List[Dict[str, Any]] = []
+    seen_web_urls: set = set()
+    web_query = ""
+    for obs in reversed(obs_list):
+        tool = str(obs.get("tool") or "")
+        if tool not in ("web_search", "read_webpage"):
+            continue
+        res = obs.get("result")
+        if not isinstance(res, dict):
+            continue
+        if not web_query and res.get("query"):
+            web_query = str(res.get("query") or "")
+        for b in res.get("visual_blocks") or []:
+            if isinstance(b, dict) and b.get("type") == "web_sources" and isinstance(b.get("items"), list):
+                for it in b["items"]:
+                    if not isinstance(it, dict):
+                        continue
+                    u = str(it.get("url") or "").strip()
+                    key = u.rstrip("/").lower()
+                    if not u or key in seen_web_urls:
+                        continue
+                    seen_web_urls.add(key)
+                    merged_web_items.append(it)
+                    if len(merged_web_items) >= 5:
+                        break
+    if merged_web_items:
+        _push(
+            {
+                "type": "web_sources",
+                "title": "Web Sources",
+                "query": web_query,
+                "items": merged_web_items[:5],
+            }
+        )
+
     for obs in reversed(obs_list):
         tool = str(obs.get("tool") or "")
         res = obs.get("result")
         if not isinstance(res, dict):
+            continue
+        if tool in ("web_search", "read_webpage"):
             continue
 
         if tool in (
@@ -507,10 +552,20 @@ def build_visual_blocks_from_observations(
         if tool in ("get_daily_briefing", "get_school_overview"):
             if has_student_focus:
                 continue
-            students = int(res.get("approved_students") or res.get("total_students") or 0)
+            students = int(
+                res.get("approved_students")
+                or res.get("total_students")
+                or res.get("students_in_scope")
+                or 0
+            )
             active_ex = int(res.get("active_exams") or res.get("active_exams_count") or 0)
             live_att = int(res.get("live_in_progress_attempts") or res.get("live_attempts_count") or 0)
-            comp_att = int(res.get("completed_attempts") or res.get("unreleased_exams_count") or 0)
+            comp_att = int(
+                res.get("completed_attempts")
+                or res.get("unreleased_exams_count")
+                or res.get("unreleased_graded_exams")
+                or 0
+            )
             _push(
                 {
                     "type": "kpi_strip",
@@ -550,17 +605,18 @@ def build_visual_blocks_from_observations(
                 bl = str(q.get("bloom_level") or "").strip().title()
                 if bl in bloom_counts:
                     bloom_counts[bl] += 1
-        total_bloom = sum(bloom_counts.values())
+        active_bloom = [(lvl, cnt) for lvl, cnt in bloom_counts.items() if cnt > 0]
+        total_bloom = sum(cnt for _, cnt in active_bloom)
+        max_bloom = max([cnt for _, cnt in active_bloom] + [1])
         if total_bloom > 0:
             _push(
                 {
                     "type": "bar_chart",
-                    "title": "Bloom's Taxonomy Balance",
-                    "unit": "",
+                    "title": f"Bloom's Taxonomy Balance ({total_bloom} Qs)",
+                    "unit": " Qs",
                     "rows": [
-                        {"label": lvl, "value": cnt, "max": total_bloom}
-                        for lvl, cnt in bloom_counts.items()
-                        if cnt > 0
+                        {"label": lvl, "value": cnt, "max": max_bloom}
+                        for lvl, cnt in active_bloom
                     ],
                 }
             )

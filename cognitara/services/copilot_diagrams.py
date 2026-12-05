@@ -176,10 +176,86 @@ def _render_coordinate_graph_svg(title: str, spec: Dict[str, Any]) -> str:
     return _svg_wrap(title, "".join(parts))
 
 
-def _render_triangle_svg(title: str, spec: Dict[str, Any]) -> str:
-    verts = spec.get("vertices") if isinstance(spec.get("vertices"), list) and len(spec.get("vertices")) >= 3 else ["A", "B", "C"]
-    sides = spec.get("sides") if isinstance(spec.get("sides"), list) and len(spec.get("sides")) >= 3 else ["a", "b", "c"]
+def _fmt_measure(val: Any, unit: str = "") -> str:
+    if val is None:
+        return ""
+    s = str(val).strip()
+    if not s:
+        return ""
+    if unit and re.fullmatch(r"-?\d+(?:\.\d+)?", s):
+        return f"{s} {unit}"
+    return s
+
+
+def _resolve_triangle_spec(title: str, spec: Dict[str, Any]) -> Tuple[List[str], List[str], bool]:
+    raw_verts = spec.get("vertices")
+    if isinstance(raw_verts, list) and len(raw_verts) >= 3:
+        verts = [str(raw_verts[i] or d).strip()[:20] or d for i, d in enumerate(("A", "B", "C"))]
+    elif isinstance(raw_verts, str) and len(re.sub(r"[^A-Za-z0-9]", "", raw_verts)) >= 3:
+        chars = list(re.sub(r"[^A-Za-z0-9]", "", raw_verts)[:3])
+        verts = chars
+    else:
+        verts = ["A", "B", "C"]
+
     right_angle = bool(spec.get("right_angle", True))
+    if "right_angle" not in spec and re.search(r"\b(equilateral|isosceles|obtuse|acute)\b", title or "", re.I):
+        if not re.search(r"\bright[\s-]*angled?\b", title or "", re.I):
+            right_angle = False
+
+    unit = str(spec.get("unit") or spec.get("units") or "").strip()[:12]
+    sides: List[str] = []
+
+    raw_sides = spec.get("sides")
+    if isinstance(raw_sides, list) and len(raw_sides) >= 3:
+        sides = [_fmt_measure(raw_sides[i], unit) for i in range(3)]
+    elif isinstance(raw_sides, dict):
+        s_low = {str(k).strip().lower(): v for k, v in raw_sides.items()}
+        cand0 = next((s_low[k] for k in ("a", "side_a", "ab", "height", "opposite", "vertical", "leg1", "leg_1", "leg_a", "side1", "side_1") if k in s_low and s_low[k] not in (None, "")), None)
+        cand1 = next((s_low[k] for k in ("b", "side_b", "bc", "base", "adjacent", "horizontal", "leg2", "leg_2", "leg_b", "side2", "side_2") if k in s_low and s_low[k] not in (None, "")), None)
+        cand2 = next((s_low[k] for k in ("c", "side_c", "ac", "hypotenuse", "hyp", "diagonal", "slant", "side3", "side_3") if k in s_low and s_low[k] not in (None, "")), None)
+        if cand0 is not None or cand1 is not None or cand2 is not None:
+            sides = [
+                _fmt_measure(cand0 if cand0 is not None else "a", unit),
+                _fmt_measure(cand1 if cand1 is not None else "b", unit),
+                _fmt_measure(cand2 if cand2 is not None else "c", unit),
+            ]
+        elif len(raw_sides) >= 3:
+            vals = list(raw_sides.values())[:3]
+            sides = [_fmt_measure(v, unit) for v in vals]
+
+    if len(sides) < 3 or not all(sides):
+        spec_low = {str(k).strip().lower(): v for k, v in spec.items()}
+        cand0 = next((spec_low[k] for k in ("a", "side_a", "ab", "height", "opposite", "vertical", "leg1", "leg_1", "leg_a", "side1", "side_1") if k in spec_low and spec_low[k] not in (None, "")), None)
+        cand1 = next((spec_low[k] for k in ("b", "side_b", "bc", "base", "adjacent", "horizontal", "leg2", "leg_2", "leg_b", "side2", "side_2") if k in spec_low and spec_low[k] not in (None, "")), None)
+        cand2 = next((spec_low[k] for k in ("c", "side_c", "ac", "hypotenuse", "hyp", "diagonal", "slant", "side3", "side_3") if k in spec_low and spec_low[k] not in (None, "")), None)
+        if cand0 is not None or cand1 is not None or cand2 is not None:
+            sides = [
+                _fmt_measure(cand0 if cand0 is not None else "a", unit),
+                _fmt_measure(cand1 if cand1 is not None else "b", unit),
+                _fmt_measure(cand2 if cand2 is not None else "c", unit),
+            ]
+        elif isinstance(spec.get("labels"), list) and len(spec.get("labels")) >= 3:
+            sides = [_fmt_measure(spec["labels"][i], unit) for i in range(3)]
+
+    if len(sides) < 3 or not all(sides):
+        src_text = f"{title or ''} {spec.get('caption') or ''} {spec.get('description') or ''}"
+        found = re.findall(r"\b(\d+(?:\.\d+)?\s*(?:cm|mm|m|km|in|ft|units?))\b", src_text, flags=re.I)
+        if len(found) >= 3:
+            picked = [re.sub(r"\s+", " ", f.strip()) for f in found[:3]]
+            if right_angle:
+                def _num_val(lbl: str) -> float:
+                    m = re.match(r"(\d+(?:\.\d+)?)", lbl)
+                    return float(m.group(1)) if m else 0.0
+                picked.sort(key=_num_val)
+            sides = picked
+
+    if len(sides) < 3 or not all(sides):
+        sides = ["a", "b", "c"]
+    return verts, sides, right_angle
+
+
+def _render_triangle_svg(title: str, spec: Dict[str, Any]) -> str:
+    verts, sides, right_angle = _resolve_triangle_spec(title, spec)
     v0, v1, v2 = _esc(verts[0], 20), _esc(verts[1], 20), _esc(verts[2], 20)
     s0, s1, s2 = _esc(sides[0], 24), _esc(sides[1], 24), _esc(sides[2], 24)
     ax, ay = (210, 110) if right_angle else (360, 95)
@@ -190,9 +266,9 @@ def _render_triangle_svg(title: str, spec: Dict[str, Any]) -> str:
         f'<text x="{ax - 16}" y="{ay - 10}" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">{v0}</text>',
         f'<text x="{bx - 22}" y="{by + 20}" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">{v1}</text>',
         f'<text x="{cx + 12}" y="{cy + 20}" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#111111">{v2}</text>',
-        f'<text x="{(ax + bx) / 2 - 28:.1f}" y="{(ay + by) / 2 + 5:.1f}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="14" fill="#111111">{s0}</text>',
-        f'<text x="{(bx + cx) / 2:.1f}" y="{by + 28}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" fill="#111111">{s1}</text>',
-        f'<text x="{(ax + cx) / 2 + 24:.1f}" y="{(ay + cy) / 2 - 12:.1f}" font-family="Inter, Arial, sans-serif" font-size="14" fill="#111111">{s2}</text>',
+        f'<text x="{(ax + bx) / 2 - 22:.1f}" y="{(ay + by) / 2 + 5:.1f}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#111111">{s0}</text>',
+        f'<text x="{(bx + cx) / 2:.1f}" y="{by + 28}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#111111">{s1}</text>',
+        f'<text x="{(ax + cx) / 2 + 18:.1f}" y="{(ay + cy) / 2 - 12:.1f}" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="600" fill="#111111">{s2}</text>',
     ]
     if right_angle:
         parts.append(f'<polyline points="{bx},{by - 22} {bx + 22},{by - 22} {bx + 22},{by}" fill="none" stroke="#111111" stroke-width="1.8"/>')
@@ -424,9 +500,7 @@ def render_stem_diagram_png_data_uri(
     draw.text((DIAGRAM_WIDTH // 2 - len(clean_title) * 3, 20), clean_title, fill=ink, font=font)
 
     if dtype == "geometry_triangle":
-        right_angle = bool(clean_spec.get("right_angle", True))
-        verts = clean_spec.get("vertices") if isinstance(clean_spec.get("vertices"), list) and len(clean_spec.get("vertices")) >= 3 else ["A", "B", "C"]
-        sides = clean_spec.get("sides") if isinstance(clean_spec.get("sides"), list) and len(clean_spec.get("sides")) >= 3 else ["a", "b", "c"]
+        verts, sides, right_angle = _resolve_triangle_spec(clean_title, clean_spec)
         a = (210, 110) if right_angle else (360, 95)
         b = (210, 355)
         c = (520, 355)

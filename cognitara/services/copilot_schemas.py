@@ -485,9 +485,47 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
                     "description": "Diagram family to render.",
                 },
                 "title": {"type": "string", "description": "Diagram title/caption."},
-                "spec": {"type": "object", "description": "Structured numeric/label parameters for the diagram."},
+                "spec": {
+                    "type": "object",
+                    "description": (
+                        "Structured numeric/label parameters for the diagram. "
+                        "For geometry_triangle pass sides as ['6 cm', '8 cm', '10 cm'] (or a/b/c) and vertices ['A', 'B', 'C'] and right_angle: true."
+                    ),
+                },
             },
             "required": ["diagram_type", "title"],
+        },
+    },
+    "web_search": {
+        "roles": ("admin", "teacher"),
+        "label": "Searching the web...",
+        "description": (
+            "Free live internet web search (no API key required). Use whenever the user asks about live/recent information, "
+            "external exam board syllabi (WAEC, JAMB, NECO, IGCSE, SAT), current events, world facts, or research material to build lesson notes or exam questions. "
+            "Do NOT use web_search for internal CogniTara school/exam/student records (use CogniTara database tools for those)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Concise web search query."},
+                "max_results": {"type": "integer", "description": "Number of results to return (1-8, default 5)."},
+            },
+            "required": ["query"],
+        },
+    },
+    "read_webpage": {
+        "roles": ("admin", "teacher"),
+        "label": "Reading webpage...",
+        "description": (
+            "Fetches and extracts readable text from a public https:// or http:// webpage URL (strict SSRF protection). "
+            "Use after web_search when deeper article details are needed, or when the user pastes a web URL to summarize or turn into exam questions."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "Public http:// or https:// webpage URL to read."},
+            },
+            "required": ["url"],
         },
     },
 }
@@ -1526,6 +1564,73 @@ def _prompt_from_closing_question(closing_q: str) -> str:
     return f"Yes, {base}"
 
 
+_PROMOTE_FOLLOWUP_RE = re.compile(r"\bpromot(?:e|ed|ing|ion)\b", re.IGNORECASE)
+_CLOSING_Q_START_RE = re.compile(
+    r"^(?:would\s+you\s+like|shall\s+i|should\s+i|do\s+you\s+want|want\s+me\s+to|ready\s+to\s+proceed|go\s+ahead|can\s+i\s+help|is\s+there\s+anything\s+else|let\s+me\s+know\s+if\s+you)\b",
+    re.IGNORECASE,
+)
+_TRAILING_CLOSING_SENT_RE = re.compile(
+    r"([.!:])\s+(?:would\s+you\s+like|shall\s+i|should\s+i|do\s+you\s+want|want\s+me\s+to|ready\s+to\s+proceed|go\s+ahead|can\s+i\s+help|is\s+there\s+anything\s+else)\b[^.!?\n]*\?\s*$",
+    re.IGNORECASE,
+)
+
+
+def dedupe_closing_question(
+    reply_markdown: str,
+    closing_question: str = "",
+    *,
+    has_pending_cards: bool = False,
+    followup_mode: str = "",
+) -> str:
+    """
+    Remove redundant trailing closing questions from reply_markdown whenever:
+      - a pending Confirm/Quick-Form/Plan/Add-Question card is staged (no closing question should appear), OR
+      - a structured closing_question (Mode B) or Mode A exploration cards are rendered below the reply.
+    Never strips the entire reply if the reply consists solely of a question.
+    """
+    s = str(reply_markdown or "").strip()
+    if not s:
+        return s
+    cq = str(closing_question or "").strip()
+    should_strip = bool(has_pending_cards) or bool(cq) or str(followup_mode or "").strip().lower() in ("yes_no", "cards")
+    if not should_strip:
+        return s
+
+    cq_norm = re.sub(r"\s+", " ", cq).strip().lower()
+
+    for _ in range(2):
+        # 1. Trailing paragraph check (separated by newline)
+        parts = re.split(r"\n+", s)
+        if len(parts) >= 2:
+            last_p = parts[-1].strip()
+            rest = "\n".join(parts[:-1]).strip()
+            last_norm = re.sub(r"\s+", " ", last_p).strip().lower()
+            is_redundant_para = bool(last_p) and (
+                (cq_norm and (last_norm == cq_norm or cq_norm in last_norm or last_norm in cq_norm))
+                or (last_p.endswith("?") and bool(_CLOSING_Q_START_RE.match(last_p)))
+            )
+            if is_redundant_para and len(rest.replace(" ", "")) >= 12:
+                s = rest
+                continue
+
+        # 2. Trailing sentence inside final paragraph
+        m = _TRAILING_CLOSING_SENT_RE.search(s)
+        if m:
+            candidate = s[: m.start() + 1].strip()
+            if len(candidate.replace(" ", "")) >= 12:
+                s = candidate
+                continue
+
+        # 3. Exact closing_question suffix inside final paragraph
+        if cq_norm and s.lower().endswith(cq_norm):
+            candidate = s[: len(s) - len(cq)].strip()
+            if len(candidate.replace(" ", "")) >= 12:
+                s = candidate
+                continue
+        break
+    return s.strip()
+
+
 def normalize_followups_v2(
     *,
     role: str,
@@ -1558,15 +1663,24 @@ def normalize_followups_v2(
         return {"followup_mode": "none", "closing_question": "", "followups": []}
 
     is_admin = role == "admin"
+    ws = working_state if isinstance(working_state, dict) else {}
+    prof = actor_profile if isinstance(actor_profile, dict) else {}
+    teacher_cannot_promote = (
+        not is_admin
+        and bool(prof)
+        and not bool(prof.get("is_form_teacher"))
+        and not str(prof.get("form_class") or "").strip()
+    )
+
     mode_in = str(followup_mode or "").strip().lower()
     if mode_in not in ("cards", "yes_no", "none", ""):
         mode_in = ""
     cq = _clean_followup_label(closing_question, max_len=180)
     if cq and not is_admin and _ADMIN_ONLY_FOLLOWUP_RE.search(cq):
         cq = ""
+    if cq and teacher_cannot_promote and _PROMOTE_FOLLOWUP_RE.search(cq):
+        cq = ""
 
-    ws = working_state if isinstance(working_state, dict) else {}
-    prof = actor_profile if isinstance(actor_profile, dict) else {}
     recent_list = [str(p or "").strip().lower() for p in (recent_prompts or [])[-3:] if str(p or "").strip()]
     recent_token_sets = [
         {w for w in re.findall(r"[a-z0-9]{3,}", rp) if w not in ("the", "and", "for", "with", "this", "that", "please", "can", "you")}
@@ -1605,6 +1719,8 @@ def normalize_followups_v2(
             return
         if not is_admin and (_ADMIN_ONLY_FOLLOWUP_RE.search(lbl) or _ADMIN_ONLY_FOLLOWUP_RE.search(prm)):
             return
+        if teacher_cannot_promote and (_PROMOTE_FOLLOWUP_RE.search(lbl) or _PROMOTE_FOLLOWUP_RE.search(prm)):
+            return
         if mem_forbids_exp and re.search(r"\badd\s+(?:brief\s+)?explanations?\b", f"{lbl} {prm}", re.IGNORECASE):
             return
         if not skip_dedup and _is_recent_duplicate(lbl, prm):
@@ -1630,9 +1746,25 @@ def normalize_followups_v2(
     # Mode B: explicit yes_no or 1 closing question with <= 1 follow-up
     if mode_in == "yes_no" or (mode_in == "" and cq and len(parsed) <= 1):
         if cq:
+            # Trim multi-choice ", or ..." clause into a crisp single Yes/No offer
+            or_m = re.search(r"(?:,\s*or\s+|\s+or\s+(?:would\s+you|help\s+with|check|show|view|try)\b)", cq, re.IGNORECASE)
+            if or_m:
+                trimmed = cq[: or_m.start()].rstrip(" ,;:-")
+                if len(trimmed) >= 16:
+                    cq = trimmed if trimmed.endswith("?") else trimmed + "?"
+                else:
+                    cq = ""
+        if cq:
+            if not cq.endswith("?"):
+                cq = cq.rstrip(".!") + "?"
             if parsed:
                 first = parsed[0]
-                lbl = first["label"] if len(first["label"]) <= 28 else "Yes"
+                lbl = first["label"]
+                if len(lbl) > 20 or (
+                    _CLOSING_Q_START_RE.match(cq)
+                    and not re.match(r"^(?:yes|sure|open\b|go\s+ahead|do\s+it|confirm)\b", lbl, re.IGNORECASE)
+                ):
+                    lbl = "Yes"
                 prm = first["prompt"]
                 if prm.lower() in ("yes", "yes please", "sure", "ok", "okay"):
                     prm = _prompt_from_closing_question(cq)
@@ -1740,6 +1872,11 @@ def normalize_followups_v2(
         fallback_items = [
             ("Draft parent progress briefs", "Draft concise parent WhatsApp progress briefs for these struggling students"),
             ("Generate 5 revision questions", f"Generate 5 targeted revision questions for {active_exam}" if active_exam else "Generate 5 targeted revision questions"),
+        ]
+    elif "web_search" in tools_used or "read_webpage" in tools_used:
+        fallback_items = [
+            ("Generate 5 MCQs from this", f"Generate 5 original multiple-choice questions based on this topic for {active_exam}" if active_exam else "Generate 5 original multiple-choice questions based on this topic"),
+            ("Summarize teaching points", "Summarize the key classroom teaching points and common misconceptions from these sources"),
         ]
     else:
         # Conversational / general / capability turns always get crisp, concrete next-step continuations!

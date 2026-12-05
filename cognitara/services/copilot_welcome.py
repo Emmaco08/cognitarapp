@@ -174,10 +174,21 @@ def _collect_live_snapshot(
             ).fetchall():
                 q_counts[int(r[0])] = int(r[1] or 0)
 
-        for e in accessible[:25]:
+        _TECH_EXAM_RE = re.compile(r"^(?:ce_|test_|tmp_|debug_|sample_)", re.I)
+
+        def _rank_exam_for_welcome(ex: Dict[str, Any]) -> Tuple[int, int]:
+            nm = str(ex.get("name") or "").strip()
+            is_tech = 1 if _TECH_EXAM_RE.match(nm) else 0
+            not_owned = 0 if ex.get("owned_by_actor", True) else 1
+            return (is_tech, not_owned)
+
+        ordered_accessible = sorted(accessible[:25], key=_rank_exam_for_welcome)
+        for e in ordered_accessible:
             eid = int(e.get("id") or 0)
             ename = str(e.get("name") or "").strip()[:70]
             if not ename:
+                continue
+            if _TECH_EXAM_RE.match(ename) and any(not _TECH_EXAM_RE.match(str(x.get("name") or "").strip()) for x in ordered_accessible):
                 continue
             if e.get("active"):
                 active_exam_names.append(ename)
@@ -312,9 +323,14 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
 
     page_type = str(snapshot.get("page_type") or "dashboard")
     cur_exam = str(snapshot.get("current_exam_name") or "").strip()
-    empty_exams = list(snapshot.get("empty_exams") or [])
-    active_names = list(snapshot.get("active_exam_names") or [])
-    unreleased = list(snapshot.get("unreleased_exams") or [])
+    _tech_re = re.compile(r"^(?:ce_|test_|tmp_|debug_|sample_)", re.IGNORECASE)
+    raw_empty = [str(s or "").strip() for s in (snapshot.get("empty_exams") or []) if str(s or "").strip()]
+    raw_active = [str(s or "").strip() for s in (snapshot.get("active_exam_names") or []) if str(s or "").strip()]
+    raw_unrel = [str(s or "").strip() for s in (snapshot.get("unreleased_exams") or []) if str(s or "").strip()]
+    has_real_any = any(not _tech_re.match(n) for n in (raw_empty + raw_active + raw_unrel))
+    empty_exams = [n for n in raw_empty if not _tech_re.match(n)] if has_real_any else raw_empty
+    active_names = [n for n in raw_active if not _tech_re.match(n)] if has_real_any else raw_active
+    unreleased = [n for n in raw_unrel if not _tech_re.match(n)] if has_real_any else raw_unrel
     subjects = list(snapshot.get("subjects") or [])
     classes = list(snapshot.get("assigned_classes") or [])
     live_cnt = int(snapshot.get("live_attempts_count") or 0)

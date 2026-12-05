@@ -559,7 +559,17 @@ export async function mergePortalThreadWorkingState(
   if (!UUID_RE.test(tid) || !patch || typeof patch !== "object") return {};
   const cur = await getPortalThreadWorkingState(actor, tid);
   const merged: Record<string, any> = { ...cur };
+  const prevEid = cur.active_exam_id;
+  const nextEid = safePosInt(patch.active_exam_id);
+  if (nextEid && prevEid && nextEid !== prevEid) {
+    delete merged.active_section_id;
+    delete merged.active_section_name;
+  }
   for (const [k, v] of Object.entries(patch)) {
+    if ((k === "active_section_id" || k === "active_section_name") && (v === null || v === "")) {
+      delete merged[k];
+      continue;
+    }
     if (v === null || v === undefined || v === "") continue;
     if (k === "append_created_exam" && typeof v === "object") {
       const item = v as Record<string, any>;
