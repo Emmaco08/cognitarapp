@@ -241,7 +241,7 @@ def test_i6_five_photo_limit_across_all_four_sites():
 
 def test_i7_plan_rollback_on_prev_section_error(tmp_path: Path):
     conn = _make_in_memory_db(tmp_path)
-    actor = ActorContext(role="admin", user_id=1, username="admin", display_name="Principal")
+    actor = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
 
     # Step 1 creates an exam (succeeds), Step 2 references '$prev_section' which doesn't exist -> must roll back Step 1!
     try:
@@ -279,7 +279,7 @@ def test_i8_attach_question_diagram_undo_restores_image_data(tmp_path: Path, mon
     )
     conn.commit()
 
-    actor = ActorContext(role="admin", user_id=1, username="admin", display_name="Principal")
+    actor = ActorContext(role="teacher", user_id=1, username="makinde", display_name="Mrs Makinde")
     res = execute_write_action(
         conn,
         actor,

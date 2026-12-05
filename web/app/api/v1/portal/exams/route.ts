@@ -173,6 +173,16 @@ export async function POST(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+  if (session.role === "admin") {
+    return NextResponse.json(
+      {
+        ok: false,
+        message:
+          "Administrators cannot create regular examinations. Subject teachers create regular exams; Administrators create Common Entrance exams.",
+      },
+      { status: 403 }
+    );
+  }
 
   try {
     await ensurePortalAuthoringSchema();

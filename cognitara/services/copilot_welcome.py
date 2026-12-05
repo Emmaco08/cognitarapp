@@ -19,7 +19,7 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from cognitara.services.ai_agent_copilot import sanitize_copilot_markdown
-from cognitara.services.copilot_schemas import _ADMIN_ONLY_FOLLOWUP_RE
+from cognitara.services.copilot_schemas import _ADMIN_ONLY_FOLLOWUP_RE, is_admin_forbidden_suggestion
 from cognitara.services.copilot_tools import ActorContext, build_actor_profile
 from cognitara.services.document_parser import (
     AI_PROVIDER_DEFAULTS,
@@ -90,7 +90,7 @@ _WELCOME_SYSTEM_PROMPT = "\n".join([
     "Rules:",
     "1. Vary greeting_lead naturally using local_hour and time_bucket (e.g. 'Early bird mode,', 'Good afternoon,', 'Evening prep,', 'Ready to teach,'). Do NOT include the user's name inside greeting_lead.",
     "2. Generate 3 or 4 starters tailored to the user's CURRENT live needs (empty exams needing questions, active exams or live attempts, unreleased results, current page_type, or their subjects/classes).",
-    "3. STRICT RBAC: If role is 'teacher', NEVER suggest Admin-only tasks (pending student approvals, audit logs, teacher lists, school settings, promoting students, or deactivating exams).",
+    "3. STRICT RBAC: If role is 'teacher', NEVER suggest Admin-only tasks (pending student approvals, audit logs, teacher lists, school settings, promoting students, or deactivating exams). If role is 'admin', NEVER suggest Teacher-only classroom tasks (creating regular class exams, adding/drafting questions for regular class exams, report-card remarks, parent classroom briefs, or remediation quizzes) - Admins only author Common Entrance (ce_exam) exams and run executive school oversight.",
     "4. Never mention any AI vendor names. Never use long dashes (em-dash or en-dash); use commas or ASCII hyphens.",
     "5. Keep each starter label <= 44 characters and each prompt <= 150 characters.",
 ])
@@ -347,104 +347,151 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
             return
         if not is_admin and (_ADMIN_ONLY_FOLLOWUP_RE.search(lbl) or _ADMIN_ONLY_FOLLOWUP_RE.search(prm)):
             return
+        if is_admin and is_admin_forbidden_suggestion(lbl, prm):
+            return
         key = lbl.lower()
         if key in seen_labels:
             return
         seen_labels.add(key)
         starters.append({"icon": ic, "label": lbl, "prompt": prm})
 
-    # Page-specific priority starters (deep 40+ page contexts)
     cur_student = str(snapshot.get("current_student_name") or snapshot.get("page_student_name") or "").strip()
     cur_class = str(snapshot.get("current_class") or snapshot.get("page_class") or "").strip()
-    if page_type in ("exam_questions", "questions"):
-        ex_ref = cur_exam or "this exam"
-        _add("check", f"Audit {ex_ref[:26]}", f"Audit answer keys and formatting in {ex_ref}")
-        _add("edit", "Remove explanations", f"Remove explanations from all questions in {ex_ref}")
-        _add("spark", "Draft 5 new MCQs", f"Generate 5 original multiple-choice questions for {ex_ref}")
-        _add("layers", "Export printable paper", f"Export printable exam paper for {ex_ref}")
-    elif page_type in ("import", "import_exam"):
-        _add("check", "Verify staged answer keys", "Check all staged questions for answer accuracy and formatting")
-        _add("layers", "Fix math and LaTeX", "Clean up math formulas with KaTeX across all staged questions")
-        _add("edit", "Strip numbering", "Remove manual numbering prefixes from all staged questions")
-        _add("spark", "Draft 5 extra questions", "Generate 5 additional MCQs matching these staged questions")
-    elif page_type in ("exam_results", "results"):
-        ex_ref = cur_exam or "my latest exam"
-        _add("shield", "Run Item Doctor", f"/doctor on {ex_ref}")
-        _add("edit", "Draft report remarks", f"/remarks for top and struggling students in {ex_ref}")
-        _add("layers", "Export marking scheme", f"Export printable exam paper with marking scheme for {ex_ref}")
-        if unreleased:
-            _add("bolt", f"Release {unreleased[0][:24]} results", f"Release results for {unreleased[0]}")
-        else:
-            _add("users", "Find at-risk students", f"Find students who scored below 50% in {ex_ref}")
-    elif page_type in ("exam_analytics", "analytics"):
-        ex_ref = cur_exam or "my latest exam"
-        _add("shield", "Diagnose weak items", f"/doctor on {ex_ref}")
-        _add("chart", "Hardest exam questions", f"Which questions were missed most in {ex_ref}?")
-        _add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings")
-        _add("spark", "Compare class averages", "Compare class average scores across my exams")
-    elif page_type == "live_support":
-        _add("clock", "Check paused & live exams", "Show all live in-progress exam attempts, paused timers, and resume requests")
-        _add("shield", "Check integrity warnings", "Show recent warning logs across active exams")
-        _add("bolt", "Manage active exams", "List currently active exams and live student counts")
-        _add("chart", "Today's briefing", "Give me today's daily briefing")
-    elif page_type == "student_profile":
-        st_ref = cur_student or "this student"
-        _add("edit", "Draft report-card remark", f"/remarks for {st_ref}")
-        _add("chart", "Analyze score trend", f"Summarize exam performance and weak topics for {st_ref}")
-        _add("spark", "Draft remediation quiz", f"Generate 5 targeted practice questions for {st_ref}'s weakest topics")
-        _add("users", "Compare class average", "Compare class average scores across my exams")
-    elif page_type == "exam_settings":
-        ex_ref = cur_exam or "this exam"
-        _add("shield", "Run readiness audit", f"Run a pre-exam readiness check on {ex_ref}")
-        _add("layers", "Build Bloom's blueprint", f"/blueprint for {ex_ref}")
-        _add("edit", "Manage sections", f"Show sections for {ex_ref}")
-        _add("bolt", "Duplicate exam", f"Duplicate {ex_ref} for a makeup session")
-    elif page_type == "class_analytics":
-        cls_ref = cur_class or (classes[0] if classes else "my class")
-        _add("chart", f"Summarize {cls_ref[:22]}", f"Show class analytics for {cls_ref}")
-        _add("users", "Find at-risk students", f"Find students scoring below 50% in {cls_ref}")
-        _add("spark", "Compare all classes", "Compare exam performance across classes")
-        _add("edit", "Draft class remarks", f"/remarks for students in {cls_ref}")
-    elif page_type == "common_entrance" and is_admin:
-        _add("chart", "Common Entrance overview", "List all Common Entrance exams and candidate pass rates")
-        _add("edit", "Create Common Entrance exam", "Create a new Common Entrance exam for JSS 1")
-        _add("shield", "Check active CE exams", "Show which Common Entrance exams are currently active")
-        _add("users", "School daily briefing", "Give me today's school-wide daily briefing")
-
-    # High-urgency live-state signals
-    if is_admin and pending_cnt > 0:
-        _add("users", f"Review {pending_cnt} pending approval{'s' if pending_cnt != 1 else ''}", "Show pending student registrations ready for approval")
-    if live_cnt > 0:
-        _add("clock", f"Monitor {live_cnt} live attempt{'s' if live_cnt != 1 else ''}", "Check live in-progress exam attempts and any paused students")
-    if empty_exams:
-        ex0 = empty_exams[0]
-        short_ex = ex0 if len(ex0) <= 22 else ex0[:19].rstrip() + "..."
-        _add("edit", f"Add questions to {short_ex}", f"Generate 5 original multiple-choice questions for {ex0}")
-    if unreleased:
-        ex_u = unreleased[0]
-        short_u = ex_u if len(ex_u) <= 20 else ex_u[:17].rstrip() + "..."
-        _add("bolt", f"Release {short_u} results", f"Release results for {ex_u}")
-    if active_names:
-        ex_a = active_names[0]
-        short_a = ex_a if len(ex_a) <= 22 else ex_a[:19].rstrip() + "..."
-        _add("shield", f"Check {short_a} status", f"Summarize live attempts and results for {ex_a}")
-
-    # Personalized subject / class / role pool
-    subj = subjects[0] if subjects else ""
-    cls = classes[0] if classes else ""
-    if subj and cls:
-        _add("spark", f"Draft {cls} {subj} quiz", f"Generate 5 multiple-choice questions on {subj} for {cls}")
-    elif subj:
-        _add("spark", f"Draft 5 {subj} MCQs", f"Generate 5 original {subj} multiple-choice questions")
-    elif cls:
-        _add("edit", f"Create exam for {cls}", f"Create a new 30-minute exam for {cls}")
 
     if is_admin:
-        _add("chart", "Today's school briefing", "Give me today's school-wide daily briefing")
-        _add("users", "Check teacher workload", "Show teacher workload and exam coverage across classes")
-        _add("shield", "Audit exam readiness", "Run a pre-exam readiness check on our upcoming exams")
-        _add("layers", "Compare all classes", "Compare exam performance across all classes")
+        # Dedicated School Administrator & Principal Executive Starters (ZERO Teacher classroom/regular-exam authoring!)
+        if page_type == "common_entrance":
+            _add("chart", "Common Entrance overview", "List all Common Entrance exams and candidate pass rates")
+            _add("edit", "Create Common Entrance exam", "Create a new Common Entrance exam for JSS 1")
+            _add("spark", "Simulate admission cutoff", "Simulate a 50% vs 60% vs 70% Common Entrance admission cutoff")
+            _add("users", "Approve qualified CE candidates", "List pending Common Entrance candidates ready for admission approval")
+        elif page_type == "teachers":
+            _add("users", "Teacher workload & classes", "Show teacher workload and assigned classes across the school")
+            _add("layers", "Curriculum coverage matrix", "Analyze class and teacher curriculum coverage across all classes")
+            _add("edit", "Add a new teacher", "Create a new teacher account")
+            _add("shield", "School operations audit", "Run a 360-degree school operations and readiness audit")
+        elif page_type in ("students", "pending_students"):
+            _add("users", "Pending student approvals", "Show pending student registrations ready for approval")
+            _add("edit", "Bulk-register students", "Help me bulk-register new students into a class")
+            _add("bolt", "Promote a class", "Promote students in SS 1 to SS 2")
+            _add("chart", "Find at-risk students", "Find students scoring below 50% across all classes")
+        elif page_type == "school_settings":
+            _add("shield", "School operations audit", "Run a 360-degree school operations and readiness audit")
+            _add("layers", "Apply class preset", "Show available school class presets and current classes")
+            _add("bolt", "Term rollover wizard", "Prepare our end-of-term rollover plan")
+            _add("check", "Check grading scales", "Show the active school grading scale and available presets")
+        elif page_type in ("exam_results", "results", "school_analytics", "class_analytics", "exam_analytics", "analytics"):
+            _add("spark", "Principal executive digest", "Give me the Principal executive digest")
+            _add("layers", "Print class broadsheet", f"Export a printable class master broadsheet for {cur_class or (classes[0] if classes else 'SS 1')}")
+            _add("shield", "Exam integrity forensics", f"Run exam integrity forensics on {cur_exam}" if cur_exam else "Compare exam performance across all classes")
+            if unreleased:
+                _add("bolt", f"Release {unreleased[0][:24]} results", f"Release results for {unreleased[0]}")
+            else:
+                _add("users", "School-wide at-risk check", "Find students who scored below 50% or had integrity warnings")
+        elif page_type == "live_support":
+            _add("clock", "Live exam & CE hall radar", "Show all live exam attempts, paused timers, and Common Entrance candidates in progress")
+            _add("shield", "Check integrity warnings", "Show recent warning logs across active exams")
+            _add("bolt", "Manage active exams", "List currently active regular and Common Entrance exams")
+            _add("chart", "Executive daily briefing", "Give me today's school-wide daily briefing")
+        elif page_type == "logs":
+            _add("shield", "Recent admin audit logs", "Show the latest administrative audit log entries")
+            _add("clock", "Integrity warning logs", "Show recent anti-cheat warning logs across exams")
+            _add("check", "Database & cloud health", "Check database health and Online Cloud Portal sync status")
+            _add("spark", "School operations audit", "Run a 360-degree school operations and readiness audit")
+
+        if pending_cnt > 0:
+            _add("users", f"Review {pending_cnt} pending approval{'s' if pending_cnt != 1 else ''}", "Show pending student registrations ready for approval")
+        if live_cnt > 0:
+            _add("clock", f"Monitor {live_cnt} live attempt{'s' if live_cnt != 1 else ''}", "Check live in-progress exam attempts and any paused students")
+        if unreleased:
+            ex_u = unreleased[0]
+            short_u = ex_u if len(ex_u) <= 20 else ex_u[:17].rstrip() + "..."
+            _add("bolt", f"Release {short_u} results", f"Release results for {ex_u}")
+        if empty_exams:
+            ex_e = empty_exams[0]
+            short_e = ex_e if len(ex_e) <= 20 else ex_e[:17].rstrip() + "..."
+            _add("shield", f"Audit empty exam {short_e}", f"Run a pre-exam readiness check on {ex_e}")
+
+        _add("shield", "School operations audit", "Run a 360-degree school operations and readiness audit")
+        _add("spark", "Principal executive digest", "Give me the Principal executive digest")
+        _add("edit", "Common Entrance studio", "List all Common Entrance exams and candidate pass rates")
+        _add("layers", "Teacher coverage matrix", "Analyze class and teacher curriculum coverage across the school")
     else:
+        # Subject & Form Teacher Starters
+        if page_type in ("exam_questions", "questions"):
+            ex_ref = cur_exam or "this exam"
+            _add("check", f"Audit {ex_ref[:26]}", f"Audit answer keys and formatting in {ex_ref}")
+            _add("edit", "Remove explanations", f"Remove explanations from all questions in {ex_ref}")
+            _add("spark", "Draft 5 new MCQs", f"Generate 5 original multiple-choice questions for {ex_ref}")
+            _add("layers", "Export printable paper", f"Export printable exam paper for {ex_ref}")
+        elif page_type in ("import", "import_exam"):
+            _add("check", "Verify staged answer keys", "Check all staged questions for answer accuracy and formatting")
+            _add("layers", "Fix math and LaTeX", "Clean up math formulas with KaTeX across all staged questions")
+            _add("edit", "Strip numbering", "Remove manual numbering prefixes from all staged questions")
+            _add("spark", "Draft 5 extra questions", "Generate 5 additional MCQs matching these staged questions")
+        elif page_type in ("exam_results", "results"):
+            ex_ref = cur_exam or "my latest exam"
+            _add("shield", "Run Item Doctor", f"/doctor on {ex_ref}")
+            _add("edit", "Draft report remarks", f"/remarks for top and struggling students in {ex_ref}")
+            _add("layers", "Export marking scheme", f"Export printable exam paper with marking scheme for {ex_ref}")
+            if unreleased:
+                _add("bolt", f"Release {unreleased[0][:24]} results", f"Release results for {unreleased[0]}")
+            else:
+                _add("users", "Find at-risk students", f"Find students who scored below 50% in {ex_ref}")
+        elif page_type in ("exam_analytics", "analytics"):
+            ex_ref = cur_exam or "my latest exam"
+            _add("shield", "Diagnose weak items", f"/doctor on {ex_ref}")
+            _add("chart", "Hardest exam questions", f"Which questions were missed most in {ex_ref}?")
+            _add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings")
+            _add("spark", "Compare class averages", "Compare class average scores across my exams")
+        elif page_type == "live_support":
+            _add("clock", "Check paused & live exams", "Show all live in-progress exam attempts, paused timers, and resume requests")
+            _add("shield", "Check integrity warnings", "Show recent warning logs across active exams")
+            _add("bolt", "Manage active exams", "List currently active exams and live student counts")
+            _add("chart", "Today's briefing", "Give me today's daily briefing")
+        elif page_type == "student_profile":
+            st_ref = cur_student or "this student"
+            _add("edit", "Draft report-card remark", f"/remarks for {st_ref}")
+            _add("chart", "Analyze score trend", f"Summarize exam performance and weak topics for {st_ref}")
+            _add("spark", "Draft remediation quiz", f"Generate 5 targeted practice questions for {st_ref}'s weakest topics")
+            _add("users", "Compare class average", "Compare class average scores across my exams")
+        elif page_type == "exam_settings":
+            ex_ref = cur_exam or "this exam"
+            _add("shield", "Run readiness audit", f"Run a pre-exam readiness check on {ex_ref}")
+            _add("layers", "Build Bloom's blueprint", f"/blueprint for {ex_ref}")
+            _add("edit", "Manage sections", f"Show sections for {ex_ref}")
+            _add("bolt", "Duplicate exam", f"Duplicate {ex_ref} for a makeup session")
+        elif page_type == "class_analytics":
+            cls_ref = cur_class or (classes[0] if classes else "my class")
+            _add("chart", f"Summarize {cls_ref[:22]}", f"Show class analytics for {cls_ref}")
+            _add("users", "Find at-risk students", f"Find students scoring below 50% in {cls_ref}")
+            _add("spark", "Compare all classes", "Compare exam performance across classes")
+            _add("edit", "Draft class remarks", f"/remarks for students in {cls_ref}")
+
+        if live_cnt > 0:
+            _add("clock", f"Monitor {live_cnt} live attempt{'s' if live_cnt != 1 else ''}", "Check live in-progress exam attempts and any paused students")
+        if empty_exams:
+            ex0 = empty_exams[0]
+            short_ex = ex0 if len(ex0) <= 22 else ex0[:19].rstrip() + "..."
+            _add("edit", f"Add questions to {short_ex}", f"Generate 5 original multiple-choice questions for {ex0}")
+        if unreleased:
+            ex_u = unreleased[0]
+            short_u = ex_u if len(ex_u) <= 20 else ex_u[:17].rstrip() + "..."
+            _add("bolt", f"Release {short_u} results", f"Release results for {ex_u}")
+        if active_names:
+            ex_a = active_names[0]
+            short_a = ex_a if len(ex_a) <= 22 else ex_a[:19].rstrip() + "..."
+            _add("shield", f"Check {short_a} status", f"Summarize live attempts and results for {ex_a}")
+
+        subj = subjects[0] if subjects else ""
+        cls = classes[0] if classes else ""
+        if subj and cls:
+            _add("spark", f"Draft {cls} {subj} quiz", f"Generate 5 multiple-choice questions on {subj} for {cls}")
+        elif subj:
+            _add("spark", f"Draft 5 {subj} MCQs", f"Generate 5 original {subj} multiple-choice questions")
+        elif cls:
+            _add("edit", f"Create exam for {cls}", f"Create a new 30-minute exam for {cls}")
+
         _add("chart", "My daily class briefing", "Give me my daily briefing for my assigned classes")
         _add("users", "Find at-risk students", "Find at-risk students in my classes who need support")
         _add("shield", "Audit exam readiness", "Check which of my exams need questions or fixes before going live")
@@ -569,6 +616,8 @@ def _sanitize_ai_welcome(raw_ai: Dict[str, Any], snapshot: Dict[str, Any], fallb
         if not lbl or len(lbl) < 3 or not prm:
             continue
         if not is_admin and (_ADMIN_ONLY_FOLLOWUP_RE.search(lbl) or _ADMIN_ONLY_FOLLOWUP_RE.search(prm)):
+            continue
+        if is_admin and is_admin_forbidden_suggestion(lbl, prm):
             continue
         key = lbl.lower()
         if key in seen:

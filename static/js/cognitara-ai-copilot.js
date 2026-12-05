@@ -873,23 +873,36 @@
   }
 
   var SLASH_COMMANDS = [
-    { cmd: "/web", title: "Search the web", desc: "Search live internet sources, curricula, and teaching resources", mode: "fill", template: "Search the web for ", roles: ["admin", "teacher"], ico: "globe" },
+    { cmd: "/web", title: "Search the web", desc: "Search live internet sources, curricula, and policy references", mode: "fill", template: "Search the web for ", roles: ["admin", "teacher"], ico: "globe" },
     { cmd: "/brief", title: "Daily briefing", desc: "Active exams, live attempts, alerts, and priorities", mode: "send", prompt: "Give me a daily briefing", roles: ["admin", "teacher"], ico: "spark" },
-    { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["admin", "teacher"], ico: "layers" },
+    { cmd: "/audit-school", title: "360 school operations audit", desc: "Whole-school readiness score, coverage gaps, and pending queues", mode: "send", prompt: "Run a full 360 school operations audit", roles: ["admin"], ico: "shield" },
+    { cmd: "/principal", title: "Principal board report", desc: "Export printable Principal & Board Executive Operations Report", mode: "send", prompt: "Export the printable Principal Executive Board Report", roles: ["admin"], ico: "spark" },
+    { cmd: "/ce", title: "Create Common Entrance", desc: "Create a new Common Entrance admissions exam", mode: "fill", template: "Create a Common Entrance exam for ", roles: ["admin"], ico: "layers" },
+    { cmd: "/ce-questions", title: "Generate Entrance questions", desc: "Draft Common Entrance multiple-choice questions", mode: "fill", template: "Generate 10 Common Entrance multiple-choice questions on ", roles: ["admin"], ico: "edit" },
+    { cmd: "/cutoff", title: "Admissions cutoff simulator", desc: "Simulate Common Entrance pass rates and merit cutoffs", mode: "fill", template: "Simulate Common Entrance admissions cutoff at 60% for ", roles: ["admin"], ico: "chart" },
+    { cmd: "/new-term", title: "New term rollover plan", desc: "Stage a safe end-of-term rollover plan with Undo support", mode: "fill", template: "Prepare a new term rollover plan for ", roles: ["admin"], ico: "arrowRight" },
+    { cmd: "/coverage", title: "Curriculum & teacher matrix", desc: "Audit class form teachers, subjects covered, and exam gaps", mode: "send", prompt: "Show the school curriculum and teacher coverage matrix", roles: ["admin"], ico: "layers" },
+    { cmd: "/broadsheet", title: "Class master broadsheet", desc: "Export printable A4 Class Master Broadsheet for any class", mode: "fill", template: "Export the printable Class Master Broadsheet for ", roles: ["admin"], ico: "chart" },
+    { cmd: "/approvals", title: "Pending student approvals", desc: "Review students waiting for registration approval", mode: "send", prompt: "Show all pending student approvals", roles: ["admin"], ico: "users" },
+    { cmd: "/teachers", title: "Teacher workload & staffing", desc: "Inspect teacher assignments, form classes, and exam counts", mode: "send", prompt: "Show teacher workload and class assignments", roles: ["admin"], ico: "users" },
+    { cmd: "/students", title: "Bulk student onboarding", desc: "Register or manage students across classes", mode: "fill", template: "Bulk register students into ", roles: ["admin"], ico: "users" },
+    { cmd: "/classes", title: "Academic class presets", desc: "Manage school classes or apply JSS/SS/Primary presets", mode: "fill", template: "Apply academic class preset ", roles: ["admin"], ico: "layers" },
+    { cmd: "/admins", title: "Co-administrator accounts", desc: "View or manage school administrator accounts", mode: "send", prompt: "List all school administrator accounts", roles: ["admin"], ico: "shield" },
+    { cmd: "/settings", title: "School & portal settings", desc: "Inspect or update school calendar, anti-cheating, and portal config", mode: "send", prompt: "Show current school and online portal settings", roles: ["admin"], ico: "shield" },
+    { cmd: "/logs", title: "Security & audit logs", desc: "Review live proctoring warnings and administrative audit trail", mode: "send", prompt: "Show recent security warnings and audit logs", roles: ["admin"], ico: "alert" },
+    { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["teacher"], ico: "layers" },
+    { cmd: "/forms", title: "Generate Form B", desc: "Create an isomorphic parallel version of an exam", mode: "fill", template: "Generate an isomorphic Form B version of ", roles: ["teacher"], ico: "layers" },
+    { cmd: "/remediate", title: "Class remediation plan", desc: "Build tiered student groups and a printable reteach sheet", mode: "fill", template: "Build a tiered remediation plan and reteach sheet for ", roles: ["teacher"], ico: "chart" },
+    { cmd: "/brief-parent", title: "Parent progress summary", desc: "Draft a clear, constructive update for a student's parents", mode: "fill", template: "Draft a parent progress summary for ", roles: ["teacher"], ico: "users" },
+    { cmd: "/remarks", title: "Report card remarks", desc: "Draft concise report card remarks for a student or class", mode: "fill", template: "Draft report card remarks for ", roles: ["teacher"], ico: "edit" },
+    { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["teacher"], ico: "edit" },
     { cmd: "/doctor", title: "Item & distractor doctor", desc: "Analyze item accuracy, discrimination, and dead distractors", mode: "fill", template: "Run the item and distractor doctor on ", roles: ["admin", "teacher"], ico: "shield" },
     { cmd: "/forensics", title: "Exam integrity forensics", desc: "Detect rapid guessing, collusion pairs, and answer anomalies", mode: "fill", template: "Run exam integrity forensics on ", roles: ["admin", "teacher"], ico: "shield" },
-    { cmd: "/forms", title: "Generate Form B", desc: "Create an isomorphic parallel version of an exam", mode: "fill", template: "Generate an isomorphic Form B version of ", roles: ["admin", "teacher"], ico: "layers" },
-    { cmd: "/remediate", title: "Class remediation plan", desc: "Build tiered student groups and a printable reteach sheet", mode: "fill", template: "Build a tiered remediation plan and reteach sheet for ", roles: ["admin", "teacher"], ico: "chart" },
-    { cmd: "/brief-parent", title: "Parent progress summary", desc: "Draft a clear, constructive update for a student's parents", mode: "fill", template: "Draft a parent progress summary for ", roles: ["admin", "teacher"], ico: "users" },
-    { cmd: "/remarks", title: "Report card remarks", desc: "Draft concise report card remarks for a student or class", mode: "fill", template: "Draft report card remarks for ", roles: ["admin", "teacher"], ico: "edit" },
     { cmd: "/readiness", title: "Exam readiness check", desc: "Audit question quality, answer keys, duplicates, and pacing", mode: "fill", template: "Run a readiness check on ", roles: ["admin", "teacher"], ico: "shield" },
     { cmd: "/at-risk", title: "At-risk students", desc: "Find struggling students below the pass threshold", mode: "send", prompt: "Which students are currently at risk and need extra help?", roles: ["admin", "teacher"], ico: "users" },
-    { cmd: "/generate", title: "Generate MCQ questions", desc: "Draft exam-ready multiple-choice questions on any topic", mode: "fill", template: "Generate 5 multiple-choice questions on ", roles: ["admin", "teacher"], ico: "edit" },
     { cmd: "/invigilate", title: "Live invigilation", desc: "Check live exam sessions, resume requests, and warnings", mode: "send", prompt: "How many students are taking exams right now and are there any resume requests or warnings?", roles: ["admin", "teacher"], ico: "alert" },
     { cmd: "/compare", title: "Compare classes", desc: "Side-by-side class performance and average scores", mode: "send", prompt: "Compare performance across classes", roles: ["admin", "teacher"], ico: "chart" },
     { cmd: "/promote", title: "Promote class students", desc: "Stage a student or Form Class promotion with Undo support", mode: "fill", template: "Promote students in ", roles: ["admin", "teacher"], ico: "arrowRight" },
-    { cmd: "/approvals", title: "Pending student approvals", desc: "Review students waiting for registration approval", mode: "send", prompt: "Show all pending student approvals", roles: ["admin"], ico: "users" },
-    { cmd: "/principal", title: "Principal executive digest", desc: "School-wide academic health, alerts, and exam velocity", mode: "send", prompt: "Give me the Principal executive digest", roles: ["admin"], ico: "spark" },
   ];
 
   function getSlashCommandsForRole(role, queryText) {
@@ -905,7 +918,20 @@
 
   function getSmartWorkflowsForRole(role) {
     var r = role === "admin" ? "admin" : "teacher";
-    var workflows = [
+    if (r === "admin") {
+      return [
+        { ico: "globe", label: "Search the web", mode: "fill", value: "Search the web for " },
+        { ico: "shield", label: "360 School Operations Audit", mode: "send", value: "Run a full 360 school operations audit" },
+        { ico: "spark", label: "Principal Board Report (PDF)", mode: "send", value: "Export the printable Principal Executive Board Report" },
+        { ico: "layers", label: "Create Common Entrance exam", mode: "fill", value: "Create a Common Entrance exam for " },
+        { ico: "edit", label: "Generate Entrance questions", mode: "fill", value: "Generate 10 Common Entrance multiple-choice questions on " },
+        { ico: "chart", label: "Admissions Cutoff Simulator", mode: "fill", value: "Simulate Common Entrance admissions cutoff at 60% for " },
+        { ico: "chart", label: "Class Master Broadsheet (PDF)", mode: "fill", value: "Export the printable Class Master Broadsheet for " },
+        { ico: "users", label: "Pending student approvals", mode: "send", value: "Show all pending student approvals" },
+        { ico: "shield", label: "Exam integrity forensics", mode: "fill", value: "Run exam integrity forensics on " },
+      ];
+    }
+    return [
       { ico: "globe", label: "Search the web", mode: "fill", value: "Search the web for " },
       { ico: "spark", label: "Daily briefing", mode: "send", value: "Give me a daily briefing" },
       { ico: "layers", label: "Exam blueprint builder", mode: "fill", value: "Build an exam blueprint with Bloom's balance for " },
@@ -914,11 +940,6 @@
       { ico: "edit", label: "Draft report card remarks", mode: "fill", value: "Draft report card remarks for " },
       { ico: "users", label: "Find at-risk students", mode: "send", value: "Which students are currently at risk and need extra help?" },
     ];
-    if (r === "admin") {
-      workflows.push({ ico: "spark", label: "Principal executive digest", mode: "send", value: "Give me the Principal executive digest" });
-      workflows.push({ ico: "users", label: "Pending approvals", mode: "send", value: "Show all pending student approvals" });
-    }
-    return workflows;
   }
 
   function expandSlashPrompt(rawText) {
@@ -939,6 +960,42 @@
 
   function getContextStarters(role, pageType, hasQuestions) {
     var p = state.profile;
+    if (role === "admin") {
+      var pendCnt = p ? (p.pending_approvals_count != null ? Number(p.pending_approvals_count) : Number(p.pending_approvals || 0)) : 0;
+      var pendTxt = pendCnt > 0
+        ? "Review " + pendCnt + " pending student approval" + (pendCnt === 1 ? "" : "s")
+        : "Show pending student approvals";
+      if (pageType === "common_entrance") {
+        return [
+          { ico: "layers", label: "Create a new Common Entrance exam", prompt: "Create a Common Entrance exam for JSS 1 Admissions" },
+          { ico: "edit", label: "Generate 10 Entrance MCQ questions", prompt: "Generate 10 Common Entrance multiple-choice questions on Quantitative Reasoning" },
+          { ico: "chart", label: "Simulate admissions cutoff at 60%", prompt: "Simulate Common Entrance admissions cutoff at 60%" },
+          { ico: "spark", label: "Export Common Entrance Merit List", prompt: "Export the printable Common Entrance Merit List" },
+        ];
+      }
+      if (pageType === "results" || pageType === "exam_results" || pageType === "exam_analytics" || pageType === "school_analytics" || pageType === "class_analytics") {
+        return [
+          { ico: "shield", label: "Run exam integrity forensics", prompt: "Run exam integrity forensics on recent exams" },
+          { ico: "chart", label: "Compare performance across all classes", prompt: "Compare performance across all classes" },
+          { ico: "spark", label: "Export Class Master Broadsheet", prompt: "Export the printable Class Master Broadsheet" },
+          { ico: "users", label: "Find at-risk students across the school", prompt: "Which students are currently at risk across the school?" },
+        ];
+      }
+      if (pageType === "exam_control" || pageType === "exam_settings" || pageType === "exam_preview") {
+        return [
+          { ico: "shield", label: "Audit readiness across school exams", prompt: "Run a full 360 school operations audit" },
+          { ico: "alert", label: "Check live invigilation & warnings", prompt: "How many students are taking exams right now and are there any resume requests or warnings?" },
+          { ico: "layers", label: "Show curriculum & teacher coverage matrix", prompt: "Show the school curriculum and teacher coverage matrix" },
+          { ico: "layers", label: "Open Common Entrance admissions studio", prompt: "List all Common Entrance exams and candidate counts" },
+        ];
+      }
+      return [
+        { ico: "shield", label: "Run a 360 school operations audit", prompt: "Run a full 360 school operations audit" },
+        { ico: "users", label: pendTxt, prompt: pendTxt },
+        { ico: "layers", label: "Manage Common Entrance admissions", prompt: "List all Common Entrance exams and candidate counts" },
+        { ico: "spark", label: "Export Principal Executive Board Report", prompt: "Export the printable Principal Executive Board Report" },
+      ];
+    }
     if (hasQuestions || pageType === "exam_questions" || pageType === "import_exam") {
       return [
         { ico: "shield", label: "Check if every answer key is correct", prompt: "Check if every answer key is correct" },
@@ -953,18 +1010,6 @@
         { ico: "edit", label: "Draft report card remarks for this class", prompt: "Draft report card remarks for this class" },
         { ico: "users", label: "Find at-risk students who need extra help", prompt: "Which students are currently at risk and need extra help?" },
         { ico: "chart", label: "Compare performance across classes", prompt: "Compare performance across classes" },
-      ];
-    }
-    if (role === "admin") {
-      var pendCnt = p ? (p.pending_approvals_count != null ? Number(p.pending_approvals_count) : Number(p.pending_approvals || 0)) : 0;
-      var pendTxt = pendCnt > 0
-        ? "Review " + pendCnt + " pending student approval" + (pendCnt === 1 ? "" : "s")
-        : "Show pending student approvals";
-      return [
-        { ico: "spark", label: "Give me a daily briefing", prompt: "Give me a daily briefing" },
-        { ico: "users", label: pendTxt, prompt: pendTxt },
-        { ico: "chart", label: "Compare performance across all classes", prompt: "Compare performance across all classes" },
-        { ico: "shield", label: "Find at-risk students across the school", prompt: "Which students are currently at risk and need extra help?" },
       ];
     }
     var firstClass = p && p.assigned_classes && p.assigned_classes[0] ? p.assigned_classes[0] : "";
@@ -1051,6 +1096,29 @@
         },
       ],
     });
+  }
+
+  function prependAccessibleCeExam(examId, examName, targetClass, sectionId, sectionName) {
+    if (!examId) return;
+    if (!state.profile) state.profile = { accessible_ce_exams: [] };
+    if (!Array.isArray(state.profile.accessible_ce_exams)) state.profile.accessible_ce_exams = [];
+    var idStr = String(examId);
+    state.profile.accessible_ce_exams = state.profile.accessible_ce_exams.filter(function (ex) {
+      return String(ex && ex.id) !== idStr;
+    });
+    state.profile.accessible_ce_exams.unshift({
+      id: examId,
+      name: String(examName || ("Common Entrance #" + idStr)),
+      target_class: String(targetClass || "JSS 1"),
+      class_name: String(targetClass || "JSS 1"),
+      sections: [
+        {
+          id: sectionId || "",
+          name: String(sectionName || "Section A"),
+        },
+      ],
+    });
+    state.profile.ce_exam_count = state.profile.accessible_ce_exams.length;
   }
 
   var _streamTimers = {};
@@ -2243,15 +2311,26 @@
     );
   }
 
+  function isCeExamPatch(qp) {
+    if (qp && qp.target_exam_kind === "ce_exam") return true;
+    var r = (state.profile && state.profile.role) || getShellMeta().role;
+    return r === "admin";
+  }
+
   function getTargetExamOptionsForPatch(qp) {
-    var exams = ((state.profile && state.profile.accessible_exams) || []).slice();
+    var isCe = isCeExamPatch(qp);
+    var sourceList = isCe
+      ? ((state.profile && state.profile.accessible_ce_exams) || [])
+      : ((state.profile && state.profile.accessible_exams) || []);
+    var exams = sourceList.slice();
     if (qp && qp.target_exam_id) {
       var hasTgt = exams.some(function (e) { return String(e.id) === String(qp.target_exam_id); });
       if (!hasTgt) {
         exams.unshift({
           id: qp.target_exam_id,
-          name: qp.exam_name || ("Exam #" + qp.target_exam_id),
+          name: qp.exam_name || ((isCe ? "Common Entrance #" : "Exam #") + qp.target_exam_id),
           class_name: qp.class_name || "",
+          target_class: qp.class_name || "",
           sections: qp.target_section_id
             ? [{ id: qp.target_section_id, name: qp.section_name || "Section A" }]
             : [{ id: "", name: qp.section_name || "Section A" }],
@@ -2265,9 +2344,13 @@
     var qp = turn.question_patch;
     if (!qp || !isUploadAddPatch(qp)) return;
     if (turn.targetChoice) return;
+    var isCe = isCeExamPatch(qp);
     var exams = getTargetExamOptionsForPatch(qp);
-    var defaultClass = (state.profile && state.profile.assigned_classes && state.profile.assigned_classes[0]) || "SS 1";
+    var defaultClass = isCe
+      ? ((state.profile && state.profile.available_classes && state.profile.available_classes[0]) || "JSS 1")
+      : ((state.profile && state.profile.assigned_classes && state.profile.assigned_classes[0]) || "SS 1");
     var defaultSubj = (state.profile && state.profile.subjects && state.profile.subjects[0]) || "General";
+    var defaultDur = isCe ? "60" : "45";
 
     if (qp.default_target === "__new__") {
       turn.targetChoice = {
@@ -2275,8 +2358,9 @@
         sectionId: "",
         newName: String(qp.requested_new_name || "").trim(),
         newClass: defaultClass,
-        newDuration: "45",
+        newDuration: defaultDur,
         newSubject: defaultSubj,
+        newPassMark: "50",
         userEdited: false,
       };
       return;
@@ -2292,8 +2376,9 @@
       sectionId: defaultSecId,
       newName: String(qp.requested_new_name || "").trim(),
       newClass: defaultClass,
-      newDuration: "45",
+      newDuration: defaultDur,
       newSubject: defaultSubj,
+      newPassMark: "50",
       userEdited: false,
     };
   }
@@ -2302,6 +2387,7 @@
     var qp = turn.question_patch;
     if (!isUploadAddPatch(qp)) return "";
     ensureTargetSelection(turn);
+    var isCe = isCeExamPatch(qp);
     var tc = turn.targetChoice;
     var exams = getTargetExamOptionsForPatch(qp);
     var selectedExam = exams.find(function (e) { return String(e.id) === tc.examId; });
@@ -2309,9 +2395,12 @@
     var selectedSec = sections.find(function (s) { return String(s.id) === tc.sectionId; }) || sections[0];
     var classOpts = ((state.profile && (state.profile.assigned_classes && state.profile.assigned_classes.length ? state.profile.assigned_classes : state.profile.available_classes)) || []);
 
+    var newPrefix = isCe ? "New Common Entrance: " : "New exam: ";
+    var newFallback = isCe ? "Create new Common Entrance exam" : "Create new exam";
+    var selFallback = isCe ? "Selected Common Entrance" : "Selected exam";
     var destSummary = tc.examId === "__new__"
-      ? (String(tc.newName || "").trim() ? "New exam: " + String(tc.newName).trim() : "Create new exam")
-      : (selectedExam ? selectedExam.name : (qp.exam_name || "Selected exam")) + " · " + (selectedSec ? selectedSec.name : (qp.section_name || "Section A"));
+      ? (String(tc.newName || "").trim() ? newPrefix + String(tc.newName).trim() : newFallback)
+      : (selectedExam ? selectedExam.name : (qp.exam_name || selFallback)) + " · " + (selectedSec ? selectedSec.name : (qp.section_name || "Section A"));
     var showFullPicker = Boolean(turn.targetPickerOpen || tc.examId === "__new__" || !selectedExam);
 
     var out = [
@@ -2325,15 +2414,16 @@
 
     if (!showFullPicker) return out.join("");
 
+    var createOptLbl = isCe ? "+ Create new Common Entrance exam..." : "+ Create new exam...";
     var examOptionsHtml = exams.map(function (ex) {
-      var clsLbl = ex.class_name || ex.class || "";
+      var clsLbl = ex.target_class || ex.class_name || ex.class || "";
       return '<option value="' + escHtml(ex.id) + '"' + (String(ex.id) === tc.examId ? " selected" : "") + ">" + escHtml(ex.name + (clsLbl ? " (" + clsLbl + ")" : "")) + "</option>";
-    }).join("") + '<option value="__new__"' + (tc.examId === "__new__" ? " selected" : "") + ">+ Create new exam...</option>";
+    }).join("") + '<option value="__new__"' + (tc.examId === "__new__" ? " selected" : "") + ">" + createOptLbl + "</option>";
 
     out.push('<div class="ct-cop-target">');
     out.push('<div class="ct-cop-target__row">');
     out.push(
-      '<label class="ct-cop-target__label">Target exam' +
+      '<label class="ct-cop-target__label">' + (isCe ? "Target Common Entrance exam" : "Target exam") +
       '<select class="ct-cop-target__select" data-cop-target="exam" data-turn="' + turn.id + '">' +
       examOptionsHtml +
       "</select></label>"
@@ -2354,12 +2444,12 @@
     if (tc.examId === "__new__") {
       out.push('<div class="ct-cop-target__new">');
       out.push(
-        '<label class="ct-cop-target__label ct-cop-target__new-full">New exam name' +
-        '<input type="text" class="ct-cop-target__input" data-cop-new="name" data-turn="' + turn.id + '" value="' + escHtml(tc.newName) + '" placeholder="e.g. SS 2 Physics Midterm" /></label>'
+        '<label class="ct-cop-target__label ct-cop-target__new-full">' + (isCe ? "New Common Entrance name" : "New exam name") +
+        '<input type="text" class="ct-cop-target__input" data-cop-new="name" data-turn="' + turn.id + '" value="' + escHtml(tc.newName) + '" placeholder="' + (isCe ? "e.g. 2027 JSS 1 Entrance Examination" : "e.g. SS 2 Physics Midterm") + '" /></label>'
       );
       if (classOpts.length) {
         out.push(
-          '<label class="ct-cop-target__label">Class' +
+          '<label class="ct-cop-target__label">' + (isCe ? "Target admission class" : "Class") +
           '<select class="ct-cop-target__select" data-cop-new="class" data-turn="' + turn.id + '">' +
           classOpts.map(function (c) {
             return '<option value="' + escHtml(c) + '"' + (c === tc.newClass ? " selected" : "") + ">" + escHtml(c) + "</option>";
@@ -2368,14 +2458,20 @@
         );
       } else {
         out.push(
-          '<label class="ct-cop-target__label">Class' +
-          '<input type="text" class="ct-cop-target__input" data-cop-new="class" data-turn="' + turn.id + '" value="' + escHtml(tc.newClass) + '" placeholder="SS 2" /></label>'
+          '<label class="ct-cop-target__label">' + (isCe ? "Target admission class" : "Class") +
+          '<input type="text" class="ct-cop-target__input" data-cop-new="class" data-turn="' + turn.id + '" value="' + escHtml(tc.newClass) + '" placeholder="' + (isCe ? "JSS 1" : "SS 2") + '" /></label>'
         );
       }
       out.push(
         '<label class="ct-cop-target__label">Duration (mins)' +
         '<input type="number" min="5" max="240" class="ct-cop-target__input" data-cop-new="duration" data-turn="' + turn.id + '" value="' + escHtml(tc.newDuration) + '" /></label>'
       );
+      if (isCe) {
+        out.push(
+          '<label class="ct-cop-target__label">Cutoff (%)' +
+          '<input type="number" min="1" max="100" class="ct-cop-target__input" data-cop-new="passmark" data-turn="' + turn.id + '" value="' + escHtml(tc.newPassMark || "50") + '" /></label>'
+        );
+      }
       out.push("</div>");
     }
     out.push("</div>");
@@ -2989,6 +3085,74 @@
 
   function buildPrintableExamHtml(card, includeAnswers) {
     var c = card || {};
+    if (c.kind === "executive_report") {
+      var repTitle = String(c.title || "Executive School Report");
+      var schoolHdr = String(c.school_name || "CogniTara Institution");
+      var subLine = String(c.subtitle || [c.current_term, c.academic_session].filter(Boolean).join(" ") || "Official Administrative Report");
+      var kpisHtml = (Array.isArray(c.kpis) ? c.kpis : []).map(function (k) {
+        return (
+          '<div class="kpi"><div class="kpi-v">' + escHtml(k && k.value != null ? k.value : "") +
+          '</div><div class="kpi-l">' + escHtml(k && k.label ? k.label : "") + "</div></div>"
+        );
+      }).join("");
+      var cols = Array.isArray(c.columns) ? c.columns : [];
+      var theadHtml = cols.length
+        ? "<thead><tr>" + cols.map(function (col) { return "<th>" + escHtml(col) + "</th>"; }).join("") + "</tr></thead>"
+        : "";
+      var rawRows = Array.isArray(c.rows) ? c.rows : [];
+      var tbodyHtml = rawRows.length
+        ? "<tbody>" + rawRows.map(function (r) {
+            var cells = Array.isArray(r) ? r : (r && Array.isArray(r.cells) ? r.cells : []);
+            return "<tr>" + cells.map(function (cell) { return "<td>" + escHtml(cell != null ? cell : "") + "</td>"; }).join("") + "</tr>";
+          }).join("") + "</tbody>"
+        : '<tbody><tr><td colspan="' + Math.max(cols.length, 1) + '" class="muted">No records available for this report.</td></tr></tbody>';
+      var notesArr = Array.isArray(c.notes) ? c.notes.filter(Boolean) : [];
+      var notesHtml = notesArr.length
+        ? '<section class="sec"><h2 class="sec-h">Audit & Readiness Notes</h2><ul class="notes-list">' +
+          notesArr.map(function (n) { return "<li>" + escHtml(n) + "</li>"; }).join("") +
+          "</ul></section>"
+        : "";
+      var footerTxt = String(c.footer_note || (c.generated_at ? "Generated: " + c.generated_at : ""));
+      return (
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+        "<title>" + escHtml(repTitle) + "</title>" +
+        "<style>" +
+        "@page { margin: 15mm; }" +
+        "body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #111; background: #fff; margin: 0; padding: 24px; line-height: 1.45; }" +
+        ".paper { max-width: 880px; margin: 0 auto; }" +
+        ".noprint { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }" +
+        ".noprint button { border: 1px solid #111; background: #111; color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }" +
+        "@media print { .noprint { display: none !important; } body { padding: 0; } }" +
+        ".hdr { border-bottom: 2px solid #111; padding-bottom: 12px; margin-bottom: 16px; }" +
+        ".eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #444; margin-bottom: 4px; }" +
+        ".hdr h1 { margin: 0 0 4px; font-size: 20px; }" +
+        ".hdr .meta { font-size: 13px; color: #444; }" +
+        ".kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }" +
+        ".kpi { border: 1px solid #bbb; border-radius: 8px; padding: 10px 12px; page-break-inside: avoid; }" +
+        ".kpi-v { font-size: 19px; font-weight: 700; color: #111; }" +
+        ".kpi-l { font-size: 11.5px; color: #555; text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }" +
+        "table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12.8px; }" +
+        "th, td { border: 1px solid #ccc; padding: 7px 9px; text-align: left; vertical-align: top; }" +
+        "th { background: #f4f4f5; font-weight: 700; font-size: 11.8px; text-transform: uppercase; letter-spacing: 0.03em; }" +
+        ".sec { margin-bottom: 16px; page-break-inside: avoid; }" +
+        ".sec-h { font-size: 14px; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin: 0 0 8px; }" +
+        ".notes-list { margin: 0; padding-left: 18px; font-size: 12.8px; }" +
+        ".sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 32px; page-break-inside: avoid; font-size: 12.5px; }" +
+        ".sig-line { border-top: 1px solid #111; padding-top: 6px; color: #333; }" +
+        ".foot { margin-top: 16px; font-size: 11.5px; color: #666; }" +
+        ".muted { color: #666; }" +
+        "</style></head><body><div class=\"paper\">" +
+        '<div class="noprint"><button type="button" onclick="window.print()">Print / Save PDF</button></div>' +
+        '<header class="hdr"><div class="eyebrow">' + escHtml(schoolHdr) + (c.school_motto ? " · " + escHtml(c.school_motto) : "") + "</div>" +
+        "<h1>" + escHtml(repTitle) + '</h1><div class="meta">' + escHtml(subLine) + "</div></header>" +
+        (kpisHtml ? '<div class="kpis">' + kpisHtml + "</div>" : "") +
+        "<table>" + theadHtml + tbodyHtml + "</table>" +
+        notesHtml +
+        '<div class="sigs"><div class="sig-line">Principal / Head of School</div><div class="sig-line">Official School Stamp</div><div class="sig-line">Date</div></div>' +
+        (footerTxt ? '<div class="foot">' + escHtml(footerTxt) + "</div>" : "") +
+        "</div></body></html>"
+      );
+    }
     if (c.kind === "reteach_sheet") {
       var rtTitle = String(c.title || ((c.exam_name || "Class") + " Reteach Sheet"));
       var rtMeta = [];
@@ -3179,6 +3343,24 @@
   function renderPrintableCardHtml(t) {
     var card = t.printable_card;
     if (!card) return "";
+    if (card.kind === "executive_report") {
+      var exRepTitle = card.title || "Executive School Report";
+      var exRepBits = [];
+      if (card.school_name) exRepBits.push(card.school_name);
+      if (card.subtitle) exRepBits.push(card.subtitle);
+      if (Array.isArray(card.rows) && card.rows.length) exRepBits.push(card.rows.length + " rows");
+      return (
+        '<div class="ct-cop-printcard" role="group" aria-label="Printable executive report">' +
+        '  <div class="ct-cop-printcard__meta">' +
+        '    <h4 class="ct-cop-printcard__title">' + escHtml(exRepTitle) + "</h4>" +
+        '    <span class="ct-cop-printcard__sub">' + escHtml(exRepBits.join(" · ")) + "</span>" +
+        "  </div>" +
+        '  <div class="ct-cop-printcard__acts">' +
+        '    <button type="button" class="ct-cop-btn ct-cop-btn--primary" data-cop-act="print-paper" data-turn="' + t.id + '">' + icoSvg("print", "ct-cop-ico--sm") + "Print / Save PDF (Executive Report)</button>" +
+        "  </div>" +
+        "</div>"
+      );
+    }
     if (card.kind === "reteach_sheet") {
       var rtTitle = card.title || ((card.exam_name || "Class") + " Reteach Sheet");
       var rtBits = [];
@@ -4024,7 +4206,15 @@
         if (Array.isArray(data.post_followups) && data.post_followups.length) {
           turn.post_followups = data.post_followups;
         }
-        if (data.created_exam_id) {
+        if (data.created_ce_exam_id) {
+          prependAccessibleCeExam(
+            data.created_ce_exam_id,
+            data.ce_exam_name || data.exam_name || params.name,
+            params.target_class || params.class_name || "JSS 1",
+            data.created_ce_section_id || data.section_id,
+            data.section_name || "Section A"
+          );
+        } else if (data.created_exam_id) {
           prependAccessibleExam(
             data.created_exam_id,
             data.created_exam_name || params.name,
@@ -4084,7 +4274,15 @@
         if (Array.isArray(data.post_followups) && data.post_followups.length) {
           turn.post_followups = data.post_followups;
         }
-        if (data.created_exam_id) {
+        if (data.created_ce_exam_id) {
+          prependAccessibleCeExam(
+            data.created_ce_exam_id,
+            data.ce_exam_name || data.exam_name || "",
+            "JSS 1",
+            data.created_ce_section_id || data.section_id,
+            data.section_name || "Section A"
+          );
+        } else if (data.created_exam_id) {
           prependAccessibleExam(
             data.created_exam_id,
             data.created_exam_name || "",
@@ -4116,7 +4314,12 @@
     renderPane(false);
     try {
       var sendParams = isUndo ? {} : Object.assign({}, action.params || {});
-      if (!isUndo && action.action_type === "attach_question_diagram" && !sendParams.image_data && sendParams.diagram_svg) {
+      if (
+        !isUndo &&
+        (action.action_type === "attach_question_diagram" || action.action_type === "attach_ce_question_diagram") &&
+        !sendParams.image_data &&
+        sendParams.diagram_svg
+      ) {
         var pngUri = await rasterizeSvgToPngDataUri(sendParams.diagram_svg);
         if (pngUri) sendParams.image_data = pngUri;
       }
@@ -4148,7 +4351,15 @@
         if (Array.isArray(data.post_followups) && data.post_followups.length) {
           turn.post_followups = data.post_followups;
         }
-        if (data.created_exam_id || data.created_exam_name) {
+        if (data.created_ce_exam_id) {
+          prependAccessibleCeExam(
+            data.created_ce_exam_id,
+            data.ce_exam_name || data.exam_name || (sendParams && sendParams.name) || "",
+            (sendParams && (sendParams.target_class || sendParams.class_name)) || "JSS 1",
+            data.created_ce_section_id || data.section_id,
+            data.section_name || "Section A"
+          );
+        } else if (data.created_exam_id || data.created_exam_name) {
           action.resultMeta = {
             created_exam_id: data.created_exam_id,
             created_exam_name: data.created_exam_name,
@@ -4168,7 +4379,24 @@
       }
       showToast(action.resultMsg, "ok");
       renderPane(false);
-      if (["create_exam", "duplicate_exam", "delete_exam", "add_exam_section", "rename_exam_section", "delete_exam_section", "toggle_exam_active"].indexOf(action.action_type) !== -1) {
+      if (
+        [
+          "create_exam",
+          "duplicate_exam",
+          "delete_exam",
+          "add_exam_section",
+          "rename_exam_section",
+          "delete_exam_section",
+          "toggle_exam_active",
+          "create_ce_exam",
+          "update_ce_exam_settings",
+          "toggle_ce_exam_active",
+          "delete_ce_exam",
+          "add_ce_section",
+          "update_ce_section",
+          "delete_ce_section",
+        ].indexOf(action.action_type) !== -1
+      ) {
         state.welcome = null;
         loadProfileAndThreads(state.histQuery, true);
       }
@@ -4186,6 +4414,7 @@
     var qp = turn && turn.question_patch;
     if (!qp || turn.historical) return;
     var b = getActiveBinding();
+    var isCe = isCeExamPatch(qp);
 
     // Path 1: Staged importer preview
     if (qp.target_mode === "staged" && b && b.mode === "staged" && typeof b.getQuestions === "function" && typeof b.setQuestions === "function") {
@@ -4223,17 +4452,18 @@
       return;
     }
 
-    // Path 2: Extracted questions (upload/add) -> atomic insert_questions_to_exam (supports existing section OR inline Create New Exam)
+    // Path 2: Extracted / generated questions -> atomic insert_questions_to_exam OR insert_ce_questions
     if (isUploadAddPatch(qp)) {
       ensureTargetSelection(turn);
       var tc = turn.targetChoice;
+      var insertActionType = isCe ? "insert_ce_questions" : "insert_questions_to_exam";
       turn.patchState = "applying";
       renderPane(false);
       try {
         var execBody;
         if (isUndo && turn.patchUndo) {
           execBody = {
-            action_type: "insert_questions_to_exam",
+            action_type: turn.patchActionType || insertActionType,
             params: {},
             undo: true,
             undo_payload: turn.patchUndo,
@@ -4259,19 +4489,33 @@
           var params = { questions: selectedQs };
           if (qp.passage_group) params.passage_group = qp.passage_group;
           if (tc.examId === "__new__") {
-            if (!String(tc.newName || "").trim()) throw new Error("Enter a name for the new exam.");
-            params.create_exam = {
-              name: String(tc.newName || "").trim(),
-              class_name: String(tc.newClass || "SS 1").trim(),
-              duration: Number(tc.newDuration || 45),
-              subject_tag: String(tc.newSubject || "General").trim(),
-            };
+            if (!String(tc.newName || "").trim()) {
+              throw new Error(isCe ? "Enter a name for the new Common Entrance exam." : "Enter a name for the new exam.");
+            }
+            if (isCe) {
+              params.create_ce_exam = {
+                name: String(tc.newName || "").trim(),
+                target_class: String(tc.newClass || "JSS 1").trim(),
+                duration: Number(tc.newDuration || 60),
+                passing_score: Number(tc.newPassMark || 50),
+              };
+            } else {
+              params.create_exam = {
+                name: String(tc.newName || "").trim(),
+                class_name: String(tc.newClass || "SS 1").trim(),
+                duration: Number(tc.newDuration || 45),
+                subject_tag: String(tc.newSubject || "General").trim(),
+              };
+            }
+          } else if (isCe) {
+            params.ce_exam_id = Number(tc.examId);
+            if (tc.sectionId) params.section_id = Number(tc.sectionId);
           } else {
             params.exam_id = Number(tc.examId);
             if (tc.sectionId) params.section_id = Number(tc.sectionId);
           }
           execBody = {
-            action_type: "insert_questions_to_exam",
+            action_type: insertActionType,
             params: params,
             undo: false,
             undo_payload: {},
@@ -4294,13 +4538,22 @@
           turn.doneMsg = exData.message || "Removed inserted questions.";
         } else {
           turn.patchState = "applied";
+          turn.patchActionType = insertActionType;
           turn.patchUndo = exData.undo_payload || null;
           turn.patchHref = safeRelativeHref(exData.href) || "";
           turn.doneMsg = exData.message || "Added questions.";
           if (Array.isArray(exData.post_followups) && exData.post_followups.length) {
             turn.post_followups = exData.post_followups;
           }
-          if (exData.created_exam_id) {
+          if (exData.created_ce_exam_id) {
+            prependAccessibleCeExam(
+              exData.created_ce_exam_id,
+              exData.ce_exam_name || exData.exam_name || (tc && tc.newName) || "",
+              (tc && tc.newClass) || "JSS 1",
+              exData.section_id || (exData.created_section_ids && exData.created_section_ids[0]) || "",
+              exData.section_name || "Section A"
+            );
+          } else if (exData.created_exam_id) {
             prependAccessibleExam(
               exData.created_exam_id,
               exData.created_exam_name || (tc && tc.newName) || "",
@@ -4315,7 +4568,7 @@
         renderPane(false);
         var targetSecId = Number((exData && exData.section_id) || (tc && tc.sectionId) || 0);
         var matchedLiveBinding = null;
-        if (targetSecId > 0) {
+        if (!isCe && targetSecId > 0) {
           for (var p2i = state.pageBindings.length - 1; p2i >= 0; p2i--) {
             if (Number(state.pageBindings[p2i].sectionId) === targetSecId && typeof state.pageBindings[p2i].onApplied === "function") {
               matchedLiveBinding = state.pageBindings[p2i];
@@ -4338,7 +4591,90 @@
       }
     }
 
-    // Path 3: Live saved section edits (exam_questions page or cross-page)
+    // Path 3A: Common Entrance live question edits via bulk_edit_ce_questions (apply_patch)
+    if (isCe) {
+      var ceExamId = Number(qp.target_exam_id || (b && b.examId) || 0);
+      var ceSecId = qp.target_section_id || (b && b.sectionId) || null;
+      if (!ceExamId && !isUndo) {
+        showToast("No target Common Entrance exam found.", "bad");
+        return;
+      }
+      turn.patchState = "applying";
+      renderPane(false);
+      try {
+        var ceExecBody;
+        if (isUndo && turn.patchUndo) {
+          ceExecBody = {
+            action_type: "bulk_edit_ce_questions",
+            params: {},
+            undo: true,
+            undo_payload: turn.patchUndo,
+            message_id: turn.messageId || undefined,
+            thread_id: state.threadId || undefined,
+            card_kind: "patch",
+          };
+        } else {
+          var ceUpdates = [];
+          var ceRemoveIds = [];
+          var ceAdditions = [];
+          (qp.ops || []).forEach(function (op, idx) {
+            if (turn.selected && turn.selected[idx] === false) return;
+            if (op.op === "update" && op.id) ceUpdates.push({ id: Number(op.id), patch: op.patch || {} });
+            else if (op.op === "remove" && op.id) ceRemoveIds.push(Number(op.id));
+            else if (op.op === "add" && op.question) ceAdditions.push(op.question);
+          });
+          if (!ceUpdates.length && !ceRemoveIds.length && !ceAdditions.length) {
+            throw new Error("No applicable question changes were selected.");
+          }
+          ceExecBody = {
+            action_type: "bulk_edit_ce_questions",
+            params: {
+              ce_exam_id: ceExamId,
+              section_id: ceSecId ? Number(ceSecId) : undefined,
+              operation: "apply_patch",
+              updates: ceUpdates,
+              remove_ids: ceRemoveIds,
+              additions: ceAdditions,
+            },
+            undo: false,
+            undo_payload: {},
+            message_id: turn.messageId || undefined,
+            thread_id: state.threadId || undefined,
+            card_kind: "patch",
+          };
+        }
+        var ceRes = await window.fetch("/api/copilot/execute", {
+          method: "POST",
+          headers: csrfHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(ceExecBody),
+        });
+        var ceData = await ceRes.json().catch(function () { return null; });
+        if (!ceRes.ok || !ceData || !ceData.ok) throw new Error((ceData && ceData.message) || "Could not save Common Entrance changes.");
+        if (isUndo) {
+          turn.patchState = "undone";
+          turn.patchUndo = null;
+          turn.doneMsg = ceData.message || "Changes undone.";
+        } else {
+          turn.patchState = "applied";
+          turn.patchUndo = ceData.undo_payload || null;
+          turn.patchHref = safeRelativeHref(ceData.href) || "";
+          turn.doneMsg = ceData.message || "Saved Common Entrance question changes.";
+        }
+        showToast(turn.doneMsg, "ok");
+        renderPane(false);
+        if (window.CTPjax && typeof window.CTPjax.refresh === "function") {
+          try { window.CTPjax.refresh(); } catch (e) {}
+        }
+        return;
+      } catch (err) {
+        turn.patchState = isUndo ? "applied" : "pending";
+        showToast((err && err.message) || "Failed to apply Common Entrance changes.", "bad");
+        renderPane(false);
+        return;
+      }
+    }
+
+    // Path 3B: Live saved regular section edits (Teacher exam_questions page or cross-page)
     var secId = qp.target_section_id || (b && b.sectionId);
     if (!secId) { showToast("No target exam section found.", "bad"); return; }
     turn.patchState = "applying";
@@ -4899,6 +5235,7 @@
     if (k === "name") t.targetChoice.newName = inp.value;
     else if (k === "class") t.targetChoice.newClass = inp.value;
     else if (k === "duration") t.targetChoice.newDuration = inp.value;
+    else if (k === "passmark") t.targetChoice.newPassMark = inp.value;
   }
 
   function openPane(opts) {

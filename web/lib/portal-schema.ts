@@ -169,6 +169,187 @@ export async function ensurePortalCopilotSchema(): Promise<void> {
   return _portalCopilotV213Ready;
 }
 
+let _portalCeV219Ready: Promise<void> | null = null;
+
+/**
+ * Idempotently ensures the v2.19.0 Common Entrance (`portal_ce_*`) tables exist in Neon Postgres
+ * for full Online Admin Common Entrance parity and bidirectional Desktop <-> Cloud sync.
+ */
+export async function ensurePortalCeSchema(): Promise<void> {
+  if (!_portalCeV219Ready) {
+    _portalCeV219Ready = (async () => {
+      const sql = getSql();
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_settings (
+          school_id UUID PRIMARY KEY,
+          portal_title TEXT NOT NULL DEFAULT 'Entrance Examination Portal',
+          institution_name TEXT NOT NULL DEFAULT 'CogniTara School',
+          portal_logo TEXT NOT NULL DEFAULT '',
+          admission_session TEXT NOT NULL DEFAULT '2026/2027',
+          admission_batch TEXT NOT NULL DEFAULT 'Batch A',
+          registration_open BOOLEAN NOT NULL DEFAULT TRUE,
+          direct_submit BOOLEAN NOT NULL DEFAULT FALSE,
+          result_visibility TEXT NOT NULL DEFAULT 'hidden',
+          default_passing_score INTEGER NOT NULL DEFAULT 50,
+          pending_message TEXT NOT NULL DEFAULT 'Your score is currently under admission review.',
+          approved_message TEXT NOT NULL DEFAULT 'Congratulations. Your admission has been approved.',
+          rejected_message TEXT NOT NULL DEFAULT 'Thank you for applying. Your application was unsuccessful.',
+          anti_cheating_profile TEXT NOT NULL DEFAULT 'medium',
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_exams (
+          school_id UUID NOT NULL,
+          local_id INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          target_class TEXT NOT NULL DEFAULT 'JSS 1',
+          duration INTEGER NOT NULL DEFAULT 60,
+          passing_score INTEGER NOT NULL DEFAULT 50,
+          total_questions_to_show INTEGER NOT NULL DEFAULT 100,
+          active BOOLEAN NOT NULL DEFAULT TRUE,
+          calculator_type TEXT NOT NULL DEFAULT 'none',
+          max_warnings INTEGER NOT NULL DEFAULT 5,
+          results_released BOOLEAN NOT NULL DEFAULT FALSE,
+          anti_cheating_profile TEXT NOT NULL DEFAULT 'inherit',
+          created_online BOOLEAN NOT NULL DEFAULT FALSE,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (school_id, local_id)
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_sections (
+          school_id UUID NOT NULL,
+          local_id INTEGER NOT NULL,
+          exam_local_id INTEGER NOT NULL,
+          section_name TEXT NOT NULL,
+          section_order INTEGER NOT NULL DEFAULT 1,
+          questions_to_show INTEGER NOT NULL DEFAULT 0,
+          randomize BOOLEAN NOT NULL DEFAULT TRUE,
+          active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_online BOOLEAN NOT NULL DEFAULT FALSE,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (school_id, local_id)
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_question_groups (
+          school_id UUID NOT NULL,
+          local_id INTEGER NOT NULL,
+          exam_local_id INTEGER NOT NULL,
+          section_local_id INTEGER,
+          group_name TEXT NOT NULL,
+          group_type TEXT NOT NULL DEFAULT 'comprehension',
+          group_content TEXT NOT NULL DEFAULT '',
+          group_image_data TEXT NOT NULL DEFAULT '',
+          display_order INTEGER NOT NULL DEFAULT 0,
+          created_online BOOLEAN NOT NULL DEFAULT FALSE,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (school_id, local_id)
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_questions (
+          school_id UUID NOT NULL,
+          local_id INTEGER NOT NULL,
+          exam_local_id INTEGER NOT NULL,
+          section_local_id INTEGER,
+          group_local_id INTEGER,
+          question TEXT NOT NULL,
+          option1 TEXT NOT NULL DEFAULT '',
+          option2 TEXT NOT NULL DEFAULT '',
+          option3 TEXT NOT NULL DEFAULT '',
+          option4 TEXT NOT NULL DEFAULT '',
+          answer TEXT NOT NULL,
+          explanation TEXT NOT NULL DEFAULT '',
+          image_data TEXT NOT NULL DEFAULT '',
+          mandatory BOOLEAN NOT NULL DEFAULT FALSE,
+          points INTEGER NOT NULL DEFAULT 1,
+          display_order INTEGER NOT NULL DEFAULT 0,
+          created_online BOOLEAN NOT NULL DEFAULT FALSE,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (school_id, local_id)
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_students (
+          school_id UUID NOT NULL,
+          local_id INTEGER NOT NULL,
+          exam_local_id INTEGER,
+          full_name TEXT NOT NULL,
+          username TEXT NOT NULL,
+          email TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL,
+          phone TEXT NOT NULL DEFAULT '',
+          address TEXT NOT NULL DEFAULT '',
+          photo TEXT NOT NULL DEFAULT 'default.png',
+          created_online BOOLEAN NOT NULL DEFAULT FALSE,
+          registered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (school_id, local_id)
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_attempts (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          local_id INTEGER,
+          student_local_id INTEGER NOT NULL,
+          exam_local_id INTEGER NOT NULL,
+          score INTEGER NOT NULL DEFAULT 0,
+          total INTEGER NOT NULL DEFAULT 0,
+          percentage NUMERIC(5,2) NOT NULL DEFAULT 0,
+          passed BOOLEAN NOT NULL DEFAULT FALSE,
+          status TEXT NOT NULL DEFAULT 'pending',
+          answers_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          completed_at TIMESTAMPTZ,
+          reviewed_at TIMESTAMPTZ,
+          reviewed_by TEXT NOT NULL DEFAULT '',
+          admin_notes TEXT NOT NULL DEFAULT '',
+          warnings_count INTEGER NOT NULL DEFAULT 0,
+          remaining_time INTEGER NOT NULL DEFAULT 0,
+          is_paused BOOLEAN NOT NULL DEFAULT FALSE,
+          resume_requested BOOLEAN NOT NULL DEFAULT FALSE,
+          force_submit BOOLEAN NOT NULL DEFAULT FALSE,
+          origin TEXT NOT NULL DEFAULT 'online',
+          synced_to_desktop BOOLEAN NOT NULL DEFAULT FALSE,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_ce_attempts_school_local
+        ON portal_ce_attempts (school_id, local_id)
+        WHERE local_id IS NOT NULL
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_ce_questions_exam
+        ON portal_ce_questions (school_id, exam_local_id, section_local_id, display_order)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_ce_attempts_exam
+        ON portal_ce_attempts (school_id, exam_local_id, status)
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_ce_warning_logs (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          student_local_id INTEGER,
+          exam_local_id INTEGER,
+          warning_message TEXT NOT NULL DEFAULT '',
+          warning_count INTEGER NOT NULL DEFAULT 1,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+    })().catch((err) => {
+      _portalCeV219Ready = null;
+      throw err;
+    });
+  }
+  return _portalCeV219Ready;
+}
+
 /**
  * Normalizes calculator mode values between offline Flask (`none`/`simple`/`advanced`)
  * and online portal (`none`/`basic`/`scientific`) while preserving exact offline names.

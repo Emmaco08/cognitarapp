@@ -97,7 +97,7 @@ function testSchemasAndRoutes() {
   assert.ok(adminOfflineTools.has("list_ce_exams"));
 
   const adminOnlineTools = new Set(buildOpenAiTools("admin", "online").map((t: any) => t.function.name));
-  assert.ok(!adminOnlineTools.has("list_ce_exams"));
+  assert.ok(adminOnlineTools.has("list_ce_exams"));
 }
 
 function testExplanationsDefaultAndPendingSuppression() {

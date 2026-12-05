@@ -349,40 +349,12 @@ def build_input_card_for_action(
             ],
         }
 
-    if action_type == "create_ce_exam" and actor.role == "admin":
-        return {
-            "action_type": "create_ce_exam",
-            "title": "Create Common Entrance Exam",
-            "subtitle": "Enter the entrance exam name and target class.",
-            "submit_label": "Create Entrance Exam",
-            "fields": [
-                {
-                    "name": "name",
-                    "label": "Entrance Exam Name",
-                    "type": "text",
-                    "required": True,
-                    "placeholder": "e.g. 2026 Common Entrance",
-                    "value": str(p.get("name") or "").strip(),
-                },
-                {
-                    "name": "target_class",
-                    "label": "Target Class",
-                    "type": "text",
-                    "required": True,
-                    "placeholder": "e.g. JSS 1",
-                    "value": str(p.get("target_class") or "JSS 1").strip(),
-                },
-                {
-                    "name": "duration",
-                    "label": "Duration (minutes)",
-                    "type": "number",
-                    "required": False,
-                    "min": 10,
-                    "max": 360,
-                    "value": int(p.get("duration") or 60),
-                },
-            ],
-        }
+    if actor.role == "admin":
+        from cognitara.services.copilot_admin_v219 import build_admin_v219_input_card
+
+        adm_card = build_admin_v219_input_card(conn, actor, action_type, p, helpers=h)
+        if adm_card is not None:
+            return adm_card
 
     return None
 
@@ -391,9 +363,28 @@ def build_post_confirm_followups(action_type: str, result: Optional[Dict[str, An
     """Return strictly 0-2 contextual post-confirmation follow-up chips tailored to what just executed."""
     res = result if isinstance(result, dict) else {}
     ename = str(res.get("created_exam_name") or res.get("exam_name") or "").strip()
+    ce_name = str(res.get("ce_exam_name") or "").strip()
     sname = str(res.get("updated_section_name") or res.get("created_section_name") or res.get("section_name") or "").strip()
 
-    if action_type in ("create_exam", "duplicate_exam", "execute_plan"):
+    if action_type == "execute_plan":
+        if res.get("ce_exam_id") or ce_name:
+            target_ce = ce_name or ename or "this Common Entrance exam"
+            return [
+                {"label": f"Generate questions for {target_ce}"[:80], "prompt": f"Generate 10 Common Entrance questions for {target_ce}"},
+                {"label": "Review Common Entrance exams", "prompt": "List all Common Entrance exams"},
+            ]
+        if res.get("exam_id") or ename:
+            target = ename or "this exam"
+            return [
+                {"label": f"Add questions to {target}"[:80], "prompt": f"Generate 5 original questions for {target}"},
+                {"label": f"Run readiness audit on {target}"[:80], "prompt": f"Run a pre-exam readiness audit on {target}"},
+            ]
+        return [
+            {"label": "School operations audit", "prompt": "Run a full school operations and readiness audit"},
+            {"label": "Give me my daily briefing", "prompt": "Give me my daily briefing"},
+        ]
+
+    if action_type in ("create_exam", "duplicate_exam"):
         target = ename or "this exam"
         return [
             {"label": f"Add questions to {target}"[:80], "prompt": f"Generate 5 original questions for {target}"},
@@ -428,23 +419,39 @@ def build_post_confirm_followups(action_type: str, result: Optional[Dict[str, An
             {"label": "Create printable exam paper", "prompt": f"Export a printable exam paper for {target}"},
         ]
 
-    if action_type in ("toggle_exam_active", "bulk_toggle_exams"):
+    if action_type in ("toggle_exam_active", "bulk_toggle_exams", "bulk_deactivate_or_reactivate_exams"):
         return [
             {"label": "Check live exam sessions", "prompt": "Show live in-progress exam attempts"},
             {"label": "Give me my daily briefing", "prompt": "Give me my daily briefing"},
         ]
 
-    if action_type in ("create_ce_exam", "toggle_ce_exam_active", "rename_ce_section"):
+    if action_type in (
+        "create_ce_exam",
+        "update_ce_exam",
+        "toggle_ce_exam_active",
+        "add_ce_section",
+        "rename_ce_section",
+        "update_ce_section",
+        "insert_ce_questions",
+        "bulk_edit_ce_questions",
+    ):
+        target_ce = ce_name or ename or "this Common Entrance exam"
         return [
+            {"label": f"Generate questions for {target_ce}"[:80], "prompt": f"Generate 10 Common Entrance questions for {target_ce}"},
+            {"label": "Simulate admissions cutoffs", "prompt": f"Simulate Common Entrance admissions cutoffs for {target_ce}"},
+        ]
+
+    if action_type in ("register_ce_candidate", "approve_ce_candidates", "reject_ce_candidates", "control_ce_live_attempts"):
+        return [
+            {"label": "Export Entrance Merit List", "prompt": "Export a printable Common Entrance Merit List"},
             {"label": "Review Common Entrance exams", "prompt": "List all Common Entrance exams"},
-            {"label": "Open Common Entrance page", "prompt": "Take me to Common Entrance management"},
         ]
 
     return []
 
 
 # ---------------------------------------------------------------------------
-# 7 New Read Tools (SQLite)
+# Extended Read Tools (SQLite)
 # ---------------------------------------------------------------------------
 
 def run_v2_read_tool(
@@ -460,6 +467,11 @@ def run_v2_read_tool(
     _get_accessible_students = helpers["get_accessible_students"]
     _resolve_exam_for_actor = helpers["resolve_exam_for_actor"]
     get_teacher_assigned_classes = helpers["get_teacher_assigned_classes"]
+
+    from cognitara.services.copilot_admin_v219 import ADMIN_V219_READ_TOOLS, run_admin_v219_read_tool
+
+    if tool_name in ADMIN_V219_READ_TOOLS:
+        return run_admin_v219_read_tool(conn, actor, tool_name, params, helpers)
 
     if tool_name in ("get_exam_item_doctor", "export_exam_paper", "list_ce_exams", "get_ce_exam_summary"):
         from cognitara.services.copilot_edtech import (
@@ -1258,6 +1270,21 @@ def execute_v2_write_action(
     _parse_bool = helpers["parse_bool"]
     _require_int = helpers["require_int"]
     secret: bytes = helpers["get_undo_hmac_secret"]()
+
+    from cognitara.services.copilot_admin_v219 import ADMIN_V219_WRITE_ACTIONS, execute_admin_v219_write_action
+
+    if action_type in ADMIN_V219_WRITE_ACTIONS:
+        return execute_admin_v219_write_action(
+            conn,
+            actor,
+            action_type,
+            params,
+            undo,
+            undo_payload,
+            helpers,
+            sign_copilot_undo_payload,
+            verify_copilot_undo_payload,
+        )
 
     if action_type == "bulk_toggle_exams":
         if undo:
@@ -3371,12 +3398,12 @@ def validate_staged_action_params(
         details.append(f"Teacher: {p['full_name']} (@{p['username']}{(', ' + cls_disp) if cls_disp else ''})")
         return p, details
 
-    if action_type == "create_ce_exam":
-        if not str(p.get("name") or "").strip():
-            icard = build_input_card_for_action(conn, actor, "create_ce_exam", p, helpers=helpers, working_state=ws, memories=memories)
-            raise MissingActionFieldsError("Provide a Common Entrance exam name.", icard or {}, ["name"])
-        details.append(f"Common Entrance Exam: {p['name']} ({p.get('target_class') or 'JSS 1'})")
-        return p, details
+    from cognitara.services.copilot_admin_v219 import ADMIN_V219_WRITE_ACTIONS, validate_admin_v219_staged_action
+
+    if action_type in ADMIN_V219_WRITE_ACTIONS:
+        adm_v = validate_admin_v219_staged_action(conn, actor, action_type, p, helpers, MissingActionFieldsError)
+        if adm_v is not None:
+            return adm_v
 
     # Single-exam targeted actions (with working_state fallback when exam omitted)
     single_exam_actions = (
@@ -3675,6 +3702,14 @@ def _uses_prev_exam_ref(params: Dict[str, Any]) -> bool:
     return False
 
 
+def _uses_prev_ce_exam_ref(params: Dict[str, Any]) -> bool:
+    for k in ("ce_exam_id", "ce_exam_name", "exam_id", "exam_name"):
+        v = str(params.get(k) or "").strip()
+        if v == "$prev_ce_exam":
+            return True
+    return False
+
+
 def validate_staged_plan(
     conn: sqlite3.Connection,
     actor: Any,
@@ -3686,9 +3721,9 @@ def validate_staged_plan(
 ) -> Dict[str, Any]:
     """
     Validate a 2-to-5 step multi-step plan before staging:
-      - Enforces strict allowlist & role RBAC on EVERY step (never leaks Admin actions to Teachers).
-      - Propagates MissingActionFieldsError if Step 1 create_exam is missing required name/class.
-      - Allows '$prev_exam' placeholders on steps following create_exam or duplicate_exam.
+      - Enforces strict allowlist & role RBAC on EVERY step.
+      - Propagates MissingActionFieldsError if Step 1 create_exam/create_ce_exam is missing required fields.
+      - Allows '$prev_exam' after create_exam/duplicate_exam and '$prev_ce_exam' after create_ce_exam.
     """
     import uuid as _uuid
     from cognitara.services.copilot_schemas import PLAN_STEP_ACTION_ALLOWLIST
@@ -3704,6 +3739,7 @@ def validate_staged_plan(
 
     validated_steps: List[Dict[str, Any]] = []
     has_prior_create_exam = False
+    has_prior_create_ce_exam = False
     all_reversible = True
     any_cautionary = False
 
@@ -3720,13 +3756,13 @@ def validate_staged_plan(
         if not meta:
             raise ValueError(f"Unsupported plan step action: {atype}")
         if actor.role not in meta["roles"]:
-            raise PermissionError(f"Step {idx + 1} ('{atype}') requires School Administrator access.")
+            raise PermissionError(f"Step {idx + 1} ('{atype}') is not permitted for role '{actor.role}'.")
 
         uses_prev = _uses_prev_exam_ref(sparams)
+        uses_prev_ce = _uses_prev_ce_exam_ref(sparams)
         if uses_prev:
             if not has_prior_create_exam:
                 raise ValueError(f"Step {idx + 1} references '$prev_exam' without an earlier exam creation step.")
-            # Validate non-exam required fields on deferred '$prev_exam' steps
             step_details: List[str] = ["Target: Newly created exam from previous step"]
             if atype == "add_exam_section":
                 sname = str(sparams.get("section_name") or "").strip()
@@ -3749,6 +3785,29 @@ def validate_staged_plan(
                     raise ValueError(f"Step {idx + 1} has invalid bulk operation '{op}'.")
                 step_details.append(f"Operation: {op.replace('_', ' ')}")
             clean_p = sparams
+        elif uses_prev_ce:
+            if not has_prior_create_ce_exam:
+                raise ValueError(f"Step {idx + 1} references '$prev_ce_exam' without an earlier Common Entrance exam creation step.")
+            step_details = ["Target: Newly created Common Entrance exam from previous step"]
+            if atype == "add_ce_section":
+                sname = str(sparams.get("section_name") or "").strip()
+                if not sname:
+                    raise ValueError(f"Step {idx + 1} (add_ce_section) requires a non-empty section_name.")
+                step_details.append(f"New section: {sname}")
+            elif atype == "rename_ce_section":
+                nname = str(sparams.get("new_name") or "").strip()
+                if not nname:
+                    raise ValueError(f"Step {idx + 1} (rename_ce_section) requires a non-empty new_name.")
+                step_details.append(f"Rename: {sparams.get('section_name') or 'Section A'} -> {nname}")
+            elif atype == "update_ce_exam":
+                if sparams.get("duration") is not None:
+                    step_details.append(f"Duration: {sparams['duration']} min")
+                if sparams.get("passing_score") is not None:
+                    step_details.append(f"Passing Cutoff: {sparams['passing_score']}%")
+            elif atype == "toggle_ce_exam_active":
+                act_v = helpers["parse_bool"](sparams.get("active"), True)
+                step_details.append(f"Status: {'Active' if act_v else 'Stopped'}")
+            clean_p = sparams
         else:
             clean_p, step_details = validate_staged_action_params(
                 conn,
@@ -3762,6 +3821,8 @@ def validate_staged_plan(
 
         if atype in ("create_exam", "duplicate_exam"):
             has_prior_create_exam = True
+        if atype == "create_ce_exam":
+            has_prior_create_ce_exam = True
         if not bool(meta.get("reversible")):
             all_reversible = False
         if bool(meta.get("cautionary")):
@@ -3798,7 +3859,7 @@ def execute_plan_action(
     exec_step_fn: Any,
 ) -> Dict[str, Any]:
     """
-    Execute a 2-to-5 step plan sequentially with '$prev_exam' / '$prev_section' linking,
+    Execute a 2-to-5 step plan sequentially with '$prev_exam', '$prev_ce_exam', and '$prev_section' linking,
     automatic rollback of prior completed steps on mid-plan error, and HMAC-signed composite Undo.
     """
     from cognitara.services.copilot_schemas import PLAN_STEP_ACTION_ALLOWLIST
@@ -3847,12 +3908,14 @@ def execute_plan_action(
             raise PermissionError(f"Action '{atype}' is not permitted inside a multi-step plan.")
         meta = WRITE_ACTION_SCHEMAS.get(atype)
         if not meta or actor.role not in meta["roles"]:
-            raise PermissionError(f"Step {idx + 1} ('{atype}') requires School Administrator access.")
+            raise PermissionError(f"Step {idx + 1} ('{atype}') is not permitted for role '{actor.role}'.")
 
     completed_undos: List[Dict[str, Any]] = []
     step_results: List[Dict[str, Any]] = []
     last_exam_id: Optional[int] = None
     last_exam_name: str = ""
+    last_ce_exam_id: Optional[int] = None
+    last_ce_exam_name: str = ""
     last_section_id: Optional[int] = None
     last_section_name: str = ""
 
@@ -3862,7 +3925,7 @@ def execute_plan_action(
         sp = dict(st.get("params") or {}) if isinstance(st.get("params"), dict) else {}
 
         try:
-            # Substitute $prev_exam and $prev_section placeholders inside rollback-protected block
+            # Substitute $prev_exam, $prev_ce_exam, and $prev_section placeholders inside rollback-protected block
             for ek in ("exam_id", "source_exam_id"):
                 if str(sp.get(ek) or "").strip() == "$prev_exam":
                     if not last_exam_id:
@@ -3877,6 +3940,21 @@ def execute_plan_action(
                         sp[id_key] = last_exam_id
                     if last_exam_name:
                         sp[nk] = last_exam_name
+            for cek in ("ce_exam_id", "exam_id"):
+                if str(sp.get(cek) or "").strip() == "$prev_ce_exam":
+                    if not last_ce_exam_id:
+                        raise ValueError(f"Step {idx + 1} requires a prior created Common Entrance exam.")
+                    sp["ce_exam_id"] = last_ce_exam_id
+                    if cek == "exam_id":
+                        sp.pop("exam_id", None)
+            for cenk in ("ce_exam_name", "exam_name"):
+                if str(sp.get(cenk) or "").strip() == "$prev_ce_exam":
+                    if not last_ce_exam_id and not last_ce_exam_name:
+                        raise ValueError(f"Step {idx + 1} requires a prior created Common Entrance exam.")
+                    if last_ce_exam_id and not sp.get("ce_exam_id"):
+                        sp["ce_exam_id"] = last_ce_exam_id
+                    if last_ce_exam_name:
+                        sp["ce_exam_name"] = last_ce_exam_name
             if str(sp.get("section_id") or "").strip() == "$prev_section":
                 if not last_section_id:
                     raise ValueError(f"Step {idx + 1} requires a prior created section.")
@@ -3913,16 +3991,26 @@ def execute_plan_action(
                 "undo_payload": res["undo_payload"],
             })
 
-        cand_eid = res.get("created_exam_id") or res.get("exam_id")
-        cand_ename = res.get("created_exam_name") or res.get("exam_name")
-        if cand_eid:
+        cand_ce_id = res.get("created_ce_exam_id") or res.get("ce_exam_id")
+        cand_ce_name = res.get("ce_exam_name")
+        if cand_ce_id:
             try:
-                last_exam_id = int(cand_eid)
+                last_ce_exam_id = int(cand_ce_id)
             except Exception:
                 pass
-        if cand_ename:
-            last_exam_name = str(cand_ename)
-        cand_sid = res.get("created_section_id") or res.get("updated_section_id") or res.get("section_id")
+            if cand_ce_name or res.get("exam_name"):
+                last_ce_exam_name = str(cand_ce_name or res.get("exam_name"))
+        else:
+            cand_eid = res.get("created_exam_id") or res.get("exam_id")
+            cand_ename = res.get("created_exam_name") or res.get("exam_name")
+            if cand_eid:
+                try:
+                    last_exam_id = int(cand_eid)
+                except Exception:
+                    pass
+            if cand_ename:
+                last_exam_name = str(cand_ename)
+        cand_sid = res.get("created_ce_section_id") or res.get("created_section_id") or res.get("updated_section_id") or res.get("section_id")
         cand_sname = res.get("created_section_name") or res.get("updated_section_name") or res.get("section_name")
         if cand_sid:
             try:
@@ -3949,8 +4037,13 @@ def execute_plan_action(
         "completed_count": len(step_results),
         "executed_steps": step_results,
         "message": f"Completed all {len(step_results)} step(s) in '{plan_title}'.",
-        "refresh_hint": "exams",
+        "refresh_hint": "common_entrance" if last_ce_exam_id else "exams",
     }
+    if last_ce_exam_id:
+        out["ce_exam_id"] = last_ce_exam_id
+        out["created_ce_exam_id"] = last_ce_exam_id
+    if last_ce_exam_name:
+        out["ce_exam_name"] = last_ce_exam_name
     if last_exam_id:
         out["exam_id"] = last_exam_id
         out["created_exam_id"] = last_exam_id

@@ -15,6 +15,26 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.19.0",
+    date: "December 5, 2026",
+    title: "Executive Admin Copilot & Online Common Entrance Studio",
+    summary:
+      "CogniTara v2.19.0 introduces a dedicated Executive Admin Copilot engineered specifically for Principals and School Administrators across both Offline Desktop Studio and the Online Cloud Portal, alongside full Common Entrance and Admissions Studio parity in the Cloud Portal with bidirectional desktop sync.",
+    newItems: [
+      "Dedicated Executive Admin Copilot (/audit-school, /principal, /ce, /ce-questions, /cutoff, /new-term, /coverage, /broadsheet): purpose-built administrative starters, 15 slash commands, Smart Workflows, and 360 School Operations Readiness audits with zero teacher classroom bleed-through.",
+      "Online Common Entrance & Admissions Studio (/admin/common-entrance): full 4-tab Cloud Portal management for Common Entrance exams, sections, questions, candidate registrations, cutoff simulation, live invigilation, entrance settings, and bidirectional SQLite-to-Cloud sync.",
+      "Printable Executive Reports & Admissions Cutoff Simulator: 1-click A4 Principal & Board Operations Reports, Class Broadsheets, Common Entrance Merit Lists, and visual cutoff simulations with instant candidate approval into school classes.",
+    ],
+    improvedItems: [
+      "Complete Administrative Action Coverage with 30-Minute HMAC Undo: manage teachers, co-administrators, class presets, bulk student CSV enrollment, teacher exam reassignments, bulk exam deactivation/reactivation, school calendar rollovers, and database health directly from Copilot.",
+      "Strict Exam Authoring Governance: regular class exam authoring is cleanly reserved for Subject Teachers across both Offline Studio and the Online Cloud Portal, while Administrators author Common Entrance exams and retain full oversight over all school exams.",
+    ],
+    fixedItems: [
+      "Eliminated teacher-only suggestions (such as report-card remarks, classroom reteach sheets, and regular class quiz prompts) from Administrator welcome screens, slash palettes, and follow-up cards.",
+      "Preserved Python runtime ABI (py311-v2) so existing CogniTara Studio installations receive v2.19.0 as a fast lightweight delta update.",
+    ],
+  },
+  {
     version: "v2.18.0",
     date: "December 5, 2026",
     title: "Free Live Web Browsing & Teacher Copilot Reliability Polish",

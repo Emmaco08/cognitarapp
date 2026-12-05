@@ -742,7 +742,7 @@ def test_online_portal_copilot_wiring_and_v212_typography_guard():
 
     layout_ts = (root / "web/app/p-host/layout.tsx").read_text(encoding="utf-8")
     assert "CopilotProvider" in layout_ts
-    assert "cognitara-teacher-studio.css?v=2.18.0" in layout_ts
+    assert "cognitara-teacher-studio.css?v=2.19.0" in layout_ts
 
     shell_ts = (root / "web/components/portal/OfflineShell.tsx").read_text(encoding="utf-8")
     assert "ctCopilotTopbarBtn" in shell_ts
@@ -803,10 +803,12 @@ def test_review_security_and_contract_regressions():
     with pytest.raises(PermissionError):
         execute_write_action(conn, teacher1, "create_exam", {}, undo=True, undo_payload={"exam_id": 99})
 
-    # Critical #4b: Even Admin cannot Undo-delete an exam that already has questions (#99)
-    res_nonempty = execute_write_action(conn, admin, "create_exam", {}, undo=True, undo_payload={"exam_id": 99})
+    # Critical #4b: Even the owning Teacher cannot Undo-delete an exam (#1) that already has questions, and Admin cannot invoke create_exam
+    res_nonempty = execute_write_action(conn, teacher1, "create_exam", {}, undo=True, undo_payload={"exam_id": 1})
     assert res_nonempty["ok"] is False
-    assert conn.execute("SELECT COUNT(*) FROM exams WHERE id = 99").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM exams WHERE id = 1").fetchone()[0] == 1
+    with pytest.raises(PermissionError):
+        execute_write_action(conn, admin, "create_exam", {}, undo=True, undo_payload={"exam_id": 99})
 
     # Important #2: Teacher 10 (assigned SS 2) cannot create an exam in SS 3
     with pytest.raises(PermissionError):

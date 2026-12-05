@@ -87,6 +87,15 @@ export async function POST(
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+  if (session.role === "admin") {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Administrators cannot author regular exam questions. Use Common Entrance for entrance exams.",
+      },
+      { status: 403 }
+    );
+  }
 
   const { examId } = await context.params;
   const examLocalId = Number(examId);
@@ -209,6 +218,15 @@ export async function PATCH(
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+  if (session.role === "admin") {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Administrators cannot author regular exam questions. Use Common Entrance for entrance exams.",
+      },
+      { status: 403 }
+    );
+  }
 
   await ensurePortalAuthoringSchema();
   const { examId } = await context.params;
@@ -273,6 +291,15 @@ export async function DELETE(
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+  if (session.role === "admin") {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Administrators cannot author regular exam questions. Use Common Entrance for entrance exams.",
+      },
+      { status: 403 }
+    );
+  }
 
   const { examId } = await context.params;
   const examLocalId = Number(examId);

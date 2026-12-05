@@ -443,6 +443,72 @@ export function buildPortalVisualBlocksFromObservations(
       continue;
     }
 
+    if (tool === "run_school_operations_audit") {
+      const score = Math.max(0, Math.min(100, Math.round(Number(res.health_score ?? res.score ?? 100))));
+      const checks = Array.isArray(res.checks)
+        ? res.checks.slice(0, 6).map((c: any) => ({ ok: Boolean(c?.ok), label: String(c?.label || "").slice(0, 95) }))
+        : [];
+      push({
+        type: "readiness_ring",
+        title: "School Operations Health",
+        score,
+        ready: Boolean(res.ready ?? score >= 75),
+        checks,
+      });
+      if (Array.isArray(res.kpis) && res.kpis.length) {
+        push({
+          type: "kpi_strip",
+          title: "Operational Summary",
+          items: res.kpis.slice(0, 4),
+        });
+      }
+      continue;
+    }
+
+    if (tool === "simulate_ce_admissions") {
+      const cutoff = res.cutoff_pct ?? 50;
+      push({
+        type: "kpi_strip",
+        title: `${res.ce_exam_name || "Common Entrance"} (${cutoff}% Cutoff)`,
+        items: [
+          { label: "Completed", value: String(res.total_completed ?? 0) },
+          { label: "Qualified", value: String(res.qualified_count ?? 0) },
+          { label: "Pass Rate", value: `${res.pass_rate_pct ?? 0}%` },
+          { label: "Borderline", value: String(res.borderline_count ?? 0) },
+        ],
+      });
+      const cmp = Array.isArray(res.cutoff_comparison) ? res.cutoff_comparison : [];
+      if (cmp.length) {
+        const maxVal = Math.max(1, Number(res.total_completed || 1));
+        push({
+          type: "bar_chart",
+          title: "Cutoff Comparison",
+          unit: " qualified",
+          rows: cmp.slice(0, 6).map((c: any) => ({
+            label: `${c.cutoff_pct}% Cutoff`,
+            value: Number(c.qualified_count || 0),
+            max: maxVal,
+          })),
+        });
+      }
+      continue;
+    }
+
+    if (tool === "get_curriculum_coverage_matrix") {
+      const summary = (res.summary || {}) as Record<string, any>;
+      push({
+        type: "kpi_strip",
+        title: "Curriculum & Teacher Coverage",
+        items: [
+          { label: "Classes", value: String(summary.total_classes ?? 0) },
+          { label: "Full Form Teachers", value: String(summary.classes_with_form_teacher ?? 0) },
+          { label: "Classes With Gaps", value: String(summary.classes_with_gaps ?? 0) },
+          { label: "Unassigned Teachers", value: String(summary.unassigned_teachers_count ?? 0) },
+        ],
+      });
+      continue;
+    }
+
     if (tool === "get_exam_readiness_audit") {
       const score = Math.max(0, Math.min(100, Math.round(Number(res.score || 0))));
       const checks = Array.isArray(res.checks)

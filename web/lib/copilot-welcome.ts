@@ -12,6 +12,7 @@ import crypto from "crypto";
 import { getSql } from "./db";
 import { AiProviderSpec } from "./ai-question-parser";
 import { sanitizeCopilotMarkdown } from "./copilot-agent-prompt";
+import { isAdminForbiddenSuggestion } from "./copilot-schemas";
 import { PortalActor, buildPortalActorProfile } from "./copilot-tools";
 
 export const ALLOWED_STARTER_ICONS = [
@@ -88,9 +89,9 @@ const WELCOME_SYSTEM_PROMPT = [
   "Return ONLY valid JSON (no markdown fences, no commentary) with this exact shape:",
   '{"greeting_lead":"<2-5 word greeting ending with comma or nothing, e.g. Good afternoon,>","starters":[{"icon":"<one of: spark,shield,users,edit,clock,chart,bolt,check,layers>","label":"<concise 2-6 word button label>","prompt":"<complete self-contained action prompt>"}]}',
   "Rules:",
-  "1. Vary greeting_lead naturally using local_hour and time_bucket (e.g. 'Early bird mode,', 'Good afternoon,', 'Evening prep,', 'Ready to teach,'). Do NOT include the user's name inside greeting_lead.",
-  "2. Generate 3 or 4 starters tailored to the user's CURRENT live needs (empty exams needing questions, active exams or live attempts, unreleased results, current page_type, or their subjects/classes).",
-  "3. STRICT RBAC: If role is 'teacher', NEVER suggest Admin-only tasks (pending student approvals, audit logs, teacher lists, school settings, promoting students, or deactivating exams).",
+  "1. Vary greeting_lead naturally using local_hour and time_bucket (e.g. 'Early bird mode,', 'Good afternoon,', 'Evening prep,'). Do NOT include the user's name inside greeting_lead.",
+  "2. Generate 3 or 4 starters tailored to the user's CURRENT live needs.",
+  "3. STRICT RBAC: If role is 'teacher', NEVER suggest Admin-only tasks (pending student approvals, audit logs, teacher lists, school settings, promoting students, Common Entrance, or deactivating exams). If role is 'admin', NEVER suggest creating regular class exams, drafting regular class quizzes, report-card remarks, parent progress briefs, or remediation quizzes - Admins author Common Entrance exams ONLY and oversee school operations.",
   "4. Never mention any AI vendor names. Never use long dashes (em-dash or en-dash); use commas or ASCII hyphens.",
   "5. Keep each starter label <= 44 characters and each prompt <= 150 characters.",
 ].join("\n");
@@ -203,6 +204,7 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
     const prm = scrubWelcomeText(prompt).slice(0, 160);
     if (!lbl || !prm) return;
     if (!isAdmin && (ADMIN_ONLY_STARTER_RE.test(lbl) || ADMIN_ONLY_STARTER_RE.test(prm))) return;
+    if (isAdmin && isAdminForbiddenSuggestion(lbl, prm)) return;
     const key = lbl.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
@@ -212,103 +214,137 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
   const curExam = String(snapshot.current_exam_name || "");
   const curStudent = String((snapshot as unknown as Record<string, unknown>).current_student_name || "").trim();
   const curClass = String((snapshot as unknown as Record<string, unknown>).current_class || "").trim();
-  if (snapshot.page_type === "exam_questions" || snapshot.page_type === "questions") {
-    const ref = curExam || "this exam";
-    add("check", `Audit ${ref.slice(0, 26)}`, `Audit answer keys and formatting in ${ref}`);
-    add("edit", "Remove explanations", `Remove explanations from all questions in ${ref}`);
-    add("spark", "Draft 5 new MCQs", `Generate 5 original multiple-choice questions for ${ref}`);
-    add("layers", "Export printable paper", `Export printable exam paper for ${ref}`);
-  } else if (snapshot.page_type === "import" || snapshot.page_type === "import_exam") {
-    add("check", "Verify staged answer keys", "Check all staged questions for answer accuracy and formatting");
-    add("layers", "Fix math and LaTeX", "Clean up math formulas with KaTeX across all staged questions");
-    add("edit", "Strip numbering", "Remove manual numbering prefixes from all staged questions");
-    add("spark", "Draft 5 extra questions", "Generate 5 additional MCQs matching these staged questions");
-  } else if (snapshot.page_type === "exam_results" || snapshot.page_type === "results") {
-    const ref = curExam || "my latest exam";
-    add("shield", "Run Item Doctor", `/doctor on ${ref}`);
-    add("edit", "Draft report remarks", `/remarks for top and struggling students in ${ref}`);
-    add("layers", "Export marking scheme", `Export printable exam paper with marking scheme for ${ref}`);
-    if (unreleasedExams.length) {
-      add("bolt", `Release ${unreleasedExams[0].slice(0, 24)} results`, `Release results for ${unreleasedExams[0]}`);
-    } else {
-      add("users", "Find at-risk students", `Find students who scored below 50% in ${ref}`);
-    }
-  } else if (snapshot.page_type === "exam_analytics" || snapshot.page_type === "analytics") {
-    const ref = curExam || "my latest exam";
-    add("shield", "Diagnose weak items", `/doctor on ${ref}`);
-    add("chart", "Hardest exam questions", `Which questions were missed most in ${ref}?`);
-    add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings");
-    add("spark", "Compare class averages", "Compare class average scores across my exams");
-  } else if (snapshot.page_type === "live_support") {
-    add("clock", "Check paused & live exams", "Show all live in-progress exam attempts, paused timers, and resume requests");
-    add("shield", "Check integrity warnings", "Show recent warning logs across active exams");
-    add("bolt", "Manage active exams", "List currently active exams and live student counts");
-    add("chart", "Today's briefing", "Give me today's daily briefing");
-  } else if (snapshot.page_type === "student_profile") {
-    const stRef = curStudent || "this student";
-    add("edit", "Draft report-card remark", `/remarks for ${stRef}`);
-    add("chart", "Analyze score trend", `Summarize exam performance and weak topics for ${stRef}`);
-    add("spark", "Draft remediation quiz", `Generate 5 targeted practice questions for ${stRef}'s weakest topics`);
-    add("users", "Compare class average", "Compare class average scores across my exams");
-  } else if (snapshot.page_type === "exam_settings") {
-    const ref = curExam || "this exam";
-    add("shield", "Run readiness audit", `Run a pre-exam readiness check on ${ref}`);
-    add("layers", "Build Bloom's blueprint", `/blueprint for ${ref}`);
-    add("edit", "Manage sections", `Show sections for ${ref}`);
-    add("bolt", "Duplicate exam", `Duplicate ${ref} for a makeup session`);
-  } else if (snapshot.page_type === "class_analytics") {
-    const clsRef = curClass || assignedClasses[0] || "my class";
-    add("chart", `Summarize ${clsRef.slice(0, 22)}`, `Show class analytics for ${clsRef}`);
-    add("users", "Find at-risk students", `Find students scoring below 50% in ${clsRef}`);
-    add("spark", "Compare all classes", "Compare exam performance across classes");
-    add("edit", "Draft class remarks", `/remarks for students in ${clsRef}`);
-  } else if (snapshot.page_type === "common_entrance" && isAdmin) {
-    add("chart", "School daily briefing", "Give me today's school-wide daily briefing");
-    add("users", "Review pending approvals", "Show pending student registrations ready for approval");
-    add("shield", "Audit exam readiness", "Run a pre-exam readiness check on our upcoming exams");
-    add("layers", "Compare all classes", "Compare exam performance across all classes");
-  }
-
-  if (isAdmin && snapshot.pending_approvals_count > 0) {
-    const n = snapshot.pending_approvals_count;
-    add("users", `Review ${n} pending approval${n === 1 ? "" : "s"}`, "Show pending student registrations ready for approval");
-  }
-  if (snapshot.live_attempts_count > 0) {
-    const n = snapshot.live_attempts_count;
-    add("clock", `Monitor ${n} live attempt${n === 1 ? "" : "s"}`, "Check live in-progress exam attempts and any paused students");
-  }
-  if (emptyExams.length) {
-    const ex0 = emptyExams[0];
-    const shortEx = ex0.length <= 22 ? ex0 : `${ex0.slice(0, 19).trimEnd()}...`;
-    add("edit", `Add questions to ${shortEx}`, `Generate 5 original multiple-choice questions for ${ex0}`);
-  }
-  if (unreleasedExams.length) {
-    const exU = unreleasedExams[0];
-    const shortU = exU.length <= 20 ? exU : `${exU.slice(0, 17).trimEnd()}...`;
-    add("bolt", `Release ${shortU} results`, `Release results for ${exU}`);
-  }
-  if (activeExamNames.length) {
-    const exA = activeExamNames[0];
-    const shortA = exA.length <= 22 ? exA : `${exA.slice(0, 19).trimEnd()}...`;
-    add("shield", `Check ${shortA} status`, `Summarize live attempts and results for ${exA}`);
-  }
-
-  const subj = subjects[0] || "";
-  const cls = assignedClasses[0] || "";
-  if (subj && cls) {
-    add("spark", `Draft ${cls} ${subj} quiz`, `Generate 5 multiple-choice questions on ${subj} for ${cls}`);
-  } else if (subj) {
-    add("spark", `Draft 5 ${subj} MCQs`, `Generate 5 original ${subj} multiple-choice questions`);
-  } else if (cls) {
-    add("edit", `Create exam for ${cls}`, `Create a new 30-minute exam for ${cls}`);
-  }
 
   if (isAdmin) {
-    add("chart", "Today's school briefing", "Give me today's school-wide daily briefing");
-    add("users", "Check teacher workload", "Show teacher workload and exam coverage across classes");
-    add("shield", "Audit exam readiness", "Run a pre-exam readiness check on our upcoming exams");
-    add("layers", "Compare all classes", "Compare exam performance across all classes");
+    if (snapshot.page_type === "common_entrance") {
+      add("spark", "Draft 10 CE questions", "Generate 10 Common Entrance multiple-choice questions for JSS 1");
+      add("chart", "Simulate CE cutoff", "Simulate a 60% vs 70% Common Entrance admission cutoff");
+      add("users", "Review CE candidates", "List all Common Entrance candidates and pending admissions");
+      add("layers", "Print CE merit list", "Export a printable Common Entrance merit list");
+    } else if (snapshot.page_type === "exam_results" || snapshot.page_type === "results" || snapshot.page_type === "exam_analytics" || snapshot.page_type === "analytics") {
+      const ref = curExam || "our latest exam";
+      add("shield", "Run integrity forensics", `Run exam integrity forensics on ${ref}`);
+      add("layers", "Print class broadsheet", `Export a printable class master broadsheet for ${curClass || assignedClasses[0] || "SS 1"}`);
+      add("chart", "Compare all classes", "Compare exam performance across all classes");
+      add("bolt", "Release pending results", "Show graded exams with withheld results ready for release");
+    } else if (snapshot.page_type === "live_support") {
+      add("clock", "Monitor live & paused exams", "Show all live in-progress exam attempts, paused timers, and resume requests");
+      add("shield", "Check integrity warnings", "Show recent anti-cheat warning logs across active exams");
+      add("bolt", "Live CE invigilation", "List Common Entrance candidates currently in progress");
+      add("chart", "Executive daily briefing", "Give me today's school-wide daily briefing");
+    } else if (snapshot.page_type === "logs") {
+      add("shield", "Recent admin audit logs", "Show the latest administrative audit log entries");
+      add("clock", "Integrity warning logs", "Show recent anti-cheat warning logs across exams");
+      add("check", "Database & cloud health", "Check database health and Online Cloud Portal sync status");
+      add("spark", "School operations audit", "Run a 360-degree school operations and readiness audit");
+    }
+
+    if (snapshot.pending_approvals_count > 0) {
+      const n = snapshot.pending_approvals_count;
+      add("users", `Review ${n} pending approval${n === 1 ? "" : "s"}`, "Show pending student registrations ready for approval");
+    }
+    if (snapshot.live_attempts_count > 0) {
+      const n = snapshot.live_attempts_count;
+      add("clock", `Monitor ${n} live attempt${n === 1 ? "" : "s"}`, "Check live in-progress exam attempts and any paused students");
+    }
+    if (unreleasedExams.length) {
+      const exU = unreleasedExams[0];
+      const shortU = exU.length <= 20 ? exU : `${exU.slice(0, 17).trimEnd()}...`;
+      add("bolt", `Release ${shortU} results`, `Release results for ${exU}`);
+    }
+    if (emptyExams.length) {
+      const exE = emptyExams[0];
+      const shortE = exE.length <= 20 ? exE : `${exE.slice(0, 17).trimEnd()}...`;
+      add("shield", `Audit empty exam ${shortE}`, `Run a pre-exam readiness check on ${exE}`);
+    }
+
+    add("shield", "School operations audit", "Run a 360-degree school operations and readiness audit");
+    add("spark", "Principal executive digest", "Give me the Principal executive digest");
+    add("edit", "Common Entrance studio", "List all Common Entrance exams and candidate pass rates");
+    add("layers", "Teacher coverage matrix", "Analyze class and teacher curriculum coverage across the school");
   } else {
+    if (snapshot.page_type === "exam_questions" || snapshot.page_type === "questions") {
+      const ref = curExam || "this exam";
+      add("check", `Audit ${ref.slice(0, 26)}`, `Audit answer keys and formatting in ${ref}`);
+      add("edit", "Remove explanations", `Remove explanations from all questions in ${ref}`);
+      add("spark", "Draft 5 new MCQs", `Generate 5 original multiple-choice questions for ${ref}`);
+      add("layers", "Export printable paper", `Export printable exam paper for ${ref}`);
+    } else if (snapshot.page_type === "import" || snapshot.page_type === "import_exam") {
+      add("check", "Verify staged answer keys", "Check all staged questions for answer accuracy and formatting");
+      add("layers", "Fix math and LaTeX", "Clean up math formulas with KaTeX across all staged questions");
+      add("edit", "Strip numbering", "Remove manual numbering prefixes from all staged questions");
+      add("spark", "Draft 5 extra questions", "Generate 5 additional MCQs matching these staged questions");
+    } else if (snapshot.page_type === "exam_results" || snapshot.page_type === "results") {
+      const ref = curExam || "my latest exam";
+      add("shield", "Run Item Doctor", `/doctor on ${ref}`);
+      add("edit", "Draft report remarks", `/remarks for top and struggling students in ${ref}`);
+      add("layers", "Export marking scheme", `Export printable exam paper with marking scheme for ${ref}`);
+      if (unreleasedExams.length) {
+        add("bolt", `Release ${unreleasedExams[0].slice(0, 24)} results`, `Release results for ${unreleasedExams[0]}`);
+      } else {
+        add("users", "Find at-risk students", `Find students who scored below 50% in ${ref}`);
+      }
+    } else if (snapshot.page_type === "exam_analytics" || snapshot.page_type === "analytics") {
+      const ref = curExam || "my latest exam";
+      add("shield", "Diagnose weak items", `/doctor on ${ref}`);
+      add("chart", "Hardest exam questions", `Which questions were missed most in ${ref}?`);
+      add("users", "Find at-risk students", "Find students who scored below 50% or had integrity warnings");
+      add("spark", "Compare class averages", "Compare class average scores across my exams");
+    } else if (snapshot.page_type === "live_support") {
+      add("clock", "Check paused & live exams", "Show all live in-progress exam attempts, paused timers, and resume requests");
+      add("shield", "Check integrity warnings", "Show recent warning logs across active exams");
+      add("bolt", "Manage active exams", "List currently active exams and live student counts");
+      add("chart", "Today's briefing", "Give me today's daily briefing");
+    } else if (snapshot.page_type === "student_profile") {
+      const stRef = curStudent || "this student";
+      add("edit", "Draft report-card remark", `/remarks for ${stRef}`);
+      add("chart", "Analyze score trend", `Summarize exam performance and weak topics for ${stRef}`);
+      add("spark", "Draft remediation quiz", `Generate 5 targeted practice questions for ${stRef}'s weakest topics`);
+      add("users", "Compare class average", "Compare class average scores across my exams");
+    } else if (snapshot.page_type === "exam_settings") {
+      const ref = curExam || "this exam";
+      add("shield", "Run readiness audit", `Run a pre-exam readiness check on ${ref}`);
+      add("layers", "Build Bloom's blueprint", `/blueprint for ${ref}`);
+      add("edit", "Manage sections", `Show sections for ${ref}`);
+      add("bolt", "Duplicate exam", `Duplicate ${ref} for a makeup session`);
+    } else if (snapshot.page_type === "class_analytics") {
+      const clsRef = curClass || assignedClasses[0] || "my class";
+      add("chart", `Summarize ${clsRef.slice(0, 22)}`, `Show class analytics for ${clsRef}`);
+      add("users", "Find at-risk students", `Find students scoring below 50% in ${clsRef}`);
+      add("spark", "Compare all classes", "Compare exam performance across classes");
+      add("edit", "Draft class remarks", `/remarks for students in ${clsRef}`);
+    }
+
+    if (snapshot.live_attempts_count > 0) {
+      const n = snapshot.live_attempts_count;
+      add("clock", `Monitor ${n} live attempt${n === 1 ? "" : "s"}`, "Check live in-progress exam attempts and any paused students");
+    }
+    if (emptyExams.length) {
+      const ex0 = emptyExams[0];
+      const shortEx = ex0.length <= 22 ? ex0 : `${ex0.slice(0, 19).trimEnd()}...`;
+      add("edit", `Add questions to ${shortEx}`, `Generate 5 original multiple-choice questions for ${ex0}`);
+    }
+    if (unreleasedExams.length) {
+      const exU = unreleasedExams[0];
+      const shortU = exU.length <= 20 ? exU : `${exU.slice(0, 17).trimEnd()}...`;
+      add("bolt", `Release ${shortU} results`, `Release results for ${exU}`);
+    }
+    if (activeExamNames.length) {
+      const exA = activeExamNames[0];
+      const shortA = exA.length <= 22 ? exA : `${exA.slice(0, 19).trimEnd()}...`;
+      add("shield", `Check ${shortA} status`, `Summarize live attempts and results for ${exA}`);
+    }
+
+    const subj = subjects[0] || "";
+    const cls = assignedClasses[0] || "";
+    if (subj && cls) {
+      add("spark", `Draft ${cls} ${subj} quiz`, `Generate 5 multiple-choice questions on ${subj} for ${cls}`);
+    } else if (subj) {
+      add("spark", `Draft 5 ${subj} MCQs`, `Generate 5 original ${subj} multiple-choice questions`);
+    } else if (cls) {
+      add("edit", `Create exam for ${cls}`, `Create a new 30-minute exam for ${cls}`);
+    }
+
     add("chart", "My daily class briefing", "Give me my daily briefing for my assigned classes");
     add("users", "Find at-risk students", "Find at-risk students in my classes who need support");
     add("shield", "Audit exam readiness", "Check which of my exams need questions or fixes before going live");
@@ -353,6 +389,7 @@ function sanitizeAiWelcome(rawAi: Record<string, unknown>, snapshot: WelcomeSnap
     const prm = scrubWelcomeText(String(obj.prompt || lbl)).slice(0, 160);
     if (!lbl || lbl.length < 3 || !prm) continue;
     if (!isAdmin && (ADMIN_ONLY_STARTER_RE.test(lbl) || ADMIN_ONLY_STARTER_RE.test(prm))) continue;
+    if (isAdmin && isAdminForbiddenSuggestion(lbl, prm)) continue;
     const key = lbl.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);

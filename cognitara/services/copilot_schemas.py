@@ -342,16 +342,14 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
     },
     "list_ce_exams": {
         "roles": ("admin",),
-        "platform": "offline",
         "label": "Checking Common Entrance exams...",
-        "description": "Admin-only (Offline Studio): lists Common Entrance exams with candidate, attempt, section, and question counts.",
+        "description": "Admin-only: lists Common Entrance (ce_exam) exams with target class, duration, passing score, active status, section, question, candidate, attempt, and pending admission counts.",
         "parameters": {"type": "object", "properties": {}},
     },
     "get_ce_exam_summary": {
         "roles": ("admin",),
-        "platform": "offline",
         "label": "Analyzing Common Entrance exam...",
-        "description": "Admin-only (Offline Studio): detailed summary, pass rate, top/struggling candidates, and section breakdown for a Common Entrance exam.",
+        "description": "Admin-only: detailed summary, pass rate, top/borderline/struggling candidates, pending admissions, and section breakdown for a Common Entrance exam.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -528,6 +526,130 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "required": ["url"],
         },
     },
+    "get_ce_questions": {
+        "roles": ("admin",),
+        "label": "Reading Common Entrance questions...",
+        "description": "Admin-only: loads sections, comprehension groups, questions, options A-D, answers, and explanations for a Common Entrance (ce_exam) exam.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "ce_exam_id": {"type": "integer", "description": "Common Entrance exam ID."},
+                "ce_exam_name": {"type": "string", "description": "Common Entrance exam title if ID is unknown."},
+                "section_id": {"type": "integer", "description": "Optional CE section ID."},
+                "limit": {"type": "integer", "description": "Max questions to load (1-50, default 30)."},
+            },
+        },
+    },
+    "list_ce_candidates": {
+        "roles": ("admin",),
+        "label": "Checking Common Entrance candidates...",
+        "description": "Admin-only: lists Common Entrance registered candidates and attempt statuses (pending, approved, rejected, in_progress, unattempted) with scores and target classes.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "ce_exam_id": {"type": "integer", "description": "Optional Common Entrance exam ID."},
+                "ce_exam_name": {"type": "string", "description": "Optional Common Entrance exam title."},
+                "status": {"type": "string", "enum": ["pending", "approved", "rejected", "in_progress", "unattempted"], "description": "Optional candidate/attempt status filter."},
+                "query": {"type": "string", "description": "Optional candidate name or username filter."},
+                "limit": {"type": "integer", "description": "Max candidates to return (1-50, default 30)."},
+            },
+        },
+    },
+    "simulate_ce_admissions": {
+        "roles": ("admin",),
+        "label": "Simulating Common Entrance cutoff & merit list...",
+        "description": (
+            "Admin-only (/cutoff): simulates Common Entrance admission cutoffs or top-N intake. Computes exact qualified count, "
+            "pass rate, side-by-side cutoff comparisons (e.g. 50% vs 60% vs 70%), borderline candidates within 3% of cutoff, and merit rankings."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "ce_exam_id": {"type": "integer", "description": "Common Entrance exam ID."},
+                "ce_exam_name": {"type": "string", "description": "Common Entrance exam title if ID is unknown."},
+                "cutoff_pct": {"type": "number", "description": "Proposed admission cutoff percentage (0-100; defaults to exam passing_score)."},
+                "compare_cutoffs": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "Optional list of cutoffs to compare side-by-side, e.g. [50, 60, 70].",
+                },
+                "top_n": {"type": "integer", "description": "Optional cap on top N merit qualifiers to simulate."},
+            },
+        },
+    },
+    "get_ce_settings": {
+        "roles": ("admin",),
+        "label": "Checking Common Entrance settings...",
+        "description": "Admin-only: reads global Common Entrance portal settings (portal_title, institution_name, admission_session, admission_batch, registration_open, result_visibility, default_passing_score, anti_cheating_profile).",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    "run_school_operations_audit": {
+        "roles": ("admin",),
+        "label": "Running 360-degree School Operations Audit...",
+        "description": (
+            "Admin-only (/audit-school): comprehensive executive diagnostic computing a 0-100 School Operational Health Score and scanning "
+            "classes with 0 teachers, classes missing a Form Teacher, unassigned/zero-exam teachers, regular & CE exams with 0 questions, "
+            "unreleased graded exams, pending student registrations, and pending Common Entrance admissions."
+        ),
+        "parameters": {"type": "object", "properties": {}},
+    },
+    "get_curriculum_coverage_matrix": {
+        "roles": ("admin",),
+        "label": "Analyzing class & teacher curriculum coverage...",
+        "description": "Admin-only (/coverage): cross-tabulates every school class against enrolled student count, Form Teacher, assigned teachers, subjects with exams this term, and uncovered gaps.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    "export_executive_report": {
+        "roles": ("admin",),
+        "label": "Preparing printable executive report...",
+        "description": (
+            "Admin-only: builds a 1-click Printable A4 Executive Card ('principal_board_report' for Principal/PTA/Board summary, "
+            "'class_broadsheet' for a ranked multi-subject Class Master Broadsheet, 'ce_merit_list' for Common Entrance admission merit list, "
+            "or 'ce_exam_paper' for a printable Common Entrance paper & marking scheme)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "report_type": {
+                    "type": "string",
+                    "enum": ["principal_board_report", "class_broadsheet", "ce_merit_list", "ce_exam_paper"],
+                    "description": "Executive printable document type.",
+                },
+                "class_name": {"type": "string", "description": "Required when report_type is 'class_broadsheet'."},
+                "ce_exam_id": {"type": "integer", "description": "Optional CE exam ID for 'ce_merit_list' or 'ce_exam_paper'."},
+                "ce_exam_name": {"type": "string", "description": "Optional CE exam name for 'ce_merit_list' or 'ce_exam_paper'."},
+                "cutoff_pct": {"type": "number", "description": "Optional cutoff override for 'ce_merit_list'."},
+            },
+            "required": ["report_type"],
+        },
+    },
+    "list_admins": {
+        "roles": ("admin",),
+        "label": "Listing administrator accounts...",
+        "description": "Admin-only (/admins): lists all school administrator accounts.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    "list_exam_attempts": {
+        "roles": ("admin",),
+        "label": "Searching school exam attempts...",
+        "description": "Admin-only: searches completed and live student exam attempts across the school by exam, student, class, or status.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_name": {"type": "string", "description": "Optional exam title filter."},
+                "student_name": {"type": "string", "description": "Optional student name or username filter."},
+                "class_name": {"type": "string", "description": "Optional class filter."},
+                "status": {"type": "string", "description": "Optional status filter ('completed', 'in_progress')."},
+                "limit": {"type": "integer", "description": "Max rows (1-40, default 25)."},
+            },
+        },
+    },
+    "get_db_and_cloud_health": {
+        "roles": ("admin",),
+        "label": "Checking database & cloud portal health...",
+        "description": "Admin-only: inspects database table counts, SQLite integrity/WAL health (Offline), and Online Cloud Portal sync status.",
+        "parameters": {"type": "object", "properties": {}},
+    },
 }
 
 WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
@@ -560,17 +682,17 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "params_doc": "{released: bool, exam_ids?: int[], class_name?: str, scope?: 'all_unreleased'|'all_released'|'all'}",
     },
     "create_exam": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Create a new inactive exam with Section A. Params: {name, class_name, duration?: int, subject_tag?: str, specialisation?: str, calculator_type?: 'none'|'simple'|'advanced', max_warnings?: int}.",
+        "description": "Teacher-only: create a new inactive regular class exam with Section A. Params: {name, class_name, duration?: int, subject_tag?: str, specialisation?: str, calculator_type?: 'none'|'simple'|'advanced', max_warnings?: int}.",
         "params_doc": "{name: str, class_name: str, duration?: int, subject_tag?: str, specialisation?: str, calculator_type?: str, max_warnings?: int}",
     },
     "duplicate_exam": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Clone an existing exam, its sections, and all questions into a new exam. Params: {source_exam_id or source_exam_name, new_name, target_class?: str}.",
+        "description": "Teacher-only: clone an existing regular exam, its sections, and all questions into a new exam. Params: {source_exam_id or source_exam_name, new_name, target_class?: str}.",
         "params_doc": "{source_exam_id?: int, source_exam_name?: str, new_name: str, target_class?: str}",
     },
     "update_exam_settings": {
@@ -581,24 +703,24 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "params_doc": "{exam_id?: int, exam_name?: str, name?: str, duration?: int, calculator_type?: str, max_warnings?: int, subject_tag?: str, specialisation?: str}",
     },
     "add_exam_section": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Add a new section to an exam. Params: {exam_id or exam_name, section_name, questions_to_show?: int, randomize?: bool}.",
+        "description": "Teacher-only: add a new section to a regular exam. Params: {exam_id or exam_name, section_name, questions_to_show?: int, randomize?: bool}.",
         "params_doc": "{exam_id?: int, exam_name?: str, section_name: str, questions_to_show?: int, randomize?: bool}",
     },
     "toggle_section_active": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Enable or disable a section inside an exam. Params: {exam_id or exam_name, section_id or section_name, active: bool}.",
+        "description": "Teacher-only: enable or disable a section inside a regular exam. Params: {exam_id or exam_name, section_id or section_name, active: bool}.",
         "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, active: bool}",
     },
     "insert_questions_to_exam": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Insert validated MCQ questions into an exam section (used automatically by the Review Extracted/Generated Questions card).",
+        "description": "Teacher-only: insert validated MCQ questions into a regular exam section (used automatically by the Teacher Review Questions card).",
         "params_doc": "{exam_id?: int, section_id?: int, create_exam?: object, questions: array}",
     },
     "delete_exam": {
@@ -655,15 +777,22 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin",),
         "reversible": True,
         "cautionary": True,
-        "description": "Admin-only: deactivate an exam with optional note (leaves live attempts untouched). Params: {exam_id or exam_name, note?: str}.",
+        "description": "Admin-only: deactivate a regular exam with optional note (leaves live attempts untouched). Params: {exam_id or exam_name, note?: str}.",
         "params_doc": "{exam_id?: int, exam_name?: str, note?: str}",
     },
     "reactivate_exam": {
         "roles": ("admin",),
         "reversible": True,
         "cautionary": False,
-        "description": "Admin-only: reactivate a previously deactivated exam. Params: {exam_id or exam_name}.",
+        "description": "Admin-only: reactivate a previously deactivated regular exam. Params: {exam_id or exam_name}.",
         "params_doc": "{exam_id?: int, exam_name?: str}",
+    },
+    "bulk_deactivate_or_reactivate_exams": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": True,
+        "description": "Admin-only: bulk deactivate or reactivate regular exams (by class_name, exam_ids, or scope 'all_active'|'all_deactivated') with Undo. Params: {mode: 'deactivate'|'reactivate', scope?: str, class_name?: str, exam_ids?: int[], note?: str}.",
+        "params_doc": "{mode: 'deactivate'|'reactivate', scope?: 'all_active'|'all_deactivated'|'all', class_name?: str, exam_ids?: int[], note?: str}",
     },
     "approve_pending_students": {
         "roles": ("admin",),
@@ -676,14 +805,14 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin",),
         "reversible": False,
         "cautionary": True,
-        "description": "Admin-only: reject and delete a pending registration. Params: {pending_id?: int, username?: str}.",
-        "params_doc": "{pending_id?: int, username?: str}",
+        "description": "Admin-only: reject and delete pending registration(s). Params: {pending_id?: int, username?: str, reject_all?: bool}.",
+        "params_doc": "{pending_id?: int, username?: str, reject_all?: bool}",
     },
     "reset_student_attempt": {
         "roles": ("admin",),
         "reversible": False,
         "cautionary": True,
-        "description": "Admin-only: delete a student's attempt on an exam so they can retake it. Params: {exam_id or exam_name, student_id or student_name}.",
+        "description": "Admin-only: delete a student's attempt on a regular exam so they can retake it. Params: {exam_id or exam_name, student_id or student_name}.",
         "params_doc": "{exam_id?: int, exam_name?: str, student_id?: int, student_name?: str}",
     },
     "add_class": {
@@ -700,12 +829,26 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "description": "Admin-only: remove an empty class level (blocked if any students are enrolled). Params: {class_name: str}.",
         "params_doc": "{class_name: str}",
     },
+    "apply_class_preset": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only: populate standard school class levels in 1 click ('nigerian_secondary' JSS 1-SS 3, 'nigerian_full' Primary 1-SS 3, 'british_secondary' Year 7-12, 'grades_1_12' Grade 1-12, 'primary_1_6' Primary 1-6) with Undo.",
+        "params_doc": "{preset: 'nigerian_secondary'|'nigerian_full'|'british_secondary'|'grades_1_12'|'primary_1_6'}",
+    },
     "create_student": {
         "roles": ("admin",),
         "reversible": True,
         "cautionary": False,
         "description": "Admin-only: create an approved student account. Params: {full_name, username, class_name, email?: str, specialisation?: str}.",
         "params_doc": "{full_name: str, username: str, class_name: str, email?: str, specialisation?: str}",
+    },
+    "bulk_register_students": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only: register up to 50 approved students at once into a class with auto-generated credentials and 30-min Undo. Params: {class_name: str, students: [{full_name: str, username?: str, email?: str, specialisation?: str}]}.",
+        "params_doc": "{class_name: str, students: [{full_name: str, username?: str, email?: str, specialisation?: str}]}",
     },
     "update_student": {
         "roles": ("admin",),
@@ -718,15 +861,36 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin",),
         "reversible": True,
         "cautionary": False,
-        "description": "Admin-only: create a teacher account. Params: {full_name, username, teaching_classes?: str[], class_teacher_of?: str}.",
-        "params_doc": "{full_name: str, username: str, teaching_classes?: str[], class_teacher_of?: str}",
+        "description": "Admin-only: create a teacher account. Params: {full_name, username, teaching_classes?: str[], specialisations?: str[], class_teacher_of?: str}.",
+        "params_doc": "{full_name: str, username: str, teaching_classes?: str[], specialisations?: str[], class_teacher_of?: str}",
     },
     "update_teacher": {
         "roles": ("admin",),
         "reversible": True,
         "cautionary": False,
-        "description": "Admin-only: update a teacher's full_name, teaching_classes, class_teacher_of, or reset_password: true. Params: {teacher_id or teacher_name, ...}.",
-        "params_doc": "{teacher_id?: int, teacher_name?: str, full_name?: str, teaching_classes?: str[], class_teacher_of?: str, reset_password?: bool}",
+        "description": "Admin-only: update a teacher's full_name, teaching_classes, specialisations, class_teacher_of (Form Teacher), or reset_password: true. Params: {teacher_id or teacher_name, ...}.",
+        "params_doc": "{teacher_id?: int, teacher_name?: str, full_name?: str, teaching_classes?: str[], specialisations?: str[], class_teacher_of?: str, reset_password?: bool}",
+    },
+    "reassign_teacher_exams": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only: reassign one or all regular exams from one teacher to another teacher with Undo. Params: {from_teacher: str|int, to_teacher: str|int, exam_id?: int, exam_name?: str, class_name?: str}.",
+        "params_doc": "{from_teacher: str|int, to_teacher: str|int, exam_id?: int, exam_name?: str, class_name?: str}",
+    },
+    "create_admin": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": True,
+        "description": "Admin-only (/admins): create a co-administrator account with a temporary password and Undo. Params: {username: str, password?: str}.",
+        "params_doc": "{username: str, password?: str}",
+    },
+    "delete_admin": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only (/admins): remove another administrator account (self-deletion and deleting the last remaining admin are strictly blocked). Params: {admin_id?: int, username?: str}.",
+        "params_doc": "{admin_id?: int, username?: str}",
     },
     "promote_students": {
         "roles": ("admin", "teacher"),
@@ -742,8 +906,8 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin",),
         "reversible": True,
         "cautionary": False,
-        "description": "Admin-only: update school_name, current_term, academic_session, allow_teacher_release, allow_student_review, default_result_visibility ('immediate'|'withheld'), or max_warnings (1-20).",
-        "params_doc": "{school_name?: str, current_term?: str, academic_session?: str, allow_teacher_release?: bool, allow_student_review?: bool, default_result_visibility?: 'immediate'|'withheld', max_warnings?: int}",
+        "description": "Admin-only: update school_name, school_motto, current_term, academic_session, allow_teacher_release, allow_student_review, default_result_visibility ('immediate'|'withheld'), anti_cheating_profile ('low'|'medium'|'high'), or max_warnings (1-20).",
+        "params_doc": "{school_name?: str, school_motto?: str, current_term?: str, academic_session?: str, allow_teacher_release?: bool, allow_student_review?: bool, default_result_visibility?: 'immediate'|'withheld', anti_cheating_profile?: str, max_warnings?: int}",
     },
     "toggle_online_portal": {
         "roles": ("admin",),
@@ -756,39 +920,35 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin",),
         "reversible": False,
         "cautionary": True,
-        "description": "Admin-only: clear anti-cheat warning logs for a specific exam or all exams. Params: {exam_id?, exam_name?, all?: bool}.",
-        "params_doc": "{exam_id?: int, exam_name?: str, all?: bool}",
+        "description": "Admin-only: clear anti-cheat warning logs for a specific exam, CE exam, or all exams. Params: {exam_id?, exam_name?, ce_exam_id?, all?: bool}.",
+        "params_doc": "{exam_id?: int, exam_name?: str, ce_exam_id?: int, all?: bool}",
     },
     "rename_exam_section": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Rename an existing exam section in place without adding a duplicate section or moving questions. Params: {exam_id or exam_name, section_id or section_name, new_name}.",
+        "description": "Teacher-only: rename an existing regular exam section in place. Params: {exam_id or exam_name, section_id or section_name, new_name}.",
         "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
     },
     "update_exam_section": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Update an exam section's name, questions_to_show, randomize, section_order, or active state. Params: {exam_id or exam_name, section_id or section_name, new_name?, questions_to_show?, randomize?, section_order?, active?}.",
+        "description": "Teacher-only: update a regular exam section's name, questions_to_show, randomize, section_order, or active state.",
         "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, new_name?: str, questions_to_show?: int, randomize?: bool, section_order?: int, active?: bool}",
     },
     "delete_exam_section": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": False,
         "cautionary": True,
-        "description": "Delete a section from an exam (blocked if it is the only section or if the exam has student attempts; requires force_delete_questions: true if section still holds questions). Params: {exam_id or exam_name, section_id or section_name, force_delete_questions?: bool}.",
+        "description": "Teacher-only: delete a section from a regular exam.",
         "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, force_delete_questions?: bool}",
     },
     "bulk_edit_exam_questions": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": (
-            "Run deterministic bulk question edits across an exam or section from ANY page with instant Undo: "
-            "operation in ['remove_explanations', 'shuffle_options', 'strip_numbering', 'mark_mandatory', 'unmark_mandatory', 'remove_duplicates']. "
-            "Params: {exam_id or exam_name, operation, section_id?, section_name?}."
-        ),
+        "description": "Teacher-only: run deterministic bulk question edits across a regular exam or section with Undo.",
         "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, operation: 'remove_explanations'|'shuffle_options'|'strip_numbering'|'mark_mandatory'|'unmark_mandatory'|'remove_duplicates'}",
     },
     "delete_student": {
@@ -805,53 +965,167 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "description": "Admin-only: delete a teacher account (refuses if they have live in-progress attempts; optionally reassigns owned exams to another teacher or unlinks them cleanly). Params: {teacher_id?, teacher_name?, username?, reassign_to_teacher_id?, reassign_to_teacher_name?}.",
         "params_doc": "{teacher_id?: int, teacher_name?: str, username?: str, reassign_to_teacher_id?: int, reassign_to_teacher_name?: str}",
     },
+    # Common Entrance (ce_exam) Full Admin Authoring & Admissions Studio (Offline + Online!)
     "create_ce_exam": {
         "roles": ("admin",),
-        "platform": "offline",
         "reversible": True,
         "cautionary": False,
-        "description": "Admin-only (Offline Studio): create a Common Entrance exam with default Section A. Params: {name, target_class, duration?, passing_score?, description?}.",
-        "params_doc": "{name: str, target_class: str, duration?: int, passing_score?: int, description?: str}",
+        "description": "Admin-only (/ce): create a Common Entrance (ce_exam) exam with default Section A and Undo. Params: {name, target_class, duration?: int, passing_score?: int, total_questions_to_show?: int, calculator_type?: 'none'|'simple'|'advanced', description?: str}.",
+        "params_doc": "{name: str, target_class: str, duration?: int, passing_score?: int, total_questions_to_show?: int, calculator_type?: str, description?: str}",
+    },
+    "update_ce_exam": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): update a Common Entrance exam's name, target_class, duration, passing_score, total_questions_to_show, calculator_type, max_warnings, results_released, or description with Undo.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, name?: str, target_class?: str, duration?: int, passing_score?: int, total_questions_to_show?: int, calculator_type?: str, max_warnings?: int, results_released?: bool, description?: str}",
     },
     "toggle_ce_exam_active": {
         "roles": ("admin",),
-        "platform": "offline",
         "reversible": True,
         "cautionary": False,
-        "description": "Admin-only (Offline Studio): start or stop a Common Entrance exam. Params: {ce_exam_id or ce_exam_name, active: bool}.",
+        "description": "Admin-only (/ce): start or stop a Common Entrance exam. Params: {ce_exam_id or ce_exam_name, active: bool}.",
         "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, active: bool}",
+    },
+    "delete_ce_exam": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only (/ce): permanently delete a Common Entrance exam that has 0 live in-progress attempts. Params: {ce_exam_id or ce_exam_name}.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str}",
+    },
+    "add_ce_section": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): add a new section to a Common Entrance exam with Undo. Params: {ce_exam_id or ce_exam_name, section_name: str, questions_to_show?: int, randomize?: bool}.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_name: str, questions_to_show?: int, randomize?: bool}",
     },
     "rename_ce_section": {
         "roles": ("admin",),
-        "platform": "offline",
         "reversible": True,
         "cautionary": False,
-        "description": "Admin-only (Offline Studio): rename a Common Entrance exam section in place. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
+        "description": "Admin-only (/ce): rename a Common Entrance exam section in place with Undo. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
         "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
     },
-    "create_question_group": {
-        "roles": ("admin", "teacher"),
+    "update_ce_section": {
+        "roles": ("admin",),
         "reversible": True,
         "cautionary": False,
-        "description": (
-            "Create a comprehension passage, case study, sequence, or instruction group inside an exam section "
-            "and optionally link existing question_ids to it. Params: {exam_id or exam_name, section_id or section_name, "
-            "group_name, group_type?: 'comprehension'|'passage'|'case_study'|'sequence'|'normal'|'instruction', group_content?, instruction_text?, question_ids?: int[]}."
-        ),
+        "description": "Admin-only (/ce): update a Common Entrance section's name, questions_to_show, randomize, section_order, or active flag.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name?: str, questions_to_show?: int, randomize?: bool, section_order?: int, active?: bool}",
+    },
+    "delete_ce_section": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only (/ce): delete an empty or forced section from a Common Entrance exam (cannot delete the last section). Params: {ce_exam_id or ce_exam_name, section_id or section_name, force_delete_questions?: bool}.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, force_delete_questions?: bool}",
+    },
+    "toggle_ce_section_active": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): enable or disable a Common Entrance exam section. Params: {ce_exam_id or ce_exam_name, section_id or section_name, active: bool}.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, active: bool}",
+    },
+    "insert_ce_questions": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): insert validated MCQ questions (and optional comprehension passage_group) into a Common Entrance exam section or inline create_ce_exam with 30-min Undo.",
+        "params_doc": "{ce_exam_id?: int, section_id?: int, create_ce_exam?: object, passage_group?: object, questions: array}",
+    },
+    "bulk_edit_ce_questions": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): run deterministic bulk question edits across a Common Entrance exam or section ('remove_explanations'|'shuffle_options'|'strip_numbering'|'mark_mandatory'|'unmark_mandatory'|'remove_duplicates') with 30-min Undo.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, operation: 'remove_explanations'|'shuffle_options'|'strip_numbering'|'mark_mandatory'|'unmark_mandatory'|'remove_duplicates'}",
+    },
+    "delete_ce_questions": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": True,
+        "description": "Admin-only (/ce): delete specific question IDs from a Common Entrance exam with 30-min Undo. Params: {ce_exam_id?: int, ce_exam_name?: str, question_ids: int[]}.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, question_ids: int[]}",
+    },
+    "attach_ce_question_diagram": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): attach a PNG STEM diagram to an existing Common Entrance question with Undo.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, question_id: int, image_data?: str, diagram_type?: str, title?: str, spec?: dict}",
+    },
+    "register_ce_candidate": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): register a Common Entrance candidate (or candidates[]) for a CE exam with auto-generated credentials and Undo.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, full_name?: str, username?: str, email?: str, phone?: str, candidates?: [{full_name: str, username?: str, email?: str}]}",
+    },
+    "approve_ce_candidates": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only (/ce): approve single or bulk pending Common Entrance candidates (optionally min_score_pct cutoff or only_passed: true) and enroll them into approved school students in target_class.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, attempt_id?: int|str, candidate_name?: str, min_score_pct?: number, only_passed?: bool, approve_all_pending?: bool}",
+    },
+    "reject_ce_candidates": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only (/ce): reject single or failed pending Common Entrance attempts with optional admin_notes.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, attempt_id?: int|str, candidate_name?: str, below_score_pct?: number, admin_notes?: str}",
+    },
+    "reset_ce_attempt": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": True,
+        "description": "Admin-only (/ce): reset a Common Entrance candidate's attempt so they can retake the entrance exam.",
+        "params_doc": "{ce_exam_id?: int, ce_exam_name?: str, student_id?: int, candidate_name?: str}",
+    },
+    "control_ce_live_attempts": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): live Common Entrance invigilation ('pause'|'resume'|'extend_time'|'reset_warnings'|'force_submit') on one candidate or all live CE attempts.",
+        "params_doc": "{operation: 'pause'|'resume'|'extend_time'|'reset_warnings'|'force_submit', ce_exam_id?: int, ce_exam_name?: str, candidate_name?: str, attempt_id?: int|str, minutes?: int}",
+    },
+    "update_ce_settings": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce): update global Common Entrance portal settings (portal_title, institution_name, admission_session, admission_batch, registration_open, result_visibility, default_passing_score, anti_cheating_profile) with Undo.",
+        "params_doc": "{portal_title?: str, institution_name?: str, admission_session?: str, admission_batch?: str, registration_open?: bool, result_visibility?: 'hidden'|'immediate'|'released', default_passing_score?: int, anti_cheating_profile?: str}",
+    },
+    "optimize_database": {
+        "roles": ("admin",),
+        "reversible": False,
+        "cautionary": False,
+        "description": "Admin-only: run safe WAL checkpoint & SQLite query planner optimization (Offline) or portal index health check (Online).",
+        "params_doc": "{}",
+    },
+    # Teacher-only regular exam question group & section authoring
+    "create_question_group": {
+        "roles": ("teacher",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Teacher-only: create a comprehension passage, case study, sequence, or instruction group inside a regular exam section.",
         "params_doc": "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, group_name: str, group_type?: str, group_content?: str, instruction_text?: str, question_ids?: int[]}",
     },
     "move_questions_between_sections": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Move one or more questions from their current section into another section of the same exam. Params: {exam_id or exam_name, question_ids: int[], target_section_id or target_section_name}.",
+        "description": "Teacher-only: move questions between sections of a regular exam.",
         "params_doc": "{exam_id?: int, exam_name?: str, question_ids: int[], target_section_id?: int, target_section_name?: str}",
     },
     "delete_exam_questions": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": True,
-        "description": "Delete specific questions from an un-attempted exam (blocked if any student attempts exist, live or completed; reversible via 30-min Undo snapshot). Params: {exam_id or exam_name, question_ids: int[]}.",
+        "description": "Teacher-only: delete specific questions from an un-attempted regular exam with Undo.",
         "params_doc": "{exam_id?: int, exam_name?: str, question_ids: int[]}",
     },
     "update_grading_scale": {
@@ -862,17 +1136,17 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "params_doc": "{preset?: 'waec'|'standard_af'|'igcse', scheme_name?: str, rules?: [{grade_label, min_percentage, max_percentage, remark?, grade_point?}]}",
     },
     "attach_question_diagram": {
-        "roles": ("admin", "teacher"),
+        "roles": ("teacher",),
         "reversible": True,
         "cautionary": False,
-        "description": "Attach a PNG STEM diagram (<= 350 KB, PNG-only storage; raw SVG rejected) to an existing exam question with full Undo.",
+        "description": "Teacher-only: attach a PNG STEM diagram to an existing regular exam question with full Undo.",
         "params_doc": "{exam_id?: int, exam_name?: str, question_id: int, image_data?: str, diagram_type?: str, title?: str, spec?: dict}",
     },
     "execute_plan": {
         "roles": ("admin", "teacher"),
         "reversible": True,
         "cautionary": True,
-        "description": "Execute a validated 2-5 step multi-step plan card atomically with $prev_exam linking, rollback on mid-plan error, and composite Undo.",
+        "description": "Execute a validated 2-5 step multi-step plan card atomically with $prev_exam / $prev_ce_exam linking, rollback on mid-plan error, and composite Undo.",
         "params_doc": "{title: str, steps: [{action_type: str, title: str, params: dict}]}",
     },
 }
@@ -1076,12 +1350,29 @@ PLAN_STEP_ACTION_ALLOWLIST: Tuple[str, ...] = (
     "move_questions_between_sections",
     "delete_exam_questions",
     "create_student",
+    "bulk_register_students",
     "create_teacher",
+    "reassign_teacher_exams",
+    "create_admin",
     "add_class",
+    "apply_class_preset",
     "update_school_settings",
     "toggle_online_portal",
     "approve_pending_students",
     "update_grading_scale",
+    "deactivate_exam",
+    "reactivate_exam",
+    "bulk_deactivate_or_reactivate_exams",
+    "create_ce_exam",
+    "update_ce_exam",
+    "toggle_ce_exam_active",
+    "add_ce_section",
+    "rename_ce_section",
+    "update_ce_section",
+    "toggle_ce_section_active",
+    "bulk_edit_ce_questions",
+    "approve_ce_candidates",
+    "update_ce_settings",
 )
 
 
@@ -1093,8 +1384,8 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
     if is_admin:
         routes = (
             "- Dashboard: /admin\n"
-            "- Exams Management: /admin/exams-management\n"
-            "- Create Exam: /admin/add-exam\n"
+            "- Exams Management (Oversight): /admin/exams-management\n"
+            "- Common Entrance Studio: /admin/common-entrance\n"
             "- Results: /admin/results\n"
             "- School Analytics: /admin/school-analytics\n"
             "- Live Technical Support: /admin/support\n"
@@ -1102,13 +1393,14 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "- Pending Student Approvals: /admin/pending-students\n"
             "- Students Directory: /admin/students (Add: /admin/add-student)\n"
             "- Teachers Directory: /admin/teachers (Add: /admin/add-teacher)\n"
+            "- Administrators: /admin/add-admin\n"
             "- School Settings: /admin/school-settings\n"
             "- Cloud & Online Portal Control: /admin/cloud\n"
             "- Audit Logs: /admin/audit-logs | Warning Logs: /admin/warning-logs"
             if is_online
             else "- Dashboard: /admin\n"
-            "- Exams Management: /admin/exams-management\n"
-            "- Create Exam: /admin/add_exam\n"
+            "- Exams Management (Oversight): /admin/exams-management\n"
+            "- Common Entrance Studio: /admin/common-entrance\n"
             "- Results: /admin/results\n"
             "- School Analytics: /admin/school-analytics\n"
             "- Live Technical Support: /admin/exam_technical_support\n"
@@ -1116,21 +1408,18 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "- Pending Student Approvals: /admin/pending_students\n"
             "- Students Directory: /admin/students (Add: /admin/add_student)\n"
             "- Teachers Directory: /admin/teachers (Add: /admin/add_teacher)\n"
+            "- Administrators: /admin/add_admin\n"
             "- School Settings: /admin/school-settings\n"
-            "- Common Entrance Portal: /admin/common-entrance\n"
             "- Audit Logs: /admin/logs | Warning Logs: /admin/warning_logs"
         )
-        ce_note = (
-            "- Common Entrance tables are Offline Studio only and are not hosted in Online Cloud Portal; say so politely if asked."
-            if is_online
-            else "- Common Entrance (Offline Studio Admin-only): you can inspect CE exams via list_ce_exams / get_ce_exam_summary and stage create_ce_exam, toggle_ce_exam_active, or rename_ce_section."
-        )
         rbac_rules = (
-            "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR):\n"
-            "- You have full school-wide read access and confirmed write access across exams, students, teachers, "
-            "classes, live invigilation, results, warnings, audit logs, and school settings.\n"
-            "- Always propose changes through stage_action (never pretend a database write already happened before the user clicks Confirm).\n"
-            f"{ce_note}"
+            "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR - EXECUTIVE COMMAND MODE):\n"
+            "- STRICT EXAM AUTHORING RULE: Administrators NEVER create regular class exams (`exams`) or add/edit questions inside regular class exams - Subject Teachers own regular exam authoring! "
+            "Instead, Administrators CREATE AND AUTHOR Common Entrance (`ce_exam`) exams (`create_ce_exam`, `update_ce_exam`, `add_ce_section`, `rename_ce_section`, `generate_exam_questions` for CE, `bulk_edit_ce_questions`, `attach_ce_question_diagram`, `register_ce_candidate`, `simulate_ce_admissions`, `approve_ce_candidates`, `control_ce_live_attempts`, `update_ce_settings`).\n"
+            "- REGULAR EXAM OVERSIGHT: You CAN oversee every regular school exam (start/stop, `deactivate_exam`, `reactivate_exam`, `bulk_deactivate_or_reactivate_exams`, `update_exam_settings`, `toggle_result_release`, `bulk_release_results`, `reset_student_attempt`, `delete_exam` for 0-attempt exams, `reassign_teacher_exams`, live invigilation, readiness audits, item doctor, integrity forensics, and printable papers).\n"
+            "- EXECUTIVE SCHOOL OPERATIONS: You have full school-wide executive tools including `run_school_operations_audit` (/audit-school), `get_curriculum_coverage_matrix` (/coverage), `get_principal_executive_digest` (/principal), `export_executive_report` ('principal_board_report', 'class_broadsheet', 'ce_merit_list', 'ce_exam_paper'), Term & Session Rollover plans (/new-term), co-admin management (`list_admins`, `create_admin`, `delete_admin`), teacher & student directories (`bulk_register_students`, password resets, Form Teacher assignment), class presets (`apply_class_preset`), grading scales, Online Portal controls, audit logs, and DB health/optimization.\n"
+            "- NEVER show Teacher-style suggestions (drafting regular class quizzes, report-card remarks, or parent classroom briefs). Keep every suggestion and follow-up strictly executive and Administrator-focused.\n"
+            "- Always propose database writes through stage_action or stage_plan (never pretend a database write already happened before the user clicks Confirm)."
         )
     else:
         routes = (
@@ -1189,7 +1478,7 @@ def _platform_allows(meta: Dict[str, Any], platform: str) -> bool:
 
 
 def _stage_action_schema(role: str, platform: str = "offline") -> Dict[str, Any]:
-    excluded = ("insert_questions_to_exam", "execute_plan")
+    excluded = ("insert_questions_to_exam", "insert_ce_questions", "execute_plan")
     allowed_actions = [
         name
         for name, meta in WRITE_ACTION_SCHEMAS.items()
@@ -1203,9 +1492,8 @@ def _stage_action_schema(role: str, platform: str = "offline") -> Dict[str, Any]
         "name": "stage_action",
         "description": (
             "Queue a confirmed action card for the user to approve with 1 click (NEVER executes immediately). "
-            "Use this whenever the user asks to start/stop/toggle/bulk-toggle exams, release results, create/duplicate/update/delete exams, "
-            "add/rename/update/delete/toggle sections, bulk-edit questions (remove explanations, shuffle options, strip numbering, remove duplicates), "
-            "invigilate live attempts, navigate to a page, or (admins only) manage students, teachers, classes, promotions, Common Entrance (Offline Studio), or school settings.\n"
+            "Use this whenever the user asks to perform any permitted write operation on exams, Common Entrance (for Admins), "
+            "live attempts, students, teachers, co-admins, classes, promotions, settings, or navigation.\n"
             f"Allowed action_type values and params:\n{action_hints}"
         ),
         "parameters": {
@@ -1218,7 +1506,7 @@ def _stage_action_schema(role: str, platform: str = "offline") -> Dict[str, Any]
                 },
                 "title": {
                     "type": "string",
-                    "description": "Short clear title for the confirmation card (e.g. 'Rename Section A to Math Blitz').",
+                    "description": "Short clear title for the confirmation card (e.g. 'Activate 2026 JSS 1 Common Entrance').",
                 },
                 "details": {
                     "type": "array",
@@ -1251,14 +1539,16 @@ def _stage_plan_schema(role: str, platform: str = "offline") -> Dict[str, Any]:
         "name": "stage_plan",
         "description": (
             "Stage a single unified Multi-Step Plan Card for a compound 2-to-5 step workflow "
-            "(for example: create an exam, add sections, and update duration/calculator settings in one approval). "
+            "(for Admins: e.g. create_ce_exam + add_ce_section + toggle_ce_exam_active using ce_exam_id='$prev_ce_exam', "
+            "or Term Rollover deactivating active exams + promoting classes + advancing term/session; "
+            "for Teachers: create_exam + add_exam_section + update_exam_settings using exam_id='$prev_exam'). "
             "Steps execute sequentially when the user clicks 'Run All Steps', roll back automatically if any step fails, "
-            "and support 1-click Undo All. In steps after create_exam or duplicate_exam, pass exam_id='$prev_exam' to target the newly created exam."
+            "and support 1-click Undo All."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "title": {"type": "string", "description": "Short clear plan title (e.g. 'Set up SS 2 Physics Mid-Term')."},
+                "title": {"type": "string", "description": "Short clear plan title."},
                 "summary": {"type": "string", "description": "Optional 1-line overview of what the plan achieves."},
                 "steps": {
                     "type": "array",
@@ -1272,7 +1562,10 @@ def _stage_plan_schema(role: str, platform: str = "offline") -> Dict[str, Any]:
                                 "description": "Permitted write action name for this step.",
                             },
                             "title": {"type": "string", "description": "Short step label."},
-                            "params": {"type": "object", "description": "Parameters for this step (use exam_id='$prev_exam' after create_exam)."},
+                            "params": {
+                                "type": "object",
+                                "description": "Parameters for this step (use exam_id='$prev_exam' after create_exam, or ce_exam_id='$prev_ce_exam' after create_ce_exam).",
+                            },
                         },
                         "required": ["action_type", "title", "params"],
                     },
@@ -1283,11 +1576,16 @@ def _stage_plan_schema(role: str, platform: str = "offline") -> Dict[str, Any]:
     }
 
 
-def _edit_exam_questions_schema() -> Dict[str, Any]:
+def _edit_exam_questions_schema(role: str = "teacher") -> Dict[str, Any]:
+    is_admin = role == "admin"
     return {
         "name": "edit_exam_questions",
         "description": (
-            "Delegate AI question edits, answer-key accuracy audits, KaTeX math formatting, adding explanations, "
+            "Admin-only Common Entrance question editor: audit answer keys, fix KaTeX math formatting, add explanations, "
+            "or rewrite existing questions inside a Common Entrance (ce_exam) exam ONLY (Admins never edit regular class exams; "
+            "for deterministic CE bulk edits prefer stage_action with bulk_edit_ce_questions)."
+            if is_admin
+            else "Delegate AI question edits, answer-key accuracy audits, KaTeX math formatting, adding explanations, "
             "distractor improvements, or rewriting existing questions in ANY accessible exam/section or staged import preview. "
             "(For instant deterministic bulk operations like removing explanations, shuffling options, or stripping numbering, prefer stage_action with bulk_edit_exam_questions.)"
         ),
@@ -1296,21 +1594,26 @@ def _edit_exam_questions_schema() -> Dict[str, Any]:
             "properties": {
                 "prompt": {"type": "string", "description": "Clear edit or audit instruction."},
                 "target_mode": {"type": "string", "enum": ["live", "staged"], "description": "'staged' if editing import preview, else 'live'."},
-                "exam_id": {"type": "integer", "description": "Optional target exam ID."},
+                "exam_id": {"type": "integer", "description": "Target Common Entrance exam ID (for Admin) or exam ID (for Teacher)."},
                 "section_id": {"type": "integer", "description": "Optional target section ID."},
                 "section_name": {"type": "string", "description": "Optional target section name."},
-                "exam_name": {"type": "string", "description": "Optional target exam title."},
+                "exam_name": {"type": "string", "description": "Target Common Entrance exam title (for Admin) or exam title (for Teacher)."},
             },
             "required": ["prompt"],
         },
     }
 
 
-def _generate_exam_questions_schema() -> Dict[str, Any]:
+def _generate_exam_questions_schema(role: str = "teacher") -> Dict[str, Any]:
+    is_admin = role == "admin"
     return {
         "name": "generate_exam_questions",
         "description": (
-            "Generate 1 to 25 fresh multiple-choice questions on any topic, subject, class level, or Bloom's taxonomy blueprint "
+            "Admin Common Entrance Question Generator: generate 1 to 25 fresh Common Entrance (ce_exam) multiple-choice questions "
+            "on any entrance topic (Mathematics, Quantitative Reasoning, English, Verbal Reasoning, General Paper, Science) "
+            "into a reviewable card targeting an existing or new Common Entrance (ce_exam) exam ONLY. Explanations are OFF by default."
+            if is_admin
+            else "Generate 1 to 25 fresh multiple-choice questions on any topic, subject, class level, or Bloom's taxonomy blueprint "
             "(with KaTeX formulas, options A-D, and verified answers; explanations are OFF by default unless include_explanations is true) "
             "into a reviewable card so the user can add them to an existing exam or create a new exam."
         ),
@@ -1319,46 +1622,49 @@ def _generate_exam_questions_schema() -> Dict[str, Any]:
             "properties": {
                 "topic": {"type": "string", "description": "Specific topic or curriculum unit."},
                 "count": {"type": "integer", "description": "Number of MCQs to generate (1-25, default 5)."},
-                "class_name": {"type": "string", "description": "Target class level (e.g. 'Grade 11', 'SS 2')."},
-                "subject": {"type": "string", "description": "Subject name (e.g. 'Chemistry', 'Mathematics')."},
+                "class_name": {"type": "string", "description": "Target admission class (e.g. 'JSS 1', 'Year 7') or class level."},
+                "subject": {"type": "string", "description": "Subject name (e.g. 'Mathematics', 'English')."},
                 "difficulty": {"type": "string", "enum": ["easy", "medium", "hard", "mixed"], "description": "Difficulty level."},
-                "exam_id": {"type": "integer", "description": "Optional target exam ID if user named an existing exam."},
+                "exam_id": {"type": "integer", "description": "Optional target Common Entrance ID (Admin) or exam ID (Teacher)."},
                 "section_id": {"type": "integer", "description": "Optional target section ID."},
-                "exam_name": {"type": "string", "description": "Optional target exam title."},
+                "exam_name": {"type": "string", "description": "Optional target Common Entrance title (Admin) or exam title (Teacher)."},
                 "include_explanations": {"type": "boolean", "description": "Default false. Set true ONLY if the user explicitly asked for explanations or their permanent memory requests them."},
                 "bloom_split": {
                     "type": "object",
-                    "description": "Optional Bloom's cognitive distribution map (e.g. {'Remember': 3, 'Understand': 3, 'Apply': 2, 'Analyze': 2}) for /blueprint generation.",
+                    "description": "Optional Bloom's cognitive distribution map (e.g. {'Remember': 3, 'Understand': 3, 'Apply': 2, 'Analyze': 2}).",
                 },
                 "with_passage": {
                     "type": "boolean",
-                    "description": "Set true when generating comprehension/reading-passage or case-study questions that share a single stimulus passage.",
+                    "description": "Set true when generating comprehension/reading-passage questions that share a single stimulus passage.",
                 },
-                "passage_title": {"type": "string", "description": "Optional title for the shared comprehension passage or case study."},
-                "passage_content": {"type": "string", "description": "Optional teacher-provided passage text to base all generated questions on."},
-                "instructions": {"type": "string", "description": "Optional extra instructions (e.g. WAEC style, named sections, calculations)."},
+                "passage_title": {"type": "string", "description": "Optional title for the shared comprehension passage."},
+                "passage_content": {"type": "string", "description": "Optional passage text to base all generated questions on."},
+                "instructions": {"type": "string", "description": "Optional extra instructions."},
             },
             "required": ["topic"],
         },
     }
 
 
-def _generate_parallel_exam_forms_schema() -> Dict[str, Any]:
+def _generate_parallel_exam_forms_schema(role: str = "teacher") -> Dict[str, Any]:
+    is_admin = role == "admin"
     return {
         "name": "generate_parallel_exam_forms",
         "description": (
-            "Generate an isomorphic anti-cheat sibling exam form (e.g. Form B or Form C) from an existing exam: "
+            "Admin Common Entrance Parallel Batch Generator: generate an isomorphic Batch B / Form B version of an existing Common Entrance (ce_exam) exam ONLY."
+            if is_admin
+            else "Generate an isomorphic anti-cheat sibling exam form (e.g. Form B or Form C) from an existing exam: "
             "preserves topics, section structure, difficulty, and Bloom's levels while rewriting numbers, contexts, "
             "and answer distributions into a review card targeting a brand-new sibling exam (explanations OFF by default)."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "exam_id": {"type": "integer", "description": "Source exam ID."},
-                "exam_name": {"type": "string", "description": "Source exam title if exam_id is unknown."},
-                "form_label": {"type": "string", "description": "Sibling label such as 'Form B' or 'Form C' (default 'Form B')."},
-                "count": {"type": "integer", "description": "Optional number of questions to generate (1-25; defaults to source exam question count capped at 25)."},
-                "include_explanations": {"type": "boolean", "description": "Default false unless user explicitly requested explanations or Permanent Memory requests them."},
+                "exam_id": {"type": "integer", "description": "Source CE exam ID (Admin) or exam ID (Teacher)."},
+                "exam_name": {"type": "string", "description": "Source CE exam title (Admin) or exam title (Teacher)."},
+                "form_label": {"type": "string", "description": "Sibling label such as 'Batch B' or 'Form B' (default 'Form B')."},
+                "count": {"type": "integer", "description": "Optional number of questions to generate (1-25)."},
+                "include_explanations": {"type": "boolean", "description": "Default false unless user explicitly requested explanations."},
             },
         },
     }
@@ -1423,9 +1729,12 @@ def build_gemini_tool_declarations(role: str, platform: str = "offline") -> List
             })
     decls.append(_stage_action_schema(role, platform=platform))
     decls.append(_stage_plan_schema(role, platform=platform))
-    decls.append(_edit_exam_questions_schema())
-    decls.append(_generate_exam_questions_schema())
-    decls.append(_generate_parallel_exam_forms_schema())
+    decls.append(_edit_exam_questions_schema(role))
+    decls.append(_generate_exam_questions_schema(role))
+    if role != "admin":
+        decls.append(_generate_parallel_exam_forms_schema(role))
+    else:
+        decls.append(_generate_parallel_exam_forms_schema("admin"))
     decls.append(_finish_response_schema())
     return decls
 
@@ -1481,6 +1790,34 @@ _ADMIN_ONLY_FOLLOWUP_RE = re.compile(
     r"school\s+settings|online\s+portal|deactivate\s+exams?|reset\s+(?:student\s+)?attempts?|delete\s+class(?:es)?)\b",
     re.IGNORECASE,
 )
+_ADMIN_CE_MENTION_RE = re.compile(
+    r"\b(?:common\s+entrance|entrance\s+exams?|ce_exams?|ce\s+exams?|ce\s+sections?|ce\s+questions?|ce\s+candidates?|admissions?|cutoff|merit\s+list)\b|(?:^|\s)/ce(?:-questions)?\b",
+    re.IGNORECASE,
+)
+_ADMIN_TEACHER_STYLE_FOLLOWUP_RE = re.compile(
+    r"\b(?:report[- ]card\s+remarks?|draft\s+(?:class\s+|report\s+)?remarks?|parent\s+(?:progress|whatsapp)\s+briefs?|"
+    r"remedial\s+practice\s+exam|reteach\s+sheet|remediation\s+(?:plan|quiz)|parallel\s+form\s+b|"
+    r"my\s+classes|my\s+active\s+exams|show\s+my\s+exams|my\s+exams)\b|(?:^|\s)/(?:remarks|remediate|brief-parent|blueprint|forms)\b",
+    re.IGNORECASE,
+)
+_ADMIN_REGULAR_AUTHORING_RE = re.compile(
+    r"\b(?:generate|draft|write|add|create|insert|make|duplicate|clone)\b[^.!?\n]{0,45}\b(?:questions?|mcqs?|quiz(?:zes)?|exams?|sections?)\b",
+    re.IGNORECASE,
+)
+
+
+def is_admin_forbidden_suggestion(label: str, prompt: str = "") -> bool:
+    """Return True if a starter or follow-up leaks Teacher-only classroom/regular-exam authoring to an Administrator."""
+    combined = f"{label or ''} {prompt or ''}".strip()
+    if not combined:
+        return False
+    if _ADMIN_TEACHER_STYLE_FOLLOWUP_RE.search(combined):
+        return True
+    if _ADMIN_REGULAR_AUTHORING_RE.search(combined) and not _ADMIN_CE_MENTION_RE.search(combined):
+        return True
+    return False
+
+
 _VENDOR_CLEAN_RE = re.compile(
     r"\b(?:NVIDIA(?:\s*NIM)?|Google\s+Gemini|Gemini(?:\s+\d[\d.]*)?|OpenRouter|Groq|OpenAI|Meta\s+Llama|Nemotron)\b",
     re.IGNORECASE,
@@ -1516,15 +1853,15 @@ _ANAPHORIC_EXAM_RE = re.compile(
     re.IGNORECASE,
 )
 _EXPLICIT_NEW_EXAM_RE = re.compile(
-    r"\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+exam\b|\bto\s+(?:a\s+)?new\s+exam\b",
+    r"\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\b|\bto\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\b",
     re.IGNORECASE,
 )
 _NEW_EXAM_NAME_RE = re.compile(
-    r"\b(?:create|make|start)\s+(?:a\s+)?new\s+exam\s+(?:called|named|titled)\s+['\"]?([^'\",.!?\n]{2,80})",
+    r"\b(?:create|make|start)\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\s+(?:called|named|titled)\s+['\"]?([^'\",.!?\n]{2,80})",
     re.IGNORECASE,
 )
 _HISTORY_CREATED_EXAM_RE = re.compile(
-    r"Created\s+(?:exam\s+)?['\"]([^'\"]{2,90})['\"](?:[^\n]{0,40}\(ID\s*#?(\d+))?",
+    r"Created\s+(?:Common\s+Entrance\s+)?(?:exam\s+)?['\"]([^'\"]{2,90})['\"](?:[^\n]{0,40}\(ID\s*#?(\d+))?",
     re.IGNORECASE,
 )
 _HISTORY_DUPLICATED_EXAM_RE = re.compile(
@@ -1678,6 +2015,8 @@ def normalize_followups_v2(
     cq = _clean_followup_label(closing_question, max_len=180)
     if cq and not is_admin and _ADMIN_ONLY_FOLLOWUP_RE.search(cq):
         cq = ""
+    if cq and is_admin and is_admin_forbidden_suggestion(cq, cq):
+        cq = ""
     if cq and teacher_cannot_promote and _PROMOTE_FOLLOWUP_RE.search(cq):
         cq = ""
 
@@ -1719,6 +2058,8 @@ def normalize_followups_v2(
             return
         if not is_admin and (_ADMIN_ONLY_FOLLOWUP_RE.search(lbl) or _ADMIN_ONLY_FOLLOWUP_RE.search(prm)):
             return
+        if is_admin and is_admin_forbidden_suggestion(lbl, prm):
+            return
         if teacher_cannot_promote and (_PROMOTE_FOLLOWUP_RE.search(lbl) or _PROMOTE_FOLLOWUP_RE.search(prm)):
             return
         if mem_forbids_exp and re.search(r"\badd\s+(?:brief\s+)?explanations?\b", f"{lbl} {prm}", re.IGNORECASE):
@@ -1746,7 +2087,6 @@ def normalize_followups_v2(
     # Mode B: explicit yes_no or 1 closing question with <= 1 follow-up
     if mode_in == "yes_no" or (mode_in == "" and cq and len(parsed) <= 1):
         if cq:
-            # Trim multi-choice ", or ..." clause into a crisp single Yes/No offer
             or_m = re.search(r"(?:,\s*or\s+|\s+or\s+(?:would\s+you|help\s+with|check|show|view|try)\b)", cq, re.IGNORECASE)
             if or_m:
                 trimmed = cq[: or_m.start()].rstrip(" ,;:-")
@@ -1790,101 +2130,131 @@ def normalize_followups_v2(
         first_ex = prof["accessible_exams"][0]
         if isinstance(first_ex, dict):
             active_exam = str(first_ex.get("name") or "").strip()
+
+    active_ce_exam = str(ws.get("active_ce_exam_name") or "").strip()
+    if not active_ce_exam and isinstance(prof.get("accessible_ce_exams"), list) and prof["accessible_ce_exams"]:
+        first_ce = prof["accessible_ce_exams"][0]
+        if isinstance(first_ce, dict):
+            active_ce_exam = str(first_ce.get("name") or "").strip()
+
     subjects = [str(s).strip() for s in (prof.get("subjects") or []) if str(s or "").strip()]
     first_subj = subjects[0] if subjects else ""
 
     fallback_items: List[Tuple[str, str]] = []
-    if hint == "upload":
-        if active_exam:
+    if is_admin:
+        if "simulate_ce_admissions" in tools_used or "list_ce_exams" in tools_used or "get_ce_exam_summary" in tools_used or hint in ("upload", "generated"):
+            ce_ref = active_ce_exam or "Common Entrance"
             fallback_items = [
-                ("Check answers for accuracy", f"Audit and check all answers for accuracy in {active_exam}"),
-                ("Add brief explanations", f"Add brief explanations to all questions in {active_exam}"),
-                ("Run readiness check", f"Run a pre-exam readiness check on {active_exam}"),
+                ("Simulate admission cutoff", f"Simulate a 60% vs 70% Common Entrance admission cutoff for {ce_ref}"),
+                ("Print CE merit list", f"Export a printable Common Entrance merit list for {ce_ref}"),
+                ("Approve qualified CE candidates", f"Approve pending Common Entrance candidates who passed {ce_ref}"),
+            ]
+        elif "run_school_operations_audit" in tools_used or "get_curriculum_coverage_matrix" in tools_used:
+            fallback_items = [
+                ("Check teacher workload", "Show teacher workload and assigned classes across the school"),
+                ("Print Principal Board Report", "Export a printable Principal executive board report"),
+                ("Review pending approvals", "Show all pending student approvals"),
+            ]
+        elif "get_live_attempts" in tools_used or "get_warning_logs" in tools_used:
+            fallback_items = [
+                ("Run integrity forensics", f"Run exam integrity forensics on {active_exam}" if active_exam else "Show recent integrity warnings"),
+                ("Check live CE attempts", "List Common Entrance candidates currently in progress"),
+            ]
+        elif "get_exam_results_summary" in tools_used or "get_exam_item_difficulty" in tools_used or "get_exam_item_doctor" in tools_used:
+            fallback_items = [
+                ("Run integrity forensics", f"Run exam integrity forensics on {active_exam}" if active_exam else "Compare performance across all classes"),
+                ("Print class broadsheet", "Export a printable class master broadsheet for SS 1"),
+                ("Release pending results", "Show exams with unreleased results ready for release"),
+            ]
+        elif "web_search" in tools_used or "read_webpage" in tools_used:
+            fallback_items = [
+                ("Draft 5 CE questions from this", "Generate 5 Common Entrance multiple-choice questions based on this topic"),
+                ("Run school operations audit", "Run a 360-degree school operations and readiness audit"),
             ]
         else:
             fallback_items = [
-                ("Check answers for accuracy", "Audit and check all answers for accuracy"),
-                ("Add brief explanations", "Add brief explanations to these questions"),
+                ("Run school operations audit", "Run a 360-degree school operations and readiness audit"),
+                ("Review pending approvals", "Show all pending student registrations and Common Entrance approvals"),
+                ("Common Entrance studio", "List all Common Entrance exams and candidate pass rates"),
+                ("Teacher coverage matrix", "Analyze class and teacher curriculum coverage across the school"),
             ]
-    elif hint == "generated":
-        fallback_items = [
-            ("Make these questions harder", f"Make the questions in {active_exam} harder" if active_exam else "Make these questions harder"),
-            ("Generate 5 more questions", f"Generate 5 more questions for {active_exam}" if active_exam else "Generate 5 more questions on this topic"),
-        ]
-    elif denied_attempts or hint == "rbac_refusal":
-        fallback_items = [
-            (f"Check readiness of {active_exam}" if active_exam else "Show my exams and status", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Show my exams and status"),
-            ("Find at-risk students", "Which students in my classes are currently at risk?"),
-        ]
-    elif actions_staged & {"bulk_toggle_exams", "toggle_exam_active", "create_exam", "duplicate_exam"}:
-        fallback_items = [
-            (f"Generate 10 questions for {active_exam}" if active_exam else "Run pre-exam readiness check", f"Generate 10 multiple-choice questions for {active_exam}" if active_exam else "Run a pre-exam readiness check"),
-            (f"Check readiness of {active_exam}" if active_exam else "Check live exam attempts", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Check live exam attempts"),
-        ]
-    elif actions_staged & {"pause_or_resume_attempt", "extend_attempt_time", "reset_attempt_warnings", "approve_resume_request", "force_submit_attempt"}:
-        fallback_items = [
-            ("Check remaining live attempts", "How many students are still taking exams right now?"),
-            ("Show integrity warnings", "Show recent integrity warnings across live exams"),
-        ]
-    elif "get_live_attempts" in tools_used or "get_warning_logs" in tools_used:
-        fallback_items = [
-            ("Run integrity forensics", f"Run integrity and collusion forensics on {active_exam}" if active_exam else "Show recent integrity warnings"),
-            ("Check my active exams", "Show my active exams and student counts"),
-        ]
-    elif "get_exam_integrity_forensics" in tools_used:
-        fallback_items = [
-            ("Run Item & Distractor Doctor", f"Run the item and distractor doctor on {active_exam}" if active_exam else "Run the item and distractor doctor on this exam"),
-            ("Build a parallel Form B", f"Generate a parallel Form B anti-cheat version of {active_exam}" if active_exam else "Generate a parallel Form B version of this exam"),
-        ]
-    elif "get_class_remediation_plan" in tools_used:
-        fallback_items = [
-            ("Create remedial practice exam", f"Generate a 10-question remedial practice exam for the weakest topics in {active_exam}" if active_exam else "Generate 10 remedial practice questions for struggling topics"),
-            ("Draft parent progress briefs", f"Draft concise parent WhatsApp progress briefs for {active_exam}" if active_exam else "Draft concise parent progress briefs for at-risk students"),
-        ]
-    elif "get_exam_item_doctor" in tools_used:
-        fallback_items = [
-            ("Fix weak distractors", f"Fix weak distractors in {active_exam}" if active_exam else "Fix weak distractors in this exam"),
-            ("Build class remediation plan", f"Build a class remediation plan for {active_exam}" if active_exam else "Generate 5 remediation questions for struggling topics"),
-        ]
-    elif "get_exam_item_difficulty" in tools_used or "get_exam_results_summary" in tools_used:
-        fallback_items = [
-            ("Run Item & Distractor Doctor", f"Run the item and distractor doctor on {active_exam}" if active_exam else "Find at-risk students"),
-            ("Draft report-card remarks", f"Draft report-card remarks for {active_exam}" if active_exam else "Compare class performance"),
-        ]
-    elif "get_exam_readiness_audit" in tools_used:
-        fallback_items = [
-            ("Audit answer keys", f"Audit and check all answers for accuracy in {active_exam}" if active_exam else "Audit answer keys for this exam"),
-            ("Prepare printable exam paper", f"Prepare a printable exam paper and marking scheme for {active_exam}" if active_exam else "Generate 5 practice questions on this topic"),
-        ]
-    elif "get_daily_briefing" in tools_used or "get_school_overview" in tools_used:
-        fallback_items = (
-            [
-                ("Review pending approvals", "Show all pending student approvals"),
-                ("Find at-risk students", "Which students are currently at risk across the school?"),
+    else:
+        if hint == "upload":
+            if active_exam:
+                fallback_items = [
+                    ("Check answers for accuracy", f"Audit and check all answers for accuracy in {active_exam}"),
+                    ("Add brief explanations", f"Add brief explanations to all questions in {active_exam}"),
+                    ("Run readiness check", f"Run a pre-exam readiness check on {active_exam}"),
+                ]
+            else:
+                fallback_items = [
+                    ("Check answers for accuracy", "Audit and check all answers for accuracy"),
+                    ("Add brief explanations", "Add brief explanations to these questions"),
+                ]
+        elif hint == "generated":
+            fallback_items = [
+                ("Make these questions harder", f"Make the questions in {active_exam} harder" if active_exam else "Make these questions harder"),
+                ("Generate 5 more questions", f"Generate 5 more questions for {active_exam}" if active_exam else "Generate 5 more questions on this topic"),
             ]
-            if is_admin
-            else [
+        elif denied_attempts or hint == "rbac_refusal":
+            fallback_items = [
+                (f"Check readiness of {active_exam}" if active_exam else "Show my exams and status", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Show my exams and status"),
+                ("Find at-risk students", "Which students in my classes are currently at risk?"),
+            ]
+        elif actions_staged & {"bulk_toggle_exams", "toggle_exam_active", "create_exam", "duplicate_exam"}:
+            fallback_items = [
+                (f"Generate 10 questions for {active_exam}" if active_exam else "Run pre-exam readiness check", f"Generate 10 multiple-choice questions for {active_exam}" if active_exam else "Run a pre-exam readiness check"),
+                (f"Check readiness of {active_exam}" if active_exam else "Check live exam attempts", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Check live exam attempts"),
+            ]
+        elif actions_staged & {"pause_or_resume_attempt", "extend_attempt_time", "reset_attempt_warnings", "approve_resume_request", "force_submit_attempt"}:
+            fallback_items = [
+                ("Check remaining live attempts", "How many students are still taking exams right now?"),
+                ("Show integrity warnings", "Show recent integrity warnings across live exams"),
+            ]
+        elif "get_live_attempts" in tools_used or "get_warning_logs" in tools_used:
+            fallback_items = [
+                ("Run integrity forensics", f"Run integrity and collusion forensics on {active_exam}" if active_exam else "Show recent integrity warnings"),
+                ("Check my active exams", "Show my active exams and student counts"),
+            ]
+        elif "get_exam_integrity_forensics" in tools_used:
+            fallback_items = [
+                ("Run Item & Distractor Doctor", f"Run the item and distractor doctor on {active_exam}" if active_exam else "Run the item and distractor doctor on this exam"),
+                ("Build a parallel Form B", f"Generate a parallel Form B anti-cheat version of {active_exam}" if active_exam else "Generate a parallel Form B version of this exam"),
+            ]
+        elif "get_class_remediation_plan" in tools_used:
+            fallback_items = [
+                ("Create remedial practice exam", f"Generate a 10-question remedial practice exam for the weakest topics in {active_exam}" if active_exam else "Generate 10 remedial practice questions for struggling topics"),
+                ("Draft parent progress briefs", f"Draft concise parent WhatsApp progress briefs for {active_exam}" if active_exam else "Draft concise parent progress briefs for at-risk students"),
+            ]
+        elif "get_exam_item_doctor" in tools_used:
+            fallback_items = [
+                ("Fix weak distractors", f"Fix weak distractors in {active_exam}" if active_exam else "Fix weak distractors in this exam"),
+                ("Build class remediation plan", f"Build a class remediation plan for {active_exam}" if active_exam else "Generate 5 remediation questions for struggling topics"),
+            ]
+        elif "get_exam_item_difficulty" in tools_used or "get_exam_results_summary" in tools_used:
+            fallback_items = [
+                ("Run Item & Distractor Doctor", f"Run the item and distractor doctor on {active_exam}" if active_exam else "Find at-risk students"),
+                ("Draft report-card remarks", f"Draft report-card remarks for {active_exam}" if active_exam else "Compare class performance"),
+            ]
+        elif "get_exam_readiness_audit" in tools_used:
+            fallback_items = [
+                ("Audit answer keys", f"Audit and check all answers for accuracy in {active_exam}" if active_exam else "Audit answer keys for this exam"),
+                ("Prepare printable exam paper", f"Prepare a printable exam paper and marking scheme for {active_exam}" if active_exam else "Generate 5 practice questions on this topic"),
+            ]
+        elif "get_daily_briefing" in tools_used or "get_school_overview" in tools_used:
+            fallback_items = [
                 ("Find at-risk students", "Which students in my classes are currently at risk?"),
                 (f"Audit {active_exam}" if active_exam else "Create a new exam", f"Run a pre-exam readiness check on {active_exam}" if active_exam else "Create a new exam"),
             ]
-        )
-    elif "get_at_risk_students" in tools_used or "get_student_progression" in tools_used:
-        fallback_items = [
-            ("Draft parent progress briefs", "Draft concise parent WhatsApp progress briefs for these struggling students"),
-            ("Generate 5 revision questions", f"Generate 5 targeted revision questions for {active_exam}" if active_exam else "Generate 5 targeted revision questions"),
-        ]
-    elif "web_search" in tools_used or "read_webpage" in tools_used:
-        fallback_items = [
-            ("Generate 5 MCQs from this", f"Generate 5 original multiple-choice questions based on this topic for {active_exam}" if active_exam else "Generate 5 original multiple-choice questions based on this topic"),
-            ("Summarize teaching points", "Summarize the key classroom teaching points and common misconceptions from these sources"),
-        ]
-    else:
-        # Conversational / general / capability turns always get crisp, concrete next-step continuations!
-        if is_admin:
+        elif "get_at_risk_students" in tools_used or "get_student_progression" in tools_used:
             fallback_items = [
-                ("Give me today's briefing", "Give me my daily school briefing"),
-                ("Review pending approvals", "Show all pending student approvals"),
-                ("Compare class averages", "Compare exam performance across all classes"),
+                ("Draft parent progress briefs", "Draft concise parent WhatsApp progress briefs for these struggling students"),
+                ("Generate 5 revision questions", f"Generate 5 targeted revision questions for {active_exam}" if active_exam else "Generate 5 targeted revision questions"),
+            ]
+        elif "web_search" in tools_used or "read_webpage" in tools_used:
+            fallback_items = [
+                ("Generate 5 MCQs from this", f"Generate 5 original multiple-choice questions based on this topic for {active_exam}" if active_exam else "Generate 5 original multiple-choice questions based on this topic"),
+                ("Summarize teaching points", "Summarize the key classroom teaching points and common misconceptions from these sources"),
             ]
         else:
             if active_exam:
@@ -2299,6 +2669,82 @@ def detect_teacher_admin_only_request(message: str) -> Optional[str]:
                 "As a Teacher, I can help you with your assigned classes and exams (for example: activating or pausing your exams, "
                 "running pre-exam readiness checks, finding at-risk students, generating multiple-choice questions, or checking live attempts)."
             )
+    return None
+
+
+_ADMIN_OVERSIGHT_VERB_RE = re.compile(
+    r"\b(?:deactivate|reactivate|start|stop|activate|toggle|release|withhold|hide|reset|delete|remove|reassign|"
+    r"pause|resume|extend|force[- ]?submit|audit|readiness|forensics|doctor|broadsheet|export|print|duration|timer|calculator|settings|overview|results|analytics|summary|status)\b",
+    re.IGNORECASE,
+)
+_ADMIN_CREATE_REG_EXAM_RE = re.compile(
+    r"\b(?:create|add|make|set\s+up|build|clone|duplicate)\s+"
+    r"(?:a\s+|an\s+)?(?:new\s+)?(?:regular\s+|class\s+|subject\s+|midterm\s+|term\s+|mock\s+|ss\s*\d\s+|jss\s*\d\s+|grade\s*\d+\s+|year\s*\d+\s+)?"
+    r"(?:[a-z0-9'-]{1,24}\s+){0,7}(?:exam(?:ination)?|quiz|test)\b",
+    re.IGNORECASE,
+)
+_ADMIN_AUTHOR_QUESTIONS_RE = re.compile(
+    r"\b(?:add|insert|generate|draft|write|put|import|edit|rewrite|remove\s+explanations|shuffle\s+options)\b[^.!?\n]{0,55}\b(?:questions?|mcqs?)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_admin_regular_exam_authoring_request(
+    message: str,
+    accessible_regular_exams: Optional[Sequence[Dict[str, Any]]] = None,
+    accessible_ce_exams: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Optional[str]:
+    """
+    Enforce CogniTara's strict governance boundary for School Administrators:
+      - Subject Teachers create regular class exams (`exams`) and author regular exam questions.
+      - Administrators create and author Common Entrance (`ce_exam`) exams ONLY, while overseeing regular exams.
+    Returns a constructive explanation when an Admin explicitly asks to create a regular class exam or add/edit
+    questions inside an existing regular Teacher exam; returns None for Common Entrance or regular exam oversight.
+    """
+    clean = str(message or "").strip()
+    if not clean:
+        return None
+    if _HOWTO_QUESTION_RE.search(clean):
+        return None
+    if _ADMIN_CE_MENTION_RE.search(clean):
+        return None
+
+    low = clean.lower()
+    ce_names = [
+        str(e.get("name") or "").strip().lower()
+        for e in (accessible_ce_exams or [])
+        if isinstance(e, dict) and str(e.get("name") or "").strip()
+    ]
+    if any(cn and len(cn) >= 3 and cn in low for cn in ce_names):
+        return None
+
+    reg_names = [
+        str(e.get("name") or "").strip()
+        for e in (accessible_regular_exams or [])
+        if isinstance(e, dict) and str(e.get("name") or "").strip()
+    ]
+    matched_reg = next((rn for rn in reg_names if len(rn) >= 3 and rn.lower() in low), None)
+
+    has_question_authoring = bool(_ADMIN_AUTHOR_QUESTIONS_RE.search(clean))
+    if has_question_authoring and matched_reg:
+        return (
+            f"In CogniTara, **Administrators cannot add or modify questions in regular class examinations** like **{matched_reg}** - "
+            "**Subject Teachers** author and edit regular class exams.\n\n"
+            "As a **School Administrator**, **Common Entrance** is your dedicated exam authoring studio: I can create a Common Entrance exam, "
+            f"generate or import Common Entrance questions, or help you **oversee** **{matched_reg}** (start/stop, deactivate, adjust duration/settings, "
+            "release results, reassign its teacher, or run readiness and integrity audits)."
+        )
+
+    if not has_question_authoring and _ADMIN_OVERSIGHT_VERB_RE.search(clean):
+        return None
+
+    if _ADMIN_CREATE_REG_EXAM_RE.search(clean) and not re.search(r"\b(?:admin|teacher|student|candidate|class\s+level)\b", clean, re.IGNORECASE):
+        return (
+            "In CogniTara, **Administrators do not create regular class examinations** - **Subject Teachers** create and author regular subject exams for their classes.\n\n"
+            "As a **School Administrator**, you create and author **Common Entrance** examinations. Tell me if you want me to **create a Common Entrance exam** instead, "
+            "or check/assign the **Subject Teacher** for that class."
+        )
+
     return None
 
 

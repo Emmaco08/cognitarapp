@@ -33,6 +33,16 @@ export async function POST(
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+  if (session.role === "admin") {
+    return NextResponse.json(
+      {
+        ok: false,
+        message:
+          "Administrators cannot modify regular exam questions. Subject teachers manage regular exam questions; Administrators manage Common Entrance questions.",
+      },
+      { status: 403 }
+    );
+  }
 
   const { examId } = await context.params;
   const examLocalId = Number(examId);

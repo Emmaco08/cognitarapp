@@ -1,6 +1,6 @@
 import zlib from "node:zlib";
 import { getSql } from "./db";
-import { ensurePortalAuthoringSchema, ensurePortalCopilotSchema } from "./portal-schema";
+import { ensurePortalAuthoringSchema, ensurePortalCeSchema, ensurePortalCopilotSchema } from "./portal-schema";
 import {
   mergeCopilotRecordsLww,
   normalizeCategory,
@@ -140,6 +140,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
   }
 
   await ensurePortalAuthoringSchema();
+  await ensurePortalCeSchema();
   const SQL = await loadSqlJs();
   const db = new SQL.Database(new Uint8Array(sqliteBuf));
   const sql = getSql();
@@ -870,6 +871,303 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       // Non-fatal: older Desktop databases without Copilot memory tables still sync cleanly
     }
 
+    // 8. Common Entrance (`ce_*` -> `portal_ce_*`) bidirectional sync
+    try {
+      const ceSetRows = querySqliteTable(db, "SELECT * FROM ce_settings WHERE id = 1 LIMIT 1");
+      if (ceSetRows.length > 0) {
+        const cs = ceSetRows[0];
+        await sql`
+          INSERT INTO portal_ce_settings (
+            school_id, portal_title, institution_name, portal_logo, admission_session, admission_batch,
+            registration_open, direct_submit, result_visibility, default_passing_score,
+            pending_message, approved_message, rejected_message, anti_cheating_profile, updated_at
+          ) VALUES (
+            ${schoolId}::uuid,
+            ${String(cs.portal_title || "Entrance Examination Portal").slice(0, 160)},
+            ${String(cs.institution_name || sRow.school_name || "CogniTara School").slice(0, 160)},
+            ${String(cs.portal_logo || "").slice(0, 240)},
+            ${String(cs.admission_session || "2026/2027").slice(0, 40)},
+            ${String(cs.admission_batch || "Batch A").slice(0, 60)},
+            ${Boolean(Number(cs.registration_open ?? 1))},
+            ${Boolean(Number(cs.direct_submit ?? 0))},
+            ${String(cs.result_visibility || "hidden").slice(0, 40)},
+            ${Math.max(1, Math.min(100, Number(cs.default_passing_score || 50)))},
+            ${String(cs.pending_message || "").slice(0, 300)},
+            ${String(cs.approved_message || "").slice(0, 300)},
+            ${String(cs.rejected_message || "").slice(0, 300)},
+            ${String(cs.anti_cheating_profile || "medium").slice(0, 30)},
+            NOW()
+          )
+          ON CONFLICT (school_id) DO UPDATE SET
+            portal_title = EXCLUDED.portal_title,
+            institution_name = EXCLUDED.institution_name,
+            admission_session = EXCLUDED.admission_session,
+            admission_batch = EXCLUDED.admission_batch,
+            registration_open = EXCLUDED.registration_open,
+            direct_submit = EXCLUDED.direct_submit,
+            result_visibility = EXCLUDED.result_visibility,
+            default_passing_score = EXCLUDED.default_passing_score,
+            pending_message = EXCLUDED.pending_message,
+            approved_message = EXCLUDED.approved_message,
+            rejected_message = EXCLUDED.rejected_message,
+            anti_cheating_profile = EXCLUDED.anti_cheating_profile,
+            updated_at = NOW()
+        `;
+      }
+
+      const ceExams = querySqliteTable(db, "SELECT * FROM ce_exams")
+        .filter((e) => Number(e.id) > 0 && e.name)
+        .map((e) => ({
+          local_id: Number(e.id),
+          name: String(e.name).trim().slice(0, 160),
+          description: String(e.description || "").slice(0, 400),
+          target_class: String(e.target_class || "JSS 1").trim().slice(0, 60),
+          duration: Math.max(5, Math.min(360, Number(e.duration || 60))),
+          passing_score: Math.max(1, Math.min(100, Number(e.passing_score || 50))),
+          total_questions_to_show: Math.max(1, Math.min(500, Number(e.total_questions_to_show || 100))),
+          active: Boolean(Number(e.active ?? 1)),
+          calculator_type: String(e.calculator_type || "none").slice(0, 20),
+          max_warnings: Math.max(1, Math.min(20, Number(e.max_warnings || 5))),
+          results_released: Boolean(Number(e.results_released ?? 0)),
+          anti_cheating_profile: String(e.anti_cheating_profile || "inherit").slice(0, 30),
+        }));
+      await sql`DELETE FROM portal_ce_exams WHERE school_id = ${schoolId}::uuid AND created_online = FALSE`;
+      if (ceExams.length) {
+        await sql`
+          INSERT INTO portal_ce_exams (
+            school_id, local_id, name, description, target_class, duration, passing_score,
+            total_questions_to_show, active, calculator_type, max_warnings, results_released,
+            anti_cheating_profile, created_online, updated_at
+          )
+          SELECT
+            ${schoolId}::uuid, x.local_id, x.name, x.description, x.target_class, x.duration, x.passing_score,
+            x.total_questions_to_show, x.active, x.calculator_type, x.max_warnings, x.results_released,
+            x.anti_cheating_profile, FALSE, NOW()
+          FROM jsonb_to_recordset(${JSON.stringify(ceExams)}::jsonb)
+            AS x(
+              local_id int, name text, description text, target_class text, duration int, passing_score int,
+              total_questions_to_show int, active boolean, calculator_type text, max_warnings int,
+              results_released boolean, anti_cheating_profile text
+            )
+          ON CONFLICT (school_id, local_id) DO UPDATE SET
+            name = EXCLUDED.name,
+            description = EXCLUDED.description,
+            target_class = EXCLUDED.target_class,
+            duration = EXCLUDED.duration,
+            passing_score = EXCLUDED.passing_score,
+            total_questions_to_show = EXCLUDED.total_questions_to_show,
+            active = EXCLUDED.active,
+            calculator_type = EXCLUDED.calculator_type,
+            max_warnings = EXCLUDED.max_warnings,
+            results_released = EXCLUDED.results_released,
+            anti_cheating_profile = EXCLUDED.anti_cheating_profile,
+            created_online = FALSE,
+            updated_at = NOW()
+        `;
+      }
+
+      const ceSecs = querySqliteTable(db, "SELECT * FROM ce_sections")
+        .filter((s) => Number(s.id) > 0 && Number(s.exam_id) > 0)
+        .map((s) => ({
+          local_id: Number(s.id),
+          exam_local_id: Number(s.exam_id),
+          section_name: String(s.section_name || "Section A").slice(0, 120),
+          section_order: Number(s.section_order || 1),
+          questions_to_show: Math.max(0, Number(s.questions_to_show || 0)),
+          randomize: Boolean(Number(s.randomize ?? 1)),
+          active: Boolean(Number(s.active ?? 1)),
+        }));
+      await sql`DELETE FROM portal_ce_sections WHERE school_id = ${schoolId}::uuid AND created_online = FALSE`;
+      if (ceSecs.length) {
+        await sql`
+          INSERT INTO portal_ce_sections (
+            school_id, local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active, created_online, updated_at
+          )
+          SELECT ${schoolId}::uuid, x.local_id, x.exam_local_id, x.section_name, x.section_order, x.questions_to_show, x.randomize, x.active, FALSE, NOW()
+          FROM jsonb_to_recordset(${JSON.stringify(ceSecs)}::jsonb)
+            AS x(local_id int, exam_local_id int, section_name text, section_order int, questions_to_show int, randomize boolean, active boolean)
+          ON CONFLICT (school_id, local_id) DO UPDATE SET
+            exam_local_id = EXCLUDED.exam_local_id,
+            section_name = EXCLUDED.section_name,
+            section_order = EXCLUDED.section_order,
+            questions_to_show = EXCLUDED.questions_to_show,
+            randomize = EXCLUDED.randomize,
+            active = EXCLUDED.active,
+            created_online = FALSE,
+            updated_at = NOW()
+        `;
+      }
+
+      const ceGroups = querySqliteTable(db, "SELECT * FROM ce_question_groups")
+        .filter((g) => Number(g.id) > 0 && Number(g.exam_id) > 0)
+        .map((g) => ({
+          local_id: Number(g.id),
+          exam_local_id: Number(g.exam_id),
+          section_local_id: g.section_id ? Number(g.section_id) : null,
+          group_name: String(g.group_name || "Passage").slice(0, 160),
+          group_type: String(g.group_type || "comprehension").slice(0, 40),
+          group_content: String(g.group_content || "").slice(0, 12000),
+          display_order: Number(g.display_order || 0),
+        }));
+      await sql`DELETE FROM portal_ce_question_groups WHERE school_id = ${schoolId}::uuid AND created_online = FALSE`;
+      if (ceGroups.length) {
+        await sql`
+          INSERT INTO portal_ce_question_groups (
+            school_id, local_id, exam_local_id, section_local_id, group_name, group_type, group_content, display_order, created_online, updated_at
+          )
+          SELECT ${schoolId}::uuid, x.local_id, x.exam_local_id, x.section_local_id, x.group_name, x.group_type, x.group_content, x.display_order, FALSE, NOW()
+          FROM jsonb_to_recordset(${JSON.stringify(ceGroups)}::jsonb)
+            AS x(local_id int, exam_local_id int, section_local_id int, group_name text, group_type text, group_content text, display_order int)
+          ON CONFLICT (school_id, local_id) DO UPDATE SET
+            group_name = EXCLUDED.group_name,
+            group_type = EXCLUDED.group_type,
+            group_content = EXCLUDED.group_content,
+            display_order = EXCLUDED.display_order,
+            created_online = FALSE,
+            updated_at = NOW()
+        `;
+      }
+
+      const ceQs = querySqliteTable(db, "SELECT * FROM ce_questions")
+        .filter((q) => Number(q.id) > 0 && Number(q.exam_id) > 0 && q.question)
+        .map((q) => ({
+          local_id: Number(q.id),
+          exam_local_id: Number(q.exam_id),
+          section_local_id: q.section_id ? Number(q.section_id) : null,
+          group_local_id: q.group_id ? Number(q.group_id) : null,
+          question: String(q.question || "").slice(0, 4000),
+          option1: String(q.option1 || "").slice(0, 1000),
+          option2: String(q.option2 || "").slice(0, 1000),
+          option3: String(q.option3 || "").slice(0, 1000),
+          option4: String(q.option4 || "").slice(0, 1000),
+          answer: String(q.answer || "").slice(0, 1000),
+          explanation: String(q.explanation || "").slice(0, 2000),
+          image_data: String(q.image_data || (String(q.image || "").startsWith("data:image/") ? q.image : "") || "").slice(0, 480000),
+          mandatory: Boolean(Number(q.mandatory ?? 0)),
+          points: Math.max(1, Number(q.points || 1)),
+          display_order: Number(q.display_order || 0),
+        }));
+      await sql`DELETE FROM portal_ce_questions WHERE school_id = ${schoolId}::uuid AND created_online = FALSE`;
+      for (const batch of chunkArray(ceQs, 250)) {
+        await sql`
+          INSERT INTO portal_ce_questions (
+            school_id, local_id, exam_local_id, section_local_id, group_local_id, question,
+            option1, option2, option3, option4, answer, explanation, image_data,
+            mandatory, points, display_order, created_online, updated_at
+          )
+          SELECT
+            ${schoolId}::uuid, x.local_id, x.exam_local_id, x.section_local_id, x.group_local_id, x.question,
+            x.option1, x.option2, x.option3, x.option4, x.answer, x.explanation, x.image_data,
+            x.mandatory, x.points, x.display_order, FALSE, NOW()
+          FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
+            AS x(
+              local_id int, exam_local_id int, section_local_id int, group_local_id int, question text,
+              option1 text, option2 text, option3 text, option4 text, answer text, explanation text,
+              image_data text, mandatory boolean, points int, display_order int
+            )
+          ON CONFLICT (school_id, local_id) DO UPDATE SET
+            section_local_id = EXCLUDED.section_local_id,
+            group_local_id = EXCLUDED.group_local_id,
+            question = EXCLUDED.question,
+            option1 = EXCLUDED.option1,
+            option2 = EXCLUDED.option2,
+            option3 = EXCLUDED.option3,
+            option4 = EXCLUDED.option4,
+            answer = EXCLUDED.answer,
+            explanation = EXCLUDED.explanation,
+            image_data = COALESCE(NULLIF(EXCLUDED.image_data, ''), portal_ce_questions.image_data),
+            mandatory = EXCLUDED.mandatory,
+            display_order = EXCLUDED.display_order,
+            created_online = FALSE,
+            updated_at = NOW()
+        `;
+      }
+
+      const ceStus = querySqliteTable(db, "SELECT * FROM ce_students")
+        .filter((s) => Number(s.id) > 0 && s.username && s.password)
+        .map((s) => ({
+          local_id: Number(s.id),
+          exam_local_id: s.exam_id ? Number(s.exam_id) : null,
+          full_name: String(s.full_name || s.username).slice(0, 140),
+          username: String(s.username).trim().slice(0, 80),
+          email: String(s.email || "").slice(0, 140),
+          password_hash: String(s.password),
+          phone: String(s.phone || "").slice(0, 50),
+          address: String(s.address || "").slice(0, 220),
+          photo: String(s.photo || "default.png").slice(0, 120),
+        }));
+      await sql`DELETE FROM portal_ce_students WHERE school_id = ${schoolId}::uuid AND created_online = FALSE`;
+      for (const batch of chunkArray(ceStus, 250)) {
+        await sql`
+          INSERT INTO portal_ce_students (
+            school_id, local_id, exam_local_id, full_name, username, email, password_hash, phone, address, photo, created_online, updated_at
+          )
+          SELECT
+            ${schoolId}::uuid, x.local_id, x.exam_local_id, x.full_name, x.username, x.email, x.password_hash, x.phone, x.address, x.photo, FALSE, NOW()
+          FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
+            AS x(local_id int, exam_local_id int, full_name text, username text, email text, password_hash text, phone text, address text, photo text)
+          ON CONFLICT (school_id, local_id) DO UPDATE SET
+            exam_local_id = EXCLUDED.exam_local_id,
+            full_name = EXCLUDED.full_name,
+            username = EXCLUDED.username,
+            email = EXCLUDED.email,
+            password_hash = EXCLUDED.password_hash,
+            phone = EXCLUDED.phone,
+            address = EXCLUDED.address,
+            created_online = FALSE,
+            updated_at = NOW()
+        `;
+      }
+
+      const ceAtts = querySqliteTable(db, "SELECT * FROM ce_attempts")
+        .filter((a) => Number(a.id) > 0 && Number(a.student_id) > 0 && Number(a.exam_id) > 0)
+        .map((a) => ({
+          local_id: Number(a.id),
+          student_local_id: Number(a.student_id),
+          exam_local_id: Number(a.exam_id),
+          score: Number(a.score || 0),
+          total: Number(a.total || 0),
+          percentage: Number(a.percentage || 0),
+          passed: Boolean(Number(a.passed ?? 0)),
+          status: String(a.status || "pending").slice(0, 30),
+          reviewed_by: String(a.reviewed_by || "").slice(0, 80),
+          admin_notes: String(a.admin_notes || "").slice(0, 240),
+          warnings_count: Number(a.warnings_count || 0),
+          remaining_time: Number(a.remaining_time || 0),
+          is_paused: Boolean(Number(a.is_paused ?? 0)),
+        }));
+      await sql`DELETE FROM portal_ce_attempts WHERE school_id = ${schoolId}::uuid AND origin = 'offline'`;
+      for (const batch of chunkArray(ceAtts, 250)) {
+        await sql`
+          INSERT INTO portal_ce_attempts (
+            school_id, local_id, student_local_id, exam_local_id, score, total, percentage, passed, status,
+            reviewed_by, admin_notes, warnings_count, remaining_time, is_paused, origin, synced_to_desktop, completed_at, updated_at
+          )
+          SELECT
+            ${schoolId}::uuid, x.local_id, x.student_local_id, x.exam_local_id, x.score, x.total, x.percentage, x.passed, x.status,
+            x.reviewed_by, x.admin_notes, x.warnings_count, x.remaining_time, x.is_paused, 'offline', TRUE,
+            CASE WHEN x.status <> 'in_progress' THEN NOW() ELSE NULL END, NOW()
+          FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
+            AS x(
+              local_id int, student_local_id int, exam_local_id int, score int, total int, percentage numeric,
+              passed boolean, status text, reviewed_by text, admin_notes text, warnings_count int, remaining_time int, is_paused boolean
+            )
+          ON CONFLICT (school_id, local_id) WHERE local_id IS NOT NULL DO UPDATE SET
+            score = EXCLUDED.score,
+            total = EXCLUDED.total,
+            percentage = EXCLUDED.percentage,
+            passed = EXCLUDED.passed,
+            status = EXCLUDED.status,
+            reviewed_by = EXCLUDED.reviewed_by,
+            admin_notes = EXCLUDED.admin_notes,
+            warnings_count = EXCLUDED.warnings_count,
+            updated_at = NOW()
+        `;
+      }
+    } catch {
+      // Non-fatal: older Desktop DBs without Common Entrance tables still sync cleanly
+    }
+
     const syncedAt = new Date().toISOString();
     await sql`
       UPDATE schools
@@ -930,13 +1228,14 @@ export async function syncLatestCloudBackupToPortal(schoolId: string, backupId?:
 
 /**
  * Exports all online-created or online-modified teachers, students, exams, sections,
- * comprehension groups/passages, questions, submitted online exam attempts, and
- * Copilot memories / actor prefs / school playbooks / saved prompts (including tombstones)
+ * comprehension groups/passages, questions, submitted online exam attempts, Common Entrance
+ * (`portal_ce_*`) records, and Copilot memories / actor prefs / school playbooks / saved prompts
  * so Desktop Studio can pull and merge them straight into local `exam.db`.
  */
 export async function exportOnlinePortalDelta(schoolId: string) {
   await ensurePortalAuthoringSchema();
   await ensurePortalCopilotSchema();
+  await ensurePortalCeSchema();
   const sql = getSql();
   const schoolRows = await sql`
     SELECT online_synced_at
@@ -1084,6 +1383,70 @@ export async function exportOnlinePortalDelta(schoolId: string) {
         `,
   ]);
 
+  const [ceExams, ceQuestions, ceStudents, ceAttempts] = await Promise.all([
+    syncedAt
+      ? sql`
+          SELECT local_id, name, description, target_class, duration, passing_score, total_questions_to_show,
+                 active, calculator_type, max_warnings, results_released, anti_cheating_profile
+          FROM portal_ce_exams
+          WHERE school_id = ${schoolId}::uuid
+            AND (
+              created_online = TRUE
+              OR updated_at > ${syncedAt}::timestamptz
+              OR local_id IN (
+                SELECT DISTINCT exam_local_id FROM portal_ce_questions
+                WHERE school_id = ${schoolId}::uuid AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+              )
+            )
+        `
+      : sql`
+          SELECT local_id, name, description, target_class, duration, passing_score, total_questions_to_show,
+                 active, calculator_type, max_warnings, results_released, anti_cheating_profile
+          FROM portal_ce_exams
+          WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+        `,
+    syncedAt
+      ? sql`
+          SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
+                 option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order
+          FROM portal_ce_questions
+          WHERE school_id = ${schoolId}::uuid
+            AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+          ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
+        `
+      : sql`
+          SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
+                 option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order
+          FROM portal_ce_questions
+          WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+          ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
+        `,
+    syncedAt
+      ? sql`
+          SELECT local_id, exam_local_id, full_name, username, email, password_hash, phone, address, photo
+          FROM portal_ce_students
+          WHERE school_id = ${schoolId}::uuid
+            AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+        `
+      : sql`
+          SELECT local_id, exam_local_id, full_name, username, email, password_hash, phone, address, photo
+          FROM portal_ce_students
+          WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+        `,
+    sql`
+      SELECT ca.id, ca.local_id, ca.student_local_id, cs.username AS student_username, ca.exam_local_id,
+             ca.score, ca.total, ca.percentage, ca.passed, ca.status, ca.reviewed_by, ca.admin_notes,
+             ca.warnings_count, ca.completed_at
+      FROM portal_ce_attempts ca
+      LEFT JOIN portal_ce_students cs ON cs.school_id = ca.school_id AND cs.local_id = ca.student_local_id
+      WHERE ca.school_id = ${schoolId}::uuid
+        AND (
+          (ca.origin = 'online' AND ca.synced_to_desktop = FALSE)
+          OR (${syncedAt}::timestamptz IS NOT NULL AND ca.updated_at > ${syncedAt}::timestamptz)
+        )
+    `,
+  ]);
+
   const affectedExamIds = Array.from(
     new Set(
       [
@@ -1093,24 +1456,53 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     )
   );
 
-  const [sections, groups] = affectedExamIds.length
-    ? await Promise.all([
-        sql`
+  const affectedCeExamIds = Array.from(
+    new Set(
+      [
+        ...ceExams.map((e: any) => Number(e.local_id || 0)),
+        ...ceQuestions.map((q: any) => Number(q.exam_local_id || 0)),
+      ].filter((id) => id > 0)
+    )
+  );
+
+  const [sections, groups, ceSections, ceGroups] = await Promise.all([
+    affectedExamIds.length
+      ? sql`
           SELECT local_id, exam_local_id, section_name, questions_to_show, randomize, section_order, active
           FROM portal_exam_sections
           WHERE school_id = ${schoolId}::uuid
             AND exam_local_id = ANY(${affectedExamIds}::int[])
           ORDER BY exam_local_id ASC, section_order ASC, local_id ASC
-        `,
-        sql`
+        `
+      : Promise.resolve([]),
+    affectedExamIds.length
+      ? sql`
           SELECT local_id, exam_local_id, section_local_id, group_name, group_type, group_content, instruction_text, group_image_data, display_order
           FROM portal_exam_groups
           WHERE school_id = ${schoolId}::uuid
             AND exam_local_id = ANY(${affectedExamIds}::int[])
           ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
-        `,
-      ])
-    : [[], []];
+        `
+      : Promise.resolve([]),
+    affectedCeExamIds.length
+      ? sql`
+          SELECT local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active
+          FROM portal_ce_sections
+          WHERE school_id = ${schoolId}::uuid
+            AND exam_local_id = ANY(${affectedCeExamIds}::int[])
+          ORDER BY exam_local_id ASC, section_order ASC, local_id ASC
+        `
+      : Promise.resolve([]),
+    affectedCeExamIds.length
+      ? sql`
+          SELECT local_id, exam_local_id, section_local_id, group_name, group_type, group_content, group_image_data, display_order
+          FROM portal_ce_question_groups
+          WHERE school_id = ${schoolId}::uuid
+            AND exam_local_id = ANY(${affectedCeExamIds}::int[])
+          ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
+        `
+      : Promise.resolve([]),
+  ]);
 
   return {
     teachers,
@@ -1120,6 +1512,12 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     groups,
     questions,
     attempts,
+    ce_exams: ceExams,
+    ce_sections: ceSections,
+    ce_groups: ceGroups,
+    ce_questions: ceQuestions,
+    ce_students: ceStudents,
+    ce_attempts: ceAttempts,
     copilot_memories: copilotMemories,
     copilot_actor_prefs: copilotActorPrefs,
     copilot_school_playbooks: copilotSchoolPlaybooks,
@@ -1132,6 +1530,10 @@ export async function exportOnlinePortalDelta(schoolId: string) {
       groups: groups.length,
       questions: questions.length,
       attempts: attempts.length,
+      ce_exams: ceExams.length,
+      ce_questions: ceQuestions.length,
+      ce_students: ceStudents.length,
+      ce_attempts: ceAttempts.length,
       copilot_memories: copilotMemories.length,
       copilot_actor_prefs: copilotActorPrefs.length,
       copilot_school_playbooks: copilotSchoolPlaybooks.length,

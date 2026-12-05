@@ -1162,6 +1162,10 @@ def execute_write_action(
     if not meta:
         raise ValueError(f"Unsupported action: {action_type}")
     if actor.role not in meta["roles"]:
+        if "teacher" in meta["roles"] and "admin" not in meta["roles"]:
+            raise PermissionError(
+                f"Action '{action_type}' is for Subject Teachers on regular class exams. Administrators author Common Entrance exams."
+            )
         raise PermissionError(f"Action '{action_type}' requires admin permissions.")
 
     p = params or {}
@@ -1813,6 +1817,8 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
         )
 
     pending_cnt = 0
+    accessible_ce_exams: List[Dict[str, Any]] = []
+    ce_pending_admissions_cnt = 0
     if actor.role == "admin":
         if _table_exists(conn, "pending_registrations"):
             pending_cnt += int(
@@ -1822,6 +1828,47 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
         if _table_exists(conn, "students") and "status" in _table_columns(conn, "students"):
             pending_cnt += int(
                 conn.execute("SELECT COUNT(*) FROM students WHERE status = 'pending'").fetchone()[0] or 0
+            )
+        if _table_exists(conn, "ce_exams"):
+            ce_rows = conn.execute(
+                "SELECT id, name, target_class, duration, passing_score, active FROM ce_exams ORDER BY active DESC, id DESC LIMIT 40"
+            ).fetchall()
+            ce_sec_map: Dict[int, List[Dict[str, Any]]] = {}
+            if ce_rows and _table_exists(conn, "ce_sections"):
+                ce_ids = [int(r["id"]) for r in ce_rows]
+                cph = ",".join("?" for _ in ce_ids)
+                cs_rows = conn.execute(
+                    f"SELECT id, exam_id, section_name FROM ce_sections WHERE exam_id IN ({cph}) ORDER BY section_order ASC, id ASC",
+                    ce_ids,
+                ).fetchall()
+                for csr in cs_rows:
+                    ce_sec_map.setdefault(int(csr["exam_id"]), []).append(
+                        {"id": int(csr["id"]), "name": str(csr["section_name"] or "Section A")}
+                    )
+            for cr in ce_rows:
+                cid = int(cr["id"])
+                accessible_ce_exams.append(
+                    {
+                        "id": cid,
+                        "name": str(cr["name"] or f"Entrance Exam #{cid}"),
+                        "target_class": str(cr["target_class"] or ""),
+                        "class_name": str(cr["target_class"] or ""),
+                        "subject_tag": "Common Entrance",
+                        "duration": int(cr["duration"] or 60),
+                        "passing_score": int(cr["passing_score"] or 50),
+                        "active": bool(cr["active"]),
+                        "owned_by_actor": True,
+                        "sections": ce_sec_map.get(cid) or [],
+                    }
+                )
+        if _table_exists(conn, "ce_attempts"):
+            ca_cols = _table_columns(conn, "ce_attempts")
+            comp_clause = " AND completed_at IS NOT NULL" if "completed_at" in ca_cols else ""
+            ce_pending_admissions_cnt = int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM ce_attempts WHERE COALESCE(status, 'pending') = 'pending'{comp_clause}"
+                ).fetchone()[0]
+                or 0
             )
 
     is_form_teacher = bool(form_class) if actor.role == "teacher" else False
@@ -1841,6 +1888,9 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
         "active_exam_count": active_count,
         "pending_approvals_count": pending_cnt if actor.role == "admin" else 0,
         "accessible_exams": accessible_exams,
+        "ce_exam_count": len(accessible_ce_exams),
+        "ce_pending_admissions_count": ce_pending_admissions_cnt,
+        "accessible_ce_exams": accessible_ce_exams,
     }
 
 

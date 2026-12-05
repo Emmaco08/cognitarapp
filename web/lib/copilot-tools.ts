@@ -24,7 +24,7 @@ import {
   validatePortalV2StagedAction,
   verifyV2UndoPayload,
 } from "./copilot-tools-v2";
-import { resolveCanonicalAnswer, sanitizePortalImageData } from "./portal-schema";
+import { ensurePortalCeSchema, resolveCanonicalAnswer, sanitizePortalImageData } from "./portal-schema";
 
 const SAFE_HREF_RE = /^\/(?![\/\\])[^\x00-\x1f\x7f]*$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1211,6 +1211,11 @@ export async function executePortalWriteAction(
   const meta = WRITE_ACTION_SCHEMAS[actionType] || WRITE_ACTION_CATALOG[actionType];
   if (!meta) throw new CopilotBadRequestError(`Unsupported action: ${actionType}`);
   if (!meta.roles.includes(actor.role)) {
+    if (actor.role === "admin") {
+      throw new CopilotForbiddenError(
+        `Administrators cannot perform '${actionType}' on regular school exams. Subject Teachers author regular exams; Administrators create and author Common Entrance exams.`
+      );
+    }
     throw new CopilotForbiddenError(`Action '${actionType}' requires admin permissions.`);
   }
 
@@ -2290,6 +2295,8 @@ export interface PortalActorProfile {
   exam_count: number;
   active_exam_count: number;
   pending_approvals_count: number;
+  ce_exam_count?: number;
+  ce_pending_admissions_count?: number;
   accessible_exams: Array<{
     id: number;
     name: string;
@@ -2297,6 +2304,15 @@ export interface PortalActorProfile {
     subject_tag: string;
     active: boolean;
     owned_by_actor?: boolean;
+    sections: Array<{ id: number; name: string }>;
+  }>;
+  accessible_ce_exams?: Array<{
+    id: number;
+    name: string;
+    target_class: string;
+    class_name: string;
+    active: boolean;
+    pass_mark: number;
     sections: Array<{ id: number; name: string }>;
   }>;
 }
@@ -2390,12 +2406,52 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
   });
 
   let pendingCount = 0;
+  let ceExamCount = 0;
+  let cePendingAdmissions = 0;
+  let accessibleCeExams: NonNullable<PortalActorProfile["accessible_ce_exams"]> = [];
   if (actor.role === "admin") {
-    const pend = await sql`
-      SELECT COUNT(*)::int AS cnt FROM portal_students
-      WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending'
-    `;
+    await ensurePortalCeSchema().catch(() => {});
+    const [pend, ceRows, cePend] = await Promise.all([
+      sql`SELECT COUNT(*)::int AS cnt FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending'`,
+      sql`SELECT local_id, name, target_class, active, passing_score FROM portal_ce_exams WHERE school_id = ${actor.schoolId}::uuid ORDER BY active DESC, local_id DESC LIMIT 30`.catch(
+        () => []
+      ),
+      sql`SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts WHERE school_id = ${actor.schoolId}::uuid AND COALESCE(status, 'pending') = 'pending' AND completed_at IS NOT NULL`.catch(
+        () => [{ cnt: 0 }]
+      ),
+    ]);
     pendingCount = Number(pend[0]?.cnt || 0);
+    ceExamCount = (ceRows as any[]).length;
+    cePendingAdmissions = Number((cePend as any[])[0]?.cnt || 0);
+    const ceIds = (ceRows as Array<Record<string, any>>).map((c) => Number(c.local_id));
+    const ceSecMap = new Map<number, Array<{ id: number; name: string }>>();
+    if (ceIds.length) {
+      const ceSecs = (await sql`
+        SELECT local_id, exam_local_id, section_name
+        FROM portal_ce_sections
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ANY(${ceIds}::int[])
+        ORDER BY section_order ASC, local_id ASC
+      `.catch(() => [])) as Array<Record<string, any>>;
+      for (const cs of ceSecs) {
+        const cid = Number(cs.exam_local_id);
+        const arr = ceSecMap.get(cid) || [];
+        arr.push({ id: Number(cs.local_id), name: String(cs.section_name || "Section A") });
+        ceSecMap.set(cid, arr);
+      }
+    }
+    accessibleCeExams = (ceRows as Array<Record<string, any>>).map((c) => {
+      const cid = Number(c.local_id);
+      const tCls = String(c.target_class || "JSS 1");
+      return {
+        id: cid,
+        name: String(c.name || `Entrance #${cid}`),
+        target_class: tCls,
+        class_name: tCls,
+        active: Boolean(c.active),
+        pass_mark: Number(c.passing_score || 50),
+        sections: ceSecMap.get(cid) || [],
+      };
+    });
   }
 
   const isFormTeacher = actor.role === "teacher" && Boolean(formClass);
@@ -2414,6 +2470,9 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
     exam_count: exams.length,
     active_exam_count: activeCount,
     pending_approvals_count: pendingCount,
+    ce_exam_count: ceExamCount,
+    ce_pending_admissions_count: cePendingAdmissions,
     accessible_exams: accessibleExams,
+    accessible_ce_exams: accessibleCeExams,
   };
 }

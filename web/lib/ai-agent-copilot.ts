@@ -32,12 +32,14 @@ import {
   WRITE_ACTION_SCHEMAS,
   convertUnaskedHowToNavigate,
   dedupeClosingQuestion,
+  detectAdminRegularExamAuthoringRequest,
   detectTeacherAdminOnlyRequest,
   isEmptyLookupNarration,
   normalizeFollowupsV2,
   normalizeThreadTitle,
   resolveTargetExamFromContext,
 } from "./copilot-schemas";
+import { ensurePortalCeSchema } from "./portal-schema";
 import {
   CopilotForbiddenError,
   PortalActor,
@@ -112,11 +114,108 @@ async function loadSectionQuestionsForDelegate(
 }> {
   const sql = getSql();
   const ws = workingState && typeof workingState === "object" ? workingState : {};
-  let targetExam: Record<string, any>;
-  let targetSecs: Array<Record<string, any>> = [];
   const resolvedExamId = examId || (Number(ws.active_exam_id || 0) > 0 ? Number(ws.active_exam_id) : undefined);
   const resolvedExamName = String(examName || "").trim() || String(ws.active_exam_name || "").trim() || undefined;
   const wantedSecName = String(sectionName || "").trim().toLowerCase();
+
+  // Admin strictly edits Common Entrance (`portal_ce_*`) questions ONLY
+  if (actor.role === "admin") {
+    await ensurePortalCeSchema().catch(() => {});
+    const ceExams = (await sql`
+      SELECT * FROM portal_ce_exams WHERE school_id = ${actor.schoolId}::uuid ORDER BY active DESC, local_id DESC
+    `) as Array<Record<string, any>>;
+    if (!ceExams.length) {
+      return {
+        error:
+          "No Common Entrance exams exist yet. Administrators author Common Entrance exams only (Subject Teachers manage regular exam questions). Create a Common Entrance exam first.",
+      };
+    }
+    let targetCe: Record<string, any> | undefined;
+    let targetSecs: Array<Record<string, any>> = [];
+    if (sectionId) {
+      const sRows = (await sql`
+        SELECT local_id, exam_local_id, section_name, active
+        FROM portal_ce_sections WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sectionId} LIMIT 1
+      `) as Array<Record<string, any>>;
+      if (!sRows.length) return { error: `Common Entrance section #${sectionId} was not found.` };
+      targetSecs = [sRows[0]];
+      targetCe = ceExams.find((c) => Number(c.local_id) === Number(sRows[0].exam_local_id));
+    } else {
+      if (resolvedExamId) {
+        targetCe = ceExams.find((c) => Number(c.local_id) === Number(resolvedExamId));
+      }
+      if (!targetCe && resolvedExamName) {
+        const q = resolvedExamName.toLowerCase();
+        targetCe =
+          ceExams.find((c) => String(c.name || "").trim().toLowerCase() === q) ||
+          ceExams.find((c) => String(c.name || "").toLowerCase().includes(q));
+      }
+      if (!targetCe) targetCe = ceExams[0];
+      const secs = (await sql`
+        SELECT local_id, exam_local_id, section_name, active
+        FROM portal_ce_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${Number(targetCe.local_id)}
+        ORDER BY section_order ASC, local_id ASC
+      `) as Array<Record<string, any>>;
+      if (!secs.length) return { error: `Common Entrance '${targetCe.name}' has no sections yet.` };
+      if (wantedSecName) {
+        const matched =
+          secs.filter((s) => String(s.section_name || "").trim().toLowerCase() === wantedSecName) ||
+          secs.filter((s) => String(s.section_name || "").toLowerCase().includes(wantedSecName));
+        targetSecs = matched.length ? [matched[0]] : [secs[0]];
+      } else {
+        const activeSecs = secs.filter((s) => s.active !== false);
+        targetSecs = activeSecs.length ? activeSecs : secs;
+      }
+    }
+    if (!targetCe) return { error: "Common Entrance exam was not found." };
+    const questions: Array<Record<string, unknown>> = [];
+    for (const sec of targetSecs) {
+      if (questions.length >= 120) break;
+      const qRows = (await sql`
+        SELECT local_id, question, option1, option2, option3, option4, answer, explanation, mandatory, image_data
+        FROM portal_ce_questions
+        WHERE school_id = ${actor.schoolId}::uuid AND section_local_id = ${Number(sec.local_id)}
+        ORDER BY display_order ASC, local_id ASC
+      `) as Array<Record<string, any>>;
+      for (const r of qRows) {
+        if (questions.length >= 120) break;
+        const o1 = String(r.option1 || "");
+        const o2 = String(r.option2 || "");
+        const o3 = String(r.option3 || "");
+        const o4 = String(r.option4 || "");
+        questions.push({
+          index: questions.length + 1,
+          id: Number(r.local_id),
+          section_id: Number(sec.local_id),
+          section: String(sec.section_name || "Section A"),
+          question: String(r.question || ""),
+          option1: o1,
+          option2: o2,
+          option3: o3,
+          option4: o4,
+          answer: resolveStoredAnswerLetter(String(r.answer || ""), o1, o2, o3, o4),
+          explanation: String(r.explanation || ""),
+          mandatory: Boolean(r.mandatory),
+          has_image: Boolean(r.image_data),
+        });
+      }
+    }
+    const primarySec = targetSecs[0];
+    const secLabel =
+      targetSecs.length === 1 ? String(primarySec.section_name || "Section A") : `All ${targetSecs.length} sections`;
+    return {
+      data: {
+        exam_id: Number(targetCe.local_id),
+        exam_name: String(targetCe.name || ""),
+        section_id: Number(primarySec.local_id),
+        section_name: secLabel,
+        questions,
+      },
+    };
+  }
+
+  let targetExam: Record<string, any>;
+  let targetSecs: Array<Record<string, any>> = [];
 
   if (sectionId) {
     const sRows = (await sql`
@@ -240,7 +339,10 @@ async function tryStageAction(params: {
     return { ok: false, forbidden: false, error: `Unsupported action: ${actionType}` };
   }
   if (!schema.roles.includes(actor.role)) {
-    const reason = `'${actionType}' requires School Administrator access.`;
+    const reason =
+      actor.role === "admin"
+        ? `Administrators cannot run '${actionType}' on regular school exams. Subject Teachers author regular exams; Administrators create and author Common Entrance exams.`
+        : `'${actionType}' requires School Administrator access.`;
     deniedAttempts.push({ target: actionType, reason });
     return { ok: false, forbidden: true, error: reason };
   }
@@ -645,7 +747,8 @@ function matchPortalTargetExam(
   explicitExamName?: string,
   explicitSectionId?: number,
   history?: Array<{ role: string; content: string }>,
-  workingState?: Record<string, unknown> | null
+  workingState?: Record<string, unknown> | null,
+  role?: PortalActor["role"]
 ): {
   mode: "existing" | "new" | "unspecified";
   exam_id: number | null;
@@ -660,7 +763,14 @@ function matchPortalTargetExam(
     explicitSectionId ||
     (pageContext.section_id ? Number(pageContext.section_id) : null) ||
     (ws.active_section_id ? Number(ws.active_section_id) : null);
-  const accessible = Array.isArray(actorProfile?.accessible_exams) ? actorProfile!.accessible_exams : [];
+  const accessible =
+    role === "admin"
+      ? Array.isArray(actorProfile?.accessible_ce_exams)
+        ? actorProfile!.accessible_ce_exams
+        : []
+      : Array.isArray(actorProfile?.accessible_exams)
+        ? actorProfile!.accessible_exams
+        : [];
 
   const resolved = resolveTargetExamFromContext({
     prompt: String(message || "").trim(),
@@ -837,12 +947,52 @@ export async function* runPortalAgentCopilot(params: {
     }
   }
 
+  // Path 0B: Deterministic Admin regular-exam authoring governance guard (`ce_exam` ONLY for Admin)
+  let preloadedActorProfile: PortalActorProfile | null = null;
+  if (params.actor.role === "admin" && attachmentsList.length === 0) {
+    preloadedActorProfile = await buildProfileFn(params.actor).catch(() => null);
+    const govRefusal = detectAdminRegularExamAuthoringRequest(
+      cleanMsg,
+      preloadedActorProfile?.accessible_exams || [],
+      preloadedActorProfile?.accessible_ce_exams || []
+    );
+    if (govRefusal) {
+      const fup = normalizeFollowupsV2({
+        role: "admin",
+        followupMode: "yes_no",
+        closingQuestion: "Would you like me to create a new Common Entrance exam instead?",
+        rawFollowups: [{ label: "Yes", prompt: "Create a new Common Entrance exam" }],
+        contextHint: "admin_governance",
+        pageContext: ctx,
+      });
+      yield {
+        event: "done",
+        payload: {
+          ok: true,
+          mode: "local",
+          provider: "rbac_guard",
+          provider_label: "",
+          reply_markdown: govRefusal,
+          closing_question: fup.closing_question,
+          followup_mode: fup.followup_mode,
+          thread_title: "Common Entrance Governance",
+          tool_trace: [],
+          question_patch: null,
+          proposed_actions: [],
+          memory_events: [],
+          followups: fup.followups,
+        },
+      };
+      return;
+    }
+  }
+
   // Path A: File/Photo Question Extraction Pipeline
   if (attachmentsList.length && isQuestionImportIntent(cleanMsg, attachmentsList)) {
     const firstFn = String(attachmentsList[0]?.filename || "").trim();
     if (firstFn) await recordWs({ last_upload_filename: firstFn.slice(0, 120) });
 
-    const actorProfile = await buildProfileFn(params.actor).catch(() => null);
+    const actorProfile = preloadedActorProfile || (await buildProfileFn(params.actor).catch(() => null));
     const needsAi = attachmentsList.some((a) => a.needs_ai_rescue) || attLocalQs.length === 0;
     let extracted: Array<Record<string, unknown>> = [...attLocalQs];
     let usedMode = "local";
@@ -914,7 +1064,8 @@ export async function* runPortalAgentCopilot(params: {
       undefined,
       undefined,
       params.history,
-      wsLive
+      wsLive,
+      params.actor.role
     );
     if (targetMeta.exam_id) {
       await recordWs({
@@ -950,18 +1101,20 @@ export async function* runPortalAgentCopilot(params: {
       };
     });
     const filenames = attachmentsList.slice(0, 3).map((a) => a.filename).join(", ");
+    const isCeTarget = params.actor.role === "admin";
+    const kindWord = isCeTarget ? "Common Entrance exam" : "exam";
     let summary = "";
-    let thTitle = "Uploaded Exam Questions";
+    let thTitle = isCeTarget ? "Uploaded Entrance Questions" : "Uploaded Exam Questions";
     if (targetMeta.mode === "existing" && targetMeta.exam_id) {
       summary = `Extracted **${ops.length}** question(s) from ${filenames} for **${targetMeta.exam_name}** (${targetMeta.section_name || "Section A"}). Review them below and click **Add ${ops.length} question${ops.length === 1 ? "" : "s"}**.`;
       thTitle = normalizeThreadTitle(`Questions for ${targetMeta.exam_name}`);
     } else if (targetMeta.mode === "new") {
       const reqName = String(targetMeta.requested_new_name || "").trim();
       const namePart = reqName ? ` called **${reqName}**` : "";
-      summary = `Extracted **${ops.length}** question(s) from ${filenames} ready for a new exam${namePart}. Review them below and click **Create & Add**.`;
-      thTitle = normalizeThreadTitle(reqName ? `New Exam ${reqName}` : "Extract Questions for New Exam");
+      summary = `Extracted **${ops.length}** question(s) from ${filenames} ready for a new ${kindWord}${namePart}. Review them below and click **Create & Add**.`;
+      thTitle = normalizeThreadTitle(reqName ? `New ${kindWord} ${reqName}` : `Extract Questions for New ${kindWord}`);
     } else {
-      summary = `Extracted **${ops.length}** question(s) from ${filenames}. Choose a target exam and section below (or create a new exam) to review and add them.`;
+      summary = `Extracted **${ops.length}** question(s) from ${filenames}. Choose a target ${kindWord} and section below (or create a new ${kindWord}) to review and add them.`;
     }
     const fup = normalizeFollowupsV2({
       role: params.actor.role,
@@ -976,6 +1129,7 @@ export async function* runPortalAgentCopilot(params: {
       ops,
       source_mode: "upload",
       target_mode: tMode,
+      target_exam_kind: isCeTarget ? "ce_exam" : "exam",
       target_exam_id: targetMeta.exam_id,
       target_section_id: targetMeta.section_id,
       exam_name: targetMeta.exam_name,
@@ -1037,6 +1191,7 @@ export async function* runPortalAgentCopilot(params: {
             provider: "local",
             provider_label: "",
             target_mode: "staged",
+            target_exam_kind: params.actor.role === "admin" ? "ce_exam" : "exam",
             target_exam_id: ctx.exam_id ?? null,
             target_section_id: activeSecId ?? null,
             exam_name: String(ctx.exam_name || "Import preview"),
@@ -1083,6 +1238,7 @@ export async function* runPortalAgentCopilot(params: {
               provider: "local",
               provider_label: "",
               target_mode: "live",
+              target_exam_kind: params.actor.role === "admin" ? "ce_exam" : "exam",
               target_exam_id: loaded.data.exam_id,
               target_section_id: loaded.data.section_id,
               exam_name: loaded.data.exam_name,
@@ -1126,7 +1282,7 @@ export async function* runPortalAgentCopilot(params: {
   let forceNextNone = false;
   let lastProvider = "ai";
 
-  const actorProfile = await buildProfileFn(params.actor).catch(() => null);
+  const actorProfile = preloadedActorProfile || (await buildProfileFn(params.actor).catch(() => null));
   yield { event: "status", label: attachmentsList.length ? "Inspecting your upload..." : "Thinking..." };
 
   const handleGenerateQuestions = async (spec: {
@@ -1177,7 +1333,8 @@ export async function* runPortalAgentCopilot(params: {
       spec.exam_name,
       spec.section_id,
       params.history,
-      wsLive
+      wsLive,
+      params.actor.role
     );
     const wsUpd: Record<string, unknown> = { last_topic: topic.slice(0, 120) };
     if (targetMeta.mode === "existing" && targetMeta.exam_id) {
@@ -1205,6 +1362,8 @@ export async function* runPortalAgentCopilot(params: {
       }
       return { op: "add", question: qObj };
     });
+    const isCeTarget = params.actor.role === "admin";
+    const kindWord = isCeTarget ? "Common Entrance exam" : "exam";
     const trace = [...toolTrace, { tool: "generate_exam_questions", label: `Generated ${ops.length} question(s) on ${topic}` }];
     let genReply = "";
     const addBtnLabel = `Add ${ops.length} ${ops.length === 1 ? "question" : "questions"}`;
@@ -1213,9 +1372,9 @@ export async function* runPortalAgentCopilot(params: {
     } else if (targetMeta.mode === "new") {
       const reqName = String(targetMeta.requested_new_name || "").trim();
       const namePart = reqName ? ` called **${reqName}**` : "";
-      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}** for a new exam${namePart}. Review them below and click **Create & Add**.`;
+      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}** for a new ${kindWord}${namePart}. Review them below and click **Create & Add**.`;
     } else {
-      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}**. Review them below, choose a target exam and section (or create a new exam), and click **${addBtnLabel}** to save.`;
+      genReply = `Generated **${ops.length}** original multiple-choice question(s) on **${topic}**. Review them below, choose a target ${kindWord} and section (or create a new ${kindWord}), and click **${addBtnLabel}** to save.`;
     }
     const fup = normalizeFollowupsV2({
       role: params.actor.role,
@@ -1231,6 +1390,7 @@ export async function* runPortalAgentCopilot(params: {
       ops,
       source_mode: "generated",
       target_mode: tMode,
+      target_exam_kind: isCeTarget ? "ce_exam" : "exam",
       target_exam_id: targetMeta.exam_id,
       target_section_id: targetMeta.section_id,
       exam_name: targetMeta.exam_name,
@@ -1283,18 +1443,25 @@ export async function* runPortalAgentCopilot(params: {
     include_explanations?: boolean;
   }) => {
     const formLabel = String(spec.form_label || "Form B").trim().slice(0, 40) || "Form B";
+    const isCeTarget = params.actor.role === "admin";
     let srcData: Record<string, any>;
     try {
-      srcData = await runReadFn(params.actor, "get_exam_questions", {
-        exam_id: spec.exam_id ?? wsLive.active_exam_id ?? ctx.exam_id,
-        exam_name: spec.exam_name ?? wsLive.active_exam_name ?? ctx.exam_name,
-        limit: 25,
-      });
+      srcData = isCeTarget
+        ? await runReadFn(params.actor, "get_ce_questions", {
+            ce_exam_id: spec.exam_id ?? wsLive.active_exam_id ?? ctx.exam_id,
+            ce_exam_name: spec.exam_name ?? wsLive.active_exam_name ?? ctx.exam_name,
+            limit: 25,
+          })
+        : await runReadFn(params.actor, "get_exam_questions", {
+            exam_id: spec.exam_id ?? wsLive.active_exam_id ?? ctx.exam_id,
+            exam_name: spec.exam_name ?? wsLive.active_exam_name ?? ctx.exam_name,
+            limit: 25,
+          });
     } catch (exc: any) {
       return { ok: false, message: sanitizeCopilotError(exc?.message || "Could not load source exam questions.") };
     }
-    const srcName = String(srcData.exam_name || spec.exam_name || "Exam").trim();
-    const srcClass = String(srcData.class || ctx.class_name || "").trim();
+    const srcName = String(srcData.ce_exam_name || srcData.exam_name || spec.exam_name || "Exam").trim();
+    const srcClass = String(srcData.target_class || srcData.class || ctx.class_name || "").trim();
     const srcQs = Array.isArray(srcData.questions) ? srcData.questions : [];
     const reqCount = spec.count != null
       ? Math.max(1, Math.min(25, Math.round(Number(spec.count) || 5)))
@@ -1348,7 +1515,7 @@ export async function* runPortalAgentCopilot(params: {
       return { op: "add", question: qObj };
     });
     const trace = [...toolTrace, { tool: "generate_parallel_exam_forms", label: `Generated ${ops.length} parallel item(s) for ${requestedNewName}` }];
-    const reply = `Generated **${ops.length}** isomorphic parallel question(s) for **${requestedNewName}** (same blueprint as **${srcName}**, fresh items and shuffled keys). Review them below and click **Create & Add** to save as a separate exam.`;
+    const reply = `Generated **${ops.length}** isomorphic parallel question(s) for **${requestedNewName}** (same blueprint as **${srcName}**, fresh items and shuffled keys). Review them below and click **Create & Add** to save as a separate ${isCeTarget ? "Common Entrance exam" : "exam"}.`;
     const fup = normalizeFollowupsV2({
       role: params.actor.role,
       followupMode: "none",
@@ -1363,6 +1530,7 @@ export async function* runPortalAgentCopilot(params: {
       ops,
       source_mode: "parallel_form",
       target_mode: "live",
+      target_exam_kind: isCeTarget ? "ce_exam" : "exam",
       target_exam_id: null,
       target_section_id: null,
       exam_name: "",
@@ -1500,6 +1668,7 @@ export async function* runPortalAgentCopilot(params: {
         provider: qProv,
         provider_label: "",
         target_mode: tMode,
+        target_exam_kind: params.actor.role === "admin" ? "ce_exam" : "exam",
         target_exam_id: targetExamId,
         target_section_id: targetSectionId,
         exam_name: examName,

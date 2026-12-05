@@ -100,8 +100,11 @@ def test_offline_admin_knowledge_routes_and_schemas():
     assert "get_ce_exam_summary" in admin_offline_tools
 
     admin_online_tools = {t["function"]["name"] for t in build_openai_tools("admin", platform="online")}
-    assert "list_ce_exams" not in admin_online_tools
-    assert "get_ce_exam_summary" not in admin_online_tools
+    assert "list_ce_exams" in admin_online_tools
+    assert "get_ce_exam_summary" in admin_online_tools
+    teacher_online_tools = {t["function"]["name"] for t in build_openai_tools("teacher", platform="online")}
+    assert "list_ce_exams" not in teacher_online_tools
+    assert "get_ce_exam_summary" not in teacher_online_tools
 
 
 def test_explanations_off_by_default_and_memory_override():

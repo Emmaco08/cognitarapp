@@ -345,18 +345,16 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
   },
   list_ce_exams: {
     roles: ["admin"],
-    platform: "offline",
     label: "Checking Common Entrance exams...",
     description:
-      "Admin-only (Offline Studio): lists Common Entrance exams with candidate, attempt, section, and question counts.",
+      "Admin-only (/ce): lists Common Entrance (ce_exam) exams with candidate, attempt, section, and question counts.",
     parameters: { type: "object", properties: {} },
   },
   get_ce_exam_summary: {
     roles: ["admin"],
-    platform: "offline",
     label: "Analyzing Common Entrance exam...",
     description:
-      "Admin-only (Offline Studio): detailed summary, pass rate, top/struggling candidates, and section breakdown for a Common Entrance exam.",
+      "Admin-only (/ce): detailed summary, pass rate, top/struggling candidates, and section breakdown for a Common Entrance exam.",
     parameters: {
       type: "object",
       properties: {
@@ -516,6 +514,132 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
       required: ["url"],
     },
   },
+  get_ce_questions: {
+    roles: ["admin"],
+    label: "Reading Common Entrance questions...",
+    description:
+      "Admin-only (/ce): loads sections, comprehension groups, questions, options A-D, answers, and explanations for a Common Entrance (ce_exam) exam.",
+    parameters: {
+      type: "object",
+      properties: {
+        ce_exam_id: { type: "integer", description: "Common Entrance exam ID." },
+        ce_exam_name: { type: "string", description: "Common Entrance exam title if ID is unknown." },
+        section_id: { type: "integer", description: "Optional CE section ID." },
+        limit: { type: "integer", description: "Max questions to load (1-50, default 30)." },
+      },
+    },
+  },
+  list_ce_candidates: {
+    roles: ["admin"],
+    label: "Checking Common Entrance candidates...",
+    description:
+      "Admin-only (/ce): lists Common Entrance registered candidates and attempt statuses (pending, approved, rejected, in_progress, unattempted) with scores and target classes.",
+    parameters: {
+      type: "object",
+      properties: {
+        ce_exam_id: { type: "integer", description: "Optional Common Entrance exam ID." },
+        ce_exam_name: { type: "string", description: "Optional Common Entrance exam title." },
+        status: {
+          type: "string",
+          enum: ["pending", "approved", "rejected", "in_progress", "unattempted"],
+          description: "Optional candidate/attempt status filter.",
+        },
+        query: { type: "string", description: "Optional candidate name or username filter." },
+        limit: { type: "integer", description: "Max candidates to return (1-50, default 30)." },
+      },
+    },
+  },
+  simulate_ce_admissions: {
+    roles: ["admin"],
+    label: "Simulating Common Entrance cutoff & merit list...",
+    description:
+      "Admin-only (/cutoff): simulates Common Entrance admission cutoffs or top-N intake. Computes exact qualified count, pass rate, side-by-side cutoff comparisons (e.g. 50% vs 60% vs 70%), borderline candidates within 3% of cutoff, and merit rankings.",
+    parameters: {
+      type: "object",
+      properties: {
+        ce_exam_id: { type: "integer", description: "Common Entrance exam ID." },
+        ce_exam_name: { type: "string", description: "Common Entrance exam title if ID is unknown." },
+        cutoff_pct: { type: "number", description: "Proposed admission cutoff percentage (0-100; defaults to exam passing_score)." },
+        compare_cutoffs: {
+          type: "array",
+          items: { type: "number" },
+          description: "Optional list of cutoffs to compare side-by-side, e.g. [50, 60, 70].",
+        },
+        capacity: { type: "integer", description: "Optional seat capacity to simulate." },
+      },
+    },
+  },
+  get_ce_settings: {
+    roles: ["admin"],
+    label: "Checking Common Entrance settings...",
+    description:
+      "Admin-only: reads global Common Entrance portal settings (portal_title, institution_name, admission_session, admission_batch, registration_open, result_visibility, default_passing_score, anti_cheating_profile).",
+    parameters: { type: "object", properties: {} },
+  },
+  run_school_operations_audit: {
+    roles: ["admin"],
+    label: "Running 360-degree School Operations Audit...",
+    description:
+      "Admin-only (/audit-school): comprehensive executive diagnostic computing a 0-100 School Operational Health Score and scanning classes with 0 teachers, classes missing a Form Teacher, unassigned/zero-exam teachers, regular & CE exams with 0 questions, unreleased graded exams, pending student registrations, and pending Common Entrance admissions.",
+    parameters: { type: "object", properties: {} },
+  },
+  get_curriculum_coverage_matrix: {
+    roles: ["admin"],
+    label: "Analyzing class & teacher curriculum coverage...",
+    description:
+      "Admin-only (/coverage): cross-tabulates every school class against enrolled student count, Form Teacher, assigned teachers, subjects with exams this term, and uncovered gaps.",
+    parameters: { type: "object", properties: {} },
+  },
+  export_executive_report: {
+    roles: ["admin"],
+    label: "Preparing printable executive report...",
+    description:
+      "Admin-only: builds a 1-click Printable A4 Executive Card ('principal_board_report' for Principal/PTA/Board summary, 'class_broadsheet' for a ranked multi-subject Class Master Broadsheet, 'ce_merit_list' for Common Entrance admission merit list, or 'ce_exam_paper' for a printable Common Entrance paper & marking scheme).",
+    parameters: {
+      type: "object",
+      properties: {
+        report_type: {
+          type: "string",
+          enum: ["principal_board_report", "class_broadsheet", "ce_merit_list", "ce_exam_paper"],
+          description: "Executive printable document type.",
+        },
+        class_name: { type: "string", description: "Required when report_type is 'class_broadsheet'." },
+        ce_exam_id: { type: "integer", description: "Optional CE exam ID for 'ce_merit_list' or 'ce_exam_paper'." },
+        ce_exam_name: { type: "string", description: "Optional CE exam name for 'ce_merit_list' or 'ce_exam_paper'." },
+        cutoff_pct: { type: "number", description: "Optional cutoff override for 'ce_merit_list'." },
+      },
+      required: ["report_type"],
+    },
+  },
+  list_admins: {
+    roles: ["admin"],
+    label: "Listing administrator accounts...",
+    description: "Admin-only (/admins): lists all school administrator accounts.",
+    parameters: { type: "object", properties: {} },
+  },
+  list_exam_attempts: {
+    roles: ["admin"],
+    label: "Searching school exam attempts...",
+    description:
+      "Admin-only: searches completed and live student exam attempts across the school by exam, student, class, or status.",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_name: { type: "string", description: "Optional exam title filter." },
+        student_name: { type: "string", description: "Optional student name or username filter." },
+        class_name: { type: "string", description: "Optional class filter." },
+        status: { type: "string", description: "Optional status filter ('completed', 'in_progress')." },
+        limit: { type: "integer", description: "Max rows (1-40, default 25)." },
+      },
+    },
+  },
+  get_db_and_cloud_health: {
+    roles: ["admin"],
+    label: "Checking database & cloud portal health...",
+    description:
+      "Admin-only: inspects database table counts, SQLite integrity/WAL health (Offline), and Online Cloud Portal sync status.",
+    parameters: { type: "object", properties: {} },
+  },
 };
 
 export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
@@ -551,20 +675,20 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     params_doc: "{released: bool, exam_ids?: int[], class_name?: str, scope?: 'all_unreleased'|'all_released'|'all'}",
   },
   create_exam: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
     description:
-      "Create a new inactive exam with Section A. Params: {name, class_name, duration?: int, subject_tag?: str, specialisation?: str, calculator_type?: 'none'|'simple'|'advanced', max_warnings?: int}.",
+      "Teacher-only: create a new inactive regular class exam with Section A. Params: {name, class_name, duration?: int, subject_tag?: str, specialisation?: str, calculator_type?: 'none'|'simple'|'advanced', max_warnings?: int}.",
     params_doc:
       "{name: str, class_name: str, duration?: int, subject_tag?: str, specialisation?: str, calculator_type?: str, max_warnings?: int}",
   },
   duplicate_exam: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
     description:
-      "Clone an existing exam, its sections, and all questions into a new exam. Params: {source_exam_id or source_exam_name, new_name, target_class?: str}.",
+      "Teacher-only: clone an existing regular exam, its sections, and all questions into a new exam. Params: {source_exam_id or source_exam_name, new_name, target_class?: str}.",
     params_doc: "{source_exam_id?: int, source_exam_name?: str, new_name: str, target_class?: str}",
   },
   update_exam_settings: {
@@ -577,24 +701,24 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
       "{exam_id?: int, exam_name?: str, name?: str, duration?: int, calculator_type?: str, max_warnings?: int, subject_tag?: str, specialisation?: str}",
   },
   add_exam_section: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
-    description: "Add a new section to an exam. Params: {exam_id or exam_name, section_name, questions_to_show?: int, randomize?: bool}.",
+    description: "Teacher-only: add a new section to a regular exam. Params: {exam_id or exam_name, section_name, questions_to_show?: int, randomize?: bool}.",
     params_doc: "{exam_id?: int, exam_name?: str, section_name: str, questions_to_show?: int, randomize?: bool}",
   },
   toggle_section_active: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
-    description: "Enable or disable a section inside an exam. Params: {exam_id or exam_name, section_id or section_name, active: bool}.",
+    description: "Teacher-only: enable or disable a section inside a regular exam. Params: {exam_id or exam_name, section_id or section_name, active: bool}.",
     params_doc: "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, active: bool}",
   },
   insert_questions_to_exam: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
-    description: "Insert validated MCQ questions into an exam section (used automatically by the Review Extracted/Generated Questions card).",
+    description: "Teacher-only: insert validated MCQ questions into a regular exam section (used automatically by the Teacher Review Questions card).",
     params_doc: "{exam_id?: int, section_id?: int, create_exam?: object, questions: array}",
   },
   delete_exam: {
@@ -650,15 +774,22 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     roles: ["admin"],
     reversible: true,
     cautionary: true,
-    description: "Admin-only: deactivate an exam with optional note (leaves live attempts untouched). Params: {exam_id or exam_name, note?: str}.",
+    description: "Admin-only: deactivate a regular exam with optional note (leaves live attempts untouched). Params: {exam_id or exam_name, note?: str}.",
     params_doc: "{exam_id?: int, exam_name?: str, note?: str}",
   },
   reactivate_exam: {
     roles: ["admin"],
     reversible: true,
     cautionary: false,
-    description: "Admin-only: reactivate a previously deactivated exam. Params: {exam_id or exam_name}.",
+    description: "Admin-only: reactivate a previously deactivated regular exam. Params: {exam_id or exam_name}.",
     params_doc: "{exam_id?: int, exam_name?: str}",
+  },
+  bulk_deactivate_or_reactivate_exams: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: true,
+    description: "Admin-only: bulk deactivate or reactivate regular exams (by class_name, exam_ids, or scope 'all_active'|'all_deactivated') with Undo.",
+    params_doc: "{mode: 'deactivate'|'reactivate', scope?: 'all_active'|'all_deactivated'|'all', class_name?: str, exam_ids?: int[], note?: str}",
   },
   approve_pending_students: {
     roles: ["admin"],
@@ -671,8 +802,8 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     roles: ["admin"],
     reversible: false,
     cautionary: true,
-    description: "Admin-only: reject and delete a pending registration. Params: {pending_id?: int, username?: str}.",
-    params_doc: "{pending_id?: int, username?: str}",
+    description: "Admin-only: reject and delete a pending registration. Params: {pending_id?: int, username?: str, reject_all?: bool}.",
+    params_doc: "{pending_id?: int, username?: str, reject_all?: bool}",
   },
   reset_student_attempt: {
     roles: ["admin"],
@@ -695,12 +826,26 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     description: "Admin-only: remove an empty class level (blocked if any students are enrolled). Params: {class_name: str}.",
     params_doc: "{class_name: str}",
   },
+  apply_class_preset: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only: populate standard school class levels in 1 click ('nigerian_secondary' JSS 1-SS 3, 'nigerian_full' Primary 1-SS 3, 'british_secondary' Year 7-12, 'grades_1_12' Grade 1-12, 'primary_1_6' Primary 1-6) with Undo.",
+    params_doc: "{preset: 'nigerian_secondary'|'nigerian_full'|'british_secondary'|'grades_1_12'|'primary_1_6'}",
+  },
   create_student: {
     roles: ["admin"],
     reversible: true,
     cautionary: false,
     description: "Admin-only: create an approved student account. Params: {full_name, username, class_name, email?: str, specialisation?: str}.",
     params_doc: "{full_name: str, username: str, class_name: str, email?: str, specialisation?: str}",
+  },
+  bulk_register_students: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only: register up to 50 approved students at once into a class with auto-generated credentials and 30-min Undo. Params: {class_name: str, students: [{full_name: str, username?: str, email?: str, specialisation?: str}]}.",
+    params_doc: "{class_name: str, students: [{full_name: str, username?: str, email?: str, specialisation?: str}]}",
   },
   update_student: {
     roles: ["admin"],
@@ -713,15 +858,36 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     roles: ["admin"],
     reversible: true,
     cautionary: false,
-    description: "Admin-only: create a teacher account. Params: {full_name, username, teaching_classes?: str[], class_teacher_of?: str}.",
-    params_doc: "{full_name: str, username: str, teaching_classes?: str[], class_teacher_of?: str}",
+    description: "Admin-only: create a teacher account. Params: {full_name, username, teaching_classes?: str[], specialisations?: str[], class_teacher_of?: str}.",
+    params_doc: "{full_name: str, username: str, teaching_classes?: str[], specialisations?: str[], class_teacher_of?: str}",
   },
   update_teacher: {
     roles: ["admin"],
     reversible: true,
     cautionary: false,
-    description: "Admin-only: update a teacher's full_name, teaching_classes, class_teacher_of, or reset_password: true. Params: {teacher_id or teacher_name, ...}.",
-    params_doc: "{teacher_id?: int, teacher_name?: str, full_name?: str, teaching_classes?: str[], class_teacher_of?: str, reset_password?: bool}",
+    description: "Admin-only: update a teacher's full_name, teaching_classes, specialisations, class_teacher_of, or reset_password: true. Params: {teacher_id or teacher_name, ...}.",
+    params_doc: "{teacher_id?: int, teacher_name?: str, full_name?: str, teaching_classes?: str[], specialisations?: str[], class_teacher_of?: str, reset_password?: bool}",
+  },
+  reassign_teacher_exams: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only: reassign one or all regular exams from one teacher to another teacher with Undo. Params: {from_teacher: str|int, to_teacher: str|int, exam_id?: int, exam_name?: str, class_name?: str}.",
+    params_doc: "{from_teacher: str|int, to_teacher: str|int, exam_id?: int, exam_name?: str, class_name?: str}",
+  },
+  create_admin: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: true,
+    description: "Admin-only (/admins): create a co-administrator account with a temporary password and Undo. Params: {username: str, password?: str}.",
+    params_doc: "{username: str, password?: str}",
+  },
+  delete_admin: {
+    roles: ["admin"],
+    reversible: false,
+    cautionary: true,
+    description: "Admin-only (/admins): remove another administrator account (self-deletion and deleting the last remaining admin are strictly blocked). Params: {admin_id?: int, username?: str}.",
+    params_doc: "{admin_id?: int, username?: str}",
   },
   promote_students: {
     roles: ["admin", "teacher"],
@@ -736,9 +902,9 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     reversible: true,
     cautionary: false,
     description:
-      "Admin-only: update school_name, current_term, academic_session, allow_teacher_release, allow_student_review, default_result_visibility ('immediate'|'withheld'), or max_warnings (1-20).",
+      "Admin-only: update school_name, school_motto, current_term, academic_session, allow_teacher_release, allow_student_review, default_result_visibility ('immediate'|'withheld'), anti_cheating_profile ('low'|'medium'|'high'), or max_warnings (1-20).",
     params_doc:
-      "{school_name?: str, current_term?: str, academic_session?: str, allow_teacher_release?: bool, allow_student_review?: bool, default_result_visibility?: 'immediate'|'withheld', max_warnings?: int}",
+      "{school_name?: str, school_motto?: str, current_term?: str, academic_session?: str, allow_teacher_release?: bool, allow_student_review?: bool, default_result_visibility?: 'immediate'|'withheld', anti_cheating_profile?: str, max_warnings?: int}",
   },
   toggle_online_portal: {
     roles: ["admin"],
@@ -753,36 +919,36 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     roles: ["admin"],
     reversible: false,
     cautionary: true,
-    description: "Admin-only: clear anti-cheat warning logs for a specific exam or all exams. Params: {exam_id?, exam_name?, all?: bool}.",
-    params_doc: "{exam_id?: int, exam_name?: str, all?: bool}",
+    description: "Admin-only: clear anti-cheat warning logs for a specific exam, CE exam, or all exams. Params: {exam_id?, exam_name?, ce_exam_id?, all?: bool}.",
+    params_doc: "{exam_id?: int, exam_name?: str, ce_exam_id?: int, all?: bool}",
   },
   rename_exam_section: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
-    description: "Rename an existing exam section in place without adding a duplicate section or moving questions. Params: {exam_id or exam_name, section_id or section_name, new_name}.",
+    description: "Teacher-only: rename an existing regular exam section in place. Params: {exam_id or exam_name, section_id or section_name, new_name}.",
     params_doc: "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
   },
   update_exam_section: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
-    description: "Update an exam section's name, questions_to_show, randomize, section_order, or active state. Params: {exam_id or exam_name, section_id or section_name, new_name?, questions_to_show?, randomize?, section_order?, active?}.",
+    description: "Teacher-only: update a regular exam section's name, questions_to_show, randomize, section_order, or active state.",
     params_doc: "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, new_name?: str, questions_to_show?: int, randomize?: bool, section_order?: int, active?: bool}",
   },
   delete_exam_section: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: false,
     cautionary: true,
-    description: "Delete a section from an exam (blocked if it is the only section or if the exam has student attempts; requires force_delete_questions: true if section still holds questions). Params: {exam_id or exam_name, section_id or section_name, force_delete_questions?: bool}.",
+    description: "Teacher-only: delete a section from a regular exam.",
     params_doc: "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, force_delete_questions?: bool}",
   },
   bulk_edit_exam_questions: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
     description:
-      "Run deterministic bulk question edits across an exam or section from ANY page with instant Undo: operation in ['remove_explanations', 'shuffle_options', 'strip_numbering', 'mark_mandatory', 'unmark_mandatory', 'remove_duplicates']. Params: {exam_id or exam_name, operation, section_id?, section_name?}.",
+      "Teacher-only: run deterministic bulk question edits across a regular exam or section with Undo.",
     params_doc:
       "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, operation: 'remove_explanations'|'shuffle_options'|'strip_numbering'|'mark_mandatory'|'unmark_mandatory'|'remove_duplicates'}",
   },
@@ -805,50 +971,166 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
   },
   create_ce_exam: {
     roles: ["admin"],
-    platform: "offline",
     reversible: true,
     cautionary: false,
-    description: "Admin-only (Offline Studio): create a Common Entrance exam with default Section A. Params: {name, target_class, duration?, passing_score?, description?}.",
-    params_doc: "{name: str, target_class: str, duration?: int, passing_score?: int, description?: str}",
+    description: "Admin-only (/ce): create a Common Entrance (ce_exam) exam with default Section A and Undo. Params: {name, target_class, duration?: int, passing_score?: int, total_questions_to_show?: int, calculator_type?: 'none'|'simple'|'advanced', description?: str}.",
+    params_doc: "{name: str, target_class: str, duration?: int, passing_score?: int, total_questions_to_show?: int, calculator_type?: str, description?: str}",
+  },
+  update_ce_exam: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): update a Common Entrance exam's name, target_class, duration, passing_score, total_questions_to_show, calculator_type, max_warnings, results_released, or description with Undo.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, name?: str, target_class?: str, duration?: int, passing_score?: int, total_questions_to_show?: int, calculator_type?: str, max_warnings?: int, results_released?: bool, description?: str}",
   },
   toggle_ce_exam_active: {
     roles: ["admin"],
-    platform: "offline",
     reversible: true,
     cautionary: false,
-    description: "Admin-only (Offline Studio): start or stop a Common Entrance exam. Params: {ce_exam_id or ce_exam_name, active: bool}.",
+    description: "Admin-only (/ce): start or stop a Common Entrance exam. Params: {ce_exam_id or ce_exam_name, active: bool}.",
     params_doc: "{ce_exam_id?: int, ce_exam_name?: str, active: bool}",
+  },
+  delete_ce_exam: {
+    roles: ["admin"],
+    reversible: false,
+    cautionary: true,
+    description: "Admin-only (/ce): permanently delete a Common Entrance exam that has 0 live in-progress attempts. Params: {ce_exam_id or ce_exam_name}.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str}",
+  },
+  add_ce_section: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): add a new section to a Common Entrance exam with Undo. Params: {ce_exam_id or ce_exam_name, section_name: str, questions_to_show?: int, randomize?: bool}.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_name: str, questions_to_show?: int, randomize?: bool}",
   },
   rename_ce_section: {
     roles: ["admin"],
-    platform: "offline",
     reversible: true,
     cautionary: false,
-    description: "Admin-only (Offline Studio): rename a Common Entrance exam section in place. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
+    description: "Admin-only (/ce): rename a Common Entrance exam section in place with Undo. Params: {ce_exam_id or ce_exam_name, section_id or section_name, new_name}.",
     params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name: str}",
   },
+  update_ce_section: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): update a Common Entrance section's name, questions_to_show, randomize, section_order, or active flag.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, new_name?: str, questions_to_show?: int, randomize?: bool, section_order?: int, active?: bool}",
+  },
+  delete_ce_section: {
+    roles: ["admin"],
+    reversible: false,
+    cautionary: true,
+    description: "Admin-only (/ce): delete an empty or forced section from a Common Entrance exam (cannot delete the last section). Params: {ce_exam_id or ce_exam_name, section_id or section_name, force_delete_questions?: bool}.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, force_delete_questions?: bool}",
+  },
+  toggle_ce_section_active: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): enable or disable a Common Entrance exam section. Params: {ce_exam_id or ce_exam_name, section_id or section_name, active: bool}.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, active: bool}",
+  },
+  insert_ce_questions: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): insert validated MCQ questions (and optional comprehension passage_group) into a Common Entrance exam section or inline create_ce_exam with 30-min Undo.",
+    params_doc: "{ce_exam_id?: int, section_id?: int, create_ce_exam?: object, passage_group?: object, questions: array}",
+  },
+  bulk_edit_ce_questions: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): run deterministic bulk question edits across a Common Entrance exam or section ('remove_explanations'|'shuffle_options'|'strip_numbering'|'mark_mandatory'|'unmark_mandatory'|'remove_duplicates') with 30-min Undo.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, section_id?: int, section_name?: str, operation: 'remove_explanations'|'shuffle_options'|'strip_numbering'|'mark_mandatory'|'unmark_mandatory'|'remove_duplicates'}",
+  },
+  delete_ce_questions: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: true,
+    description: "Admin-only (/ce): delete specific question IDs from a Common Entrance exam with 30-min Undo. Params: {ce_exam_id?: int, ce_exam_name?: str, question_ids: int[]}.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, question_ids: int[]}",
+  },
+  attach_ce_question_diagram: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): attach a PNG STEM diagram to an existing Common Entrance question with Undo.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, question_id: int, image_data?: str, diagram_type?: str, title?: str, spec?: dict}",
+  },
+  register_ce_candidate: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): register a Common Entrance candidate (or candidates[]) for a CE exam with auto-generated credentials and Undo.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, full_name?: str, username?: str, email?: str, phone?: str, candidates?: [{full_name: str, username?: str, email?: str}]}",
+  },
+  approve_ce_candidates: {
+    roles: ["admin"],
+    reversible: false,
+    cautionary: true,
+    description: "Admin-only (/ce): approve single or bulk pending Common Entrance candidates (optionally min_score_pct cutoff or approve_all_passed: true) and enroll them into approved school students in target_class.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, attempt_ids?: str[], min_score_pct?: number, approve_all_passed?: bool, target_class?: str}",
+  },
+  reject_ce_candidates: {
+    roles: ["admin"],
+    reversible: false,
+    cautionary: true,
+    description: "Admin-only (/ce): reject single or failed pending Common Entrance attempts with optional admin_notes.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, attempt_ids?: str[], max_score_pct?: number, reject_all_failed?: bool, admin_notes?: str}",
+  },
+  reset_ce_attempt: {
+    roles: ["admin"],
+    reversible: false,
+    cautionary: true,
+    description: "Admin-only (/ce): reset a Common Entrance candidate's attempt so they can retake the entrance exam.",
+    params_doc: "{ce_exam_id?: int, ce_exam_name?: str, student_id?: int, candidate_name?: str}",
+  },
+  control_ce_live_attempts: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): live Common Entrance invigilation ('pause'|'resume'|'extend_time'|'reset_warnings'|'force_submit') on one candidate or all live CE attempts.",
+    params_doc: "{operation: 'pause'|'resume'|'extend_time'|'reset_warnings'|'force_submit', ce_exam_id?: int, ce_exam_name?: str, candidate_name?: str, attempt_id?: str, minutes?: int}",
+  },
+  update_ce_settings: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description: "Admin-only (/ce): update global Common Entrance portal settings (portal_title, institution_name, admission_session, admission_batch, registration_open, result_visibility, default_passing_score, anti_cheating_profile) with Undo.",
+    params_doc: "{portal_title?: str, institution_name?: str, admission_session?: str, admission_batch?: str, registration_open?: bool, result_visibility?: 'hidden'|'immediate'|'after_review', default_passing_score?: int, anti_cheating_profile?: str}",
+  },
+  optimize_database: {
+    roles: ["admin"],
+    reversible: false,
+    cautionary: false,
+    description: "Admin-only: run safe WAL checkpoint & SQLite query planner optimization (Offline) or portal index health check (Online).",
+    params_doc: "{}",
+  },
   create_question_group: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
     description:
-      "Create a comprehension passage, case study, sequence, or instruction group inside an exam section and optionally link existing question_ids to it.",
+      "Teacher-only: create a comprehension passage, case study, sequence, or instruction group inside a regular exam section.",
     params_doc:
       "{exam_id?: int, exam_name?: str, section_id?: int, section_name?: str, group_name: str, group_type?: str, group_content?: str, instruction_text?: str, question_ids?: int[]}",
   },
   move_questions_between_sections: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
-    description: "Move one or more questions from their current section into another section of the same exam.",
+    description: "Teacher-only: move questions between sections of a regular exam.",
     params_doc: "{exam_id?: int, exam_name?: str, question_ids: int[], target_section_id?: int, target_section_name?: str}",
   },
   delete_exam_questions: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: true,
     description:
-      "Delete specific questions from an un-attempted exam (blocked if any student attempts exist, live or completed; reversible via 30-min Undo snapshot).",
+      "Teacher-only: delete specific questions from an un-attempted regular exam with Undo.",
     params_doc: "{exam_id?: int, exam_name?: str, question_ids: int[]}",
   },
   update_grading_scale: {
@@ -861,17 +1143,17 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
       "{preset?: 'waec'|'standard_af'|'igcse', scheme_name?: str, rules?: [{grade_label, min_percentage, max_percentage, remark?, grade_point?}]}",
   },
   attach_question_diagram: {
-    roles: ["admin", "teacher"],
+    roles: ["teacher"],
     reversible: true,
     cautionary: false,
-    description: "Attach a PNG STEM diagram (<= 350 KB, PNG-only storage; raw SVG rejected) to an existing exam question with full Undo.",
+    description: "Teacher-only: attach a PNG STEM diagram to an existing regular exam question with full Undo.",
     params_doc: "{exam_id?: int, exam_name?: str, question_id: int, image_data?: str, diagram_type?: str, title?: str, spec?: dict}",
   },
   execute_plan: {
     roles: ["admin", "teacher"],
     reversible: true,
     cautionary: true,
-    description: "Execute a validated 2-5 step multi-step plan card atomically with $prev_exam linking, rollback on mid-plan error, and composite Undo.",
+    description: "Execute a validated 2-5 step multi-step plan card atomically with $prev_exam / $prev_ce_exam linking, rollback on mid-plan error, and composite Undo.",
     params_doc: "{title: str, steps: [{action_type: str, title: str, params: dict}]}",
   },
 };
@@ -1098,12 +1380,29 @@ export const PLAN_STEP_ACTION_ALLOWLIST = new Set<string>([
   "move_questions_between_sections",
   "delete_exam_questions",
   "create_student",
+  "bulk_register_students",
   "create_teacher",
+  "reassign_teacher_exams",
+  "create_admin",
   "add_class",
+  "apply_class_preset",
   "update_school_settings",
   "toggle_online_portal",
   "approve_pending_students",
   "update_grading_scale",
+  "deactivate_exam",
+  "reactivate_exam",
+  "bulk_deactivate_or_reactivate_exams",
+  "create_ce_exam",
+  "update_ce_exam",
+  "toggle_ce_exam_active",
+  "add_ce_section",
+  "rename_ce_section",
+  "update_ce_section",
+  "toggle_ce_section_active",
+  "bulk_edit_ce_questions",
+  "approve_ce_candidates",
+  "update_ce_settings",
 ]);
 
 function platformAllows(meta: { platform?: "offline" | "online" }, platform: string): boolean {
@@ -1124,8 +1423,8 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
     routes = isOnline
       ? [
           "- Dashboard: /admin",
-          "- Exams Management: /admin/exams-management",
-          "- Create Exam: /admin/add-exam",
+          "- Exam Control Center: /admin/exams-management",
+          "- Common Entrance & Admissions: /admin/common-entrance",
           "- Results: /admin/results",
           "- School Analytics: /admin/school-analytics",
           "- Live Technical Support: /admin/support",
@@ -1133,14 +1432,15 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
           "- Pending Student Approvals: /admin/pending-students",
           "- Students Directory: /admin/students (Add: /admin/add-student)",
           "- Teachers Directory: /admin/teachers (Add: /admin/add-teacher)",
+          "- Administrators: /admin/add-admin",
           "- School Settings: /admin/school-settings",
           "- Cloud & Online Portal Control: /admin/cloud",
           "- Audit Logs: /admin/audit-logs | Warning Logs: /admin/warning-logs",
         ].join("\n")
       : [
           "- Dashboard: /admin",
-          "- Exams Management: /admin/exams-management",
-          "- Create Exam: /admin/add_exam",
+          "- Exam Control Center: /admin/exams-management",
+          "- Common Entrance & Admissions: /admin/common-entrance",
           "- Results: /admin/results",
           "- School Analytics: /admin/school-analytics",
           "- Live Technical Support: /admin/exam_technical_support",
@@ -1148,18 +1448,18 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
           "- Pending Student Approvals: /admin/pending_students",
           "- Students Directory: /admin/students (Add: /admin/add_student)",
           "- Teachers Directory: /admin/teachers (Add: /admin/add_teacher)",
+          "- Administrators: /admin/add_admin",
           "- School Settings: /admin/school-settings",
-          "- Common Entrance Portal: /admin/common-entrance",
           "- Audit Logs: /admin/logs | Warning Logs: /admin/warning_logs",
         ].join("\n");
 
     rbacRules = [
       "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR):",
-      "- You have full school-wide read access and confirmed write access across exams, students, teachers, classes, live invigilation, results, warnings, audit logs, and school settings.",
-      "- Always propose changes through stage_action (never pretend a database write already happened before the user clicks Confirm).",
-      isOnline
-        ? "- Common Entrance tables are Offline Studio only and are not hosted in Online Cloud Portal; say so politely if asked."
-        : "- Common Entrance (Offline Studio Admin-only): you can inspect CE exams via list_ce_exams / get_ce_exam_summary and stage create_ce_exam, toggle_ce_exam_active, or rename_ce_section.",
+      "- STRICT EXAM GOVERNANCE: Subject Teachers create regular class exams (`exams`) and author regular exam questions. Administrators NEVER create regular class exams or add/edit regular exam questions.",
+      "- COMMON ENTRANCE (`ce_exam`) IS ADMIN'S AUTHORING STUDIO: Administrators create, section, generate/import/edit questions, simulate cutoffs, and approve/enroll candidates for Common Entrance (`ce_exam`) exams across BOTH Offline Studio and Online Cloud Portal.",
+      "- REGULAR EXAM OVERSIGHT: Administrators oversee regular exams (start/stop, deactivate/reactivate, duration/settings, result release, reset attempts, delete 0-attempt exams, reassign teachers, live invigilation, readiness audits, item doctor, integrity forensics).",
+      "- EXECUTIVE GOVERNANCE: You have full confirmed write access across students, bulk student registration, teachers, administrators, classes, class presets, promotions, term rollovers, grading scales, Online Portal flags, printable Principal/Board/Broadsheet/CE Merit reports, and school settings.",
+      "- Always propose changes through stage_action or stage_plan (never pretend a database write already happened before the user clicks Confirm).",
     ].join("\n");
   } else {
     routes = isOnline
@@ -1209,6 +1509,7 @@ function stageActionDeclaration(role: AgentRole, platform: string = "online"): R
     .filter(
       ([name, meta]) =>
         name !== "insert_questions_to_exam" &&
+        name !== "insert_ce_questions" &&
         name !== "execute_plan" &&
         meta.roles.includes(role) &&
         platformAllows(meta, platform)
@@ -1223,9 +1524,8 @@ function stageActionDeclaration(role: AgentRole, platform: string = "online"): R
     name: "stage_action",
     description:
       "Queue a confirmed action card for the user to approve with 1 click (NEVER executes immediately). " +
-      "Use this whenever the user asks to start/stop/toggle/bulk-toggle exams, release results, create/duplicate/update/delete exams, " +
-      "add/rename/update/delete/toggle sections, bulk-edit questions (remove explanations, shuffle options, strip numbering, remove duplicates), " +
-      "invigilate live attempts, navigate to a page, or (admins only) manage students, teachers, classes, promotions, Common Entrance (Offline Studio), or school settings.\n" +
+      "Use this whenever the user asks to start/stop/toggle/bulk-toggle exams, release results, update/delete exams, " +
+      "invigilate live attempts, navigate to a page, or (admins only) manage Common Entrance exams/sections/questions/candidates, students, teachers, co-admins, classes, promotions, or school settings.\n" +
       `Allowed action_type values and params:\n${actionHints}`,
     parameters: {
       type: "object",
@@ -1237,7 +1537,7 @@ function stageActionDeclaration(role: AgentRole, platform: string = "online"): R
         },
         title: {
           type: "string",
-          description: "Short clear title for the confirmation card (e.g. 'Rename Section A to Math Blitz').",
+          description: "Short clear title for the confirmation card.",
         },
         details: {
           type: "array",
@@ -1267,13 +1567,13 @@ function stagePlanDeclaration(role: AgentRole, platform: string = "online"): Rec
     name: "stage_plan",
     description:
       "Stage a single unified Multi-Step Plan Card for a compound 2-to-5 step workflow " +
-      "(for example: create an exam, add sections, and update duration/calculator settings in one approval). " +
+      "(for example: New Term Rollover updating session/term + promoting classes + deactivating old exams, OR creating a Common Entrance exam + adding sections + configuring settings). " +
       "Steps execute sequentially when the user clicks 'Run All Steps', roll back automatically if any step fails, " +
-      "and support 1-click Undo All. In steps after create_exam or duplicate_exam, pass exam_id='$prev_exam' to target the newly created exam.",
+      "and support 1-click Undo All. Use exam_id='$prev_exam' after create_exam, or ce_exam_id='$prev_ce_exam' after create_ce_exam.",
     parameters: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Short clear plan title (e.g. 'Set up SS 2 Physics Mid-Term')." },
+        title: { type: "string", description: "Short clear plan title." },
         summary: { type: "string", description: "Optional 1-line overview of what the plan achieves." },
         steps: {
           type: "array",
@@ -1289,7 +1589,7 @@ function stagePlanDeclaration(role: AgentRole, platform: string = "online"): Rec
               title: { type: "string", description: "Short step label." },
               params: {
                 type: "object",
-                description: "Parameters for this step (use exam_id='$prev_exam' after create_exam).",
+                description: "Parameters for this step (use exam_id='$prev_exam' after create_exam, or ce_exam_id='$prev_ce_exam' after create_ce_exam).",
               },
             },
             required: ["action_type", "title", "params"],
@@ -1301,42 +1601,46 @@ function stagePlanDeclaration(role: AgentRole, platform: string = "online"): Rec
   };
 }
 
-function editExamQuestionsDeclaration(): Record<string, unknown> {
+function editExamQuestionsDeclaration(role: AgentRole = "teacher"): Record<string, unknown> {
+  const isAdmin = role === "admin";
   return {
     name: "edit_exam_questions",
-    description:
-      "Delegate AI question edits, answer-key accuracy audits, KaTeX math formatting, adding explanations, distractor improvements, or rewriting existing questions in ANY accessible exam/section or staged import preview. (For instant deterministic bulk operations like removing explanations, shuffling options, or stripping numbering, prefer stage_action with bulk_edit_exam_questions.)",
+    description: isAdmin
+      ? "Admin-only Common Entrance question editor: audit answer keys, fix KaTeX math formatting, add explanations, or rewrite existing questions inside a Common Entrance (ce_exam) exam ONLY (Admins never edit regular class exams; for deterministic CE bulk edits prefer stage_action with bulk_edit_ce_questions)."
+      : "Delegate AI question edits, answer-key accuracy audits, KaTeX math formatting, adding explanations, distractor improvements, or rewriting existing questions in ANY accessible exam/section or staged import preview. (For instant deterministic bulk operations like removing explanations, shuffling options, or stripping numbering, prefer stage_action with bulk_edit_exam_questions.)",
     parameters: {
       type: "object",
       properties: {
         prompt: { type: "string", description: "Clear edit or audit instruction." },
         target_mode: { type: "string", enum: ["live", "staged"], description: "'staged' if editing import preview, else 'live'." },
-        exam_id: { type: "integer", description: "Optional target exam ID." },
+        exam_id: { type: "integer", description: "Optional target CE exam ID (Admin) or exam ID (Teacher)." },
         section_id: { type: "integer", description: "Optional target section ID." },
         section_name: { type: "string", description: "Optional target section name." },
-        exam_name: { type: "string", description: "Optional target exam title." },
+        exam_name: { type: "string", description: "Optional target CE exam title (Admin) or exam title (Teacher)." },
       },
       required: ["prompt"],
     },
   };
 }
 
-function generateExamQuestionsDeclaration(): Record<string, unknown> {
+function generateExamQuestionsDeclaration(role: AgentRole = "teacher"): Record<string, unknown> {
+  const isAdmin = role === "admin";
   return {
     name: "generate_exam_questions",
-    description:
-      "Generate 1 to 25 fresh multiple-choice questions on any topic, subject, class level, or Bloom's taxonomy blueprint (with KaTeX formulas, options A-D, and verified answers; explanations are OFF by default unless include_explanations is true) into a reviewable card so the user can add them to an existing exam or create a new exam.",
+    description: isAdmin
+      ? "Admin Common Entrance Question Generator: generate 1 to 25 fresh Common Entrance (ce_exam) multiple-choice questions on any entrance topic (Mathematics, Quantitative Reasoning, English, Verbal Reasoning, General Paper, Science) into a reviewable card targeting an existing or new Common Entrance (ce_exam) exam ONLY. Explanations are OFF by default."
+      : "Generate 1 to 25 fresh multiple-choice questions on any topic, subject, class level, or Bloom's taxonomy blueprint (with KaTeX formulas, options A-D, and verified answers; explanations are OFF by default unless include_explanations is true) into a reviewable card so the user can add them to an existing exam or create a new exam.",
     parameters: {
       type: "object",
       properties: {
         topic: { type: "string", description: "Specific topic or curriculum unit." },
         count: { type: "integer", description: "Number of MCQs to generate (1-25, default 5)." },
-        class_name: { type: "string", description: "Target class level (e.g. 'Grade 11', 'SS 2')." },
-        subject: { type: "string", description: "Subject name (e.g. 'Chemistry', 'Mathematics')." },
+        class_name: { type: "string", description: "Target admission class (e.g. 'JSS 1') or class level." },
+        subject: { type: "string", description: "Subject name (e.g. 'Mathematics', 'English')." },
         difficulty: { type: "string", enum: ["easy", "medium", "hard", "mixed"], description: "Difficulty level." },
-        exam_id: { type: "integer", description: "Optional target exam ID if user named an existing exam." },
+        exam_id: { type: "integer", description: "Optional target CE exam ID (Admin) or exam ID (Teacher)." },
         section_id: { type: "integer", description: "Optional target section ID." },
-        exam_name: { type: "string", description: "Optional target exam title." },
+        exam_name: { type: "string", description: "Optional target CE exam title (Admin) or exam title (Teacher)." },
         include_explanations: {
           type: "boolean",
           description: "Default false. Set true ONLY if the user explicitly asked for explanations or their permanent memory requests them.",
@@ -1350,25 +1654,27 @@ function generateExamQuestionsDeclaration(): Record<string, unknown> {
           description: "Set true when generating comprehension/reading-passage or case-study questions that share a single stimulus passage.",
         },
         passage_title: { type: "string", description: "Optional title for the shared comprehension passage or case study." },
-        passage_content: { type: "string", description: "Optional teacher-provided passage text to base all generated questions on." },
-        instructions: { type: "string", description: "Optional extra instructions (e.g. WAEC style, named sections, calculations)." },
+        passage_content: { type: "string", description: "Optional passage text to base all generated questions on." },
+        instructions: { type: "string", description: "Optional extra instructions." },
       },
       required: ["topic"],
     },
   };
 }
 
-function generateParallelExamFormsDeclaration(): Record<string, unknown> {
+function generateParallelExamFormsDeclaration(role: AgentRole = "teacher"): Record<string, unknown> {
+  const isAdmin = role === "admin";
   return {
     name: "generate_parallel_exam_forms",
-    description:
-      "Generate an isomorphic anti-cheat sibling exam form (e.g. Form B or Form C) from an existing exam: preserves topics, section structure, difficulty, and Bloom's levels while rewriting numbers, contexts, and answer distributions into a review card targeting a brand-new sibling exam (explanations OFF by default).",
+    description: isAdmin
+      ? "Admin Common Entrance Parallel Batch Generator: generate an isomorphic Batch B / Form B version of an existing Common Entrance (ce_exam) exam ONLY."
+      : "Generate an isomorphic anti-cheat sibling exam form (e.g. Form B or Form C) from an existing exam: preserves topics, section structure, difficulty, and Bloom's levels while rewriting numbers, contexts, and answer distributions into a review card targeting a brand-new sibling exam (explanations OFF by default).",
     parameters: {
       type: "object",
       properties: {
-        exam_id: { type: "integer", description: "Source exam ID." },
-        exam_name: { type: "string", description: "Source exam title if exam_id is unknown." },
-        form_label: { type: "string", description: "Sibling label such as 'Form B' or 'Form C' (default 'Form B')." },
+        exam_id: { type: "integer", description: "Source CE exam ID (Admin) or exam ID (Teacher)." },
+        exam_name: { type: "string", description: "Source CE exam title (Admin) or exam title (Teacher)." },
+        form_label: { type: "string", description: "Sibling label such as 'Batch B' or 'Form B' (default 'Form B')." },
         count: {
           type: "integer",
           description: "Optional number of questions to generate (1-25; defaults to source exam question count capped at 25).",
@@ -1452,9 +1758,9 @@ export function buildGeminiToolDeclarations(
   }
   decls.push(stageActionDeclaration(role, platform));
   decls.push(stagePlanDeclaration(role, platform));
-  decls.push(editExamQuestionsDeclaration());
-  decls.push(generateExamQuestionsDeclaration());
-  decls.push(generateParallelExamFormsDeclaration());
+  decls.push(editExamQuestionsDeclaration(role));
+  decls.push(generateExamQuestionsDeclaration(role));
+  decls.push(generateParallelExamFormsDeclaration(role));
   decls.push(finishResponseDeclaration());
   return decls;
 }
@@ -1492,6 +1798,23 @@ export function isEmptyLookupNarration(text: string): boolean {
 const ADMIN_ONLY_FOLLOWUP_RE =
   /\b(?:pending\s+students?|pending\s+approvals?|approve\s+(?:all\s+)?(?:pending\s+)?students?|audit\s+logs?|all\s+teachers|teacher\s+workload|add\s+(?:a\s+)?teachers?|add\s+(?:a\s+)?students?|promote\s+students?|school\s+settings|online\s+portal|deactivate\s+exams?|reset\s+(?:student\s+)?attempts?|delete\s+class(?:es)?)\b/i;
 
+const ADMIN_CE_MENTION_RE =
+  /\b(?:common\s+entrance|entrance\s+exams?|ce_exams?|ce\s+exams?|ce\s+sections?|ce\s+questions?|ce\s+candidates?|admissions?|cutoff|merit\s+list)\b|(?:^|\s)\/ce(?:-questions)?\b/i;
+
+const ADMIN_TEACHER_STYLE_FOLLOWUP_RE =
+  /\b(?:report[- ]card\s+remarks?|draft\s+(?:class\s+|report\s+)?remarks?|parent\s+(?:progress|whatsapp)\s+briefs?|remedial\s+practice\s+exam|reteach\s+sheet|remediation\s+(?:plan|quiz)|parallel\s+form\s+b|my\s+classes|my\s+active\s+exams|show\s+my\s+exams|my\s+exams)\b|(?:^|\s)\/(?:remarks|remediate|brief-parent|blueprint|forms)\b/i;
+
+const ADMIN_REGULAR_AUTHORING_RE =
+  /\b(?:generate|draft|write|add|create|insert|make|duplicate|clone)\b[^.!?\n]{0,45}\b(?:questions?|mcqs?|quiz(?:zes)?|exams?|sections?)\b/i;
+
+export function isAdminForbiddenSuggestion(label: string, prompt = ""): boolean {
+  const combined = `${label || ""} ${prompt || ""}`.trim();
+  if (!combined) return false;
+  if (ADMIN_TEACHER_STYLE_FOLLOWUP_RE.test(combined)) return true;
+  if (ADMIN_REGULAR_AUTHORING_RE.test(combined) && !ADMIN_CE_MENTION_RE.test(combined)) return true;
+  return false;
+}
+
 const VENDOR_CLEAN_RE =
   /\b(?:NVIDIA(?:\s*NIM)?|Google\s+Gemini|Gemini(?:\s+\d[\d.]*)?|OpenRouter|Groq|OpenAI|Meta\s+Llama|Nemotron)\b/gi;
 
@@ -1519,9 +1842,12 @@ const CLOSING_Q_LEAD_RE =
   /^(?:would\s+you\s+like(?:\s+me)?\s+to|want(?:\s+me)?\s+to|do\s+you\s+want(?:\s+me)?\s+to|should\s+i|shall\s+i)\s+/i;
 const ANAPHORIC_EXAM_RE =
   /\b(?:the\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:told\s+you\s+to\s+create|created|made|set\s+up|asked\s+(?:you\s+)?to\s+create)|(?:recently|newly|just)\s+created\s+exam|that\s+(?:new\s+)?exam|this\s+(?:new\s+)?exam|the\s+new\s+exam\s+(?:i|we)\s+(?:just\s+)?(?:created|made)|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+(?:into|to|in)\s+it\b|(?:add|put|save|insert)\s+(?:them|these|it|the\s+questions?)\s+there\b)/i;
-const EXPLICIT_NEW_EXAM_RE = /\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+exam\b|\bto\s+(?:a\s+)?new\s+exam\b/i;
-const NEW_EXAM_NAME_RE = /\b(?:create|make|start)\s+(?:a\s+)?new\s+exam\s+(?:called|named|titled)\s+['"]?([^'",.!?\n]{2,80})/i;
-const HISTORY_CREATED_EXAM_RE = /Created\s+(?:exam\s+)?['"]([^'"]{2,90})['"](?:[^\n]{0,40}\(ID\s*#?(\d+))?/i;
+const EXPLICIT_NEW_EXAM_RE =
+  /\b(?:create|make|start|set\s+up)\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\b|\bto\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\b/i;
+const NEW_EXAM_NAME_RE =
+  /\b(?:create|make|start)\s+(?:a\s+)?new\s+(?:common\s+entrance\s+|entrance\s+|ce\s+)?exam\s+(?:called|named|titled)\s+['"]?([^'",.!?\n]{2,80})/i;
+const HISTORY_CREATED_EXAM_RE =
+  /Created\s+(?:Common\s+Entrance\s+)?(?:exam\s+)?['"]([^'"]{2,90})['"](?:[^\n]{0,40}\(ID\s*#?(\d+))?/i;
 const HISTORY_DUPLICATED_EXAM_RE = /Duplicated\s+(?:exam\s+)?[^\n]{0,80}?(?:as|into)\s+['"]([^'"]{2,90})['"](?:[^\n]{0,40}\(ID\s*#?(\d+))?/i;
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
@@ -1647,6 +1973,7 @@ export function normalizeFollowupsV2(params: {
     rawMode === "cards" || rawMode === "yes_no" || rawMode === "none" ? rawMode : "";
   let cq = cleanFollowupLabel(params.closingQuestion || "", 180);
   if (cq && !isAdmin && ADMIN_ONLY_FOLLOWUP_RE.test(cq)) cq = "";
+  if (cq && isAdmin && isAdminForbiddenSuggestion(cq, cq)) cq = "";
   if (cq && teacherCannotPromote && PROMOTE_FOLLOWUP_RE.test(cq)) cq = "";
 
   const stopToks = new Set(["the", "and", "for", "with", "this", "that", "please", "can", "you"]);
@@ -1693,6 +2020,7 @@ export function normalizeFollowupsV2(params: {
     const prm = cleanFollowupLabel(promptRaw || labelRaw, 180);
     if (!lbl || lbl.length < 2) return;
     if (!isAdmin && (ADMIN_ONLY_FOLLOWUP_RE.test(lbl) || ADMIN_ONLY_FOLLOWUP_RE.test(prm))) return;
+    if (isAdmin && isAdminForbiddenSuggestion(lbl, prm)) return;
     if (teacherCannotPromote && (PROMOTE_FOLLOWUP_RE.test(lbl) || PROMOTE_FOLLOWUP_RE.test(prm))) return;
     if (memForbidsExp && /\badd\s+(?:brief\s+)?explanations?\b/i.test(`${lbl} ${prm}`)) return;
     if (!skipDedup && isRecentDuplicate(lbl, prm)) return;
@@ -1769,12 +2097,64 @@ export function normalizeFollowupsV2(params: {
   if (!activeExam && Array.isArray(prof.accessible_exams) && prof.accessible_exams.length > 0) {
     activeExam = String(prof.accessible_exams[0]?.name || "").trim();
   }
+  let activeCeExam = String(ws.active_ce_exam_name || "").trim();
+  if (!activeCeExam && Array.isArray(prof.accessible_ce_exams) && prof.accessible_ce_exams.length > 0) {
+    activeCeExam = String(prof.accessible_ce_exams[0]?.name || "").trim();
+  }
   const firstSubj = Array.isArray(prof.subjects)
     ? String(prof.subjects.find((s: any) => String(s || "").trim()) || "").trim()
     : "";
 
   let fallbackItems: Array<[string, string]> = [];
-  if (hint === "upload") {
+  if (isAdmin) {
+    if (
+      toolsUsed.has("simulate_ce_admissions") ||
+      toolsUsed.has("list_ce_exams") ||
+      toolsUsed.has("get_ce_exam_summary") ||
+      hint === "upload" ||
+      hint === "generated"
+    ) {
+      const ceRef = activeCeExam || "Common Entrance";
+      fallbackItems = [
+        ["Simulate admission cutoff", `Simulate a 60% vs 70% Common Entrance admission cutoff for ${ceRef}`],
+        ["Print CE merit list", `Export a printable Common Entrance merit list for ${ceRef}`],
+        ["Approve qualified CE candidates", `Approve pending Common Entrance candidates who passed ${ceRef}`],
+      ];
+    } else if (toolsUsed.has("run_school_operations_audit") || toolsUsed.has("get_curriculum_coverage_matrix")) {
+      fallbackItems = [
+        ["Check teacher workload", "Show teacher workload and assigned classes across the school"],
+        ["Print Principal Board Report", "Export a printable Principal executive board report"],
+        ["Review pending approvals", "Show all pending student approvals"],
+      ];
+    } else if (toolsUsed.has("get_live_attempts") || toolsUsed.has("get_warning_logs")) {
+      fallbackItems = [
+        ["Run integrity forensics", activeExam ? `Run exam integrity forensics on ${activeExam}` : "Show recent integrity warnings"],
+        ["Check live CE attempts", "List Common Entrance candidates currently in progress"],
+      ];
+    } else if (
+      toolsUsed.has("get_exam_results_summary") ||
+      toolsUsed.has("get_exam_item_difficulty") ||
+      toolsUsed.has("get_exam_item_doctor")
+    ) {
+      fallbackItems = [
+        ["Run integrity forensics", activeExam ? `Run exam integrity forensics on ${activeExam}` : "Compare performance across all classes"],
+        ["Print class broadsheet", "Export a printable class master broadsheet for SS 1"],
+        ["Release pending results", "Show exams with unreleased results ready for release"],
+      ];
+    } else if (toolsUsed.has("web_search") || toolsUsed.has("read_webpage")) {
+      fallbackItems = [
+        ["Draft 5 CE questions from this", "Generate 5 Common Entrance multiple-choice questions based on this topic"],
+        ["Run school operations audit", "Run a 360-degree school operations and readiness audit"],
+      ];
+    } else {
+      fallbackItems = [
+        ["Run school operations audit", "Run a 360-degree school operations and readiness audit"],
+        ["Review pending approvals", "Show all pending student registrations and Common Entrance approvals"],
+        ["Common Entrance studio", "List all Common Entrance exams and candidate pass rates"],
+        ["Teacher coverage matrix", "Analyze class and teacher curriculum coverage across the school"],
+      ];
+    }
+  } else if (hint === "upload") {
     fallbackItems = activeExam
       ? [
           ["Check answers for accuracy", `Audit and check all answers for accuracy in ${activeExam}`],
@@ -1847,15 +2227,10 @@ export function normalizeFollowupsV2(params: {
       ["Prepare printable exam paper", activeExam ? `Prepare a printable exam paper and marking scheme for ${activeExam}` : "Generate 5 practice questions on this topic"],
     ];
   } else if (toolsUsed.has("get_daily_briefing") || toolsUsed.has("get_school_overview")) {
-    fallbackItems = isAdmin
-      ? [
-          ["Review pending approvals", "Show all pending student approvals"],
-          ["Find at-risk students", "Which students are currently at risk across the school?"],
-        ]
-      : [
-          ["Find at-risk students", "Which students in my classes are currently at risk?"],
-          [activeExam ? `Audit ${activeExam}` : "Create a new exam", activeExam ? `Run a pre-exam readiness check on ${activeExam}` : "Create a new exam"],
-        ];
+    fallbackItems = [
+      ["Find at-risk students", "Which students in my classes are currently at risk?"],
+      [activeExam ? `Audit ${activeExam}` : "Create a new exam", activeExam ? `Run a pre-exam readiness check on ${activeExam}` : "Create a new exam"],
+    ];
   } else if (toolsUsed.has("get_at_risk_students") || toolsUsed.has("get_student_progression")) {
     fallbackItems = [
       ["Draft parent progress briefs", "Draft concise parent WhatsApp progress briefs for these struggling students"],
@@ -1867,23 +2242,15 @@ export function normalizeFollowupsV2(params: {
       ["Summarize teaching points", "Summarize the key classroom teaching points and common misconceptions from these sources"],
     ];
   } else {
-    if (isAdmin) {
-      fallbackItems = [
-        ["Give me today's briefing", "Give me my daily school briefing"],
-        ["Review pending approvals", "Show all pending student approvals"],
-        ["Compare class averages", "Compare exam performance across all classes"],
-      ];
-    } else {
-      if (activeExam) {
-        fallbackItems.push([`Generate questions for ${activeExam.slice(0, 24)}`, `Generate 10 multiple-choice questions for ${activeExam}`]);
-        fallbackItems.push([`Audit ${activeExam.slice(0, 28)}`, `Run a pre-exam readiness check on ${activeExam}`]);
-      }
-      fallbackItems.push(["Create a new exam", "Create a new exam"]);
-      if (firstSubj) {
-        fallbackItems.push([`Draft 5 ${firstSubj} questions`, `Generate 5 multiple-choice questions on ${firstSubj}`]);
-      }
-      fallbackItems.push(["Find at-risk students", "Which students in my classes are currently at risk?"]);
+    if (activeExam) {
+      fallbackItems.push([`Generate questions for ${activeExam.slice(0, 24)}`, `Generate 10 multiple-choice questions for ${activeExam}`]);
+      fallbackItems.push([`Audit ${activeExam.slice(0, 28)}`, `Run a pre-exam readiness check on ${activeExam}`]);
     }
+    fallbackItems.push(["Create a new exam", "Create a new exam"]);
+    if (firstSubj) {
+      fallbackItems.push([`Draft 5 ${firstSubj} questions`, `Generate 5 multiple-choice questions on ${firstSubj}`]);
+    }
+    fallbackItems.push(["Find at-risk students", "Which students in my classes are currently at risk?"]);
   }
 
   for (const [lbl, prm] of fallbackItems) {
@@ -2215,6 +2582,62 @@ export function detectTeacherAdminOnlyRequest(message: string): string | null {
       );
     }
   }
+  return null;
+}
+
+const ADMIN_OVERSIGHT_VERB_RE =
+  /\b(?:deactivate|reactivate|start|stop|activate|toggle|release|withhold|hide|reset|delete|remove|reassign|pause|resume|extend|force[- ]?submit|audit|readiness|forensics|doctor|broadsheet|export|print|duration|timer|calculator|settings|overview|results|analytics|summary|status)\b/i;
+
+const ADMIN_CREATE_REG_EXAM_RE =
+  /\b(?:create|add|make|set\s+up|build|clone|duplicate)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:regular\s+|class\s+|subject\s+|midterm\s+|term\s+|mock\s+|ss\s*\d\s+|jss\s*\d\s+|grade\s*\d+\s+|year\s*\d+\s+)?(?:[a-z0-9'-]{1,24}\s+){0,7}(?:exam(?:ination)?|quiz|test)\b/i;
+
+const ADMIN_AUTHOR_QUESTIONS_RE =
+  /\b(?:add|insert|generate|draft|write|put|import|edit|rewrite|remove\s+explanations|shuffle\s+options)\b[^.!?\n]{0,55}\b(?:questions?|mcqs?)\b/i;
+
+export function detectAdminRegularExamAuthoringRequest(
+  message: string,
+  accessibleRegularExams?: Array<Record<string, any>>,
+  accessibleCeExams?: Array<Record<string, any>>
+): string | null {
+  const clean = String(message || "").trim();
+  if (!clean) return null;
+  if (HOWTO_QUESTION_RE.test(clean)) return null;
+  if (ADMIN_CE_MENTION_RE.test(clean)) return null;
+
+  const low = clean.toLowerCase();
+  const ceNames = (accessibleCeExams || [])
+    .map((e) => String(e?.name || "").trim().toLowerCase())
+    .filter((n) => n.length >= 3);
+  if (ceNames.some((cn) => low.includes(cn))) return null;
+
+  const regNames = (accessibleRegularExams || [])
+    .map((e) => String(e?.name || "").trim())
+    .filter((n) => n.length >= 3);
+  const matchedReg = regNames.find((rn) => low.includes(rn.toLowerCase())) || null;
+
+  const hasQuestionAuthoring = ADMIN_AUTHOR_QUESTIONS_RE.test(clean);
+  if (hasQuestionAuthoring && matchedReg) {
+    return (
+      `In CogniTara, **Administrators cannot add or modify questions in regular class examinations** like **${matchedReg}** - ` +
+      `**Subject Teachers** author and edit regular class exams.\n\n` +
+      `As a **School Administrator**, **Common Entrance** is your dedicated exam authoring studio: I can create a Common Entrance exam, ` +
+      `generate or import Common Entrance questions, or help you **oversee** **${matchedReg}** (start/stop, deactivate, adjust duration/settings, ` +
+      `release results, reassign its teacher, or run readiness and integrity audits).`
+    );
+  }
+
+  if (!hasQuestionAuthoring && ADMIN_OVERSIGHT_VERB_RE.test(clean)) {
+    return null;
+  }
+
+  if (ADMIN_CREATE_REG_EXAM_RE.test(clean) && !/\b(?:admin|teacher|student|candidate|class\s+level)\b/i.test(clean)) {
+    return (
+      "In CogniTara, **Administrators do not create regular class examinations** - **Subject Teachers** create and author regular subject exams for their classes.\n\n" +
+      "As a **School Administrator**, you create and author **Common Entrance** examinations. Tell me if you want me to **create a Common Entrance exam** instead, " +
+      "or check/assign the **Subject Teacher** for that class."
+    );
+  }
+
   return null;
 }
 

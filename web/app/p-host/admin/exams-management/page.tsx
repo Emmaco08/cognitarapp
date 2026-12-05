@@ -182,9 +182,9 @@ export default function AdminExamsManagementPage() {
             </p>
           </div>
           <div className="tc-head__actions">
-            <Link className="tc-btn tc-btn--secondary" href="/admin/add-exam">
-              <CtIco name="i-plus" className="ct-ico--sm" />
-              Add Exam
+            <Link className="tc-btn tc-btn--secondary" href="/admin/common-entrance">
+              <CtIco name="i-grad" className="ct-ico--sm" />
+              Common Entrance
             </Link>
             <Link className="tc-btn tc-btn--secondary" href="/admin/support">
               <CtIco name="i-activity" className="ct-ico--sm" />

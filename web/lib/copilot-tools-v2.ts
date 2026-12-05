@@ -27,6 +27,15 @@ import {
   runPortalPrincipalExecutiveDigest,
   runPortalStudentExamScript,
 } from "./copilot-forensics";
+import {
+  PORTAL_ADMIN_V219_READ_TOOLS,
+  PORTAL_ADMIN_V219_WRITE_ACTIONS,
+  buildAdminV219PostConfirmFollowups,
+  buildPortalAdminV219InputCard,
+  executePortalAdminV219WriteAction,
+  runPortalAdminV219ReadTool,
+  validatePortalAdminV219StagedAction,
+} from "./copilot-admin-v219";
 import type { PortalActor } from "./copilot-tools";
 
 const UNDO_TTL_SECONDS = 1800;
@@ -80,6 +89,9 @@ export function buildPostConfirmFollowups(
   actionType: string,
   result: Record<string, unknown> = {}
 ): Array<{ label: string; prompt: string }> {
+  const adminFups = buildAdminV219PostConfirmFollowups(actionType, result);
+  if (adminFups !== null) return adminFups;
+
   const res = result || {};
   const examName = String(res.created_exam_name || res.exam_name || "").trim();
   const secName = String(res.updated_section_name || res.created_section_name || res.section_name || "").trim();
@@ -126,21 +138,30 @@ export function buildPostConfirmFollowups(
   return [];
 }
 
-async function loadPortalClassOptions(actor: PortalActor, h: PortalV2Helpers): Promise<string[]> {
-  if (actor.role === "teacher") {
-    const assigned = await h.getTeacherAssignedClasses(actor);
-    if (assigned.length) return assigned.slice(0, 30);
+async function loadPortalClassOptions(
+  actor: PortalActor,
+  h: PortalV2Helpers,
+  override?: string[]
+): Promise<string[]> {
+  if (Array.isArray(override) && override.length) return override.slice(0, 30);
+  try {
+    if (actor.role === "teacher") {
+      const assigned = await h.getTeacherAssignedClasses(actor);
+      if (assigned.length) return assigned.slice(0, 30);
+    }
+    const sql = getSql();
+    const rows = (await sql`
+      SELECT classes_json FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1
+    `) as Array<Record<string, any>>;
+    const clsArr = Array.isArray(rows[0]?.classes_json) ? rows[0].classes_json : [];
+    const names = clsArr.map((x: unknown) => String(x || "").trim()).filter(Boolean);
+    if (names.length) return names.slice(0, 30);
+    const exams = await h.getAccessibleExams(actor);
+    const fromExams = Array.from(new Set(exams.map((e) => String(e.exam_class || "").trim()).filter(Boolean)));
+    return fromExams.slice(0, 30);
+  } catch {
+    return [];
   }
-  const sql = getSql();
-  const rows = (await sql`
-    SELECT classes_json FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1
-  `) as Array<Record<string, any>>;
-  const clsArr = Array.isArray(rows[0]?.classes_json) ? rows[0].classes_json : [];
-  const names = clsArr.map((x: unknown) => String(x || "").trim()).filter(Boolean);
-  if (names.length) return names.slice(0, 30);
-  const exams = await h.getAccessibleExams(actor);
-  const fromExams = Array.from(new Set(exams.map((e) => String(e.exam_class || "").trim()).filter(Boolean)));
-  return fromExams.slice(0, 30);
 }
 
 export async function buildPortalInputCardForAction(
@@ -148,12 +169,19 @@ export async function buildPortalInputCardForAction(
   actionType: string,
   partialParams: Record<string, unknown>,
   h: PortalV2Helpers,
-  opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> | null }
+  opts?: {
+    workingState?: Record<string, unknown> | null;
+    memories?: Array<{ content?: string }> | null;
+    classOptionsOverride?: string[];
+  }
 ): Promise<InputCardPayload | null> {
   const p = partialParams || {};
   const ws = opts?.workingState || {};
-  const classOptions = await loadPortalClassOptions(actor, h);
+  const classOptions = await loadPortalClassOptions(actor, h, opts?.classOptionsOverride);
   const defaultDur = extractMemoryDurationDefault(opts?.memories);
+
+  const adminCard = await buildPortalAdminV219InputCard(actor, actionType, p, classOptions);
+  if (adminCard) return adminCard;
 
   if (actionType === "create_exam") {
     const defaultClass = String(p.class_name || p.class || ws.active_class || (classOptions.length === 1 ? classOptions[0] : "")).trim();
@@ -348,6 +376,7 @@ export const V2_READ_TOOL_NAMES = new Set([
   "generate_stem_diagram",
   "web_search",
   "read_webpage",
+  ...PORTAL_ADMIN_V219_READ_TOOLS,
 ]);
 
 export async function runPortalV2ReadTool(
@@ -357,6 +386,9 @@ export async function runPortalV2ReadTool(
   h: PortalV2Helpers
 ): Promise<Record<string, unknown> | null> {
   if (!V2_READ_TOOL_NAMES.has(toolName)) return null;
+  if (PORTAL_ADMIN_V219_READ_TOOLS.has(toolName)) {
+    return runPortalAdminV219ReadTool(actor, toolName, args, h);
+  }
   if (toolName === "get_exam_item_doctor" || toolName === "export_exam_paper") {
     const { runPortalExamItemDoctor, runPortalExportExamPaper } = await import("./copilot-edtech");
     return toolName === "get_exam_item_doctor"
@@ -1139,6 +1171,7 @@ export const V2_WRITE_ACTION_NAMES = new Set([
   "delete_exam_questions",
   "update_grading_scale",
   "attach_question_diagram",
+  ...PORTAL_ADMIN_V219_WRITE_ACTIONS,
 ]);
 
 export async function executePortalV2WriteAction(
@@ -1150,6 +1183,9 @@ export async function executePortalV2WriteAction(
   h: PortalV2Helpers
 ): Promise<Record<string, unknown> | null> {
   if (!V2_WRITE_ACTION_NAMES.has(actionType)) return null;
+  if (PORTAL_ADMIN_V219_WRITE_ACTIONS.has(actionType)) {
+    return executePortalAdminV219WriteAction(actor, actionType, params, undo, undoPayload, h);
+  }
   const sql = getSql();
   const secret = h.getUndoSecret();
 
@@ -3021,12 +3057,27 @@ export async function validatePortalV2StagedAction(
   actionType: string,
   params: Record<string, unknown>,
   h: PortalV2Helpers,
-  opts?: { workingState?: Record<string, unknown> | null; memories?: Array<{ content?: string }> | null }
+  opts?: {
+    workingState?: Record<string, unknown> | null;
+    memories?: Array<{ content?: string }> | null;
+    classOptionsOverride?: string[];
+  }
 ): Promise<{ params: Record<string, unknown>; details: string[] }> {
   const meta = WRITE_ACTION_SCHEMAS[actionType];
   if (!meta) throw new h.BadRequestError(`Unsupported action: ${actionType}`);
   if (!meta.roles.includes(actor.role)) {
+    if (actor.role === "admin") {
+      throw new h.ForbiddenError(
+        `Administrators cannot run '${actionType}' on regular school exams. Subject Teachers author regular exams; Administrators create and author Common Entrance exams.`
+      );
+    }
     throw new h.ForbiddenError(`'${actionType}' requires School Administrator access.`);
+  }
+
+  if (PORTAL_ADMIN_V219_WRITE_ACTIONS.has(actionType)) {
+    const cOpts = await loadPortalClassOptions(actor, h, opts?.classOptionsOverride);
+    const adminVal = await validatePortalAdminV219StagedAction(actor, actionType, params, h, cOpts);
+    if (adminVal) return adminVal;
   }
 
   const p: Record<string, unknown> = { ...(params || {}) };
@@ -3411,6 +3462,13 @@ function usesPrevExamRef(params: Record<string, unknown>): boolean {
   return false;
 }
 
+function usesPrevCeExamRef(params: Record<string, unknown>): boolean {
+  for (const k of ["ce_exam_id", "ce_exam_name", "exam_id", "exam_name"]) {
+    if (String(params[k] ?? "").trim() === "$prev_ce_exam") return true;
+  }
+  return false;
+}
+
 export interface StagedPlanStep {
   index: number;
   action_type: string;
@@ -3446,6 +3504,7 @@ export async function validatePortalStagedPlan(
 
   const validatedSteps: StagedPlanStep[] = [];
   let hasPriorCreateExam = false;
+  let hasPriorCreateCeExam = false;
   let allReversible = true;
   let anyCautionary = false;
 
@@ -3467,12 +3526,37 @@ export async function validatePortalStagedPlan(
     const meta = WRITE_ACTION_SCHEMAS[atype];
     if (!meta) throw new h.BadRequestError(`Unsupported plan step action: ${atype}`);
     if (!meta.roles.includes(actor.role)) {
+      if (actor.role === "admin") {
+        throw new h.ForbiddenError(
+          `Step ${idx + 1} ('${atype}') targets regular exam authoring. Administrators author Common Entrance exams only.`
+        );
+      }
       throw new h.ForbiddenError(`Step ${idx + 1} ('${atype}') requires School Administrator access.`);
     }
 
     let cleanP: Record<string, unknown>;
     let stepDetails: string[];
-    if (usesPrevExamRef(sparams)) {
+    if (usesPrevCeExamRef(sparams)) {
+      if (!hasPriorCreateCeExam) {
+        throw new h.BadRequestError(`Step ${idx + 1} references '$prev_ce_exam' without an earlier create_ce_exam step.`);
+      }
+      stepDetails = ["Target: Newly created Common Entrance exam from previous step"];
+      if (atype === "add_ce_section") {
+        const sname = String(sparams.section_name || "").trim();
+        if (!sname) throw new h.BadRequestError(`Step ${idx + 1} (add_ce_section) requires a non-empty section_name.`);
+        stepDetails.push(`New section: ${sname}`);
+      } else if (atype === "rename_ce_section") {
+        const nname = String(sparams.new_name || "").trim();
+        if (!nname) throw new h.BadRequestError(`Step ${idx + 1} (rename_ce_section) requires a non-empty new_name.`);
+        stepDetails.push(`Rename: ${String(sparams.section_name || "Section A")} -> ${nname}`);
+      } else if (atype === "update_ce_exam") {
+        if (sparams.duration !== undefined) stepDetails.push(`Duration: ${sparams.duration} min`);
+        if (sparams.pass_mark !== undefined) stepDetails.push(`Cutoff: ${sparams.pass_mark}%`);
+      } else if (atype === "toggle_ce_exam_active") {
+        stepDetails.push(`Status: ${h.parseBool(sparams.active, true) ? "Active" : "Inactive"}`);
+      }
+      cleanP = sparams;
+    } else if (usesPrevExamRef(sparams)) {
       if (!hasPriorCreateExam) {
         throw new h.BadRequestError(`Step ${idx + 1} references '$prev_exam' without an earlier exam creation step.`);
       }
@@ -3503,6 +3587,7 @@ export async function validatePortalStagedPlan(
     }
 
     if (atype === "create_exam" || atype === "duplicate_exam") hasPriorCreateExam = true;
+    if (atype === "create_ce_exam") hasPriorCreateCeExam = true;
     if (!meta.reversible) allReversible = false;
     if (meta.cautionary) anyCautionary = true;
 
@@ -3598,6 +3683,11 @@ export async function executePortalPlanAction(params: {
     }
     const meta = WRITE_ACTION_SCHEMAS[atype];
     if (!meta || !meta.roles.includes(actor.role)) {
+      if (actor.role === "admin") {
+        throw new h.ForbiddenError(
+          `Step ${idx + 1} ('${atype}') targets regular exam authoring. Administrators author Common Entrance exams only.`
+        );
+      }
       throw new h.ForbiddenError(`Step ${idx + 1} ('${atype}') requires School Administrator access.`);
     }
   }
@@ -3606,6 +3696,8 @@ export async function executePortalPlanAction(params: {
   const stepResults: Array<{ index: number; action_type: string; title: string; message: string }> = [];
   let lastExamId: number | null = null;
   let lastExamName = "";
+  let lastCeExamId: number | null = null;
+  let lastCeExamName = "";
   let lastSectionId: number | null = null;
   let lastSectionName = "";
 
@@ -3620,6 +3712,21 @@ export async function executePortalPlanAction(params: {
 
     let res: Record<string, unknown>;
     try {
+      for (const ck of ["ce_exam_id", "exam_id"]) {
+        if (String(sp[ck] ?? "").trim() === "$prev_ce_exam") {
+          if (!lastCeExamId) throw new Error(`Step ${idx + 1} requires a prior created Common Entrance exam.`);
+          sp[ck] = lastCeExamId;
+        }
+      }
+      for (const cnk of ["ce_exam_name", "exam_name"]) {
+        if (String(sp[cnk] ?? "").trim() === "$prev_ce_exam") {
+          if (!lastCeExamId && !lastCeExamName) {
+            throw new Error(`Step ${idx + 1} requires a prior created Common Entrance exam.`);
+          }
+          if (lastCeExamId && !sp.ce_exam_id) sp.ce_exam_id = lastCeExamId;
+          if (lastCeExamName) sp[cnk] = lastCeExamName;
+        }
+      }
       for (const ek of ["exam_id", "source_exam_id"]) {
         if (String(sp[ek] ?? "").trim() === "$prev_exam") {
           if (!lastExamId) throw new Error(`Step ${idx + 1} requires a prior created exam.`);
@@ -3675,6 +3782,11 @@ export async function executePortalPlanAction(params: {
       });
     }
 
+    const candCeId = res.created_ce_exam_id ?? res.ce_exam_id;
+    const candCeName = res.created_ce_exam_name ?? res.ce_exam_name;
+    if (candCeId != null && Number.isFinite(Number(candCeId))) lastCeExamId = Number(candCeId);
+    if (candCeName) lastCeExamName = String(candCeName);
+
     const candEid = res.created_exam_id ?? res.exam_id;
     const candEname = res.created_exam_name ?? res.exam_name;
     if (candEid != null && Number.isFinite(Number(candEid))) lastExamId = Number(candEid);
@@ -3701,12 +3813,13 @@ export async function executePortalPlanAction(params: {
     completed_count: stepResults.length,
     executed_steps: stepResults,
     message: `Completed all ${stepResults.length} step(s) in '${planTitle}'.`,
+    ...(lastCeExamId ? { ce_exam_id: lastCeExamId } : {}),
     ...(lastExamId ? { exam_id: lastExamId, created_exam_id: lastExamId } : {}),
     ...(lastExamName ? { exam_name: lastExamName, created_exam_name: lastExamName } : {}),
     ...(lastSectionId ? { section_id: lastSectionId } : {}),
     ...(lastSectionName ? { section_name: lastSectionName } : {}),
     ...(undoTok ? { undo_payload: undoTok } : {}),
-    refresh_hint: "exams",
+    refresh_hint: lastCeExamId ? "common_entrance" : "exams",
   };
 }
 

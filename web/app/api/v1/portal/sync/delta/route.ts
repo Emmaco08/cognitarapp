@@ -3,6 +3,7 @@ import { getSql } from "@/lib/db";
 import { extractBearerOrCookieToken, resolveAuthenticatedAccount } from "@/lib/auth";
 import { getPortalSessionFromRequest } from "@/lib/portal-auth";
 import { exportOnlinePortalDelta } from "@/lib/portal-sync";
+import { ensurePortalCeSchema } from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -62,14 +63,21 @@ export async function POST(req: NextRequest) {
     if (!schoolId) {
       return NextResponse.json({ ok: false, message: "School admin sign-in required." }, { status: 401 });
     }
+    await ensurePortalCeSchema();
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const attemptIds = Array.isArray(body?.attempt_ids)
       ? body.attempt_ids.map((x) => String(x || "").trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+      : [];
+    const ceAttemptIds = Array.isArray(body?.ce_attempt_ids)
+      ? body.ce_attempt_ids.map((x) => String(x || "").trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
       : [];
     const examIds = parseLocalIds(body?.exam_local_ids);
     const questionIds = parseLocalIds(body?.question_local_ids);
     const teacherIds = parseLocalIds(body?.teacher_local_ids);
     const studentIds = parseLocalIds(body?.student_local_ids);
+    const ceExamIds = parseLocalIds(body?.ce_exam_local_ids);
+    const ceQuestionIds = parseLocalIds(body?.ce_question_local_ids);
+    const ceStudentIds = parseLocalIds(body?.ce_student_local_ids);
     const markAllDelta = body?.mark_all_delta === true || body?.mark_all === true;
 
     const sql = getSql();
@@ -87,7 +95,7 @@ export async function POST(req: NextRequest) {
         : new Date().toISOString();
     }
 
-    // 1. Acknowledge synced student exam attempts
+    // 1. Acknowledge synced student exam attempts + Common Entrance attempts
     if (attemptIds.length > 0) {
       await sql`
         UPDATE portal_attempts
@@ -106,9 +114,24 @@ export async function POST(req: NextRequest) {
       `;
     }
 
-    // 2. Clear created_online flags on acknowledged exams, questions, teachers, and students
-    //    WITHOUT bumping updated_at (so rows stay <= schools.online_synced_at while preserving
-    //    any brand-new online edits made AFTER exported_at).
+    if (ceAttemptIds.length > 0) {
+      await sql`
+        UPDATE portal_ce_attempts
+        SET synced_to_desktop = TRUE, updated_at = NOW()
+        WHERE school_id = ${schoolId}::uuid AND id = ANY(${ceAttemptIds}::uuid[])
+      `;
+    } else if (markAllDelta) {
+      await sql`
+        UPDATE portal_ce_attempts
+        SET synced_to_desktop = TRUE, updated_at = NOW()
+        WHERE school_id = ${schoolId}::uuid
+          AND origin = 'online'
+          AND synced_to_desktop = FALSE
+          AND COALESCE(completed_at, updated_at) <= ${cutoffIso}::timestamptz
+      `;
+    }
+
+    // 2. Clear created_online flags on acknowledged rows WITHOUT bumping updated_at
     if (examIds.length > 0) {
       await sql`
         UPDATE portal_exams
@@ -145,6 +168,33 @@ export async function POST(req: NextRequest) {
           AND updated_at <= ${cutoffIso}::timestamptz
       `;
     }
+    if (ceExamIds.length > 0) {
+      await sql`
+        UPDATE portal_ce_exams
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${ceExamIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
+    if (ceQuestionIds.length > 0) {
+      await sql`
+        UPDATE portal_ce_questions
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${ceQuestionIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
+    if (ceStudentIds.length > 0) {
+      await sql`
+        UPDATE portal_ce_students
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${ceStudentIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
 
     if (markAllDelta) {
       await Promise.all([
@@ -176,11 +226,45 @@ export async function POST(req: NextRequest) {
             AND created_online = TRUE
             AND updated_at <= ${cutoffIso}::timestamptz
         `,
+        sql`
+          UPDATE portal_ce_exams
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+        sql`
+          UPDATE portal_ce_sections
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+        sql`
+          UPDATE portal_ce_question_groups
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+        sql`
+          UPDATE portal_ce_questions
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
+        sql`
+          UPDATE portal_ce_students
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
       ]);
     }
 
-    // 3. Advance schools.online_synced_at watermark to cutoffIso so edited online rows
-    //    counted via `updated_at > online_synced_at` also clear cleanly to 0.
+    // 3. Advance schools.online_synced_at watermark to cutoffIso
     await sql`
       UPDATE schools
       SET online_synced_at = GREATEST(
@@ -195,10 +279,14 @@ export async function POST(req: NextRequest) {
       synced_at: cutoffIso,
       marked: {
         attempts: attemptIds.length,
+        ce_attempts: ceAttemptIds.length,
         exams: examIds.length,
         questions: questionIds.length,
         teachers: teacherIds.length,
         students: studentIds.length,
+        ce_exams: ceExamIds.length,
+        ce_questions: ceQuestionIds.length,
+        ce_students: ceStudentIds.length,
         mark_all_delta: markAllDelta,
       },
     });

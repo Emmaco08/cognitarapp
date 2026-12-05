@@ -1742,6 +1742,279 @@ def api_internal_portal_merge_online():
             teacher_map=teacher_map,
         )
 
+        # 8. Merge Online Common Entrance (ce_exams, ce_sections, ce_groups, ce_questions, ce_students, ce_attempts)
+        ce_exams_in = delta.get("ce_exams") or []
+        ce_sections_in = delta.get("ce_sections") or []
+        ce_groups_in = delta.get("ce_groups") or []
+        ce_questions_in = delta.get("ce_questions") or []
+        ce_students_in = delta.get("ce_students") or []
+        ce_attempts_in = delta.get("ce_attempts") or []
+
+        merged_ce_exams = 0
+        merged_ce_questions = 0
+        merged_ce_students = 0
+        merged_ce_attempts = 0
+        ack_ce_attempt_ids: List[str] = []
+        ce_exam_map: Dict[int, int] = {}
+        ce_sec_map: Dict[int, int] = {}
+        ce_grp_map: Dict[int, int] = {}
+        ce_stu_map: Dict[int, int] = {}
+
+        ce_ex_cols = _table_cols("ce_exams")
+        ce_sec_cols = _table_cols("ce_sections")
+        ce_grp_cols = _table_cols("ce_question_groups")
+        ce_q_cols = _table_cols("ce_questions")
+        ce_st_cols = _table_cols("ce_students")
+        ce_at_cols = _table_cols("ce_attempts")
+
+        if ce_ex_cols:
+            for cex in ce_exams_in:
+                if not isinstance(cex, dict):
+                    continue
+                oid = int(cex.get("local_id") or 0)
+                cname = str(cex.get("name") or "").strip()
+                if not cname:
+                    continue
+                tcls = str(cex.get("target_class") or "JSS 1").strip()
+                row = None
+                if oid and oid < 100000:
+                    row = conn.execute("SELECT id FROM ce_exams WHERE id = ?", (oid,)).fetchone()
+                if not row:
+                    row = conn.execute(
+                        "SELECT id FROM ce_exams WHERE LOWER(name) = LOWER(?) AND LOWER(COALESCE(target_class, '')) = LOWER(?)",
+                        (cname, tcls),
+                    ).fetchone()
+                if row:
+                    lid = int(row["id"])
+                    if oid:
+                        ce_exam_map[oid] = lid
+                    upd_p = [
+                        ("name", cname),
+                        ("description", str(cex.get("description") or "")),
+                        ("target_class", tcls),
+                        ("duration", int(cex.get("duration") or 60)),
+                        ("passing_score", int(cex.get("passing_score") or 50)),
+                        ("total_questions_to_show", int(cex.get("total_questions_to_show") or 0)),
+                        ("active", 1 if cex.get("active") else 0),
+                        ("calculator_type", str(cex.get("calculator_type") or "none")),
+                        ("max_warnings", int(cex.get("max_warnings") or 5)),
+                        ("results_released", 1 if cex.get("results_released") else 0),
+                        ("anti_cheating_profile", str(cex.get("anti_cheating_profile") or "strict")),
+                    ]
+                    ucols = [f"{c} = ?" for c, _ in upd_p if c in ce_ex_cols]
+                    uvals = [v for c, v in upd_p if c in ce_ex_cols]
+                    if ucols:
+                        conn.execute(f"UPDATE ce_exams SET {', '.join(ucols)} WHERE id = ?", tuple(uvals + [lid]))
+                else:
+                    ins_p = [
+                        ("name", cname),
+                        ("description", str(cex.get("description") or "")),
+                        ("target_class", tcls),
+                        ("duration", int(cex.get("duration") or 60)),
+                        ("passing_score", int(cex.get("passing_score") or 50)),
+                        ("total_questions_to_show", int(cex.get("total_questions_to_show") or 0)),
+                        ("active", 1 if cex.get("active") else 0),
+                        ("calculator_type", str(cex.get("calculator_type") or "none")),
+                        ("max_warnings", int(cex.get("max_warnings") or 5)),
+                        ("results_released", 1 if cex.get("results_released") else 0),
+                        ("anti_cheating_profile", str(cex.get("anti_cheating_profile") or "strict")),
+                    ]
+                    icols = [c for c, _ in ins_p if c in ce_ex_cols]
+                    ivals = [v for c, v in ins_p if c in ce_ex_cols]
+                    cur = conn.execute(f"INSERT INTO ce_exams ({', '.join(icols)}) VALUES ({', '.join('?' for _ in icols)})", tuple(ivals))
+                    lid = int(cur.lastrowid)
+                    if oid:
+                        ce_exam_map[oid] = lid
+                merged_ce_exams += 1
+
+        if ce_sec_cols:
+            for csec in ce_sections_in:
+                if not isinstance(csec, dict):
+                    continue
+                osid = int(csec.get("local_id") or 0)
+                oeid = int(csec.get("exam_local_id") or 0)
+                leid = ce_exam_map.get(oeid, oeid)
+                sname = str(csec.get("section_name") or "").strip()
+                if not sname or not leid:
+                    continue
+                srow = conn.execute(
+                    "SELECT id FROM ce_sections WHERE exam_id = ? AND LOWER(section_name) = LOWER(?)",
+                    (leid, sname),
+                ).fetchone()
+                if srow:
+                    lsid = int(srow["id"])
+                else:
+                    sp = [
+                        ("exam_id", leid),
+                        ("section_name", sname),
+                        ("section_order", int(csec.get("section_order") or 1)),
+                        ("questions_to_show", int(csec.get("questions_to_show") or 0)),
+                        ("randomize", 1 if csec.get("randomize", True) else 0),
+                        ("active", 1 if csec.get("active", True) else 0),
+                    ]
+                    scols = [c for c, _ in sp if c in ce_sec_cols]
+                    svals = [v for c, v in sp if c in ce_sec_cols]
+                    scur = conn.execute(f"INSERT INTO ce_sections ({', '.join(scols)}) VALUES ({', '.join('?' for _ in scols)})", tuple(svals))
+                    lsid = int(scur.lastrowid)
+                if osid:
+                    ce_sec_map[osid] = lsid
+
+        if ce_grp_cols:
+            for cgrp in ce_groups_in:
+                if not isinstance(cgrp, dict):
+                    continue
+                ogid = int(cgrp.get("local_id") or 0)
+                oeid = int(cgrp.get("exam_local_id") or 0)
+                leid = ce_exam_map.get(oeid, oeid)
+                osid = int(cgrp.get("section_local_id") or 0) if cgrp.get("section_local_id") else 0
+                lsid = ce_sec_map.get(osid, osid) if osid else None
+                gname = str(cgrp.get("group_name") or "").strip()
+                if not gname or not leid:
+                    continue
+                grow = conn.execute(
+                    "SELECT id FROM ce_question_groups WHERE exam_id = ? AND LOWER(group_name) = LOWER(?)",
+                    (leid, gname),
+                ).fetchone()
+                if grow:
+                    lgid = int(grow["id"])
+                else:
+                    gp = [
+                        ("exam_id", leid),
+                        ("section_id", lsid),
+                        ("group_name", gname),
+                        ("group_type", str(cgrp.get("group_type") or "passage")),
+                        ("group_content", str(cgrp.get("group_content") or "")),
+                        ("display_order", int(cgrp.get("display_order") or 0)),
+                    ]
+                    gcols = [c for c, _ in gp if c in ce_grp_cols]
+                    gvals = [v for c, v in gp if c in ce_grp_cols]
+                    gcur = conn.execute(f"INSERT INTO ce_question_groups ({', '.join(gcols)}) VALUES ({', '.join('?' for _ in gcols)})", tuple(gvals))
+                    lgid = int(gcur.lastrowid)
+                if ogid:
+                    ce_grp_map[ogid] = lgid
+
+        if ce_q_cols:
+            for cq in ce_questions_in:
+                if not isinstance(cq, dict):
+                    continue
+                oqid = int(cq.get("local_id") or 0)
+                oeid = int(cq.get("exam_local_id") or 0)
+                leid = ce_exam_map.get(oeid, oeid)
+                qtxt = str(cq.get("question") or "").strip()
+                if not qtxt or not leid:
+                    continue
+                osid = int(cq.get("section_local_id") or 0) if cq.get("section_local_id") else 0
+                lsid = ce_sec_map.get(osid, osid) if osid else None
+                ogid = int(cq.get("group_local_id") or 0) if cq.get("group_local_id") else 0
+                lgid = ce_grp_map.get(ogid, ogid) if ogid else None
+                qrow = None
+                if oqid and oqid < 500000:
+                    qrow = conn.execute("SELECT id FROM ce_questions WHERE id = ? AND exam_id = ?", (oqid, leid)).fetchone()
+                if not qrow:
+                    qrow = conn.execute(
+                        "SELECT id FROM ce_questions WHERE exam_id = ? AND LOWER(TRIM(question)) = LOWER(TRIM(?))",
+                        (leid, qtxt),
+                    ).fetchone()
+                qp = [
+                    ("exam_id", leid),
+                    ("section_id", lsid),
+                    ("group_id", lgid),
+                    ("question", qtxt),
+                    ("option1", str(cq.get("option1") or "")),
+                    ("option2", str(cq.get("option2") or "")),
+                    ("option3", str(cq.get("option3") or "")),
+                    ("option4", str(cq.get("option4") or "")),
+                    ("answer", str(cq.get("answer") or "")),
+                    ("explanation", str(cq.get("explanation") or "")),
+                    ("mandatory", 1 if cq.get("mandatory") else 0),
+                    ("points", int(cq.get("points") or 1)),
+                    ("display_order", int(cq.get("display_order") or 0)),
+                ]
+                if qrow:
+                    ucols = [f"{c} = ?" for c, _ in qp if c in ce_q_cols and c != "exam_id"]
+                    uvals = [v for c, v in qp if c in ce_q_cols and c != "exam_id"]
+                    if ucols:
+                        conn.execute(f"UPDATE ce_questions SET {', '.join(ucols)} WHERE id = ?", tuple(uvals + [int(qrow["id"])]))
+                else:
+                    icols = [c for c, _ in qp if c in ce_q_cols]
+                    ivals = [v for c, v in qp if c in ce_q_cols]
+                    conn.execute(f"INSERT INTO ce_questions ({', '.join(icols)}) VALUES ({', '.join('?' for _ in icols)})", tuple(ivals))
+                merged_ce_questions += 1
+
+        if ce_st_cols:
+            for cs in ce_students_in:
+                if not isinstance(cs, dict):
+                    continue
+                ocsid = int(cs.get("local_id") or 0)
+                uname = str(cs.get("username") or "").strip()
+                if not uname:
+                    continue
+                oeid = int(cs.get("exam_local_id") or 0) if cs.get("exam_local_id") else 0
+                leid = ce_exam_map.get(oeid, oeid) if oeid else None
+                srow = conn.execute("SELECT id FROM ce_students WHERE LOWER(username) = LOWER(?)", (uname,)).fetchone()
+                if srow:
+                    lcsid = int(srow["id"])
+                else:
+                    csp = [
+                        ("full_name", str(cs.get("full_name") or uname)),
+                        ("username", uname),
+                        ("email", str(cs.get("email") or "")),
+                        ("password", str(cs.get("password_hash") or "synced")),
+                        ("phone", str(cs.get("phone") or "")),
+                        ("address", str(cs.get("address") or "")),
+                        ("photo", str(cs.get("photo") or "default.png")),
+                        ("exam_id", leid),
+                    ]
+                    ccols = [c for c, _ in csp if c in ce_st_cols]
+                    cvals = [v for c, v in csp if c in ce_st_cols]
+                    ccur = conn.execute(f"INSERT INTO ce_students ({', '.join(ccols)}) VALUES ({', '.join('?' for _ in ccols)})", tuple(cvals))
+                    lcsid = int(ccur.lastrowid)
+                if ocsid:
+                    ce_stu_map[ocsid] = lcsid
+                merged_ce_students += 1
+
+        if ce_at_cols:
+            for cat in ce_attempts_in:
+                if not isinstance(cat, dict):
+                    continue
+                cuuid = str(cat.get("id") or "").strip()
+                ocsid = int(cat.get("student_local_id") or 0)
+                oeid = int(cat.get("exam_local_id") or 0)
+                leid = ce_exam_map.get(oeid, oeid)
+                lcsid = ce_stu_map.get(ocsid, 0)
+                if not lcsid and cat.get("student_username"):
+                    sr = conn.execute("SELECT id FROM ce_students WHERE LOWER(username) = LOWER(?)", (str(cat["student_username"]),)).fetchone()
+                    if sr:
+                        lcsid = int(sr["id"])
+                if not lcsid or not leid:
+                    continue
+                arow = conn.execute("SELECT id FROM ce_attempts WHERE student_id = ? AND exam_id = ? ORDER BY id DESC LIMIT 1", (lcsid, leid)).fetchone()
+                cap = [
+                    ("student_id", lcsid),
+                    ("exam_id", leid),
+                    ("score", int(cat.get("score") or 0)),
+                    ("total", int(cat.get("total") or 0)),
+                    ("percentage", float(cat.get("percentage") or 0.0)),
+                    ("passed", 1 if cat.get("passed") else 0),
+                    ("status", str(cat.get("status") or "pending")),
+                    ("reviewed_by", str(cat.get("reviewed_by") or "")),
+                    ("admin_notes", str(cat.get("admin_notes") or "")),
+                    ("warnings_count", int(cat.get("warnings_count") or 0)),
+                    ("completed_at", cat.get("completed_at")),
+                ]
+                if arow:
+                    ucols = [f"{c} = ?" for c, _ in cap if c in ce_at_cols and c not in ("student_id", "exam_id")]
+                    uvals = [v for c, v in cap if c in ce_at_cols and c not in ("student_id", "exam_id")]
+                    if ucols:
+                        conn.execute(f"UPDATE ce_attempts SET {', '.join(ucols)} WHERE id = ?", tuple(uvals + [int(arow["id"])]))
+                else:
+                    icols = [c for c, _ in cap if c in ce_at_cols]
+                    ivals = [v for c, v in cap if c in ce_at_cols]
+                    conn.execute(f"INSERT INTO ce_attempts ({', '.join(icols)}) VALUES ({', '.join('?' for _ in icols)})", tuple(ivals))
+                merged_ce_attempts += 1
+                if cuuid:
+                    ack_ce_attempt_ids.append(cuuid)
+
         conn.commit()
     finally:
         conn.close()
@@ -1761,6 +2034,10 @@ def api_internal_portal_merge_online():
         + merged_teachers
         + merged_students
         + merged_scores
+        + merged_ce_exams
+        + merged_ce_questions
+        + merged_ce_students
+        + merged_ce_attempts
         + merged_memories
         + merged_playbooks
         + merged_saved_prompts
@@ -1774,6 +2051,8 @@ def api_internal_portal_merge_online():
         parts.append(f"{merged_groups} passage(s)")
     if merged_scores:
         parts.append(f"{merged_scores} result(s)")
+    if merged_ce_exams or merged_ce_questions or merged_ce_students or merged_ce_attempts:
+        parts.append(f"{merged_ce_exams + merged_ce_attempts} Common Entrance record(s)")
     if merged_teachers or merged_students:
         parts.append(f"{merged_teachers + merged_students} account(s)")
     if merged_memories or merged_playbooks or merged_saved_prompts:
@@ -1798,16 +2077,23 @@ def api_internal_portal_merge_online():
         "merged_questions": merged_questions,
         "updated_questions": updated_questions,
         "merged_scores": merged_scores,
+        "merged_ce_exams": merged_ce_exams,
+        "merged_ce_questions": merged_ce_questions,
+        "merged_ce_students": merged_ce_students,
+        "merged_ce_attempts": merged_ce_attempts,
         "merged_memories": merged_memories,
         "merged_actor_prefs": merged_actor_prefs,
         "merged_playbooks": merged_playbooks,
         "merged_saved_prompts": merged_saved_prompts,
         "total_changes": total_changes,
         "acknowledged_attempt_ids": ack_attempt_ids,
+        "acknowledged_ce_attempt_ids": ack_ce_attempt_ids,
         "acknowledged_exam_ids": sorted(exam_map.keys()),
         "acknowledged_question_ids": sorted(question_map.keys()),
         "acknowledged_teacher_ids": sorted(teacher_map.keys()),
         "acknowledged_student_ids": sorted(student_map.keys()),
+        "acknowledged_ce_exam_ids": sorted(ce_exam_map.keys()),
+        "acknowledged_ce_student_ids": sorted(ce_stu_map.keys()),
         "message": summary_msg,
     }), 200
 

@@ -454,9 +454,9 @@ export default function AdminDashboardPage() {
                 <option value="inactive">Inactive</option>
                 <option value="deactivated">Deactivated</option>
               </select>
-              <Link className="tc-btn tc-btn--secondary tc-btn--sm" href="/admin/add-exam">
-                <CtIco name="i-plus" className="ct-ico--xs" />
-                Add Exam
+              <Link className="tc-btn tc-btn--secondary tc-btn--sm" href="/admin/common-entrance">
+                <CtIco name="i-grad" className="ct-ico--xs" />
+                Common Entrance
               </Link>
               <Link className="tc-btn tc-btn--secondary tc-btn--sm" href="/admin/exams-management">
                 <CtIco name="i-live" className="ct-ico--xs" />
@@ -472,7 +472,7 @@ export default function AdminDashboardPage() {
               <div className="tc-empty">
                 <span className="tc-empty__ico"><CtIco name="i-doc" /></span>
                 <strong>No examinations found</strong>
-                <p>Sync a desktop backup or create a new examination to populate your directory.</p>
+                <p>Sync a desktop backup or ask subject teachers to publish examinations to populate this directory.</p>
               </div>
             ) : (
               <table className="tc-table ad-dash-table">

@@ -332,7 +332,7 @@ def tool_export_exam_paper(
 
 
 def tool_list_ce_exams(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
-    """Admin-only Offline Studio read tool listing Common Entrance exams."""
+    """Admin-only read tool listing Common Entrance exams with candidate & pending admission counts."""
     if actor.role != "admin":
         raise PermissionError("Common Entrance management requires School Administrator access.")
     if not _table_exists(conn, "ce_exams"):
@@ -342,11 +342,26 @@ def tool_list_ce_exams(conn: sqlite3.Connection, actor: ActorContext) -> Dict[st
     ).fetchall()
     has_q = _table_exists(conn, "ce_questions")
     has_att = _table_exists(conn, "ce_attempts")
+    ca_cols = _table_columns(conn, "ce_attempts") if has_att else set()
+    comp_clause = " AND completed_at IS NOT NULL" if "completed_at" in ca_cols else ""
+    has_stu = _table_exists(conn, "ce_students")
     exams = []
     for r in rows:
         cid = int(r["id"])
         q_cnt = int(conn.execute("SELECT COUNT(*) FROM ce_questions WHERE exam_id = ?", (cid,)).fetchone()[0] or 0) if has_q else 0
         a_cnt = int(conn.execute("SELECT COUNT(*) FROM ce_attempts WHERE exam_id = ?", (cid,)).fetchone()[0] or 0) if has_att else 0
+        pend_cnt = (
+            int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM ce_attempts WHERE exam_id = ? AND COALESCE(status, 'pending') = 'pending'{comp_clause}",
+                    (cid,),
+                ).fetchone()[0]
+                or 0
+            )
+            if has_att
+            else 0
+        )
+        cand_cnt = int(conn.execute("SELECT COUNT(*) FROM ce_students WHERE exam_id = ?", (cid,)).fetchone()[0] or 0) if has_stu else 0
         exams.append(
             {
                 "id": cid,
@@ -356,7 +371,9 @@ def tool_list_ce_exams(conn: sqlite3.Connection, actor: ActorContext) -> Dict[st
                 "passing_score": int(r["passing_score"] or 50),
                 "active": bool(r["active"]),
                 "question_count": q_cnt,
+                "candidate_count": cand_cnt,
                 "attempt_count": a_cnt,
+                "pending_admissions_count": pend_cnt,
             }
         )
     return {"ok": True, "count": len(exams), "exams": exams}
@@ -367,7 +384,7 @@ def tool_get_ce_exam_summary(
     actor: ActorContext,
     params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Admin-only Offline Studio read tool summarizing a Common Entrance exam."""
+    """Admin-only read tool summarizing a Common Entrance exam."""
     if actor.role != "admin":
         raise PermissionError("Common Entrance management requires School Administrator access.")
     if not _table_exists(conn, "ce_exams"):
@@ -382,6 +399,8 @@ def tool_get_ce_exam_summary(
             "SELECT * FROM ce_exams WHERE lower(name) = lower(?) OR lower(name) LIKE lower(?) LIMIT 1",
             (en, f"%{en}%"),
         ).fetchone()
+    else:
+        row = conn.execute("SELECT * FROM ce_exams ORDER BY active DESC, id DESC LIMIT 1").fetchone()
     if not row:
         raise ValueError("Common Entrance exam not found.")
     ce = dict(row)
@@ -392,19 +411,38 @@ def tool_get_ce_exam_summary(
         else []
     )
     q_cnt = int(conn.execute("SELECT COUNT(*) FROM ce_questions WHERE exam_id = ?", (cid,)).fetchone()[0] or 0) if _table_exists(conn, "ce_questions") else 0
+    cand_cnt = int(conn.execute("SELECT COUNT(*) FROM ce_students WHERE exam_id = ?", (cid,)).fetchone()[0] or 0) if _table_exists(conn, "ce_students") else 0
     att_cnt = 0
     passed_cnt = 0
+    pending_cnt = 0
+    live_cnt = 0
     avg_pct = 0.0
     if _table_exists(conn, "ce_attempts"):
+        ca_cols = _table_columns(conn, "ce_attempts")
+        comp_cond = " AND completed_at IS NOT NULL" if "completed_at" in ca_cols else ""
+        has_status = "status" in ca_cols
+        pend_expr = f"SUM(CASE WHEN COALESCE(status, 'pending') = 'pending'{comp_cond} THEN 1 ELSE 0 END)" if has_status else "0"
+        live_expr = "SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END)" if has_status else "0"
+        avg_expr = "AVG(CASE WHEN COALESCE(status, 'pending') != 'in_progress' THEN percentage END)" if has_status else "AVG(percentage)"
         ar = conn.execute(
-            "SELECT COUNT(*) AS cnt, SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END) AS pcnt, AVG(percentage) AS avgp FROM ce_attempts WHERE exam_id = ?",
+            f"""
+            SELECT COUNT(*) AS cnt,
+                   SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END) AS pcnt,
+                   {pend_expr} AS pend,
+                   {live_expr} AS live,
+                   {avg_expr} AS avgp
+            FROM ce_attempts WHERE exam_id = ?
+            """,
             (cid,),
         ).fetchone()
         if ar:
             att_cnt = int(ar["cnt"] or 0)
             passed_cnt = int(ar["pcnt"] or 0)
+            pending_cnt = int(ar["pend"] or 0)
+            live_cnt = int(ar["live"] or 0)
             avg_pct = round(float(ar["avgp"] or 0.0), 1)
-    pass_rate = round((passed_cnt / att_cnt) * 100.0, 1) if att_cnt > 0 else 0.0
+    comp_cnt = max(0, att_cnt - live_cnt)
+    pass_rate = round((passed_cnt / comp_cnt) * 100.0, 1) if comp_cnt > 0 else 0.0
     return {
         "ok": True,
         "ce_exam_id": cid,
@@ -415,7 +453,10 @@ def tool_get_ce_exam_summary(
         "active": bool(ce.get("active")),
         "sections": secs,
         "question_count": q_cnt,
+        "candidate_count": cand_cnt,
         "attempt_count": att_cnt,
+        "pending_admissions_count": pending_cnt,
+        "live_attempts_count": live_cnt,
         "pass_rate_pct": pass_rate,
         "average_percentage": avg_pct,
     }
@@ -508,6 +549,85 @@ def build_visual_blocks_from_observations(
             for b in res.get("visual_blocks") or []:
                 if isinstance(b, dict):
                     _push(b)
+            continue
+
+        if tool == "run_school_operations_audit":
+            score = max(0, min(100, int(round(float(res.get("health_score") or 0)))))
+            checks = [
+                {"ok": bool(c.get("ok")), "label": str(c.get("label") or "")[:96]}
+                for c in (res.get("checks") or [])[:5]
+                if isinstance(c, dict)
+            ]
+            _push(
+                {
+                    "type": "readiness_ring",
+                    "title": "School Operations Readiness",
+                    "score": score,
+                    "ready": bool(res.get("ready")),
+                    "checks": checks,
+                }
+            )
+            _push(
+                {
+                    "type": "kpi_strip",
+                    "title": "Executive Action Items",
+                    "items": [
+                        {"label": "Empty Exams", "value": str(len(res.get("empty_exams") or []))},
+                        {"label": "Unreleased", "value": str(len(res.get("unreleased_exams") or []))},
+                        {"label": "Approvals", "value": str(int(res.get("pending_student_approvals") or 0))},
+                        {"label": "CE Pending", "value": str(int(res.get("ce_pending_admissions") or 0))},
+                    ],
+                }
+            )
+            continue
+
+        if tool == "simulate_ce_admissions":
+            _push(
+                {
+                    "type": "kpi_strip",
+                    "title": f"{res.get('ce_exam_name') or 'Common Entrance'} Cutoff Simulation",
+                    "items": [
+                        {"label": "Cutoff", "value": f"{res.get('cutoff_pct', 50)}%"},
+                        {"label": "Qualified", "value": f"{res.get('qualified_count', 0)}/{res.get('total_completed', 0)}"},
+                        {"label": "Pass Rate", "value": f"{res.get('pass_rate_pct', 0)}%"},
+                        {"label": "Borderline", "value": str(res.get("borderline_count", 0))},
+                    ],
+                }
+            )
+            cmp_list = res.get("cutoff_comparison")
+            if isinstance(cmp_list, list) and cmp_list:
+                tot_c = max(1, int(res.get("total_completed") or 1))
+                _push(
+                    {
+                        "type": "bar_chart",
+                        "title": "Qualified Candidates by Cutoff",
+                        "unit": " qualified",
+                        "rows": [
+                            {
+                                "label": f"{c.get('cutoff_pct')}% Cutoff",
+                                "value": int(c.get("qualified_count") or 0),
+                                "max": tot_c,
+                            }
+                            for c in cmp_list[:6]
+                            if isinstance(c, dict)
+                        ],
+                    }
+                )
+            continue
+
+        if tool == "get_curriculum_coverage_matrix":
+            _push(
+                {
+                    "type": "kpi_strip",
+                    "title": "Curriculum & Staff Coverage",
+                    "items": [
+                        {"label": "Classes", "value": str(res.get("total_classes", 0))},
+                        {"label": "Fully Covered", "value": str(res.get("covered_classes", 0))},
+                        {"label": "No Form Teacher", "value": str(len(res.get("missing_form_teacher_classes") or []))},
+                        {"label": "Unassigned Staff", "value": str(len(res.get("unassigned_teachers") or []))},
+                    ],
+                }
+            )
             continue
 
         if tool == "get_exam_readiness_audit":

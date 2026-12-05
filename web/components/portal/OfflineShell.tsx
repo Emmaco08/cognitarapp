@@ -220,7 +220,7 @@ function OfflineShellBase({
     return [
       { label: "Admin Dashboard & Online Server", hint: "Overview & On/Off", icon: "i-home", href: "/admin" },
       { label: "Exam Control Center", hint: "Oversight & status", icon: "i-live", href: "/admin/exams-management" },
-      { label: "Add Examination", hint: "Create & build questions", icon: "i-file-plus", href: "/admin/add-exam" },
+      { label: "Common Entrance", hint: "Entrance exams & admissions", icon: "i-grad", href: "/admin/common-entrance" },
       { label: "Live Support & Pause", hint: "Invigilation", icon: "i-activity", href: "/admin/support" },
       { label: "Teachers Directory", hint: "People", icon: "i-teacher", href: "/admin/teachers" },
       { label: "Add Teacher", hint: "Full-page registration", icon: "i-plus", href: "/admin/add-teacher" },
@@ -304,7 +304,7 @@ function OfflineShellBase({
                 }}
                 placeholder={
                   role === "admin"
-                    ? "Jump to exams, students, analytics, or settings..."
+                    ? "Jump to exams, common entrance, students, or settings..."
                     : "Jump to exams, analytics, support, or imports..."
                 }
                 autoComplete="off"
@@ -416,6 +416,9 @@ function OfflineShellBase({
                   </Link>
                   <Link className={`ct-nav__link${active === "control" ? " is-active" : ""}`} href="/admin/exams-management" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-live" /><span className="ct-nav__text">Exam Control Center</span>
+                  </Link>
+                  <Link className={`ct-nav__link${active === "common_entrance" ? " is-active" : ""}`} href="/admin/common-entrance" onClick={() => setDrawerOpen(false)}>
+                    <CtIco name="i-grad" /><span className="ct-nav__text">Common Entrance</span>
                   </Link>
                   <Link className={`ct-nav__link${active === "support" ? " is-active" : ""}`} href="/admin/support" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-activity" /><span className="ct-nav__text">Live Support &amp; Pause</span>

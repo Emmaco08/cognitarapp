@@ -1,0 +1,521 @@
+import crypto from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { getSql } from "@/lib/db";
+import { requirePortalAccess } from "@/lib/portal-auth";
+import {
+  ensurePortalAuthoringSchema,
+  ensurePortalCeSchema,
+  resolveCanonicalAnswer,
+  sanitizePortalImageData,
+} from "@/lib/portal-schema";
+import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
+
+export const dynamic = "force-dynamic";
+
+function slugUsername(raw: string): string {
+  const cleaned = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, ".")
+    .replace(/^[._-]+|[._-]+$/g, "");
+  return cleaned || `ce.${crypto.randomBytes(2).toString("hex")}`;
+}
+
+export async function GET(req: NextRequest) {
+  const gate = await requirePortalAccess(req, ["admin"]);
+  if (!gate.ok) return gate.response;
+  const { session } = gate;
+
+  try {
+    await Promise.all([ensurePortalAuthoringSchema(), ensurePortalCeSchema()]);
+    const sql = getSql();
+    const examParam = Number(req.nextUrl.searchParams.get("exam_local_id") || 0);
+
+    const [schoolRows, psetRows, classRows, ceSetRows, ceExamRows, ceStudentRows, ceAttemptRows] =
+      await Promise.all([
+        sql`
+          SELECT id, school_code, school_name, online_portal_enabled, online_synced_at
+          FROM schools
+          WHERE id = ${session.schoolId}::uuid
+          LIMIT 1
+        `,
+        sql`
+          SELECT school_name, school_motto, academic_session, current_term, school_logo_b64
+          FROM portal_school_settings
+          WHERE school_id = ${session.schoolId}::uuid
+          LIMIT 1
+        `,
+        sql`
+          SELECT name
+          FROM portal_classes
+          WHERE school_id = ${session.schoolId}::uuid
+          ORDER BY display_order ASC, name ASC
+        `,
+        sql`
+          SELECT *
+          FROM portal_ce_settings
+          WHERE school_id = ${session.schoolId}::uuid
+          LIMIT 1
+        `,
+        sql`
+          SELECT ce.*,
+                 (SELECT COUNT(*)::int FROM portal_ce_sections cs WHERE cs.school_id = ce.school_id AND cs.exam_local_id = ce.local_id) AS section_count,
+                 (SELECT COUNT(*)::int FROM portal_ce_questions cq WHERE cq.school_id = ce.school_id AND cq.exam_local_id = ce.local_id) AS question_count,
+                 (SELECT COUNT(*)::int FROM portal_ce_attempts ca WHERE ca.school_id = ce.school_id AND ca.exam_local_id = ce.local_id) AS attempt_count,
+                 (SELECT COUNT(*)::int FROM portal_ce_attempts ca WHERE ca.school_id = ce.school_id AND ca.exam_local_id = ce.local_id AND COALESCE(ca.status, 'pending') = 'pending' AND ca.completed_at IS NOT NULL) AS pending_review_count
+          FROM portal_ce_exams ce
+          WHERE ce.school_id = ${session.schoolId}::uuid
+          ORDER BY ce.local_id DESC
+        `,
+        sql`
+          SELECT local_id, exam_local_id, full_name, username, email, phone, address, photo, registered_at
+          FROM portal_ce_students
+          WHERE school_id = ${session.schoolId}::uuid
+          ORDER BY local_id DESC
+          LIMIT 300
+        `,
+        sql`
+          SELECT ca.id, ca.local_id, ca.student_local_id, ca.exam_local_id,
+                 ca.score, ca.total, ca.percentage, ca.passed, ca.status,
+                 ca.reviewed_at, ca.reviewed_by, ca.admin_notes,
+                 ca.warnings_count, ca.remaining_time, ca.is_paused, ca.completed_at,
+                 cs.full_name, cs.username, cs.email,
+                 ce.name AS exam_name, ce.target_class
+          FROM portal_ce_attempts ca
+          LEFT JOIN portal_ce_students cs ON cs.school_id = ca.school_id AND cs.local_id = ca.student_local_id
+          LEFT JOIN portal_ce_exams ce ON ce.school_id = ca.school_id AND ce.local_id = ca.exam_local_id
+          WHERE ca.school_id = ${session.schoolId}::uuid
+          ORDER BY COALESCE(ca.percentage, -1) DESC, ca.updated_at DESC
+          LIMIT 300
+        `,
+      ]);
+
+    const selectedExamId =
+      Number.isInteger(examParam) && examParam > 0
+        ? examParam
+        : ceExamRows.length > 0
+          ? Number(ceExamRows[0].local_id)
+          : 0;
+
+    const [sections, questions] = selectedExamId
+      ? await Promise.all([
+          sql`
+            SELECT local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active
+            FROM portal_ce_sections
+            WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${selectedExamId}
+            ORDER BY section_order ASC, local_id ASC
+          `,
+          sql`
+            SELECT q.local_id, q.exam_local_id, q.section_local_id, q.group_local_id,
+                   q.question, q.option1, q.option2, q.option3, q.option4,
+                   q.answer, q.explanation, q.image_data, q.mandatory, q.points, q.display_order,
+                   COALESCE(s.section_name, 'Section A') AS section_name
+            FROM portal_ce_questions q
+            LEFT JOIN portal_ce_sections s ON s.school_id = q.school_id AND s.local_id = q.section_local_id
+            WHERE q.school_id = ${session.schoolId}::uuid AND q.exam_local_id = ${selectedExamId}
+            ORDER BY COALESCE(q.section_local_id, 0) ASC, q.display_order ASC, q.local_id ASC
+          `,
+        ])
+      : [[], []];
+
+    const sc = (schoolRows[0] || {}) as Record<string, any>;
+    const pset = (psetRows[0] || {}) as Record<string, any>;
+    const classes = classRows.length
+      ? classRows.map((r: any) => String(r.name))
+      : ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"];
+
+    const defaultSettings = {
+      portal_title: "Entrance Examination Portal",
+      institution_name: String(pset.school_name || sc.school_name || "CogniTara School"),
+      admission_session: String(pset.academic_session || "2026/2027"),
+      admission_batch: "Batch A",
+      registration_open: true,
+      direct_submit: false,
+      result_visibility: "hidden",
+      default_passing_score: 50,
+      pending_message: "Your score is currently under admission review.",
+      approved_message: "Congratulations. Your admission has been approved.",
+      rejected_message: "Thank you for applying. Your application was unsuccessful.",
+      anti_cheating_profile: "medium",
+    };
+
+    return NextResponse.json({
+      ok: true,
+      school: {
+        school_id: session.schoolId,
+        school_code: String(sc.school_code || session.schoolCode || ""),
+        school_name: String(pset.school_name || sc.school_name || "CogniTara School"),
+        school_motto: String(pset.school_motto || ""),
+        academic_session: String(pset.academic_session || "2026/2027"),
+        current_term: String(pset.current_term || "First Term"),
+        school_logo_b64: String(pset.school_logo_b64 || ""),
+        online_portal_enabled: Boolean(sc.online_portal_enabled ?? true),
+        online_synced_at: sc.online_synced_at || null,
+      },
+      classes,
+      settings: ceSetRows[0] ? { ...defaultSettings, ...ceSetRows[0] } : defaultSettings,
+      exams: ceExamRows,
+      selected_exam_id: selectedExamId,
+      sections,
+      questions,
+      candidates: ceStudentRows,
+      attempts: ceAttemptRows,
+    });
+  } catch (err) {
+    console.error("Portal Common Entrance GET error:", err);
+    return NextResponse.json({ ok: false, message: "Could not load Common Entrance workspace." }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const gate = await requirePortalAccess(req, ["admin"]);
+  if (!gate.ok) return gate.response;
+  const { session } = gate;
+
+  try {
+    await Promise.all([ensurePortalAuthoringSchema(), ensurePortalCeSchema()]);
+    const body = (await req.json().catch(() => null)) as Record<string, any> | null;
+    if (!body) return NextResponse.json({ ok: false, message: "Invalid JSON body." }, { status: 400 });
+
+    const action = String(body.action || "").trim();
+    const sql = getSql();
+
+    if (action === "create_exam") {
+      const name = String(body.name || "").trim().slice(0, 160);
+      const targetClass = String(body.target_class || "JSS 1").trim().slice(0, 80) || "JSS 1";
+      const description = String(body.description || "").trim().slice(0, 400);
+      const duration = Math.max(10, Math.min(360, Math.floor(Number(body.duration || 60))));
+      const passingScore = Math.max(1, Math.min(100, Math.floor(Number(body.passing_score || 50))));
+      const totalToShow = Math.max(0, Math.min(500, Math.floor(Number(body.total_questions_to_show || 100))));
+      const calculatorType = ["none", "basic", "scientific"].includes(String(body.calculator_type || "none"))
+        ? String(body.calculator_type)
+        : "none";
+      const active = body.active !== undefined ? Boolean(body.active) : true;
+      if (name.length < 2) {
+        return NextResponse.json({ ok: false, message: "Enter a Common Entrance exam title." }, { status: 400 });
+      }
+      const maxRows = await sql`
+        SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
+        FROM portal_ce_exams
+        WHERE school_id = ${session.schoolId}::uuid
+      `;
+      const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
+      await sql`
+        INSERT INTO portal_ce_exams (
+          school_id, local_id, name, description, target_class, duration, passing_score,
+          total_questions_to_show, active, calculator_type, max_warnings, results_released,
+          anti_cheating_profile, created_online, updated_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${nextId}, ${name}, ${description}, ${targetClass},
+          ${duration}, ${passingScore}, ${totalToShow}, ${active}, ${calculatorType},
+          5, FALSE, 'strict', TRUE, NOW()
+        )
+      `;
+      const secMax = await sql`
+        SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
+        FROM portal_ce_sections
+        WHERE school_id = ${session.schoolId}::uuid
+      `;
+      const nextSecId = Number(secMax[0]?.max_id || 100000) + 1;
+      await sql`
+        INSERT INTO portal_ce_sections (
+          school_id, local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active, created_online, updated_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${nextSecId}, ${nextId}, 'Section A', 1, 0, TRUE, TRUE, TRUE, NOW()
+        )
+      `;
+      return NextResponse.json({ ok: true, exam_local_id: nextId, message: `Created Common Entrance '${name}'.` });
+    }
+
+    if (action === "toggle_exam") {
+      const examId = Number(body.exam_local_id);
+      const active = Boolean(body.active);
+      await sql`
+        UPDATE portal_ce_exams
+        SET active = ${active}, created_online = TRUE, updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examId}
+      `;
+      return NextResponse.json({ ok: true, message: active ? "Common Entrance activated." : "Common Entrance deactivated." });
+    }
+
+    if (action === "delete_exam") {
+      const examId = Number(body.exam_local_id);
+      const cntRows = await sql`
+        SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts
+        WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examId}
+      `;
+      if (Number(cntRows[0]?.cnt || 0) > 0) {
+        return NextResponse.json(
+          { ok: false, message: "Cannot delete a Common Entrance exam that already has candidate attempts. Deactivate it instead." },
+          { status: 400 }
+        );
+      }
+      await sql`DELETE FROM portal_ce_questions WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examId}`;
+      await sql`DELETE FROM portal_ce_question_groups WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examId}`;
+      await sql`DELETE FROM portal_ce_sections WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examId}`;
+      await sql`DELETE FROM portal_ce_exams WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examId}`;
+      return NextResponse.json({ ok: true, message: "Common Entrance deleted." });
+    }
+
+    if (action === "add_section") {
+      const examId = Number(body.exam_local_id);
+      const secName = String(body.section_name || "").trim().slice(0, 100);
+      if (!examId || !secName) {
+        return NextResponse.json({ ok: false, message: "Select an entrance exam and enter a section name." }, { status: 400 });
+      }
+      const maxRows = await sql`
+        SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id,
+               COALESCE(MAX(section_order), 0)::int AS max_ord
+        FROM portal_ce_sections
+        WHERE school_id = ${session.schoolId}::uuid
+      `;
+      const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
+      const nextOrd = Number(maxRows[0]?.max_ord || 0) + 1;
+      await sql`
+        INSERT INTO portal_ce_sections (
+          school_id, local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active, created_online, updated_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${nextId}, ${examId}, ${secName}, ${nextOrd},
+          ${Math.max(0, Math.floor(Number(body.questions_to_show || 0)))}, TRUE, TRUE, TRUE, NOW()
+        )
+      `;
+      return NextResponse.json({ ok: true, section_local_id: nextId, message: `Added section '${secName}'.` });
+    }
+
+    if (action === "add_questions") {
+      const examId = Number(body.exam_local_id);
+      if (!examId) return NextResponse.json({ ok: false, message: "Select a Common Entrance exam." }, { status: 400 });
+      let secId = body.section_local_id ? Number(body.section_local_id) : null;
+      if (!secId) {
+        const sRows = await sql`
+          SELECT local_id FROM portal_ce_sections
+          WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examId}
+          ORDER BY section_order ASC, local_id ASC LIMIT 1
+        `;
+        secId = sRows.length ? Number(sRows[0].local_id) : null;
+      }
+      const rawItems = Array.isArray(body.questions) ? body.questions : [body];
+      const valid = rawItems
+        .map((it: any) => {
+          const q = String(it.question || "").trim();
+          const o1 = String(it.option1 || "").trim();
+          const o2 = String(it.option2 || "").trim();
+          const o3 = String(it.option3 || "").trim();
+          const o4 = String(it.option4 || "").trim();
+          const ans = resolveCanonicalAnswer(it.answer, o1, o2, o3, o4);
+          return {
+            question: q,
+            option1: o1,
+            option2: o2,
+            option3: o3,
+            option4: o4,
+            answer: ans,
+            explanation: String(it.explanation || "").trim(),
+            image_data: sanitizePortalImageData(it.image_data),
+            section_local_id: it.section_local_id ? Number(it.section_local_id) : secId,
+            mandatory: Boolean(it.mandatory),
+            points: Math.max(1, Math.min(20, Math.floor(Number(it.points || 1)))),
+          };
+        })
+        .filter((x: any) => x.question && x.option1 && x.option2);
+      if (!valid.length) {
+        return NextResponse.json({ ok: false, message: "Enter question text and at least Option A and Option B." }, { status: 400 });
+      }
+      const maxRows = await sql`
+        SELECT GREATEST(500000, COALESCE(MAX(local_id), 500000))::int AS max_id,
+               COALESCE(MAX(display_order), 0)::int AS max_ord
+        FROM portal_ce_questions
+        WHERE school_id = ${session.schoolId}::uuid
+      `;
+      let nextId = Number(maxRows[0]?.max_id || 500000);
+      let nextOrd = Number(maxRows[0]?.max_ord || 0);
+      for (const item of valid) {
+        nextId += 1;
+        nextOrd += 1;
+        await sql`
+          INSERT INTO portal_ce_questions (
+            school_id, local_id, exam_local_id, section_local_id, question,
+            option1, option2, option3, option4, answer, explanation, image_data,
+            mandatory, points, display_order, created_online, updated_at
+          ) VALUES (
+            ${session.schoolId}::uuid, ${nextId}, ${examId}, ${item.section_local_id}, ${item.question},
+            ${item.option1}, ${item.option2}, ${item.option3}, ${item.option4}, ${item.answer},
+            ${item.explanation}, ${item.image_data}, ${item.mandatory}, ${item.points}, ${nextOrd}, TRUE, NOW()
+          )
+        `;
+      }
+      await sql`
+        UPDATE portal_ce_exams SET created_online = TRUE, updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examId}
+      `;
+      return NextResponse.json({ ok: true, added: valid.length, message: `Added ${valid.length} entrance question(s).` });
+    }
+
+    if (action === "delete_question") {
+      const qId = Number(body.question_local_id);
+      await sql`
+        DELETE FROM portal_ce_questions
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
+      `;
+      return NextResponse.json({ ok: true, message: "Entrance question removed." });
+    }
+
+    if (action === "register_candidate") {
+      const fullName = String(body.full_name || "").trim().slice(0, 120);
+      const examId = body.exam_local_id ? Number(body.exam_local_id) : null;
+      if (fullName.length < 2) {
+        return NextResponse.json({ ok: false, message: "Enter candidate full name." }, { status: 400 });
+      }
+      let uname = slugUsername(body.username || fullName);
+      const exists = await sql`
+        SELECT 1 FROM portal_ce_students
+        WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${uname})
+        LIMIT 1
+      `;
+      if (exists.length) uname = `${uname}.${crypto.randomBytes(2).toString("hex")}`;
+      const rawPassword = String(body.password || "").trim() || `CE-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+      const maxRows = await sql`
+        SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
+        FROM portal_ce_students
+        WHERE school_id = ${session.schoolId}::uuid
+      `;
+      const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
+      await sql`
+        INSERT INTO portal_ce_students (
+          school_id, local_id, exam_local_id, full_name, username, email, password_hash, phone, address, created_online, updated_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${nextId}, ${examId}, ${fullName}, ${uname},
+          ${String(body.email || "").trim()}, ${hashWerkzeugPassword(rawPassword)},
+          ${String(body.phone || "").trim()}, ${String(body.address || "").trim()}, TRUE, NOW()
+        )
+      `;
+      return NextResponse.json({
+        ok: true,
+        candidate_local_id: nextId,
+        username: uname,
+        temporary_password: rawPassword,
+        message: `Registered candidate ${fullName} (@${uname}).`,
+      });
+    }
+
+    if (action === "approve_candidates" || action === "reject_candidates") {
+      const isApprove = action === "approve_candidates";
+      const ids: string[] = Array.isArray(body.attempt_ids)
+        ? body.attempt_ids.map((x: any) => String(x || "").trim()).filter(Boolean)
+        : [];
+      const minPct = body.min_score_pct !== undefined && body.min_score_pct !== null ? Number(body.min_score_pct) : null;
+      const examId = body.exam_local_id ? Number(body.exam_local_id) : null;
+      const notes = String(body.admin_notes || "").trim().slice(0, 240);
+
+      const targetRows = ids.length
+        ? await sql`
+            SELECT ca.*, cs.full_name, cs.username, cs.email, cs.password_hash, cs.photo, ce.target_class
+            FROM portal_ce_attempts ca
+            INNER JOIN portal_ce_students cs ON cs.school_id = ca.school_id AND cs.local_id = ca.student_local_id
+            LEFT JOIN portal_ce_exams ce ON ce.school_id = ca.school_id AND ce.local_id = ca.exam_local_id
+            WHERE ca.school_id = ${session.schoolId}::uuid AND ca.id = ANY(${ids}::uuid[])
+          `
+        : minPct !== null && examId
+          ? await sql`
+              SELECT ca.*, cs.full_name, cs.username, cs.email, cs.password_hash, cs.photo, ce.target_class
+              FROM portal_ce_attempts ca
+              INNER JOIN portal_ce_students cs ON cs.school_id = ca.school_id AND cs.local_id = ca.student_local_id
+              LEFT JOIN portal_ce_exams ce ON ce.school_id = ca.school_id AND ce.local_id = ca.exam_local_id
+              WHERE ca.school_id = ${session.schoolId}::uuid
+                AND ca.exam_local_id = ${examId}
+                AND COALESCE(ca.status, 'pending') = 'pending'
+                AND (${isApprove} AND ca.percentage >= ${minPct} OR NOT ${isApprove} AND ca.percentage < ${minPct})
+            `
+          : [];
+
+      let count = 0;
+      for (const r of targetRows as Record<string, any>[]) {
+        await sql`
+          UPDATE portal_ce_attempts
+          SET status = ${isApprove ? "approved" : "rejected"},
+              reviewed_at = NOW(),
+              reviewed_by = ${session.username},
+              admin_notes = COALESCE(NULLIF(${notes}, ''), admin_notes),
+              updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND id = ${r.id}::uuid
+        `;
+        if (isApprove) {
+          const targetClass = String(body.target_class || r.target_class || "JSS 1").trim() || "JSS 1";
+          let stuUname = slugUsername(r.username || r.full_name);
+          const uCheck = await sql`
+            SELECT 1 FROM portal_students
+            WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${stuUname})
+            LIMIT 1
+          `;
+          if (uCheck.length) stuUname = `${stuUname}.${crypto.randomBytes(2).toString("hex")}`;
+          const maxStu = await sql`
+            SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
+            FROM portal_students
+            WHERE school_id = ${session.schoolId}::uuid
+          `;
+          const nextSid = Number(maxStu[0]?.max_id || 100000) + 1;
+          await sql`
+            INSERT INTO portal_students (
+              school_id, local_id, username, password_hash, full_name, email,
+              student_class, specialisation, status, photo, created_online, updated_at
+            ) VALUES (
+              ${session.schoolId}::uuid, ${nextSid}, ${stuUname},
+              ${String(r.password_hash || hashWerkzeugPassword("Student123!"))},
+              ${String(r.full_name || stuUname)}, ${String(r.email || "")},
+              ${targetClass}, 'General', 'approved', ${String(r.photo || "default.png")}, TRUE, NOW()
+            )
+          `;
+        }
+        count += 1;
+      }
+      return NextResponse.json({
+        ok: true,
+        updated: count,
+        message: isApprove
+          ? `Approved and enrolled ${count} Common Entrance candidate(s).`
+          : `Rejected ${count} Common Entrance candidate(s).`,
+      });
+    }
+
+    if (action === "update_settings") {
+      const title = String(body.portal_title || "Entrance Examination Portal").trim().slice(0, 140);
+      const inst = String(body.institution_name || "CogniTara School").trim().slice(0, 140);
+      const sess = String(body.admission_session || "2026/2027").trim().slice(0, 40);
+      const batch = String(body.admission_batch || "Batch A").trim().slice(0, 60);
+      const regOpen = Boolean(body.registration_open);
+      const vis = ["immediate", "hidden", "after_review"].includes(String(body.result_visibility || "hidden"))
+        ? String(body.result_visibility)
+        : "hidden";
+      const passScore = Math.max(1, Math.min(100, Math.floor(Number(body.default_passing_score || 50))));
+      const profile = ["none", "low", "medium", "strict"].includes(String(body.anti_cheating_profile || "medium"))
+        ? String(body.anti_cheating_profile)
+        : "medium";
+
+      await sql`
+        INSERT INTO portal_ce_settings (
+          school_id, portal_title, institution_name, admission_session, admission_batch,
+          registration_open, result_visibility, default_passing_score, anti_cheating_profile, updated_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${title}, ${inst}, ${sess}, ${batch},
+          ${regOpen}, ${vis}, ${passScore}, ${profile}, NOW()
+        )
+        ON CONFLICT (school_id) DO UPDATE SET
+          portal_title = EXCLUDED.portal_title,
+          institution_name = EXCLUDED.institution_name,
+          admission_session = EXCLUDED.admission_session,
+          admission_batch = EXCLUDED.admission_batch,
+          registration_open = EXCLUDED.registration_open,
+          result_visibility = EXCLUDED.result_visibility,
+          default_passing_score = EXCLUDED.default_passing_score,
+          anti_cheating_profile = EXCLUDED.anti_cheating_profile,
+          updated_at = NOW()
+      `;
+      return NextResponse.json({ ok: true, message: "Common Entrance portal settings saved." });
+    }
+
+    return NextResponse.json({ ok: false, message: `Unsupported action '${action}'.` }, { status: 400 });
+  } catch (err) {
+    console.error("Portal Common Entrance POST error:", err);
+    return NextResponse.json({ ok: false, message: "Could not save Common Entrance update." }, { status: 500 });
+  }
+}
