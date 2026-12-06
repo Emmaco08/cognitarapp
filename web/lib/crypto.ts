@@ -177,6 +177,7 @@ export function verifyPaystackWebhookSignature(rawBody: string, signatureHeader:
 
 export function verifyLicenseLeaseEnvelope(rawB64: string): {
   valid: boolean;
+  isTrial?: boolean;
   licenseId?: string;
   schoolName?: string;
   hwidHash?: string;
@@ -185,42 +186,82 @@ export function verifyLicenseLeaseEnvelope(rawB64: string): {
   if (!rawB64 || rawB64.length > 16384) return { valid: false };
   try {
     const decoded = Buffer.from(rawB64.trim(), "base64url").toString("utf8");
-    const env = JSON.parse(decoded) as { payload?: Record<string, unknown>; ed25519_sig?: string };
-    if (!env || !env.payload || typeof env.payload !== "object" || typeof env.ed25519_sig !== "string") {
-      return { valid: false };
-    }
-    const priv = loadEd25519PrivateKey();
-    const pub = crypto.createPublicKey(priv);
-    const msg = Buffer.from(canonicalizeJson(env.payload), "utf8");
-    const sig = Buffer.from(env.ed25519_sig, "base64url");
-    if (!crypto.verify(null, msg, pub, sig)) {
+    const env = JSON.parse(decoded) as {
+      payload?: Record<string, unknown>;
+      ed25519_sig?: string;
+      trial_mac?: string;
+    };
+    if (!env || !env.payload || typeof env.payload !== "object") {
       return { valid: false };
     }
     // Reject signed revocation tombstones (same Ed25519 key, must never authenticate as a lease)
     if (env.payload.tombstone_id || env.payload.revoked_at) {
       return { valid: false };
     }
-    // Require lease-specific fields
+
+    const licenseId = String(env.payload.license_id || "").trim();
     const licenseKey = String(env.payload.license_key || "").trim();
     const hwidHash = String(env.payload.hwid_hash || "").trim();
     const issuedAt = String(env.payload.issued_at || "").trim();
+    const planTier = String(env.payload.plan_tier || "").trim().toLowerCase();
     const leaseSeconds = Number(env.payload.lease_seconds || 0);
     if (!licenseKey || !hwidHash || !issuedAt || !Number.isFinite(leaseSeconds) || leaseSeconds <= 0) {
       return { valid: false };
     }
+
+    let isTrial = false;
+    if (typeof env.ed25519_sig === "string" && env.ed25519_sig.trim()) {
+      const priv = loadEd25519PrivateKey();
+      const pub = crypto.createPublicKey(priv);
+      const msg = Buffer.from(canonicalizeJson(env.payload), "utf8");
+      const sig = Buffer.from(env.ed25519_sig, "base64url");
+      if (!crypto.verify(null, msg, pub, sig)) {
+        return { valid: false };
+      }
+      isTrial = planTier === "trial" || licenseId.startsWith("TRIAL-");
+    } else if (
+      planTier === "trial" &&
+      licenseId.startsWith("TRIAL-") &&
+      typeof env.trial_mac === "string" &&
+      /^[0-9a-f]{64}$/i.test(env.trial_mac.trim())
+    ) {
+      const paidDur = Number(env.payload.paid_duration_seconds || 0);
+      if (!Number.isFinite(paidDur) || paidDur <= 0 || paidDur > 14 * 86400) {
+        return { valid: false };
+      }
+      const trialKey = crypto.createHash("sha256").update(`CogniTara-LocalTrial-v2|${hwidHash}`, "utf8").digest();
+      const expectedMac = crypto
+        .createHmac("sha256", trialKey)
+        .update(canonicalizeJson(env.payload), "utf8")
+        .digest("hex");
+      const a = Buffer.from(expectedMac, "hex");
+      const b = Buffer.from(env.trial_mac.trim().toLowerCase(), "hex");
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return { valid: false };
+      }
+      isTrial = true;
+    } else {
+      return { valid: false };
+    }
+
     const rawExpires = env.payload.expires_at;
     if (rawExpires !== null && rawExpires !== undefined && rawExpires !== "") {
       const expiresAt = Date.parse(String(rawExpires));
-      if (!Number.isFinite(expiresAt) || Date.now() > expiresAt + 7 * 86400 * 1000) {
+      const graceMs = isTrial ? 0 : 7 * 86400 * 1000;
+      if (!Number.isFinite(expiresAt) || Date.now() > expiresAt + graceMs) {
         return { valid: false };
       }
+    } else if (isTrial) {
+      return { valid: false };
     }
+
     return {
       valid: true,
-      licenseId: String(env.payload.license_id || ""),
+      isTrial,
+      licenseId,
       schoolName: String(env.payload.school_name || ""),
       hwidHash,
-      planTier: String(env.payload.plan_tier || ""),
+      planTier,
     };
   } catch {
     return { valid: false };

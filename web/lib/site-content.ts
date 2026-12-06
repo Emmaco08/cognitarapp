@@ -15,6 +15,27 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.23.0",
+    date: "December 6, 2026",
+    title: "Fixed Small Delta Patch Updates, High-Speed Parallel Downloads, Polished Update UI & Connected Offline Copilot",
+    summary:
+      "CogniTara Studio v2.23.0 permanently fixes small delta patch updates on Windows by bypassing Electron ASAR path interception with original-fs, accelerates update downloads with parallel multi-connection HTTP Range chunking, polishes the floating update dock and portrait install cards, upgrades Copilot live web search for fresh date-aware results with zero script leakage, and connects Offline Desktop Studio Copilot seamlessly to CogniTara Cloud managed AI.",
+    newItems: [
+      "High-Speed Multi-Connection Parallel Update Downloader: Downloads delta patches, full updates, and setup installers using up to 8 concurrent HTTP Range connections with dynamic work stealing, TCP_NODELAY, stalled-segment recovery, signed URL refresh, and automatic single-stream fallback (achieving multi-megabyte-per-second throughput on GitHub Releases).",
+      "Offline Desktop Studio Cloud AI Connection: Offline Flask Server Copilot now connects directly to the same CogniTara Cloud managed AI relay used by the Online Portal using either a signed paid license lease, an active 14-day trial lease, or a signed-in Desktop Cloud account session, with live token sync and multi-host failover.",
+      "Date-Aware Freshness Filtering in Copilot Web Search: Added explicit freshness controls (day, week, month, year, any) and live UTC date anchoring across both Offline Studio and Online Cloud Portal search engines so current-events queries retrieve today's breaking news instead of stale archives.",
+    ],
+    improvedItems: [
+      "Redesigned Floating Update Dock & Portrait Install Cards: Replaced the colliding progress ring and square badge with a clean monochrome brand tile and live status indicator, added a hairline horizontal progress bar, prevented metadata text truncation, and refined error and finish modal geometry in both Light and Dark themes.",
+      "Cleaner Web Search Extraction & Exclusion Handling: Stripped minified page scripts and telemetry headers before ranking, blocked unscrapable redirect wrappers, enforced negative query exclusions, and gated recency boosts strictly on topic relevance.",
+    ],
+    fixedItems: [
+      "Permanent Fix for Small Delta Patch Failures: Switched all delta staging, ZIP extraction, SHA-256 verification, and helper deployment I/O to Electron's original-fs so writing resources/app.asar never triggers 'Invalid package ...app.asar' errors. Verified on Windows CI with a poisoned ASAR filesystem test and live native cognitara-updater.exe swap.",
+      "Fixed Offline Server Copilot 'AI is not connected' Errors: Resolved vault reader mismatches, normalized legacy www.cognitara.net URLs, added UUID validation guards for trial lease IDs on Cloud AI routes, and enabled automatic Cloud AI fallback when custom keys fail.",
+      "Preserved Python runtime ABI (py311-v2) so existing installations on v2.20.0+ receive future updates as fast lightweight delta patches.",
+    ],
+  },
+  {
     version: "v2.22.0",
     date: "December 6, 2026",
     title: "Authentic JAMB UTME CBT Suite & Extensible Standardized Exam Bank",

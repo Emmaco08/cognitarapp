@@ -27,6 +27,7 @@ import * as http from "http";
 import * as https from "https";
 import * as path from "path";
 import * as zlib from "zlib";
+import { computeRawFileSha256, fastDownloadFile, rawFs } from "./fast-downloader";
 import {
   DesktopReleaseNoteItem,
   RecentUpdateCompletionInfo,
@@ -147,10 +148,12 @@ function resolveSafeZipEntryPath(baseDir: string, rawEntryName: string): string 
 
 /**
  * Pure in-process PKZIP Central Directory extractor (Method 0 Stored + Method 8 Deflate).
+ * Uses Electron's `original-fs` (via `rawFs`) so extracting `resources/app.asar`
+ * never triggers Electron's ASAR virtual-archive interceptor ("Invalid package ...app.asar").
  * Spawns zero external processes and enforces strict Zip-Slip path containment.
  */
 export function extractZipNative(zipPath: string, stageDir: string): number {
-  const data = fs.readFileSync(zipPath);
+  const data = rawFs.readFileSync(zipPath);
   if (data.length < 22) {
     throw new Error("Update archive is too small to be a valid ZIP file.");
   }
@@ -174,7 +177,7 @@ export function extractZipNative(zipPath: string, stageDir: string): number {
     throw new Error("Corrupt update package: ZIP Central Directory truncated.");
   }
 
-  fs.mkdirSync(stageDir, { recursive: true });
+  rawFs.mkdirSync(stageDir, { recursive: true });
   let cursor = cdOffset;
   let extractedFiles = 0;
 
@@ -200,7 +203,7 @@ export function extractZipNative(zipPath: string, stageDir: string): number {
 
     if (rawName.endsWith("/") || rawName.endsWith("\\")) {
       const dirTarget = resolveSafeZipEntryPath(stageDir, rawName);
-      fs.mkdirSync(dirTarget, { recursive: true });
+      rawFs.mkdirSync(dirTarget, { recursive: true });
       continue;
     }
 
@@ -232,15 +235,15 @@ export function extractZipNative(zipPath: string, stageDir: string): number {
       );
     }
 
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    if (fs.existsSync(outPath)) {
+    rawFs.mkdirSync(path.dirname(outPath), { recursive: true });
+    if (rawFs.existsSync(outPath)) {
       try {
-        fs.chmodSync(outPath, 0o666);
+        rawFs.chmodSync(outPath, 0o666);
       } catch {
         // ignore
       }
     }
-    fs.writeFileSync(outPath, outBuf);
+    rawFs.writeFileSync(outPath, outBuf);
     extractedFiles++;
   }
 
@@ -307,14 +310,8 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function computeFileSha256(filePath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash("sha256");
-    const stream = fs.createReadStream(filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", () => resolve(hash.digest("hex").toLowerCase()));
-    stream.on("error", reject);
-  });
+export function computeFileSha256(filePath: string): Promise<string> {
+  return computeRawFileSha256(filePath);
 }
 
 export interface UpdaterCallbacks {
@@ -337,8 +334,10 @@ export class StudioUpdater {
   private stagedDeltaZipPath: string | null = null;
   private stagedDeltaManifestPath: string | null = null;
   private stagedDeltaVersion: string | null = null;
+  private stagedFullInstallerPath: string | null = null;
+  private stagedFullInstallerVersion: string | null = null;
   private cachedManifestByVersion = new Map<string, DeltaPatchManifest>();
-  private activeDownloadReq: http.ClientRequest | null = null;
+  private activeDownloadAbort: AbortController | null = null;
   private downloadInFlight: Promise<{ ok: boolean; state: UpdateStatusState }> | null = null;
   private downloadCancelRequested = false;
   private installInProgress = false;
@@ -465,7 +464,7 @@ export class StudioUpdater {
 
   private getUpdatesDir(): string {
     const dir = path.join(app.getPath("userData"), "updates");
-    fs.mkdirSync(dir, { recursive: true });
+    rawFs.mkdirSync(dir, { recursive: true });
     return dir;
   }
 
@@ -499,11 +498,11 @@ export class StudioUpdater {
 
     for (const candidate of candidates) {
       try {
-        if (!fs.existsSync(candidate)) continue;
-        const raw = fs.readFileSync(candidate, "utf8").replace(/^\uFEFF/, "");
+        if (!rawFs.existsSync(candidate)) continue;
+        const raw = rawFs.readFileSync(candidate, "utf8").replace(/^\uFEFF/, "");
         const parsed = JSON.parse(raw);
         try {
-          fs.unlinkSync(candidate);
+          rawFs.unlinkSync(candidate);
         } catch {
           // ignore
         }
@@ -518,7 +517,7 @@ export class StudioUpdater {
         }
       } catch {
         try {
-          fs.unlinkSync(candidate);
+          rawFs.unlinkSync(candidate);
         } catch {
           // ignore
         }
@@ -530,16 +529,16 @@ export class StudioUpdater {
   public consumeRecentUpdateCompletion(): RecentUpdateCompletionInfo | null {
     const deltaResult = this.readAndClearDeltaResult();
     const markerPath = this.getPendingCompletionMarkerPath();
-    if (!fs.existsSync(markerPath)) {
+    if (!rawFs.existsSync(markerPath)) {
       if (deltaResult && !deltaResult.ok && deltaResult.error) {
         this.state.error = `Previous update could not finish: ${sanitizeUpdateError(deltaResult.error)}`;
       }
       return null;
     }
     try {
-      const raw = fs.readFileSync(markerPath, "utf8");
+      const raw = rawFs.readFileSync(markerPath, "utf8");
       const parsed = JSON.parse(raw) as RecentUpdateCompletionInfo;
-      fs.unlinkSync(markerPath);
+      rawFs.unlinkSync(markerPath);
       const now = Date.now();
       const installed = getInstalledAppVersion();
       const ageMs = now - Number(parsed?.completedAt || 0);
@@ -560,7 +559,7 @@ export class StudioUpdater {
       return null;
     } catch {
       try {
-        fs.unlinkSync(markerPath);
+        rawFs.unlinkSync(markerPath);
       } catch {
         // ignore
       }
@@ -570,7 +569,7 @@ export class StudioUpdater {
 
   private writePendingCompletionMarker(info: RecentUpdateCompletionInfo): void {
     try {
-      fs.writeFileSync(
+      rawFs.writeFileSync(
         this.getPendingCompletionMarkerPath(),
         JSON.stringify(info, null, 2),
         "utf8"
@@ -583,8 +582,8 @@ export class StudioUpdater {
   private readLocalRuntimeFingerprint(): RuntimeFingerprintMeta | null {
     try {
       const fpPath = path.join(process.resourcesPath, "runtime-fingerprint.json");
-      if (!fs.existsSync(fpPath)) return null;
-      const parsed = JSON.parse(fs.readFileSync(fpPath, "utf8"));
+      if (!rawFs.existsSync(fpPath)) return null;
+      const parsed = JSON.parse(rawFs.readFileSync(fpPath, "utf8"));
       if (
         parsed &&
         typeof parsed.runtime_fingerprint === "string" &&
@@ -606,15 +605,15 @@ export class StudioUpdater {
           .filter(Boolean)
           .map((p) => path.resolve(p).toLowerCase())
       );
-      for (const entry of fs.readdirSync(dir)) {
+      for (const entry of rawFs.readdirSync(dir)) {
         const full = path.join(dir, entry);
         if (keepSet.has(path.resolve(full).toLowerCase())) continue;
         try {
-          const stat = fs.lstatSync(full);
+          const stat = rawFs.lstatSync(full);
           if (stat.isDirectory()) {
-            fs.rmSync(full, { recursive: true, force: true });
+            rawFs.rmSync(full, { recursive: true, force: true });
           } else {
-            fs.unlinkSync(full);
+            rawFs.unlinkSync(full);
           }
         } catch {
           // Ignore locked files
@@ -774,14 +773,14 @@ export class StudioUpdater {
       const assetName = path.basename(manifest.patch_filename);
       const destZip = path.join(updatesDir, assetName);
       const destManifest = path.join(updatesDir, `patch-manifest-${cleanVer}.json`);
-      if (!fs.existsSync(destZip)) return false;
-      const stat = fs.statSync(destZip);
+      if (!rawFs.existsSync(destZip)) return false;
+      const stat = rawFs.statSync(destZip);
       if (stat.size < 64 * 1024) return false;
       const actualSha = await computeFileSha256(destZip);
       if (actualSha !== manifest.patch_sha256.toLowerCase()) {
         return false;
       }
-      fs.writeFileSync(destManifest, JSON.stringify(manifest, null, 2), "utf8");
+      rawFs.writeFileSync(destManifest, JSON.stringify(manifest, null, 2), "utf8");
       this.stagedDeltaZipPath = destZip;
       this.stagedDeltaManifestPath = destManifest;
       this.stagedDeltaVersion = cleanVer;
@@ -951,165 +950,52 @@ export class StudioUpdater {
     return null;
   }
 
-  private downloadFileAsset(
+  private async downloadFileAsset(
     downloadUrl: string,
     destPath: string,
     minBytes = 64 * 1024
   ): Promise<{ path: string; sha256: string; size: number }> {
-    const partPath = `${destPath}.part`;
+    const abortCtrl = new AbortController();
+    this.activeDownloadAbort = abortCtrl;
+    if (this.downloadCancelRequested) {
+      abortCtrl.abort();
+      this.activeDownloadAbort = null;
+      throw new Error("DOWNLOAD_CANCELED");
+    }
 
-    return new Promise((resolve, reject) => {
-      const visit = (currentUrl: string, hops: number) => {
-        if (this.downloadCancelRequested) {
-          return reject(new Error("DOWNLOAD_CANCELED"));
-        }
-        if (hops <= 0) {
-          return reject(new Error("Too many redirects while downloading update package."));
-        }
-        let parsed: URL;
-        try {
-          parsed = new URL(currentUrl);
-        } catch (err) {
-          return reject(err);
-        }
-
-        const transport = parsed.protocol === "http:" ? http : https;
-        const req = transport.get(
-          parsed,
-          {
-            headers: {
-              "User-Agent": `CogniTara-Studio-Updater/${this.state.currentVersion}`,
-              Accept: "application/octet-stream, */*",
-            },
-          },
-          (res) => {
-            const status = res.statusCode || 0;
-            if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-              res.resume();
-              const nextUrl = new URL(res.headers.location, currentUrl).toString();
-              return visit(nextUrl, hops - 1);
-            }
-            if (status === 404) {
-              res.resume();
-              return reject(new Error("ASSET_NOT_FOUND"));
-            }
-            if (status < 200 || status >= 300) {
-              res.resume();
-              return reject(new Error(`Update download failed with HTTP ${status}.`));
-            }
-
-            const total = parseInt(String(res.headers["content-length"] || "0"), 10) || 0;
-            const hash = crypto.createHash("sha256");
-            const out = fs.createWriteStream(partPath);
-            let transferred = 0;
-            let lastEmit = 0;
-            let lastBytes = 0;
-            let lastTick = Date.now();
-            let settled = false;
-
-            const failAndClean = (err: Error) => {
-              if (settled) return;
-              settled = true;
-              this.activeDownloadReq = null;
-              try {
-                out.destroy();
-              } catch {
-                // ignore
-              }
-              try {
-                if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
-              } catch {
-                // ignore
-              }
-              reject(err);
-            };
-
-            res.on("data", (chunk: Buffer) => {
-              if (this.downloadCancelRequested) {
-                req.destroy(new Error("DOWNLOAD_CANCELED"));
-                return;
-              }
-              transferred += chunk.length;
-              hash.update(chunk);
-              const now = Date.now();
-              if (now - lastEmit >= 120 || (total > 0 && transferred >= total)) {
-                const elapsedSec = Math.max(0.05, (now - lastTick) / 1000);
-                const bytesPerSecond = Math.round((transferred - lastBytes) / elapsedSec);
-                const percent =
-                  total > 0
-                    ? Math.max(0, Math.min(99.5, Math.round((transferred / total) * 1000) / 10))
-                    : 0;
-                this.setState({
-                  status: "downloading",
-                  percent,
-                  bytesPerSecond: Math.max(0, bytesPerSecond),
-                  transferred,
-                  total,
-                  error: null,
-                });
-                lastEmit = now;
-                lastBytes = transferred;
-                lastTick = now;
-              }
-            });
-
-            res.on("error", (err) => failAndClean(err));
-            out.on("error", (err) => failAndClean(err));
-
-            out.on("finish", () => {
-              if (settled) return;
-              if (this.downloadCancelRequested) {
-                return failAndClean(new Error("DOWNLOAD_CANCELED"));
-              }
-              this.activeDownloadReq = null;
-              out.close(() => {
-                if (settled) return;
-                try {
-                  const stat = fs.statSync(partPath);
-                  if (stat.size < minBytes) {
-                    fs.unlinkSync(partPath);
-                    return failAndClean(new Error("Downloaded update package is incomplete."));
-                  }
-                  const sha256 = hash.digest("hex").toLowerCase();
-                  if (fs.existsSync(destPath)) {
-                    fs.unlinkSync(destPath);
-                  }
-                  fs.renameSync(partPath, destPath);
-                  settled = true;
-                  resolve({ path: destPath, sha256, size: stat.size });
-                } catch (err) {
-                  failAndClean(err instanceof Error ? err : new Error(String(err)));
-                }
-              });
-            });
-
-            res.pipe(out);
-          }
-        );
-
-        this.activeDownloadReq = req;
-        req.setTimeout(45_000, () => {
-          req.destroy(new Error("Download timed out while connecting to GitHub Releases."));
-        });
-        req.on("error", (err) => {
-          this.activeDownloadReq = null;
-          if (this.downloadCancelRequested) {
-            return reject(new Error("DOWNLOAD_CANCELED"));
-          }
-          reject(err);
-        });
-      };
-
-      visit(downloadUrl, 8);
-    });
+    try {
+      const res = await fastDownloadFile({
+        url: downloadUrl,
+        destPath,
+        userAgent: `CogniTara-Studio-Updater/${this.state.currentVersion}`,
+        minBytes,
+        signal: abortCtrl.signal,
+        onProgress: (prog) => {
+          if (this.downloadCancelRequested) return;
+          this.setState({
+            status: "downloading",
+            percent: prog.percent,
+            bytesPerSecond: Math.max(0, prog.bytesPerSecond),
+            transferred: prog.transferred,
+            total: prog.total,
+            error: null,
+          });
+        },
+      });
+      return { path: res.path, sha256: res.sha256, size: res.size };
+    } finally {
+      if (this.activeDownloadAbort === abortCtrl) {
+        this.activeDownloadAbort = null;
+      }
+    }
   }
 
   private canWriteToInstallDir(installDir: string): boolean {
     const probeDir = path.join(installDir, "resources");
     const probeFile = path.join(probeDir, `.ct-write-probe-${process.pid}-${Date.now()}`);
     try {
-      fs.writeFileSync(probeFile, "ok", "utf8");
-      fs.unlinkSync(probeFile);
+      rawFs.writeFileSync(probeFile, "ok", "utf8");
+      rawFs.unlinkSync(probeFile);
       return true;
     } catch {
       return false;
@@ -1125,10 +1011,10 @@ export class StudioUpdater {
     if (process.platform === "win32" && dataDir) {
       const candidate = path.join(dataDir, "updates");
       try {
-        fs.mkdirSync(candidate, { recursive: true });
+        rawFs.mkdirSync(candidate, { recursive: true });
         const probe = path.join(candidate, `.probe-${process.pid}-${Date.now()}`);
-        fs.writeFileSync(probe, "ok", "utf8");
-        fs.unlinkSync(probe);
+        rawFs.writeFileSync(probe, "ok", "utf8");
+        rawFs.unlinkSync(probe);
         return candidate;
       } catch {
         // Fall back cleanly to Electron userData updates directory
@@ -1148,7 +1034,7 @@ export class StudioUpdater {
     ];
     for (const candidate of candidates) {
       try {
-        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        if (rawFs.existsSync(candidate) && rawFs.statSync(candidate).isFile()) {
           return candidate;
         }
       } catch {
@@ -1164,10 +1050,10 @@ export class StudioUpdater {
     const srcExe = this.resolveBundledUpdaterExe();
     const ext = srcExe.toLowerCase().endsWith(".exe") ? ".exe" : "";
     const runnerPath = path.join(workDir, `cognitara-updater-run-${process.pid}${ext}`);
-    fs.mkdirSync(workDir, { recursive: true });
-    fs.copyFileSync(srcExe, runnerPath);
+    rawFs.mkdirSync(workDir, { recursive: true });
+    rawFs.copyFileSync(srcExe, runnerPath);
     try {
-      fs.chmodSync(runnerPath, 0o755);
+      rawFs.chmodSync(runnerPath, 0o755);
     } catch {
       // ignore on Windows
     }
@@ -1192,8 +1078,8 @@ export class StudioUpdater {
             detail?: string;
           } | null = null;
           try {
-            if (elevateResultPath && fs.existsSync(elevateResultPath)) {
-              parsedElev = JSON.parse(fs.readFileSync(elevateResultPath, "utf8"));
+            if (elevateResultPath && rawFs.existsSync(elevateResultPath)) {
+              parsedElev = JSON.parse(rawFs.readFileSync(elevateResultPath, "utf8"));
             } else if (stdout && stdout.trim().startsWith("{")) {
               parsedElev = JSON.parse(stdout.trim());
             }
@@ -1250,8 +1136,8 @@ export class StudioUpdater {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       try {
-        if (fs.existsSync(readyFilePath)) {
-          const content = fs
+        if (rawFs.existsSync(readyFilePath)) {
+          const content = rawFs
             .readFileSync(readyFilePath, "utf8")
             .replace(/^\uFEFF/, "")
             .trim();
@@ -1277,8 +1163,8 @@ export class StudioUpdater {
 
   private readTailOfLog(logPath: string): string {
     try {
-      if (!fs.existsSync(logPath)) return "";
-      const lines = fs
+      if (!rawFs.existsSync(logPath)) return "";
+      const lines = rawFs
         .readFileSync(logPath, "utf8")
         .split(/\r?\n/)
         .map((l) => l.trim())
@@ -1480,13 +1366,13 @@ export class StudioUpdater {
       clearInterval(this.periodicTimer);
       this.periodicTimer = null;
     }
-    if (this.activeDownloadReq) {
+    if (this.activeDownloadAbort) {
       try {
-        this.activeDownloadReq.destroy();
+        this.activeDownloadAbort.abort();
       } catch {
         // ignore
       }
-      this.activeDownloadReq = null;
+      this.activeDownloadAbort = null;
     }
   }
 
@@ -1498,13 +1384,13 @@ export class StudioUpdater {
     if (this.state.availableVersion) {
       this.autoDownloadDismissedForVersion = this.state.availableVersion;
     }
-    if (this.activeDownloadReq) {
+    if (this.activeDownloadAbort) {
       try {
-        this.activeDownloadReq.destroy(new Error("DOWNLOAD_CANCELED"));
+        this.activeDownloadAbort.abort();
       } catch {
         // ignore
       }
-      this.activeDownloadReq = null;
+      this.activeDownloadAbort = null;
     }
     if (this.state.status === "downloading") {
       this.setState({
@@ -1527,25 +1413,33 @@ export class StudioUpdater {
       return this.getState();
     }
 
-    // If a verified delta update is already staged for the latest version, preserve it!
-    if (
+    // If a verified delta or full update is already staged for the latest version, preserve it!
+    const hasStagedDelta = Boolean(
       this.state.status === "downloaded" &&
-      this.stagedDeltaZipPath &&
-      fs.existsSync(this.stagedDeltaZipPath) &&
-      this.stagedDeltaVersion &&
-      semverLt(this.state.currentVersion, this.stagedDeltaVersion)
-    ) {
+        this.stagedDeltaZipPath &&
+        rawFs.existsSync(this.stagedDeltaZipPath) &&
+        this.stagedDeltaVersion &&
+        semverLt(this.state.currentVersion, this.stagedDeltaVersion)
+    );
+    const hasStagedFull = Boolean(
+      this.state.status === "downloaded" &&
+        this.stagedFullInstallerPath &&
+        rawFs.existsSync(this.stagedFullInstallerPath) &&
+        this.stagedFullInstallerVersion &&
+        semverLt(this.state.currentVersion, this.stagedFullInstallerVersion)
+    );
+    if (hasStagedDelta || hasStagedFull) {
+      const stagedVer = hasStagedDelta ? this.stagedDeltaVersion : this.stagedFullInstallerVersion;
       await this.fetchUpdatePolicy().catch(() => null);
-      if (
-        !this.policy ||
-        !semverLt(this.stagedDeltaVersion, this.policy.latest_version)
-      ) {
+      if (!this.policy || !stagedVer || !semverLt(stagedVer, this.policy.latest_version)) {
         return this.getState();
       }
-      // Superseded by an even newer release: clear stale staged delta pointers
+      // Superseded by an even newer release: clear stale staged pointers
       this.stagedDeltaZipPath = null;
       this.stagedDeltaManifestPath = null;
       this.stagedDeltaVersion = null;
+      this.stagedFullInstallerPath = null;
+      this.stagedFullInstallerVersion = null;
     }
 
     this.cachedManifestByVersion.clear();
@@ -1711,7 +1605,10 @@ export class StudioUpdater {
     if (
       this.state.status === "downloaded" &&
       this.state.availableVersion === targetVer &&
-      ((this.stagedDeltaZipPath && fs.existsSync(this.stagedDeltaZipPath) && this.stagedDeltaVersion === targetVer) ||
+      ((this.stagedDeltaZipPath && rawFs.existsSync(this.stagedDeltaZipPath) && this.stagedDeltaVersion === targetVer) ||
+        (this.stagedFullInstallerPath &&
+          rawFs.existsSync(this.stagedFullInstallerPath) &&
+          this.stagedFullInstallerVersion === targetVer) ||
         this.autoUpdaterDownloadedVersion === targetVer)
     ) {
       return { ok: true, state: this.getState() };
@@ -1724,7 +1621,7 @@ export class StudioUpdater {
       return { ok: false, state: this.getState() };
     }
 
-    // Tier 1 (Primary Fast Path): Small ~4 to 7 MB Delta Patch ZIP
+    // Tier 1 (Primary Fast Path): Small ~4 to 7 MB Delta Patch ZIP via parallel Range downloader
     if (process.platform === "win32") {
       const probe = await this.probeDeltaCompatibilityDetailed(targetVer);
       if (probe.kind === "compatible") {
@@ -1746,6 +1643,8 @@ export class StudioUpdater {
           this.stagedDeltaZipPath = null;
           this.stagedDeltaManifestPath = null;
           this.stagedDeltaVersion = null;
+          this.stagedFullInstallerPath = null;
+          this.stagedFullInstallerVersion = null;
           this.setState({
             status: "downloading",
             availableVersion: targetVer,
@@ -1765,7 +1664,7 @@ export class StudioUpdater {
 
           if (this.downloadCancelRequested) {
             try {
-              if (fs.existsSync(downloaded.path)) fs.unlinkSync(downloaded.path);
+              if (rawFs.existsSync(downloaded.path)) rawFs.unlinkSync(downloaded.path);
             } catch {
               // ignore
             }
@@ -1782,7 +1681,7 @@ export class StudioUpdater {
 
           if (downloaded.sha256 !== manifest.patch_sha256.toLowerCase()) {
             try {
-              fs.unlinkSync(downloaded.path);
+              rawFs.unlinkSync(downloaded.path);
             } catch {
               // ignore
             }
@@ -1794,7 +1693,7 @@ export class StudioUpdater {
           const expectedFromSums = this.parseExpectedSha256(sumsText, assetName);
           if (expectedFromSums && expectedFromSums !== downloaded.sha256) {
             try {
-              fs.unlinkSync(downloaded.path);
+              rawFs.unlinkSync(downloaded.path);
             } catch {
               // ignore
             }
@@ -1803,7 +1702,7 @@ export class StudioUpdater {
             );
           }
 
-          fs.writeFileSync(destManifest, JSON.stringify(manifest, null, 2), "utf8");
+          rawFs.writeFileSync(destManifest, JSON.stringify(manifest, null, 2), "utf8");
           this.stagedDeltaZipPath = downloaded.path;
           this.stagedDeltaManifestPath = destManifest;
           this.stagedDeltaVersion = targetVer;
@@ -1860,11 +1759,135 @@ export class StudioUpdater {
       }
     }
 
-    // Tier 2 (Only when native runtime ABI genuinely changed): Full runtime update via electron-updater
+    // Tier 2 (When native runtime ABI genuinely changed): Accelerated parallel multi-connection full update
+    if (process.platform === "win32") {
+      const updateAssetName = `CogniTara-Studio-Update-${targetVer}-x64.exe`;
+      const updateUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/${updateAssetName}`;
+      const sumsUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/v${targetVer}/SHA256SUMS.txt`;
+      const updatesDir = this.getUpdatesDir();
+      const destExe = path.join(updatesDir, updateAssetName);
+
+      try {
+        this.stagedDeltaZipPath = null;
+        this.stagedDeltaManifestPath = null;
+        this.stagedDeltaVersion = null;
+        this.stagedFullInstallerPath = null;
+        this.stagedFullInstallerVersion = null;
+        this.setState({
+          status: "downloading",
+          availableVersion: targetVer,
+          updateMode: "full",
+          patchSizeBytes: null,
+          percent: 0,
+          bytesPerSecond: 0,
+          transferred: 0,
+          total: 0,
+          error: null,
+        });
+
+        const sumsText = await this.fetchTextWithRedirects(sumsUrl);
+        const expectedSha = this.parseExpectedSha256(sumsText, updateAssetName);
+
+        let downloadedPath = destExe;
+        let downloadedSize = 0;
+        let reused = false;
+
+        if (rawFs.existsSync(destExe)) {
+          try {
+            const st = rawFs.statSync(destExe);
+            if (st.size >= 1024 * 1024) {
+              const existingSha = await computeFileSha256(destExe);
+              if (expectedSha && existingSha === expectedSha) {
+                downloadedSize = st.size;
+                reused = true;
+              }
+            }
+          } catch {
+            // Re-download cleanly
+          }
+        }
+
+        if (!reused) {
+          const downloaded = await this.downloadFileAsset(updateUrl, destExe, 1024 * 1024);
+          if (this.downloadCancelRequested) {
+            try {
+              if (rawFs.existsSync(downloaded.path)) rawFs.unlinkSync(downloaded.path);
+            } catch {
+              // ignore
+            }
+            this.setState({
+              status: "available",
+              autoUpdating: false,
+              percent: 0,
+              bytesPerSecond: 0,
+              transferred: 0,
+              error: null,
+            });
+            return { ok: false, state: this.getState() };
+          }
+          if (expectedSha && downloaded.sha256 !== expectedSha) {
+            try {
+              rawFs.unlinkSync(downloaded.path);
+            } catch {
+              // ignore
+            }
+            throw new Error("Full update package failed SHA-256 verification. Please retry.");
+          }
+          downloadedPath = downloaded.path;
+          downloadedSize = downloaded.size;
+        }
+
+        this.stagedFullInstallerPath = downloadedPath;
+        this.stagedFullInstallerVersion = targetVer;
+        this.cleanupStaleUpdates([downloadedPath]);
+        this.setState({
+          status: "downloaded",
+          availableVersion: targetVer,
+          updateMode: "full",
+          patchSizeBytes: downloadedSize,
+          transferred: downloadedSize,
+          total: downloadedSize,
+          percent: 100,
+          bytesPerSecond: 0,
+          error: null,
+        });
+        return { ok: true, state: this.getState() };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === "DOWNLOAD_CANCELED") {
+          this.setState({
+            status: "available",
+            autoUpdating: false,
+            percent: 0,
+            bytesPerSecond: 0,
+            transferred: 0,
+            error: null,
+          });
+          return { ok: false, state: this.getState() };
+        }
+        // Only fall back to electron-updater if direct asset name was not found
+        if (msg !== "ASSET_NOT_FOUND") {
+          const isOffline =
+            /ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|net::/i.test(msg);
+          this.setState({
+            status: isOffline ? "offline" : "error",
+            autoUpdating: false,
+            error: isOffline
+              ? "Connection interrupted while downloading update. Please retry."
+              : msg,
+          });
+          return { ok: false, state: this.getState() };
+        }
+      }
+    }
+
+    // Legacy fallback via electron-updater
     try {
       this.stagedDeltaZipPath = null;
       this.stagedDeltaManifestPath = null;
       this.stagedDeltaVersion = null;
+      this.stagedFullInstallerPath = null;
+      this.stagedFullInstallerVersion = null;
       this.setState({
         status: "downloading",
         availableVersion: targetVer,
@@ -1917,14 +1940,17 @@ export class StudioUpdater {
       this.callbacks.getDataDir?.() ||
       (process.platform === "win32" ? "C:\\ProgramData\\CogniTara" : app.getPath("userData"));
     const targetVer =
-      this.stagedDeltaVersion || this.state.availableVersion || this.state.currentVersion;
+      this.stagedDeltaVersion ||
+      this.stagedFullInstallerVersion ||
+      this.state.availableVersion ||
+      this.state.currentVersion;
     const fromVer = this.state.currentVersion;
     const isDelta = Boolean(
       process.platform === "win32" &&
         this.stagedDeltaZipPath &&
         this.stagedDeltaManifestPath &&
-        fs.existsSync(this.stagedDeltaZipPath) &&
-        fs.existsSync(this.stagedDeltaManifestPath)
+        rawFs.existsSync(this.stagedDeltaZipPath) &&
+        rawFs.existsSync(this.stagedDeltaManifestPath)
     );
     const patchSize = this.state.patchSizeBytes || this.state.total || null;
     const sizeText = fmtSizeShort(patchSize);
@@ -1960,7 +1986,7 @@ export class StudioUpdater {
     });
     await sleep(180);
 
-    // Tier 1: Zero-shell in-process ZIP extraction + SHA-256 verification + native Rust swap
+    // Tier 1: Zero-shell in-process ZIP extraction (via original-fs) + SHA-256 verification + native Rust swap
     if (isDelta && this.stagedDeltaZipPath && this.stagedDeltaManifestPath) {
       const workDir = this.resolveDeltaWorkDir(dataDir);
       const jobFilePath = path.join(workDir, "delta-job.json");
@@ -1979,14 +2005,14 @@ export class StudioUpdater {
 
       for (const stale of [readyFilePath, resultFilePath, elevateResultPath]) {
         try {
-          if (fs.existsSync(stale)) fs.unlinkSync(stale);
+          if (rawFs.existsSync(stale)) rawFs.unlinkSync(stale);
         } catch {
           // ignore
         }
       }
 
       try {
-        // 3. Extract verified ZIP in-process via Node zlib (zero child processes)
+        // 3. Extract verified ZIP in-process via Node zlib + original-fs (never intercepted by Electron ASAR!)
         this.setState({
           status: "installing",
           installPercent: 35,
@@ -1997,7 +2023,7 @@ export class StudioUpdater {
 
         // 4. Verify SHA-256 of EVERY file in patch-manifest.json with live ring progress (48% -> 80%)
         const manifest = JSON.parse(
-          fs.readFileSync(manifestPath, "utf8")
+          rawFs.readFileSync(manifestPath, "utf8")
         ) as DeltaPatchManifest;
         const totalFiles = Math.max(1, manifest.files.length);
 
@@ -2012,7 +2038,7 @@ export class StudioUpdater {
         let lastUiEmit = Date.now();
         for (const entry of manifest.files) {
           const stagedFile = resolveSafeZipEntryPath(stageDir, entry.path);
-          if (!fs.existsSync(stagedFile)) {
+          if (!rawFs.existsSync(stagedFile)) {
             throw new Error(`Missing staged update file: ${entry.path}`);
           }
           const actualSha = await computeFileSha256(stagedFile);
@@ -2067,7 +2093,7 @@ export class StudioUpdater {
           skipRelaunch,
           relaunchDelegated: delegateRelaunchToUserSession,
         };
-        fs.writeFileSync(jobFilePath, JSON.stringify(jobPayload, null, 2), "utf8");
+        rawFs.writeFileSync(jobFilePath, JSON.stringify(jobPayload, null, 2), "utf8");
 
         if (!directWrite) {
           this.setState({
@@ -2132,18 +2158,18 @@ export class StudioUpdater {
         return { ok: true };
       } catch (err) {
         try {
-          fs.rmSync(stageDir, { recursive: true, force: true });
+          rawFs.rmSync(stageDir, { recursive: true, force: true });
         } catch {
           // ignore
         }
         try {
-          if (fs.existsSync(readyFilePath)) fs.unlinkSync(readyFilePath);
+          if (rawFs.existsSync(readyFilePath)) rawFs.unlinkSync(readyFilePath);
         } catch {
           // ignore
         }
         try {
-          if (fs.existsSync(this.getPendingCompletionMarkerPath())) {
-            fs.unlinkSync(this.getPendingCompletionMarkerPath());
+          if (rawFs.existsSync(this.getPendingCompletionMarkerPath())) {
+            rawFs.unlinkSync(this.getPendingCompletionMarkerPath());
           }
         } catch {
           // ignore
@@ -2161,9 +2187,12 @@ export class StudioUpdater {
       }
     }
 
-    // Tier 2: Full runtime update via electron-updater (elevated native Rust helper for Program Files)
+    // Tier 2: Full runtime update via native Rust helper (handles both direct parallel-downloaded installer & electron-updater cache)
     const directWriteFull = this.canWriteToInstallDir(installDir);
     const fullInstallerPath: string | null =
+      (this.stagedFullInstallerPath && rawFs.existsSync(this.stagedFullInstallerPath)
+        ? this.stagedFullInstallerPath
+        : null) ||
       (autoUpdater as any).installerPath ||
       (autoUpdater as any).downloadedUpdateHelper?.file ||
       null;
@@ -2180,9 +2209,9 @@ export class StudioUpdater {
 
     if (
       process.platform === "win32" &&
-      !directWriteFull &&
       fullInstallerPath &&
-      fs.existsSync(fullInstallerPath)
+      rawFs.existsSync(fullInstallerPath) &&
+      (!directWriteFull || Boolean(this.stagedFullInstallerPath))
     ) {
       const workDir = this.resolveDeltaWorkDir(dataDir);
       const jobFilePath = path.join(workDir, "full-update-job.json");
@@ -2193,7 +2222,7 @@ export class StudioUpdater {
 
       for (const stale of [readyFilePath, resultFilePath, elevateResultPath]) {
         try {
-          if (fs.existsSync(stale)) fs.unlinkSync(stale);
+          if (rawFs.existsSync(stale)) rawFs.unlinkSync(stale);
         } catch {
           // ignore
         }
@@ -2209,9 +2238,9 @@ export class StudioUpdater {
         await sleep(160);
 
         const runnerExe = this.stageUpdaterRunnerBinary(workDir);
-        const delegateRelaunch = !skipRelaunch;
+        const delegateRelaunch = !directWriteFull && !skipRelaunch;
 
-        fs.writeFileSync(
+        rawFs.writeFileSync(
           jobFilePath,
           JSON.stringify(
             {
@@ -2224,7 +2253,7 @@ export class StudioUpdater {
               manifestPath: "",
               preStagedDir: "",
               setupExePath: fullInstallerPath,
-              perMachine: true,
+              perMachine: !directWriteFull,
               readyFilePath,
               resultFilePath,
               elevateResultPath,
@@ -2238,15 +2267,32 @@ export class StudioUpdater {
           "utf8"
         );
 
-        this.setState({
-          status: "installing",
-          installPercent: 84,
-          installStage: "Waiting for administrator approval…",
-          installDetail: "Click Yes on the Windows prompt to install the full update",
-          requiresElevation: true,
-        });
-        await sleep(140);
-        await this.launchElevatedNativeJob(runnerExe, jobFilePath, elevateResultPath);
+        if (!directWriteFull) {
+          this.setState({
+            status: "installing",
+            installPercent: 84,
+            installStage: "Waiting for administrator approval…",
+            installDetail: "Click Yes on the Windows prompt to install the full update",
+            requiresElevation: true,
+          });
+          await sleep(140);
+          await this.launchElevatedNativeJob(runnerExe, jobFilePath, elevateResultPath);
+        } else {
+          this.setState({
+            status: "installing",
+            installPercent: 86,
+            installStage: "Launching update installer…",
+            installDetail: `Installing to ${installDir}`,
+            requiresElevation: false,
+          });
+          await sleep(100);
+          const child = spawn(runnerExe, ["--apply", "--job", jobFilePath], {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          });
+          child.unref();
+        }
 
         this.setState({
           status: "installing",
@@ -2282,13 +2328,13 @@ export class StudioUpdater {
         return { ok: true };
       } catch (err) {
         try {
-          if (fs.existsSync(readyFilePath)) fs.unlinkSync(readyFilePath);
+          if (rawFs.existsSync(readyFilePath)) rawFs.unlinkSync(readyFilePath);
         } catch {
           // ignore
         }
         try {
-          if (fs.existsSync(this.getPendingCompletionMarkerPath())) {
-            fs.unlinkSync(this.getPendingCompletionMarkerPath());
+          if (rawFs.existsSync(this.getPendingCompletionMarkerPath())) {
+            rawFs.unlinkSync(this.getPendingCompletionMarkerPath());
           }
         } catch {
           // ignore
@@ -2338,9 +2384,9 @@ export class StudioUpdater {
   /**
    * Tier 3 Self-Healing Escape Hatch ("Install via Setup"):
    * Downloads the standalone signed/verified `CogniTara-Studio-Setup-<ver>-x64.exe`
-   * installer directly from GitHub Releases, verifies SHA-256 when `SHA256SUMS.txt` is
-   * available, saves exam records & stops the LAN server, and opens the Setup wizard
-   * directly via Electron's native C++ `shell.openPath(...)`.
+   * installer via our parallel multi-connection downloader, verifies SHA-256 when
+   * `SHA256SUMS.txt` is available, saves exam records & stops the LAN server, and
+   * opens the Setup wizard directly via Electron's native C++ `shell.openPath(...)`.
    */
   public async installViaSetup(): Promise<{ ok: boolean; canceled?: boolean; error?: string }> {
     if (this.installInProgress) {
@@ -2349,6 +2395,7 @@ export class StudioUpdater {
     const targetVer = (
       this.state.availableVersion ||
       this.stagedDeltaVersion ||
+      this.stagedFullInstallerVersion ||
       this.policy?.latest_version ||
       ""
     )
@@ -2398,8 +2445,8 @@ export class StudioUpdater {
       const expectedSha = this.parseExpectedSha256(sumsText, setupAssetName);
 
       let needDownload = true;
-      if (fs.existsSync(destSetup)) {
-        const st = fs.statSync(destSetup);
+      if (rawFs.existsSync(destSetup)) {
+        const st = rawFs.statSync(destSetup);
         if (st.size >= 64 * 1024) {
           if (expectedSha) {
             const existingSha = await computeFileSha256(destSetup);
@@ -2423,7 +2470,7 @@ export class StudioUpdater {
         );
         if (expectedSha && dl.sha256 !== expectedSha) {
           try {
-            fs.unlinkSync(dl.path);
+            rawFs.unlinkSync(dl.path);
           } catch {
             // ignore
           }
@@ -2445,7 +2492,7 @@ export class StudioUpdater {
         installDir,
         dataDir,
         updateMode: "full",
-        patchSizeBytes: fs.statSync(destSetup).size,
+        patchSizeBytes: rawFs.statSync(destSetup).size,
         completedAt: Date.now(),
       });
 
@@ -2480,7 +2527,7 @@ export class StudioUpdater {
     }
   }
 
-  private downloadFileWithInstallProgress(
+  private async downloadFileWithInstallProgress(
     downloadUrl: string,
     destPath: string,
     targetVer: string,
@@ -2488,121 +2535,36 @@ export class StudioUpdater {
     endPct: number,
     minBytes = 64 * 1024
   ): Promise<{ path: string; sha256: string; size: number }> {
-    const partPath = `${destPath}.part`;
-    fs.mkdirSync(path.dirname(destPath), { recursive: true });
-
-    return new Promise((resolve, reject) => {
-      const visit = (currentUrl: string, hops: number) => {
-        if (hops <= 0) {
-          return reject(new Error("Too many redirects while downloading Setup installer."));
-        }
-        let parsed: URL;
-        try {
-          parsed = new URL(currentUrl);
-        } catch (err) {
-          return reject(err);
-        }
-        const transport = parsed.protocol === "http:" ? http : https;
-        const req = transport.get(
-          parsed,
-          {
-            headers: {
-              "User-Agent": `CogniTara-Studio-Updater/${this.state.currentVersion}`,
-              Accept: "application/octet-stream, */*",
-            },
-          },
-          (res) => {
-            const status = res.statusCode || 0;
-            if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-              res.resume();
-              return visit(new URL(res.headers.location, currentUrl).toString(), hops - 1);
-            }
-            if (status < 200 || status >= 300) {
-              res.resume();
-              return reject(new Error(`Setup download failed with HTTP ${status}.`));
-            }
-
-            const total = parseInt(String(res.headers["content-length"] || "0"), 10) || 0;
-            const hash = crypto.createHash("sha256");
-            const out = fs.createWriteStream(partPath);
-            let transferred = 0;
-            let lastEmit = 0;
-            let settled = false;
-
-            const failAndClean = (err: Error) => {
-              if (settled) return;
-              settled = true;
-              try {
-                out.destroy();
-              } catch {
-                // ignore
-              }
-              try {
-                if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
-              } catch {
-                // ignore
-              }
-              reject(err);
-            };
-
-            res.on("data", (chunk: Buffer) => {
-              transferred += chunk.length;
-              hash.update(chunk);
-              const now = Date.now();
-              if (now - lastEmit >= 120 || (total > 0 && transferred >= total)) {
-                const frac = total > 0 ? Math.min(1, transferred / total) : 0.4;
-                const mappedPct = Math.round(startPct + frac * (endPct - startPct));
-                const detail =
-                  total > 0
-                    ? `${fmtSizeShort(transferred)} / ${fmtSizeShort(total)}`
-                    : `${fmtSizeShort(transferred)} downloaded`;
-                this.setState({
-                  status: "installing",
-                  installPercent: mappedPct,
-                  installStage: `Downloading Setup v${targetVer}…`,
-                  installDetail: detail,
-                });
-                lastEmit = now;
-              }
-            });
-
-            res.on("error", (err) => failAndClean(err));
-            out.on("error", (err) => failAndClean(err));
-
-            out.on("finish", () => {
-              if (settled) return;
-              out.close(() => {
-                if (settled) return;
-                try {
-                  const stat = fs.statSync(partPath);
-                  if (stat.size < minBytes) {
-                    fs.unlinkSync(partPath);
-                    return failAndClean(new Error("Downloaded Setup installer is incomplete."));
-                  }
-                  const sha256 = hash.digest("hex").toLowerCase();
-                  if (fs.existsSync(destPath)) {
-                    fs.unlinkSync(destPath);
-                  }
-                  fs.renameSync(partPath, destPath);
-                  settled = true;
-                  resolve({ path: destPath, sha256, size: stat.size });
-                } catch (err) {
-                  failAndClean(err instanceof Error ? err : new Error(String(err)));
-                }
-              });
-            });
-
-            res.pipe(out);
-          }
-        );
-
-        req.setTimeout(60_000, () => {
-          req.destroy(new Error("Connection timed out while downloading Setup installer."));
-        });
-        req.on("error", (err) => reject(err));
-      };
-
-      visit(downloadUrl, 8);
-    });
+    const abortCtrl = new AbortController();
+    this.activeDownloadAbort = abortCtrl;
+    try {
+      const res = await fastDownloadFile({
+        url: downloadUrl,
+        destPath,
+        userAgent: `CogniTara-Studio-Updater/${this.state.currentVersion}`,
+        minBytes,
+        signal: abortCtrl.signal,
+        onProgress: (prog) => {
+          const frac = prog.total > 0 ? Math.min(1, prog.transferred / prog.total) : 0.4;
+          const mappedPct = Math.round(startPct + frac * (endPct - startPct));
+          const speedTxt = prog.bytesPerSecond > 0 ? ` · ${fmtSizeShort(prog.bytesPerSecond)}/s` : "";
+          const detail =
+            prog.total > 0
+              ? `${fmtSizeShort(prog.transferred)} / ${fmtSizeShort(prog.total)}${speedTxt}`
+              : `${fmtSizeShort(prog.transferred)} downloaded${speedTxt}`;
+          this.setState({
+            status: "installing",
+            installPercent: mappedPct,
+            installStage: `Downloading Setup v${targetVer}…`,
+            installDetail: detail,
+          });
+        },
+      });
+      return { path: res.path, sha256: res.sha256, size: res.size };
+    } finally {
+      if (this.activeDownloadAbort === abortCtrl) {
+        this.activeDownloadAbort = null;
+      }
+    }
   }
 }

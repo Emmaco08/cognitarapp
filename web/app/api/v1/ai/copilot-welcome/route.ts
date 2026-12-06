@@ -12,6 +12,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
+import { resolveSchoolAccountForRequest } from "@/lib/auth";
 import { decryptSecret, verifyLicenseLeaseEnvelope } from "@/lib/crypto";
 import { ensureV290Schema, getPlatformSettings } from "@/lib/platform";
 import { requirePortalAccess } from "@/lib/portal-auth";
@@ -26,6 +27,8 @@ import {
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function loadSchoolByok(schoolId: string | null) {
   if (!schoolId) return null;
@@ -89,13 +92,46 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
-  if (!leaseHeader) {
-    return NextResponse.json({ ok: false, error: "unauthorized", message: "Desktop licence lease required." }, { status: 401 });
+  let schoolId: string | null = null;
+  let actorIdentity = "";
+  let isTrial = false;
+
+  const authHeader = (req.headers.get("authorization") || "").trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    const account = await resolveSchoolAccountForRequest(req).catch(() => null);
+    if (account && account.school?.id) {
+      schoolId = String(account.school.id);
+      actorIdentity = `cloud-school:${schoolId}`;
+    }
   }
-  const verified = verifyLicenseLeaseEnvelope(leaseHeader);
-  if (!verified.valid || !verified.licenseId) {
-    return NextResponse.json({ ok: false, error: "invalid_lease", message: "Desktop licence lease could not be verified." }, { status: 401 });
+
+  if (!actorIdentity) {
+    const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
+    if (!leaseHeader) {
+      return NextResponse.json({ ok: false, error: "unauthorized", message: "Desktop licence lease or Cloud sign-in required." }, { status: 401 });
+    }
+    const verified = verifyLicenseLeaseEnvelope(leaseHeader);
+    if (!verified.valid || !verified.licenseId) {
+      return NextResponse.json({ ok: false, error: "invalid_lease", message: "Desktop licence lease could not be verified." }, { status: 401 });
+    }
+    isTrial = Boolean(verified.isTrial);
+    if (!isTrial && UUID_RE.test(verified.licenseId)) {
+      try {
+        const sql = getSql();
+        const rows = (await sql`SELECT status, school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`) as Array<Record<string, any>>;
+        if (!rows.length) {
+          return NextResponse.json({ ok: false, error: "invalid_lease", message: "License not found." }, { status: 403 });
+        }
+        const licStatus = String(rows[0].status || "").toLowerCase();
+        if (licStatus === "revoked" || licStatus === "suspended") {
+          return NextResponse.json({ ok: false, error: "license_revoked", message: "License is no longer active." }, { status: 403 });
+        }
+        if (rows[0].school_id) schoolId = String(rows[0].school_id);
+      } catch {
+        return NextResponse.json({ ok: false, error: "license_check_failed", message: "Could not verify license status." }, { status: 503 });
+      }
+    }
+    actorIdentity = isTrial ? `trial:${verified.hwidHash || verified.licenseId}` : `lease:${verified.licenseId}`;
   }
 
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -104,26 +140,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, message: "Invalid welcome snapshot." }, { status: 400 });
   }
 
-  let schoolId: string | null = null;
-  try {
-    const sql = getSql();
-    const rows = (await sql`SELECT status, school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`) as Array<Record<string, any>>;
-    if (!rows.length) {
-      return NextResponse.json({ ok: false, error: "invalid_lease", message: "License not found." }, { status: 403 });
-    }
-    const licStatus = String(rows[0].status || "").toLowerCase();
-    if (licStatus === "revoked" || licStatus === "suspended") {
-      return NextResponse.json({ ok: false, error: "license_revoked", message: "License is no longer active." }, { status: 403 });
-    }
-    if (rows[0].school_id) schoolId = String(rows[0].school_id);
-  } catch {
-    return NextResponse.json({ ok: false, error: "license_check_failed", message: "Could not verify license status." }, { status: 503 });
-  }
-
-  // Strictly scope quota & cooldown key to server-verified licenseId (never client-controlled display_name)
   const ip = getClientIp(req);
-  const quotaKey = `welcome:lease:${verified.licenseId}:${ip}`;
-  const actorKey = `lease:${verified.licenseId}:${snapshot.role}`;
+  const quotaKey = isTrial ? `welcome:trial:${ip}` : `welcome:${actorIdentity}:${ip}`;
+  const actorKey = `${actorIdentity}:${snapshot.role}`;
   const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(schoolId)]);
   const pool = buildProviderPoolFromSettings(settings, byok);
 
@@ -132,7 +151,7 @@ export async function POST(req: NextRequest) {
     snapshot,
     pool,
     forceRefresh: Boolean(body?.force_refresh),
-    allowAi: () => checkRateLimit(quotaKey, 24, 60 * 60 * 1000).allowed,
+    allowAi: () => checkRateLimit(quotaKey, isTrial ? 12 : 24, 60 * 60 * 1000).allowed,
   });
   return NextResponse.json(payload, { status: 200 });
 }

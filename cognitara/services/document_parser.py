@@ -1320,9 +1320,23 @@ class _AiHttpError(RuntimeError):
         self.status = status
 
 
+_CLOUD_AI_FALLBACK_BASES = (
+    "https://cognitara.net",
+    "https://cognitara-cloud.vercel.app",
+)
+
+
 def _http_post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeout: int = 45) -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    merged_headers: Dict[str, str] = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "CogniTara-Studio/2.23.0",
+    }
+    for k, v in (headers or {}).items():
+        if v is not None and str(v).strip() != "":
+            merged_headers[k] = str(v)
+    req = urllib.request.Request(url, data=data, headers=merged_headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -1335,6 +1349,75 @@ def _http_post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], 
         raise _AiHttpError(e.code, f"HTTP {e.code}: {err_body or e.reason}") from e
     except urllib.error.URLError as e:
         raise RuntimeError(f"Network unreachable: {e.reason}") from e
+
+
+def resolve_cloud_ai_candidate_bases(cloud_base: str = "") -> List[str]:
+    """Return deduplicated CogniTara Cloud API bases with automatic failover (never uses broken www.cognitara.net)."""
+    raw_candidates = [
+        (cloud_base or "").strip().rstrip("/"),
+        (os.environ.get("COGNITARA_CLOUD_URL") or "").strip().rstrip("/"),
+        *_CLOUD_AI_FALLBACK_BASES,
+    ]
+    out: List[str] = []
+    seen = set()
+    for b in raw_candidates:
+        if not b or not b.startswith(("http://", "https://")):
+            continue
+        low = b.lower()
+        if low.startswith("https://www.cognitara.net") or low.startswith("http://www.cognitara.net"):
+            b = "https://cognitara.net"
+            low = b
+        if low in seen:
+            continue
+        seen.add(low)
+        out.append(b)
+    return out or list(_CLOUD_AI_FALLBACK_BASES)
+
+
+def post_cloud_ai_json(
+    ai_ctx: Dict[str, Any],
+    api_path: str,
+    payload: Dict[str, Any],
+    timeout: int = 50,
+) -> Dict[str, Any]:
+    """
+    POST JSON to CogniTara Cloud's managed AI pool authenticated via Ed25519/trial licence lease
+    and/or signed-in CogniTara Cloud Bearer token, with automatic multi-host failover.
+    """
+    lease_b64 = str((ai_ctx or {}).get("lease_b64") or "").strip()
+    cloud_bearer = str((ai_ctx or {}).get("cloud_bearer") or "").strip()
+    if not lease_b64 and not cloud_bearer:
+        raise RuntimeError(
+            "Offline AI requires an active CogniTara licence lease or CogniTara Cloud sign-in "
+            "(or a free School AI key in Admin -> School Settings)."
+        )
+
+    headers: Dict[str, str] = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "CogniTara-Studio/2.23.0",
+    }
+    if lease_b64:
+        headers["x-cognitara-license-lease"] = lease_b64
+    if cloud_bearer:
+        headers["Authorization"] = f"Bearer {cloud_bearer}"
+
+    clean_path = api_path if api_path.startswith("/") else f"/{api_path}"
+    bases = resolve_cloud_ai_candidate_bases(str((ai_ctx or {}).get("cloud_base") or ""))
+    last_err: Optional[Exception] = None
+    for idx, base in enumerate(bases):
+        try:
+            return _http_post_json(f"{base}{clean_path}", payload, headers=headers, timeout=timeout)
+        except _AiHttpError as e:
+            last_err = e
+            # Retry alternate host only on server/gateway/routing errors (or 401 if a custom host had stale keys)
+            if e.status in (400, 403, 413, 429) or idx == len(bases) - 1:
+                raise
+        except Exception as e:
+            last_err = e
+            if idx == len(bases) - 1:
+                raise
+    raise last_err or RuntimeError("Could not reach CogniTara Cloud AI.")
 
 
 def call_byok_provider_directly(
@@ -1505,27 +1588,28 @@ def call_cloud_ai_rescue_proxy(
     images: Optional[List[str]] = None,
     instruction_hint: str = "",
     include_explanations: bool = False,
+    cloud_bearer: str = "",
 ) -> Dict[str, Any]:
     """
-    Proxy AI rescue request safely through `cognitara.net/api/v1/ai/parse-questions`
-    authenticated by the PC's signed Ed25519 license lease (never embeds API keys in the desktop app).
+    Proxy AI rescue request safely through CogniTara Cloud's managed AI pool (`/api/v1/ai/parse-questions`)
+    authenticated by the PC's signed Ed25519/trial license lease or CogniTara Cloud Bearer token.
     """
-    base = (cloud_base_url or "https://cognitara.net").rstrip("/")
-    url = f"{base}/api/v1/ai/parse-questions"
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    if lease_token:
-        headers["X-CogniTara-License-Lease"] = lease_token
-
     payload: Dict[str, Any] = {
         "text": (raw_text or "")[:24000],
         "images": (images or [])[:6],
         "instruction_hint": instruction_hint or "",
         "include_explanations": bool(include_explanations),
     }
-    resp = _http_post_json(url, payload, headers=headers, timeout=60)
+    resp = post_cloud_ai_json(
+        {
+            "cloud_base": cloud_base_url or "https://cognitara.net",
+            "lease_b64": lease_token or "",
+            "cloud_bearer": cloud_bearer or "",
+        },
+        "/api/v1/ai/parse-questions",
+        payload,
+        timeout=60,
+    )
     if not resp.get("ok"):
         raise RuntimeError(resp.get("message") or resp.get("error") or "Cloud AI rescue failed.")
     return resp

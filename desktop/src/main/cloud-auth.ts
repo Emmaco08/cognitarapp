@@ -47,6 +47,10 @@ export class CloudAuthManager {
     return this.cloudUrl;
   }
 
+  public getActiveBearerToken(): string {
+    return (this.decryptToken(this.cached) || "").trim();
+  }
+
   private getCachePath(): string {
     return path.join(app.getPath("userData"), CACHE_FILENAME);
   }

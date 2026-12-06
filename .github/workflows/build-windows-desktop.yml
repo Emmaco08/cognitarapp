@@ -369,27 +369,56 @@ jobs:
             throw "Manifest missing core SHA-256 entries (app.asar / runtime-fingerprint.json / cognitara-updater.exe)!"
           }
 
-          # Verify pure in-process Node.js extractZipNative from compiled desktop/dist/main/updater.js
+          # Verify pure in-process Node.js extractZipNative + computeFileSha256 from compiled desktop/dist/main/updater.js
+          # WITH a poisoned `fs` proxy mimicking Electron's ASAR interceptor ("Invalid package ...app.asar")
+          # so any regression away from `original-fs` fails CI immediately!
           $nodeExtract = @'
           const Module = require("module");
+          const realFs = require("fs");
+          const poisonedFs = new Proxy(realFs, {
+            get(target, prop) {
+              const val = target[prop];
+              if (typeof val === "function") {
+                return function (...args) {
+                  for (const a of args) {
+                    if (typeof a === "string" && a.toLowerCase().includes(".asar")) {
+                      throw new Error("Invalid package " + a);
+                    }
+                  }
+                  return val.apply(target, args);
+                };
+              }
+              return val;
+            }
+          });
           const orig = Module._load;
           Module._load = function (req, parent, isMain) {
+            if (req === "original-fs") return realFs;
+            if (req === "fs") return poisonedFs;
             if (req === "electron") return { app: { isPackaged: true, getVersion: () => "2.19.0", getAppPath: () => process.cwd(), getPath: () => process.env.TEMP, exit: () => {} }, shell: {} };
             if (req === "electron-updater") return { autoUpdater: { on: () => {} } };
             return orig.apply(this, arguments);
           };
-          const { extractZipNative, sanitizeUpdateError } = require(process.argv[1]);
-          const count = extractZipNative(process.argv[2], process.argv[3]);
-          if (count < 3) throw new Error("Unexpected extracted count: " + count);
-          if (sanitizeUpdateError("#< CLIXML\r\n").includes("CLIXML")) throw new Error("CLIXML sanitizer failed");
-          process.stdout.write("EXTRACTED:" + count);
+          (async () => {
+            const path = require("path");
+            const { extractZipNative, computeFileSha256, sanitizeUpdateError } = require(process.argv[1]);
+            const count = extractZipNative(process.argv[2], process.argv[3]);
+            if (count < 3) throw new Error("Unexpected extracted count: " + count);
+            const asarSha = await computeFileSha256(path.join(process.argv[3], "resources", "app.asar"));
+            if (!/^[0-9a-f]{64}$/.test(asarSha)) throw new Error("Invalid app.asar SHA-256: " + asarSha);
+            if (sanitizeUpdateError("#< CLIXML\r\n").includes("CLIXML")) throw new Error("CLIXML sanitizer failed");
+            process.stdout.write("EXTRACTED:" + count + ":ASAR_SHA:" + asarSha);
+          })().catch((e) => { console.error(e); process.exit(1); });
           '@
           $updaterJs = (Resolve-Path "desktop/dist/main/updater.js").Path
           $extOut = node -e $nodeExtract $updaterJs $e2eZip $e2eStage
-          if ($LASTEXITCODE -ne 0 -or -not ("$extOut" -match "^EXTRACTED:\d+")) {
-            throw "Node extractZipNative smoke check failed: $extOut"
+          if ($LASTEXITCODE -ne 0 -or -not ("$extOut" -match "^EXTRACTED:\d+:ASAR_SHA:([0-9a-f]{64})")) {
+            throw "Node ASAR-safe extractZipNative smoke check failed: $extOut"
           }
-          Write-Host "Verified pure Node extractZipNative on Windows ($extOut)"
+          if ($Matches[1] -ne $expectedAsarSha) {
+            throw "ASAR-safe computeFileSha256 mismatch: $($Matches[1]) vs $expectedAsarSha"
+          }
+          Write-Host "Verified Electron-ASAR-safe extractZipNative + computeFileSha256 on Windows ($extOut)"
 
           # Simulate an older installed version + read-only app.asar + stale template inside C:\Program Files\CogniTara Studio
           [System.IO.File]::WriteAllText("$defaultDir\resources\app.asar", "OLD-SENTINEL-APP-ASAR-V219")
@@ -557,17 +586,19 @@ jobs:
           $sums = (Resolve-Path "desktop/release/SHA256SUMS.txt").Path
           $patchMb = [Math]::Round((Get-Item $patchZip).Length / 1MB, 2)
           $notes = @'
-          CogniTara Studio __VER__ - Native Win32 In-App Updater, Self-Healing Setup Fallback & Executive Admin Copilot
+          CogniTara Studio __VER__ - Fixed Small Delta Patch Updates, High-Speed Parallel Downloads, Polished Update UI & Connected Offline Copilot
 
           ### Downloads
-          - **Recommended Direct Installer (New Installations & One-Time Upgrade from <=2.19.0):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Pure monochrome portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes. Installing over an existing copy preserves all exam data and backups in `C:\ProgramData\CogniTara`.
-          - **Small Differential Update Channel (2.20.0+):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Extracted in-process via Node `zlib` and applied atomically via the native Win32 `cognitara-updater.exe` helper without invoking PowerShell.
+          - **Recommended Direct Installer (New Installations & One-Time Upgrade from <=2.22.0 to activate the fixed delta engine):** `CogniTara-Studio-Setup-__VER__-x64.exe` - Monochrome portrait Windows setup wizard with install-path picker, shortcut toggles, animated progress ring, and Dark/Light themes. Installing over an existing copy preserves all exam data and backups in `C:\ProgramData\CogniTara`.
+          - **Small Differential Update Channel (`v2.23.0+`):** `CogniTara-Studio-Patch-__VER__-x64.zip` (~__PATCH_MB__ MB) + `patch-manifest.json` - Downloaded over parallel HTTP Range connections, extracted via `original-fs` + Node `zlib` without ASAR interception, and applied atomically via native Win32 `cognitara-updater.exe`.
           - **Runtime Differential Fallback:** `CogniTara-Studio-Update-__VER__-x64.exe` + `.blockmap` + `latest.yml` (used automatically when upgrading across native runtime ABI versions).
 
           ### What's Fixed & Improved in __VER__
-          - **Zero-PowerShell Native Win32 Update Engine (`cognitara-updater.exe`):** Replaced all PowerShell `-EncodedCommand` extraction, elevation, and file-swap scripts with in-process Node `zlib` extraction and a compiled native Rust Win32 helper (`ShellExecuteExW`, Toolhelp process sweep, read-only attribute clearing, 25-retry transactional swap with SHA-256 verification and automatic rollback, plus user-session relaunch watcher). Eliminates `#< CLIXML` and Windows Defender ASR / Group Policy script blocks permanently.
-          - **One-Click `Install via Setup` Self-Healing Fallback:** Added an `Install via Setup` recovery action directly on the update error screen that downloads `CogniTara-Studio-Setup-__VER__-x64.exe`, verifies its SHA-256 checksum, stops the local exam server safely, and opens the Setup wizard natively.
-          - **Includes Executive Admin Copilot & Teacher Copilot Web Browsing:** Dedicated role-pure Admin Copilot, Online Common Entrance Admissions Studio, and free SSRF-safe live web search.
+          - **Permanent Fix for Small Delta Patch Updates (`original-fs`):** Eliminated the Electron ASAR path interception error (`Invalid package ...\resources\app.asar`) during delta staging, extraction, and SHA-256 verification. Verified end-to-end on Windows CI with a poisoned ASAR filesystem test and real `cognitara-updater.exe` swap.
+          - **4x to 8x Faster Parallel Update Downloads:** Added a multi-connection HTTP Range downloader (`fast-downloader.ts`) with work-stealing segments, stalled-chunk retries, signed URL refresh, and automatic single-stream fallback across all three update tiers.
+          - **Polished Update UI (Light & Dark):** Fixed the overlapping circular ring and icon badge in the floating home update dock, eliminated progress metadata text clipping, and tightened spacing on portrait install, error, and completion screens.
+          - **Fresh, Accurate Copilot Web Search:** Added date-aware freshness filtering (`day`, `week`, `month`, `year`, `any`), live UTC date grounding, strict topic-relevance recency gating, query exclusion enforcement, and stripped raw minified JavaScript from scraped web pages across both Offline Studio and Online Cloud Portal.
+          - **Connected Offline Server Copilot:** Offline Desktop Studio Copilot now connects reliably to CogniTara Cloud managed AI using active paid leases, 14-day trial leases, or a signed-in Desktop Cloud account session with multi-host failover and live token synchronization.
           '@.Replace("__VER__", $pkgVer).Replace("__PATCH_MB__", "$patchMb")
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {

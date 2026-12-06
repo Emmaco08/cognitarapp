@@ -1233,7 +1233,8 @@ def _save_data_url_question_image(data_url: str, prefix: str) -> str | None:
 
 
 def _get_offline_ai_context(conn):
-    """Load optional School BYOK key and local Ed25519 license lease envelope."""
+    """Load optional School BYOK key, local Ed25519/trial licence lease envelope, and active Cloud Bearer token."""
+    import time as _time
     from flask import current_app
     from cognitara.services.document_parser import decrypt_local_api_key
 
@@ -1256,21 +1257,48 @@ def _get_offline_ai_context(conn):
         from cognitara.security.license_guard import get_license_guard
 
         guard = get_license_guard()
-        fp = guard.get_hardware_fingerprint()
-        res = guard.vault.load_best_state(fp["hwid_hash"])
-        st = res.get("state") if isinstance(res, dict) else None
+        fp = guard.get_fingerprint()
+        hwid_hash = str((fp or {}).get("hwid_hash") or "").strip()
+        st = None
+        if hwid_hash:
+            try:
+                res = guard.vault.load_and_reconcile(
+                    hwid_hash,
+                    now_utc=int(_time.time()),
+                    current_fp=fp,
+                )
+                if isinstance(res, dict) and isinstance(res.get("state"), dict):
+                    st = res["state"]
+            except Exception:
+                st = None
+            if not isinstance(st, dict) or not st.get("signed_lease"):
+                try:
+                    anchor_a, _err_a = guard.vault.read_anchor_a(hwid_hash, current_fp=fp)
+                    if isinstance(anchor_a, dict) and anchor_a.get("signed_lease"):
+                        st = anchor_a
+                except Exception:
+                    pass
         signed_lease = st.get("signed_lease") if isinstance(st, dict) else None
-        if isinstance(signed_lease, dict) and signed_lease.get("payload") and signed_lease.get("ed25519_sig"):
-            lease_b64 = base64.urlsafe_b64encode(json.dumps(signed_lease, separators=(",", ":")).encode("utf-8")).decode("ascii")
+        if isinstance(signed_lease, dict) and isinstance(signed_lease.get("payload"), dict):
+            has_sig = bool(signed_lease.get("ed25519_sig") or signed_lease.get("trial_mac"))
+            if has_sig:
+                lease_b64 = base64.urlsafe_b64encode(
+                    json.dumps(signed_lease, separators=(",", ":")).encode("utf-8")
+                ).decode("ascii")
     except Exception:
         pass
 
-    cloud_base = (os.environ.get("COGNITARA_CLOUD_URL") or "https://cognitara.net").strip().rstrip("/")
+    cloud_bearer = (os.environ.get("COGNITARA_CLOUD_BEARER") or "").strip()
+    raw_cloud = (os.environ.get("COGNITARA_CLOUD_URL") or "https://cognitara.net").strip().rstrip("/")
+    if raw_cloud.lower().startswith("https://www.cognitara.net") or raw_cloud.lower().startswith("http://www.cognitara.net"):
+        raw_cloud = "https://cognitara.net"
+    cloud_base = raw_cloud or "https://cognitara.net"
     return {
         "byok_provider": byok_provider,
         "byok_key": byok_key,
         "byok_model": byok_model,
         "lease_b64": lease_b64,
+        "cloud_bearer": cloud_bearer,
         "cloud_base": cloud_base,
     }
 
@@ -1370,34 +1398,51 @@ def api_parse_document():
         conn.close()
 
         ai_questions = []
+        has_cloud_auth = bool(ai_ctx.get("lease_b64") or ai_ctx.get("cloud_bearer"))
         try:
             if ai_ctx["byok_provider"] and ai_ctx["byok_key"]:
-                ai_res = call_byok_provider_directly(
-                    provider=ai_ctx["byok_provider"],
-                    api_key=ai_ctx["byok_key"],
-                    raw_text=raw_text_for_ai,
-                    images=images_for_ai,
-                    model_override=ai_ctx["byok_model"],
-                    instruction_hint=instruction_hint,
-                )
-                ai_questions = list(ai_res.get("questions") or [])
-                ai_provider = str(ai_res.get("provider") or ai_ctx["byok_provider"]) + " (School Key)"
-                ai_model = str(ai_res.get("model") or "")
-            elif ai_ctx["lease_b64"]:
+                try:
+                    ai_res = call_byok_provider_directly(
+                        provider=ai_ctx["byok_provider"],
+                        api_key=ai_ctx["byok_key"],
+                        raw_text=raw_text_for_ai,
+                        images=images_for_ai,
+                        model_override=ai_ctx["byok_model"],
+                        instruction_hint=instruction_hint,
+                    )
+                    ai_questions = list(ai_res.get("questions") or [])
+                    ai_provider = str(ai_res.get("provider") or ai_ctx["byok_provider"]) + " (School Key)"
+                    ai_model = str(ai_res.get("model") or "")
+                except Exception:
+                    if not has_cloud_auth:
+                        raise
+                    ai_res = call_cloud_ai_rescue_proxy(
+                        cloud_base_url=ai_ctx["cloud_base"],
+                        lease_token=ai_ctx["lease_b64"],
+                        raw_text=raw_text_for_ai,
+                        images=images_for_ai,
+                        instruction_hint=instruction_hint,
+                        cloud_bearer=ai_ctx.get("cloud_bearer", ""),
+                    )
+                    ai_questions = list(ai_res.get("questions") or [])
+                    ai_provider = str(ai_res.get("provider") or "cloud_ai")
+                    ai_model = str(ai_res.get("model") or "")
+            elif has_cloud_auth:
                 ai_res = call_cloud_ai_rescue_proxy(
                     cloud_base_url=ai_ctx["cloud_base"],
                     lease_token=ai_ctx["lease_b64"],
                     raw_text=raw_text_for_ai,
                     images=images_for_ai,
                     instruction_hint=instruction_hint,
+                    cloud_bearer=ai_ctx.get("cloud_bearer", ""),
                 )
                 ai_questions = list(ai_res.get("questions") or [])
                 ai_provider = str(ai_res.get("provider") or "cloud_ai")
                 ai_model = str(ai_res.get("model") or "")
             else:
                 ai_error = (
-                    "Offline mode: connect to the internet with an active licence, or add a free School AI key "
-                    "(Gemini, Groq, or NVIDIA) in Admin -> School Settings to scan photos and unstructured PDFs."
+                    "Offline mode: connect to the internet with an active licence or CogniTara Cloud sign-in, "
+                    "or add a free School AI key in Admin -> School Settings to scan photos and unstructured PDFs."
                 )
         except Exception as exc:
             ai_error = str(exc)

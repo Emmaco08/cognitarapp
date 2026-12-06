@@ -1141,23 +1141,26 @@ def call_cloud_copilot_proxy(
     prompt: str,
     questions: List[Dict[str, Any]],
     context: Optional[Dict[str, Any]] = None,
+    cloud_bearer: str = "",
 ) -> Dict[str, Any]:
-    """Proxy AI Copilot request via cognitara.net/api/v1/ai/copilot-questions authenticated by Ed25519 lease."""
-    base = (cloud_base_url or "https://cognitara.net").rstrip("/")
-    url = f"{base}/api/v1/ai/copilot-questions"
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    if lease_token:
-        headers["X-CogniTara-License-Lease"] = lease_token
+    """Proxy AI Copilot request via CogniTara Cloud's managed AI pool authenticated by lease or Cloud Bearer."""
+    from cognitara.services.document_parser import post_cloud_ai_json
 
     payload = {
         "prompt": prompt[:1200],
         "questions": questions[:100],
         "context": context or {},
     }
-    resp = _http_post_json(url, payload, headers=headers, timeout=65)
+    resp = post_cloud_ai_json(
+        {
+            "cloud_base": cloud_base_url or "https://cognitara.net",
+            "lease_b64": lease_token or "",
+            "cloud_bearer": cloud_bearer or "",
+        },
+        "/api/v1/ai/copilot-questions",
+        payload,
+        timeout=65,
+    )
     if not resp.get("ok"):
         raise RuntimeError(resp.get("message") or resp.get("error") or "Cloud AI Copilot request failed.")
     return resp
@@ -1172,8 +1175,8 @@ def run_question_copilot(
     """
     Top-level orchestrator for Offline Studio:
       1. Try instant local deterministic engine (<5 ms, $0 quota, works offline).
-      2. If school configured a BYOK free API key, call provider directly.
-      3. Otherwise proxy safely through CogniTara Cloud's free AI pool via Ed25519 lease.
+      2. If school configured a BYOK free API key, call provider directly (falling back to Cloud AI pool if BYOK fails).
+      3. Otherwise proxy safely through CogniTara Cloud's managed AI pool via lease or Cloud Bearer token.
     """
     clean_prompt = (prompt or "").strip()
     if not clean_prompt:
@@ -1196,17 +1199,22 @@ def run_question_copilot(
         if local_res is not None:
             return local_res
 
-    # Layer 2 / 3: Free AI waterfall (School BYOK direct OR CogniTara Cloud proxy)
+    # Layer 2 / 3: Free AI waterfall (School BYOK direct -> automatic CogniTara Cloud managed pool fallback)
     ai_info = ai_ctx or {}
+    has_cloud_auth = bool(str(ai_info.get("lease_b64") or "").strip() or str(ai_info.get("cloud_bearer") or "").strip())
     if ai_info.get("byok_provider") and ai_info.get("byok_key"):
-        return call_byok_copilot_directly(
-            provider=str(ai_info["byok_provider"]),
-            api_key=str(ai_info["byok_key"]),
-            prompt=clean_prompt,
-            questions=questions,
-            model_override=str(ai_info.get("byok_model") or ""),
-            context=ctx,
-        )
+        try:
+            return call_byok_copilot_directly(
+                provider=str(ai_info["byok_provider"]),
+                api_key=str(ai_info["byok_key"]),
+                prompt=clean_prompt,
+                questions=questions,
+                model_override=str(ai_info.get("byok_model") or ""),
+                context=ctx,
+            )
+        except Exception:
+            if not has_cloud_auth:
+                raise
 
     return call_cloud_copilot_proxy(
         cloud_base_url=str(ai_info.get("cloud_base") or "https://cognitara.net"),
@@ -1214,4 +1222,5 @@ def run_question_copilot(
         prompt=clean_prompt,
         questions=questions,
         context=ctx,
+        cloud_bearer=str(ai_info.get("cloud_bearer") or ""),
     )

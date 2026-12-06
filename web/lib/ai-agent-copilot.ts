@@ -593,20 +593,47 @@ function synthesizeFallbackReply(params: {
       if (items.length) {
         const qTxt = String(r.query || "your query");
         return (
-          `Here are the top live web results for **${qTxt}**:\n\n` +
+          `Here are the latest live web results for **${qTxt}**:\n\n` +
           items
             .slice(0, 5)
-            .map((it: any) => `- [${String(it.title || it.domain || "Source")}](${String(it.url || "")}): ${String(it.snippet || "").slice(0, 180)}`)
+            .map((it: any) => {
+              const dt = String(it.published_iso || it.published || "").trim();
+              const dtTag = dt ? ` (${dt})` : "";
+              return `- [${String(it.title || it.domain || "Source")}](${String(it.url || "")})${dtTag}: ${String(it.snippet || "").slice(0, 180)}`;
+            })
             .join("\n")
         );
       }
       return String(r.message || "No live web results were returned for that query.");
     }
     if (lastGood.tool === "read_webpage") {
-      const title = String(r.title || r.domain || "Webpage");
-      const url = String(r.url || "");
-      const excerpt = String(r.content || "").slice(0, 420);
-      return url ? `Summary from [${title}](${url}):\n\n${excerpt}` : `Summary from **${title}**:\n\n${excerpt}`;
+      const okRead = r.ok !== false && String(r.content || "").trim().length > 40;
+      if (okRead) {
+        const title = String(r.title || r.domain || "Webpage");
+        const url = String(r.url || "");
+        const excerpt = String(r.content || "").slice(0, 420);
+        return url ? `Summary from [${title}](${url}):\n\n${excerpt}` : `Summary from **${title}**:\n\n${excerpt}`;
+      }
+      const prevSearch = [...toolObservations]
+        .reverse()
+        .find((o) => o.tool === "web_search" && o.result && Array.isArray((o.result as any).results) && (o.result as any).results.length > 0);
+      if (prevSearch) {
+        const sr = prevSearch.result as Record<string, any>;
+        const items = sr.results as Array<Record<string, any>>;
+        const qTxt = String(sr.query || "your query");
+        return (
+          `Here are the latest live web results for **${qTxt}**:\n\n` +
+          items
+            .slice(0, 5)
+            .map((it) => {
+              const dt = String(it.published_iso || it.published || "").trim();
+              const dtTag = dt ? ` (${dt})` : "";
+              return `- [${String(it.title || it.domain || "Source")}](${String(it.url || "")})${dtTag}: ${String(it.snippet || "").slice(0, 180)}`;
+            })
+            .join("\n")
+        );
+      }
+      return String(r.error || "That webpage could not be extracted cleanly. Try another direct source link.");
     }
   }
   if (actorProfile && typeof actorProfile === "object" && Number.isFinite(Number(actorProfile.exam_count))) {

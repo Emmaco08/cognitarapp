@@ -10,7 +10,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requireHqAdmin } from "@/lib/auth";
+import { requireHqAdmin, resolveSchoolAccountForRequest } from "@/lib/auth";
 import { decryptSecret, verifyLicenseLeaseEnvelope } from "@/lib/crypto";
 import { ensureV290Schema, getPlatformSettings } from "@/lib/platform";
 import { requirePortalAccess } from "@/lib/portal-auth";
@@ -34,6 +34,7 @@ export const maxDuration = 60;
 
 const MAX_RELAY_BODY_BYTES = 2_500_000;
 const MAX_SUBSTEPS_PER_TURN = 7;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // In-memory per-turn sub-step ledger so a single user turn with up to 5 tool rounds + retry + final
 // consumes only 1 rate-limit credit instead of 7.
@@ -69,7 +70,7 @@ function recordTurnSubstep(actorKey: string, turnId: string): void {
 }
 
 async function resolveCallerContext(req: NextRequest): Promise<
-  | { ok: true; actorKey: string; schoolId: string | null; verifiedRole?: AgentRole }
+  | { ok: true; actorKey: string; schoolId: string | null; verifiedRole?: AgentRole; isTrial?: boolean }
   | { ok: false; response: NextResponse }
 > {
   const portalGate = await requirePortalAccess(req, ["teacher", "admin"]);
@@ -82,22 +83,38 @@ async function resolveCallerContext(req: NextRequest): Promise<
     };
   }
 
+  // Signed-in Desktop Studio Cloud Account Bearer token (takes priority over local trial lease so school BYOK & full limits apply)
+  const authHeader = (req.headers.get("authorization") || "").trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    const account = await resolveSchoolAccountForRequest(req).catch(() => null);
+    if (account && account.school?.id) {
+      return {
+        ok: true,
+        actorKey: `cloud-school:${account.school.id}`,
+        schoolId: String(account.school.id),
+      };
+    }
+  }
+
   const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
   if (leaseHeader) {
     const verified = verifyLicenseLeaseEnvelope(leaseHeader);
     if (verified.valid && verified.licenseId) {
       let schoolId: string | null = null;
-      try {
-        const sql = getSql();
-        const rows = await sql`SELECT school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`;
-        if (rows.length && rows[0].school_id) schoolId = String(rows[0].school_id);
-      } catch {
-        // ignore
+      if (!verified.isTrial && UUID_RE.test(verified.licenseId)) {
+        try {
+          const sql = getSql();
+          const rows = await sql`SELECT school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1`;
+          if (rows.length && rows[0].school_id) schoolId = String(rows[0].school_id);
+        } catch {
+          // ignore
+        }
       }
       return {
         ok: true,
-        actorKey: `lease:${verified.licenseId}`,
+        actorKey: verified.isTrial ? `trial:${verified.hwidHash || verified.licenseId}` : `lease:${verified.licenseId}`,
         schoolId,
+        isTrial: Boolean(verified.isTrial),
       };
     }
     return {
@@ -180,7 +197,7 @@ export async function POST(req: NextRequest) {
     const turnId = String(body.turn_id || "").trim().slice(0, 48) || `auto-${Date.now()}`;
     const ip = getClientIp(req);
     const [settings, byok] = await Promise.all([getPlatformSettings(), loadSchoolByok(caller.schoolId)]);
-    const maxTurnsPerHour = byok ? 250 : 60;
+    const maxTurnsPerHour = caller.isTrial ? 20 : byok ? 250 : 60;
 
     const turnState = peekTurnSubstep(caller.actorKey, turnId);
     if (turnState.exceeded) {
@@ -190,7 +207,8 @@ export async function POST(req: NextRequest) {
       );
     }
     if (turnState.isNewTurn) {
-      const rl = checkRateLimit(`ai-copilot-turn:${caller.actorKey}:${ip}`, maxTurnsPerHour, 60 * 60 * 1000);
+      const rlKey = caller.isTrial ? `ai-copilot-trial:${ip}` : `ai-copilot-turn:${caller.actorKey}:${ip}`;
+      const rl = checkRateLimit(rlKey, maxTurnsPerHour, 60 * 60 * 1000);
       if (!rl.allowed) {
         return NextResponse.json(
           {

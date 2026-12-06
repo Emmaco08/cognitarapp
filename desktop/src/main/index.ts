@@ -1222,6 +1222,9 @@ function registerIpcHandlers(): void {
       ...payload,
       display_hwid: lic?.display_hwid || undefined,
     });
+    if (res.ok) {
+      engine?.syncCloudContext(cloudAuth.getActiveBearerToken(), cloudAuth.getCloudUrl()).catch(() => {});
+    }
     if (res.ok && res.session && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("cloud:sessionChanged", res.session);
     }
@@ -1235,6 +1238,9 @@ function registerIpcHandlers(): void {
       ...payload,
       display_hwid: lic?.display_hwid || undefined,
     });
+    if (res.ok) {
+      engine?.syncCloudContext(cloudAuth.getActiveBearerToken(), cloudAuth.getCloudUrl()).catch(() => {});
+    }
     if (res.ok && res.session && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("cloud:sessionChanged", res.session);
     }
@@ -1248,6 +1254,9 @@ function registerIpcHandlers(): void {
       ...payload,
       display_hwid: lic?.display_hwid || undefined,
     });
+    if (res.ok) {
+      engine?.syncCloudContext(cloudAuth.getActiveBearerToken(), cloudAuth.getCloudUrl()).catch(() => {});
+    }
     if (res.ok && res.session && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("cloud:sessionChanged", res.session);
     }
@@ -1262,6 +1271,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle("cloud:sync", async () => {
     if (!cloudAuth) return { ok: false, error: "cloud_unavailable" };
     const res = await cloudAuth.syncProfile();
+    engine?.syncCloudContext(cloudAuth.getActiveBearerToken(), cloudAuth.getCloudUrl()).catch(() => {});
     if (res.session && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("cloud:sessionChanged", res.session);
     }
@@ -1271,6 +1281,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle("cloud:signOut", async () => {
     if (!cloudAuth) return { ok: false };
     const res = await cloudAuth.signOut();
+    engine?.syncCloudContext("", cloudAuth.getCloudUrl()).catch(() => {});
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("cloud:sessionChanged", res.session);
     }
@@ -1535,9 +1546,13 @@ app.whenReady().then(async () => {
   applyStartupLoginItem();
 
   cloudAuth = new CloudAuthManager();
-  engine = new EngineManager(settings, (nextState) => {
-    broadcastServerState(nextState);
-  });
+  engine = new EngineManager(
+    settings,
+    (nextState) => {
+      broadcastServerState(nextState);
+    },
+    () => cloudAuth?.getActiveBearerToken() || ""
+  );
   updater = new StudioUpdater({
     onStatusChanged: (st) => broadcastUpdateState(st),
     onConfirmBeforeInstall: () => confirmBeforeUpdateInstall(),

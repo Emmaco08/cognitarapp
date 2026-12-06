@@ -498,15 +498,21 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin", "teacher"),
         "label": "Searching the web...",
         "description": (
-            "Free live internet web search (no API key required). Use whenever the user asks about live/recent information, "
-            "external exam board syllabi (WAEC, JAMB, NECO, IGCSE, SAT), current events, world facts, or research material to build lesson notes or exam questions. "
+            "Free live internet web search (no API key required) blending current news, live web search, and encyclopedic reference with recency-first ranking. "
+            "Use whenever the user asks about live/recent information, news, external exam board syllabi (WAEC, JAMB, NECO, IGCSE, SAT), current events, world facts, "
+            "or research material to build lesson notes or exam questions. Set freshness='week' or 'day' for breaking news/recent results. "
             "Do NOT use web_search for internal CogniTara school/exam/student records (use CogniTara database tools for those)."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Concise web search query."},
+                "query": {"type": "string", "description": "Concise web search query (supports exclusions like -term)."},
                 "max_results": {"type": "integer", "description": "Number of results to return (1-8, default 5)."},
+                "freshness": {
+                    "type": "string",
+                    "enum": ["day", "week", "month", "year", "any"],
+                    "description": "Optional recency window: 'day' (24-48h), 'week' (last 7 days), 'month' (last 30 days), 'year', or 'any' (auto).",
+                },
             },
             "required": ["query"],
         },
@@ -515,13 +521,13 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin", "teacher"),
         "label": "Reading webpage...",
         "description": (
-            "Fetches and extracts readable text from a public https:// or http:// webpage URL (strict SSRF protection). "
-            "Use after web_search when deeper article details are needed, or when the user pastes a web URL to summarize or turn into exam questions."
+            "Fetches and extracts clean readable article text from a direct public https:// or http:// publisher webpage URL (strict SSRF protection). "
+            "Use after web_search when deeper article details are needed, or when the user pastes a web URL. Never call on news.google.com/rss/articles/ redirect wrappers."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "url": {"type": "string", "description": "Public http:// or https:// webpage URL to read."},
+                "url": {"type": "string", "description": "Direct public http:// or https:// publisher webpage URL to read."},
             },
             "required": ["url"],
         },

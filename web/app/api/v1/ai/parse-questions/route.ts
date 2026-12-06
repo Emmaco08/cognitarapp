@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requireHqAdmin } from "@/lib/auth";
+import { requireHqAdmin, resolveSchoolAccountForRequest } from "@/lib/auth";
 import { decryptSecret, verifyLicenseLeaseEnvelope } from "@/lib/crypto";
 import { ensureV290Schema, getPlatformSettings } from "@/lib/platform";
 import { requirePortalAccess } from "@/lib/portal-auth";
@@ -13,8 +13,10 @@ import {
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function resolveCallerContext(req: NextRequest): Promise<
-  | { ok: true; actorKey: string; schoolId: string | null }
+  | { ok: true; actorKey: string; schoolId: string | null; isTrial?: boolean }
   | { ok: false; response: NextResponse }
 > {
   // 1. Online Portal teacher/admin session
@@ -27,25 +29,41 @@ async function resolveCallerContext(req: NextRequest): Promise<
     };
   }
 
-  // 2. Desktop Studio signed Ed25519 license lease
+  // 1b. Desktop Studio signed-in Cloud Account Bearer token
+  const authHeader = (req.headers.get("authorization") || "").trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    const account = await resolveSchoolAccountForRequest(req).catch(() => null);
+    if (account && account.school?.id) {
+      return {
+        ok: true,
+        actorKey: `cloud-school:${account.school.id}`,
+        schoolId: String(account.school.id),
+      };
+    }
+  }
+
+  // 2. Desktop Studio signed Ed25519 or local 14-day trial license lease
   const leaseHeader = (req.headers.get("x-cognitara-license-lease") || "").trim();
   if (leaseHeader) {
     const verified = verifyLicenseLeaseEnvelope(leaseHeader);
     if (verified.valid && verified.licenseId) {
       let schoolId: string | null = null;
-      try {
-        const sql = getSql();
-        const rows = await sql`
-          SELECT school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1
-        `;
-        if (rows.length && rows[0].school_id) {
-          schoolId = String(rows[0].school_id);
-        }
-      } catch {}
+      if (!verified.isTrial && UUID_RE.test(verified.licenseId)) {
+        try {
+          const sql = getSql();
+          const rows = await sql`
+            SELECT school_id FROM licenses WHERE id = ${verified.licenseId}::uuid LIMIT 1
+          `;
+          if (rows.length && rows[0].school_id) {
+            schoolId = String(rows[0].school_id);
+          }
+        } catch {}
+      }
       return {
         ok: true,
-        actorKey: `lease:${verified.licenseId}`,
+        actorKey: verified.isTrial ? `trial:${verified.hwidHash || verified.licenseId}` : `lease:${verified.licenseId}`,
         schoolId,
+        isTrial: Boolean(verified.isTrial),
       };
     }
     return {
@@ -147,8 +165,9 @@ export async function POST(req: NextRequest) {
     const byok = await loadSchoolByok(caller.schoolId);
 
     // Higher allowance when school brings its own free API key
-    const maxPerHour = byok ? 120 : 25;
-    const rl = checkRateLimit(`ai-parse:${caller.actorKey}:${ip}`, maxPerHour, 60 * 60 * 1000);
+    const maxPerHour = caller.isTrial ? 12 : byok ? 120 : 25;
+    const rlKey = caller.isTrial ? `ai-parse-trial:${ip}` : `ai-parse:${caller.actorKey}:${ip}`;
+    const rl = checkRateLimit(rlKey, maxPerHour, 60 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
         {

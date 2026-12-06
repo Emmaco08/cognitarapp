@@ -1091,7 +1091,8 @@ export async function runPortalV2ReadTool(
   if (toolName === "web_search") {
     const q = String(args.query || "").trim();
     const mx = Number.isFinite(Number(args.max_results)) && Number(args.max_results) > 0 ? Number(args.max_results) : 5;
-    return runPortalWebSearch(q, mx);
+    const fresh = String(args.freshness || "").trim().toLowerCase();
+    return runPortalWebSearch(q, mx, fresh);
   }
 
   if (toolName === "read_webpage") {

@@ -2547,4 +2547,25 @@ def api_internal_usage_telemetry_export():
     }), 200
 
 
+@internal_desktop_bp.route("/cloud-context", methods=["POST"])
+def api_internal_cloud_context():
+    """Updates in-memory CogniTara Cloud session token for managed AI Copilot relay (never written to disk)."""
+    data = request.get_json(silent=True) or {}
+    if "cloud_bearer" in data:
+        bearer = str(data.get("cloud_bearer") or "").strip()
+        if bearer:
+            os.environ["COGNITARA_CLOUD_BEARER"] = bearer
+        else:
+            os.environ.pop("COGNITARA_CLOUD_BEARER", None)
+    if "cloud_url" in data:
+        url = str(data.get("cloud_url") or "").strip().rstrip("/")
+        if url.startswith(("https://", "http://")):
+            os.environ["COGNITARA_CLOUD_URL"] = url
+    return jsonify({
+        "ok": True,
+        "has_cloud_bearer": bool((os.environ.get("COGNITARA_CLOUD_BEARER") or "").strip()),
+    }), 200
+
+
+
 

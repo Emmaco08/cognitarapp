@@ -513,68 +513,77 @@ def _call_welcome_ai(snapshot: Dict[str, Any], ai_ctx: Dict[str, Any]) -> Option
     api_key = str(ai_ctx.get("byok_key") or "").strip()
     model_override = str(ai_ctx.get("byok_model") or "").strip()
     lease_b64 = str(ai_ctx.get("lease_b64") or "").strip()
-    cloud_base = str(ai_ctx.get("cloud_base") or "https://cognitara.net").rstrip("/")
+    cloud_bearer = str(ai_ctx.get("cloud_bearer") or "").strip()
 
     user_msg = "Personalize the greeting and 4 starters for this live workspace snapshot:\n" + json.dumps(
         snapshot, ensure_ascii=False
     )
 
     if provider and api_key:
-        if provider == "gemini":
-            m = model_override or AI_PROVIDER_DEFAULTS["gemini"]["text_model"]
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
-            resp = _http_post_json(
-                url,
-                {
-                    "system_instruction": {"parts": [{"text": _WELCOME_SYSTEM_PROMPT}]},
-                    "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
-                    "generationConfig": {
-                        "temperature": 0.6,
-                        "maxOutputTokens": 320,
-                        "responseMimeType": "application/json",
+        try:
+            if provider == "gemini":
+                m = model_override or AI_PROVIDER_DEFAULTS["gemini"]["text_model"]
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
+                resp = _http_post_json(
+                    url,
+                    {
+                        "system_instruction": {"parts": [{"text": _WELCOME_SYSTEM_PROMPT}]},
+                        "contents": [{"role": "user", "parts": [{"text": user_msg}]}],
+                        "generationConfig": {
+                            "temperature": 0.6,
+                            "maxOutputTokens": 320,
+                            "responseMimeType": "application/json",
+                        },
                     },
-                },
-                headers={"x-goog-api-key": api_key},
-                timeout=_AI_TIMEOUT_SEC,
-            )
-            parts = (resp.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
-            raw = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
-            return _parse_welcome_json(raw)
+                    headers={"x-goog-api-key": api_key},
+                    timeout=_AI_TIMEOUT_SEC,
+                )
+                parts = (resp.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+                raw = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict))
+                parsed_byok = _parse_welcome_json(raw)
+                if parsed_byok:
+                    return parsed_byok
 
-        endpoints = {
-            "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
-            "groq": "https://api.groq.com/openai/v1/chat/completions",
-            "openrouter": "https://openrouter.ai/api/v1/chat/completions",
-        }
-        if provider in endpoints:
-            raw_m = model_override or AI_PROVIDER_DEFAULTS.get(provider, {}).get("text_model", "")
-            cand_m = normalize_nvidia_model(raw_m, has_vision=False) if provider == "nvidia" else raw_m
-            headers = {"Authorization": f"Bearer {api_key}"}
-            if provider == "openrouter":
-                headers["HTTP-Referer"] = "https://cognitara.net"
-                headers["X-Title"] = "CogniTara Copilot"
-            payload: Dict[str, Any] = {
-                "model": cand_m,
-                "messages": [
-                    {"role": "system", "content": _WELCOME_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_msg},
-                ],
-                "temperature": 0.6,
-                "max_tokens": 320,
+            endpoints = {
+                "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
+                "groq": "https://api.groq.com/openai/v1/chat/completions",
+                "openrouter": "https://openrouter.ai/api/v1/chat/completions",
             }
-            if provider == "nvidia":
-                payload["chat_template_kwargs"] = {"enable_thinking": False}
-            resp = _http_post_json(endpoints[provider], payload, headers=headers, timeout=_AI_TIMEOUT_SEC)
-            choices = resp.get("choices") or []
-            raw = str((choices[0].get("message") or {}).get("content") or "") if choices else ""
-            return _parse_welcome_json(raw)
-        return None
+            if provider in endpoints:
+                raw_m = model_override or AI_PROVIDER_DEFAULTS.get(provider, {}).get("text_model", "")
+                cand_m = normalize_nvidia_model(raw_m, has_vision=False) if provider == "nvidia" else raw_m
+                headers = {"Authorization": f"Bearer {api_key}"}
+                if provider == "openrouter":
+                    headers["HTTP-Referer"] = "https://cognitara.net"
+                    headers["X-Title"] = "CogniTara Copilot"
+                payload: Dict[str, Any] = {
+                    "model": cand_m,
+                    "messages": [
+                        {"role": "system", "content": _WELCOME_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_msg},
+                    ],
+                    "temperature": 0.6,
+                    "max_tokens": 320,
+                }
+                if provider == "nvidia":
+                    payload["chat_template_kwargs"] = {"enable_thinking": False}
+                resp = _http_post_json(endpoints[provider], payload, headers=headers, timeout=_AI_TIMEOUT_SEC)
+                choices = resp.get("choices") or []
+                raw = str((choices[0].get("message") or {}).get("content") or "") if choices else ""
+                parsed_byok = _parse_welcome_json(raw)
+                if parsed_byok:
+                    return parsed_byok
+        except Exception:
+            if not (lease_b64 or cloud_bearer):
+                raise
 
-    if lease_b64:
-        resp = _http_post_json(
-            f"{cloud_base}/api/v1/ai/copilot-welcome",
+    if lease_b64 or cloud_bearer:
+        from cognitara.services.document_parser import post_cloud_ai_json
+
+        resp = post_cloud_ai_json(
+            ai_ctx,
+            "/api/v1/ai/copilot-welcome",
             {"snapshot": snapshot},
-            headers={"x-cognitara-license-lease": lease_b64},
             timeout=_AI_TIMEOUT_SEC,
         )
         if isinstance(resp, dict) and resp.get("ok") and resp.get("starters"):
@@ -690,7 +699,11 @@ def build_welcome_payload(
     fallback = _build_deterministic_welcome(snapshot, rotation_idx=rot)
 
     ctx_ai = ai_ctx or {}
-    has_ai_route = bool((ctx_ai.get("byok_provider") and ctx_ai.get("byok_key")) or ctx_ai.get("lease_b64"))
+    has_ai_route = bool(
+        (ctx_ai.get("byok_provider") and ctx_ai.get("byok_key"))
+        or ctx_ai.get("lease_b64")
+        or ctx_ai.get("cloud_bearer")
+    )
     result = fallback
     if has_ai_route and _allow_welcome_ai_quota(actor_key):
         _LAST_AI_REFRESH_TS[actor_key] = now

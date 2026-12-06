@@ -1171,7 +1171,8 @@ def run_v2_read_tool(
             mx = int(params.get("max_results") or 5)
         except Exception:
             mx = 5
-        return run_web_search(q, max_results=mx)
+        fresh = str(params.get("freshness") or "").strip().lower()
+        return run_web_search(q, max_results=mx, freshness=fresh)
 
     if tool_name == "read_webpage":
         from cognitara.services.copilot_web import run_read_webpage

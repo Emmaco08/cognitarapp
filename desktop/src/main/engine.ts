@@ -124,13 +124,19 @@ export class EngineManager {
   private lanStartedAt: number = 0;
   private settings: StudioSettings;
   private onStateChange?: (state: ServerLifecycleState) => void;
+  private getCloudBearer?: () => string;
 
-  constructor(settings: StudioSettings, onStateChange?: (state: ServerLifecycleState) => void) {
+  constructor(
+    settings: StudioSettings,
+    onStateChange?: (state: ServerLifecycleState) => void,
+    getCloudBearer?: () => string
+  ) {
     this.desktopToken = crypto.randomBytes(32).toString("hex");
     this.dataDir = getDefaultDataDir();
     this.dbPath = path.join(this.dataDir, "exam.db");
     this.settings = settings;
     this.onStateChange = onStateChange;
+    this.getCloudBearer = getCloudBearer;
   }
 
   public updateSettings(next: StudioSettings): void {
@@ -181,6 +187,7 @@ export class EngineManager {
     threads: number,
     extraEnv: Record<string, string> = {}
   ): NodeJS.ProcessEnv {
+    const cloudBearer = (this.getCloudBearer?.() || "").trim();
     return {
       ...process.env,
       COGNITARA_HOST: host,
@@ -192,10 +199,36 @@ export class EngineManager {
       COGNITARA_DESKTOP_TOKEN: this.desktopToken,
       COGNITARA_DESKTOP_MANAGED: "1",
       COGNITARA_ENFORCE_LICENSE: "1",
-      COGNITARA_CLOUD_URL: process.env.COGNITARA_CLOUD_URL || "https://cognitara-cloud.vercel.app",
+      COGNITARA_CLOUD_URL: process.env.COGNITARA_CLOUD_URL || "https://cognitara.net",
+      ...(cloudBearer ? { COGNITARA_CLOUD_BEARER: cloudBearer } : {}),
       PYTHONUNBUFFERED: "1",
       ...extraEnv,
     };
+  }
+
+  public async syncCloudContext(bearerToken: string, cloudUrl?: string): Promise<void> {
+    const payload: Record<string, string> = { cloud_bearer: (bearerToken || "").trim() };
+    if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) {
+      payload.cloud_url = cloudUrl.replace(/\/+$/, "");
+    }
+    const jobs: Array<Promise<unknown>> = [];
+    if (this.controlProc && !this.controlProc.killed && this.controlPort > 0) {
+      jobs.push(
+        httpJsonRequest(this.controlPort, "POST", "/api/internal/cloud-context", this.desktopToken, payload, 4000).catch(
+          () => {}
+        )
+      );
+    }
+    if (this.lanProc && !this.lanProc.killed && this.lanState === "running" && this.settings.port > 0) {
+      jobs.push(
+        httpJsonRequest(this.settings.port, "POST", "/api/internal/cloud-context", this.desktopToken, payload, 4000).catch(
+          () => {}
+        )
+      );
+    }
+    if (jobs.length) {
+      await Promise.all(jobs);
+    }
   }
 
   private attachChildOutputDrain(child: ChildProcess, _label: string): void {

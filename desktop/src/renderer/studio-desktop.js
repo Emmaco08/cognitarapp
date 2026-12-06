@@ -52,7 +52,7 @@
     writing: 0,
     samples: new Array(120).fill(0),
     stopArmed: false,
-    version: "2.22.0",
+    version: "2.23.0",
     activeView: "home",
     cloudAccount: null,
     onlinePortal: null,
@@ -3958,10 +3958,6 @@
     var pct = isDone ? 100 : Math.max(0, Math.min(100, Number(upd.percent || 0)));
 
     banner.dataset.ready = isDone ? "1" : "0";
-    var ringBar = $("#autoUpdRingBar");
-    if (ringBar) {
-      ringBar.style.strokeDashoffset = (DOCK_RING_C * (1 - pct / 100)).toFixed(2);
-    }
     if ($("#autoUpdVerPill")) $("#autoUpdVerPill").textContent = "v" + ver;
 
     if (isDone) {
@@ -3992,7 +3988,11 @@
       if ($("#autoUpdMeta")) {
         var bytesPart = upd.total ? (fmtBytes(upd.transferred) + " / " + fmtBytes(upd.total)) : "Connecting...";
         var speedOnly = (upd.bytesPerSecond && upd.bytesPerSecond > 0) ? (fmtBytes(upd.bytesPerSecond) + "/s") : "";
-        $("#autoUpdMeta").textContent = speedOnly ? (bytesPart + " · " + speedOnly) : bytesPart;
+        var etaOnly = fmtEta(upd.transferred, upd.total, upd.bytesPerSecond);
+        var metaParts = [bytesPart];
+        if (speedOnly) metaParts.push(speedOnly);
+        if (etaOnly && (metaParts.join(" · ") + " · " + etaOnly).length <= 30) metaParts.push(etaOnly);
+        $("#autoUpdMeta").textContent = metaParts.join(" · ");
       }
       if ($("#autoUpdCancelBtn")) { $("#autoUpdCancelBtn").hidden = false; $("#autoUpdCancelBtn").disabled = false; }
       if ($("#autoUpdDetailsBtn")) $("#autoUpdDetailsBtn").textContent = "Details";
@@ -4225,8 +4225,8 @@
     if (!bridge) {
       var base = state.updateState || {
         currentVersion: "2.10.3",
-        availableVersion: "2.22.0",
-        releaseTitle: "CogniTara Studio 2.22.0",
+        availableVersion: "2.23.0",
+        releaseTitle: "CogniTara Studio 2.23.0",
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024
       };
@@ -4274,7 +4274,7 @@
     uinstDemoTimers = [];
     var base = Object.assign({
       currentVersion: "2.10.3",
-      availableVersion: "2.22.0",
+      availableVersion: "2.23.0",
       updateMode: "delta",
       patchSizeBytes: 5.1 * 1024 * 1024
     }, state.updateState || {});
@@ -4299,7 +4299,7 @@
     uinstDemoTimers.push(setTimeout(function () {
       showRecentUpdateFinishCard({
         fromVersion: base.currentVersion || "2.10.3",
-        toVersion: base.availableVersion || "2.22.0",
+        toVersion: base.availableVersion || "2.23.0",
         installDir: "C:\\Program Files\\CogniTara Studio",
         dataDir: "C:\\ProgramData\\CogniTara",
         updateMode: base.updateMode || "delta",
@@ -5784,8 +5784,8 @@
       var customPct = parseFloat(params.get("pct") || "");
       var baseDelta = {
         currentVersion: "2.10.3",
-        availableVersion: "2.22.0",
-        releaseTitle: "CogniTara Studio 2.22.0",
+        availableVersion: "2.23.0",
+        releaseTitle: "CogniTara Studio 2.23.0",
         releaseHighlights: sampleHighlights,
         updateMode: "delta",
         patchSizeBytes: 5.1 * 1024 * 1024,
@@ -5844,10 +5844,10 @@
         var isForcedDl = updParam === "forced-downloading";
         renderUpdateState(Object.assign({}, baseDelta, {
           status: isForcedDl ? "downloading" : "available",
-          minRequiredVersion: "2.22.0",
-          releaseTitle: "CogniTara Studio 2.22.0 Delta Update",
+          minRequiredVersion: "2.23.0",
+          releaseTitle: "CogniTara Studio 2.23.0 Delta Update",
           forced: true,
-          forceReason: "Mandatory v2.22.0 update required by CogniTara HQ before hosting exams.",
+          forceReason: "Mandatory v2.23.0 update required by CogniTara HQ before hosting exams.",
           percent: isForcedDl ? (isNaN(customPct) ? 52.5 : customPct) : 0,
           bytesPerSecond: isForcedDl ? 2.1 * 1024 * 1024 : 0,
           transferred: isForcedDl ? 2.7 * 1024 * 1024 : 0,
@@ -5884,7 +5884,7 @@
       } else if (updParam === "install-finish") {
         showRecentUpdateFinishCard({
           fromVersion: "2.10.3",
-          toVersion: "2.22.0",
+          toVersion: "2.23.0",
           installDir: "C:\\Program Files\\CogniTara Studio",
           dataDir: "C:\\ProgramData\\CogniTara",
           updateMode: "delta",
