@@ -367,10 +367,23 @@ export default function TeacherDashboardPage() {
                   <tbody>
                     {filteredExams.map((exam) => {
                       const avg = Number(exam.avg_percentage || 0);
+                      const accessRole = String((exam as any).access_role || "owner");
                       return (
                         <tr key={exam.local_id}>
                           <td>
-                            <strong style={{ display: "block", fontWeight: 650 }}>{exam.name}</strong>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <strong style={{ fontWeight: 650 }}>{exam.name}</strong>
+                              {accessRole === "co_teacher" && (
+                                <span className="tc-pill tc-pill--accent" style={{ fontSize: 10.5, padding: "2px 7px" }}>
+                                  Co-Teacher
+                                </span>
+                              )}
+                              {accessRole === "editor" && (
+                                <span className="tc-pill" style={{ fontSize: 10.5, padding: "2px 7px" }}>
+                                  Editor
+                                </span>
+                              )}
+                            </div>
                             <span className="tc-mono" style={{ fontSize: 11.5, color: "var(--tc-ink-3)" }}>
                               #{exam.local_id} · {exam.question_count || 0} Qs
                             </span>
@@ -420,15 +433,17 @@ export default function TeacherDashboardPage() {
                           </td>
                           <td>
                             <div className="tc-actions">
-                              <button
-                                type="button"
-                                disabled={busyId === exam.local_id}
-                                className={`tc-btn tc-btn--sm ${exam.active ? "tc-btn--danger-soft" : "tc-btn--ok"}`}
-                                onClick={() => void toggleExam(exam)}
-                              >
-                                <CtIco name={exam.active ? "i-stop" : "i-play"} className="ct-ico--xs" />
-                                {exam.active ? "Stop" : "Start"}
-                              </button>
+                              {accessRole !== "editor" && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === exam.local_id}
+                                  className={`tc-btn tc-btn--sm ${exam.active ? "tc-btn--danger-soft" : "tc-btn--ok"}`}
+                                  onClick={() => void toggleExam(exam)}
+                                >
+                                  <CtIco name={exam.active ? "i-stop" : "i-play"} className="ct-ico--xs" />
+                                  {exam.active ? "Stop" : "Start"}
+                                </button>
+                              )}
                               <Link className="tc-btn tc-btn--primary tc-btn--sm" href={`/teacher/exam/${exam.local_id}/questions`}>
                                 <CtIco name="i-plus" className="ct-ico--xs" />
                                 Questions
@@ -436,33 +451,39 @@ export default function TeacherDashboardPage() {
                               <Link className="tc-btn tc-btn--secondary tc-btn--sm" href={`/teacher/exam/${exam.local_id}/settings`}>
                                 Settings
                               </Link>
-                              <Link
-                                className="tc-btn tc-btn--ghost tc-btn--icon"
-                                href={`/teacher/exam/${exam.local_id}/analytics`}
-                                title="Exam analytics"
-                                aria-label="Analytics"
-                              >
-                                <CtIco name="i-chart" className="ct-ico--sm" />
-                              </Link>
-                              <Link
-                                className="tc-btn tc-btn--ghost tc-btn--icon"
-                                href={`/teacher/results/${exam.local_id}`}
-                                title="Exam results"
-                                aria-label="Results"
-                              >
-                                <CtIco name="i-doc" className="ct-ico--sm" />
-                              </Link>
-                              <button
-                                type="button"
-                                disabled={busyId === exam.local_id}
-                                className="tc-btn tc-btn--ghost tc-btn--icon"
-                                style={{ color: "var(--tc-bad)" }}
-                                onClick={() => void deleteExam(exam)}
-                                title="Delete exam"
-                                aria-label={`Delete ${exam.name}`}
-                              >
-                                <CtIco name="i-trash" className="ct-ico--sm" />
-                              </button>
+                              {accessRole !== "editor" && (
+                                <>
+                                  <Link
+                                    className="tc-btn tc-btn--ghost tc-btn--icon"
+                                    href={`/teacher/exam/${exam.local_id}/analytics`}
+                                    title="Exam analytics"
+                                    aria-label="Analytics"
+                                  >
+                                    <CtIco name="i-chart" className="ct-ico--sm" />
+                                  </Link>
+                                  <Link
+                                    className="tc-btn tc-btn--ghost tc-btn--icon"
+                                    href={`/teacher/results/${exam.local_id}`}
+                                    title="Exam results"
+                                    aria-label="Results"
+                                  >
+                                    <CtIco name="i-doc" className="ct-ico--sm" />
+                                  </Link>
+                                </>
+                              )}
+                              {accessRole === "owner" && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === exam.local_id}
+                                  className="tc-btn tc-btn--ghost tc-btn--icon"
+                                  style={{ color: "var(--tc-bad)" }}
+                                  onClick={() => void deleteExam(exam)}
+                                  title="Delete exam"
+                                  aria-label={`Delete ${exam.name}`}
+                                >
+                                  <CtIco name="i-trash" className="ct-ico--sm" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

@@ -195,7 +195,7 @@ export async function POST(
       }
       if (!selectedOrder.length) {
         const units = (allQuestions as Record<string, any>[]).map((q) => ({
-          questions: [{ ...q, difficulty: q._internal_tier }],
+          questions: [{ ...q, difficulty: q._internal_tier } as Record<string, any>],
           mandatory: Boolean(q.mandatory),
         }));
         const { selected } = selectBalancedSectionItems({
@@ -206,7 +206,7 @@ export async function POST(
           mix: balanceMix,
           randomize: Boolean(exam.randomize_questions),
         });
-        selectedOrder = selected.map((u) => Number(u.questions[0].local_id));
+        selectedOrder = selected.map((u) => Number((u.questions[0] as Record<string, any>).local_id));
       }
 
       // Shuffle A-D options per question cleanly per student

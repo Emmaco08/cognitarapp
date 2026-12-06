@@ -11,6 +11,7 @@ export default function AdminExamsManagementPage() {
   const router = useRouter();
   const [school, setSchool] = useState<OfflineSchoolMeta | null>(null);
   const [exams, setExams] = useState<any[]>([]);
+  const [teachers, setTeachers] = useState<any[]>([]);
   const [classes, setClasses] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -29,6 +30,15 @@ export default function AdminExamsManagementPage() {
   const [deactTarget, setDeactTarget] = useState<any>(null);
   const [deactNote, setDeactNote] = useState("");
 
+  // Transfer / Share Collaborators Modal
+  const [shareTarget, setShareTarget] = useState<any>(null);
+  const [shareCollabs, setShareCollabs] = useState<any[]>([]);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [transferToId, setTransferToId] = useState("");
+  const [keepOldCoTeacher, setKeepOldCoTeacher] = useState(false);
+  const [collabTeacherId, setCollabTeacherId] = useState("");
+  const [collabRole, setCollabRole] = useState<"co_teacher" | "editor">("co_teacher");
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -41,12 +51,113 @@ export default function AdminExamsManagementPage() {
       if (json.ok) {
         setSchool(json.school);
         setExams(json.exams || []);
+        setTeachers(json.teachers || []);
         setClasses(json.all_classes || json.classes || []);
       }
     } finally {
       setLoading(false);
     }
   }, [router]);
+
+  const openShareModal = async (ex: any) => {
+    setShareTarget(ex);
+    setTransferToId("");
+    setKeepOldCoTeacher(false);
+    setCollabTeacherId("");
+    setCollabRole("co_teacher");
+    setShareCollabs([]);
+    setShareBusy(true);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${ex.local_id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action: "list_collaborators" }),
+      });
+      const json = await res.json();
+      if (json.ok) setShareCollabs(json.collaborators || []);
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const runTransferExam = async () => {
+    if (!shareTarget || !transferToId) return;
+    setShareBusy(true);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${shareTarget.local_id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "transfer_exam",
+          to_teacher_local_id: Number(transferToId),
+          keep_old_as_co_teacher: keepOldCoTeacher,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        showCtToast(json.message || "Ownership transferred.", "ok");
+        setShareTarget(null);
+        await loadData();
+      } else {
+        showCtToast(json.message || "Transfer failed.", "bad");
+      }
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const runAddCollaborator = async () => {
+    if (!shareTarget || !collabTeacherId) return;
+    setShareBusy(true);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${shareTarget.local_id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "add_collaborator",
+          teacher_local_id: Number(collabTeacherId),
+          access_role: collabRole,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        showCtToast(json.message || "Collaborator added.", "ok");
+        await openShareModal(shareTarget);
+      } else {
+        showCtToast(json.message || "Could not add collaborator.", "bad");
+      }
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const runRemoveCollaborator = async (teacherLocalId: number) => {
+    if (!shareTarget) return;
+    setShareBusy(true);
+    try {
+      const res = await fetch(`/api/v1/portal/exams/${shareTarget.local_id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "remove_collaborator",
+          teacher_local_id: teacherLocalId,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        showCtToast("Collaborator removed.", "ok");
+        await openShareModal(shareTarget);
+      } else {
+        showCtToast(json.message || "Could not remove collaborator.", "bad");
+      }
+    } finally {
+      setShareBusy(false);
+    }
+  };
 
   useEffect(() => {
     void loadData();
@@ -365,6 +476,13 @@ export default function AdminExamsManagementPage() {
                             >
                               Inspect
                             </button>
+                            <button
+                              type="button"
+                              className="tc-btn tc-btn--secondary tc-btn--sm"
+                              onClick={() => void openShareModal(ex)}
+                            >
+                              Transfer / Share
+                            </button>
                             <Link className="tc-btn tc-btn--secondary tc-btn--sm" href={`/admin/exam/${ex.local_id}/preview`}>
                               Preview
                             </Link>
@@ -570,6 +688,130 @@ export default function AdminExamsManagementPage() {
                 </button>
                 <button type="button" className="tc-btn tc-btn--danger-soft" onClick={() => void confirmDeactivate()}>
                   Confirm Deactivate
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Transfer Ownership & Share Collaborators Modal */}
+        {shareTarget && (
+          <div
+            className="ct-modal-backdrop is-open"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !shareBusy) setShareTarget(null);
+            }}
+          >
+            <div className="ct-modal" style={{ maxWidth: 540 }}>
+              <div className="ct-m-head">
+                <div className="ct-m-copy">
+                  <h3>Transfer or Share &ldquo;{shareTarget.name}&rdquo;</h3>
+                  <div className="ct-m-desc">
+                    Current owner: <strong>{shareTarget.teacher_name || "Unassigned"}</strong>. Reassign ownership or add Co-Teachers and Question Editors.
+                  </div>
+                </div>
+              </div>
+              <div className="ct-m-body" style={{ display: "grid", gap: 16 }}>
+                <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--tc-line)", background: "var(--tc-surface-2)" }}>
+                  <strong style={{ display: "block", fontSize: 13.5, marginBottom: 8 }}>Transfer Primary Ownership</strong>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    <select className="ct-input" value={transferToId} onChange={(e) => setTransferToId(e.target.value)}>
+                      <option value="">Select new owner teacher...</option>
+                      {teachers.map((t) => (
+                        <option key={t.local_id} value={t.local_id}>
+                          {t.full_name || t.username} (@{t.username})
+                        </option>
+                      ))}
+                    </select>
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                      <input
+                        type="checkbox"
+                        checked={keepOldCoTeacher}
+                        onChange={(e) => setKeepOldCoTeacher(e.target.checked)}
+                      />
+                      <span>Keep previous owner as Co-Teacher</span>
+                    </label>
+                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        className="tc-btn tc-btn--primary tc-btn--sm"
+                        disabled={shareBusy || !transferToId}
+                        onClick={() => void runTransferExam()}
+                      >
+                        Transfer Ownership
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ padding: 12, borderRadius: 10, border: "1px solid var(--tc-line)" }}>
+                  <strong style={{ display: "block", fontSize: 13.5, marginBottom: 8 }}>
+                    Shared Collaborators ({shareCollabs.length})
+                  </strong>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 140px auto", gap: 8, marginBottom: 10 }}>
+                    <select className="ct-input" value={collabTeacherId} onChange={(e) => setCollabTeacherId(e.target.value)}>
+                      <option value="">Select teacher...</option>
+                      {teachers.map((t) => (
+                        <option key={t.local_id} value={t.local_id}>
+                          {t.full_name || t.username}
+                        </option>
+                      ))}
+                    </select>
+                    <select className="ct-input" value={collabRole} onChange={(e) => setCollabRole(e.target.value as any)}>
+                      <option value="co_teacher">Co-Teacher</option>
+                      <option value="editor">Editor</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="tc-btn tc-btn--secondary tc-btn--sm"
+                      disabled={shareBusy || !collabTeacherId}
+                      onClick={() => void runAddCollaborator()}
+                    >
+                      Add
+                    </button>
+                  </div>
+                  {shareCollabs.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 12.5, color: "var(--tc-ink-3)" }}>No collaborators assigned yet.</p>
+                  ) : (
+                    <div style={{ display: "grid", gap: 6 }}>
+                      {shareCollabs.map((c) => (
+                        <div
+                          key={c.sync_uid || c.teacher_local_id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "6px 10px",
+                            borderRadius: 8,
+                            background: "var(--tc-surface-2)",
+                            fontSize: 13,
+                          }}
+                        >
+                          <span>
+                            <strong>{c.teacher_name || c.teacher_username}</strong>{" "}
+                            <span className="tc-pill" style={{ marginLeft: 4 }}>
+                              {c.access_role === "co_teacher" ? "Co-Teacher" : "Editor"}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="tc-btn tc-btn--danger-soft tc-btn--sm"
+                            disabled={shareBusy}
+                            onClick={() => void runRemoveCollaborator(Number(c.teacher_local_id))}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="ct-m-foot" style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button type="button" className="tc-btn tc-btn--secondary" disabled={shareBusy} onClick={() => setShareTarget(null)}>
+                  Close
                 </button>
               </div>
             </div>

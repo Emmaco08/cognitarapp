@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requirePortalAccess } from "@/lib/portal-auth";
+import {
+  getAccessiblePortalExamIds,
+  getTeacherCeGrants,
+  getTeacherExamAccess,
+  hasPortalExamRole,
+  requirePortalAccess,
+} from "@/lib/portal-auth";
 import { logPortalAudit } from "@/lib/portal-audit";
 import { listPortalSubjects, resolvePortalSubject } from "@/lib/subject-catalog";
 import {
@@ -21,11 +27,16 @@ export async function GET(req: NextRequest) {
   try {
     await ensurePortalAuthoringSchema();
     const sql = getSql();
-    const [settingsRows, teacherRows, examRows, studentCountRows, studentSpecRows, pendingRows, liveRows, allTeachersRows, registeredSubjects] = await Promise.all([
+    const accessibleExamIds =
+      session.role === "teacher"
+        ? await getAccessiblePortalExamIds(sql, session.schoolId, session.localId, "editor")
+        : [];
+    const [settingsRows, teacherRows, examRows, studentCountRows, studentSpecRows, pendingRows, liveRows, allTeachersRows, registeredSubjects, teacherCeGrants] = await Promise.all([
       sql`
         SELECT school_name, school_motto, academic_session, current_term, classes_json,
                default_result_visibility, allow_teacher_release, allow_student_review,
-               anti_cheating_profile, max_warnings, school_logo_b64
+               anti_cheating_profile, max_warnings, school_logo_b64,
+               COALESCE(teacher_student_registration_mode, 'disabled') AS teacher_student_registration_mode
         FROM portal_school_settings
         WHERE school_id = ${session.schoolId}::uuid
         LIMIT 1
@@ -53,9 +64,19 @@ export async function GET(req: NextRequest) {
             WHERE e.school_id = ${session.schoolId}::uuid
             ORDER BY e.local_id DESC
           `
-        : sql`
+        : accessibleExamIds.length > 0
+        ? sql`
             SELECT e.*,
                    t.full_name AS teacher_name,
+                   CASE
+                     WHEN e.teacher_local_id = ${session.localId} THEN 'owner'
+                     ELSE COALESCE((
+                       SELECT c.access_role FROM portal_exam_collaborators c
+                       WHERE c.school_id = e.school_id AND c.exam_local_id = e.local_id
+                         AND c.teacher_local_id = ${session.localId} AND c.deleted_at IS NULL
+                       LIMIT 1
+                     ), 'editor')
+                   END AS access_role,
                    (SELECT COUNT(*)::int FROM portal_questions q WHERE q.school_id = e.school_id AND q.exam_local_id = e.local_id) AS question_count,
                    (SELECT COUNT(*)::int FROM portal_exam_sections s WHERE s.school_id = e.school_id AND s.exam_local_id = e.local_id) AS section_count,
                    (SELECT COUNT(*)::int FROM portal_attempts a WHERE a.school_id = e.school_id AND a.exam_local_id = e.local_id AND a.submitted = TRUE) AS submission_count,
@@ -64,9 +85,10 @@ export async function GET(req: NextRequest) {
             FROM portal_exams e
             LEFT JOIN portal_teachers t ON t.school_id = e.school_id AND t.local_id = e.teacher_local_id
             WHERE e.school_id = ${session.schoolId}::uuid
-              AND (e.teacher_local_id = ${session.localId} OR e.teacher_local_id IS NULL)
+              AND e.local_id = ANY(${accessibleExamIds}::int[])
             ORDER BY e.local_id DESC
-          `,
+          `
+        : Promise.resolve([]),
       sql`
         SELECT student_class, COUNT(*)::int AS cnt
         FROM portal_students
@@ -97,6 +119,7 @@ export async function GET(req: NextRequest) {
           `
         : Promise.resolve([]),
       listPortalSubjects(session.schoolId, false, false),
+      session.role === "teacher" ? getTeacherCeGrants(sql, session.schoolId, session.localId) : Promise.resolve([]),
     ]);
 
     const pset = (settingsRows[0] || {}) as Record<string, any>;
@@ -143,6 +166,7 @@ export async function GET(req: NextRequest) {
         allow_student_review: Boolean(pset.allow_student_review ?? false),
         anti_cheating_profile: String(pset.anti_cheating_profile || "medium"),
         max_warnings: Number(pset.max_warnings || 5),
+        teacher_student_registration_mode: String(pset.teacher_student_registration_mode || "disabled"),
       },
       teacher: tc
         ? {
@@ -154,6 +178,8 @@ export async function GET(req: NextRequest) {
             classes: teacherClasses,
             specialisations: Array.isArray(tc.specialisations_json) ? tc.specialisations_json : [],
             specialisations_by_class: specialisationsByClass,
+            has_ce_access: teacherCeGrants.length > 0,
+            ce_grants_count: teacherCeGrants.length,
           }
         : null,
       student_count: studentCount,
@@ -458,8 +484,27 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Exam not found." }, { status: 404 });
     }
     const cur = existingRows[0] as Record<string, any>;
-    if (session.role === "teacher" && cur.teacher_local_id != null && Number(cur.teacher_local_id) !== session.localId) {
-      return NextResponse.json({ ok: false, message: "You can only edit your own exams." }, { status: 403 });
+    let teacherRole: string | null = null;
+    if (session.role === "teacher") {
+      teacherRole = await getTeacherExamAccess(sql, session.schoolId, session.localId, localId);
+      if (!teacherRole) {
+        return NextResponse.json({ ok: false, message: "You do not have permission to edit this examination." }, { status: 403 });
+      }
+      const touchesActivationOrResults =
+        (typeof body?.active === "boolean" && body.active !== Boolean(cur.active)) ||
+        (typeof body?.deactivated === "boolean" && body.deactivated !== Boolean(cur.deactivated)) ||
+        (typeof body?.is_paused_all === "boolean" && body.is_paused_all !== Boolean(cur.is_paused_all)) ||
+        (typeof body?.results_released === "boolean" && body.results_released !== Boolean(cur.results_released));
+      if (teacherRole === "editor" && touchesActivationOrResults) {
+        return NextResponse.json(
+          {
+            ok: false,
+            message:
+              "Editors can edit questions and non-activation settings, but only the exam owner, co-teacher, or administrator can toggle activation, pause, or release results.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     const nextName = typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 160) : String(cur.name);
@@ -482,8 +527,33 @@ export async function PATCH(req: NextRequest) {
       typeof body?.results_released === "boolean" ? body.results_released : Boolean(cur.results_released);
     const nextSpec =
       typeof body?.specialisation === "string" ? body.specialisation.trim().slice(0, 80) : String(cur.specialisation || "");
-    const nextSubject =
+    let nextSubject =
       typeof body?.subject_tag === "string" ? body.subject_tag.trim().slice(0, 80) : String(cur.subject_tag || "");
+    let nextSubjectLocalId: number | null = cur.subject_local_id != null ? Number(cur.subject_local_id) : null;
+    if (body?.subject_tag !== undefined || body?.subject_local_id !== undefined) {
+      const activeCatalog = await listPortalSubjects(session.schoolId, false, false);
+      const resolved = await resolvePortalSubject(session.schoolId, nextSubject || "General", {
+        subjectLocalId:
+          body?.subject_local_id != null && Number.isInteger(Number(body.subject_local_id))
+            ? Number(body.subject_local_id)
+            : null,
+        allowArchivedLocalId: nextSubjectLocalId,
+      });
+      if (activeCatalog.length > 0 && !resolved) {
+        return NextResponse.json(
+          {
+            ok: false,
+            message:
+              "Subject must be picked from the school's registered course catalog. Ask your Admin to register it in School Settings.",
+          },
+          { status: 400 }
+        );
+      }
+      if (resolved) {
+        nextSubject = resolved.name;
+        nextSubjectLocalId = resolved.local_id;
+      }
+    }
     const nextMaxWarn =
       typeof body?.max_warnings === "number" ? Math.max(1, Math.min(20, Math.floor(body.max_warnings))) : Number(cur.max_warnings || 5);
     const nextProfile =
@@ -510,6 +580,7 @@ export async function PATCH(req: NextRequest) {
           results_released = ${nextReleased},
           specialisation = ${nextSpec},
           subject_tag = ${nextSubject},
+          subject_local_id = ${nextSubjectLocalId},
           max_warnings = ${nextMaxWarn},
           anti_cheating_profile = ${nextProfile},
           randomize_questions = ${nextRandQ},
@@ -582,12 +653,19 @@ export async function DELETE(req: NextRequest) {
       LIMIT 1
     `;
     if (!rows.length) return NextResponse.json({ ok: false, message: "Exam not found." }, { status: 404 });
-    if (session.role === "teacher" && rows[0].teacher_local_id != null && Number(rows[0].teacher_local_id) !== session.localId) {
-      return NextResponse.json({ ok: false, message: "You can only delete your own exams." }, { status: 403 });
+    if (session.role === "teacher") {
+      const role = await getTeacherExamAccess(sql, session.schoolId, session.localId, localId);
+      if (!hasPortalExamRole(role, "owner")) {
+        return NextResponse.json(
+          { ok: false, message: "Only the exam owner or a school administrator can delete an examination." },
+          { status: 403 }
+        );
+      }
     }
     await sql`DELETE FROM portal_questions WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${localId}`;
     await sql`DELETE FROM portal_exam_groups WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${localId}`;
     await sql`DELETE FROM portal_exam_sections WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${localId}`;
+    await sql`DELETE FROM portal_exam_collaborators WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${localId}`;
     await sql`DELETE FROM portal_exams WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}`;
 
     await logPortalAudit({

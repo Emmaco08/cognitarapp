@@ -84,8 +84,26 @@ function OfflineShellBase({
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIdx, setPaletteIdx] = useState(0);
   const [toasts, setToasts] = useState<OfflineToastItem[]>([]);
+  const [teacherHasCeAccess, setTeacherHasCeAccess] = useState(false);
+  const [teacherStudentRegMode, setTeacherStudentRegMode] = useState<string>("disabled");
   const palInputRef = useRef<HTMLInputElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (role !== "teacher") return;
+    let alive = true;
+    fetch("/api/v1/portal/auth/me", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive || !d?.ok) return;
+        setTeacherHasCeAccess(Boolean(d.teacher_has_ce_access));
+        setTeacherStudentRegMode(String(d.teacher_student_registration_mode || "disabled"));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [role]);
 
   const schoolName = school?.portal_school_name || school?.school_name || "CogniTara School";
   const schoolTerm = school?.current_term || "First Term";
@@ -211,10 +229,18 @@ function OfflineShellBase({
         { label: "Create New Exam", hint: "Exam Builder", icon: "i-plus", href: "/teacher/create-exam" },
         { label: "Import Exam", hint: "JSON / CSV", icon: "i-upload", href: "/teacher/import-exam" },
         { label: "Live Support", hint: "Monitoring & Pause", icon: "i-activity", href: "/teacher/support" },
+      ];
+      if (teacherHasCeAccess) {
+        list.push({ label: "Common Entrance", hint: "Delegated entrance exams", icon: "i-grad", href: "/teacher/common-entrance" });
+      }
+      if (teacherStudentRegMode !== "disabled") {
+        list.push({ label: "Register Student", hint: "Student enrollment", icon: "i-users", href: "/teacher/add-student" });
+      }
+      list.push(
         { label: "Class Analytics", hint: "Insights", icon: "i-chart", href: "/teacher/analytics" },
         { label: "Student Progression", hint: "Class Promotion", icon: "i-trend", href: "/teacher/progression" },
-        { label: "Switch Light / Dark Theme", hint: "Appearance", icon: "i-moon", run: () => toggleCtTheme() },
-      ];
+        { label: "Switch Light / Dark Theme", hint: "Appearance", icon: "i-moon", run: () => toggleCtTheme() }
+      );
       return list;
     }
     return [
@@ -237,7 +263,7 @@ function OfflineShellBase({
       { label: "Licence & Cloud Backups", hint: "Cloud Account", icon: "i-key", href: "/admin/cloud" },
       { label: "Switch Light / Dark Theme", hint: "Appearance", icon: "i-moon", run: () => toggleCtTheme() },
     ];
-  }, [role]);
+  }, [role, teacherHasCeAccess, teacherStudentRegMode]);
 
   const filteredCmds = useMemo(() => {
     const q = paletteQuery.trim().toLowerCase();
@@ -497,6 +523,16 @@ function OfflineShellBase({
                     <CtIco name="i-activity" /><span className="ct-nav__text">Live Support</span>
                     {Boolean(counts?.live_count) && <span className="ct-nav__badge">{counts?.live_count}</span>}
                   </Link>
+                  {teacherHasCeAccess && (
+                    <Link className={`ct-nav__link${active === "common_entrance" ? " is-active" : ""}`} href="/teacher/common-entrance" onClick={() => setDrawerOpen(false)}>
+                      <CtIco name="i-grad" /><span className="ct-nav__text">Common Entrance</span>
+                    </Link>
+                  )}
+                  {teacherStudentRegMode !== "disabled" && (
+                    <Link className={`ct-nav__link${active === "add_student" ? " is-active" : ""}`} href="/teacher/add-student" onClick={() => setDrawerOpen(false)}>
+                      <CtIco name="i-users" /><span className="ct-nav__text">Register Student</span>
+                    </Link>
+                  )}
                 </nav>
 
                 <nav className="ct-nav" aria-label="Insights">

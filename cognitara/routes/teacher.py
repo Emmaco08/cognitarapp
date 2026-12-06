@@ -17,7 +17,8 @@ from cognitara.database.connection import get_db_connection
 from cognitara.security.csrf_ratelimit import validate_csrf, get_csrf_token
 from cognitara.security.passwords import verify_and_upgrade_password
 from cognitara.security.permissions import (
-    is_admin, is_teacher, is_student, require_admin, require_teacher, require_student
+    is_admin, is_teacher, is_student, require_admin, require_teacher, require_student,
+    teacher_exam_access, has_exam_role, get_accessible_exam_ids,
 )
 from cognitara.utils.helpers import (
     SafeMathEvaluator, sanitize_html, get_utc_now, log_action, compress_image
@@ -52,17 +53,22 @@ def teacher_technical_support():
     conn = get_db_connection()
     
     # Get all in-progress attempts for this teacher's exams
-    active_attempts = conn.execute("""
-        SELECT s.id, s.student_id, s.warnings_count, s.remaining_time, 
-               s.is_paused, s.resume_requested, s.start_time as started_at,
-               st.full_name, st.username, st.class as student_class,
-               e.name as exam_name, e.class as target_class, e.duration
-        FROM scores s
-        JOIN students st ON s.student_id = st.id
-        JOIN exams e ON s.exam_id = e.id
-        WHERE s.status = 'in_progress' AND e.teacher_id = ?
-        ORDER BY s.resume_requested DESC, s.start_time DESC
-    """, (session["teacher_id"],)).fetchall()
+    co_ids = get_accessible_exam_ids(conn, int(session["teacher_id"]), min_role="co_teacher")
+    if co_ids:
+        ph = ",".join("?" for _ in co_ids)
+        active_attempts = conn.execute(f"""
+            SELECT s.id, s.student_id, s.warnings_count, s.remaining_time,
+                   s.is_paused, s.resume_requested, s.start_time as started_at,
+                   st.full_name, st.username, st.class as student_class,
+                   e.name as exam_name, e.class as target_class, e.duration
+            FROM scores s
+            JOIN students st ON s.student_id = st.id
+            JOIN exams e ON s.exam_id = e.id
+            WHERE s.status = 'in_progress' AND e.id IN ({ph})
+            ORDER BY s.resume_requested DESC, s.start_time DESC
+        """, tuple(co_ids)).fetchall()
+    else:
+        active_attempts = []
     
     attempts_list = [dict(a) for a in active_attempts]
     total_active = len(attempts_list)
@@ -110,7 +116,7 @@ def teacher_exam_resume(attempt_id):
     if not attempt:
         conn.close()
         return {"error": "Attempt not found"}, 404
-    if "admin_id" not in session and attempt["teacher_id"] != session.get("teacher_id"):
+    if "admin_id" not in session and not has_exam_role(teacher_exam_access(conn, int(session.get("teacher_id") or 0), int(attempt["exam_id"])), "co_teacher"):
         conn.close()
         return {"error": "Forbidden: Exam not assigned to you"}, 403
     if attempt["status"] != "in_progress":
@@ -211,7 +217,7 @@ def teacher_exam_reset_warnings(attempt_id):
     if not attempt:
         conn.close()
         return {"error": "Attempt not found"}, 404
-    if "admin_id" not in session and attempt["teacher_id"] != session.get("teacher_id"):
+    if "admin_id" not in session and not has_exam_role(teacher_exam_access(conn, int(session.get("teacher_id") or 0), int(attempt["exam_id"])), "co_teacher"):
         conn.close()
         return {"error": "Forbidden: Exam not assigned to you"}, 403
         
@@ -377,21 +383,31 @@ def teacher_exams_management():
 
     conn = get_db_connection()
     teacher_id = session["teacher_id"]
-    exams = conn.execute("""
-        SELECT e.*,
-               (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS question_count,
-               (SELECT COUNT(*) FROM exam_sections s WHERE s.exam_id = e.id) AS section_count,
-               (SELECT COUNT(*) FROM scores sc WHERE sc.exam_id = e.id) AS student_count,
-               (SELECT COUNT(*) FROM scores sc WHERE sc.exam_id = e.id AND sc.status = 'completed') AS completed_count,
-               (SELECT COUNT(*) FROM scores sc WHERE sc.exam_id = e.id AND sc.status = 'in_progress') AS in_progress_count,
-               (SELECT ROUND(AVG(percentage), 1) FROM scores sc WHERE sc.exam_id = e.id AND sc.status = 'completed') AS avg_score
-        FROM exams e
-        WHERE e.teacher_id = ?
-        ORDER BY e.id DESC
-    """, (teacher_id,)).fetchall()
+    acc_ids = get_accessible_exam_ids(conn, int(teacher_id), min_role="editor")
+    if acc_ids:
+        ph = ",".join("?" for _ in acc_ids)
+        exams = conn.execute(f"""
+            SELECT e.*,
+                   t.full_name AS owner_name,
+                   (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS question_count,
+                   (SELECT COUNT(*) FROM exam_sections s WHERE s.exam_id = e.id) AS section_count,
+                   (SELECT COUNT(*) FROM scores sc WHERE sc.exam_id = e.id) AS student_count,
+                   (SELECT COUNT(*) FROM scores sc WHERE sc.exam_id = e.id AND sc.status = 'completed') AS completed_count,
+                   (SELECT COUNT(*) FROM scores sc WHERE sc.exam_id = e.id AND sc.status = 'in_progress') AS in_progress_count,
+                   (SELECT ROUND(AVG(percentage), 1) FROM scores sc WHERE sc.exam_id = e.id AND sc.status = 'completed') AS avg_score
+            FROM exams e
+            LEFT JOIN teachers t ON t.id = e.teacher_id
+            WHERE e.id IN ({ph})
+            ORDER BY e.id DESC
+        """, tuple(acc_ids)).fetchall()
+    else:
+        exams = []
+    exams_list = []
+    for e in exams:
+        ed = dict(e)
+        ed["access_role"] = teacher_exam_access(conn, int(teacher_id), int(ed["id"])) or "editor"
+        exams_list.append(ed)
     conn.close()
-
-    exams_list = [dict(e) for e in exams]
     total_exams = len(exams_list)
     active_exams = sum(1 for e in exams_list if e.get("active") == 1)
     inactive_exams = total_exams - active_exams
@@ -418,7 +434,7 @@ def teacher_exam_quick_questions(exam_id):
         return redirect("/")
 
     conn = get_db_connection()
-    exam = conn.execute("SELECT * FROM exams WHERE id=? AND teacher_id=?", (exam_id, session["teacher_id"])).fetchone()
+    exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone() if has_exam_role(teacher_exam_access(conn, int(session["teacher_id"]), exam_id), "editor") else None
 
     if not exam:
         conn.close()
@@ -458,7 +474,8 @@ def teacher_exam_settings(exam_id):
     is_admin_viewer = False
     teacher_id = session.get("teacher_id")
     
-    exam = conn.execute("SELECT * FROM exams WHERE id=? AND teacher_id=?", (exam_id, teacher_id)).fetchone()
+    exam_access_role = teacher_exam_access(conn, int(teacher_id), exam_id)
+    exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone() if has_exam_role(exam_access_role, "editor") else None
     
     if not exam:
         conn.close()
@@ -567,7 +584,8 @@ def teacher_exam_settings_update(exam_id):
     
     conn = get_db_connection()
     is_admin_viewer = False
-    exam = conn.execute("SELECT id, subject_id, subject_tag FROM exams WHERE id=? AND teacher_id=?", (exam_id, session["teacher_id"])).fetchone()
+    exam_role = teacher_exam_access(conn, int(session["teacher_id"]), exam_id)
+    exam = conn.execute("SELECT id, subject_id, subject_tag, active FROM exams WHERE id=?", (exam_id,)).fetchone() if has_exam_role(exam_role, "editor") else None
     if not exam:
         conn.close()
         return {"error": "Unauthorized"}, 403
@@ -603,7 +621,14 @@ def teacher_exam_settings_update(exam_id):
     except Exception:
         max_warnings = 5
     calculator_type = request.form.get("calculator_type", "none")
-    active = 1 if request.form.get("active") else 0
+    cur_active = int(exam["active"] or 0)
+    if "active" in request.form:
+        active = 1 if str(request.form.get("active")).lower() in ("1", "true", "on", "yes") else 0
+    else:
+        active = cur_active if exam_role == "editor" else 0
+    if exam_role == "editor" and active != cur_active:
+        conn.close()
+        return {"success": False, "error": "Editors cannot activate or deactivate an examination."}, 403
     from cognitara.services.question_balancer import normalize_balance_mode, normalize_mix
     diff_mode = normalize_balance_mode(request.form.get("difficulty_balance_mode", "balanced_auto"))
     mix_e, mix_m, mix_h = normalize_mix(
@@ -925,7 +950,7 @@ def exam_section_questions(section_id):
         exam_id = section["exam_id"]
         conn.close()
         return redirect(f"/admin/exam/{exam_id}/preview")
-    if section["teacher_id"] != session.get("teacher_id"):
+    if not has_exam_role(teacher_exam_access(conn, int(session.get("teacher_id") or 0), int(section["exam_id"])), "editor"):
         conn.close()
         return redirect("/teacher")
     
@@ -959,7 +984,7 @@ def add_exam_question(section_id):
     if not section:
         conn.close()
         return redirect("/teacher")
-    if section["teacher_id"] != session.get("teacher_id"):
+    if not has_exam_role(teacher_exam_access(conn, int(session.get("teacher_id") or 0), int(section["exam_id"])), "editor"):
         conn.close()
         return redirect("/teacher")
     
@@ -1043,7 +1068,7 @@ def import_section_csv(section_id):
         return jsonify({"success": False, "error": "Section not found"}), 404
 
     teacher_id = session["teacher_id"]
-    if section["teacher_id"] and section["teacher_id"] != teacher_id:
+    if not has_exam_role(teacher_exam_access(conn, int(teacher_id), int(section["exam_id"])), "editor"):
         conn.close()
         return jsonify({"success": False, "error": "Unauthorized to modify this exam"}), 403
 
@@ -1376,7 +1401,7 @@ def import_section_questions_json(section_id):
         return jsonify({"success": False, "error": "Section not found"}), 404
 
     teacher_id = session["teacher_id"]
-    if section["teacher_id"] and section["teacher_id"] != teacher_id:
+    if not has_exam_role(teacher_exam_access(conn, int(teacher_id), int(section["exam_id"])), "editor"):
         conn.close()
         return jsonify({"success": False, "error": "Unauthorized to modify this exam"}), 403
 
@@ -1508,7 +1533,7 @@ def section_questions_json(section_id):
         return jsonify({"ok": False, "message": "Section not found."}), 404
 
     if "teacher_id" in session and "admin_id" not in session:
-        if section["teacher_id"] and section["teacher_id"] != session["teacher_id"]:
+        if not has_exam_role(teacher_exam_access(conn, int(session["teacher_id"]), int(section["exam_id"])), "editor"):
             conn.close()
             return jsonify({"ok": False, "message": "Unauthorized to view this exam."}), 403
 
@@ -1582,7 +1607,7 @@ def apply_section_ai_ops(section_id):
         return jsonify({"ok": False, "message": "Section not found."}), 404
 
     if "teacher_id" in session and "admin_id" not in session:
-        if section["teacher_id"] and section["teacher_id"] != session["teacher_id"]:
+        if not has_exam_role(teacher_exam_access(conn, int(session["teacher_id"]), int(section["exam_id"])), "editor"):
             conn.close()
             return jsonify({"ok": False, "message": "Unauthorized to modify this exam."}), 403
 
@@ -2286,32 +2311,40 @@ def teacher_dashboard():
     
     is_form_tutor = bool(teacher and teacher["class_teacher_of"])
     
-    # Get exams created by this teacher
-    try:
-        my_exams = conn.execute("""
-    SELECT e.*, 
-           (SELECT COUNT(*) FROM scores WHERE exam_id = e.id) as attempt_count,
-           (SELECT AVG(CAST(score AS FLOAT) / CAST(total AS FLOAT) * 100) 
-            FROM scores WHERE exam_id = e.id AND total > 0) as avg_score
-    FROM exams e
-    WHERE e.teacher_id = ? AND (e.deactivated IS NULL OR e.deactivated = 0)
-    ORDER BY e.id DESC
-""", (teacher_id,)).fetchall()
-    except sqlite3.OperationalError:
-        my_exams = conn.execute("""
-            SELECT e.*, 
-                   (SELECT COUNT(*) FROM scores WHERE exam_id = e.id) as attempt_count,
-                   0 as avg_score
-            FROM exams e
-            WHERE e.teacher_id=?
-            ORDER BY e.id DESC
-        """, (teacher_id,)).fetchall()
+    # Get owned & delegated exams for this teacher
+    acc_ids = get_accessible_exam_ids(conn, int(teacher_id), min_role="editor")
+    if acc_ids:
+        ph = ",".join("?" for _ in acc_ids)
+        try:
+            my_exams = conn.execute(f"""
+                SELECT e.*,
+                       t.full_name AS owner_name,
+                       (SELECT COUNT(*) FROM scores WHERE exam_id = e.id) as attempt_count,
+                       (SELECT AVG(CAST(score AS FLOAT) / CAST(total AS FLOAT) * 100)
+                        FROM scores WHERE exam_id = e.id AND total > 0) as avg_score
+                FROM exams e
+                LEFT JOIN teachers t ON t.id = e.teacher_id
+                WHERE e.id IN ({ph}) AND (e.deactivated IS NULL OR e.deactivated = 0)
+                ORDER BY e.id DESC
+            """, tuple(acc_ids)).fetchall()
+        except sqlite3.OperationalError:
+            my_exams = conn.execute(f"""
+                SELECT e.*,
+                       (SELECT COUNT(*) FROM scores WHERE exam_id = e.id) as attempt_count,
+                       0 as avg_score
+                FROM exams e
+                WHERE e.id IN ({ph})
+                ORDER BY e.id DESC
+            """, tuple(acc_ids)).fetchall()
+    else:
+        my_exams = []
     
     # Group exams by class
     exams_by_class = {}
     my_exams_list = []
     for exam in my_exams:
         exam_dict = dict(exam)
+        exam_dict["access_role"] = teacher_exam_access(conn, int(teacher_id), int(exam_dict["id"])) or "editor"
         my_exams_list.append(exam_dict)
         class_name = exam_dict.get("class", "Unknown")
         if class_name not in exams_by_class:
@@ -2633,10 +2666,8 @@ def exam_analytics(exam_id):
     conn = get_db_connection()
     teacher_id = session["teacher_id"]
     
-    # Verify exam ownership
-    exam = conn.execute("""
-        SELECT * FROM exams WHERE id=? AND teacher_id=?
-    """, (exam_id, teacher_id)).fetchone()
+    # Verify owner or co_teacher access (editors cannot view results/analytics)
+    exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone() if has_exam_role(teacher_exam_access(conn, int(teacher_id), exam_id), "co_teacher") else None
     
     if not exam:
         conn.close()
@@ -3060,9 +3091,11 @@ def promote_student(student_id):
 
 
 @teacher_bp.route("/teacher/delete_exam/<int:exam_id>", methods=["POST"])
+@teacher_bp.route("/teacher/exam/<int:exam_id>/delete", methods=["POST"])
 def teacher_delete_exam(exam_id):
+    is_ajax = request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest"
     if "teacher_id" not in session:
-        return redirect("/") if not request.is_json else ({"error": "Unauthorized"}, 401)
+        return ({"error": "Unauthorized"}, 401) if is_ajax else redirect("/")
     
     if not validate_csrf():
         return {"error": "Invalid CSRF token"}, 403
@@ -3071,10 +3104,10 @@ def teacher_delete_exam(exam_id):
     try:
         exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone()
         if not exam:
-            return ("Exam not found", 404) if not request.is_json else ({"error": "Exam not found"}, 404)
+            return ({"error": "Exam not found"}, 404) if is_ajax else ("Exam not found", 404)
         
-        if exam["teacher_id"] != session["teacher_id"]:
-            return ("Forbidden: You cannot delete another teacher's exam", 403) if not request.is_json else ({"error": "Forbidden"}, 403)
+        if teacher_exam_access(conn, int(session["teacher_id"]), exam_id) != "owner":
+            return ({"error": "Forbidden: Only the primary exam owner can delete an exam."}, 403) if is_ajax else ("Forbidden: Only the primary exam owner can delete an exam.", 403)
         
         conn.execute("BEGIN TRANSACTION")
         # 1. Responses
@@ -3124,37 +3157,34 @@ def teacher_delete_exam(exam_id):
     return redirect("/teacher")
 
 
-@teacher_bp.route("/teacher/toggle_exam/<int:exam_id>")
+@teacher_bp.route("/teacher/toggle_exam/<int:exam_id>", methods=["GET", "POST"])
+@teacher_bp.route("/teacher/exam/<int:exam_id>/toggle-status", methods=["GET", "POST"])
 def teacher_toggle_exam(exam_id):
+    is_ajax = request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest"
     if "teacher_id" not in session:
-        return redirect("/")
+        return ({"error": "Unauthorized"}, 401) if is_ajax else redirect("/")
     
     conn = get_db_connection()
-    
-    # 🚨 FIX: We now verify the exam using teacher_id, NOT session['class']
-    exam = conn.execute(
-        "SELECT * FROM exams WHERE id=? AND teacher_id=?",
-        (exam_id, session["teacher_id"])
-    ).fetchone()
-    
+    role = teacher_exam_access(conn, int(session["teacher_id"]), exam_id)
+    if not has_exam_role(role, "co_teacher"):
+        conn.close()
+        return ({"error": "Forbidden: Only the primary owner or a co-teacher can start or stop an exam."}, 403) if is_ajax else ("Forbidden", 403)
+
+    exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone()
     if not exam:
         conn.close()
-        return "Exam not found or not allowed", 404
+        return ({"error": "Exam not found"}, 404) if is_ajax else ("Exam not found", 404)
     
     new_status = 0 if exam["active"] == 1 else 1
-    
-    # 🚨 FIX: Update using just the exam ID
-    conn.execute(
-        "UPDATE exams SET active=? WHERE id=?",
-        (new_status, exam_id)
-    )
+    conn.execute("UPDATE exams SET active=? WHERE id=?", (new_status, exam_id))
     
     status_text = "started" if new_status == 1 else "stopped"
     log_action("Teacher", session["username"], f"{status_text.capitalize()} exam '{exam['name']}'", conn=conn)
     
     conn.commit()
     conn.close()
-    
+    if is_ajax:
+        return {"success": True, "active": new_status, "message": f"Exam {status_text}."}
     return redirect("/teacher")
 
 
@@ -3263,8 +3293,7 @@ def teacher_results(exam_id):
         return redirect("/")
     
     conn = get_db_connection()
-    exam = conn.execute("SELECT * FROM exams WHERE id=? AND teacher_id=?", 
-                       (exam_id, session["teacher_id"])).fetchone()
+    exam = conn.execute("SELECT * FROM exams WHERE id=?", (exam_id,)).fetchone() if has_exam_role(teacher_exam_access(conn, int(session["teacher_id"]), exam_id), "co_teacher") else None
     
     if not exam:
         conn.close()

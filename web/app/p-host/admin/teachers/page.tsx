@@ -34,6 +34,41 @@ export default function AdminTeachersDirectoryPage() {
   const [pageSize, setPageSize] = useState(15);
   const [confirmTarget, setConfirmTarget] = useState<TeacherRow | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [handoverTarget, setHandoverTarget] = useState<TeacherRow | null>(null);
+  const [handoverToId, setHandoverToId] = useState("");
+  const [handoverMode, setHandoverMode] = useState<"transfer" | "co_teacher">("transfer");
+  const [handoverBusy, setHandoverBusy] = useState(false);
+
+  const runHandover = async () => {
+    if (!handoverTarget || !handoverToId) return;
+    setHandoverBusy(true);
+    try {
+      const res = await fetch("/api/v1/portal/exams/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "handover_teacher_exams",
+          from_teacher_local_id: handoverTarget.local_id,
+          to_teacher_local_id: Number(handoverToId),
+          mode: handoverMode,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        showCtToast(json.message || "Handover completed.", "ok");
+        setHandoverTarget(null);
+        setHandoverToId("");
+        await loadAll();
+      } else {
+        showCtToast(json.message || "Handover failed.", "bad");
+      }
+    } catch {
+      showCtToast("Network error during handover.", "bad");
+    } finally {
+      setHandoverBusy(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     try {
@@ -348,6 +383,17 @@ export default function AdminTeachersDirectoryPage() {
                           </Link>
                           <button
                             type="button"
+                            className="tc-btn tc-btn--secondary tc-btn--sm"
+                            onClick={() => {
+                              setHandoverTarget(t);
+                              setHandoverToId("");
+                              setHandoverMode("transfer");
+                            }}
+                          >
+                            Handover
+                          </button>
+                          <button
+                            type="button"
                             className="tc-btn tc-btn--ghost tc-btn--icon"
                             style={{ color: "var(--tc-bad)" }}
                             onClick={() => setConfirmTarget(t)}
@@ -402,6 +448,53 @@ export default function AdminTeachersDirectoryPage() {
             </div>
           )}
         </section>
+
+        {handoverTarget && (
+          <div
+            className="ct-modal is-open"
+            style={{ position: "fixed", inset: 0, zIndex: 1200, display: "grid", placeItems: "center", padding: 20, background: "rgba(10,10,12,0.58)", backdropFilter: "blur(6px)" }}
+            onClick={(e) => { if (e.target === e.currentTarget && !handoverBusy) setHandoverTarget(null); }}
+          >
+            <div style={{ width: "100%", maxWidth: 460, background: "var(--tc-surface)", border: "1px solid var(--tc-line-2)", borderRadius: 16, padding: 22, boxShadow: "var(--tc-shadow)" }} role="dialog" aria-modal="true" aria-label="Handover teacher exams">
+              <h3 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 700, color: "var(--tc-ink)" }}>
+                Handover Exams from {handoverTarget.full_name || handoverTarget.username}
+              </h3>
+              <p style={{ margin: "0 0 14px", fontSize: 13.5, lineHeight: 1.5, color: "var(--tc-ink-2)" }}>
+                Transfer ownership of all exams authored by this teacher (ideal when a teacher is leaving) or assign another teacher as co-teacher.
+              </p>
+              <div style={{ display: "grid", gap: 12, marginBottom: 18 }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                  <span>Target Replacement Teacher</span>
+                  <select className="ct-input" value={handoverToId} onChange={(e) => setHandoverToId(e.target.value)}>
+                    <option value="">Select teacher...</option>
+                    {normalizedTeachers
+                      .filter((x) => x.local_id !== handoverTarget.local_id)
+                      .map((x) => (
+                        <option key={x.local_id} value={x.local_id}>
+                          {x.displayName} (@{x.username})
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                  <span>Handover Mode</span>
+                  <select className="ct-input" value={handoverMode} onChange={(e) => setHandoverMode(e.target.value as any)}>
+                    <option value="transfer">Transfer Full Ownership (Reassign All Exams)</option>
+                    <option value="co_teacher">Keep Owner &amp; Add as Co-Teacher</option>
+                  </select>
+                </label>
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" className="tc-btn tc-btn--secondary tc-btn--sm" disabled={handoverBusy} onClick={() => setHandoverTarget(null)}>
+                  Cancel
+                </button>
+                <button type="button" className="tc-btn tc-btn--primary tc-btn--sm" disabled={handoverBusy || !handoverToId} onClick={() => void runHandover()}>
+                  {handoverBusy ? "Handing over..." : "Confirm Handover"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {confirmTarget && (
           <div

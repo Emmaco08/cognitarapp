@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requirePortalAccess } from "@/lib/portal-auth";
+import {
+  getAccessiblePortalExamIds,
+  getTeacherExamAccess,
+  hasPortalExamRole,
+  requirePortalAccess,
+} from "@/lib/portal-auth";
 import { finalizePortalAttempt } from "@/lib/portal-grading";
 import { logPortalAudit } from "@/lib/portal-audit";
 
@@ -14,25 +19,30 @@ export async function GET(req: NextRequest) {
   try {
     const sql = getSql();
     const isTeacher = session.role === "teacher";
+    const allowedExamIds = isTeacher
+      ? await getAccessiblePortalExamIds(sql, session.schoolId, session.localId, "co_teacher")
+      : [];
 
     const rows = isTeacher
-      ? await sql`
-          SELECT a.id, a.student_local_id, a.exam_local_id, a.started_at, a.authoritative_deadline,
-                 a.remaining_time, a.warnings_count, a.is_paused, a.force_submit,
-                 a.resume_requested, a.resume_reason, a.last_heartbeat_at, a.updated_at, a.answers_json,
-                 s.full_name AS student_name, s.username AS student_username, s.student_class,
-                 e.name AS exam_name, e.exam_class, e.duration, e.is_paused_all, e.max_warnings,
-                 t.full_name AS teacher_name
-          FROM portal_attempts a
-          JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
-          LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
-          LEFT JOIN portal_teachers t ON t.school_id = e.school_id AND t.local_id = e.teacher_local_id
-          WHERE a.school_id = ${session.schoolId}::uuid
-            AND a.submitted = FALSE
-            AND e.teacher_local_id = ${session.localId}
-          ORDER BY a.resume_requested DESC, a.is_paused DESC, a.started_at DESC
-          LIMIT 250
-        `
+      ? allowedExamIds.length > 0
+        ? await sql`
+            SELECT a.id, a.student_local_id, a.exam_local_id, a.started_at, a.authoritative_deadline,
+                   a.remaining_time, a.warnings_count, a.is_paused, a.force_submit,
+                   a.resume_requested, a.resume_reason, a.last_heartbeat_at, a.updated_at, a.answers_json,
+                   s.full_name AS student_name, s.username AS student_username, s.student_class,
+                   e.name AS exam_name, e.exam_class, e.duration, e.is_paused_all, e.max_warnings,
+                   t.full_name AS teacher_name
+            FROM portal_attempts a
+            JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+            LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+            LEFT JOIN portal_teachers t ON t.school_id = e.school_id AND t.local_id = e.teacher_local_id
+            WHERE a.school_id = ${session.schoolId}::uuid
+              AND a.submitted = FALSE
+              AND a.exam_local_id = ANY(${allowedExamIds}::int[])
+            ORDER BY a.resume_requested DESC, a.is_paused DESC, a.started_at DESC
+            LIMIT 250
+          `
+        : []
       : await sql`
           SELECT a.id, a.student_local_id, a.exam_local_id, a.started_at, a.authoritative_deadline,
                  a.remaining_time, a.warnings_count, a.is_paused, a.force_submit,
@@ -125,14 +135,18 @@ export async function POST(req: NextRequest) {
 
     // Bulk actions
     if (action === "pause_all" || action === "resume_all" || action === "force_submit_all") {
+      const allowedExamIds = isTeacher
+        ? await getAccessiblePortalExamIds(sql, session.schoolId, session.localId, "co_teacher")
+        : [];
       const targetRows = isTeacher
-        ? await sql`
-            SELECT a.id, a.authoritative_deadline, a.remaining_time, a.is_paused, a.answers_json, a.warnings_count
-            FROM portal_attempts a
-            JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
-            WHERE a.school_id = ${session.schoolId}::uuid AND a.submitted = FALSE
-              AND e.teacher_local_id = ${session.localId}
-          `
+        ? allowedExamIds.length > 0
+          ? await sql`
+              SELECT a.id, a.authoritative_deadline, a.remaining_time, a.is_paused, a.answers_json, a.warnings_count
+              FROM portal_attempts a
+              WHERE a.school_id = ${session.schoolId}::uuid AND a.submitted = FALSE
+                AND a.exam_local_id = ANY(${allowedExamIds}::int[])
+            `
+          : []
         : await sql`
             SELECT a.id, a.authoritative_deadline, a.remaining_time, a.is_paused, a.answers_json, a.warnings_count
             FROM portal_attempts a
@@ -207,8 +221,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Exam session not found." }, { status: 404 });
     }
     const att = checkRows[0] as Record<string, any>;
-    if (isTeacher && Number(att.teacher_local_id) !== session.localId) {
-      return NextResponse.json({ ok: false, message: "You can only manage sessions for your own exams." }, { status: 403 });
+    if (isTeacher) {
+      const role = await getTeacherExamAccess(sql, session.schoolId, session.localId, Number(att.exam_local_id));
+      if (!hasPortalExamRole(role, "co_teacher")) {
+        return NextResponse.json(
+          { ok: false, message: "Only the exam owner, co-teacher, or administrator can manage live sessions." },
+          { status: 403 }
+        );
+      }
     }
     if (att.submitted) {
       return NextResponse.json({ ok: false, message: "This attempt has already been submitted." }, { status: 400 });

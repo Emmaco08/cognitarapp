@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requirePortalAccess } from "@/lib/portal-auth";
+import { getAccessiblePortalExamIds, requirePortalAccess } from "@/lib/portal-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +120,12 @@ export async function GET(req: NextRequest) {
     }
 
     // Load common datasets for School / Class / Teacher Analytics, Results Tree, & Attempts
+    const teacherAllowedExamIds =
+      session.role === "teacher"
+        ? await getAccessiblePortalExamIds(sql, session.schoolId, session.localId, "co_teacher")
+        : [];
+    const teacherAllowedSet = new Set(teacherAllowedExamIds);
+
     const [students, teachers, exams, attempts] = await Promise.all([
       sql`
         SELECT local_id, username, full_name, student_class, specialisation, status
@@ -133,12 +139,14 @@ export async function GET(req: NextRequest) {
         WHERE school_id = ${session.schoolId}::uuid
       `,
       session.role === "teacher"
-        ? sql`
-            SELECT local_id, name, exam_class, subject_tag, specialisation, duration, active, teacher_local_id
-            FROM portal_exams
-            WHERE school_id = ${session.schoolId}::uuid AND teacher_local_id = ${session.localId}
-            ORDER BY local_id DESC
-          `
+        ? teacherAllowedExamIds.length > 0
+          ? sql`
+              SELECT local_id, name, exam_class, subject_tag, specialisation, duration, active, teacher_local_id
+              FROM portal_exams
+              WHERE school_id = ${session.schoolId}::uuid AND local_id = ANY(${teacherAllowedExamIds}::int[])
+              ORDER BY local_id DESC
+            `
+          : Promise.resolve([])
         : sql`
             SELECT e.local_id, e.name, e.exam_class, e.subject_tag, e.specialisation, e.duration, e.active, e.teacher_local_id,
                    t.full_name AS teacher_name
@@ -163,7 +171,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     const allAttempts = (attempts as Record<string, any>[]).filter((a) => {
-      if (session.role === "teacher" && Number(a.teacher_local_id) !== session.localId) return false;
+      if (session.role === "teacher" && !teacherAllowedSet.has(Number(a.exam_local_id))) return false;
       if (classFilter && String(a.student_class || a.exam_class || "") !== classFilter) return false;
       if (examFilter > 0 && Number(a.exam_local_id) !== examFilter) return false;
       return true;

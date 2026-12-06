@@ -270,3 +270,166 @@ export async function requirePortalAccess(
 
   return { ok: true, session, school };
 }
+
+// ---------------------------------------------------------------------------
+// Common Entrance Teacher Delegation & Exam Co-Teacher RBAC (v2.21.0)
+// ---------------------------------------------------------------------------
+
+export type CePermissionLevel = "questions_only" | "exam_manager" | "full_access";
+export type ExamAccessRole = "owner" | "co_teacher" | "editor";
+
+export const CE_TIER_RANK: Record<CePermissionLevel, number> = {
+  questions_only: 1,
+  exam_manager: 2,
+  full_access: 3,
+};
+
+export const EXAM_ROLE_RANK: Record<ExamAccessRole, number> = {
+  editor: 1,
+  co_teacher: 2,
+  owner: 3,
+};
+
+export interface PortalCeGrant {
+  sync_uid: string;
+  teacher_local_id: number;
+  ce_exam_local_id: number | null;
+  permission_level: CePermissionLevel;
+  granted_by: string;
+}
+
+export async function getTeacherCeGrants(
+  sql: ReturnType<typeof getSql>,
+  schoolId: string,
+  teacherLocalId: number
+): Promise<PortalCeGrant[]> {
+  try {
+    const rows = await sql`
+      SELECT sync_uid, teacher_local_id, ce_exam_local_id, permission_level, granted_by
+      FROM portal_ce_teacher_permissions
+      WHERE school_id = ${schoolId}::uuid
+        AND teacher_local_id = ${teacherLocalId}
+        AND deleted_at IS NULL
+      ORDER BY CASE WHEN ce_exam_local_id IS NULL THEN 0 ELSE 1 END, updated_at DESC
+    `;
+    return (rows as Record<string, any>[]).map((r) => ({
+      sync_uid: String(r.sync_uid),
+      teacher_local_id: Number(r.teacher_local_id),
+      ce_exam_local_id: r.ce_exam_local_id != null ? Number(r.ce_exam_local_id) : null,
+      permission_level: (
+        ["questions_only", "exam_manager", "full_access"].includes(String(r.permission_level))
+          ? String(r.permission_level)
+          : "questions_only"
+      ) as CePermissionLevel,
+      granted_by: String(r.granted_by || "admin"),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function resolvePortalCeAccess(
+  sql: ReturnType<typeof getSql>,
+  session: PortalSessionPayload,
+  minLevel: CePermissionLevel,
+  examLocalId?: number | null,
+  requireGlobal = false
+): Promise<{ allowed: boolean; effectiveLevel: CePermissionLevel | "admin" | null; grants: PortalCeGrant[] }> {
+  if (session.role === "admin") {
+    return { allowed: true, effectiveLevel: "admin", grants: [] };
+  }
+  if (session.role !== "teacher") {
+    return { allowed: false, effectiveLevel: null, grants: [] };
+  }
+
+  const grants = await getTeacherCeGrants(sql, session.schoolId, session.localId);
+  const needed = CE_TIER_RANK[minLevel];
+
+  let bestRank = 0;
+  let bestLevel: CePermissionLevel | null = null;
+  for (const g of grants) {
+    const matchesScope = requireGlobal
+      ? g.ce_exam_local_id === null
+      : examLocalId != null
+      ? g.ce_exam_local_id === null || g.ce_exam_local_id === Number(examLocalId)
+      : true;
+    if (!matchesScope) continue;
+    const rank = CE_TIER_RANK[g.permission_level] || 0;
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestLevel = g.permission_level;
+    }
+  }
+  return { allowed: bestRank >= needed, effectiveLevel: bestLevel, grants };
+}
+
+export async function getTeacherExamAccess(
+  sql: ReturnType<typeof getSql>,
+  schoolId: string,
+  teacherLocalId: number,
+  examLocalId: number
+): Promise<ExamAccessRole | null> {
+  const rows = await sql`
+    SELECT teacher_local_id
+    FROM portal_exams
+    WHERE school_id = ${schoolId}::uuid AND local_id = ${examLocalId}
+    LIMIT 1
+  `;
+  if (!rows.length) return null;
+  const ownerId = rows[0].teacher_local_id != null ? Number(rows[0].teacher_local_id) : null;
+  if (ownerId !== null && ownerId === Number(teacherLocalId)) return "owner";
+
+  try {
+    const collab = await sql`
+      SELECT access_role
+      FROM portal_exam_collaborators
+      WHERE school_id = ${schoolId}::uuid
+        AND exam_local_id = ${examLocalId}
+        AND teacher_local_id = ${teacherLocalId}
+        AND deleted_at IS NULL
+      LIMIT 1
+    `;
+    if (!collab.length) return null;
+    const r = String(collab[0].access_role || "").trim().toLowerCase();
+    if (r === "co_teacher" || r === "editor") return r;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function hasPortalExamRole(role: ExamAccessRole | null, minRole: ExamAccessRole): boolean {
+  if (!role) return false;
+  return EXAM_ROLE_RANK[role] >= EXAM_ROLE_RANK[minRole];
+}
+
+export async function getAccessiblePortalExamIds(
+  sql: ReturnType<typeof getSql>,
+  schoolId: string,
+  teacherLocalId: number,
+  minRole: ExamAccessRole = "editor"
+): Promise<number[]> {
+  const owned = await sql`
+    SELECT local_id
+    FROM portal_exams
+    WHERE school_id = ${schoolId}::uuid AND teacher_local_id = ${teacherLocalId}
+  `;
+  const ids = new Set<number>(owned.map((r: any) => Number(r.local_id)));
+  const needed = EXAM_ROLE_RANK[minRole];
+  if (needed <= 2) {
+    try {
+      const roles = needed <= 1 ? ["co_teacher", "editor"] : ["co_teacher"];
+      const collabs = await sql`
+        SELECT exam_local_id
+        FROM portal_exam_collaborators
+        WHERE school_id = ${schoolId}::uuid
+          AND teacher_local_id = ${teacherLocalId}
+          AND deleted_at IS NULL
+          AND access_role = ANY(${roles}::text[])
+      `;
+      for (const c of collabs as any[]) ids.add(Number(c.exam_local_id));
+    } catch {}
+  }
+  return Array.from(ids);
+}
+

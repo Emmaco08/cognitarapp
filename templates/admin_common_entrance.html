@@ -350,6 +350,7 @@
         <li class="nav-item"><button class="nav-link" id="approvals-tab" data-bs-toggle="tab" data-bs-target="#approvals" type="button" role="tab"><i class="fas fa-user-check"></i> Approvals {% if pending_approvals > 0 %}<span class="badge bg-warning text-dark ms-1">{{ pending_approvals }}</span>{% endif %}</button></li>
         <li class="nav-item"><button class="nav-link" id="analytics-tab" data-bs-toggle="tab" data-bs-target="#analytics" type="button" role="tab"><i class="fas fa-chart-line"></i> Analytics</button></li>
         <li class="nav-item"><button class="nav-link" id="warnings-tab" data-bs-toggle="tab" data-bs-target="#warnings" type="button" role="tab"><i class="fas fa-exclamation-triangle"></i> Warnings {% if total_warnings_count > 0 %}<span class="badge bg-danger ms-1">{{ total_warnings_count }}</span>{% endif %}</button></li>
+        <li class="nav-item"><button class="nav-link" id="ce-staff-tab" data-bs-toggle="tab" data-bs-target="#ce-staff" type="button" role="tab"><i class="fas fa-user-shield"></i> Delegated Staff {% if ce_permissions %}<span class="badge bg-secondary ms-1">{{ ce_permissions|length }}</span>{% endif %}</button></li>
         <li class="nav-item"><a href="/admin/ce_technical_support" class="tech"><button class="nav-link" type="button"><i class="fas fa-tools"></i> Technical Support<span class="badge bg-danger ms-1" id="techSupportBadge"></span></button></a></li>
         <li class="nav-item"><a href="/admin/ce-settings" style="text-decoration:none;"><button class="nav-link" type="button"><i class="fas fa-sliders-h"></i> CE Settings</button></a></li>
     </ul>
@@ -644,8 +645,109 @@
                 </div>
             </div>
         </div>
+
+        <!-- DELEGATED STAFF TAB -->
+        <div class="tab-pane fade" id="ce-staff" role="tabpanel">
+            <div class="card-custom">
+                <div class="card-header-custom">
+                    <h3><i class="fas fa-user-shield"></i> Delegated Common Entrance Teachers</h3>
+                    <span class="tc-pill">{{ (ce_permissions or [])|length }} active grant(s)</span>
+                </div>
+                <div class="card-body-custom" style="display:grid;gap:18px">
+                    <form id="grantCeStaffForm" onsubmit="event.preventDefault(); grantCeStaffAccess();" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;align-items:end;padding:14px;border-radius:10px;border:1px solid var(--tc-line);background:var(--tc-surface-2)">
+                        <div>
+                            <label class="form-label" style="font-size:12px;font-weight:650">Teacher</label>
+                            <select id="ceGrantTeacher" class="form-select" required>
+                                <option value="">Select teacher...</option>
+                                {% for t in all_teachers or [] %}
+                                <option value="{{ t.id }}">{{ t.full_name or t.username }} (@{{ t.username }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label" style="font-size:12px;font-weight:650">Exam Scope</label>
+                            <select id="ceGrantScope" class="form-select">
+                                <option value="">All Common Entrance Exams (Global)</option>
+                                {% for ex in exams or [] %}
+                                <option value="{{ ex.id }}">{{ ex.name }} ({{ ex.target_class }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label" style="font-size:12px;font-weight:650">Permission Tier</label>
+                            <select id="ceGrantTier" class="form-select">
+                                <option value="questions_only">Questions Only (Add/Edit Questions &amp; Groups)</option>
+                                <option value="exam_manager">Exam Manager (+ Settings, Sections, Analytics, Live Support)</option>
+                                <option value="full_access">Full Access (+ Candidate Registration &amp; Approvals)</option>
+                            </select>
+                        </div>
+                        <button type="submit" class="tc-btn tc-btn--primary" id="grantCeBtn">{{ ico('i-plus', 'ct-ico--xs') }}Grant Access</button>
+                    </form>
+
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="ceStaffGrantsTable">
+                            <thead>
+                                <tr>
+                                    <th>Teacher</th>
+                                    <th>Scope</th>
+                                    <th>Permission Tier</th>
+                                    <th>Granted By</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ceStaffGrantsBody">
+                                {% for g in ce_permissions or [] %}
+                                <tr id="ce-perm-row-{{ g.id }}">
+                                    <td><strong>{{ g.teacher_name or g.teacher_username }}</strong> <small class="text-muted">@{{ g.teacher_username }}</small></td>
+                                    <td>{{ g.ce_exam_name or 'All Common Entrance Exams (Global)' }}</td>
+                                    <td><span class="tc-pill {% if g.permission_level == 'full_access' %}tc-pill--ok{% endif %}">{{ 'Full Access' if g.permission_level == 'full_access' else ('Exam Manager' if g.permission_level == 'exam_manager' else 'Questions Only') }}</span></td>
+                                    <td>{{ g.granted_by or 'Admin' }}</td>
+                                    <td class="text-end">
+                                        <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" style="color:var(--tc-bad)" onclick="revokeCeStaffAccess({{ g.id }})">Revoke</button>
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr><td colspan="5" class="text-center text-muted py-3">No teachers have been delegated Common Entrance access yet.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
+<script>
+  async function grantCeStaffAccess() {
+    const tid = Number(document.getElementById("ceGrantTeacher").value || 0);
+    const scope = document.getElementById("ceGrantScope").value;
+    const tier = document.getElementById("ceGrantTier").value;
+    if (!tid) return;
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/admin/ce_permissions/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf, "X-Requested-With": "XMLHttpRequest" },
+      body: JSON.stringify({ teacher_id: tid, ce_exam_id: scope ? Number(scope) : null, permission_level: tier })
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) { (window.CT ? CT.toast(d.error || "Failed.", "bad") : alert(d.error || "Failed.")); return; }
+    if (window.CT) CT.toast(d.message || "Access granted.", "ok");
+    window.location.reload();
+  }
+  async function revokeCeStaffAccess(permId) {
+    if (!window.confirm("Revoke this teacher's Common Entrance access?")) return;
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/admin/ce_permissions/" + permId + "/revoke", {
+      method: "POST",
+      headers: { "X-CSRFToken": csrf, "X-Requested-With": "XMLHttpRequest" }
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) { (window.CT ? CT.toast(d.error || "Failed.", "bad") : alert(d.error || "Failed.")); return; }
+    if (window.CT) CT.toast(d.message || "Revoked.", "ok");
+    const row = document.getElementById("ce-perm-row-" + permId);
+    if (row) row.remove();
+  }
+</script>
 
 <!-- Student List Modal -->
 <div class="modal fade" id="studentListModal" tabindex="-1">

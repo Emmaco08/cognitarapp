@@ -46,22 +46,27 @@ export async function GET(req: NextRequest) {
               ORDER BY COALESCE(a.completed_at, a.started_at) DESC
               LIMIT 400
             `
-        : await sql`
-            SELECT a.id, a.exam_local_id, e.name AS exam_name, e.exam_class,
-                   a.student_local_id, COALESCE(s.full_name, s.username, 'Student #' || a.student_local_id) AS student_name,
-                   s.username AS student_username, s.student_class,
-                   a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
-                   a.status, a.submitted, a.started_at, a.completed_at, a.warnings_count,
-                   a.is_paused, a.results_released, a.origin, a.synced_to_desktop
-            FROM portal_attempts a
-            JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
-            LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
-            WHERE a.school_id = ${session.schoolId}::uuid
-              AND (e.teacher_local_id = ${session.localId} OR e.teacher_local_id IS NULL)
-              AND (${examLocalId && Number.isInteger(examLocalId) ? examLocalId : null}::int IS NULL OR a.exam_local_id = ${examLocalId && Number.isInteger(examLocalId) ? examLocalId : null}::int)
-            ORDER BY COALESCE(a.completed_at, a.started_at) DESC
-            LIMIT 400
-          `;
+        : await (async () => {
+            const { getAccessiblePortalExamIds } = await import("@/lib/portal-auth");
+            const allowedIds = await getAccessiblePortalExamIds(sql, session.schoolId, session.localId, "co_teacher");
+            if (!allowedIds.length) return [];
+            return sql`
+              SELECT a.id, a.exam_local_id, e.name AS exam_name, e.exam_class,
+                     a.student_local_id, COALESCE(s.full_name, s.username, 'Student #' || a.student_local_id) AS student_name,
+                     s.username AS student_username, s.student_class,
+                     a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
+                     a.status, a.submitted, a.started_at, a.completed_at, a.warnings_count,
+                     a.is_paused, a.results_released, a.origin, a.synced_to_desktop
+              FROM portal_attempts a
+              JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+              LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+              WHERE a.school_id = ${session.schoolId}::uuid
+                AND e.local_id = ANY(${allowedIds}::int[])
+                AND (${examLocalId && Number.isInteger(examLocalId) ? examLocalId : null}::int IS NULL OR a.exam_local_id = ${examLocalId && Number.isInteger(examLocalId) ? examLocalId : null}::int)
+              ORDER BY COALESCE(a.completed_at, a.started_at) DESC
+              LIMIT 400
+            `;
+          })();
 
     return NextResponse.json({ ok: true, results: rows });
   } catch (err) {

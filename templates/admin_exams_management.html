@@ -413,6 +413,7 @@
             <td data-actions-cell>
               <div class="tc-actions">
                 <button type="button" class="tc-btn tc-btn--secondary tc-btn--sm" onclick="openDrawer({{ exam.id }})" title="View details &amp; analytics">Details</button>
+                <button type="button" class="tc-btn tc-btn--secondary tc-btn--sm" onclick="openHandoverShareModal({{ exam.id }}, {{ exam.name|tojson|forceescape }}, {{ (exam.teacher_name or 'Unassigned')|tojson|forceescape }})" title="Transfer ownership or add co-teachers">Transfer / Share</button>
                 <a class="tc-btn tc-btn--secondary tc-btn--icon" href="/admin/exam/{{ exam.id }}/preview" target="_blank" title="Read-only paper preview" aria-label="Preview {{ exam.name }}">{{ ico('i-eye', 'ct-ico--sm') }}</a>
                 {% if not exam.deactivated %}
                 <button type="button" class="tc-btn {% if exam.active %}tc-btn--danger-soft{% else %}tc-btn--ok{% endif %} tc-btn--sm" onclick="toggleStatus({{ exam.id }}, {{ 'false' if exam.active else 'true' }})">
@@ -924,7 +925,7 @@
       }
     }
 
-    var onEccKeydown = function (e) { if (e.key === "Escape") closeDrawer(); };
+    var onEccKeydown = function (e) { if (e.key === "Escape") { closeDrawer(); closeHandoverShareModal(); } };
     document.addEventListener("keydown", onEccKeydown);
     if (window.CT && CT.onCleanup) {
       CT.onCleanup(function () {
@@ -932,7 +933,130 @@
         if (gradeChart) { try { gradeChart.destroy(); } catch (e) {} gradeChart = null; }
       });
     }
+
+    var _hsExamId = null;
+    async function openHandoverShareModal(examId, examName, curOwner) {
+      _hsExamId = examId;
+      document.getElementById("hsExamTitle").textContent = examName + " (Current Owner: " + curOwner + ")";
+      document.getElementById("handoverShareModal").style.display = "flex";
+      await loadExamCollaborators(examId);
+    }
+    function closeHandoverShareModal() {
+      var m = document.getElementById("handoverShareModal");
+      if (m) m.style.display = "none";
+      _hsExamId = null;
+    }
+    async function loadExamCollaborators(examId) {
+      var box = document.getElementById("hsCollabList");
+      if (!box) return;
+      box.innerHTML = '<div style="font-size:12.5px;color:var(--tc-ink-3)">Loading collaborators...</div>';
+      try {
+        var r = await fetch("/admin/exams/" + examId + "/collaborators");
+        var d = await r.json();
+        var list = (d && d.collaborators) || [];
+        if (!list.length) {
+          box.innerHTML = '<div style="font-size:12.5px;color:var(--tc-ink-3)">No co-teachers or editors shared on this exam yet.</div>';
+          return;
+        }
+        box.innerHTML = list.map(function (c) {
+          var badge = c.role === "co_teacher" ? "Co-Teacher" : "Editor";
+          return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;border:1px solid var(--tc-line);background:var(--tc-surface-2)">' +
+            '<div><strong style="font-size:13px">' + CT.esc(c.teacher_name || c.teacher_username) + '</strong> <span class="tc-pill">' + badge + '</span></div>' +
+            '<button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" style="color:var(--tc-bad)" onclick="removeExamCollab(' + examId + ',' + c.teacher_id + ')">Remove</button>' +
+          '</div>';
+        }).join("");
+      } catch (e) { box.innerHTML = '<div style="font-size:12.5px;color:var(--tc-bad)">Could not load collaborators.</div>'; }
+    }
+    async function submitExamTransfer() {
+      if (!_hsExamId) return;
+      var toId = Number(document.getElementById("hsTransferTarget").value || 0);
+      var keepAs = document.getElementById("hsKeepPrevRole").value || "";
+      if (!toId) { CT.toast("Select a target teacher.", "bad"); return; }
+      var r = await fetch("/admin/exams/" + _hsExamId + "/transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+        body: JSON.stringify({ to_teacher_id: toId, keep_previous_as: keepAs || null })
+      });
+      var d = await r.json();
+      if (!r.ok || !d.ok) { CT.toast(d.error || "Transfer failed.", "bad"); return; }
+      CT.toast(d.message || "Exam ownership transferred.", "ok");
+      window.location.reload();
+    }
+    async function submitAddExamCollab() {
+      if (!_hsExamId) return;
+      var tid = Number(document.getElementById("hsCollabTeacher").value || 0);
+      var role = document.getElementById("hsCollabRole").value || "co_teacher";
+      if (!tid) { CT.toast("Select a teacher to share with.", "bad"); return; }
+      var r = await fetch("/admin/exams/" + _hsExamId + "/collaborators", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+        body: JSON.stringify({ teacher_id: tid, role: role })
+      });
+      var d = await r.json();
+      if (!r.ok || !d.ok) { CT.toast(d.error || "Could not add collaborator.", "bad"); return; }
+      CT.toast(d.message || "Collaborator added.", "ok");
+      await loadExamCollaborators(_hsExamId);
+    }
+    async function removeExamCollab(examId, tid) {
+      var r = await fetch("/admin/exams/" + examId + "/collaborators/" + tid + "/remove", {
+        method: "POST",
+        headers: { "X-CSRFToken": csrfToken }
+      });
+      var d = await r.json();
+      if (!r.ok || !d.ok) { CT.toast(d.error || "Could not remove collaborator.", "bad"); return; }
+      CT.toast(d.message || "Removed.", "ok");
+      await loadExamCollaborators(examId);
+    }
   </script>
+
+  <!-- Exam Ownership Transfer & Co-Teacher Modal -->
+  <div id="handoverShareModal" style="display:none;position:fixed;inset:0;z-index:1200;background:rgba(15,15,18,.48);align-items:center;justify-content:center;padding:16px">
+    <div class="tc-card" style="max-width:540px;width:100%;padding:22px;display:grid;gap:16px;max-height:90vh;overflow:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <h3 style="margin:0;font-size:16px">Transfer Ownership &amp; Co-Teacher Access</h3>
+          <p id="hsExamTitle" style="margin:3px 0 0;font-size:12.5px;color:var(--tc-ink-3)"></p>
+        </div>
+        <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" onclick="closeHandoverShareModal()">Close</button>
+      </div>
+
+      <div style="padding:14px;border-radius:10px;border:1px solid var(--tc-line);background:var(--tc-surface-2);display:grid;gap:10px">
+        <strong style="font-size:13px">Transfer Primary Ownership</strong>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <select id="hsTransferTarget" class="tc-select">
+            <option value="">Select new owner...</option>
+            {% for t in teachers %}
+            <option value="{{ t.id }}">{{ t.full_name or t.username }}</option>
+            {% endfor %}
+          </select>
+          <select id="hsKeepPrevRole" class="tc-select">
+            <option value="">Remove previous owner access</option>
+            <option value="co_teacher">Keep previous owner as Co-Teacher</option>
+            <option value="editor">Keep previous owner as Editor</option>
+          </select>
+        </div>
+        <button type="button" class="tc-btn tc-btn--primary tc-btn--sm" style="justify-self:start" onclick="submitExamTransfer()">Transfer Primary Ownership</button>
+      </div>
+
+      <div style="display:grid;gap:10px">
+        <strong style="font-size:13px">Share with Co-Teachers / Editors</strong>
+        <div style="display:grid;grid-template-columns:1fr 150px auto;gap:8px;align-items:center">
+          <select id="hsCollabTeacher" class="tc-select">
+            <option value="">Select teacher...</option>
+            {% for t in teachers %}
+            <option value="{{ t.id }}">{{ t.full_name or t.username }}</option>
+            {% endfor %}
+          </select>
+          <select id="hsCollabRole" class="tc-select">
+            <option value="co_teacher">Co-Teacher (Full except delete)</option>
+            <option value="editor">Editor (Questions only)</option>
+          </select>
+          <button type="button" class="tc-btn tc-btn--secondary tc-btn--sm" onclick="submitAddExamCollab()">Add</button>
+        </div>
+        <div id="hsCollabList" style="display:grid;gap:6px"></div>
+      </div>
+    </div>
+  </div>
 
 {{ shell_end(role='admin') }}
 </body>

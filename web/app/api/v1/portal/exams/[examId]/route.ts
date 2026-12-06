@@ -1,6 +1,12 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requirePortalAccess } from "@/lib/portal-auth";
+import {
+  ExamAccessRole,
+  getTeacherExamAccess,
+  hasPortalExamRole,
+  requirePortalAccess,
+} from "@/lib/portal-auth";
 import { logPortalAudit } from "@/lib/portal-audit";
 import {
   buildSpecialisationsByClass,
@@ -11,7 +17,13 @@ import {
 
 export const dynamic = "force-dynamic";
 
-async function loadOwnedExam(schoolId: string, examLocalId: number, role: string, localId: number) {
+async function loadOwnedExam(
+  schoolId: string,
+  examLocalId: number,
+  role: string,
+  localId: number,
+  minRole: ExamAccessRole = "editor"
+) {
   const sql = getSql();
   const rows = await sql`
     SELECT e.*, t.full_name AS teacher_name
@@ -22,10 +34,18 @@ async function loadOwnedExam(schoolId: string, examLocalId: number, role: string
   `;
   if (!rows.length) return { ok: false as const, status: 404, message: "Examination not found." };
   const exam = rows[0] as Record<string, any>;
-  if (role === "teacher" && exam.teacher_local_id != null && Number(exam.teacher_local_id) !== localId) {
-    return { ok: false as const, status: 403, message: "You can only manage your own examinations." };
+  if (role === "admin") {
+    return { ok: true as const, exam, accessRole: "admin" as const };
   }
-  return { ok: true as const, exam };
+  const accessRole = await getTeacherExamAccess(sql, schoolId, localId, examLocalId);
+  if (!hasPortalExamRole(accessRole, minRole)) {
+    return {
+      ok: false as const,
+      status: 403,
+      message: "You do not have permission to manage this examination.",
+    };
+  }
+  return { ok: true as const, exam, accessRole: accessRole! };
 }
 
 export async function GET(
@@ -43,11 +63,12 @@ export async function GET(
   }
 
   await ensurePortalAuthoringSchema();
-  const check = await loadOwnedExam(session.schoolId, examLocalId, session.role, session.localId);
+  const check = await loadOwnedExam(session.schoolId, examLocalId, session.role, session.localId, "editor");
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
+  const isEditorOnly = check.accessRole === "editor";
 
   const sql = getSql();
-  const [rawSections, groups, questions, attempts, settingsRows, teacherRows, studentSpecRows] = await Promise.all([
+  const [rawSections, groups, questions, rawAttempts, settingsRows, teacherRows, studentSpecRows, collaborators] = await Promise.all([
     sql`
       SELECT local_id, section_name, questions_to_show, randomize, section_order, active
       FROM portal_exam_sections
@@ -67,16 +88,18 @@ export async function GET(
       WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
       ORDER BY display_order ASC, local_id ASC
     `,
-    sql`
-      SELECT a.id, a.student_local_id, a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
-             a.status, a.submitted, a.started_at, a.completed_at, a.warnings_count,
-             a.is_paused, a.results_released, a.answers_json, a.time_spent_seconds,
-             s.full_name AS student_name, s.username AS student_username, s.student_class
-      FROM portal_attempts a
-      LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
-      WHERE a.school_id = ${session.schoolId}::uuid AND a.exam_local_id = ${examLocalId}
-      ORDER BY a.submitted DESC, a.percentage DESC, a.started_at DESC
-    `,
+    isEditorOnly
+      ? Promise.resolve([])
+      : sql`
+          SELECT a.id, a.student_local_id, a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
+                 a.status, a.submitted, a.started_at, a.completed_at, a.warnings_count,
+                 a.is_paused, a.results_released, a.answers_json, a.time_spent_seconds,
+                 s.full_name AS student_name, s.username AS student_username, s.student_class
+          FROM portal_attempts a
+          LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+          WHERE a.school_id = ${session.schoolId}::uuid AND a.exam_local_id = ${examLocalId}
+          ORDER BY a.submitted DESC, a.percentage DESC, a.started_at DESC
+        `,
     sql`SELECT classes_json, anti_cheating_profile, max_warnings FROM portal_school_settings WHERE school_id = ${session.schoolId}::uuid LIMIT 1`,
     session.role === "teacher"
       ? sql`
@@ -91,7 +114,18 @@ export async function GET(
       FROM portal_students
       WHERE school_id = ${session.schoolId}::uuid AND status = 'approved' AND specialisation <> ''
     `,
+    sql`
+      SELECT c.sync_uid, c.exam_local_id, c.teacher_local_id, c.access_role, c.granted_by, c.updated_at,
+             t.full_name AS teacher_name, t.username AS teacher_username
+      FROM portal_exam_collaborators c
+      LEFT JOIN portal_teachers t ON t.school_id = c.school_id AND t.local_id = c.teacher_local_id
+      WHERE c.school_id = ${session.schoolId}::uuid
+        AND c.exam_local_id = ${examLocalId}
+        AND c.deleted_at IS NULL
+      ORDER BY c.updated_at DESC
+    `,
   ]);
+  const attempts = rawAttempts;
 
   // Exact offline parity: if an older exam has 0 sections, auto-create its ready default section
   let sections = rawSections as Record<string, any>[];
@@ -262,10 +296,13 @@ export async function GET(
 
   return NextResponse.json({
     ok: true,
+    access_role: check.accessRole,
     exam: {
       ...check.exam,
+      access_role: check.accessRole,
       calculator_type: normalizeCalculatorType(check.exam.calculator_type),
     },
+    collaborators,
     sections: enrichedSections,
     groups,
     questions,
@@ -327,6 +364,75 @@ export async function PATCH(
     if (session.role !== "admin") {
       return NextResponse.json({ ok: false, message: "Admin privileges required for bulk actions." }, { status: 403 });
     }
+
+    if (action === "handover_teacher_exams") {
+      const fromId = Number(body.from_teacher_local_id);
+      const toId = Number(body.to_teacher_local_id);
+      const mode = String(body.mode || "transfer").trim().toLowerCase() === "co_teacher" ? "co_teacher" : "transfer";
+      if (!Number.isInteger(fromId) || !Number.isInteger(toId) || fromId <= 0 || toId <= 0 || fromId === toId) {
+        return NextResponse.json({ ok: false, message: "Select two distinct teachers for handover." }, { status: 400 });
+      }
+      const [fromRows, toRows, ownedExams] = await Promise.all([
+        sql`SELECT local_id, full_name FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND local_id = ${fromId} LIMIT 1`,
+        sql`SELECT local_id, full_name FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND local_id = ${toId} LIMIT 1`,
+        sql`SELECT local_id, name FROM portal_exams WHERE school_id = ${session.schoolId}::uuid AND teacher_local_id = ${fromId}`,
+      ]);
+      if (!fromRows.length || !toRows.length) {
+        return NextResponse.json({ ok: false, message: "Source or destination teacher not found." }, { status: 404 });
+      }
+      const examIds = (ownedExams as Record<string, any>[]).map((e) => Number(e.local_id));
+      if (mode === "transfer") {
+        await sql`
+          UPDATE portal_exams
+          SET teacher_local_id = ${toId}, created_online = TRUE, updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND teacher_local_id = ${fromId}
+        `;
+        if (examIds.length) {
+          await sql`
+            UPDATE portal_exam_collaborators
+            SET deleted_at = NOW(), updated_at = NOW()
+            WHERE school_id = ${session.schoolId}::uuid
+              AND teacher_local_id = ${toId}
+              AND exam_local_id = ANY(${examIds}::int[])
+              AND deleted_at IS NULL
+          `;
+        }
+      } else {
+        for (const eid of examIds) {
+          const syncUid = crypto.randomUUID();
+          await sql`
+            INSERT INTO portal_exam_collaborators (
+              school_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, updated_at, deleted_at
+            ) VALUES (
+              ${session.schoolId}::uuid, ${syncUid}, ${eid}, ${toId}, 'co_teacher', ${session.username}, NOW(), NULL
+            )
+            ON CONFLICT (school_id, exam_local_id, teacher_local_id) DO UPDATE SET
+              access_role = 'co_teacher',
+              granted_by = EXCLUDED.granted_by,
+              deleted_at = NULL,
+              updated_at = NOW()
+          `;
+        }
+      }
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: mode === "transfer" ? "Handover exams (transfer)" : "Handover exams (co-teacher)",
+        details: `${examIds.length} exam(s) from ${fromRows[0].full_name} to ${toRows[0].full_name}`,
+      });
+      return NextResponse.json({
+        ok: true,
+        transferred_count: examIds.length,
+        exam_ids: examIds,
+        mode,
+        message:
+          mode === "transfer"
+            ? `Transferred ${examIds.length} examination(s) from ${fromRows[0].full_name} to ${toRows[0].full_name}.`
+            : `Assigned ${toRows[0].full_name} as co-teacher on ${examIds.length} examination(s) from ${fromRows[0].full_name}.`,
+      });
+    }
+
     const ids = Array.isArray(body.exam_ids) ? body.exam_ids.map(Number).filter(Number.isInteger) : [];
     if (!ids.length) return NextResponse.json({ ok: false, message: "Select at least one examination." }, { status: 400 });
 
@@ -343,6 +449,7 @@ export async function PATCH(
         await sql`DELETE FROM portal_questions WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${id}`;
         await sql`DELETE FROM portal_exam_groups WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${id}`;
         await sql`DELETE FROM portal_exam_sections WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${id}`;
+        await sql`DELETE FROM portal_exam_collaborators WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${id}`;
         await sql`DELETE FROM portal_attempts WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${id}`;
         await sql`DELETE FROM portal_exams WHERE school_id = ${session.schoolId}::uuid AND local_id = ${id}`;
       }
@@ -361,7 +468,166 @@ export async function PATCH(
   if (!Number.isInteger(examLocalId)) {
     return NextResponse.json({ ok: false, message: "Invalid exam ID." }, { status: 400 });
   }
-  const check = await loadOwnedExam(session.schoolId, examLocalId, session.role, session.localId);
+
+  // Admin-only ownership transfer & collaborator delegation actions
+  if (
+    action === "transfer_exam" ||
+    action === "list_collaborators" ||
+    action === "add_collaborator" ||
+    action === "remove_collaborator"
+  ) {
+    if (session.role !== "admin") {
+      return NextResponse.json(
+        { ok: false, message: "Only school administrators can transfer exams or manage co-teachers." },
+        { status: 403 }
+      );
+    }
+    const examCheck = await loadOwnedExam(session.schoolId, examLocalId, session.role, session.localId);
+    if (!examCheck.ok) {
+      return NextResponse.json({ ok: false, message: examCheck.message }, { status: examCheck.status });
+    }
+
+    if (action === "list_collaborators") {
+      const rows = await sql`
+        SELECT c.sync_uid, c.exam_local_id, c.teacher_local_id, c.access_role, c.granted_by, c.updated_at,
+               t.full_name AS teacher_name, t.username AS teacher_username
+        FROM portal_exam_collaborators c
+        LEFT JOIN portal_teachers t ON t.school_id = c.school_id AND t.local_id = c.teacher_local_id
+        WHERE c.school_id = ${session.schoolId}::uuid
+          AND c.exam_local_id = ${examLocalId}
+          AND c.deleted_at IS NULL
+        ORDER BY c.updated_at DESC
+      `;
+      return NextResponse.json({ ok: true, collaborators: rows });
+    }
+
+    if (action === "transfer_exam") {
+      const toTeacherId = Number(body.to_teacher_local_id);
+      const keepOldAsCoTeacher = Boolean(body.keep_old_as_co_teacher);
+      if (!Number.isInteger(toTeacherId) || toTeacherId <= 0) {
+        return NextResponse.json({ ok: false, message: "Select a valid target teacher." }, { status: 400 });
+      }
+      const targetRows = await sql`
+        SELECT local_id, full_name, username FROM portal_teachers
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${toTeacherId}
+        LIMIT 1
+      `;
+      if (!targetRows.length) {
+        return NextResponse.json({ ok: false, message: "Target teacher not found." }, { status: 404 });
+      }
+      const prevOwnerId = examCheck.exam.teacher_local_id != null ? Number(examCheck.exam.teacher_local_id) : null;
+      await sql`
+        UPDATE portal_exams
+        SET teacher_local_id = ${toTeacherId}, created_online = TRUE, updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examLocalId}
+      `;
+      await sql`
+        UPDATE portal_exam_collaborators
+        SET deleted_at = NOW(), updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid
+          AND exam_local_id = ${examLocalId}
+          AND teacher_local_id = ${toTeacherId}
+          AND deleted_at IS NULL
+      `;
+      if (keepOldAsCoTeacher && prevOwnerId && prevOwnerId !== toTeacherId) {
+        await sql`
+          INSERT INTO portal_exam_collaborators (
+            school_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, updated_at, deleted_at
+          ) VALUES (
+            ${session.schoolId}::uuid, ${crypto.randomUUID()}, ${examLocalId}, ${prevOwnerId},
+            'co_teacher', ${session.username}, NOW(), NULL
+          )
+          ON CONFLICT (school_id, exam_local_id, teacher_local_id) DO UPDATE SET
+            access_role = 'co_teacher',
+            granted_by = EXCLUDED.granted_by,
+            deleted_at = NULL,
+            updated_at = NOW()
+        `;
+      }
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: `Transferred exam "${examCheck.exam.name}"`,
+        details: `New owner: ${targetRows[0].full_name}${keepOldAsCoTeacher ? " (previous owner kept as Co-Teacher)" : ""}`,
+      });
+      return NextResponse.json({
+        ok: true,
+        teacher_local_id: toTeacherId,
+        teacher_name: String(targetRows[0].full_name || targetRows[0].username),
+        message: `Transferred "${examCheck.exam.name}" to ${targetRows[0].full_name}.`,
+      });
+    }
+
+    if (action === "add_collaborator") {
+      const teacherId = Number(body.teacher_local_id);
+      const accessRole = String(body.access_role || "co_teacher").trim().toLowerCase();
+      if (!Number.isInteger(teacherId) || teacherId <= 0) {
+        return NextResponse.json({ ok: false, message: "Select a valid teacher." }, { status: 400 });
+      }
+      if (!["co_teacher", "editor"].includes(accessRole)) {
+        return NextResponse.json({ ok: false, message: "Role must be co_teacher or editor." }, { status: 400 });
+      }
+      if (examCheck.exam.teacher_local_id != null && Number(examCheck.exam.teacher_local_id) === teacherId) {
+        return NextResponse.json({ ok: false, message: "That teacher already owns this examination." }, { status: 400 });
+      }
+      const tRows = await sql`
+        SELECT local_id, full_name, username FROM portal_teachers
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${teacherId}
+        LIMIT 1
+      `;
+      if (!tRows.length) return NextResponse.json({ ok: false, message: "Teacher not found." }, { status: 404 });
+      await sql`
+        INSERT INTO portal_exam_collaborators (
+          school_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, updated_at, deleted_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${crypto.randomUUID()}, ${examLocalId}, ${teacherId},
+          ${accessRole}, ${session.username}, NOW(), NULL
+        )
+        ON CONFLICT (school_id, exam_local_id, teacher_local_id) DO UPDATE SET
+          access_role = EXCLUDED.access_role,
+          granted_by = EXCLUDED.granted_by,
+          deleted_at = NULL,
+          updated_at = NOW()
+      `;
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: `Shared exam "${examCheck.exam.name}"`,
+        details: `${tRows[0].full_name} added as ${accessRole}`,
+      });
+      return NextResponse.json({
+        ok: true,
+        message: `Assigned ${tRows[0].full_name} as ${accessRole === "co_teacher" ? "Co-Teacher" : "Question Editor"}.`,
+      });
+    }
+
+    if (action === "remove_collaborator") {
+      const teacherId = Number(body.teacher_local_id);
+      if (!Number.isInteger(teacherId) || teacherId <= 0) {
+        return NextResponse.json({ ok: false, message: "Invalid teacher ID." }, { status: 400 });
+      }
+      await sql`
+        UPDATE portal_exam_collaborators
+        SET deleted_at = NOW(), updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid
+          AND exam_local_id = ${examLocalId}
+          AND teacher_local_id = ${teacherId}
+          AND deleted_at IS NULL
+      `;
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: `Removed collaborator on "${examCheck.exam.name}"`,
+        details: `Teacher local_id ${teacherId}`,
+      });
+      return NextResponse.json({ ok: true, message: "Collaborator removed." });
+    }
+  }
+
+  const check = await loadOwnedExam(session.schoolId, examLocalId, session.role, session.localId, "editor");
   if (!check.ok) return NextResponse.json({ ok: false, message: check.message }, { status: check.status });
 
   const touchParentExam = () =>
@@ -531,6 +797,12 @@ export async function PATCH(
   }
 
   if (action === "deactivate") {
+    if (check.accessRole === "editor") {
+      return NextResponse.json(
+        { ok: false, message: "Editors cannot deactivate examinations." },
+        { status: 403 }
+      );
+    }
     const note = String(body.deactivation_note || "").trim().slice(0, 400);
     await sql`
       UPDATE portal_exams
@@ -542,6 +814,12 @@ export async function PATCH(
   }
 
   if (action === "reactivate") {
+    if (check.accessRole === "editor") {
+      return NextResponse.json(
+        { ok: false, message: "Editors cannot reactivate examinations." },
+        { status: 403 }
+      );
+    }
     await sql`
       UPDATE portal_exams
       SET deactivated = FALSE, deactivation_note = '', updated_at = NOW()
@@ -597,6 +875,19 @@ export async function PATCH(
   const calcType = body.calculator_type !== undefined ? normalizeCalculatorType(body.calculator_type) : null;
   const active = body.active !== undefined ? Boolean(body.active) : null;
   const resultsReleased = body.results_released !== undefined ? Boolean(body.results_released) : null;
+  if (
+    check.accessRole === "editor" &&
+    ((active !== null && active !== Boolean(check.exam.active)) ||
+      (resultsReleased !== null && resultsReleased !== Boolean(check.exam.results_released)))
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Editors cannot change exam activation or result release status.",
+      },
+      { status: 403 }
+    );
+  }
   const diffMode =
     body.difficulty_balance_mode !== undefined &&
     ["balanced_auto", "custom_mix", "off"].includes(String(body.difficulty_balance_mode).trim().toLowerCase())

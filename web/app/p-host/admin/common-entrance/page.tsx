@@ -6,7 +6,7 @@ import { CtIco } from "@/components/portal/CtIco";
 import { AdminShell, OfflineSchoolMeta, showCtToast } from "@/components/portal/OfflineShell";
 import { useCopilot } from "@/components/portal/CopilotContext";
 
-type CeTab = "exams" | "candidates" | "simulator" | "settings";
+type CeTab = "exams" | "candidates" | "simulator" | "delegated" | "settings";
 
 export default function AdminCommonEntrancePage() {
   const router = useRouter();
@@ -24,6 +24,11 @@ export default function AdminCommonEntrancePage() {
   const [questions, setQuestions] = useState<any[]>([]);
   const [candidates, setCandidates] = useState<any[]>([]);
   const [attempts, setAttempts] = useState<any[]>([]);
+  const [cePermissions, setCePermissions] = useState<any[]>([]);
+  const [teachers, setTeachers] = useState<any[]>([]);
+  const [grantTeacherId, setGrantTeacherId] = useState<string>("");
+  const [grantExamId, setGrantExamId] = useState<string>("");
+  const [grantLevel, setGrantLevel] = useState<"questions_only" | "exam_manager" | "full_access">("questions_only");
   const [settings, setSettings] = useState<Record<string, any>>({
     portal_title: "Entrance Examination Portal",
     institution_name: "",
@@ -85,6 +90,8 @@ export default function AdminCommonEntrancePage() {
         setQuestions(json.questions || []);
         setCandidates(json.candidates || []);
         setAttempts(json.attempts || []);
+        setCePermissions(json.ce_permissions || []);
+        setTeachers(json.teachers || []);
         if (json.settings) setSettings((prev) => ({ ...prev, ...json.settings }));
       } catch {
         // ignore transient network errors
@@ -248,6 +255,7 @@ export default function AdminCommonEntrancePage() {
               { id: "exams", label: "Entrance Exams & Questions", icon: "i-doc" },
               { id: "candidates", label: "Applicants & Admissions", icon: "i-users" },
               { id: "simulator", label: "Cutoff Simulator", icon: "i-target" },
+              { id: "delegated", label: `Delegated Staff (${cePermissions.length})`, icon: "i-teacher" },
               { id: "settings", label: "Portal Settings", icon: "i-settings" },
             ] as const
           ).map((t) => (
@@ -790,6 +798,127 @@ export default function AdminCommonEntrancePage() {
               </button>
             )}
           </section>
+        ) : tab === "delegated" ? (
+          <div style={{ display: "grid", gap: 18 }}>
+            <section className="tc-card" style={{ padding: 20 }}>
+              <h2 style={{ fontSize: 16, margin: "0 0 6px" }}>Delegate Common Entrance Access to a Teacher</h2>
+              <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--tc-ink-2)" }}>
+                Choose whether a teacher can only add questions, manage exam sections and status, or hold full Common Entrance access.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                  <span>Teacher</span>
+                  <select className="ct-input" value={grantTeacherId} onChange={(e) => setGrantTeacherId(e.target.value)}>
+                    <option value="">Select a teacher...</option>
+                    {teachers.map((t) => (
+                      <option key={t.local_id} value={t.local_id}>
+                        {t.full_name || t.username} (@{t.username})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                  <span>Scope</span>
+                  <select className="ct-input" value={grantExamId} onChange={(e) => setGrantExamId(e.target.value)}>
+                    <option value="">All Common Entrance Exams (Global)</option>
+                    {exams.map((ex) => (
+                      <option key={ex.local_id} value={ex.local_id}>
+                        {ex.name} ({ex.target_class})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+                  <span>Permission Tier</span>
+                  <select
+                    className="ct-input"
+                    value={grantLevel}
+                    onChange={(e) => setGrantLevel(e.target.value as any)}
+                  >
+                    <option value="questions_only">Questions Only (Add / Edit / Delete Qs)</option>
+                    <option value="exam_manager">Exam Manager (+ Sections, Settings, Toggle)</option>
+                    <option value="full_access">Full Access (+ Candidates &amp; Admissions)</option>
+                  </select>
+                </label>
+              </div>
+              <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="tc-btn tc-btn--primary tc-btn--sm"
+                  disabled={busy || !grantTeacherId}
+                  onClick={async () => {
+                    const r = await postAction({
+                      action: "grant_ce_permission",
+                      teacher_local_id: Number(grantTeacherId),
+                      ce_exam_local_id: grantExamId ? Number(grantExamId) : null,
+                      permission_level: grantLevel,
+                    });
+                    if (r) setGrantTeacherId("");
+                  }}
+                >
+                  Grant Access
+                </button>
+              </div>
+            </section>
+
+            <section className="tc-card" style={{ padding: 20 }}>
+              <h2 style={{ fontSize: 16, margin: "0 0 12px" }}>Active Delegated Staff ({cePermissions.length})</h2>
+              {cePermissions.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13.5, color: "var(--tc-ink-3)" }}>
+                  No teachers currently have delegated Common Entrance access.
+                </p>
+              ) : (
+                <div className="tc-table-wrap ct-table-wrap">
+                  <table className="tc-table">
+                    <thead>
+                      <tr>
+                        <th>Teacher</th>
+                        <th>Scope</th>
+                        <th>Permission Tier</th>
+                        <th>Granted By</th>
+                        <th style={{ textAlign: "right" }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cePermissions.map((p) => (
+                        <tr key={p.sync_uid}>
+                          <td>
+                            <strong>{p.teacher_name || p.teacher_username || `Teacher #${p.teacher_local_id}`}</strong>
+                            {p.teacher_username && (
+                              <span className="tc-mono" style={{ display: "block", fontSize: 11.5, color: "var(--tc-ink-3)" }}>
+                                @{p.teacher_username}
+                              </span>
+                            )}
+                          </td>
+                          <td>{p.exam_name || (p.ce_exam_local_id ? `Exam #${p.ce_exam_local_id}` : "All Common Entrance Exams")}</td>
+                          <td>
+                            <span className="tc-pill">
+                              {p.permission_level === "full_access"
+                                ? "Full Access"
+                                : p.permission_level === "exam_manager"
+                                ? "Exam Manager"
+                                : "Questions Only"}
+                            </span>
+                          </td>
+                          <td>{p.granted_by || "admin"}</td>
+                          <td style={{ textAlign: "right" }}>
+                            <button
+                              type="button"
+                              className="tc-btn tc-btn--danger-soft tc-btn--sm"
+                              disabled={busy}
+                              onClick={() => void postAction({ action: "revoke_ce_permission", sync_uid: p.sync_uid })}
+                            >
+                              Revoke
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
         ) : (
           <section className="tc-card" style={{ padding: 20 }}>
             <h2 style={{ fontSize: 16, margin: "0 0 14px" }}>Entrance Portal Settings</h2>

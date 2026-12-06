@@ -1014,3 +1014,148 @@ def admin_exam_live_monitoring(exam_id):
     }
 
 
+# ---------------------------------------------------------------------------
+# Exam Ownership Transfer, Co-Teacher Sharing & Departing Teacher Handover
+# ---------------------------------------------------------------------------
+
+@admin_exams_bp.route("/admin/exams/<int:exam_id>/transfer", methods=["POST"])
+def admin_transfer_exam(exam_id):
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Admin privileges required."}), 403 if "teacher_id" in session else 401
+    data = request.get_json(silent=True) or request.form
+    try:
+        to_teacher_id = int(data.get("to_teacher_id") or 0)
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "error": "Valid to_teacher_id is required."}), 400
+    keep_previous_as = str(data.get("keep_previous_as") or "").strip().lower() or None
+
+    from cognitara.security.permissions import transfer_exam_ownership
+    conn = get_db_connection()
+    try:
+        res = transfer_exam_ownership(
+            conn,
+            exam_id=exam_id,
+            to_teacher_id=to_teacher_id,
+            keep_previous_as=keep_previous_as,
+            granted_by=str(session.get("username") or "admin"),
+        )
+        log_action(
+            "Admin",
+            session.get("username", "admin"),
+            f"Transferred exam '{res['exam_name']}' (#{exam_id}) to {res['to_teacher_name']}",
+            conn=conn,
+        )
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return jsonify({"ok": True, **res, "message": f"Transferred '{res['exam_name']}' to {res['to_teacher_name']}."}), 200
+
+
+@admin_exams_bp.route("/admin/exams/<int:exam_id>/collaborators", methods=["GET", "POST"])
+def admin_exam_collaborators(exam_id):
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Admin privileges required."}), 403 if "teacher_id" in session else 401
+    from cognitara.security.permissions import add_exam_collaborator, list_exam_collaborators
+    conn = get_db_connection()
+    try:
+        if request.method == "GET":
+            items = list_exam_collaborators(conn, exam_id)
+            return jsonify({"ok": True, "collaborators": items}), 200
+
+        data = request.get_json(silent=True) or request.form
+        try:
+            teacher_id = int(data.get("teacher_id") or 0)
+        except (ValueError, TypeError):
+            return jsonify({"ok": False, "error": "Valid teacher_id is required."}), 400
+        role = str(data.get("role") or "co_teacher").strip().lower()
+        res = add_exam_collaborator(
+            conn,
+            exam_id=exam_id,
+            teacher_id=teacher_id,
+            role=role,
+            granted_by=str(session.get("username") or "admin"),
+        )
+        log_action(
+            "Admin",
+            session.get("username", "admin"),
+            f"Granted {role} access on exam '{res['exam_name']}' (#{exam_id}) to {res['teacher_name']}",
+            conn=conn,
+        )
+        conn.commit()
+        return jsonify({"ok": True, "collaborator": res, "message": f"Shared exam with {res['teacher_name']} as {role}."}), 200
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        conn.close()
+
+
+@admin_exams_bp.route("/admin/exams/<int:exam_id>/collaborators/<int:teacher_id>/remove", methods=["POST"])
+def admin_remove_exam_collaborator(exam_id, teacher_id):
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Admin privileges required."}), 403 if "teacher_id" in session else 401
+    from cognitara.security.permissions import remove_exam_collaborator
+    conn = get_db_connection()
+    try:
+        res = remove_exam_collaborator(conn, exam_id=exam_id, teacher_id=teacher_id)
+        log_action(
+            "Admin",
+            session.get("username", "admin"),
+            f"Removed collaborator teacher #{teacher_id} from exam #{exam_id}",
+            conn=conn,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, **res, "message": "Collaborator access removed."}), 200
+
+
+@admin_exams_bp.route("/admin/teachers/<int:teacher_id>/handover", methods=["POST"])
+def admin_handover_teacher_exams(teacher_id):
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Admin privileges required."}), 403 if "teacher_id" in session else 401
+    data = request.get_json(silent=True) or request.form
+    try:
+        to_teacher_id = int(data.get("to_teacher_id") or 0)
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "error": "Valid to_teacher_id is required."}), 400
+    revoke_ce = str(data.get("revoke_ce_grants", "false")).lower() in ("1", "true", "yes", "on")
+
+    from cognitara.security.permissions import handover_teacher_exams
+    conn = get_db_connection()
+    try:
+        res = handover_teacher_exams(
+            conn,
+            from_teacher_id=teacher_id,
+            to_teacher_id=to_teacher_id,
+            revoke_ce_grants=revoke_ce,
+            actor=str(session.get("username") or "admin"),
+        )
+        log_action(
+            "Admin",
+            session.get("username", "admin"),
+            f"Handed over {res['transferred_count']} exam(s) from {res['from_teacher_name']} to {res['to_teacher_name']}",
+            conn=conn,
+        )
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return jsonify({
+        "ok": True,
+        **res,
+        "message": f"Transferred {res['transferred_count']} exam(s) from {res['from_teacher_name']} to {res['to_teacher_name']}.",
+    }), 200
+
+
+

@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requirePortalAccess } from "@/lib/portal-auth";
+import {
+  CE_TIER_RANK,
+  CePermissionLevel,
+  requirePortalAccess,
+  resolvePortalCeAccess,
+} from "@/lib/portal-auth";
+import { logPortalAudit } from "@/lib/portal-audit";
 import {
   ensurePortalAuthoringSchema,
   ensurePortalCeSchema,
@@ -22,76 +28,162 @@ function slugUsername(raw: string): string {
 }
 
 export async function GET(req: NextRequest) {
-  const gate = await requirePortalAccess(req, ["admin"]);
+  const gate = await requirePortalAccess(req, ["admin", "teacher"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
 
   try {
     await Promise.all([ensurePortalAuthoringSchema(), ensurePortalCeSchema()]);
     const sql = getSql();
+    const ceAccess = await resolvePortalCeAccess(sql, session, "questions_only");
+    if (!ceAccess.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: "You have not been delegated Common Entrance access by your school administrator.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const isAdmin = session.role === "admin";
     const examParam = Number(req.nextUrl.searchParams.get("exam_local_id") || 0);
 
-    const [schoolRows, psetRows, classRows, ceSetRows, ceExamRows, ceStudentRows, ceAttemptRows] =
-      await Promise.all([
-        sql`
-          SELECT id, school_code, school_name, online_portal_enabled, online_synced_at
-          FROM schools
-          WHERE id = ${session.schoolId}::uuid
-          LIMIT 1
-        `,
-        sql`
-          SELECT school_name, school_motto, academic_session, current_term, school_logo_b64
-          FROM portal_school_settings
-          WHERE school_id = ${session.schoolId}::uuid
-          LIMIT 1
-        `,
-        sql`
-          SELECT name
-          FROM portal_classes
-          WHERE school_id = ${session.schoolId}::uuid
-          ORDER BY display_order ASC, name ASC
-        `,
-        sql`
-          SELECT *
-          FROM portal_ce_settings
-          WHERE school_id = ${session.schoolId}::uuid
-          LIMIT 1
-        `,
-        sql`
-          SELECT ce.*,
-                 (SELECT COUNT(*)::int FROM portal_ce_sections cs WHERE cs.school_id = ce.school_id AND cs.exam_local_id = ce.local_id) AS section_count,
-                 (SELECT COUNT(*)::int FROM portal_ce_questions cq WHERE cq.school_id = ce.school_id AND cq.exam_local_id = ce.local_id) AS question_count,
-                 (SELECT COUNT(*)::int FROM portal_ce_attempts ca WHERE ca.school_id = ce.school_id AND ca.exam_local_id = ce.local_id) AS attempt_count,
-                 (SELECT COUNT(*)::int FROM portal_ce_attempts ca WHERE ca.school_id = ce.school_id AND ca.exam_local_id = ce.local_id AND COALESCE(ca.status, 'pending') = 'pending' AND ca.completed_at IS NOT NULL) AS pending_review_count
-          FROM portal_ce_exams ce
-          WHERE ce.school_id = ${session.schoolId}::uuid
-          ORDER BY ce.local_id DESC
-        `,
-        sql`
-          SELECT local_id, exam_local_id, full_name, username, email, phone, address, photo, registered_at
-          FROM portal_ce_students
-          WHERE school_id = ${session.schoolId}::uuid
-          ORDER BY local_id DESC
-          LIMIT 300
-        `,
-        sql`
-          SELECT ca.id, ca.local_id, ca.student_local_id, ca.exam_local_id,
-                 ca.score, ca.total, ca.percentage, ca.passed, ca.status,
-                 ca.reviewed_at, ca.reviewed_by, ca.admin_notes,
-                 ca.warnings_count, ca.remaining_time, ca.is_paused, ca.completed_at,
-                 cs.full_name, cs.username, cs.email,
-                 ce.name AS exam_name, ce.target_class
-          FROM portal_ce_attempts ca
-          LEFT JOIN portal_ce_students cs ON cs.school_id = ca.school_id AND cs.local_id = ca.student_local_id
-          LEFT JOIN portal_ce_exams ce ON ce.school_id = ca.school_id AND ce.local_id = ca.exam_local_id
-          WHERE ca.school_id = ${session.schoolId}::uuid
-          ORDER BY COALESCE(ca.percentage, -1) DESC, ca.updated_at DESC
-          LIMIT 300
-        `,
-      ]);
+    const [
+      schoolRows,
+      psetRows,
+      classRows,
+      ceSetRows,
+      allCeExamRows,
+      allCeStudentRows,
+      allCeAttemptRows,
+      cePermissionsRows,
+      teachersRows,
+    ] = await Promise.all([
+      sql`
+        SELECT id, school_code, school_name, online_portal_enabled, online_synced_at
+        FROM schools
+        WHERE id = ${session.schoolId}::uuid
+        LIMIT 1
+      `,
+      sql`
+        SELECT school_name, school_motto, academic_session, current_term, school_logo_b64
+        FROM portal_school_settings
+        WHERE school_id = ${session.schoolId}::uuid
+        LIMIT 1
+      `,
+      sql`
+        SELECT name
+        FROM portal_classes
+        WHERE school_id = ${session.schoolId}::uuid
+        ORDER BY display_order ASC, name ASC
+      `,
+      sql`
+        SELECT *
+        FROM portal_ce_settings
+        WHERE school_id = ${session.schoolId}::uuid
+        LIMIT 1
+      `,
+      sql`
+        SELECT ce.*,
+               (SELECT COUNT(*)::int FROM portal_ce_sections cs WHERE cs.school_id = ce.school_id AND cs.exam_local_id = ce.local_id) AS section_count,
+               (SELECT COUNT(*)::int FROM portal_ce_questions cq WHERE cq.school_id = ce.school_id AND cq.exam_local_id = ce.local_id) AS question_count,
+               (SELECT COUNT(*)::int FROM portal_ce_attempts ca WHERE ca.school_id = ce.school_id AND ca.exam_local_id = ce.local_id) AS attempt_count,
+               (SELECT COUNT(*)::int FROM portal_ce_attempts ca WHERE ca.school_id = ce.school_id AND ca.exam_local_id = ce.local_id AND COALESCE(ca.status, 'pending') = 'pending' AND ca.completed_at IS NOT NULL) AS pending_review_count
+        FROM portal_ce_exams ce
+        WHERE ce.school_id = ${session.schoolId}::uuid
+        ORDER BY ce.local_id DESC
+      `,
+      sql`
+        SELECT local_id, exam_local_id, full_name, username, email, phone, address, photo, registered_at
+        FROM portal_ce_students
+        WHERE school_id = ${session.schoolId}::uuid
+        ORDER BY local_id DESC
+        LIMIT 300
+      `,
+      sql`
+        SELECT ca.id, ca.local_id, ca.student_local_id, ca.exam_local_id,
+               ca.score, ca.total, ca.percentage, ca.passed, ca.status,
+               ca.reviewed_at, ca.reviewed_by, ca.admin_notes,
+               ca.warnings_count, ca.remaining_time, ca.is_paused, ca.completed_at,
+               cs.full_name, cs.username, cs.email,
+               ce.name AS exam_name, ce.target_class
+        FROM portal_ce_attempts ca
+        LEFT JOIN portal_ce_students cs ON cs.school_id = ca.school_id AND cs.local_id = ca.student_local_id
+        LEFT JOIN portal_ce_exams ce ON ce.school_id = ca.school_id AND ce.local_id = ca.exam_local_id
+        WHERE ca.school_id = ${session.schoolId}::uuid
+        ORDER BY COALESCE(ca.percentage, -1) DESC, ca.updated_at DESC
+        LIMIT 300
+      `,
+      isAdmin
+        ? sql`
+            SELECT p.sync_uid, p.teacher_local_id, p.ce_exam_local_id, p.permission_level, p.granted_by, p.updated_at,
+                   t.full_name AS teacher_name, t.username AS teacher_username,
+                   ce.name AS exam_name
+            FROM portal_ce_teacher_permissions p
+            LEFT JOIN portal_teachers t ON t.school_id = p.school_id AND t.local_id = p.teacher_local_id
+            LEFT JOIN portal_ce_exams ce ON ce.school_id = p.school_id AND ce.local_id = p.ce_exam_local_id
+            WHERE p.school_id = ${session.schoolId}::uuid AND p.deleted_at IS NULL
+            ORDER BY p.updated_at DESC
+          `
+        : Promise.resolve([]),
+      isAdmin
+        ? sql`
+            SELECT local_id, username, full_name, primary_class
+            FROM portal_teachers
+            WHERE school_id = ${session.schoolId}::uuid
+            ORDER BY full_name ASC
+          `
+        : Promise.resolve([]),
+    ]);
+
+    const levelForExam = (eid: number): CePermissionLevel | "admin" | null => {
+      if (isAdmin) return "admin";
+      let bestRank = 0;
+      let best: CePermissionLevel | null = null;
+      for (const g of ceAccess.grants) {
+        if (g.ce_exam_local_id === null || g.ce_exam_local_id === eid) {
+          const r = CE_TIER_RANK[g.permission_level] || 0;
+          if (r > bestRank) {
+            bestRank = r;
+            best = g.permission_level;
+          }
+        }
+      }
+      return best;
+    };
+
+    const ceExamRows = (allCeExamRows as Record<string, any>[])
+      .map((ex) => {
+        const perm = levelForExam(Number(ex.local_id));
+        if (!perm) return null;
+        return { ...ex, effective_permission: perm };
+      })
+      .filter(Boolean) as Record<string, any>[];
+
+    const allowedExamSet = new Set(ceExamRows.map((e) => Number(e.local_id)));
+    const managerExamSet = new Set(
+      ceExamRows
+        .filter((e) => e.effective_permission === "admin" || e.effective_permission === "exam_manager" || e.effective_permission === "full_access")
+        .map((e) => Number(e.local_id))
+    );
+
+    const isGlobalFull =
+      isAdmin || ceAccess.grants.some((g) => g.ce_exam_local_id === null && g.permission_level === "full_access");
+
+    const ceStudentRows = isAdmin
+      ? allCeStudentRows
+      : (allCeStudentRows as Record<string, any>[]).filter((s) => {
+          const eid = s.exam_local_id != null ? Number(s.exam_local_id) : null;
+          return eid ? managerExamSet.has(eid) : isGlobalFull;
+        });
+
+    const ceAttemptRows = isAdmin
+      ? allCeAttemptRows
+      : (allCeAttemptRows as Record<string, any>[]).filter((a) => managerExamSet.has(Number(a.exam_local_id)));
 
     const selectedExamId =
-      Number.isInteger(examParam) && examParam > 0
+      Number.isInteger(examParam) && examParam > 0 && allowedExamSet.has(examParam)
         ? examParam
         : ceExamRows.length > 0
           ? Number(ceExamRows[0].local_id)
@@ -109,6 +201,7 @@ export async function GET(req: NextRequest) {
             SELECT q.local_id, q.exam_local_id, q.section_local_id, q.group_local_id,
                    q.question, q.option1, q.option2, q.option3, q.option4,
                    q.answer, q.explanation, q.image_data, q.mandatory, q.points, q.display_order,
+                   COALESCE(q.difficulty, 'medium') AS difficulty,
                    COALESCE(s.section_name, 'Section A') AS section_name
             FROM portal_ce_questions q
             LEFT JOIN portal_ce_sections s ON s.school_id = q.school_id AND s.local_id = q.section_local_id
@@ -141,6 +234,9 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      role: session.role,
+      is_global_ce_admin: isGlobalFull,
+      my_ce_grants: isAdmin ? [] : ceAccess.grants,
       school: {
         school_id: session.schoolId,
         school_code: String(sc.school_code || session.schoolCode || ""),
@@ -160,6 +256,8 @@ export async function GET(req: NextRequest) {
       questions,
       candidates: ceStudentRows,
       attempts: ceAttemptRows,
+      ce_permissions: cePermissionsRows,
+      teachers: teachersRows,
     });
   } catch (err) {
     console.error("Portal Common Entrance GET error:", err);
@@ -168,7 +266,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const gate = await requirePortalAccess(req, ["admin"]);
+  const gate = await requirePortalAccess(req, ["admin", "teacher"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
 
@@ -180,7 +278,123 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || "").trim();
     const sql = getSql();
 
+    const enforceCe = async (
+      minLevel: CePermissionLevel,
+      examLocalId?: number | null,
+      requireGlobal = false
+    ) => {
+      const check = await resolvePortalCeAccess(sql, session, minLevel, examLocalId, requireGlobal);
+      if (!check.allowed) {
+        return NextResponse.json(
+          {
+            ok: false,
+            message: requireGlobal
+              ? "Global Common Entrance Full Access or Admin permission is required for this action."
+              : `Insufficient Common Entrance permission (${minLevel} required for this exam).`,
+          },
+          { status: 403 }
+        );
+      }
+      return null;
+    };
+
+    // Admin-only teacher CE delegation controls
+    if (action === "grant_ce_permission" || action === "revoke_ce_permission") {
+      if (session.role !== "admin") {
+        return NextResponse.json(
+          { ok: false, message: "Only school administrators can manage Common Entrance teacher delegation." },
+          { status: 403 }
+        );
+      }
+      if (action === "grant_ce_permission") {
+        const teacherId = Number(body.teacher_local_id);
+        const permLevel = String(body.permission_level || "questions_only").trim().toLowerCase() as CePermissionLevel;
+        const ceExamId =
+          body.ce_exam_local_id != null && String(body.ce_exam_local_id).trim() !== ""
+            ? Number(body.ce_exam_local_id)
+            : null;
+        if (!Number.isInteger(teacherId) || teacherId <= 0) {
+          return NextResponse.json({ ok: false, message: "Select a valid teacher." }, { status: 400 });
+        }
+        if (!["questions_only", "exam_manager", "full_access"].includes(permLevel)) {
+          return NextResponse.json({ ok: false, message: "Invalid permission tier." }, { status: 400 });
+        }
+        const tRows = await sql`
+          SELECT local_id, full_name FROM portal_teachers
+          WHERE school_id = ${session.schoolId}::uuid AND local_id = ${teacherId}
+          LIMIT 1
+        `;
+        if (!tRows.length) return NextResponse.json({ ok: false, message: "Teacher not found." }, { status: 404 });
+
+        const existing = ceExamId === null
+          ? await sql`
+              SELECT sync_uid FROM portal_ce_teacher_permissions
+              WHERE school_id = ${session.schoolId}::uuid
+                AND teacher_local_id = ${teacherId}
+                AND ce_exam_local_id IS NULL
+              LIMIT 1
+            `
+          : await sql`
+              SELECT sync_uid FROM portal_ce_teacher_permissions
+              WHERE school_id = ${session.schoolId}::uuid
+                AND teacher_local_id = ${teacherId}
+                AND ce_exam_local_id = ${ceExamId}
+              LIMIT 1
+            `;
+
+        if (existing.length) {
+          await sql`
+            UPDATE portal_ce_teacher_permissions
+            SET permission_level = ${permLevel},
+                granted_by = ${session.username},
+                deleted_at = NULL,
+                updated_at = NOW()
+            WHERE school_id = ${session.schoolId}::uuid AND sync_uid = ${String(existing[0].sync_uid)}
+          `;
+        } else {
+          await sql`
+            INSERT INTO portal_ce_teacher_permissions (
+              school_id, sync_uid, teacher_local_id, ce_exam_local_id, permission_level, granted_by, updated_at, deleted_at
+            ) VALUES (
+              ${session.schoolId}::uuid, ${crypto.randomUUID()}, ${teacherId}, ${ceExamId},
+              ${permLevel}, ${session.username}, NOW(), NULL
+            )
+          `;
+        }
+        await logPortalAudit({
+          schoolId: session.schoolId,
+          actorRole: "admin",
+          actorUsername: session.username,
+          action: "Granted Common Entrance teacher access",
+          details: `${tRows[0].full_name} -> ${permLevel} (${ceExamId ? `Exam #${ceExamId}` : "All CE Exams"})`,
+        });
+        return NextResponse.json({
+          ok: true,
+          message: `Granted ${permLevel.replace("_", " ")} Common Entrance access to ${tRows[0].full_name}.`,
+        });
+      }
+
+      const syncUid = String(body.sync_uid || "").trim();
+      if (!syncUid) return NextResponse.json({ ok: false, message: "Invalid permission identifier." }, { status: 400 });
+      await sql`
+        UPDATE portal_ce_teacher_permissions
+        SET deleted_at = NOW(), updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND sync_uid = ${syncUid}
+      `;
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: "Revoked Common Entrance teacher access",
+        details: `Permission ${syncUid}`,
+      });
+      return NextResponse.json({ ok: true, message: "Common Entrance teacher permission revoked." });
+    }
+
     if (action === "create_exam") {
+      const denied = await enforceCe("full_access", null, true);
+      if (denied) return denied;
+
       const name = String(body.name || "").trim().slice(0, 160);
       const targetClass = String(body.target_class || "JSS 1").trim().slice(0, 80) || "JSS 1";
       const description = String(body.description || "").trim().slice(0, 400);
@@ -229,6 +443,8 @@ export async function POST(req: NextRequest) {
 
     if (action === "toggle_exam") {
       const examId = Number(body.exam_local_id);
+      const denied = await enforceCe("exam_manager", examId);
+      if (denied) return denied;
       const active = Boolean(body.active);
       await sql`
         UPDATE portal_ce_exams
@@ -238,8 +454,46 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, message: active ? "Common Entrance activated." : "Common Entrance deactivated." });
     }
 
+    if (action === "update_exam_settings") {
+      const examId = Number(body.exam_local_id);
+      if (!examId) return NextResponse.json({ ok: false, message: "Select a Common Entrance exam." }, { status: 400 });
+      const denied = await enforceCe("exam_manager", examId);
+      if (denied) return denied;
+      const name = body.name !== undefined ? String(body.name || "").trim().slice(0, 160) : null;
+      const duration = body.duration !== undefined ? Math.max(5, Math.min(360, Math.floor(Number(body.duration || 60)))) : null;
+      const passingScore = body.passing_score !== undefined ? Math.max(1, Math.min(100, Math.floor(Number(body.passing_score || 50)))) : null;
+      const diffMode =
+        body.difficulty_balance_mode !== undefined &&
+        ["balanced_auto", "custom_mix", "off"].includes(String(body.difficulty_balance_mode).trim().toLowerCase())
+          ? String(body.difficulty_balance_mode).trim().toLowerCase()
+          : null;
+      const diffEasy =
+        body.difficulty_mix_easy !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_easy)))) : null;
+      const diffMed =
+        body.difficulty_mix_medium !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_medium)))) : null;
+      const diffHard =
+        body.difficulty_mix_hard !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_hard)))) : null;
+
+      await sql`
+        UPDATE portal_ce_exams
+        SET name = COALESCE(NULLIF(${name || ""}, ''), name),
+            duration = CASE WHEN ${duration !== null} THEN ${duration || 60} ELSE duration END,
+            passing_score = CASE WHEN ${passingScore !== null} THEN ${passingScore || 50} ELSE passing_score END,
+            difficulty_balance_mode = CASE WHEN ${diffMode !== null} THEN ${diffMode || "balanced_auto"} ELSE difficulty_balance_mode END,
+            difficulty_mix_easy = CASE WHEN ${diffEasy !== null} THEN ${diffEasy ?? 30} ELSE difficulty_mix_easy END,
+            difficulty_mix_medium = CASE WHEN ${diffMed !== null} THEN ${diffMed ?? 50} ELSE difficulty_mix_medium END,
+            difficulty_mix_hard = CASE WHEN ${diffHard !== null} THEN ${diffHard ?? 20} ELSE difficulty_mix_hard END,
+            created_online = TRUE,
+            updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examId}
+      `;
+      return NextResponse.json({ ok: true, message: "Common Entrance exam settings saved." });
+    }
+
     if (action === "delete_exam") {
       const examId = Number(body.exam_local_id);
+      const denied = await enforceCe("full_access", examId);
+      if (denied) return denied;
       const cntRows = await sql`
         SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts
         WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examId}
@@ -263,6 +517,8 @@ export async function POST(req: NextRequest) {
       if (!examId || !secName) {
         return NextResponse.json({ ok: false, message: "Select an entrance exam and enter a section name." }, { status: 400 });
       }
+      const denied = await enforceCe("exam_manager", examId);
+      if (denied) return denied;
       const maxRows = await sql`
         SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id,
                COALESCE(MAX(section_order), 0)::int AS max_ord
@@ -285,6 +541,8 @@ export async function POST(req: NextRequest) {
     if (action === "add_questions") {
       const examId = Number(body.exam_local_id);
       if (!examId) return NextResponse.json({ ok: false, message: "Select a Common Entrance exam." }, { status: 400 });
+      const denied = await enforceCe("questions_only", examId);
+      if (denied) return denied;
       let secId = body.section_local_id ? Number(body.section_local_id) : null;
       if (!secId) {
         const sRows = await sql`
@@ -303,6 +561,8 @@ export async function POST(req: NextRequest) {
           const o3 = String(it.option3 || "").trim();
           const o4 = String(it.option4 || "").trim();
           const ans = resolveCanonicalAnswer(it.answer, o1, o2, o3, o4);
+          const diffRaw = String(it.difficulty || "medium").trim().toLowerCase();
+          const difficulty = ["easy", "medium", "hard"].includes(diffRaw) ? diffRaw : "medium";
           return {
             question: q,
             option1: o1,
@@ -315,6 +575,7 @@ export async function POST(req: NextRequest) {
             section_local_id: it.section_local_id ? Number(it.section_local_id) : secId,
             mandatory: Boolean(it.mandatory),
             points: Math.max(1, Math.min(20, Math.floor(Number(it.points || 1)))),
+            difficulty,
           };
         })
         .filter((x: any) => x.question && x.option1 && x.option2);
@@ -336,11 +597,11 @@ export async function POST(req: NextRequest) {
           INSERT INTO portal_ce_questions (
             school_id, local_id, exam_local_id, section_local_id, question,
             option1, option2, option3, option4, answer, explanation, image_data,
-            mandatory, points, display_order, created_online, updated_at
+            mandatory, points, difficulty, display_order, created_online, updated_at
           ) VALUES (
             ${session.schoolId}::uuid, ${nextId}, ${examId}, ${item.section_local_id}, ${item.question},
             ${item.option1}, ${item.option2}, ${item.option3}, ${item.option4}, ${item.answer},
-            ${item.explanation}, ${item.image_data}, ${item.mandatory}, ${item.points}, ${nextOrd}, TRUE, NOW()
+            ${item.explanation}, ${item.image_data}, ${item.mandatory}, ${item.points}, ${item.difficulty}, ${nextOrd}, TRUE, NOW()
           )
         `;
       }
@@ -351,8 +612,53 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, added: valid.length, message: `Added ${valid.length} entrance question(s).` });
     }
 
+    if (action === "edit_question") {
+      const qId = Number(body.question_local_id);
+      if (!qId) return NextResponse.json({ ok: false, message: "Invalid question ID." }, { status: 400 });
+      const qRows = await sql`
+        SELECT exam_local_id, option1, option2, option3, option4
+        FROM portal_ce_questions
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
+        LIMIT 1
+      `;
+      if (!qRows.length) return NextResponse.json({ ok: false, message: "Question not found." }, { status: 404 });
+      const examId = Number(qRows[0].exam_local_id);
+      const denied = await enforceCe("questions_only", examId);
+      if (denied) return denied;
+      const o1 = String(body.option1 ?? qRows[0].option1 ?? "").trim();
+      const o2 = String(body.option2 ?? qRows[0].option2 ?? "").trim();
+      const o3 = String(body.option3 ?? qRows[0].option3 ?? "").trim();
+      const o4 = String(body.option4 ?? qRows[0].option4 ?? "").trim();
+      const ans = body.answer !== undefined ? resolveCanonicalAnswer(body.answer, o1, o2, o3, o4) : null;
+      const diffRaw = body.difficulty !== undefined ? String(body.difficulty).trim().toLowerCase() : null;
+      const difficulty = diffRaw && ["easy", "medium", "hard"].includes(diffRaw) ? diffRaw : null;
+      await sql`
+        UPDATE portal_ce_questions
+        SET question = COALESCE(NULLIF(${String(body.question || "").trim()}, ''), question),
+            option1 = ${o1},
+            option2 = ${o2},
+            option3 = ${o3},
+            option4 = ${o4},
+            answer = COALESCE(${ans}, answer),
+            explanation = COALESCE(${body.explanation !== undefined ? String(body.explanation).trim() : null}, explanation),
+            difficulty = COALESCE(${difficulty}, difficulty),
+            created_online = TRUE,
+            updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
+      `;
+      return NextResponse.json({ ok: true, message: "Entrance question updated." });
+    }
+
     if (action === "delete_question") {
       const qId = Number(body.question_local_id);
+      const qRows = await sql`
+        SELECT exam_local_id FROM portal_ce_questions
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
+        LIMIT 1
+      `;
+      if (!qRows.length) return NextResponse.json({ ok: false, message: "Question not found." }, { status: 404 });
+      const denied = await enforceCe("questions_only", Number(qRows[0].exam_local_id));
+      if (denied) return denied;
       await sql`
         DELETE FROM portal_ce_questions
         WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
@@ -363,6 +669,8 @@ export async function POST(req: NextRequest) {
     if (action === "register_candidate") {
       const fullName = String(body.full_name || "").trim().slice(0, 120);
       const examId = body.exam_local_id ? Number(body.exam_local_id) : null;
+      const denied = await enforceCe("full_access", examId, !examId);
+      if (denied) return denied;
       if (fullName.length < 2) {
         return NextResponse.json({ ok: false, message: "Enter candidate full name." }, { status: 400 });
       }
@@ -398,6 +706,23 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (action === "delete_candidate") {
+      const candidateId = Number(body.candidate_local_id);
+      if (!candidateId) return NextResponse.json({ ok: false, message: "Invalid candidate ID." }, { status: 400 });
+      const cRows = await sql`
+        SELECT exam_local_id, full_name FROM portal_ce_students
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${candidateId}
+        LIMIT 1
+      `;
+      if (!cRows.length) return NextResponse.json({ ok: false, message: "Candidate not found." }, { status: 404 });
+      const eid = cRows[0].exam_local_id != null ? Number(cRows[0].exam_local_id) : null;
+      const denied = await enforceCe("full_access", eid, !eid);
+      if (denied) return denied;
+      await sql`DELETE FROM portal_ce_attempts WHERE school_id = ${session.schoolId}::uuid AND student_local_id = ${candidateId}`;
+      await sql`DELETE FROM portal_ce_students WHERE school_id = ${session.schoolId}::uuid AND local_id = ${candidateId}`;
+      return NextResponse.json({ ok: true, message: `Deleted candidate ${cRows[0].full_name}.` });
+    }
+
     if (action === "approve_candidates" || action === "reject_candidates") {
       const isApprove = action === "approve_candidates";
       const ids: string[] = Array.isArray(body.attempt_ids)
@@ -406,6 +731,11 @@ export async function POST(req: NextRequest) {
       const minPct = body.min_score_pct !== undefined && body.min_score_pct !== null ? Number(body.min_score_pct) : null;
       const examId = body.exam_local_id ? Number(body.exam_local_id) : null;
       const notes = String(body.admin_notes || "").trim().slice(0, 240);
+
+      if (!ids.length) {
+        const denied = await enforceCe("full_access", examId, !examId);
+        if (denied) return denied;
+      }
 
       const targetRows = ids.length
         ? await sql`
@@ -427,6 +757,12 @@ export async function POST(req: NextRequest) {
                 AND (${isApprove} AND ca.percentage >= ${minPct} OR NOT ${isApprove} AND ca.percentage < ${minPct})
             `
           : [];
+
+      // Verify full_access for every single target attempt's exam!
+      for (const r of targetRows as Record<string, any>[]) {
+        const denied = await enforceCe("full_access", Number(r.exam_local_id));
+        if (denied) return denied;
+      }
 
       let count = 0;
       for (const r of targetRows as Record<string, any>[]) {
@@ -478,6 +814,9 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "update_settings") {
+      const denied = await enforceCe("full_access", null, true);
+      if (denied) return denied;
+
       const title = String(body.portal_title || "Entrance Examination Portal").trim().slice(0, 140);
       const inst = String(body.institution_name || "CogniTara School").trim().slice(0, 140);
       const sess = String(body.admission_session || "2026/2027").trim().slice(0, 40);

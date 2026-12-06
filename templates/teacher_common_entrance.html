@@ -1,0 +1,152 @@
+{%- from '_ct_shell.html' import ico, ct_boot_script, teacher_shell_start, shell_end with context -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Common Entrance Workspace - CogniTara</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+  {{ ct_boot_script() }}
+</head>
+<body class="ct-app tc-studio">
+{{ teacher_shell_start(active='teacher_ce', crumb='Common Entrance') }}
+
+<div class="tc-page">
+  <header class="tc-head">
+    <div class="tc-head__txt">
+      <span class="tc-eyebrow">Delegated Admissions Workspace</span>
+      <h1>Common Entrance Studio</h1>
+      <p>Manage only the Common Entrance exams and capabilities granted to you by your school administrator.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      {% if has_global_exam_manager %}
+      <a href="/admin/ce_exam/create" class="tc-btn tc-btn--primary tc-btn--sm">{{ ico('i-plus', 'ct-ico--xs') }}Create CE Exam</a>
+      {% endif %}
+      {% if has_global_full_access %}
+      <a href="/admin/ce-settings" class="tc-btn tc-btn--secondary tc-btn--sm">{{ ico('i-settings', 'ct-ico--xs') }}Portal Settings</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <section class="tc-card" style="padding:16px 20px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <strong style="font-size:13px;color:var(--tc-ink-2)">Your Active Grants:</strong>
+      {% for g in grants %}
+      <span class="tc-pill tc-pill--ok">
+        {{ g.ce_exam_name or 'All Common Entrance Exams (Global)' }} ·
+        {% if g.permission_level == 'full_access' %}Full Access{% elif g.permission_level == 'exam_manager' %}Exam Manager{% else %}Questions Only{% endif %}
+      </span>
+      {% endfor %}
+    </div>
+    <span style="font-size:12px;color:var(--tc-ink-3)">{{ delegated_exams|length }} accessible exam(s)</span>
+  </section>
+
+  {% if delegated_exams %}
+  <div style="display:grid;gap:16px">
+    {% for ex in delegated_exams %}
+    <section class="tc-card">
+      <div class="tc-card__head">
+        <div class="tc-card__title">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h2>{{ ex.name }}</h2>
+            <span class="tc-pill {% if ex.active %}tc-pill--ok{% endif %}">{{ 'Active' if ex.active else 'Paused' }}</span>
+            <span class="tc-pill">
+              {% if ex.effective_tier == 'full_access' %}Full Access{% elif ex.effective_tier == 'exam_manager' %}Exam Manager{% else %}Questions Only{% endif %}
+            </span>
+          </div>
+          <p>Target Class: {{ ex.target_class }} · {{ ex.duration }} mins · Pass Mark {{ ex.passing_score }}% · {{ ex.question_count }} question(s)</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          {% if ex.effective_tier in ('exam_manager', 'full_access') %}
+          <a href="/admin/ce_exam/{{ ex.id }}/settings" class="tc-btn tc-btn--secondary tc-btn--sm">{{ ico('i-settings', 'ct-ico--xs') }}Exam Settings</a>
+          <a href="/admin/ce_analytics/{{ ex.id }}" class="tc-btn tc-btn--secondary tc-btn--sm">{{ ico('i-chart', 'ct-ico--xs') }}Analytics</a>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="tc-card__body" style="display:grid;gap:14px">
+        <div>
+          <strong style="font-size:12.5px;color:var(--tc-ink-2);display:block;margin-bottom:8px">Sections &amp; Question Banks</strong>
+          {% if ex.sections %}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px">
+            {% for sec in ex.sections %}
+            <div style="padding:12px 14px;border-radius:10px;border:1px solid var(--tc-line);background:var(--tc-surface-2);display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <div>
+                <strong style="font-size:13.5px;display:block">{{ sec.section_name }}</strong>
+                <span style="font-size:12px;color:var(--tc-ink-3)">{{ sec.question_count }} question(s)</span>
+              </div>
+              <div style="display:flex;gap:6px">
+                <a href="/admin/ce_section/{{ sec.id }}/questions" class="tc-btn tc-btn--primary tc-btn--sm">Questions</a>
+                <a href="/admin/ce_section/{{ sec.id }}/groups" class="tc-btn tc-btn--secondary tc-btn--sm">Groups</a>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p style="font-size:12.5px;color:var(--tc-ink-3);margin:0">No sections created yet.{% if ex.effective_tier in ('exam_manager', 'full_access') %} Open Exam Settings to add sections.{% endif %}</p>
+          {% endif %}
+        </div>
+
+        {% if ex.effective_tier == 'full_access' and ex.pending_attempts %}
+        <div style="border-top:1px solid var(--tc-line);padding-top:14px">
+          <strong style="font-size:12.5px;color:var(--tc-ink-2);display:block;margin-bottom:8px">Pending Applicant Approvals ({{ ex.pending_attempts|length }})</strong>
+          <div class="tc-table-wrap">
+            <table class="tc-table">
+              <thead>
+                <tr>
+                  <th>Applicant</th>
+                  <th class="is-center">Score</th>
+                  <th style="text-align:right">Decision</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for att in ex.pending_attempts %}
+                <tr id="ce-att-row-{{ att.attempt_id }}">
+                  <td><strong>{{ att.full_name }}</strong> <span class="tc-mono" style="font-size:11.5px;color:var(--tc-ink-3)">@{{ att.username }}</span></td>
+                  <td class="tc-mono is-center">{{ "%.1f"|format(att.percentage or 0) }}%</td>
+                  <td style="text-align:right">
+                    <div style="display:inline-flex;gap:6px">
+                      <button type="button" class="tc-btn tc-btn--primary tc-btn--sm" onclick="decideCeAttempt({{ att.attempt_id }}, 'approve')">Approve &amp; Enroll</button>
+                      <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" style="color:var(--tc-bad)" onclick="decideCeAttempt({{ att.attempt_id }}, 'reject')">Reject</button>
+                    </div>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="tc-card" style="padding:36px;text-align:center;color:var(--tc-ink-3)">
+    No Common Entrance exams are available under your current grants yet.
+  </div>
+  {% endif %}
+</div>
+
+<script>
+  const csrfToken = "{{ csrf_token() }}";
+  async function decideCeAttempt(attemptId, action) {
+    const url = action === "approve" ? "/admin/ce_approve/" + attemptId : "/admin/ce_reject/" + attemptId;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken, "X-Requested-With": "XMLHttpRequest" },
+      body: JSON.stringify({})
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) { CT.toast(d.error || d.message || "Action failed.", "bad"); return; }
+    CT.toast(d.message || "Updated.", "ok");
+    const row = document.getElementById("ce-att-row-" + attemptId);
+    if (row) row.remove();
+  }
+</script>
+
+{{ shell_end(role='teacher') }}
+</body>
+</html>

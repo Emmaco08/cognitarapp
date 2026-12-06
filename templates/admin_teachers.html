@@ -147,6 +147,12 @@
                     <a class="tc-btn tc-btn--secondary tc-btn--sm" href="{{ url_for('edit_teacher', teacher_id=teacher.id) }}">Edit</a>
                     <button
                       type="button"
+                      class="tc-btn tc-btn--secondary tc-btn--sm"
+                      onclick="openHandoverModal({{ teacher.id }}, {{ teacher.display_name|tojson|forceescape }}, {{ teacher.exams_count|int }})"
+                      title="Hand over all exams to another teacher"
+                    >Handover</button>
+                    <button
+                      type="button"
                       class="tc-btn tc-btn--ghost tc-btn--icon"
                       style="color:var(--tc-bad)"
                       onclick="deleteDirTeacher({{ teacher.id }}, {{ teacher.display_name|tojson|forceescape }}, {{ 'true' if teacher.class_teacher_of else 'false' }})"
@@ -169,6 +175,33 @@
           {% endif %}
         </div>
       </section>
+
+      <!-- Departing Teacher Handover Modal -->
+      <div id="handoverModal" style="display:none;position:fixed;inset:0;z-index:1200;background:rgba(15,15,18,.48);align-items:center;justify-content:center;padding:16px">
+        <div class="tc-card" style="max-width:460px;width:100%;padding:22px;display:grid;gap:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h3 style="margin:0;font-size:16px">Departing Teacher Handover</h3>
+            <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" onclick="closeHandoverModal()">Close</button>
+          </div>
+          <p id="handoverSummary" style="margin:0;font-size:13px;color:var(--tc-ink-2)"></p>
+          <div class="tc-field">
+            <label class="tc-label" for="handoverTargetTeacher">Transfer All Owned Exams To</label>
+            <select id="handoverTargetTeacher" class="tc-select">
+              {% for t in teachers %}
+              <option value="{{ t.id }}">{{ t.display_name }} (@{{ t.username }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--tc-ink-2)">
+            <input type="checkbox" id="handoverRevokeCe" checked>
+            Also revoke any delegated Common Entrance access for this teacher
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid var(--tc-line)">
+            <button type="button" class="tc-btn tc-btn--ghost" onclick="closeHandoverModal()">Cancel</button>
+            <button type="button" class="tc-btn tc-btn--primary" id="confirmHandoverBtn" onclick="executeTeacherHandover()">Transfer All Exams</button>
+          </div>
+        </div>
+      </div>
 
 {{ shell_end(role='admin') }}
 <script>
@@ -238,6 +271,47 @@
       CT.toast("Network error occurred", "bad");
     } finally {
       hideLoading();
+    }
+  }
+  var _handoverFromId = null;
+  function openHandoverModal(teacherId, teacherName, examsCount) {
+    _handoverFromId = teacherId;
+    document.getElementById("handoverSummary").textContent =
+      "Transfer all " + examsCount + " owned exam(s) from " + teacherName + " to another faculty member so classes continue uninterrupted.";
+    var sel = document.getElementById("handoverTargetTeacher");
+    if (sel) {
+      Array.from(sel.options).forEach(function (opt) { opt.disabled = Number(opt.value) === Number(teacherId); });
+      var firstOk = Array.from(sel.options).find(function (opt) { return !opt.disabled; });
+      if (firstOk) sel.value = firstOk.value;
+    }
+    document.getElementById("handoverModal").style.display = "flex";
+  }
+  function closeHandoverModal() {
+    var m = document.getElementById("handoverModal");
+    if (m) m.style.display = "none";
+    _handoverFromId = null;
+  }
+  async function executeTeacherHandover() {
+    if (!_handoverFromId) return;
+    var toId = Number((document.getElementById("handoverTargetTeacher") || {}).value || 0);
+    var revokeCe = Boolean((document.getElementById("handoverRevokeCe") || {}).checked);
+    if (!toId || toId === _handoverFromId) { CT.toast("Choose a different receiving teacher.", "bad"); return; }
+    var btn = document.getElementById("confirmHandoverBtn");
+    if (btn) btn.disabled = true;
+    try {
+      var res = await fetch("/admin/teachers/" + _handoverFromId + "/handover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": window.CSRF_TOKEN },
+        body: JSON.stringify({ to_teacher_id: toId, revoke_ce_grants: revokeCe })
+      });
+      var d = await res.json();
+      if (!res.ok || !d.ok) { CT.toast(d.error || "Handover failed.", "bad"); return; }
+      CT.toast(d.message || "Exams handed over cleanly.", "ok");
+      window.location.reload();
+    } catch (e) {
+      CT.toast("Network error during handover.", "bad");
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 </script>

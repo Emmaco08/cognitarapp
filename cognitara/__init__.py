@@ -377,6 +377,15 @@ def create_app(config_class=Config):
                         )
                     except Exception:
                         pass
+                teacher_has_ce_access = False
+                teacher_student_reg_mode = "disabled"
+                try:
+                    if row:
+                        rm = str(dict(row).get("teacher_student_registration_mode") or "disabled").strip().lower()
+                        if rm in ("disabled", "pending_approval", "direct_approve"):
+                            teacher_student_reg_mode = rm
+                except Exception:
+                    pass
                 if "teacher_id" in _sess:
                     try:
                         t_row = conn.execute(
@@ -386,12 +395,19 @@ def create_app(config_class=Config):
                         if t_row and str(t_row["class_teacher_of"] or "").strip():
                             is_class_teacher = True
                             teacher_form_class = str(t_row["class_teacher_of"]).strip()
+                        ce_cnt = conn.execute(
+                            "SELECT COUNT(*) FROM ce_teacher_permissions WHERE teacher_id = ? AND deleted_at IS NULL",
+                            (_sess["teacher_id"],),
+                        ).fetchone()
+                        teacher_has_ce_access = bool(ce_cnt and int(ce_cnt[0] or 0) > 0)
                     except Exception:
                         pass
             finally:
                 conn.close()
         except Exception:
             school_class_rows = []
+            teacher_has_ce_access = False
+            teacher_student_reg_mode = "disabled"
         if not school_classes:
             school_classes = [f"Grade {i}" for i in range(1, 13)]
             school_class_rows = [{"id": i, "name": f"Grade {i}", "level_category": "General", "display_order": i * 10} for i in range(1, 13)]
@@ -405,6 +421,8 @@ def create_app(config_class=Config):
             "admin_nav_counts": admin_nav_counts,
             "is_class_teacher": is_class_teacher,
             "teacher_form_class": teacher_form_class,
+            "teacher_has_ce_access": teacher_has_ce_access,
+            "teacher_student_reg_mode": teacher_student_reg_mode,
         }
 
     # Serve user-uploaded logos/photos from writable UPLOAD_FOLDER (path-traversal hardened)

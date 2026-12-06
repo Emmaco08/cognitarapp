@@ -25,7 +25,10 @@ from cognitara.database.connection import get_db_connection
 from cognitara.security.csrf_ratelimit import validate_csrf, get_csrf_token
 from cognitara.security.passwords import verify_and_upgrade_password
 from cognitara.security.permissions import (
-    is_admin, is_teacher, is_student, require_admin, require_teacher, require_student
+    is_admin, is_teacher, is_student, require_admin, require_teacher, require_student,
+    require_ce_access, has_ce_access, get_teacher_ce_grants, get_teacher_ce_permission,
+    list_ce_teacher_permissions, grant_ce_teacher_permission, revoke_ce_teacher_permission,
+    CE_TIER_RANK,
 )
 from cognitara.utils.helpers import (
     SafeMathEvaluator, sanitize_html, get_utc_now, log_action, compress_image
@@ -201,6 +204,8 @@ def admin_common_entrance():
         warning_summary = []
         total_warnings_count = 0
         most_warned = None
+    ce_permissions = list_ce_teacher_permissions(conn)
+    all_teachers = [dict(t) for t in conn.execute("SELECT id, username, full_name FROM teachers ORDER BY full_name ASC, username ASC").fetchall()]
     conn.close()
     
     import json
@@ -227,12 +232,14 @@ def admin_common_entrance():
                          warning_logs=warning_logs,
                          warning_summary=warning_summary,
                          total_warnings_count=total_warnings_count,
-                         most_warned=most_warned)
+                         most_warned=most_warned,
+                         ce_permissions=ce_permissions,
+                         all_teachers=all_teachers)
 
 
 @admin_ce_bp.route('/admin/ce_delete_all_warnings', methods=['POST'])
+@require_ce_access("full_access", require_global=True)
 def ce_delete_all_warnings():
-    if "admin_id" not in session: return {"error": "Unauthorized"}, 401
     conn = get_db_connection()
     conn.execute("DELETE FROM ce_warning_logs")
     conn.commit()
@@ -241,8 +248,8 @@ def ce_delete_all_warnings():
 
 
 @admin_ce_bp.route('/admin/ce_delete_student_warnings/<int:student_id>/<int:exam_id>', methods=['POST'])
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_delete_student_warnings(student_id, exam_id):
-    if "admin_id" not in session: return {"error": "Unauthorized"}, 401
     conn = get_db_connection()
     # Delete logs
     conn.execute("DELETE FROM ce_warning_logs WHERE student_id=? AND exam_id=?", (student_id, exam_id))
@@ -254,8 +261,8 @@ def ce_delete_student_warnings(student_id, exam_id):
 
 
 @admin_ce_bp.route('/admin/ce_delete_warning_log/<int:log_id>', methods=['POST'])
+@require_ce_access("exam_manager", require_global=True)
 def ce_delete_warning_log(log_id):
-    if "admin_id" not in session: return {"error": "Unauthorized"}, 401
     conn = get_db_connection()
     conn.execute("DELETE FROM ce_warning_logs WHERE id=?", (log_id,))
     conn.commit()
@@ -264,10 +271,8 @@ def ce_delete_warning_log(log_id):
 
 
 @admin_ce_bp.route("/admin/ce_get_students_by_status")
+@require_ce_access("full_access")
 def ce_get_students_by_status():
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     status_type = request.args.get("type", "all")
     conn = get_db_connection()
     
@@ -318,10 +323,8 @@ def ce_get_students_by_status():
 
 
 @admin_ce_bp.route("/admin/ce_reset_student_exam/<int:student_id>/<int:exam_id>", methods=["POST"])
+@require_ce_access("full_access", exam_param="exam_id")
 def ce_reset_student_exam(student_id, exam_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     # Get attempt ID
@@ -338,7 +341,7 @@ def ce_reset_student_exam(student_id, exam_id):
 
 @admin_ce_bp.route("/admin/ce_register_student", methods=["POST"])
 def admin_ce_register_student():
-    if "admin_id" not in session:
+    if "admin_id" not in session and "teacher_id" not in session:
         return {"error": "Unauthorized"}, 401
     
     exam_id = request.form.get("exam_id")
@@ -349,6 +352,21 @@ def admin_ce_register_student():
     phone = request.form.get("phone", "")
     
     conn = get_db_connection()
+
+    if "admin_id" not in session:
+        try:
+            target_eid = int(exam_id) if exam_id else None
+        except (TypeError, ValueError):
+            target_eid = None
+        if not has_ce_access(
+            conn,
+            session["teacher_id"],
+            "full_access",
+            ce_exam_id=target_eid,
+            require_global=(target_eid is None),
+        ):
+            conn.close()
+            return {"success": False, "error": "Insufficient Common Entrance permission to register candidates."}, 403
 
     try:
         ce_cfg = conn.execute("SELECT registration_open FROM ce_settings WHERE id=1").fetchone()
@@ -410,10 +428,8 @@ def check_ce_username():
 
 
 @admin_ce_bp.route("/admin/ce_approve_all_pending", methods=["POST"])
+@require_ce_access("full_access", require_global=True)
 def ce_approve_all_pending():
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     pending = conn.execute("""
@@ -445,11 +461,23 @@ def ce_approve_all_pending():
 
 @admin_ce_bp.route("/admin/ce_delete_student/<int:student_id>", methods=["POST"])
 def admin_ce_delete_student(student_id):
-    if "admin_id" not in session:
+    if "admin_id" not in session and "teacher_id" not in session:
         return {"error": "Unauthorized"}, 401
     
     conn = get_db_connection()
-    student = conn.execute("SELECT full_name FROM ce_students WHERE id=?", (student_id,)).fetchone()
+    student = conn.execute("SELECT full_name, exam_id FROM ce_students WHERE id=?", (student_id,)).fetchone()
+
+    if "admin_id" not in session:
+        target_eid = student["exam_id"] if student else None
+        if not has_ce_access(
+            conn,
+            session["teacher_id"],
+            "full_access",
+            ce_exam_id=target_eid,
+            require_global=(target_eid is None),
+        ):
+            conn.close()
+            return {"error": "Insufficient Common Entrance permission to delete this candidate."}, 403
     
     if student:
         conn.execute("DELETE FROM ce_attempt_questions WHERE attempt_id IN (SELECT id FROM ce_attempts WHERE student_id=?)", (student_id,))
@@ -464,10 +492,8 @@ def admin_ce_delete_student(student_id):
 
 
 @admin_ce_bp.route("/admin/ce_approve/<int:attempt_id>", methods=["POST"])
+@require_ce_access("full_access", attempt_param="attempt_id")
 def ce_approve(attempt_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     attempt = conn.execute("""
@@ -504,10 +530,8 @@ def ce_approve(attempt_id):
 
 
 @admin_ce_bp.route("/admin/ce_reject/<int:attempt_id>", methods=["POST"])
+@require_ce_access("full_access", attempt_param="attempt_id")
 def ce_reject(attempt_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     attempt = conn.execute("""
@@ -531,10 +555,8 @@ def ce_reject(attempt_id):
 
 
 @admin_ce_bp.route("/admin/ce_exam/<int:exam_id>/settings")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_exam_settings_page(exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     exam = conn.execute("SELECT * FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
     sections = conn.execute("SELECT * FROM ce_sections WHERE exam_id=? ORDER BY section_order", (exam_id,)).fetchall()
@@ -551,10 +573,8 @@ def ce_exam_settings_page(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_exam/<int:exam_id>", methods=["POST"])
+@require_ce_access("exam_manager", exam_param="exam_id")
 def update_ce_exam(exam_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     name = request.form.get("name")
@@ -589,17 +609,14 @@ def update_ce_exam(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_exam/create", methods=["GET"])
+@require_ce_access("exam_manager", require_global=True)
 def create_ce_exam_page():
-    if "admin_id" not in session:
-        return redirect("/")
     return render_template("ce_exam_settings.html", exam=None)
 
 
 @admin_ce_bp.route("/admin/ce_exam/create", methods=["POST"])
+@require_ce_access("exam_manager", require_global=True)
 def create_ce_exam_ajax():
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     ce_cfg = conn.execute("SELECT default_passing_score, anti_cheating_profile FROM ce_settings WHERE id=1").fetchone()
     cfg_pass = int(ce_cfg["default_passing_score"]) if (ce_cfg and ce_cfg["default_passing_score"]) else 50
@@ -634,10 +651,8 @@ def create_ce_exam_ajax():
 
 
 @admin_ce_bp.route("/admin/ce_exam/create", methods=["POST"])
+@require_ce_access("exam_manager", require_global=True)
 def create_ce_exam():
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     name = request.form.get("name")
@@ -660,10 +675,8 @@ def create_ce_exam():
 
 
 @admin_ce_bp.route("/admin/ce_exam/<int:exam_id>/sections", methods=["POST"])
+@require_ce_access("exam_manager", exam_param="exam_id")
 def add_ce_section(exam_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     section_name = request.form.get("section_name")
@@ -696,10 +709,8 @@ def add_ce_section(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_section/<int:section_id>/delete", methods=["POST"])
+@require_ce_access("exam_manager", section_param="section_id")
 def delete_ce_section(section_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     # Get section info for response
@@ -719,10 +730,8 @@ def delete_ce_section(section_id):
 
 
 @admin_ce_bp.route("/admin/ce_section/<int:section_id>/questions")
+@require_ce_access("questions_only", section_param="section_id")
 def ce_section_questions(section_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     section = conn.execute("SELECT * FROM ce_sections WHERE id=?", (section_id,)).fetchone()
     questions = conn.execute("SELECT * FROM ce_questions WHERE section_id=? ORDER BY display_order", (section_id,)).fetchall()
@@ -732,10 +741,8 @@ def ce_section_questions(section_id):
 
 
 @admin_ce_bp.route("/admin/ce_section/<int:section_id>/questions", methods=["POST"])
+@require_ce_access("questions_only", section_param="section_id")
 def add_ce_question(section_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     section = conn.execute("SELECT exam_id FROM ce_sections WHERE id=?", (section_id,)).fetchone()
     exam_id = section["exam_id"]
@@ -780,10 +787,8 @@ def add_ce_question(section_id):
 
 
 @admin_ce_bp.route("/admin/ce_question/<int:question_id>/edit", methods=["GET", "POST"])
+@require_ce_access("questions_only", question_param="question_id")
 def edit_ce_question(question_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     question = conn.execute("SELECT * FROM ce_questions WHERE id=?", (question_id,)).fetchone()
     
@@ -837,11 +842,9 @@ def edit_ce_question(question_id):
 
 
 @admin_ce_bp.route("/admin/ce_question/<int:question_id>/delete", methods=["GET", "POST"])
+@require_ce_access("questions_only", question_param="question_id")
 def delete_ce_question(question_id):
     is_ajax = request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest" or "application/json" in request.headers.get("Accept", "")
-    if "admin_id" not in session:
-        return ({"success": False, "error": "Unauthorized"}, 401) if is_ajax else redirect("/")
-
     conn = get_db_connection()
     question = conn.execute("SELECT section_id, image FROM ce_questions WHERE id=?", (question_id,)).fetchone()
     if not question:
@@ -867,10 +870,8 @@ def delete_ce_question(question_id):
 
 
 @admin_ce_bp.route("/admin/ce_question/<int:question_id>/remove_from_group")
+@require_ce_access("questions_only", question_param="question_id")
 def remove_question_from_group(question_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     question = conn.execute("SELECT section_id FROM ce_questions WHERE id=?", (question_id,)).fetchone()
     section_id = question["section_id"]
@@ -883,10 +884,8 @@ def remove_question_from_group(question_id):
 
 
 @admin_ce_bp.route("/admin/ce_section/<int:section_id>/groups")
+@require_ce_access("questions_only", section_param="section_id")
 def ce_section_groups(section_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     section = conn.execute("SELECT * FROM ce_sections WHERE id=?", (section_id,)).fetchone()
     groups = conn.execute("SELECT * FROM ce_question_groups WHERE section_id=? ORDER BY display_order", (section_id,)).fetchall()
@@ -903,10 +902,8 @@ def ce_section_groups(section_id):
 
 
 @admin_ce_bp.route("/admin/ce_section/<int:section_id>/groups", methods=["POST"])
+@require_ce_access("questions_only", section_param="section_id")
 def add_ce_group(section_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     section = conn.execute("SELECT exam_id FROM ce_sections WHERE id=?", (section_id,)).fetchone()
     exam_id = section["exam_id"]
@@ -937,10 +934,8 @@ def add_ce_group(section_id):
 
 
 @admin_ce_bp.route("/admin/ce_group/<int:group_id>/edit", methods=["GET", "POST"])
+@require_ce_access("questions_only", group_param="group_id")
 def edit_ce_group(group_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     group = conn.execute("SELECT * FROM ce_question_groups WHERE id=?", (group_id,)).fetchone()
     
@@ -978,10 +973,8 @@ def edit_ce_group(group_id):
 
 
 @admin_ce_bp.route("/admin/ce_group/<int:group_id>/delete")
+@require_ce_access("questions_only", group_param="group_id")
 def delete_ce_group(group_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     group = conn.execute("SELECT section_id, group_image FROM ce_question_groups WHERE id=?", (group_id,)).fetchone()
     section_id = group["section_id"]
@@ -999,10 +992,8 @@ def delete_ce_group(group_id):
 
 
 @admin_ce_bp.route("/admin/ce_group/<int:group_id>/add_question", methods=["POST"])
+@require_ce_access("questions_only", group_param="group_id")
 def add_question_to_group(group_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     group = conn.execute("SELECT * FROM ce_question_groups WHERE id=?", (group_id,)).fetchone()
     
@@ -1046,10 +1037,8 @@ def add_question_to_group(group_id):
 
 
 @admin_ce_bp.route("/admin/ce_exam/<int:exam_id>/toggle")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def toggle_ce_exam_status(exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     exam = conn.execute("SELECT active, name FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
     
@@ -1079,10 +1068,8 @@ def toggle_ce_exam_status(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_exam/<int:exam_id>/delete")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def delete_ce_exam(exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     exam = conn.execute("SELECT name FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
     
@@ -1113,10 +1100,8 @@ def delete_ce_exam(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_analytics/<int:exam_id>")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_analytics(exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     exam = conn.execute("SELECT * FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
@@ -1356,10 +1341,8 @@ def ce_analytics(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_student_analytics/<int:student_id>/<int:exam_id>")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_student_analytics(student_id, exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     # Get student info
@@ -1523,10 +1506,8 @@ def ce_student_analytics(student_id, exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_reset_all_students_exams", methods=["POST"])
+@require_ce_access("full_access", require_global=True)
 def ce_reset_all_students_exams():
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     conn.execute("DELETE FROM ce_attempt_questions")
     conn.execute("DELETE FROM ce_attempts")
@@ -1537,10 +1518,8 @@ def ce_reset_all_students_exams():
 
 
 @admin_ce_bp.route("/admin/ce_student_review/<int:student_id>/<int:exam_id>")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_student_review(student_id, exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     # Get student info
@@ -1669,10 +1648,8 @@ def ce_student_review(student_id, exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_student_approve/<int:student_id>/<int:exam_id>", methods=["POST"])
+@require_ce_access("full_access", exam_param="exam_id")
 def ce_student_approve(student_id, exam_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     # Get the attempt
@@ -1713,10 +1690,8 @@ def ce_student_approve(student_id, exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_student_reject/<int:student_id>/<int:exam_id>", methods=["POST"])
+@require_ce_access("full_access", exam_param="exam_id")
 def ce_student_reject(student_id, exam_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     # Get the attempt
@@ -1746,10 +1721,8 @@ def ce_student_reject(student_id, exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_active_exams")
+@require_ce_access("exam_manager")
 def admin_ce_active_exams():
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     # Get all in-progress attempts
@@ -1768,10 +1741,8 @@ def admin_ce_active_exams():
 
 
 @admin_ce_bp.route("/admin/ce_pause_exam/<int:attempt_id>", methods=["POST"])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def admin_ce_pause_exam(attempt_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("""
         SELECT a.*, e.duration FROM ce_attempts a
@@ -1791,10 +1762,8 @@ def admin_ce_pause_exam(attempt_id):
 
 
 @admin_ce_bp.route("/admin/ce_resume_exam/<int:attempt_id>", methods=["POST"])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def admin_ce_resume_exam(attempt_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("SELECT remaining_time FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
     rem = int(attempt['remaining_time'] or 0) if attempt else 0
@@ -1810,10 +1779,8 @@ def admin_ce_resume_exam(attempt_id):
 
 
 @admin_ce_bp.route("/admin/ce_approve_resume/<int:attempt_id>", methods=["POST"])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def admin_ce_approve_resume(attempt_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("SELECT * FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
     if not attempt:
@@ -1842,11 +1809,9 @@ def admin_ce_approve_resume(attempt_id):
 
 
 @admin_ce_bp.route('/admin/ce_approve_resume_request/<int:attempt_id>', methods=['POST'])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def ce_approve_resume_request(attempt_id):
     """Admin approves student to resume exam on new computer"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("SELECT remaining_time FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
     if not attempt:
@@ -1869,11 +1834,9 @@ def ce_approve_resume_request(attempt_id):
 
 
 @admin_ce_bp.route('/admin/ce_technical_support')
+@require_ce_access("exam_manager")
 def ce_technical_support():
    
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     # Get all active/in-progress attempts with resume requests
@@ -1892,11 +1855,9 @@ def ce_technical_support():
 
 
 @admin_ce_bp.route('/admin/ce_technical_support_count', methods=['GET'])
+@require_ce_access("exam_manager")
 def ce_technical_support_count():
     """Get count of pending resume requests for badge"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     count = conn.execute(
         "SELECT COUNT(*) as count FROM ce_attempts WHERE status='in_progress' AND resume_requested=1"
@@ -1907,11 +1868,9 @@ def ce_technical_support_count():
 
 
 @admin_ce_bp.route('/admin/ce_tech_pause/<int:attempt_id>', methods=['POST'])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def ce_tech_pause(attempt_id):
     """Admin pauses a student's exam"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("""
         SELECT a.*, e.duration FROM ce_attempts a
@@ -1932,11 +1891,9 @@ def ce_tech_pause(attempt_id):
 
 
 @admin_ce_bp.route('/admin/ce_tech_resume/<int:attempt_id>', methods=['POST'])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def ce_tech_resume(attempt_id):
     """Admin resumes a student's exam"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("SELECT remaining_time FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
     rem = int(attempt['remaining_time'] or 0) if attempt else 0
@@ -1953,11 +1910,9 @@ def ce_tech_resume(attempt_id):
 
 
 @admin_ce_bp.route('/admin/ce_add_time/<int:attempt_id>/<int:minutes>', methods=['POST'])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def ce_add_time(attempt_id, minutes):
     """Admin adds extra time to a student's exam"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("""
         SELECT a.*, e.duration FROM ce_attempts a
@@ -1982,11 +1937,9 @@ def ce_add_time(attempt_id, minutes):
 
 
 @admin_ce_bp.route('/admin/ce_subtract_time/<int:attempt_id>/<int:minutes>', methods=['POST'])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def ce_subtract_time(attempt_id, minutes):
     """Admin subtracts time from a student's exam"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     attempt = conn.execute("""
         SELECT a.*, e.duration FROM ce_attempts a
@@ -2011,14 +1964,12 @@ def ce_subtract_time(attempt_id, minutes):
 
 
 @admin_ce_bp.route('/admin/ce_force_submit/<int:attempt_id>', methods=['POST'])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def ce_force_submit(attempt_id):
     """
     Admin forces a student's exam to submit immediately.
     Grades the exam idempotently using saved progress.
     """
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-        
     conn = get_db_connection()
     attempt = conn.execute("SELECT * FROM ce_attempts WHERE id=?", (attempt_id,)).fetchone()
     if not attempt:
@@ -2033,11 +1984,9 @@ def ce_force_submit(attempt_id):
 
 
 @admin_ce_bp.route('/admin/ce_reset_warnings/<int:attempt_id>', methods=['POST'])
+@require_ce_access("exam_manager", attempt_param="attempt_id")
 def ce_reset_warnings(attempt_id):
     """Admin resets a student's warning count to 0 with mandatory audit logging"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     data = request.get_json(silent=True) or {}
     reason = data.get("reason", "Admin manual reset")
     from cognitara.services.violation_service import reset_warnings
@@ -2046,10 +1995,9 @@ def ce_reset_warnings(attempt_id):
 
 
 @admin_ce_bp.route('/admin/ce_pause_all_exams', methods=['POST'])
+@require_ce_access("full_access", require_global=True)
 def ce_pause_all_exams():
     """Admin pauses ALL active exams at once"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
     conn = get_db_connection()
     try:
         active = conn.execute("""
@@ -2075,10 +2023,9 @@ def ce_pause_all_exams():
 
 
 @admin_ce_bp.route('/admin/ce_force_submit_all', methods=['POST'])
+@require_ce_access("full_access", require_global=True)
 def ce_force_submit_all():
     """Admin force submits and grades ALL active exams at once"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
     conn = get_db_connection()
     try:
         active_attempts = conn.execute("SELECT id FROM ce_attempts WHERE status='in_progress'").fetchall()
@@ -2095,10 +2042,9 @@ def ce_force_submit_all():
 
 
 @admin_ce_bp.route('/admin/ce_resume_all_exams', methods=['POST'])
+@require_ce_access("full_access", require_global=True)
 def ce_resume_all_exams():
     """Admin resumes ALL paused active exams at once"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
     conn = get_db_connection()
     try:
         paused = conn.execute("SELECT id, remaining_time FROM ce_attempts WHERE status='in_progress' AND is_paused=1").fetchall()
@@ -2121,11 +2067,9 @@ def ce_resume_all_exams():
 
 
 @admin_ce_bp.route('/admin/ce_live_data')
+@require_ce_access("exam_manager")
 def ce_live_data():
     """Returns real-time data for the admin CE technical support dashboard to prevent full-page reloads"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-        
     from cognitara.services.session_service import sweep_disconnected_attempts
     conn = get_db_connection()
     try:
@@ -2198,10 +2142,8 @@ def ce_live_data():
 
 
 @admin_ce_bp.route("/admin/ce_question/<int:question_id>/data")
+@require_ce_access("questions_only", question_param="question_id")
 def ce_question_data(question_id):
-    if "admin_id" not in session:
-        return {"success": False, "error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     question = conn.execute("SELECT * FROM ce_questions WHERE id=?", (question_id,)).fetchone()
     conn.close()
@@ -2230,10 +2172,8 @@ def ce_question_data(question_id):
 
 
 @admin_ce_bp.route("/admin/ce_group_question/<int:question_id>/edit", methods=["GET", "POST"])
+@require_ce_access("questions_only", question_param="question_id")
 def edit_ce_group_question(question_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     question = conn.execute("SELECT * FROM ce_questions WHERE id=?", (question_id,)).fetchone()
     
@@ -2299,10 +2239,8 @@ def edit_ce_group_question(question_id):
 
 
 @admin_ce_bp.route("/admin/ce_section/<int:section_id>/update", methods=["POST"])
+@require_ce_access("exam_manager", section_param="section_id")
 def update_ce_section(section_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     section_name = request.form.get("section_name")
     questions_to_show = int(request.form.get("questions_to_show", 0))
@@ -2315,10 +2253,8 @@ def update_ce_section(section_id):
 
 
 @admin_ce_bp.route("/admin/ce_export/<int:exam_id>/csv")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_export_csv(exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     # Get all students with their scores
@@ -2365,10 +2301,8 @@ def ce_export_csv(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_export/<int:exam_id>/excel")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_export_excel(exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     # Get data
@@ -2468,11 +2402,9 @@ def ce_export_excel(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_section/<int:section_id>/toggle_active", methods=["POST"])
+@require_ce_access("exam_manager", section_param="section_id")
 def toggle_ce_section_active(section_id):
     """Toggle a CE exam section active/inactive"""
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     section = conn.execute("SELECT active, section_name FROM ce_sections WHERE id=?", (section_id,)).fetchone()
@@ -2495,10 +2427,8 @@ def toggle_ce_section_active(section_id):
 
 
 @admin_ce_bp.route("/admin/ce_export_student/<int:student_id>/<int:exam_id>/csv")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_export_student_csv(student_id, exam_id):
-    if "admin_id" not in session:
-        return redirect("/")
-    
     conn = get_db_connection()
     
     # Get student info
@@ -2544,10 +2474,8 @@ def ce_export_student_csv(student_id, exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_delete_all_students", methods=["POST"])
+@require_ce_access("full_access", require_global=True)
 def admin_ce_delete_all_students():
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     conn.execute("DELETE FROM ce_attempt_questions")
     conn.execute("DELETE FROM ce_attempts")
@@ -2559,10 +2487,8 @@ def admin_ce_delete_all_students():
 
 
 @admin_ce_bp.route("/admin/ce_get_student_stats/<int:student_id>/<int:exam_id>")
+@require_ce_access("exam_manager", exam_param="exam_id")
 def ce_get_student_stats(student_id, exam_id):
-    if "admin_id" not in session:
-        return {"error": "Unauthorized"}, 401
-    
     conn = get_db_connection()
     
     # Get exam details
@@ -2642,5 +2568,165 @@ def ce_get_student_stats(student_id, exam_id):
         "hasAttempt": True,
         "meetsPassing": student_percentage >= passing_score
     }
+
+
+# ---------------------------------------------------------------------------
+# Common Entrance Teacher Delegation Admin APIs & Teacher CE Workspace (v2.21)
+# ---------------------------------------------------------------------------
+
+@admin_ce_bp.route("/admin/ce_permissions", methods=["GET"])
+def admin_list_ce_permissions():
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    conn = get_db_connection()
+    try:
+        grants = list_ce_teacher_permissions(conn)
+        teachers = [
+            dict(r)
+            for r in conn.execute("SELECT id, username, full_name FROM teachers ORDER BY full_name ASC, username ASC").fetchall()
+        ]
+        ce_exams = [
+            dict(r)
+            for r in conn.execute("SELECT id, name, target_class, active FROM ce_exams ORDER BY id DESC").fetchall()
+        ]
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "permissions": grants, "teachers": teachers, "ce_exams": ce_exams}), 200
+
+
+@admin_ce_bp.route("/admin/ce_permissions/grant", methods=["POST"])
+def admin_grant_ce_permission():
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Admin privileges required to delegate Common Entrance access."}), 403 if "teacher_id" in session else 401
+    data = request.get_json(silent=True) or request.form
+    try:
+        teacher_id = int(data.get("teacher_id") or 0)
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "error": "Valid teacher_id is required."}), 400
+    raw_eid = data.get("ce_exam_id")
+    ce_exam_id = None
+    if raw_eid is not None and str(raw_eid).strip() not in ("", "all", "null", "None"):
+        try:
+            ce_exam_id = int(raw_eid)
+        except (ValueError, TypeError):
+            return jsonify({"ok": False, "error": "Invalid ce_exam_id."}), 400
+    level = str(data.get("permission_level") or "questions_only").strip().lower()
+
+    conn = get_db_connection()
+    try:
+        grant = grant_ce_teacher_permission(
+            conn,
+            teacher_id=teacher_id,
+            permission_level=level,
+            ce_exam_id=ce_exam_id,
+            granted_by=str(session.get("username") or "admin"),
+        )
+        scope_label = grant["ce_exam_name"] or "All CE Exams (Global)"
+        log_action(
+            "Admin",
+            session.get("username", "admin"),
+            f"Granted CE '{level}' access on {scope_label} to teacher {grant['teacher_name']}",
+            conn=conn,
+        )
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return jsonify({"ok": True, "permission": grant, "message": f"Granted {level} access to {grant['teacher_name']}."}), 200
+
+
+@admin_ce_bp.route("/admin/ce_permissions/<int:perm_id>/revoke", methods=["POST"])
+def admin_revoke_ce_permission(perm_id):
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Admin privileges required."}), 403 if "teacher_id" in session else 401
+    conn = get_db_connection()
+    try:
+        res = revoke_ce_teacher_permission(conn, permission_id=perm_id)
+        log_action(
+            "Admin",
+            session.get("username", "admin"),
+            f"Revoked CE teacher permission #{perm_id}",
+            conn=conn,
+        )
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 404
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return jsonify({"ok": True, **res, "message": "Common Entrance access revoked."}), 200
+
+
+@admin_ce_bp.route("/teacher/common-entrance")
+def teacher_common_entrance_workspace():
+    """Dedicated Common Entrance workspace for teachers with >= 1 active CE grant."""
+    if "teacher_id" not in session:
+        if "admin_id" in session:
+            return redirect("/admin/common-entrance")
+        return redirect("/")
+
+    tid = int(session["teacher_id"])
+    conn = get_db_connection()
+    try:
+        grants = get_teacher_ce_grants(conn, tid)
+        if not grants:
+            return "You do not have Common Entrance access assigned by your school administrator.", 403
+
+        has_global_exam_manager = CE_TIER_RANK.get(get_teacher_ce_permission(conn, tid, None) or "", 0) >= CE_TIER_RANK["exam_manager"]
+        has_global_full_access = CE_TIER_RANK.get(get_teacher_ce_permission(conn, tid, None) or "", 0) >= CE_TIER_RANK["full_access"]
+
+        all_ce_exams = conn.execute("SELECT * FROM ce_exams ORDER BY id DESC").fetchall()
+        delegated_exams = []
+        for ex in all_ce_exams:
+            eff_tier = get_teacher_ce_permission(conn, tid, int(ex["id"]))
+            if not eff_tier:
+                continue
+            d = dict(ex)
+            d["effective_tier"] = eff_tier
+            secs = conn.execute("SELECT * FROM ce_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC", (ex["id"],)).fetchall()
+            sec_list = []
+            total_q = 0
+            for s in secs:
+                sd = dict(s)
+                qc = int(conn.execute("SELECT COUNT(*) FROM ce_questions WHERE section_id = ?", (s["id"],)).fetchone()[0] or 0)
+                sd["question_count"] = qc
+                total_q += qc
+                sec_list.append(sd)
+            d["sections"] = sec_list
+            d["question_count"] = total_q
+            if eff_tier == "full_access":
+                pending = conn.execute(
+                    """
+                    SELECT a.id AS attempt_id, a.percentage, s.full_name, s.username
+                    FROM ce_attempts a
+                    JOIN ce_students s ON s.id = a.student_id
+                    WHERE a.exam_id = ? AND a.status = 'pending'
+                    ORDER BY a.completed_at DESC
+                    """,
+                    (ex["id"],),
+                ).fetchall()
+                d["pending_attempts"] = [dict(p) for p in pending]
+            else:
+                d["pending_attempts"] = []
+            delegated_exams.append(d)
+    finally:
+        conn.close()
+
+    return render_template(
+        "teacher_common_entrance.html",
+        grants=grants,
+        delegated_exams=delegated_exams,
+        has_global_exam_manager=has_global_exam_manager,
+        has_global_full_access=has_global_full_access,
+    )
+
 
 

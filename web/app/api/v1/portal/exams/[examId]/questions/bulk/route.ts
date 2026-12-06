@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requirePortalAccess } from "@/lib/portal-auth";
+import { getTeacherExamAccess, hasPortalExamRole, requirePortalAccess } from "@/lib/portal-auth";
 import {
   ensurePortalAuthoringSchema,
   resolveCanonicalAnswer,
@@ -20,8 +20,11 @@ async function verifyExamOwnership(schoolId: string, examLocalId: number, role: 
   `;
   if (!rows.length) return { ok: false as const, status: 404, message: "Exam not found." };
   const exam = rows[0] as Record<string, any>;
-  if (role === "teacher" && exam.teacher_local_id != null && Number(exam.teacher_local_id) !== localId) {
-    return { ok: false as const, status: 403, message: "You can only manage questions for your own exams." };
+  if (role === "teacher") {
+    const access = await getTeacherExamAccess(sql, schoolId, localId, examLocalId);
+    if (!hasPortalExamRole(access, "editor")) {
+      return { ok: false as const, status: 403, message: "You do not have editing permission for this examination." };
+    }
   }
   return { ok: true as const, exam };
 }

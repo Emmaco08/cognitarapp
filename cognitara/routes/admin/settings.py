@@ -654,11 +654,12 @@ def admin_batch_release_results():
 # COMMON ENTRANCE (CE) SETTINGS
 # ==========================================
 
+from cognitara.security.permissions import require_ce_access
+
 @admin_settings_bp.route("/admin/ce-settings", methods=["GET"])
+@require_ce_access("full_access", require_global=True)
 def admin_ce_settings():
     """Common Entrance Settings Dashboard"""
-    if "admin_id" not in session:
-        return redirect("/")
 
     conn = get_db_connection()
     ce_set = conn.execute("SELECT * FROM ce_settings WHERE id=1").fetchone()
@@ -680,10 +681,10 @@ def admin_ce_settings():
     )
 
 @admin_settings_bp.route("/admin/ce-settings/update", methods=["POST"])
+@admin_settings_bp.route("/admin/ce_settings/update", methods=["POST"])
+@require_ce_access("full_access", require_global=True)
 def admin_update_ce_settings():
     """Update Common Entrance admissions settings (Zero Crosstalk with School Settings)"""
-    if "admin_id" not in session:
-        return {"ok": False, "error": "Unauthorized"}, 401
 
     data = request.get_json(silent=True)
     if data is None:
