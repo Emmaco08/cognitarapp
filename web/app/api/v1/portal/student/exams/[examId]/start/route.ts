@@ -9,6 +9,12 @@ import {
   selectBalancedSectionItems,
 } from "@/lib/question-balancer";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
+import {
+  AssembledPaper,
+  assembleStandardizedPaper,
+  stripStandardizedPaperForStudent,
+} from "@/lib/standardized-exam-engine";
+import { triggerSilentBankSyncIfDue } from "@/lib/standardized-bank-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +64,197 @@ export async function POST(
       return NextResponse.json({ ok: false, message: "This exam is not currently active." }, { status: 404 });
     }
     const exam = examRows[0] as Record<string, any>;
+    const examBody = String(exam.exam_body || "").trim().toLowerCase();
+
+    // Standardized Exam Body branch (JAMB UTME, future WAEC / NECO / JUPEB / BECE)
+    if (examBody) {
+      triggerSilentBankSyncIfDue();
+      void recordPortalFeatureUsage({
+        schoolId: session.schoolId,
+        featureKey: "jamb_cbt_exam_room",
+        role: "student",
+        actorId: session.localId,
+        userAgent: req.headers.get("user-agent"),
+      });
+
+      const existingStdAttempts = await sql`
+        SELECT * FROM portal_attempts
+        WHERE school_id = ${session.schoolId}::uuid
+          AND student_local_id = ${session.localId}
+          AND exam_local_id = ${examLocalId}
+        LIMIT 1
+      `;
+      let attempt = existingStdAttempts[0] as Record<string, any> | undefined;
+
+      if (attempt?.submitted) {
+        return NextResponse.json({
+          ok: true,
+          already_submitted: true,
+          exam_body: examBody,
+          student: {
+            full_name: session.fullName,
+            username: session.username,
+            student_class: session.studentClass || "",
+          },
+          exam_name: String(exam.name),
+          result: {
+            attempt_id: String(attempt.id),
+            score: attempt.results_released ? Number(attempt.score || 0) : null,
+            total: attempt.results_released ? Number(attempt.total || 0) : null,
+            percentage: attempt.results_released ? Number(attempt.percentage || 0) : null,
+            grade_label: attempt.results_released ? String(attempt.grade_label || "") : null,
+            grade_remark: attempt.results_released ? String(attempt.grade_remark || "") : null,
+            results_released: Boolean(attempt.results_released),
+            jamb_result: attempt.results_released ? attempt.std_result_json || null : null,
+          },
+        });
+      }
+
+      const nowMs = Date.now();
+      const durationSec = Math.max(60, Number(exam.duration || 120) * 60);
+      const rawCfg = (exam.std_config_json && typeof exam.std_config_json === "object"
+        ? exam.std_config_json
+        : {}) as Record<string, any>;
+
+      let paper: AssembledPaper | null =
+        attempt?.std_paper_json && typeof attempt.std_paper_json === "object" && Array.isArray(attempt.std_paper_json.questions)
+          ? (attempt.std_paper_json as AssembledPaper)
+          : null;
+
+      if (!attempt || !paper || !paper.questions.length) {
+        if (
+          rawCfg._shared_paper &&
+          typeof rawCfg._shared_paper === "object" &&
+          Array.isArray(rawCfg._shared_paper.questions) &&
+          rawCfg._shared_paper.questions.length > 0
+        ) {
+          paper = rawCfg._shared_paper as AssembledPaper;
+        } else {
+          paper = await assembleStandardizedPaper(rawCfg);
+        }
+        if (!paper || !paper.questions.length) {
+          return NextResponse.json(
+            { ok: false, message: "No published JAMB questions are currently available for this exam configuration." },
+            { status: 400 }
+          );
+        }
+
+        const totalScale = Number(paper.score_scale || 400);
+        if (!attempt) {
+          const deadlineIso = new Date(nowMs + durationSec * 1000).toISOString();
+          const inserted = await sql`
+            INSERT INTO portal_attempts (
+              school_id, student_local_id, exam_local_id, total, status, submitted,
+              started_at, authoritative_deadline, remaining_time, warnings_count,
+              is_paused, force_submit, results_released, answers_json,
+              question_order_json, option_shuffle_json, std_paper_json,
+              origin, synced_to_desktop, updated_at
+            ) VALUES (
+              ${session.schoolId}::uuid,
+              ${session.localId},
+              ${examLocalId},
+              ${totalScale},
+              'in_progress',
+              FALSE,
+              NOW(),
+              ${deadlineIso}::timestamptz,
+              ${durationSec},
+              0,
+              FALSE,
+              FALSE,
+              ${String(exam.result_release_policy || "immediate") !== "withheld"},
+              '{}'::jsonb,
+              '[]'::jsonb,
+              '{}'::jsonb,
+              ${JSON.stringify(paper)}::jsonb,
+              'online',
+              FALSE,
+              NOW()
+            )
+            RETURNING *
+          `;
+          attempt = inserted[0] as Record<string, any>;
+        } else {
+          await sql`
+            UPDATE portal_attempts
+            SET std_paper_json = ${JSON.stringify(paper)}::jsonb,
+                total = ${totalScale},
+                updated_at = NOW()
+            WHERE id = ${attempt.id}::uuid AND school_id = ${session.schoolId}::uuid
+          `;
+        }
+      }
+
+      const deadlineMs = attempt.authoritative_deadline
+        ? new Date(attempt.authoritative_deadline).getTime()
+        : nowMs + durationSec * 1000;
+      const isPaused = Boolean(exam.is_paused_all || attempt.is_paused);
+      const remainingSec = isPaused
+        ? Math.max(0, Number(attempt.remaining_time || 0))
+        : Math.max(0, Math.floor((deadlineMs - nowMs) / 1000));
+
+      if (!isPaused && (remainingSec <= 0 || Boolean(attempt.force_submit))) {
+        const graded = await finalizePortalAttempt({
+          schoolId: session.schoolId,
+          attemptId: String(attempt.id),
+          autoSubmitted: true,
+        });
+        return NextResponse.json({
+          ok: true,
+          already_submitted: true,
+          time_expired: true,
+          exam_body: examBody,
+          student: {
+            full_name: session.fullName,
+            username: session.username,
+            student_class: session.studentClass || "",
+          },
+          exam_name: String(exam.name),
+          result: {
+            attempt_id: graded.attempt_id,
+            score: graded.results_released ? graded.score : null,
+            total: graded.results_released ? graded.total : null,
+            percentage: graded.results_released ? graded.percentage : null,
+            grade_label: graded.results_released ? graded.grade_label : null,
+            grade_remark: graded.results_released ? graded.grade_remark : null,
+            results_released: graded.results_released,
+            jamb_result: graded.results_released ? graded.jamb_result || null : null,
+          },
+        });
+      }
+
+      const studentPaper = stripStandardizedPaperForStudent(paper);
+      return NextResponse.json({
+        ok: true,
+        already_submitted: false,
+        exam_body: examBody,
+        student: {
+          full_name: session.fullName,
+          username: session.username,
+          student_class: session.studentClass || "",
+        },
+        attempt: {
+          id: String(attempt.id),
+          exam_local_id: examLocalId,
+          exam_name: String(exam.name),
+          exam_class: String(exam.exam_class || ""),
+          exam_body: examBody,
+          duration_minutes: Number(exam.duration || paper.duration_minutes || 120),
+          calculator_type: paper.allow_calculator ? "basic" : "none",
+          max_warnings: Number(exam.max_warnings || 5),
+          anti_cheating_profile: String(exam.anti_cheating_profile || "medium"),
+          warnings_count: Number(attempt.warnings_count || 0),
+          remaining_seconds: remainingSec,
+          authoritative_deadline: attempt.authoritative_deadline
+            ? new Date(attempt.authoritative_deadline).toISOString()
+            : new Date(nowMs + remainingSec * 1000).toISOString(),
+          is_paused: isPaused,
+          answers: attempt.answers_json && typeof attempt.answers_json === "object" ? attempt.answers_json : {},
+        },
+        std_paper: studentPaper,
+        questions: [],
+      });
+    }
 
     // Load all questions, sections, and passage groups in one parallel round-trip
     // Note: `difficulty` is strictly internal for balanced paper assembly and NEVER serialized to students.

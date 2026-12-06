@@ -803,6 +803,10 @@ def init_v221_governance_telemetry_schema(conn):
         ])
         _ensure_cols("questions", [
             ("difficulty", "TEXT NOT NULL DEFAULT 'medium'"),
+            ("bank_question_id", "TEXT NOT NULL DEFAULT ''"),
+            ("bank_section", "TEXT NOT NULL DEFAULT ''"),
+            ("bank_year", "INTEGER DEFAULT NULL"),
+            ("bank_image_path", "TEXT NOT NULL DEFAULT ''"),
         ])
         _ensure_cols("ce_questions", [
             ("difficulty", "TEXT NOT NULL DEFAULT 'medium'"),
@@ -813,6 +817,12 @@ def init_v221_governance_telemetry_schema(conn):
             ("difficulty_mix_medium", "INTEGER NOT NULL DEFAULT 50"),
             ("difficulty_mix_hard", "INTEGER NOT NULL DEFAULT 20"),
             ("subject_id", "INTEGER DEFAULT NULL"),
+            ("exam_body", "TEXT NOT NULL DEFAULT ''"),
+            ("std_config_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ])
+        _ensure_cols("scores", [
+            ("std_paper_json", "TEXT DEFAULT NULL"),
+            ("std_result_json", "TEXT DEFAULT NULL"),
         ])
         _ensure_cols("ce_exams", [
             ("difficulty_balance_mode", "TEXT NOT NULL DEFAULT 'balanced_auto'"),

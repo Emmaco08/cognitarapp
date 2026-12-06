@@ -1,6 +1,6 @@
 [package]
 name = "cognitara-updater"
-version = "2.21.0"
+version = "2.22.0"
 description = "CogniTara Studio zero-PowerShell native Win32 atomic delta & full update helper"
 authors = ["CogniTara Education Technologies"]
 license = "UNLICENSED"

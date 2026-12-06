@@ -15,6 +15,28 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.22.0",
+    date: "December 6, 2026",
+    title: "Authentic JAMB UTME CBT Suite & Extensible Standardized Exam Bank",
+    summary:
+      "CogniTara Studio v2.22.0 introduces a complete JAMB UTME Computer-Based Testing suite across both Offline Desktop Studio and the Online Cloud Portal, backed by a locally mirrored 33,444-question JAMB bank (15 subjects, 47 years from 1978 to 2025) with automatic silent background updates and an extensible exam-body architecture ready for WAEC, NECO, JUPEB, and BECE.",
+    newItems: [
+      "Authentic JAMB UTME CBT Examination Hall: Dedicated deep JAMB green and gold interface with the official JAMB crest, 4-subject top switching tabs, collapsible Comprehension and Cloze reading passages, KaTeX mathematics and diagram rendering, classic 8-key JAMB keyboard navigation (A-D, N, P, R, S, Y, Esc), built-in Basic 4-Function JAMB Calculator, and Submit Summary Modal. Regular school examinations remain completely unchanged.",
+      "Four Teacher JAMB Assignment Modes: Teachers can assign Full JAMB Mocks (60 Use of English + 3 x 40 electives = 180 questions, 120 minutes, /400 official scale), Subject-by-Subject drills (60 questions / 60 minutes for Use of English honoring the 8-section JAMB blueprint; 40 questions / 40 minutes for other subjects), Topic-by-Topic syllabus drills, or fully Custom UTME papers (1 to 4 subjects, custom counts, duration, year selection, English novel, and per-student vs shared paper).",
+      "Official 400-Point JAMB Result Notification Slip & Worked Explanations: Automatic per-subject normalization to /100 and official aggregate scaling to /400 with admission readiness remarks, printable slip, and filterable worked KaTeX explanations.",
+      "Mirrored Own-Database Architecture & Silent Incremental Sync: All 33,444+ published questions and reading passages are mirrored into CogniTara's own cloud Postgres and offline SQLite bank (cognitara_bank.db) so live examinations never depend on external servers, while silently pulling newly added questions in the background.",
+      "Secret Random-Year Backfill & Zero Student Leakage: When a specific past year or section has fewer questions than requested, CogniTara silently fills the exact gap with non-duplicate items and atomic reading passages from other years with zero year, backfill, or difficulty hints exposed to students.",
+    ],
+    improvedItems: [
+      "Full Copilot & Telemetry Parity: Teachers can inspect mirrored JAMB bank coverage, browse syllabus topics, and create JAMB CBT papers directly through Copilot with 30-minute HMAC Undo (while Administrator create attempts remain strictly read-only), and Usage Intelligence now tracks JAMB CBT Builder and Exam Room adoption.",
+      "Bidirectional v2.22 Cloud Sync: Standardized exam configs, frozen student JAMB papers, and official 400-point result slips sync seamlessly between Offline Desktop Studio and the Online Cloud Portal.",
+    ],
+    fixedItems: [
+      "Preserved Python runtime ABI (py311-v2) so existing CogniTara Studio installations receive v2.22.0 as a fast lightweight native delta update.",
+      "Hardened online-to-offline exam merge defaults for standardized exam configurations and removed stale timestamp inserts on portal exam sections.",
+    ],
+  },
+  {
     version: "v2.21.0",
     date: "December 6, 2026",
     title: "School Governance Suite, Fair Difficulty Engine & Automatic Usage Intelligence",

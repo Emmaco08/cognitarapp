@@ -1,0 +1,1644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{{ exam.name }} | JAMB UTME CBT</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/katex/katex.min.css') }}">
+  <style>
+    :root {
+      --jamb-green: #0b6b3a;
+      --jamb-green-dark: #074f2a;
+      --jamb-green-soft: #e9f5ee;
+      --jamb-green-border: #168049;
+      --jamb-gold: #d4a017;
+      --jamb-gold-bg: #fef9c3;
+      --jamb-red: #b91c1c;
+      --jamb-red-dark: #991b1b;
+      --jamb-blue: #1d4ed8;
+      --jamb-bg: #f3f6f4;
+      --jamb-surface: #ffffff;
+      --jamb-border: #d5dfd9;
+      --jamb-ink: #111827;
+      --jamb-muted: #4b5563;
+      --jamb-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --jamb-sans: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--jamb-bg);
+      color: var(--jamb-ink);
+      font-family: var(--jamb-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font-family: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--jamb-gold); outline-offset: 2px; }
+
+    /* ===== OFFICIAL JAMB HEADER ===== */
+    .jb-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: linear-gradient(180deg, var(--jamb-green) 0%, var(--jamb-green-dark) 100%);
+      color: #ffffff;
+      border-bottom: 3px solid var(--jamb-gold);
+      box-shadow: 0 2px 10px rgba(7, 79, 42, 0.22);
+    }
+    .jb-header__top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 18px;
+      flex-wrap: wrap;
+    }
+    .jb-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .jb-brand__logo {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      background: #ffffff;
+      padding: 3px;
+      border: 2px solid var(--jamb-gold);
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .jb-brand__titles { min-width: 0; }
+    .jb-brand__org {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      line-height: 1.15;
+    }
+    .jb-brand__sub {
+      font-size: 11.5px;
+      color: #d1fae5;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 420px;
+    }
+
+    .jb-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .jb-cand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: 8px;
+      padding: 5px 10px;
+    }
+    .jb-cand__avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #ffffff;
+      color: var(--jamb-green-dark);
+      font-weight: 800;
+      font-size: 12px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .jb-cand__meta { line-height: 1.2; }
+    .jb-cand__name { font-size: 12.5px; font-weight: 700; color: #fff; }
+    .jb-cand__id { font-size: 11px; color: #d1fae5; font-family: var(--jamb-mono); }
+
+    .jb-timer {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: #ffffff;
+      color: var(--jamb-green-dark);
+      border: 2px solid var(--jamb-gold);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-family: var(--jamb-mono);
+      font-size: 18px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      min-width: 116px;
+      justify-content: center;
+    }
+    .jb-timer.is-warn { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+    .jb-timer.is-danger { background: #fee2e2; color: #991b1b; border-color: #ef4444; animation: jbPulse 1s infinite; }
+    @keyframes jbPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
+
+    .jb-hdr-btn {
+      height: 38px;
+      padding: 0 13px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .jb-hdr-btn:hover { background: rgba(255, 255, 255, 0.24); }
+    .jb-hdr-btn--submit {
+      background: var(--jamb-red);
+      border-color: #fca5a5;
+      color: #ffffff;
+      padding: 0 16px;
+    }
+    .jb-hdr-btn--submit:hover { background: var(--jamb-red-dark); }
+
+    /* ===== SUBJECT TABS BAR ===== */
+    .jb-subj-bar {
+      background: #e7efe9;
+      border-bottom: 1px solid var(--jamb-border);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      overflow-x: auto;
+    }
+    .jb-subj-tabs {
+      display: flex;
+      align-items: stretch;
+      gap: 4px;
+      padding-top: 6px;
+    }
+    .jb-subj-tab {
+      border: 1px solid #bfd1c6;
+      border-bottom: none;
+      background: #f6faf7;
+      color: #1f2937;
+      padding: 9px 15px;
+      border-radius: 8px 8px 0 0;
+      font-size: 12.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .jb-subj-tab:hover { background: #ffffff; }
+    .jb-subj-tab.is-active {
+      background: var(--jamb-green);
+      color: #ffffff;
+      border-color: var(--jamb-green-dark);
+    }
+    .jb-subj-tab__cnt {
+      font-family: var(--jamb-mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: rgba(11, 107, 58, 0.12);
+      color: var(--jamb-green-dark);
+    }
+    .jb-subj-tab.is-active .jb-subj-tab__cnt {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+    .jb-save-pill {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--jamb-green-dark);
+      white-space: nowrap;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: #ffffff;
+      border: 1px solid var(--jamb-border);
+    }
+
+    /* ===== MAIN 2-COLUMN EXAM HALL ===== */
+    .jb-workspace {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 16px 18px 28px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .jb-card {
+      background: var(--jamb-surface);
+      border: 1px solid var(--jamb-border);
+      border-radius: 10px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    }
+
+    .jb-instr {
+      background: var(--jamb-green-soft);
+      border-bottom: 1px solid #c3e2cf;
+      padding: 10px 18px;
+      border-radius: 10px 10px 0 0;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .jb-instr__tag {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--jamb-green-dark);
+    }
+    .jb-instr__text {
+      font-size: 13px;
+      color: #1f2937;
+      margin: 2px 0 0;
+    }
+
+    .jb-passage {
+      margin: 14px 18px 0;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid var(--jamb-green);
+      border-radius: 8px;
+      background: #f8faf9;
+    }
+    .jb-passage__head {
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--jamb-green-dark);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .jb-passage__toggle {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #374151;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 5px;
+    }
+    .jb-passage__body {
+      padding: 12px 16px;
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: #111827;
+      white-space: pre-wrap;
+    }
+    .jb-passage.is-collapsed .jb-passage__body { display: none; }
+
+    .jb-q-head {
+      padding: 14px 18px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid #edf2ef;
+    }
+    .jb-q-num {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--jamb-green-dark);
+    }
+    .jb-q-sub {
+      font-size: 12px;
+      color: var(--jamb-muted);
+      margin-left: 8px;
+      font-weight: 600;
+    }
+    .jb-flag-btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #374151;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .jb-flag-btn.is-flagged {
+      background: #eff6ff;
+      border-color: var(--jamb-blue);
+      color: var(--jamb-blue);
+    }
+
+    .jb-q-body {
+      padding: 18px 20px 10px;
+      font-size: 16.5px;
+      line-height: 1.62;
+      color: #0f172a;
+      white-space: pre-wrap;
+    }
+    .jb-q-img-wrap {
+      padding: 4px 20px 12px;
+    }
+    .jb-q-img {
+      max-width: 100%;
+      max-height: 300px;
+      border: 1px solid var(--jamb-border);
+      border-radius: 8px;
+      background: #ffffff;
+      padding: 6px;
+      display: block;
+    }
+
+    /* ===== OPTIONS ===== */
+    .jb-options {
+      padding: 8px 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .jb-opt {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      padding: 12px 15px;
+      border: 1.5px solid #d1dbd5;
+      border-radius: 8px;
+      background: #ffffff;
+      color: #111827;
+      font-size: 15.5px;
+      line-height: 1.5;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .jb-opt:hover {
+      border-color: var(--jamb-green);
+      background: #f6fbf8;
+    }
+    .jb-opt.is-selected {
+      border-color: var(--jamb-green);
+      background: #e6f6ec;
+      box-shadow: inset 0 0 0 1px var(--jamb-green);
+    }
+    .jb-opt__key {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 2px solid #94a3b8;
+      background: #ffffff;
+      color: #1f2937;
+      font-family: var(--jamb-mono);
+      font-size: 13px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .jb-opt.is-selected .jb-opt__key {
+      background: var(--jamb-green);
+      border-color: var(--jamb-green-dark);
+      color: #ffffff;
+    }
+    .jb-opt__txt { flex: 1; padding-top: 2px; }
+
+    /* ===== BOTTOM NAV BAR ===== */
+    .jb-nav-bar {
+      padding: 14px 20px;
+      border-top: 1px solid #e5ece8;
+      background: #f9fbfa;
+      border-radius: 0 0 10px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .jb-nav-btns { display: flex; align-items: center; gap: 10px; }
+    .jb-btn {
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 7px;
+      font-size: 13.5px;
+      font-weight: 700;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #111827;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .jb-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .jb-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .jb-btn--primary {
+      background: var(--jamb-green);
+      border-color: var(--jamb-green-dark);
+      color: #ffffff;
+    }
+    .jb-btn--primary:hover:not(:disabled) { background: var(--jamb-green-dark); }
+    .jb-btn--danger {
+      background: var(--jamb-red);
+      border-color: var(--jamb-red-dark);
+      color: #ffffff;
+    }
+    .jb-btn--danger:hover:not(:disabled) { background: var(--jamb-red-dark); }
+
+    .jb-kbd-strip {
+      font-size: 11.5px;
+      color: var(--jamb-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .jb-kbd {
+      display: inline-block;
+      min-width: 20px;
+      text-align: center;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-family: var(--jamb-mono);
+      font-size: 11px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+
+    /* ===== RIGHT SIDEBAR PALETTE ===== */
+    .jb-side {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: sticky;
+      top: 126px;
+    }
+    .jb-side__head {
+      padding: 12px 14px;
+      border-bottom: 1px solid #e5ece8;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .jb-side__title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--jamb-green-dark);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .jb-side__stat {
+      font-family: var(--jamb-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #374151;
+    }
+    .jb-progress-bar {
+      height: 6px;
+      background: #e5ece8;
+      margin: 0 14px 10px;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .jb-progress-fill {
+      height: 100%;
+      background: var(--jamb-green);
+      transition: width 180ms ease;
+    }
+    .jb-palette {
+      padding: 4px 14px 14px;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 6px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .jb-qbtn {
+      height: 34px;
+      border-radius: 6px;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #1f2937;
+      font-family: var(--jamb-mono);
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      position: relative;
+    }
+    .jb-qbtn.is-answered {
+      background: #15803d;
+      border-color: #166534;
+      color: #ffffff;
+    }
+    .jb-qbtn.is-flagged {
+      border-color: var(--jamb-blue);
+      box-shadow: inset 0 0 0 1.5px var(--jamb-blue);
+    }
+    .jb-qbtn.is-current {
+      background: #d97706;
+      border-color: #92400e;
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.32);
+    }
+
+    .jb-legend {
+      padding: 10px 14px 12px;
+      border-top: 1px solid #e5ece8;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 11.5px;
+      color: #374151;
+    }
+    .jb-leg-item { display: flex; align-items: center; gap: 6px; }
+    .jb-dot { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #cbd5e1; display: inline-block; }
+    .jb-dot--ans { background: #15803d; border-color: #166534; }
+    .jb-dot--cur { background: #d97706; border-color: #92400e; }
+    .jb-dot--flg { background: #eff6ff; border: 2px solid var(--jamb-blue); }
+    .jb-dot--un { background: #ffffff; }
+
+    .jb-keys-card {
+      padding: 12px 14px;
+      font-size: 12px;
+    }
+    .jb-keys-card h4 {
+      margin: 0 0 8px;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--jamb-green-dark);
+    }
+    .jb-keys-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px 10px;
+      color: #374151;
+    }
+
+    /* ===== BASIC 4-FUNCTION JAMB CALCULATOR ===== */
+    .jb-calc {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      width: 264px;
+      background: #1f2937;
+      color: #ffffff;
+      border-radius: 12px;
+      border: 2px solid var(--jamb-gold);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.32);
+      z-index: 90;
+      display: none;
+      overflow: hidden;
+    }
+    .jb-calc.is-open { display: block; }
+    .jb-calc__head {
+      padding: 8px 12px;
+      background: var(--jamb-green-dark);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: move;
+      user-select: none;
+    }
+    .jb-calc__close {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      border: none;
+      border-radius: 5px;
+      width: 24px;
+      height: 24px;
+      font-weight: 800;
+    }
+    .jb-calc__disp {
+      background: #d8e5dc;
+      color: #0b2919;
+      font-family: var(--jamb-mono);
+      font-size: 24px;
+      font-weight: 800;
+      text-align: right;
+      padding: 12px;
+      margin: 10px;
+      border-radius: 6px;
+      overflow-x: auto;
+      min-height: 52px;
+    }
+    .jb-calc__keys {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding: 0 10px 12px;
+    }
+    .jb-calc__btn {
+      height: 40px;
+      border: none;
+      border-radius: 6px;
+      font-size: 15px;
+      font-weight: 700;
+      background: #374151;
+      color: #ffffff;
+    }
+    .jb-calc__btn:hover { background: #4b5563; }
+    .jb-calc__btn--op { background: #0b6b3a; }
+    .jb-calc__btn--op:hover { background: #07522b; }
+    .jb-calc__btn--eq { background: #d4a017; color: #111827; grid-column: span 2; }
+    .jb-calc__btn--clr { background: #b91c1c; }
+
+    /* ===== MODALS & RESULT SLIP ===== */
+    .jb-modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.62);
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .jb-modal-bg.is-open { display: flex; }
+    .jb-modal {
+      background: #ffffff;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 500px;
+      border: 1px solid var(--jamb-border);
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+    }
+    .jb-modal__head {
+      background: var(--jamb-green);
+      color: #ffffff;
+      padding: 14px 18px;
+      font-size: 15px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .jb-modal__body { padding: 18px; font-size: 14px; }
+    .jb-modal__foot {
+      padding: 12px 18px;
+      background: #f8faf9;
+      border-top: 1px solid #e5ece8;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    .jb-sum-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 6px;
+      font-size: 13.5px;
+    }
+    .jb-sum-table th, .jb-sum-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #e5ece8;
+      text-align: left;
+    }
+    .jb-sum-table th {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      color: var(--jamb-muted);
+      background: #f6faf7;
+    }
+
+    /* ===== OFFICIAL JAMB UTME RESULT SLIP ===== */
+    .jb-result-screen {
+      display: none;
+      max-width: 920px;
+      margin: 24px auto 48px;
+      padding: 0 16px;
+    }
+    .jb-result-screen.is-open { display: block; }
+    .jb-slip {
+      background: #ffffff;
+      border: 2px solid var(--jamb-green);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(7, 79, 42, 0.12);
+    }
+    .jb-slip__head {
+      background: linear-gradient(180deg, var(--jamb-green) 0%, var(--jamb-green-dark) 100%);
+      color: #ffffff;
+      padding: 18px 22px;
+      border-bottom: 4px solid var(--jamb-gold);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .jb-slip__score-hero {
+      padding: 22px;
+      background: #f4faf6;
+      border-bottom: 1px solid var(--jamb-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .jb-slip__big {
+      font-family: var(--jamb-mono);
+      font-size: 46px;
+      font-weight: 900;
+      color: var(--jamb-green-dark);
+      line-height: 1;
+    }
+    .jb-slip__max { font-size: 20px; color: var(--jamb-muted); font-weight: 700; }
+    .jb-review-card {
+      border: 1px solid var(--jamb-border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      background: #ffffff;
+    }
+    .jb-review-card.is-ok { border-left: 4px solid #15803d; }
+    .jb-review-card.is-bad { border-left: 4px solid #b91c1c; }
+    .jb-expl {
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: #f4faf6;
+      border: 1px solid #c3e2cf;
+      border-radius: 6px;
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+
+    .jb-toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #111827;
+      color: #ffffff;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 120;
+      display: none;
+    }
+    .jb-toast.is-show { display: block; }
+
+    @media (max-width: 960px) {
+      .jb-workspace { grid-template-columns: 1fr; }
+      .jb-side { position: static; }
+      .jb-palette { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    }
+    @media (max-width: 540px) {
+      .jb-header__top { padding: 8px 12px; }
+      .jb-brand__org { font-size: 11.5px; }
+      .jb-brand__sub { max-width: 210px; }
+      .jb-timer { font-size: 15px; padding: 5px 9px; min-width: 96px; }
+      .jb-workspace { padding: 10px 10px 24px; }
+      .jb-q-body { font-size: 15px; padding: 14px 14px 8px; }
+      .jb-options { padding: 6px 14px 14px; }
+      .jb-palette { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      .jb-kbd-strip { display: none; }
+    }
+    @media print {
+      .jb-header, .jb-subj-bar, .jb-workspace, .jb-calc, .jb-no-print { display: none !important; }
+      .jb-result-screen { display: block !important; margin: 0; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <!-- OFFICIAL JAMB CBT HEADER -->
+  <header class="jb-header" id="jbHeader">
+    <div class="jb-header__top">
+      <div class="jb-brand">
+        <img class="jb-brand__logo" src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB Official Crest">
+        <div class="jb-brand__titles">
+          <div class="jb-brand__org">Joint Admissions and Matriculation Board</div>
+          <div class="jb-brand__sub">Unified Tertiary Matriculation Examination (UTME) CBT · {{ exam.name }}</div>
+        </div>
+      </div>
+
+      <div class="jb-controls">
+        <div class="jb-cand">
+          <div class="jb-cand__avatar">{{ (student.full_name or student.username or 'C')[:2]|upper }}</div>
+          <div class="jb-cand__meta">
+            <div class="jb-cand__name">{{ student.full_name or student.username }}</div>
+            <div class="jb-cand__id">{{ student.username }} · {{ student.class or exam.class }}</div>
+          </div>
+        </div>
+
+        <div class="jb-timer" id="jbTimer" aria-live="polite">00:00:00</div>
+
+        {% if paper.allow_calculator %}
+        <button type="button" class="jb-hdr-btn" id="jbCalcToggle" title="Open JAMB Basic Calculator">Calculator</button>
+        {% endif %}
+        <button type="button" class="jb-hdr-btn jb-hdr-btn--submit" id="jbSubmitTopBtn">Submit (S)</button>
+      </div>
+    </div>
+
+    <!-- 4-SUBJECT SWITCHING TABS -->
+    <div class="jb-subj-bar">
+      <div class="jb-subj-tabs" id="jbSubjTabs" role="tablist"></div>
+      <span class="jb-save-pill" id="jbSaveState">Saved locally</span>
+    </div>
+  </header>
+
+  <!-- MAIN JAMB EXAM WORKSPACE -->
+  <main class="jb-workspace" id="jbWorkspace">
+    <section class="jb-card" aria-label="Active Examination Question">
+      <div class="jb-instr" id="jbInstrBar">
+        <div>
+          <div class="jb-instr__tag" id="jbSectionLabel">SECTION</div>
+          <p class="jb-instr__text" id="jbSectionInstr"></p>
+        </div>
+        <span style="font-size:12px;font-weight:700;color:#074f2a;" id="jbSubjBadge"></span>
+      </div>
+
+      <div class="jb-passage" id="jbPassageBox" style="display:none;">
+        <div class="jb-passage__head">
+          <span id="jbPassageTitle">Reading Passage</span>
+          <button type="button" class="jb-passage__toggle" id="jbPassageToggle">Hide Passage</button>
+        </div>
+        <div class="jb-passage__body" id="jbPassageBody"></div>
+      </div>
+
+      <div class="jb-q-head">
+        <div>
+          <span class="jb-q-num" id="jbQNum">Question 1 of 60</span>
+          <span class="jb-q-sub" id="jbGlobalCounter">Overall 1 / 180</span>
+        </div>
+        <button type="button" class="jb-flag-btn" id="jbFlagBtn">Flag for Review (R)</button>
+      </div>
+
+      <div class="jb-q-body" id="jbQBody"></div>
+      <div class="jb-q-img-wrap" id="jbQImgWrap" style="display:none;">
+        <img class="jb-q-img" id="jbQImg" alt="Question diagram">
+      </div>
+
+      <div class="jb-options" id="jbOptions"></div>
+
+      <div class="jb-nav-bar">
+        <div class="jb-nav-btns">
+          <button type="button" class="jb-btn" id="jbPrevBtn">Previous (P)</button>
+          <button type="button" class="jb-btn jb-btn--primary" id="jbNextBtn">Next (N)</button>
+        </div>
+        <div class="jb-kbd-strip">
+          <span><span class="jb-kbd">A</span>-<span class="jb-kbd">D</span> Select</span>
+          <span><span class="jb-kbd">N</span> Next</span>
+          <span><span class="jb-kbd">P</span> Prev</span>
+          <span><span class="jb-kbd">R</span> Review</span>
+          <span><span class="jb-kbd">S</span> Submit</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT SIDEBAR: QUESTION PALETTE & 8-KEY GUIDE -->
+    <aside class="jb-side" aria-label="Question Navigation Palette">
+      <div class="jb-card">
+        <div class="jb-side__head">
+          <span class="jb-side__title" id="jbPaletteTitle">Question Grid</span>
+          <span class="jb-side__stat" id="jbOverallStat">0 / 0</span>
+        </div>
+        <div class="jb-progress-bar">
+          <div class="jb-progress-fill" id="jbProgressFill" style="width:0%"></div>
+        </div>
+        <div class="jb-palette" id="jbPalette"></div>
+        <div class="jb-legend">
+          <div class="jb-leg-item"><span class="jb-dot jb-dot--ans"></span>Answered</div>
+          <div class="jb-leg-item"><span class="jb-dot jb-dot--cur"></span>Current</div>
+          <div class="jb-leg-item"><span class="jb-dot jb-dot--flg"></span>Flagged</div>
+          <div class="jb-leg-item"><span class="jb-dot jb-dot--un"></span>Unanswered</div>
+        </div>
+      </div>
+
+      <div class="jb-card jb-keys-card">
+        <h4>JAMB 8-Key Navigation</h4>
+        <div class="jb-keys-grid">
+          <div><span class="jb-kbd">A</span> <span class="jb-kbd">B</span> <span class="jb-kbd">C</span> <span class="jb-kbd">D</span> Answer</div>
+          <div><span class="jb-kbd">N</span> Next Q</div>
+          <div><span class="jb-kbd">P</span> Previous Q</div>
+          <div><span class="jb-kbd">R</span> Flag / Reverse</div>
+          <div><span class="jb-kbd">S</span> Submit Modal</div>
+          <div><span class="jb-kbd">Y</span> Confirm Submit</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- OFFICIAL JAMB UTME RESULT SLIP (POST-SUBMIT) -->
+  <section class="jb-result-screen" id="jbResultScreen" aria-label="JAMB UTME Result Slip">
+    <div class="jb-slip">
+      <div class="jb-slip__head">
+        <div class="jb-brand">
+          <img class="jb-brand__logo" src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB Crest">
+          <div>
+            <div class="jb-brand__org">JAMB UTME CBT Result Notification Slip</div>
+            <div class="jb-brand__sub">{{ exam.name }} · {{ student.full_name or student.username }} ({{ student.username }})</div>
+          </div>
+        </div>
+        <div class="jb-no-print" style="display:flex;gap:8px;">
+          <button type="button" class="jb-hdr-btn" onclick="window.print()">Print Slip</button>
+          <a href="/dashboard" class="jb-hdr-btn" style="text-decoration:none;">Back to Dashboard</a>
+        </div>
+      </div>
+      <div class="jb-slip__score-hero" id="jbResultHero"></div>
+      <div style="padding:18px 22px;">
+        <table class="jb-sum-table" id="jbResultTable">
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>Answered</th>
+              <th>Correct</th>
+              <th>UTME Score (/100)</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div id="jbReviewWrap" style="margin-top:20px;display:none;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <h3 style="margin:0;font-size:15px;color:#074f2a;">Question Review &amp; Worked Explanations</h3>
+            <button type="button" class="jb-btn" id="jbToggleReviewBtn">Show Explanations</button>
+          </div>
+          <div id="jbReviewList" style="display:none;"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AUTHENTIC JAMB BASIC 4-FUNCTION CALCULATOR -->
+  <div class="jb-calc" id="jbCalc" role="dialog" aria-label="JAMB Basic Calculator">
+    <div class="jb-calc__head" id="jbCalcDrag">
+      <span>JAMB Basic Calculator</span>
+      <button type="button" class="jb-calc__close" id="jbCalcClose" aria-label="Close calculator">&times;</button>
+    </div>
+    <div class="jb-calc__disp" id="jbCalcDisp">0</div>
+    <div class="jb-calc__keys">
+      <button type="button" class="jb-calc__btn jb-calc__btn--clr" data-ck="C">C</button>
+      <button type="button" class="jb-calc__btn" data-ck="CE">CE</button>
+      <button type="button" class="jb-calc__btn" data-ck="BS">&larr;</button>
+      <button type="button" class="jb-calc__btn jb-calc__btn--op" data-ck="/">&divide;</button>
+
+      <button type="button" class="jb-calc__btn" data-ck="7">7</button>
+      <button type="button" class="jb-calc__btn" data-ck="8">8</button>
+      <button type="button" class="jb-calc__btn" data-ck="9">9</button>
+      <button type="button" class="jb-calc__btn jb-calc__btn--op" data-ck="*">&times;</button>
+
+      <button type="button" class="jb-calc__btn" data-ck="4">4</button>
+      <button type="button" class="jb-calc__btn" data-ck="5">5</button>
+      <button type="button" class="jb-calc__btn" data-ck="6">6</button>
+      <button type="button" class="jb-calc__btn jb-calc__btn--op" data-ck="-">-</button>
+
+      <button type="button" class="jb-calc__btn" data-ck="1">1</button>
+      <button type="button" class="jb-calc__btn" data-ck="2">2</button>
+      <button type="button" class="jb-calc__btn" data-ck="3">3</button>
+      <button type="button" class="jb-calc__btn jb-calc__btn--op" data-ck="+">+</button>
+
+      <button type="button" class="jb-calc__btn" data-ck="SQRT">&radic;</button>
+      <button type="button" class="jb-calc__btn" data-ck="0">0</button>
+      <button type="button" class="jb-calc__btn" data-ck=".">.</button>
+      <button type="button" class="jb-calc__btn jb-calc__btn--op" data-ck="PCT">%</button>
+
+      <button type="button" class="jb-calc__btn" data-ck="SIGN">+/-</button>
+      <button type="button" class="jb-calc__btn jb-calc__btn--eq" data-ck="=">=</button>
+      <button type="button" class="jb-calc__btn" data-ck="CLOSE">Hide</button>
+    </div>
+  </div>
+
+  <!-- SUBMIT CONFIRMATION MODAL -->
+  <div class="jb-modal-bg" id="jbSubmitModal" role="dialog" aria-modal="true">
+    <div class="jb-modal">
+      <div class="jb-modal__head">
+        <span>Confirm JAMB UTME Submission</span>
+        <button type="button" class="jb-calc__close" id="jbCancelSubmitX">&times;</button>
+      </div>
+      <div class="jb-modal__body">
+        <p style="margin:0 0 10px;color:#374151;">Review your progress across all subjects before submitting. Press <strong>Y</strong> to submit now or <strong>R</strong> to return to the exam.</p>
+        <table class="jb-sum-table" id="jbSubmitSummary">
+          <thead><tr><th>Subject</th><th>Answered</th><th>Unanswered</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="jb-modal__foot">
+        <button type="button" class="jb-btn" id="jbCancelSubmitBtn">Return to Exam (R)</button>
+        <button type="button" class="jb-btn jb-btn--danger" id="jbConfirmSubmitBtn">Yes, Submit Exam (Y)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="jb-toast" id="jbToast" role="status" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='vendor/katex/katex.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='vendor/katex/contrib/auto-render.min.js') }}"></script>
+  <script>
+  (function () {
+    const PAPER = {{ paper | tojson }};
+    const ATTEMPT_ID = {{ attempt_id | tojson }};
+    const EXAM_ID = {{ exam.id | tojson }};
+    const SESSION_KEY = {{ session_key | tojson }};
+    const MAX_WARNINGS = {{ max_warnings | tojson }};
+    const ANTI_CHEAT_PROFILE = {{ anti_cheating_profile | tojson }};
+    const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const STORAGE_KEY = "ct_jamb_att_" + ATTEMPT_ID;
+
+    const QUESTIONS = Array.isArray(PAPER.questions) ? PAPER.questions : [];
+    const SUBJECTS = Array.isArray(PAPER.subjects) ? PAPER.subjects : [];
+
+    // Restore saved answers (merge server + localStorage)
+    let answers = Object.assign({}, {{ saved_answers | tojson }});
+    let flaggedSet = new Set({{ saved_flagged | tojson }});
+    try {
+      const localRaw = localStorage.getItem(STORAGE_KEY);
+      if (localRaw) {
+        const parsed = JSON.parse(localRaw);
+        if (parsed && parsed.answers) answers = Object.assign({}, parsed.answers, answers);
+        if (Array.isArray(parsed && parsed.flagged)) parsed.flagged.forEach((id) => flaggedSet.add(id));
+      }
+    } catch (_) {}
+
+    let currentIdx = Math.max(0, Math.min(QUESTIONS.length - 1, Number({{ initial_index | tojson }} || 0)));
+    let remainingSec = Math.max(0, Number({{ remaining_time | tojson }} || 0));
+    let warningCount = Number({{ warning_count | tojson }} || 0);
+    let submitted = false;
+    let submitting = false;
+    let submitModalOpen = false;
+    let lastWarnAt = 0;
+
+    // Group question indices per subject_id
+    const indicesBySubj = {};
+    SUBJECTS.forEach((s) => { indicesBySubj[s.subject_id] = []; });
+    QUESTIONS.forEach((q, idx) => {
+      if (!indicesBySubj[q.subject_id]) indicesBySubj[q.subject_id] = [];
+      indicesBySubj[q.subject_id].push(idx);
+    });
+
+    const elTabs = document.getElementById("jbSubjTabs");
+    const elTimer = document.getElementById("jbTimer");
+    const elSave = document.getElementById("jbSaveState");
+    const elSecLabel = document.getElementById("jbSectionLabel");
+    const elSecInstr = document.getElementById("jbSectionInstr");
+    const elSubjBadge = document.getElementById("jbSubjBadge");
+    const elPassBox = document.getElementById("jbPassageBox");
+    const elPassTitle = document.getElementById("jbPassageTitle");
+    const elPassBody = document.getElementById("jbPassageBody");
+    const elPassToggle = document.getElementById("jbPassageToggle");
+    const elQNum = document.getElementById("jbQNum");
+    const elGlobalCnt = document.getElementById("jbGlobalCounter");
+    const elFlagBtn = document.getElementById("jbFlagBtn");
+    const elQBody = document.getElementById("jbQBody");
+    const elQImgWrap = document.getElementById("jbQImgWrap");
+    const elQImg = document.getElementById("jbQImg");
+    const elOptions = document.getElementById("jbOptions");
+    const elPrevBtn = document.getElementById("jbPrevBtn");
+    const elNextBtn = document.getElementById("jbNextBtn");
+    const elPalette = document.getElementById("jbPalette");
+    const elPaletteTitle = document.getElementById("jbPaletteTitle");
+    const elOverallStat = document.getElementById("jbOverallStat");
+    const elProgressFill = document.getElementById("jbProgressFill");
+    const elSubmitModal = document.getElementById("jbSubmitModal");
+    const elToast = document.getElementById("jbToast");
+
+    function showToast(msg) {
+      elToast.textContent = msg;
+      elToast.classList.add("is-show");
+      setTimeout(() => { if (elToast.textContent === msg) elToast.classList.remove("is-show"); }, 3000);
+    }
+
+    function renderMathIn(el) {
+      if (typeof window.renderMathInElement === "function" && el) {
+        try {
+          window.renderMathInElement(el, {
+            delimiters: [
+              { left: "$$", right: "$$", display: true },
+              { left: "$", right: "$", display: false },
+              { left: "\\(", right: "\\)", display: false },
+              { left: "\\[", right: "\\]", display: true }
+            ],
+            throwOnError: false
+          });
+        } catch (_) {}
+      }
+    }
+
+    function persistLocal() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          answers: answers,
+          flagged: Array.from(flaggedSet),
+          current_index: currentIdx
+        }));
+      } catch (_) {}
+    }
+
+    function formatClock(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+    }
+
+    function updateTimerUI() {
+      elTimer.textContent = formatClock(remainingSec);
+      elTimer.classList.remove("is-warn", "is-danger");
+      if (remainingSec <= 300) elTimer.classList.add("is-danger");
+      else if (remainingSec <= 900) elTimer.classList.add("is-warn");
+    }
+
+    function renderTabs() {
+      const activeQ = QUESTIONS[currentIdx];
+      const activeSubjId = activeQ ? activeQ.subject_id : (SUBJECTS[0] && SUBJECTS[0].subject_id);
+      elTabs.innerHTML = "";
+      SUBJECTS.forEach((s) => {
+        const idxs = indicesBySubj[s.subject_id] || [];
+        let ansCnt = 0;
+        idxs.forEach((i) => { if (answers[QUESTIONS[i].question_id]) ansCnt++; });
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "jb-subj-tab" + (s.subject_id === activeSubjId ? " is-active" : "");
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", s.subject_id === activeSubjId ? "true" : "false");
+        btn.innerHTML = '<span>' + s.name + '</span><span class="jb-subj-tab__cnt">' + ansCnt + '/' + idxs.length + '</span>';
+        btn.addEventListener("click", () => {
+          if (idxs.length > 0) {
+            currentIdx = idxs[0];
+            renderAll();
+          }
+        });
+        elTabs.appendChild(btn);
+      });
+    }
+
+    function renderPalette() {
+      const activeQ = QUESTIONS[currentIdx];
+      if (!activeQ) return;
+      const idxs = indicesBySubj[activeQ.subject_id] || [];
+      elPaletteTitle.textContent = activeQ.subject_name;
+      const totalAns = Object.keys(answers).filter((k) => Boolean(answers[k])).length;
+      elOverallStat.textContent = totalAns + " / " + QUESTIONS.length + " answered";
+      elProgressFill.style.width = (QUESTIONS.length ? Math.round((totalAns / QUESTIONS.length) * 100) : 0) + "%";
+
+      elPalette.innerHTML = "";
+      idxs.forEach((gIdx) => {
+        const q = QUESTIONS[gIdx];
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "jb-qbtn";
+        if (answers[q.question_id]) b.classList.add("is-answered");
+        if (flaggedSet.has(q.question_id)) b.classList.add("is-flagged");
+        if (gIdx === currentIdx) b.classList.add("is-current");
+        b.textContent = String(q.subject_number);
+        b.addEventListener("click", () => {
+          currentIdx = gIdx;
+          renderAll();
+        });
+        elPalette.appendChild(b);
+      });
+    }
+
+    function renderQuestion() {
+      const q = QUESTIONS[currentIdx];
+      if (!q) return;
+      const subjIdxs = indicesBySubj[q.subject_id] || [];
+      elSecLabel.textContent = q.section_label || q.subject_name;
+      elSecInstr.textContent = q.section_instruction || "Choose the option that best answers the question.";
+      elSubjBadge.textContent = q.subject_name;
+      elQNum.textContent = "Question " + q.subject_number + " of " + subjIdxs.length;
+      elGlobalCnt.textContent = "Overall " + q.index + " / " + QUESTIONS.length;
+
+      if (q.passage && q.passage.body) {
+        elPassBox.style.display = "block";
+        elPassTitle.textContent = q.passage.title || "Reading Passage";
+        elPassBody.textContent = q.passage.body;
+        renderMathIn(elPassBody);
+      } else {
+        elPassBox.style.display = "none";
+      }
+
+      const isFlagged = flaggedSet.has(q.question_id);
+      elFlagBtn.classList.toggle("is-flagged", isFlagged);
+      elFlagBtn.textContent = isFlagged ? "Flagged for Review (R)" : "Flag for Review (R)";
+
+      elQBody.textContent = q.body || "";
+      renderMathIn(elQBody);
+
+      if (q.image_url) {
+        elQImgWrap.style.display = "block";
+        elQImg.src = q.image_url;
+        elQImg.onerror = () => { elQImgWrap.style.display = "none"; };
+      } else {
+        elQImgWrap.style.display = "none";
+        elQImg.removeAttribute("src");
+      }
+
+      const curAns = answers[q.question_id] || "";
+      elOptions.innerHTML = "";
+      (q.options || []).forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "jb-opt" + (curAns === opt.key ? " is-selected" : "");
+        btn.dataset.key = opt.key;
+        const kSpan = document.createElement("span");
+        kSpan.className = "jb-opt__key";
+        kSpan.textContent = opt.key;
+        const tSpan = document.createElement("span");
+        tSpan.className = "jb-opt__txt";
+        tSpan.textContent = opt.text;
+        btn.appendChild(kSpan);
+        btn.appendChild(tSpan);
+        btn.addEventListener("click", () => selectOption(opt.key));
+        elOptions.appendChild(btn);
+      });
+      renderMathIn(elOptions);
+
+      elPrevBtn.disabled = currentIdx <= 0;
+      elNextBtn.textContent = currentIdx >= QUESTIONS.length - 1 ? "Review & Submit (S)" : "Next (N)";
+    }
+
+    function renderAll() {
+      renderTabs();
+      renderQuestion();
+      renderPalette();
+      persistLocal();
+    }
+
+    async function saveToServer(qid, ans, flagged) {
+      elSave.textContent = "Saving...";
+      try {
+        const res = await fetch("/api/std-exam/save-answer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+          body: JSON.stringify({
+            attempt_id: ATTEMPT_ID,
+            question_id: qid,
+            answer: ans,
+            flagged: flagged,
+            current_index: currentIdx,
+            session_key: SESSION_KEY
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data.expired) {
+          submitExam("Time expired");
+          return;
+        }
+        if (data.is_paused) {
+          window.location.reload();
+          return;
+        }
+        if (typeof data.remaining_seconds === "number") remainingSec = data.remaining_seconds;
+        elSave.textContent = res.ok ? "Saved" : "Saved locally";
+      } catch (_) {
+        elSave.textContent = "Saved locally";
+      }
+    }
+
+    function selectOption(letter) {
+      if (submitted) return;
+      const q = QUESTIONS[currentIdx];
+      if (!q) return;
+      answers[q.question_id] = letter;
+      renderAll();
+      saveToServer(q.question_id, letter, undefined);
+    }
+
+    function toggleFlag() {
+      if (submitted) return;
+      const q = QUESTIONS[currentIdx];
+      if (!q) return;
+      const next = !flaggedSet.has(q.question_id);
+      if (next) flaggedSet.add(q.question_id);
+      else flaggedSet.delete(q.question_id);
+      renderAll();
+      saveToServer(q.question_id, answers[q.question_id] || "", next);
+    }
+
+    function goNext() {
+      if (currentIdx < QUESTIONS.length - 1) {
+        currentIdx += 1;
+        renderAll();
+      } else {
+        openSubmitModal();
+      }
+    }
+
+    function goPrev() {
+      if (currentIdx > 0) {
+        currentIdx -= 1;
+        renderAll();
+      }
+    }
+
+    function openSubmitModal() {
+      if (submitted) return;
+      const tbody = document.querySelector("#jbSubmitSummary tbody");
+      tbody.innerHTML = "";
+      let totAns = 0;
+      SUBJECTS.forEach((s) => {
+        const idxs = indicesBySubj[s.subject_id] || [];
+        let a = 0;
+        idxs.forEach((i) => { if (answers[QUESTIONS[i].question_id]) a++; });
+        totAns += a;
+        const tr = document.createElement("tr");
+        tr.innerHTML = "<td><strong>" + s.name + "</strong></td><td>" + a + " / " + idxs.length + "</td><td>" + (idxs.length - a) + "</td>";
+        tbody.appendChild(tr);
+      });
+      const trTot = document.createElement("tr");
+      trTot.style.fontWeight = "800";
+      trTot.innerHTML = "<td>Total</td><td>" + totAns + " / " + QUESTIONS.length + "</td><td>" + (QUESTIONS.length - totAns) + "</td>";
+      tbody.appendChild(trTot);
+      submitModalOpen = true;
+      elSubmitModal.classList.add("is-open");
+    }
+
+    function closeSubmitModal() {
+      submitModalOpen = false;
+      elSubmitModal.classList.remove("is-open");
+    }
+
+    async function submitExam(reason) {
+      if (submitted || submitting) return;
+      submitting = true;
+      closeSubmitModal();
+      showToast("Submitting JAMB UTME examination...");
+      try {
+        const res = await fetch("/api/std-exam/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+          body: JSON.stringify({
+            attempt_id: ATTEMPT_ID,
+            answers: answers,
+            warning_count: warningCount,
+            reason: reason || ""
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          submitting = false;
+          showToast(data.error || "Submission error. Retrying...");
+          return;
+        }
+        submitted = true;
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+        renderResultSlip(data);
+      } catch (_) {
+        submitting = false;
+        showToast("Network interruption. Please click Submit again.");
+      }
+    }
+
+    function renderResultSlip(data) {
+      elToast.classList.remove("is-show");
+      document.getElementById("jbHeader").style.display = "none";
+      document.getElementById("jbWorkspace").style.display = "none";
+      document.getElementById("jbCalc").classList.remove("is-open");
+      const screen = document.getElementById("jbResultScreen");
+      const hero = document.getElementById("jbResultHero");
+      const tbody = document.querySelector("#jbResultTable tbody");
+      screen.classList.add("is-open");
+
+      if (data.results_withheld) {
+        hero.innerHTML = '<div><h2 style="margin:0 0 6px;color:#074f2a;">Examination Submitted Successfully</h2><p style="margin:0;color:#374151;">' + (data.message || "Your JAMB CBT answers have been recorded.") + '</p></div>';
+        document.getElementById("jbResultTable").style.display = "none";
+        return;
+      }
+
+      const jr = data.jamb_result || {};
+      const agg = jr.jamb_aggregate != null ? jr.jamb_aggregate : data.score;
+      const maxS = jr.jamb_max_score != null ? jr.jamb_max_score : data.total;
+      const pct = jr.percentage != null ? jr.percentage : data.percentage;
+      const remark = jr.remark || "Completed";
+
+      hero.innerHTML =
+        '<div>' +
+          '<div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#0b6b3a;">Official Aggregate Score</div>' +
+          '<div class="jb-slip__big">' + agg + ' <span class="jb-slip__max">/ ' + maxS + '</span></div>' +
+          '<div style="margin-top:6px;font-size:14px;font-weight:700;color:#1f2937;">' + remark + ' (' + pct + '%)</div>' +
+        '</div>' +
+        '<div style="text-align:right;font-size:13px;color:#374151;">' +
+          '<div>Questions Answered: <strong>' + (jr.raw_answered || 0) + ' / ' + (jr.raw_total || QUESTIONS.length) + '</strong></div>' +
+          '<div>Total Correct: <strong>' + (jr.raw_correct || 0) + ' / ' + (jr.raw_total || QUESTIONS.length) + '</strong></div>' +
+        '</div>';
+
+      tbody.innerHTML = "";
+      (jr.subjects || []).forEach((s) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML =
+          '<td><strong>' + s.name + '</strong></td>' +
+          '<td>' + s.answered_count + ' / ' + s.total_questions + '</td>' +
+          '<td>' + s.correct_count + ' / ' + s.total_questions + '</td>' +
+          '<td><strong style="font-family:var(--jamb-mono);font-size:15px;color:#074f2a;">' + s.jamb_score + ' / 100</strong></td>';
+        tbody.appendChild(tr);
+      });
+
+      if (Array.isArray(jr.review) && jr.review.length > 0) {
+        const revWrap = document.getElementById("jbReviewWrap");
+        const revList = document.getElementById("jbReviewList");
+        const toggleBtn = document.getElementById("jbToggleReviewBtn");
+        revWrap.style.display = "block";
+        let built = false;
+        toggleBtn.addEventListener("click", () => {
+          const open = revList.style.display === "block";
+          revList.style.display = open ? "none" : "block";
+          toggleBtn.textContent = open ? "Show Explanations" : "Hide Explanations";
+          if (!built && !open) {
+            built = true;
+            jr.review.forEach((item) => {
+              const card = document.createElement("div");
+              card.className = "jb-review-card " + (item.is_correct ? "is-ok" : "is-bad");
+              const optMap = {};
+              (item.options || []).forEach((o) => { optMap[o.key] = o.text; });
+              const userTxt = item.user_answer ? (item.user_answer + ". " + (optMap[item.user_answer] || "")) : "Not answered";
+              const corrTxt = item.correct_answer + ". " + (optMap[item.correct_answer] || "");
+              card.innerHTML =
+                '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:#4b5563;margin-bottom:6px;">' +
+                  '<span>' + item.subject_name + ' · Q' + item.subject_number + '</span>' +
+                  '<span style="color:' + (item.is_correct ? '#15803d' : '#b91c1c') + ';">' + (item.is_correct ? 'Correct' : 'Incorrect') + '</span>' +
+                '</div>' +
+                '<div style="font-size:14.5px;margin-bottom:8px;white-space:pre-wrap;">' + escapeHtml(item.body) + '</div>' +
+                '<div style="font-size:13px;">Your Answer: <strong>' + escapeHtml(userTxt) + '</strong> &nbsp;|&nbsp; Correct Answer: <strong style="color:#15803d;">' + escapeHtml(corrTxt) + '</strong></div>' +
+                (item.explanation ? '<div class="jb-expl"><strong>Explanation:</strong> ' + escapeHtml(item.explanation) + '</div>' : '');
+              revList.appendChild(card);
+            });
+            renderMathIn(revList);
+          }
+        });
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // Passage collapse toggle
+    elPassToggle.addEventListener("click", () => {
+      const collapsed = elPassBox.classList.toggle("is-collapsed");
+      elPassToggle.textContent = collapsed ? "Show Passage" : "Hide Passage";
+    });
+
+    elPrevBtn.addEventListener("click", goPrev);
+    elNextBtn.addEventListener("click", goNext);
+    elFlagBtn.addEventListener("click", toggleFlag);
+    document.getElementById("jbSubmitTopBtn").addEventListener("click", openSubmitModal);
+    document.getElementById("jbCancelSubmitBtn").addEventListener("click", closeSubmitModal);
+    document.getElementById("jbCancelSubmitX").addEventListener("click", closeSubmitModal);
+    document.getElementById("jbConfirmSubmitBtn").addEventListener("click", () => submitExam("Candidate submitted"));
+
+    // ===== OFFICIAL JAMB 8-KEY KEYBOARD SHORTCUTS =====
+    document.addEventListener("keydown", (e) => {
+      if (submitted) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      const k = (e.key || "").toLowerCase();
+
+      if (submitModalOpen) {
+        if (k === "y") { e.preventDefault(); submitExam("Candidate submitted via keyboard"); }
+        else if (k === "r" || k === "escape") { e.preventDefault(); closeSubmitModal(); }
+        return;
+      }
+
+      if (k === "a" || k === "b" || k === "c" || k === "d") {
+        e.preventDefault();
+        selectOption(k.toUpperCase());
+      } else if (k === "n" || k === "arrowright") {
+        e.preventDefault();
+        goNext();
+      } else if (k === "p" || k === "arrowleft") {
+        e.preventDefault();
+        goPrev();
+      } else if (k === "r") {
+        e.preventDefault();
+        toggleFlag();
+      } else if (k === "s") {
+        e.preventDefault();
+        openSubmitModal();
+      }
+    });
+
+    // ===== BASIC 4-FUNCTION JAMB CALCULATOR =====
+    const calcBox = document.getElementById("jbCalc");
+    const calcDisp = document.getElementById("jbCalcDisp");
+    const calcToggleBtn = document.getElementById("jbCalcToggle");
+    let calcCur = "0", calcPrev = null, calcOp = null, calcReset = false;
+
+    function updateCalc(v) { calcDisp.textContent = String(v).slice(0, 14); }
+    function computeCalc(a, b, op) {
+      if (op === "+") return a + b;
+      if (op === "-") return a - b;
+      if (op === "*") return a * b;
+      if (op === "/") return b === 0 ? 0 : a / b;
+      return b;
+    }
+    if (calcToggleBtn) {
+      calcToggleBtn.addEventListener("click", () => calcBox.classList.toggle("is-open"));
+    }
+    document.getElementById("jbCalcClose").addEventListener("click", () => calcBox.classList.remove("is-open"));
+    calcBox.querySelectorAll("[data-ck]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ck = btn.dataset.ck;
+        if (ck === "CLOSE") { calcBox.classList.remove("is-open"); return; }
+        if (ck === "C") { calcCur = "0"; calcPrev = null; calcOp = null; calcReset = false; updateCalc(calcCur); return; }
+        if (ck === "CE") { calcCur = "0"; updateCalc(calcCur); return; }
+        if (ck === "BS") { calcCur = calcCur.length > 1 ? calcCur.slice(0, -1) : "0"; updateCalc(calcCur); return; }
+        if (ck === "SIGN") { calcCur = String(-parseFloat(calcCur || "0")); updateCalc(calcCur); return; }
+        if (ck === "SQRT") { const n = parseFloat(calcCur || "0"); calcCur = n < 0 ? "0" : String(Number(Math.sqrt(n).toFixed(8))); calcReset = true; updateCalc(calcCur); return; }
+        if (ck === "PCT") { calcCur = String(Number((parseFloat(calcCur || "0") / 100).toFixed(8))); updateCalc(calcCur); return; }
+        if (["+", "-", "*", "/"].includes(ck)) {
+          if (calcOp && calcPrev !== null && !calcReset) {
+            calcCur = String(Number(computeCalc(calcPrev, parseFloat(calcCur || "0"), calcOp).toFixed(8)));
+            updateCalc(calcCur);
+          }
+          calcPrev = parseFloat(calcCur || "0");
+          calcOp = ck;
+          calcReset = true;
+          return;
+        }
+        if (ck === "=") {
+          if (calcOp && calcPrev !== null) {
+            calcCur = String(Number(computeCalc(calcPrev, parseFloat(calcCur || "0"), calcOp).toFixed(8)));
+            calcPrev = null; calcOp = null; calcReset = true;
+            updateCalc(calcCur);
+          }
+          return;
+        }
+        if (ck === ".") {
+          if (calcReset) { calcCur = "0."; calcReset = false; }
+          else if (!calcCur.includes(".")) calcCur += ".";
+          updateCalc(calcCur);
+          return;
+        }
+        if (/^\d$/.test(ck)) {
+          if (calcReset || calcCur === "0") { calcCur = ck; calcReset = false; }
+          else if (calcCur.length < 12) calcCur += ck;
+          updateCalc(calcCur);
+        }
+      });
+    });
+
+    // ===== COUNTDOWN TIMER & HEARTBEAT =====
+    updateTimerUI();
+    setInterval(() => {
+      if (submitted) return;
+      remainingSec = Math.max(0, remainingSec - 1);
+      updateTimerUI();
+      if (remainingSec <= 0) submitExam("Time expired");
+    }, 1000);
+
+    setInterval(async () => {
+      if (submitted) return;
+      try {
+        const res = await fetch("/exam_heartbeat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+          body: JSON.stringify({ attempt_id: ATTEMPT_ID, session_key: SESSION_KEY })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data.is_paused) window.location.reload();
+        if (data.force_submit || data.expired) submitExam("Exam ended by invigilator");
+        if (typeof data.remaining_time === "number") remainingSec = data.remaining_time;
+      } catch (_) {}
+    }, 12000);
+
+    // ===== ANTI-CHEATING TAB VISIBILITY GUARD =====
+    if (ANTI_CHEAT_PROFILE !== "relaxed") {
+      document.addEventListener("visibilitychange", async () => {
+        if (submitted || !document.hidden) return;
+        const now = Date.now();
+        if (now - lastWarnAt < 3500) return;
+        lastWarnAt = now;
+        warningCount += 1;
+        showToast("Focus warning " + warningCount + " of " + MAX_WARNINGS + ": Stay inside the JAMB CBT window.");
+        try {
+          await fetch("/log_warning", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+            body: JSON.stringify({ attempt_id: ATTEMPT_ID, exam_id: EXAM_ID, reason: "Tab switched during JAMB CBT" })
+          });
+        } catch (_) {}
+        if (warningCount >= MAX_WARNINGS) submitExam("Maximum tab warnings reached");
+      });
+    }
+
+    renderAll();
+  })();
+  </script>
+</body>
+</html>

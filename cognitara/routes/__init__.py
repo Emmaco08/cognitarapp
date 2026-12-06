@@ -14,6 +14,7 @@ from cognitara.routes.admin.settings import admin_settings_bp
 from cognitara.routes.preview import preview_bp
 from cognitara.routes.internal_desktop import internal_desktop_bp
 from cognitara.routes.copilot import copilot_bp
+from cognitara.routes.standardized import standardized_bp
 
 ALL_BLUEPRINTS = [
     home_bp,
@@ -32,4 +33,5 @@ ALL_BLUEPRINTS = [
     preview_bp,
     internal_desktop_bp,
     copilot_bp,
+    standardized_bp,
 ]

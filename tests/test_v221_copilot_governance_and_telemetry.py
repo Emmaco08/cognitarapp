@@ -296,10 +296,12 @@ def test_admin_copilot_student_reg_mode_collaborators_subjects_and_usage_insight
     assert s_seed["added"] >= 15
 
     # 4. get_usage_insights_report (Admin-only, zero banned dashes)
+    from cognitara.services.usage_telemetry import FEATURE_CATALOG
+
     report = run_read_tool(conn, admin, "get_usage_insights_report", {"window_days": 30})
     assert report["ok"] is True
     assert report["used_features_count"] >= 3
-    assert report["total_features_count"] == 34
+    assert report["total_features_count"] == len(FEATURE_CATALOG)
     assert isinstance(report["unused_features"], list)
     assert isinstance(report["recommendations"], list)
     combined_rec = " ".join(str(x) for x in report["recommendations"])

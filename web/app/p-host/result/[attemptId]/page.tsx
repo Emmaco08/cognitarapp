@@ -4,8 +4,14 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { CT_ICONS_URL, CtIco, CtThemeToggle } from "@/components/portal/CtIco";
+import { JambResultData, JambResultSlip } from "@/components/portal/JambResultSlip";
 
 interface ScoreReportData {
+  student?: {
+    full_name: string;
+    username: string;
+    student_class: string;
+  };
   school: {
     school_name: string;
     current_term: string;
@@ -14,12 +20,14 @@ interface ScoreReportData {
   result: {
     attempt_id: string;
     exam_name: string;
+    exam_body?: string;
     results_released: boolean;
     score: number | null;
     total: number | null;
     percentage: number | null;
     grade_label: string | null;
     grade_remark: string | null;
+    jamb_result?: JambResultData | null;
   };
 }
 
@@ -67,7 +75,7 @@ export default function StudentResultSlipPage() {
   }, [attemptId, router]);
 
   useEffect(() => {
-    if (!data || paused) return;
+    if (!data || paused || data.result?.exam_body) return;
     const id = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -80,6 +88,20 @@ export default function StudentResultSlipPage() {
     }, 1000);
     return () => clearInterval(id);
   }, [data, paused, router]);
+
+  if (!loading && data && data.result?.exam_body) {
+    return (
+      <JambResultSlip
+        examName={data.result.exam_name}
+        studentName={data.student?.full_name || data.student?.username || "Candidate"}
+        studentUsername={data.student?.username}
+        studentClass={data.student?.student_class}
+        schoolName={data.school?.school_name}
+        result={data.result.jamb_result || null}
+        resultsReleased={data.result.results_released}
+      />
+    );
+  }
 
   const pct = data?.result.results_released ? Math.round(Number(data.result.percentage || 0)) : 0;
   const grade =

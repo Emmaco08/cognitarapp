@@ -62,6 +62,7 @@ export async function POST(
           grade_label: att.results_released ? String(att.grade_label || "") : null,
           grade_remark: att.results_released ? String(att.grade_remark || "") : null,
           results_released: Boolean(att.results_released),
+          jamb_result: att.results_released ? att.std_result_json || null : null,
         },
       });
     }
@@ -121,6 +122,7 @@ export async function POST(
           grade_label: graded.results_released ? graded.grade_label : null,
           grade_remark: graded.results_released ? graded.grade_remark : null,
           results_released: graded.results_released,
+          jamb_result: graded.results_released ? graded.jamb_result || null : null,
         },
       });
     }

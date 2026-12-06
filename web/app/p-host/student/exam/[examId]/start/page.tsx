@@ -12,6 +12,12 @@ interface ExamBrief {
   duration: number;
   question_count: number;
   attempt_status: string;
+  exam_body?: string;
+  std_summary?: {
+    mode: string;
+    score_scale: number;
+    subjects: Array<{ name: string; code: string; count: number }>;
+  } | null;
 }
 
 export default function StudentExamStartPage() {
@@ -58,6 +64,8 @@ export default function StudentExamStartPage() {
     };
   }, [examId, router]);
 
+  const isJamb = Boolean(exam?.exam_body && exam.exam_body.toLowerCase() === "jamb");
+
   return (
     <div className="st-body">
       <div className="st-grain" aria-hidden="true" />
@@ -96,15 +104,55 @@ export default function StudentExamStartPage() {
               </div>
             </section>
           ) : (
-            <section className="sc-min-card" aria-label="Exam start">
+            <section
+              className="sc-min-card"
+              aria-label="Exam start"
+              style={isJamb ? { borderTop: "4px solid #0b6b3a" } : undefined}
+            >
               <div className="sc-min-card__emblem" aria-hidden="true">
-                <div className="sc-min-card__core">
-                  <svg viewBox="0 0 24 24">
-                    <path d="M12 3l7.5 3.2v5.3c0 4.8-3.2 8.2-7.5 9.8-4.3-1.6-7.5-5-7.5-9.8V6.2L12 3z" />
-                    <path d="M9 12.2l2.1 2.1L15.4 10" />
-                  </svg>
-                </div>
+                {isJamb ? (
+                  <img
+                    src="/img/exam-bodies/jamb-logo.png"
+                    alt="JAMB Official Crest"
+                    style={{
+                      width: 68,
+                      height: 68,
+                      borderRadius: "50%",
+                      background: "#ffffff",
+                      border: "2.5px solid #d4a017",
+                      padding: 4,
+                      objectFit: "contain",
+                    }}
+                  />
+                ) : (
+                  <div className="sc-min-card__core">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M12 3l7.5 3.2v5.3c0 4.8-3.2 8.2-7.5 9.8-4.3-1.6-7.5-5-7.5-9.8V6.2L12 3z" />
+                      <path d="M9 12.2l2.1 2.1L15.4 10" />
+                    </svg>
+                  </div>
+                )}
               </div>
+
+              {isJamb && (
+                <span
+                  style={{
+                    display: "inline-block",
+                    fontSize: 11,
+                    fontWeight: 800,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: "#074f2a",
+                    background: "#e9f5ee",
+                    border: "1px solid #9bd1b2",
+                    padding: "3px 10px",
+                    borderRadius: 99,
+                    marginBottom: 4,
+                  }}
+                >
+                  JAMB UTME CBT Hall
+                </span>
+              )}
 
               <h1 className="sc-min-card__title">{exam?.name || "Examination"}</h1>
 
@@ -125,6 +173,26 @@ export default function StudentExamStartPage() {
                 </div>
               )}
 
+              {isJamb && exam?.std_summary?.subjects && exam.std_summary.subjects.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 6 }}>
+                  {exam.std_summary.subjects.map((s) => (
+                    <span
+                      key={s.code || s.name}
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: "3px 9px",
+                        borderRadius: 6,
+                        background: "var(--st-surface-2, #f1f5f9)",
+                        color: "var(--st-ink)",
+                      }}
+                    >
+                      {s.name} ({s.count})
+                    </span>
+                  ))}
+                </div>
+              )}
+
               {error ? (
                 <>
                   <span className="sc-min-card__pill sc-min-card__pill--muted" role="alert">
@@ -141,9 +209,10 @@ export default function StudentExamStartPage() {
                   <button
                     type="button"
                     className="st-btn st-btn--primary st-btn--lg st-btn--block"
+                    style={isJamb ? { background: "#0b6b3a", borderColor: "#074f2a" } : undefined}
                     onClick={() => setModalOpen(true)}
                   >
-                    <span>Begin Exam</span>
+                    <span>{isJamb ? "Enter JAMB CBT Hall" : "Begin Exam"}</span>
                     <CtIco name="i-arrow-right" className="ct-ico--sm st-arrow" />
                   </button>
                   <Link href="/student" className="st-btn st-btn--ghost st-btn--block">

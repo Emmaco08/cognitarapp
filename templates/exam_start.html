@@ -38,14 +38,21 @@
     <main class="st-folio-stage">
       <section class="sc-min-card" aria-label="Exam start">
         <div class="sc-min-card__emblem" aria-hidden="true">
+          {% if is_jamb %}
+          <img src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB Official Crest" style="width:68px;height:68px;border-radius:50%;object-fit:contain;background:#fff;padding:4px;border:2px solid #0b6b3a;">
+          {% else %}
           <div class="sc-min-card__core">
             <svg viewBox="0 0 24 24">
               <path d="M12 3l7.5 3.2v5.3c0 4.8-3.2 8.2-7.5 9.8-4.3-1.6-7.5-5-7.5-9.8V6.2L12 3z"/>
               <path d="M9 12.2l2.1 2.1L15.4 10"/>
             </svg>
           </div>
+          {% endif %}
         </div>
 
+        {% if is_jamb %}
+        <span style="display:inline-block;padding:3px 10px;border-radius:99px;background:#e9f5ee;color:#074f2a;font-size:11px;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;margin-bottom:6px;">JAMB UTME CBT</span>
+        {% endif %}
         <h1 class="sc-min-card__title">{{ exam.name }}</h1>
 
         <div class="sc-min-card__facts sc-min-card__facts--3">
@@ -58,10 +65,21 @@
             <strong>{{ exam.class }}</strong>
           </div>
           <div class="sc-min-card__fact">
-            <span>Subject</span>
-            <strong>{{ exam.subject_tag or 'General' }}</strong>
+            <span>{% if is_jamb %}Scale{% else %}Subject{% endif %}</span>
+            <strong>{% if is_jamb %}/{{ std_config.score_scale if std_config and std_config.score_scale else 400 }}{% else %}{{ exam.subject_tag or 'General' }}{% endif %}</strong>
           </div>
         </div>
+
+        {% if is_jamb and std_config and std_config.subjects %}
+        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:-4px 0 12px;">
+          {% for s in std_config.subjects %}
+          <span style="font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:6px;background:#f4f7f5;border:1px solid #d5dfd9;color:#074f2a;">{{ s.name }} ({{ s.count }} Qs)</span>
+          {% endfor %}
+        </div>
+        <p style="margin:0 0 14px;font-size:12px;color:var(--st-ink-2);text-align:center;">
+          Keyboard shortcuts: <strong>A-D</strong> select · <strong>N</strong> next · <strong>P</strong> previous · <strong>R</strong> flag · <strong>S</strong> submit
+        </p>
+        {% endif %}
 
         {% if error %}
         <span class="sc-min-card__pill sc-min-card__pill--muted" role="alert">{{ error }}</span>
@@ -70,8 +88,8 @@
         </div>
         {% else %}
         <div class="sc-min-card__stack">
-          <button type="button" class="st-btn st-btn--primary st-btn--lg st-btn--block" onclick="openStartModal()">
-            <span>Begin Exam</span>
+          <button type="button" class="st-btn st-btn--primary st-btn--lg st-btn--block" {% if is_jamb %}style="background:#0b6b3a;border-color:#074f2a;color:#fff;"{% endif %} onclick="openStartModal()">
+            <span>{% if is_jamb %}Enter JAMB CBT Room{% else %}Begin Exam{% endif %}</span>
             {{ ico('i-arrow-right', 'ct-ico--sm st-arrow') }}
           </button>
           <a href="/dashboard" class="st-btn st-btn--ghost st-btn--block">Back</a>

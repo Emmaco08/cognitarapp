@@ -1,5 +1,6 @@
 import { getSql } from "./db";
 import { computePortalGrade, GradingRule } from "./portal-sync";
+import { AssembledPaper, gradeStandardizedPaper } from "./standardized-exam-engine";
 
 function normAnswer(v: unknown): string {
   return String(v || "")
@@ -52,7 +53,8 @@ export function isStudentAnswerCorrect(
 }
 
 /**
- * Grades and finalizes a `portal_attempts` row server-side using the school's grading scale.
+ * Grades and finalizes a `portal_attempts` row server-side using the school's grading scale
+ * or official JAMB 400-point scoring for standardized CBT exams.
  * Idempotent: if already submitted, returns the existing scored attempt without double-grading.
  */
 export async function finalizePortalAttempt(params: {
@@ -65,6 +67,7 @@ export async function finalizePortalAttempt(params: {
   const sql = getSql();
   const rows = await sql`
     SELECT a.*, e.result_release_policy, e.results_released AS exam_results_released,
+           e.exam_body, e.std_config_json,
            s.grading_rules_json, s.default_result_visibility
     FROM portal_attempts a
     JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
@@ -77,6 +80,12 @@ export async function finalizePortalAttempt(params: {
   }
   const att = rows[0] as Record<string, any>;
   if (att.submitted) {
+    const stdCfg = att.std_config_json && typeof att.std_config_json === "object" ? att.std_config_json : {};
+    let jambRes = att.std_result_json && typeof att.std_result_json === "object" ? att.std_result_json : null;
+    if (jambRes && stdCfg.show_explanations === false) {
+      const { review: _omitted, ...rest } = jambRes as Record<string, unknown>;
+      jambRes = rest;
+    }
     return {
       already_submitted: true,
       attempt_id: String(att.id),
@@ -87,6 +96,7 @@ export async function finalizePortalAttempt(params: {
       grade_remark: String(att.grade_remark || ""),
       results_released: Boolean(att.results_released),
       status: String(att.status || "completed"),
+      jamb_result: att.results_released ? jambRes : null,
     };
   }
 
@@ -98,6 +108,69 @@ export async function finalizePortalAttempt(params: {
         existingAnswers[String(k)] = String(v);
       }
     }
+  }
+
+  // Standardized CBT (JAMB UTME / future WAEC/NECO) authoritative grading path
+  if (att.std_paper_json && typeof att.std_paper_json === "object" && Array.isArray(att.std_paper_json.questions)) {
+    const stdPaper = att.std_paper_json as AssembledPaper;
+    const graded = gradeStandardizedPaper(stdPaper, existingAnswers, true);
+    const score = Number(graded.jamb_aggregate);
+    const total = Number(graded.jamb_max_score);
+    const percentage = Number(graded.percentage);
+    const gradeLabel = `${score}/${total}`;
+    const gradeRemark = String(graded.remark || "Completed");
+
+    const policy = String(att.result_release_policy || "immediate");
+    const defaultVis = String(att.default_result_visibility || "immediate");
+    let resultsReleased = true;
+    if (policy === "withheld") resultsReleased = Boolean(att.exam_results_released);
+    else if (policy === "inherit") resultsReleased = defaultVis === "immediate";
+
+    const finalWarnings =
+      typeof params.warningsCount === "number"
+        ? Math.max(Number(att.warnings_count || 0), params.warningsCount)
+        : Number(att.warnings_count || 0);
+
+    await sql`
+      UPDATE portal_attempts
+      SET
+        answers_json = ${JSON.stringify(existingAnswers)}::jsonb,
+        std_result_json = ${JSON.stringify(graded)}::jsonb,
+        score = ${score},
+        total = ${total},
+        percentage = ${percentage},
+        grade_label = ${gradeLabel},
+        grade_remark = ${gradeRemark},
+        results_released = ${resultsReleased},
+        warnings_count = ${finalWarnings},
+        submitted = TRUE,
+        status = 'completed',
+        is_paused = FALSE,
+        remaining_time = 0,
+        end_time = NOW(),
+        updated_at = NOW()
+      WHERE id = ${params.attemptId}::uuid AND school_id = ${params.schoolId}::uuid
+    `;
+
+    const stdCfg = att.std_config_json && typeof att.std_config_json === "object" ? att.std_config_json : {};
+    let returnedJamb: Record<string, unknown> | null = graded as unknown as Record<string, unknown>;
+    if (stdCfg.show_explanations === false) {
+      const { review: _omitted, ...rest } = returnedJamb;
+      returnedJamb = rest;
+    }
+
+    return {
+      already_submitted: false,
+      attempt_id: String(att.id),
+      score,
+      total,
+      percentage,
+      grade_label: gradeLabel,
+      grade_remark: gradeRemark,
+      results_released: resultsReleased,
+      status: "completed",
+      jamb_result: resultsReleased ? returnedJamb : null,
+    };
   }
 
   const orderIds: number[] = Array.isArray(att.question_order_json)

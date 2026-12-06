@@ -113,6 +113,7 @@ function OfflineShellBase({
             exams: "exam_handover_delegation",
             control: "live_proctoring_support",
             common_entrance: "ce_studio_overview",
+            jamb_cbt: "jamb_cbt_builder",
             support: "live_proctoring_support",
             teachers: "teacher_management",
             students: "student_management",
@@ -130,6 +131,7 @@ function OfflineShellBase({
             control: "teacher_live_support",
             support: "teacher_live_support",
             common_entrance: "ce_exam_authoring",
+            jamb_cbt: "jamb_cbt_builder",
             add_student: "teacher_student_registration",
             analytics: "teacher_analytics_progression",
             progression: "teacher_analytics_progression",
@@ -266,6 +268,7 @@ function OfflineShellBase({
         { label: "Teacher Dashboard", hint: "Overview", icon: "i-home", href: "/teacher" },
         { label: "Exam Control Center", hint: "Start / Stop / Questions", icon: "i-live", href: "/teacher/exams-management" },
         { label: "Create New Exam", hint: "Exam Builder", icon: "i-plus", href: "/teacher/create-exam" },
+        { label: "JAMB CBT Builder", hint: "Full Mock, Subject & Topic UTME", icon: "i-layers", href: "/teacher/jamb-cbt" },
         { label: "Import Exam", hint: "JSON / CSV", icon: "i-upload", href: "/teacher/import-exam" },
         { label: "Live Support", hint: "Monitoring & Pause", icon: "i-activity", href: "/teacher/support" },
       ];
@@ -285,6 +288,7 @@ function OfflineShellBase({
     return [
       { label: "Admin Dashboard & Online Server", hint: "Overview & On/Off", icon: "i-home", href: "/admin" },
       { label: "Exam Control Center", hint: "Oversight & status", icon: "i-live", href: "/admin/exams-management" },
+      { label: "JAMB CBT Oversight", hint: "Standardized UTME mocks", icon: "i-layers", href: "/admin/jamb-cbt" },
       { label: "Common Entrance", hint: "Entrance exams & admissions", icon: "i-grad", href: "/admin/common-entrance" },
       { label: "Live Support & Pause", hint: "Invigilation", icon: "i-activity", href: "/admin/support" },
       { label: "Teachers Directory", hint: "People", icon: "i-teacher", href: "/admin/teachers" },
@@ -483,6 +487,9 @@ function OfflineShellBase({
                   <Link className={`ct-nav__link${active === "control" ? " is-active" : ""}`} href="/admin/exams-management" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-live" /><span className="ct-nav__text">Exam Control Center</span>
                   </Link>
+                  <Link className={`ct-nav__link${active === "jamb_cbt" ? " is-active" : ""}`} href="/admin/jamb-cbt" onClick={() => setDrawerOpen(false)}>
+                    <CtIco name="i-layers" /><span className="ct-nav__text">JAMB CBT</span>
+                  </Link>
                   <Link className={`ct-nav__link${active === "common_entrance" ? " is-active" : ""}`} href="/admin/common-entrance" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-grad" /><span className="ct-nav__text">Common Entrance</span>
                   </Link>
@@ -558,6 +565,9 @@ function OfflineShellBase({
                   </Link>
                   <Link className={`ct-nav__link${active === "add_exam" ? " is-active" : ""}`} href="/teacher/create-exam" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-file-plus" /><span className="ct-nav__text">Create Exam</span>
+                  </Link>
+                  <Link className={`ct-nav__link${active === "jamb_cbt" ? " is-active" : ""}`} href="/teacher/jamb-cbt" onClick={() => setDrawerOpen(false)}>
+                    <CtIco name="i-layers" /><span className="ct-nav__text">JAMB CBT</span>
                   </Link>
                   <Link className={`ct-nav__link${active === "import" ? " is-active" : ""}`} href="/teacher/import-exam" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-upload" /><span className="ct-nav__text">Import Exam</span>

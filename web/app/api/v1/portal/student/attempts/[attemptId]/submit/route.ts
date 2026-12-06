@@ -58,6 +58,7 @@ export async function POST(
         grade_remark: graded.results_released ? graded.grade_remark : null,
         results_released: graded.results_released,
         status: graded.status,
+        jamb_result: graded.results_released ? graded.jamb_result || null : null,
       },
     });
   } catch (err) {

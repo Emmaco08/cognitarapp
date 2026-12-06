@@ -611,6 +611,15 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           mappedSubjLid != null && portalSubjectNameByLocalId.has(mappedSubjLid)
             ? portalSubjectNameByLocalId.get(mappedSubjLid)!
             : rawSubjTag;
+        let stdCfgObj: Record<string, unknown> | null = null;
+        if (ex.std_config_json) {
+          try {
+            const parsed = typeof ex.std_config_json === "string" ? JSON.parse(ex.std_config_json) : ex.std_config_json;
+            if (parsed && typeof parsed === "object") stdCfgObj = parsed as Record<string, unknown>;
+          } catch {
+            stdCfgObj = null;
+          }
+        }
         return {
           local_id: Number(ex.id),
           name: String(ex.name).trim(),
@@ -631,6 +640,8 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           difficulty_mix_easy: Math.max(0, Math.min(100, Number(ex.difficulty_mix_easy ?? 30))),
           difficulty_mix_medium: Math.max(0, Math.min(100, Number(ex.difficulty_mix_medium ?? 50))),
           difficulty_mix_hard: Math.max(0, Math.min(100, Number(ex.difficulty_mix_hard ?? 20))),
+          exam_body: String(ex.exam_body || "").trim().toLowerCase(),
+          std_config_json: stdCfgObj,
         };
       });
 
@@ -641,6 +652,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           specialisation, subject_tag, subject_local_id, max_warnings, calculator_type, deactivated,
           result_release_policy, results_released, anti_cheating_profile,
           difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard,
+          exam_body, std_config_json,
           created_online, updated_at
         )
         SELECT
@@ -648,13 +660,15 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           x.specialisation, x.subject_tag, x.subject_local_id, x.max_warnings, x.calculator_type, x.deactivated,
           x.result_release_policy, x.results_released, x.anti_cheating_profile,
           x.difficulty_balance_mode, x.difficulty_mix_easy, x.difficulty_mix_medium, x.difficulty_mix_hard,
+          x.exam_body, x.std_config_json,
           FALSE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
           AS x(
             local_id int, name text, exam_class text, duration int, active boolean, teacher_local_id int,
             specialisation text, subject_tag text, subject_local_id int, max_warnings int, calculator_type text, deactivated boolean,
             result_release_policy text, results_released boolean, anti_cheating_profile text,
-            difficulty_balance_mode text, difficulty_mix_easy int, difficulty_mix_medium int, difficulty_mix_hard int
+            difficulty_balance_mode text, difficulty_mix_easy int, difficulty_mix_medium int, difficulty_mix_hard int,
+            exam_body text, std_config_json jsonb
           )
         ON CONFLICT (school_id, local_id) DO UPDATE SET
           name = EXCLUDED.name,
@@ -675,6 +689,8 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           difficulty_mix_easy = EXCLUDED.difficulty_mix_easy,
           difficulty_mix_medium = EXCLUDED.difficulty_mix_medium,
           difficulty_mix_hard = EXCLUDED.difficulty_mix_hard,
+          exam_body = EXCLUDED.exam_body,
+          std_config_json = EXCLUDED.std_config_json,
           updated_at = NOW()
         WHERE portal_exams.created_online = FALSE
       `;
@@ -830,6 +846,15 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       const score = Math.max(0, Number(sc.score || 0));
       const pct = sc.percentage != null ? Number(sc.percentage) : total > 0 ? Math.round((score / total) * 10000) / 100 : 0;
       const g = sc.grade_label ? { grade_label: String(sc.grade_label), grade_remark: String(sc.grade_remark || "") } : computePortalGrade(pct, gradingRules);
+      let stdResultObj: Record<string, unknown> | null = null;
+      if (sc.std_result_json) {
+        try {
+          const p = typeof sc.std_result_json === "string" ? JSON.parse(sc.std_result_json) : sc.std_result_json;
+          if (p && typeof p === "object") stdResultObj = p as Record<string, unknown>;
+        } catch {
+          stdResultObj = null;
+        }
+      }
       return {
         local_score_id: Number(sc.id),
         student_local_id: Number(sc.student_id),
@@ -841,6 +866,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         grade_remark: g.grade_remark,
         results_released: sc.results_released == null ? true : Boolean(Number(sc.results_released)),
         completed_at: sc.end_time ? String(sc.end_time) : null,
+        std_result_json: stdResultObj,
       };
     });
 
@@ -849,19 +875,19 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         INSERT INTO portal_attempts (
           school_id, local_score_id, student_local_id, exam_local_id,
           score, total, percentage, grade_label, grade_remark,
-          status, submitted, completed_at, results_released, origin, synced_to_desktop, updated_at
+          status, submitted, completed_at, results_released, std_result_json, origin, synced_to_desktop, updated_at
         )
         SELECT
           ${schoolId}::uuid, x.local_score_id, x.student_local_id, x.exam_local_id,
           x.score, x.total, x.percentage, x.grade_label, x.grade_remark,
           'completed', TRUE,
           CASE WHEN x.completed_at IS NOT NULL AND x.completed_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN x.completed_at::timestamptz ELSE NOW() END,
-          x.results_released, 'offline', TRUE, NOW()
+          x.results_released, x.std_result_json, 'offline', TRUE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
           AS x(
             local_score_id int, student_local_id int, exam_local_id int,
             score int, total int, percentage numeric, grade_label text, grade_remark text,
-            results_released boolean, completed_at text
+            results_released boolean, completed_at text, std_result_json jsonb
           )
         ON CONFLICT (school_id, student_local_id, exam_local_id) DO UPDATE SET
           local_score_id = EXCLUDED.local_score_id,
@@ -873,6 +899,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           status = 'completed',
           submitted = TRUE,
           results_released = EXCLUDED.results_released,
+          std_result_json = COALESCE(EXCLUDED.std_result_json, portal_attempts.std_result_json),
           updated_at = NOW()
         WHERE portal_attempts.origin = 'offline'
       `;
@@ -1725,7 +1752,8 @@ export async function exportOnlinePortalDelta(schoolId: string) {
       ? sql`
           SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag, subject_local_id,
                  max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile,
-                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard
+                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard,
+                 exam_body, std_config_json
           FROM portal_exams
           WHERE school_id = ${schoolId}::uuid
             AND (
@@ -1741,7 +1769,8 @@ export async function exportOnlinePortalDelta(schoolId: string) {
       : sql`
           SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag, subject_local_id,
                  max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile,
-                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard
+                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard,
+                 exam_body, std_config_json
           FROM portal_exams
           WHERE school_id = ${schoolId}::uuid
             AND (
@@ -1771,7 +1800,8 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     sql`
       SELECT a.id, a.student_local_id, s.username AS student_username, a.exam_local_id, e.name AS exam_name,
              a.score, a.total, a.percentage, a.grade_label, a.grade_remark, a.status,
-             a.started_at, a.completed_at, a.warnings_count, a.results_released, a.answers_json, a.synced_to_desktop
+             a.started_at, a.completed_at, a.warnings_count, a.results_released, a.answers_json,
+             a.std_paper_json, a.std_result_json, a.synced_to_desktop
       FROM portal_attempts a
       LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
       LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id

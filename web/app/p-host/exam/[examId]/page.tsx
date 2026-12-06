@@ -6,6 +6,8 @@ import { useParams, useRouter } from "next/navigation";
 import { CT_ICONS_URL, CtIco, CtThemeToggle, getInitials } from "@/components/portal/CtIco";
 import { MathText } from "@/components/portal/MathText";
 import { OfflineCalc } from "@/components/portal/OfflineCalc";
+import { JambExamRoom, JambAttemptMeta, StudentStdPaper } from "@/components/portal/JambExamRoom";
+import { JambResultData } from "@/components/portal/JambResultSlip";
 
 interface ExamQuestion {
   index: number;
@@ -46,6 +48,7 @@ interface GradedResult {
   grade_label: string | null;
   grade_remark: string | null;
   results_released: boolean;
+  jamb_result?: JambResultData | null;
 }
 
 function formatTimer(totalSec: number): string {
@@ -66,6 +69,15 @@ export default function PortalExamRoomPage() {
 
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const [stdMode, setStdMode] = useState<{
+    exam_body: string;
+    exam_name: string;
+    attempt: JambAttemptMeta | null;
+    paper: StudentStdPaper | null;
+    alreadySubmitted: boolean;
+    resultsReleased: boolean;
+    jambResult: JambResultData | null;
+  } | null>(null);
   const [student, setStudent] = useState<{ full_name: string; username: string; student_class: string }>({
     full_name: "Student",
     username: "student",
@@ -101,6 +113,7 @@ export default function PortalExamRoomPage() {
   const headerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (stdMode) return;
     document.body.classList.add("ct-app", "ct-exam-studio");
     const updateOffset = () => {
       const hdr = headerRef.current;
@@ -126,7 +139,7 @@ export default function PortalExamRoomPage() {
       ro?.disconnect();
       document.body.style.removeProperty("--ex-top-offset");
     };
-  }, [loading, attempt?.exam_name, questions.length]);
+  }, [loading, attempt?.exam_name, questions.length, stdMode]);
 
   useEffect(() => {
     const tabs = document.getElementById("sectionTabs");
@@ -173,6 +186,21 @@ export default function PortalExamRoomPage() {
         if (!alive || !data) return;
         if (!data.ok) {
           setErr(data.message || "Could not start this examination.");
+          return;
+        }
+        if (data.student) {
+          setStudent(data.student);
+        }
+        if (data.exam_body && (data.std_paper || data.already_submitted)) {
+          setStdMode({
+            exam_body: String(data.exam_body),
+            exam_name: String(data.attempt?.exam_name || data.exam_name || "JAMB UTME CBT"),
+            attempt: (data.attempt as JambAttemptMeta) || null,
+            paper: (data.std_paper as StudentStdPaper) || null,
+            alreadySubmitted: Boolean(data.already_submitted),
+            resultsReleased: Boolean(data.result?.results_released ?? true),
+            jambResult: (data.result?.jamb_result as JambResultData) || null,
+          });
           return;
         }
         if (data.already_submitted && data.result) {
@@ -526,6 +554,18 @@ export default function PortalExamRoomPage() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (stdMode) {
+    return (
+      <JambExamRoom
+        student={student}
+        attempt={stdMode.attempt}
+        paper={stdMode.paper}
+        initialSubmittedResult={stdMode.alreadySubmitted ? stdMode.jambResult : undefined}
+        initialResultsReleased={stdMode.resultsReleased}
+      />
     );
   }
 

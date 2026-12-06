@@ -290,6 +290,23 @@ export const FEATURE_CATALOG: UsageFeatureMeta[] = [
     description: "Generate crisp geometric, science, and math diagrams directly inside exam questions.",
     href: "/teacher",
   },
+  // Standardized Exams (2)
+  {
+    key: "jamb_cbt_builder",
+    label: "JAMB CBT Exam Builder",
+    category: "Standardized Exams",
+    audience_role: "teacher",
+    description: "Assign authentic JAMB UTME full mocks, subject drills, topic tests, and custom papers from the mirrored question bank.",
+    href: "/teacher/jamb-cbt",
+  },
+  {
+    key: "jamb_cbt_exam_room",
+    label: "JAMB UTME CBT Exam Room",
+    category: "Standardized Exams",
+    audience_role: "student",
+    description: "Authentic JAMB UTME 4-subject tabbed exam room with 8-key navigation, basic calculator, and 400-point result slip.",
+    href: "/student",
+  },
   // Cloud & Sync (1)
   {
     key: "cloud_portal_sync",

@@ -290,6 +290,23 @@ FEATURE_CATALOG: List[Dict[str, str]] = [
         "description": "Generate crisp geometric, science, and math diagrams directly inside exam questions.",
         "href": "/teacher_dashboard",
     },
+    # Standardized Exams (2)
+    {
+        "key": "jamb_cbt_builder",
+        "label": "JAMB CBT Exam Builder",
+        "category": "Standardized Exams",
+        "audience_role": "teacher",
+        "description": "Assign authentic JAMB UTME full mocks, subject drills, topic tests, and custom papers from the mirrored question bank.",
+        "href": "/teacher/jamb-cbt",
+    },
+    {
+        "key": "jamb_cbt_exam_room",
+        "label": "JAMB UTME CBT Exam Room",
+        "category": "Standardized Exams",
+        "audience_role": "student",
+        "description": "Authentic JAMB UTME 4-subject tabbed exam room with 8-key navigation, basic calculator, and 400-point result slip.",
+        "href": "/dashboard",
+    },
     # Cloud & Sync (1)
     {
         "key": "cloud_portal_sync",
@@ -422,6 +439,12 @@ def classify_request_feature(path: str, method: str = "GET", role: str = "system
         if r == "admin":
             return "admin_copilot"
         return "teacher_copilot"
+
+    # Standardized Exams / JAMB CBT
+    if p.startswith("/teacher/jamb-cbt") or p.startswith("/admin/jamb-cbt") or p.startswith("/api/teacher/jamb-cbt"):
+        return "jamb_cbt_builder"
+    if p.startswith("/api/std-exam/"):
+        return "jamb_cbt_exam_room"
 
     # Common Entrance (Admin + Delegated Teacher + Candidate)
     if p.startswith("/admin/common-entrance") or p.startswith("/admin/ce") or p.startswith("/api/admin/ce"):
@@ -702,6 +725,31 @@ def record_feature_usage(
     if commit:
         conn.commit()
     return True
+
+
+def record_feature_hit(
+    feature_key: str,
+    role: str = "system",
+    actor_id: Any = "",
+    device_class: str = "desktop",
+) -> bool:
+    """Convenience fire-and-forget wrapper around record_feature_usage."""
+    try:
+        from cognitara.database.connection import get_db_connection
+        conn = get_db_connection()
+        try:
+            return record_feature_usage(
+                conn,
+                feature_key=feature_key,
+                role=role,
+                device_class=device_class,
+                actor_key=str(actor_id or ""),
+                commit=True,
+            )
+        finally:
+            conn.close()
+    except Exception:
+        return False
 
 
 def merge_usage_daily_rows(conn: sqlite3.Connection, rows: Iterable[Dict[str, Any]]) -> int:

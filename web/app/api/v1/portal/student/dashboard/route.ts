@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
+import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export async function GET(req: NextRequest) {
   const { session, school } = gate;
 
   try {
+    await ensurePortalAuthoringSchema();
     const sql = getSql();
     const [studentRows, settingsRows, examRows, attemptRows] = await Promise.all([
       sql`
@@ -31,6 +33,7 @@ export async function GET(req: NextRequest) {
       sql`
         SELECT e.local_id, e.name, e.exam_class, e.duration, e.active, e.specialisation, e.subject_tag,
                e.calculator_type, e.max_warnings, e.is_paused_all, e.result_release_policy, e.results_released,
+               e.exam_body, e.std_config_json,
                (SELECT COUNT(*)::int FROM portal_questions q WHERE q.school_id = e.school_id AND q.exam_local_id = e.local_id) AS question_count
         FROM portal_exams e
         WHERE e.school_id = ${session.schoolId}::uuid
@@ -39,7 +42,7 @@ export async function GET(req: NextRequest) {
         ORDER BY e.local_id DESC
       `,
       sql`
-        SELECT a.id, a.exam_local_id, e.name AS exam_name, e.exam_class, e.duration,
+        SELECT a.id, a.exam_local_id, e.name AS exam_name, e.exam_class, e.duration, e.exam_body,
                a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
                a.status, a.submitted, a.started_at, a.completed_at, a.authoritative_deadline,
                a.remaining_time, a.is_paused, a.results_released, a.origin, a.warnings_count
@@ -70,7 +73,8 @@ export async function GET(req: NextRequest) {
 
     const availableExams = (examRows as Record<string, any>[])
       .filter((ex) => {
-        if (Number(ex.question_count || 0) <= 0) return false;
+        const examBody = norm(ex.exam_body);
+        if (!examBody && Number(ex.question_count || 0) <= 0) return false;
         const exClass = norm(ex.exam_class);
         if (exClass && exClass !== "all" && stClass && exClass !== stClass) return false;
         const exSpec = norm(ex.specialisation);
@@ -79,15 +83,39 @@ export async function GET(req: NextRequest) {
       })
       .map((ex) => {
         const att = attemptByExam.get(Number(ex.local_id));
+        const examBody = norm(ex.exam_body);
+        const rawCfg =
+          ex.std_config_json && typeof ex.std_config_json === "object"
+            ? (ex.std_config_json as Record<string, any>)
+            : null;
+        const cfgSubjects: Array<{ name?: string; code?: string; count?: number }> = Array.isArray(rawCfg?.subjects)
+          ? rawCfg.subjects
+          : [];
+        const derivedCount = examBody
+          ? cfgSubjects.reduce((acc, s) => acc + Math.max(0, Number(s?.count || 0)), 0) ||
+            Number(ex.question_count || 0)
+          : Number(ex.question_count || 0);
         return {
           local_id: Number(ex.local_id),
           name: String(ex.name),
           exam_class: String(ex.exam_class || ""),
           duration: Number(ex.duration || 30),
-          question_count: Number(ex.question_count || 0),
+          question_count: derivedCount,
           calculator_type: String(ex.calculator_type || "none"),
           max_warnings: Number(ex.max_warnings || 5),
           is_paused: Boolean(ex.is_paused_all || att?.is_paused),
+          exam_body: examBody,
+          std_summary: examBody
+            ? {
+                mode: String(rawCfg?.mode || "full_mock"),
+                score_scale: Number(rawCfg?.score_scale || 400),
+                subjects: cfgSubjects.map((s) => ({
+                  name: String(s?.name || ""),
+                  code: String(s?.code || ""),
+                  count: Number(s?.count || 0),
+                })),
+              }
+            : null,
           attempt_status: att
             ? att.submitted
               ? "completed"
@@ -105,6 +133,7 @@ export async function GET(req: NextRequest) {
           attempt_id: String(a.id),
           exam_local_id: Number(a.exam_local_id),
           exam_name: String(a.exam_name || `Exam #${a.exam_local_id}`),
+          exam_body: norm(a.exam_body),
           completed_at: a.completed_at ? new Date(a.completed_at).toISOString() : null,
           results_released: released,
           score: released ? Number(a.score || 0) : null,

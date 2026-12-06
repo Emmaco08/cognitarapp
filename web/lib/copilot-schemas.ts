@@ -707,6 +707,33 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
       },
     },
   },
+  get_standardized_bank_summary: {
+    roles: ["admin", "teacher"],
+    label: "Checking mirrored JAMB & standardized question bank...",
+    description:
+      "Returns available standardized exam bodies (JAMB UTME active, WAEC/NECO/JUPEB/BECE ready), mirrored question counts per subject, year coverage, and official Use of English 8-section blueprint.",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_body: { type: "string", description: "Exam body code (default 'JAMB')." },
+      },
+    },
+  },
+  list_standardized_topics: {
+    roles: ["admin", "teacher"],
+    label: "Loading JAMB syllabus topics...",
+    description:
+      "Lists official standardized syllabus topics with available published question counts for a subject (by subject_id, subject_code like 'mth'/'eng'/'phy', or subject_name).",
+    parameters: {
+      type: "object",
+      properties: {
+        subject_id: { type: "integer", description: "Numeric bank subject ID." },
+        subject_code: { type: "string", description: "Short subject code (e.g. 'eng', 'mth', 'phy', 'chm', 'bio')." },
+        subject_name: { type: "string", description: "Subject name (e.g. 'Mathematics', 'Physics', 'Use of English')." },
+        exam_body: { type: "string", description: "Exam body code (default 'JAMB')." },
+      },
+    },
+  },
 };
 
 export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
@@ -1277,6 +1304,15 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     params_doc:
       "{exam_id?: int, exam_name?: str, updates?: [{question_id: int, difficulty: 'easy'|'medium'|'hard'}], question_ids?: int[], default_difficulty?: 'easy'|'medium'|'hard', section_id?: int, section_name?: str, difficulty_balance_mode?: 'balanced_auto'|'custom_mix'|'off', difficulty_mix_easy?: int, difficulty_mix_medium?: int, difficulty_mix_hard?: int}",
   },
+  create_jamb_cbt_exam: {
+    roles: ["teacher"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Teacher-only: create and assign a JAMB UTME CBT exam (modes: 'full_mock', 'subject', 'topic', 'custom') from the mirrored question bank with secret random-year backfill and 1-click Undo.",
+    params_doc:
+      "{name?: str, target_class: str, mode: 'full_mock'|'subject'|'topic'|'custom', subjects?: [{subject_id?: int, code?: str, name?: str, count?: int}], topic_ids?: int[], duration_minutes?: int, year_mode?: 'random'|'recent'|'specific', target_year?: int, english_novel?: str, paper_mode?: 'per_student'|'shared', difficulty_balance_mode?: 'off'|'balanced_auto', allow_calculator?: bool, show_explanations?: bool, active?: bool}",
+  },
   execute_plan: {
     roles: ["admin", "teacher"],
     reversible: true,
@@ -1602,6 +1638,7 @@ export const PLAN_STEP_ACTION_ALLOWLIST = new Set<string>([
   "manage_school_subjects",
   "teacher_register_student",
   "bulk_update_question_difficulty",
+  "create_jamb_cbt_exam",
 ]);
 
 function platformAllows(meta: { platform?: "offline" | "online" }, platform: string): boolean {
@@ -1627,6 +1664,7 @@ export function buildAppKnowledgeBlock(
       ? [
           "- Dashboard: /admin",
           "- Exam Control Center & Handover: /admin/exams-management",
+          "- JAMB UTME CBT Oversight: /admin/jamb-cbt",
           "- Common Entrance & Teacher Delegation: /admin/common-entrance",
           "- Results: /admin/results",
           "- School Analytics: /admin/school-analytics",
@@ -1644,6 +1682,7 @@ export function buildAppKnowledgeBlock(
       : [
           "- Dashboard: /admin",
           "- Exam Control Center & Handover: /admin/exams-management",
+          "- JAMB UTME CBT Oversight: /admin/jamb-cbt",
           "- Common Entrance & Teacher Delegation: /admin/common-entrance",
           "- Results: /admin/results",
           "- School Analytics: /admin/school-analytics",
@@ -1660,9 +1699,9 @@ export function buildAppKnowledgeBlock(
 
     rbacRules = [
       "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR):",
-      "- STRICT EXAM GOVERNANCE: Subject Teachers create regular class exams (`exams`) and author regular exam questions. Administrators NEVER create regular class exams or add/edit regular exam questions.",
+      "- STRICT EXAM GOVERNANCE: Subject Teachers create regular class exams (`exams`) and JAMB CBT exams (`create_jamb_cbt_exam`) and author regular exam questions. Administrators NEVER create regular class exams or JAMB CBT exams or add/edit regular exam questions.",
       "- COMMON ENTRANCE (`ce_exam`) IS ADMIN'S AUTHORING STUDIO: Administrators create, section, generate/import/edit questions, simulate cutoffs, approve/enroll candidates, and delegate Common Entrance teacher access (`grant_ce_teacher_access` / `revoke_ce_teacher_access`) globally or per-exam at tier `questions_only`, `exam_manager`, or `full_access`.",
-      "- REGULAR EXAM OVERSIGHT & HANDOVER: Administrators oversee regular exams (start/stop, deactivate/reactivate, duration/settings, result release, reset attempts, delete 0-attempt exams, transfer ownership via `reassign_teacher_exams`, add/remove co-teachers and editors via `manage_exam_collaborators`, live invigilation, readiness audits, item doctor, integrity forensics).",
+      "- REGULAR & JAMB CBT OVERSIGHT & HANDOVER: Administrators can inspect the mirrored JAMB question bank (`get_standardized_bank_summary`, `list_standardized_topics`) and oversee regular and JAMB exams (start/stop, deactivate/reactivate, duration/settings, result release, reset attempts, delete 0-attempt exams, transfer ownership via `reassign_teacher_exams`, add/remove co-teachers and editors via `manage_exam_collaborators`, live invigilation, readiness audits, item doctor, integrity forensics).",
       "- EXECUTIVE GOVERNANCE & CATALOG: You manage the official school Subject Catalog (`manage_school_subjects`, `list_school_subjects`), control the 3-mode teacher student registration policy (`set_teacher_student_registration_mode`: disabled, pending_approval, direct_approve), and inspect automatic Feature Usage Insights (`get_usage_insights_report`: adoption score, top features, unused features, recommendations) alongside students, teachers, administrators, classes, promotions, term rollovers, grading scales, Online Portal flags, and printable executive reports.",
       "- Always propose changes through stage_action or stage_plan (never pretend a database write already happened before the user clicks Confirm).",
     ].join("\n");
@@ -1672,6 +1711,7 @@ export function buildAppKnowledgeBlock(
           "- Dashboard: /teacher",
           "- Exam Control Center: /teacher/exams-management",
           "- Create Exam: /teacher/create-exam",
+          "- JAMB UTME CBT Builder: /teacher/jamb-cbt",
           "- Smart Document Importer: /teacher/import-exam",
           "- Add Student (when school policy allows): /teacher/add-student",
           "- Delegated Common Entrance (when granted): /teacher/common-entrance",
@@ -1683,6 +1723,7 @@ export function buildAppKnowledgeBlock(
           "- Dashboard: /teacher",
           "- Exam Control Center: /teacher/exams-management",
           "- Create Exam: /teacher/create_exam",
+          "- JAMB UTME CBT Builder: /teacher/jamb-cbt",
           "- Smart Document Importer: /teacher/import_exam",
           "- Add Student (when school policy allows): /teacher/add-student",
           "- Delegated Common Entrance (when granted): /teacher/common-entrance",
@@ -1700,6 +1741,7 @@ export function buildAppKnowledgeBlock(
     rbacRules = [
       "ROLE PERMISSION BOUNDARY (SIGNED-IN AS TEACHER - NOT AN ADMINISTRATOR):",
       "- You CAN inspect and manage ONLY exams this teacher owns or collaborates on (`co_teacher`: full except delete; `editor`: questions, sections, difficulty tags, and non-activation settings only). Unassigned exams are inaccessible unless handed over by an Admin.",
+      "- JAMB UTME CBT SUITE: Use `get_standardized_bank_summary`, `list_standardized_topics`, and `create_jamb_cbt_exam` (modes `full_mock`, `subject`, `topic`, or `custom`) to assign authentic JAMB UTME CBT exams from our mirrored bank with official Use of English 8-section blueprints and silent random-year backfill.",
       "- SUBJECT CATALOG & BALANCED DIFFICULTY: Regular exams must use a registered Subject Catalog course (`list_school_subjects`). Use `analyze_exam_difficulty_balance` and `bulk_update_question_difficulty` to tag Easy/Medium/Hard items and configure `balanced_auto` or `custom_mix` stratified delivery (difficulty tags are strictly teacher-only and never shown to students).",
       "- TEACHER STUDENT REGISTRATION: When ACTOR_PROFILE.can_register_students is true, use `teacher_register_student` to enroll a student into one of this teacher's assigned classes (routes to Pending Approvals or Active Students per school policy).",
       ceNote,

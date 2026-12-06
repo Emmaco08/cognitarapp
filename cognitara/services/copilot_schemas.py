@@ -714,6 +714,31 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             },
         },
     },
+    "get_standardized_bank_summary": {
+        "roles": ("admin", "teacher"),
+        "label": "Checking mirrored JAMB & standardized question bank...",
+        "description": "Returns available standardized exam bodies (JAMB UTME active, WAEC/NECO/JUPEB/BECE ready), mirrored question counts per subject, year coverage, and official Use of English 8-section blueprint.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_body": {"type": "string", "description": "Exam body code (default 'JAMB')."},
+            },
+        },
+    },
+    "list_standardized_topics": {
+        "roles": ("admin", "teacher"),
+        "label": "Loading JAMB syllabus topics...",
+        "description": "Lists official standardized syllabus topics with available published question counts for a subject (by subject_id, subject_code like 'mth'/'eng'/'phy', or subject_name).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "subject_id": {"type": "integer", "description": "Numeric bank subject ID."},
+                "subject_code": {"type": "string", "description": "Short subject code (e.g. 'eng', 'mth', 'phy', 'chm', 'bio')."},
+                "subject_name": {"type": "string", "description": "Subject name (e.g. 'Mathematics', 'Physics', 'Use of English')."},
+                "exam_body": {"type": "string", "description": "Exam body code (default 'JAMB')."},
+            },
+        },
+    },
 }
 
 WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
@@ -1256,6 +1281,13 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "description": "Teacher-only: tag Easy, Medium, or Hard difficulty on questions and/or configure balanced difficulty mode ('balanced_auto'|'custom_mix'|'off') with Undo (hidden from students).",
         "params_doc": "{exam_id?: int, exam_name?: str, updates?: [{question_id: int, difficulty: 'easy'|'medium'|'hard'}], question_ids?: int[], default_difficulty?: 'easy'|'medium'|'hard', section_id?: int, section_name?: str, difficulty_balance_mode?: 'balanced_auto'|'custom_mix'|'off', difficulty_mix_easy?: int, difficulty_mix_medium?: int, difficulty_mix_hard?: int}",
     },
+    "create_jamb_cbt_exam": {
+        "roles": ("teacher",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Teacher-only: create and assign a JAMB UTME CBT exam (modes: 'full_mock', 'subject', 'topic', 'custom') from the mirrored question bank with secret random-year backfill and 1-click Undo.",
+        "params_doc": "{name?: str, target_class: str, mode: 'full_mock'|'subject'|'topic'|'custom', subjects?: [{subject_id?: int, code?: str, name?: str, count?: int}], topic_ids?: int[], duration_minutes?: int, year_mode?: 'random'|'recent'|'specific', target_year?: int, english_novel?: str, paper_mode?: 'per_student'|'shared', difficulty_balance_mode?: 'off'|'balanced_auto', allow_calculator?: bool, show_explanations?: bool, active?: bool}",
+    },
     "execute_plan": {
         "roles": ("admin", "teacher"),
         "reversible": True,
@@ -1563,6 +1595,7 @@ PLAN_STEP_ACTION_ALLOWLIST: Tuple[str, ...] = (
     "manage_school_subjects",
     "teacher_register_student",
     "bulk_update_question_difficulty",
+    "create_jamb_cbt_exam",
 )
 
 
@@ -1575,6 +1608,7 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
         routes = (
             "- Dashboard: /admin\n"
             "- Exams Management (Oversight & Handover/Co-Teachers): /admin/exams-management\n"
+            "- JAMB UTME CBT Oversight: /admin/jamb-cbt\n"
             "- Common Entrance Studio & Staff Delegation: /admin/common-entrance\n"
             "- Results: /admin/results\n"
             "- School Analytics: /admin/school-analytics\n"
@@ -1591,6 +1625,7 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             if is_online
             else "- Dashboard: /admin\n"
             "- Exams Management (Oversight & Handover/Co-Teachers): /admin/exams-management\n"
+            "- JAMB UTME CBT Oversight: /admin/jamb-cbt\n"
             "- Common Entrance Studio & Staff Delegation: /admin/common-entrance\n"
             "- Results: /admin/results\n"
             "- School Analytics: /admin/school-analytics\n"
@@ -1606,10 +1641,10 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
         )
         rbac_rules = (
             "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR - EXECUTIVE COMMAND MODE):\n"
-            "- STRICT EXAM AUTHORING RULE: Administrators NEVER create regular class exams (`exams`) or add/edit questions inside regular class exams - Subject Teachers own regular exam authoring! "
+            "- STRICT EXAM AUTHORING RULE: Administrators NEVER create regular class exams (`exams`) or JAMB CBT exams (`create_jamb_cbt_exam`) or add/edit questions inside regular class exams - Subject Teachers own regular and JAMB CBT exam authoring! "
             "Instead, Administrators CREATE AND AUTHOR Common Entrance (`ce_exam`) exams (`create_ce_exam`, `update_ce_exam`, `add_ce_section`, `rename_ce_section`, `generate_exam_questions` for CE, `bulk_edit_ce_questions`, `attach_ce_question_diagram`, `register_ce_candidate`, `simulate_ce_admissions`, `approve_ce_candidates`, `control_ce_live_attempts`, `update_ce_settings`) "
             "and delegate tiered Common Entrance teacher access (`list_ce_teacher_access`, `grant_ce_teacher_access`, `revoke_ce_teacher_access`).\n"
-            "- REGULAR EXAM OVERSIGHT & HANDOVER: You CAN oversee every regular school exam (start/stop, `deactivate_exam`, `reactivate_exam`, `bulk_deactivate_or_reactivate_exams`, `update_exam_settings`, `toggle_result_release`, `bulk_release_results`, `reset_student_attempt`, `delete_exam` for 0-attempt exams, `reassign_teacher_exams`, `list_exam_collaborators`, `manage_exam_collaborators`, live invigilation, readiness audits, difficulty balance checks, item doctor, integrity forensics, and printable papers).\n"
+            "- REGULAR & JAMB CBT OVERSIGHT & HANDOVER: You CAN inspect the mirrored JAMB question bank (`get_standardized_bank_summary`, `list_standardized_topics`) and oversee every regular and JAMB exam (start/stop, `deactivate_exam`, `reactivate_exam`, `bulk_deactivate_or_reactivate_exams`, `update_exam_settings`, `toggle_result_release`, `bulk_release_results`, `reset_student_attempt`, `delete_exam` for 0-attempt exams, `reassign_teacher_exams`, `list_exam_collaborators`, `manage_exam_collaborators`, live invigilation, readiness audits, difficulty balance checks, item doctor, integrity forensics, and printable papers).\n"
             "- GOVERNANCE, SUBJECT CATALOG & USAGE INSIGHTS: You manage the school Subject Catalog (`list_school_subjects`, `manage_school_subjects` to add/rename/archive/merge/seed standard 24 subjects), Teacher Student Registration Policy (`set_teacher_student_registration_mode`: disabled, pending_approval, or direct_approve), and automatic Feature Usage Insights (`get_usage_insights_report` /usage-insights).\n"
             "- EXECUTIVE SCHOOL OPERATIONS: You have full school-wide executive tools including `run_school_operations_audit` (/audit-school), `get_curriculum_coverage_matrix` (/coverage), `get_principal_executive_digest` (/principal), `export_executive_report` ('principal_board_report', 'class_broadsheet', 'ce_merit_list', 'ce_exam_paper'), Term & Session Rollover plans (/new-term), co-admin management (`list_admins`, `create_admin`, `delete_admin`), teacher & student directories (`bulk_register_students`, password resets, Form Teacher assignment), class presets (`apply_class_preset`), grading scales, Online Portal controls, audit logs, and DB health/optimization.\n"
             "- NEVER show Teacher-style suggestions (drafting regular class quizzes, report-card remarks, or parent classroom briefs). Keep every suggestion and follow-up strictly executive and Administrator-focused.\n"
@@ -1620,6 +1655,7 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "- Dashboard: /teacher\n"
             "- Exam Control Center: /teacher/exams-management\n"
             "- Create Exam: /teacher/create-exam\n"
+            "- JAMB UTME CBT Builder: /teacher/jamb-cbt\n"
             "- Smart Document Importer: /teacher/import-exam\n"
             "- Live Technical Support: /teacher/support\n"
             "- Class Analytics: /teacher/analytics\n"
@@ -1630,6 +1666,7 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             else "- Dashboard: /teacher\n"
             "- Exam Control Center: /teacher/exams-management\n"
             "- Create Exam: /teacher/create_exam\n"
+            "- JAMB UTME CBT Builder: /teacher/jamb-cbt\n"
             "- Smart Document Importer: /teacher/import_exam\n"
             "- Live Technical Support: /teacher/technical_support\n"
             "- Class Analytics: /teacher/analytics\n"
@@ -1642,6 +1679,7 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "ROLE PERMISSION BOUNDARY (SIGNED-IN AS TEACHER - NOT AN ADMINISTRATOR):\n"
             "- You CAN inspect and manage ONLY exams this teacher owns or collaborates on (`co_teacher` has full management except delete; `editor` can edit questions, sections, difficulty tags, and non-activation settings only), "
             "always picking subjects strictly from the school's registered Subject Catalog (`list_school_subjects`). "
+            "You can inspect our mirrored JAMB question bank (`get_standardized_bank_summary`, `list_standardized_topics`) and assign JAMB UTME CBT exams (`create_jamb_cbt_exam` in modes `full_mock`, `subject`, `topic`, or `custom` with authentic Use of English 8-section blueprints and silent random-year backfill). "
             "You can analyze and update teacher-only Easy/Medium/Hard difficulty balance (`analyze_exam_difficulty_balance`, `bulk_update_question_difficulty` - never revealed to students), "
             "register students into assigned classes via `teacher_register_student` when the school's teacher student registration mode allows it, "
             "run pre-exam readiness audits, Psychometric Item Doctor, Exam Integrity Forensics (/forensics), Class Remediation & Printable Reteach Sheets (/remediate), "

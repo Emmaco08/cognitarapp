@@ -1,9 +1,10 @@
 import { getSql } from "./db";
+import { ensureStandardizedBankSchema } from "./standardized-bank-schema";
 
 let _portalV210Ready: Promise<void> | null = null;
 
 /**
- * Idempotently ensures the v2.10.0 online portal columns exist in Neon Postgres.
+ * Idempotently ensures the v2.10.0+ online portal columns exist in Neon Postgres.
  * Runs at most once per warm serverless runtime so subsequent API calls pay zero overhead.
  */
 export async function ensurePortalAuthoringSchema(): Promise<void> {
@@ -16,6 +17,7 @@ export async function ensurePortalAuthoringSchema(): Promise<void> {
       await sql`ALTER TABLE portal_exam_sections ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
       await sql`ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
       await ensurePortalV221Schema();
+      await ensureStandardizedBankSchema();
     })().catch((err) => {
       _portalV210Ready = null;
       throw err;

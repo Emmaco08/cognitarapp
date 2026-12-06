@@ -33,6 +33,7 @@ static/images/*
 !static/images/auth-editorial-*.jpg
 !static/images/favicon.ico
 !static/images/default.png
+static/uploads/bank_media/
 
 # Logs
 *.log

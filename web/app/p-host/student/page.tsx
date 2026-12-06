@@ -14,6 +14,7 @@ interface AvailableExam {
   calculator_type: string;
   max_warnings: number;
   is_paused: boolean;
+  exam_body?: string;
   attempt_status: "not_started" | "in_progress" | "completed";
   attempt_id: string | null;
 }
@@ -22,6 +23,7 @@ interface CompletedResult {
   attempt_id: string;
   exam_local_id: number;
   exam_name: string;
+  exam_body?: string;
   completed_at: string | null;
   results_released: boolean;
   score: number | null;
@@ -318,7 +320,21 @@ export default function PortalStudentDashboardPage() {
                     {inProgress.map((exam) => (
                       <div className="st-exam-row" key={exam.local_id}>
                         <div className="st-exam-row__info">
-                          <span className="st-exam-row__title">{exam.name}</span>
+                          <span className="st-exam-row__title" style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            {exam.exam_body === "jamb" && (
+                              <img
+                                src="/img/exam-bodies/jamb-logo.png"
+                                alt="JAMB"
+                                style={{ width: 22, height: 22, borderRadius: "50%", background: "#fff", border: "1.5px solid #d4a017", padding: 1 }}
+                              />
+                            )}
+                            <span>{exam.name}</span>
+                            {exam.exam_body === "jamb" && (
+                              <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: "uppercase", padding: "2px 7px", borderRadius: 99, background: "#e9f5ee", color: "#074f2a", border: "1px solid #9bd1b2" }}>
+                                JAMB UTME
+                              </span>
+                            )}
+                          </span>
                           <div className="st-exam-row__meta">
                             <span className="st-mono">
                               <CtIco name="i-clock" className="ct-ico--xs" />
@@ -354,7 +370,21 @@ export default function PortalStudentDashboardPage() {
                     {scheduled.map((exam, idx) => (
                       <div className="st-exam-row" key={exam.local_id}>
                         <div className="st-exam-row__info">
-                          <span className="st-exam-row__title">{exam.name}</span>
+                          <span className="st-exam-row__title" style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            {exam.exam_body === "jamb" && (
+                              <img
+                                src="/img/exam-bodies/jamb-logo.png"
+                                alt="JAMB"
+                                style={{ width: 22, height: 22, borderRadius: "50%", background: "#fff", border: "1.5px solid #d4a017", padding: 1 }}
+                              />
+                            )}
+                            <span>{exam.name}</span>
+                            {exam.exam_body === "jamb" && (
+                              <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: "uppercase", padding: "2px 7px", borderRadius: 99, background: "#e9f5ee", color: "#074f2a", border: "1px solid #9bd1b2" }}>
+                                JAMB UTME
+                              </span>
+                            )}
+                          </span>
                           <div className="st-exam-row__meta">
                             <span className="st-mono">
                               <CtIco name="i-clock" className="ct-ico--xs" />
@@ -362,7 +392,7 @@ export default function PortalStudentDashboardPage() {
                             </span>
                             <span>
                               <CtIco name="i-shield" className="ct-ico--xs" />
-                              Auto-save &amp; integrity monitoring
+                              {exam.exam_body === "jamb" ? `${exam.question_count} questions | Official UTME CBT` : "Auto-save & integrity monitoring"}
                             </span>
                           </div>
                         </div>

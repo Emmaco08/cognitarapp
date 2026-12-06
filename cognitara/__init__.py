@@ -545,4 +545,11 @@ def create_app(config_class=Config):
     except Exception as e:
         app.logger.warning(f"License watchdog startup note: {e}")
 
+    # Trigger silent background standardized exam bank delta sync (100% offline-safe)
+    try:
+        from cognitara.services.standardized_bank_sync import maybe_silent_sync_bank_async
+        maybe_silent_sync_bank_async()
+    except Exception:
+        pass
+
     return app

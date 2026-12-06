@@ -79,10 +79,23 @@ def exam_start(exam_id):
                                    error="You have already completed this exam.",
                                    student_name=session.get("full_name", session["username"]))
     
+    exam_dict = dict(exam)
+    exam_body = str(exam_dict.get("exam_body") or "").strip().lower()
+    std_cfg = {}
+    if exam_body:
+        try:
+            std_cfg = json.loads(exam_dict.get("std_config_json") or "{}")
+            if isinstance(std_cfg, dict) and "_shared_paper" in std_cfg:
+                std_cfg = {k: v for k, v in std_cfg.items() if k != "_shared_paper"}
+        except Exception:
+            std_cfg = {}
     conn.close()
     
     return render_template("exam_start.html",
                            exam=exam,
+                           is_jamb=(exam_body == "jamb"),
+                           exam_body=exam_body,
+                           std_config=std_cfg,
                            student_name=session.get("full_name", session["username"]))
 
 
@@ -106,7 +119,7 @@ def exam_begin(exam_id):
     # ========== CRITICAL: CHECK FOR EXISTING ATTEMPT FIRST ==========
     existing = conn.execute("""
         SELECT id, status, resume_requested, is_paused, remaining_time, 
-               current_progress, warnings_count
+               current_progress, warnings_count, session_key, pause_reason
         FROM scores 
         WHERE student_id=? AND exam_id=?
         ORDER BY id DESC LIMIT 1
@@ -137,6 +150,56 @@ def exam_begin(exam_id):
                                    exam=exam, 
                                    error="You have already completed this exam.",
                                    student_name=session.get("full_name", session["username"]))
+
+    # ========== STANDARDIZED CBT (JAMB UTME / future WAEC/NECO) ==========
+    exam_dict = dict(exam)
+    exam_body = str(exam_dict.get("exam_body") or "").strip().lower()
+    if exam_body:
+        from cognitara.services.standardized_exam_engine import assemble_standardized_paper
+        from cognitara.services.standardized_bank_sync import cache_question_media_batch_async
+
+        try:
+            std_cfg = json.loads(exam_dict.get("std_config_json") or "{}")
+        except Exception:
+            std_cfg = {}
+
+        if isinstance(std_cfg, dict) and std_cfg.get("paper_mode") == "shared" and isinstance(std_cfg.get("_shared_paper"), dict):
+            paper = std_cfg["_shared_paper"]
+        else:
+            attempt_seed = f"exam:{exam_id}:student:{student_id}:t:{secrets.token_hex(6)}"
+            paper = assemble_standardized_paper(std_cfg, seed=attempt_seed)
+
+        duration_mins = int(exam_dict.get("duration") or paper.get("duration_minutes") or 120)
+        deadline_str = (get_utc_now() + timedelta(minutes=duration_mins)).strftime('%Y-%m-%d %H:%M:%S')
+        new_session_key = secrets.token_hex(16)
+        max_w = int(exam_dict.get("max_warnings") or 5)
+        score_scale = int(paper.get("score_scale") or 400)
+
+        cursor = conn.execute(
+            """
+            INSERT INTO scores (
+                student_id, exam_id, status, start_time, total, remaining_time,
+                authoritative_deadline, session_key, last_heartbeat, max_warnings,
+                current_progress, std_paper_json
+            )
+            VALUES (?, ?, 'in_progress', CURRENT_TIMESTAMP, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
+            """,
+            (
+                student_id,
+                exam_id,
+                score_scale,
+                duration_mins * 60,
+                deadline_str,
+                new_session_key,
+                max_w,
+                json.dumps({"answers": {}, "flagged": [], "current_index": 0}),
+                json.dumps(paper),
+            ),
+        )
+        conn.commit()
+        conn.close()
+        cache_question_media_batch_async([q.get("image_path", "") for q in (paper.get("questions") or [])])
+        return redirect(f"/exam/{exam_id}")
     
     # Get all sections for this exam
     sections = conn.execute("""
@@ -755,6 +818,73 @@ def exam_page(exam_id):
                 "exam_name": exam["name"]
             }
         return redirect(f"/result/{exam_id}")
+
+    # =====================================================
+    # STANDARDIZED CBT DISPATCH (JAMB UTME / future WAEC/NECO)
+    # =====================================================
+    exam_dict = dict(exam)
+    exam_body = str(exam_dict.get("exam_body") or "").strip().lower()
+    if exam_body:
+        from cognitara.services.standardized_exam_engine import (
+            assemble_standardized_paper,
+            strip_paper_for_student,
+        )
+        from cognitara.services.usage_telemetry import record_feature_hit
+
+        raw_paper = att_dict.get("std_paper_json")
+        std_paper = None
+        if raw_paper:
+            try:
+                std_paper = json.loads(raw_paper) if isinstance(raw_paper, str) else raw_paper
+            except Exception:
+                std_paper = None
+        if not isinstance(std_paper, dict) or not std_paper.get("questions"):
+            try:
+                std_cfg = json.loads(exam_dict.get("std_config_json") or "{}")
+            except Exception:
+                std_cfg = {}
+            std_paper = assemble_standardized_paper(std_cfg, seed=f"recover:{exam_id}:{student_id}:{att_dict['id']}")
+            conn.execute("UPDATE scores SET std_paper_json=? WHERE id=?", (json.dumps(std_paper), att_dict["id"]))
+            conn.commit()
+
+        saved_prog = {}
+        if att_dict.get("current_progress"):
+            try:
+                saved_prog = json.loads(att_dict["current_progress"])
+            except Exception:
+                saved_prog = {}
+
+        student_row = conn.execute("SELECT * FROM students WHERE id=?", (student_id,)).fetchone()
+        student_dict = dict(student_row) if student_row else {
+            "id": student_id,
+            "full_name": session.get("full_name") or session.get("username") or "Candidate",
+            "username": session.get("username") or "CANDIDATE",
+            "class": exam_dict.get("class") or "",
+        }
+        warning_count = int(att_dict.get("warnings_count") or 0)
+        s_cfg = conn.execute("SELECT max_warnings, anti_cheating_profile FROM school_settings WHERE id=1").fetchone()
+        cfg_max_w = int(s_cfg["max_warnings"]) if (s_cfg and s_cfg["max_warnings"]) else 5
+        anti_cheat_profile = str(s_cfg["anti_cheating_profile"] or "medium").lower() if s_cfg else "medium"
+        max_w = int(exam_dict.get("max_warnings") or att_dict.get("max_warnings") or cfg_max_w)
+        conn.close()
+
+        safe_paper = strip_paper_for_student(std_paper, media_url_prefix="/api/bank/media/")
+        record_feature_hit("jamb_cbt_exam_room", role="student", actor_id=student_id)
+        return render_template(
+            "jamb_exam_page.html",
+            exam=exam_dict,
+            paper=safe_paper,
+            saved_answers=saved_prog.get("answers") or {},
+            saved_flagged=saved_prog.get("flagged") or [],
+            initial_index=int(saved_prog.get("current_index") or 0),
+            attempt_id=att_dict["id"],
+            student=student_dict,
+            remaining_time=int(remaining_secs),
+            session_key=sess_key,
+            warning_count=warning_count,
+            max_warnings=max_w,
+            anti_cheating_profile=anti_cheat_profile,
+        )
     
     # =====================================================
     # SERVER-SIDE RECOVERY: Read question order from SQLite (never bloat 4KB session cookie)

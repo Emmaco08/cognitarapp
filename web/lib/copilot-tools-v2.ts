@@ -19,7 +19,7 @@ import {
   normalizeQuestionGroupType,
   validateGradingRulesContiguous,
 } from "./copilot-schemas";
-import { ensurePortalV221Schema } from "./portal-schema";
+import { ensurePortalAuthoringSchema, ensurePortalV221Schema } from "./portal-schema";
 import { getTeacherCeGrants } from "./portal-auth";
 import {
   normalizeBalanceMode,
@@ -394,6 +394,8 @@ export const V2_READ_TOOL_NAMES = new Set([
   "web_search",
   "read_webpage",
   "analyze_exam_difficulty_balance",
+  "get_standardized_bank_summary",
+  "list_standardized_topics",
   ...PORTAL_ADMIN_V219_READ_TOOLS,
 ]);
 
@@ -1166,6 +1168,74 @@ export async function runPortalV2ReadTool(
     };
   }
 
+  if (toolName === "get_standardized_bank_summary") {
+    const { getStandardizedBankCatalog } = await import("./standardized-exam-engine");
+    const bodyCode = String(args.exam_body || "JAMB").trim().toUpperCase();
+    const cat = await getStandardizedBankCatalog(bodyCode);
+    const years = Array.isArray(cat.years) ? cat.years : [];
+    return {
+      ok: true,
+      exam_body: bodyCode,
+      total_questions: Number(cat.total_questions || 0),
+      years_count: years.length,
+      min_year: years.length ? Math.min(...years) : null,
+      max_year: years.length ? Math.max(...years) : null,
+      exam_bodies: (cat.exam_bodies || []).map((b: any) => ({
+        code: b.code,
+        name: b.name,
+        question_count: Number(b.question_count || 0),
+      })),
+      subjects: (cat.subjects || []).map((s: any) => ({
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        available_questions: Number(s.available_questions || 0),
+        default_questions: Number(s.default_questions || 40),
+      })),
+      english_blueprint: (cat.english_blueprint || []).map((sec: any) => ({
+        key: sec.key,
+        label: sec.label,
+        count: Number(sec.count || 0),
+      })),
+    };
+  }
+
+  if (toolName === "list_standardized_topics") {
+    const { getStandardizedBankCatalog, getStandardizedTopics } = await import("./standardized-exam-engine");
+    const bodyCode = String(args.exam_body || "JAMB").trim().toUpperCase();
+    const cat = await getStandardizedBankCatalog(bodyCode);
+    const subjs = (cat.subjects || []) as Array<Record<string, any>>;
+    const targetSid = Number(args.subject_id || 0);
+    const codeQ = String(args.subject_code || "").trim().toLowerCase();
+    const nameQ = String(args.subject_name || "").trim().toLowerCase();
+    const matched = subjs.find((s) => {
+      if (targetSid && Number(s.id) === targetSid) return true;
+      if (codeQ && String(s.code || "").trim().toLowerCase() === codeQ) return true;
+      if (nameQ && String(s.name || "").trim().toLowerCase().includes(nameQ)) return true;
+      return false;
+    });
+    if (!matched) {
+      return {
+        ok: false,
+        error: "Matching standardized subject not found.",
+        available_subjects: subjs.map((s) => ({ id: s.id, code: s.code, name: s.name })),
+      };
+    }
+    const topics = await getStandardizedTopics(Number(matched.id));
+    return {
+      ok: true,
+      exam_body: bodyCode,
+      subject: {
+        id: matched.id,
+        code: matched.code,
+        name: matched.name,
+        available_questions: Number(matched.available_questions || 0),
+      },
+      topics_count: topics.length,
+      topics: topics.slice(0, 60),
+    };
+  }
+
   return null;
 }
 
@@ -1260,6 +1330,7 @@ export const V2_WRITE_ACTION_NAMES = new Set([
   "attach_question_diagram",
   "teacher_register_student",
   "bulk_update_question_difficulty",
+  "create_jamb_cbt_exam",
   ...PORTAL_ADMIN_V219_WRITE_ACTIONS,
 ]);
 
@@ -3440,6 +3511,160 @@ export async function executePortalV2WriteAction(
     };
   }
 
+  if (actionType === "create_jamb_cbt_exam") {
+    await ensurePortalAuthoringSchema();
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, "create_jamb_cbt_exam", undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      const ename = String(undoPayload.exam_name || `Exam #${eid}`);
+      const cntRows = (await sql`
+        SELECT COUNT(*)::int AS cnt FROM portal_attempts
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+      `) as Array<{ cnt?: number }>;
+      if (Number(cntRows[0]?.cnt || 0) === 0) {
+        await sql`DELETE FROM portal_exam_sections WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}`;
+        await sql`DELETE FROM portal_exams WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
+        await h.audit(`Undid JAMB CBT exam creation '${ename}' (deleted)`);
+        return {
+          ok: true,
+          message: `Removed newly created JAMB CBT exam '${ename}'.`,
+          refresh_hint: "exams",
+        };
+      }
+      await sql`
+        UPDATE portal_exams SET active = FALSE, deactivated = TRUE, updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+      `;
+      await h.audit(`Undid JAMB CBT exam creation '${ename}' (deactivated due to active attempts)`);
+      return {
+        ok: true,
+        message: `Deactivated JAMB CBT exam '${ename}' because student attempts already started.`,
+        refresh_hint: "exams",
+      };
+    }
+
+    if (actor.role !== "teacher") {
+      throw new h.ForbiddenError("Only Teachers can create and assign JAMB CBT exams.");
+    }
+
+    const { assembleStandardizedPaper, normalizeStandardizedConfig } = await import("./standardized-exam-engine");
+
+    const tRows = (await sql`
+      SELECT classes_json FROM portal_teachers
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId}
+      LIMIT 1
+    `) as Array<{ classes_json?: unknown }>;
+    const assignedClasses: string[] = Array.isArray(tRows[0]?.classes_json)
+      ? (tRows[0].classes_json as unknown[]).map((c) => String(c || "").trim()).filter(Boolean)
+      : [];
+
+    let targetClass = String(params.target_class || params.class_name || params.class || "").trim();
+    if (!targetClass && assignedClasses.length) targetClass = assignedClasses[0];
+    if (!targetClass) throw new h.BadRequestError("Target class is required to assign a JAMB CBT exam.");
+    if (assignedClasses.length) {
+      const lookup = new Map(assignedClasses.map((c) => [c.toLowerCase(), c]));
+      const matched = lookup.get(targetClass.toLowerCase());
+      if (!matched) {
+        throw new h.ForbiddenError(`You are not assigned to class '${targetClass}'.`);
+      }
+      targetClass = matched;
+    }
+
+    const cfg = await normalizeStandardizedConfig(params);
+    const modeLabels: Record<string, string> = {
+      full_mock: "JAMB UTME Full Mock",
+      subject: `JAMB ${cfg.subjects[0].name} Practice`,
+      topic: `JAMB ${cfg.subjects[0].name} Topic Test`,
+      custom: "JAMB Custom CBT",
+    };
+    const examName =
+      String(params.name || "").trim() || `${modeLabels[cfg.mode] || "JAMB CBT"} (${targetClass})`;
+    const subjectTag =
+      cfg.subjects.length > 1 ? `JAMB UTME (${cfg.subjects.length} Subjects)` : cfg.subjects[0].name;
+    const specialisation =
+      String(params.specialisation_tag || params.specialisation || "General").trim().slice(0, 80) || "General";
+    const active = h.parseBool(params.active, true);
+    const maxWarnings = Math.max(1, Math.min(20, Number(params.max_warnings || 5)));
+    const resultPolicy =
+      String(params.result_release_policy || "immediate").toLowerCase() === "withheld" ? "withheld" : "immediate";
+    const resultsReleased = resultPolicy === "immediate";
+
+    let cfgToStore: Record<string, unknown> = { ...cfg };
+    if (cfg.paper_mode === "shared") {
+      const sharedPaper = await assembleStandardizedPaper(cfg as unknown as Record<string, unknown>);
+      if (!sharedPaper.total_questions) {
+        throw new h.BadRequestError("No published JAMB questions matched this configuration.");
+      }
+      cfgToStore = { ...cfg, _shared_paper: sharedPaper };
+    } else {
+      const probe = await assembleStandardizedPaper(cfg as unknown as Record<string, unknown>, "copilot_probe");
+      if (!probe.total_questions) {
+        throw new h.BadRequestError("No published JAMB questions matched this configuration.");
+      }
+    }
+
+    const maxRows = (await sql`
+      SELECT COALESCE(MAX(local_id), 0)::int AS mx FROM portal_exams
+      WHERE school_id = ${actor.schoolId}::uuid
+    `) as Array<{ mx?: number }>;
+    const nextExamId = Math.max(100001, Number(maxRows[0]?.mx || 0) + 1);
+
+    await sql`
+      INSERT INTO portal_exams (
+        school_id, local_id, name, exam_class, duration, active, deactivated,
+        teacher_local_id, subject_tag, specialisation, max_warnings, calculator_type,
+        result_release_policy, results_released,
+        difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard,
+        exam_body, std_config_json, created_online, updated_at
+      ) VALUES (
+        ${actor.schoolId}::uuid, ${nextExamId}, ${examName}, ${targetClass},
+        ${cfg.duration_minutes}, ${active}, FALSE,
+        ${actor.localId}, ${subjectTag}, ${specialisation}, ${maxWarnings},
+        ${cfg.allow_calculator ? "basic" : "none"},
+        ${resultPolicy}, ${resultsReleased},
+        ${cfg.difficulty_balance_mode}, ${cfg.difficulty_mix.easy}, ${cfg.difficulty_mix.medium}, ${cfg.difficulty_mix.hard},
+        ${cfg.exam_body}, ${JSON.stringify(cfgToStore)}::jsonb, TRUE, NOW()
+      )
+    `;
+
+    const maxSecRows = (await sql`
+      SELECT COALESCE(MAX(local_id), 0)::int AS mx FROM portal_exam_sections
+      WHERE school_id = ${actor.schoolId}::uuid
+    `) as Array<{ mx?: number }>;
+    let nextSecId = Math.max(100001, Number(maxSecRows[0]?.mx || 0) + 1);
+    for (let i = 0; i < cfg.subjects.length; i++) {
+      const s = cfg.subjects[i];
+      await sql`
+        INSERT INTO portal_exam_sections (
+          school_id, local_id, exam_local_id, section_name, section_order,
+          questions_to_show, randomize, active
+        ) VALUES (
+          ${actor.schoolId}::uuid, ${nextSecId++}, ${nextExamId}, ${s.name}, ${i + 1},
+          ${s.count}, ${cfg.paper_mode !== "shared"}, TRUE
+        )
+      `;
+    }
+
+    const totalQ = cfg.subjects.reduce((acc, s) => acc + s.count, 0);
+    await h.audit(`Created JAMB CBT exam '${examName}' (${cfg.mode}, ${totalQ} Qs) for ${targetClass}`);
+    return {
+      ok: true,
+      exam_id: nextExamId,
+      exam_name: examName,
+      class_name: targetClass,
+      mode: cfg.mode,
+      duration_minutes: cfg.duration_minutes,
+      total_questions: totalQ,
+      score_scale: cfg.score_scale,
+      message: `Created JAMB CBT exam '${examName}' for ${targetClass} (${totalQ} questions, ${cfg.duration_minutes} min, /${cfg.score_scale} UTME scale).`,
+      undo_payload: signV2UndoPayload(secret, actor, "create_jamb_cbt_exam", {
+        exam_id: nextExamId,
+        exam_name: examName,
+      }),
+      refresh_hint: "exams",
+    };
+  }
+
   return null;
 }
 
@@ -4037,6 +4262,34 @@ export async function validatePortalV2StagedAction(
     if (p.difficulty_balance_mode !== undefined && p.difficulty_balance_mode !== null) {
       details.push(`Balance mode: ${String(p.difficulty_balance_mode).toLowerCase()}`);
     }
+  } else if (actionType === "create_jamb_cbt_exam") {
+    if (actor.role !== "teacher") {
+      throw new h.ForbiddenError("Only Teachers can create and assign JAMB CBT exams.");
+    }
+    const { normalizeStandardizedConfig } = await import("./standardized-exam-engine");
+    const cOpts = await loadPortalClassOptions(actor, h, opts?.classOptionsOverride);
+    let clsVal = String(p.target_class || p.class_name || p.class || "").trim();
+    if (!clsVal && cOpts.length) clsVal = cOpts[0];
+    if (!clsVal) {
+      throw new h.BadRequestError("Specify target_class (e.g. 'SS 3') for this JAMB CBT exam.");
+    }
+    if (cOpts.length) {
+      const lookup = new Map(cOpts.map((c) => [c.toLowerCase(), c]));
+      const matched = lookup.get(clsVal.toLowerCase());
+      if (!matched) {
+        throw new h.ForbiddenError(`You are not assigned to class '${clsVal}'.`);
+      }
+      clsVal = matched;
+    }
+    p.target_class = clsVal;
+    const cfg = await normalizeStandardizedConfig(p);
+    const subjSummary = cfg.subjects.map((s) => `${s.name} (${s.count})`).join(", ");
+    details.push(
+      `Class: ${clsVal}`,
+      `Mode: ${cfg.mode.replace("_", " ")} (${cfg.duration_minutes} min)`,
+      `Subjects: ${subjSummary}`,
+      `Scale: /${cfg.score_scale} UTME`
+    );
   }
 
   return { params: p, details };

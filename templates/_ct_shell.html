@@ -143,6 +143,7 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
         <a class="ct-nav__link{% if active == 'control' %} is-active{% endif %}" data-nav-key="control" href="/admin/exams-management">{{ ico('i-live') }}<span class="ct-nav__text">Exam Control Center</span></a>
         <a class="ct-nav__link{% if active == 'support' %} is-active{% endif %}" data-nav-key="support" href="/admin/exam_technical_support">{{ ico('i-activity') }}<span class="ct-nav__text">Live Support &amp; Pause</span></a>
         <a class="ct-nav__link{% if active == 'ce' %} is-active{% endif %}" data-nav-key="ce" href="/admin/common-entrance">{{ ico('i-door') }}<span class="ct-nav__text">Common Entrance</span>{% if _counts.ce_exams_count %}<span class="ct-nav__badge">{{ _counts.ce_exams_count }}</span>{% endif %}</a>
+        <a class="ct-nav__link{% if active == 'jamb_cbt' %} is-active{% endif %}" data-nav-key="jamb_cbt" href="/admin/jamb-cbt">{{ ico('i-layers') }}<span class="ct-nav__text">JAMB CBT</span></a>
       </nav>
 
       <nav class="ct-nav" aria-label="People">
@@ -277,6 +278,7 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
         <a class="ct-nav__link{% if active == 'control' %} is-active{% endif %}" href="/teacher/exams-management">{{ ico('i-live') }}<span class="ct-nav__text">Exam Control Center</span></a>
         <a class="ct-nav__link{% if active == 'add_exam' %} is-active{% endif %}" href="/teacher/create_exam">{{ ico('i-file-plus') }}<span class="ct-nav__text">Create Exam</span></a>
         <a class="ct-nav__link{% if active == 'import' %} is-active{% endif %}" href="/teacher/import_exam">{{ ico('i-upload') }}<span class="ct-nav__text">Import Exam</span></a>
+        <a class="ct-nav__link{% if active == 'jamb_cbt' %} is-active{% endif %}" href="/teacher/jamb-cbt">{{ ico('i-layers') }}<span class="ct-nav__text">JAMB CBT</span></a>
         <a class="ct-nav__link{% if active == 'support' %} is-active{% endif %}" href="/teacher/technical_support">{{ ico('i-activity') }}<span class="ct-nav__text">Live Support</span></a>
         {% if teacher_has_ce_access %}
         <a class="ct-nav__link{% if active == 'teacher_ce' %} is-active{% endif %}" href="/teacher/common-entrance">{{ ico('i-door') }}<span class="ct-nav__text">Common Entrance</span></a>

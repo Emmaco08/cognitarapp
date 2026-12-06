@@ -154,7 +154,87 @@ def finalize_regular_exam_attempt(attempt_id, conn=None, force_submit=0, auto_su
             return dict(attempt)
             
         exam_id = attempt["exam_id"]
-        
+
+        # Standardized CBT (JAMB UTME / future WAEC/NECO) authoritative grading path
+        raw_std_paper = attempt["std_paper_json"] if "std_paper_json" in attempt.keys() else None
+        if raw_std_paper:
+            try:
+                std_paper = json.loads(raw_std_paper) if isinstance(raw_std_paper, str) else raw_std_paper
+            except Exception:
+                std_paper = None
+            if isinstance(std_paper, dict) and std_paper.get("questions"):
+                from cognitara.services.standardized_exam_engine import grade_standardized_paper
+
+                merged_answers = {}
+                if attempt["current_progress"]:
+                    try:
+                        prog_obj = json.loads(attempt["current_progress"])
+                        if isinstance(prog_obj, dict) and isinstance(prog_obj.get("answers"), dict):
+                            merged_answers.update({str(k): str(v) for k, v in prog_obj["answers"].items() if v})
+                    except Exception:
+                        pass
+                if answers and isinstance(answers, dict):
+                    for ak, av in answers.items():
+                        if av is not None and str(av).strip():
+                            merged_answers[str(ak)] = str(av).strip()
+
+                graded = grade_standardized_paper(std_paper, merged_answers, include_review=True)
+                score = int(graded["jamb_aggregate"])
+                total = int(graded["jamb_max_score"])
+                percentage = float(graded["percentage"])
+                grade_label = f"{score}/{total}"
+                grade_remark = str(graded.get("remark") or "Completed")
+
+                results_released = 1
+                try:
+                    exam_row = conn.execute(
+                        "SELECT result_release_policy, results_released FROM exams WHERE id=?",
+                        (exam_id,),
+                    ).fetchone()
+                    s_set = conn.execute(
+                        "SELECT default_result_visibility FROM school_settings WHERE id=1"
+                    ).fetchone()
+                    default_vis = s_set["default_result_visibility"] if s_set else "immediate"
+                    if exam_row:
+                        pol = exam_row["result_release_policy"] or "inherit"
+                        if pol == "withheld":
+                            results_released = 0
+                        elif pol == "immediate":
+                            results_released = 1
+                        elif pol == "inherit":
+                            results_released = 1 if default_vis == "immediate" else 0
+                        else:
+                            results_released = int(exam_row["results_released"] or 1)
+                except Exception:
+                    results_released = 1
+
+                f_submit = 1 if force_submit else 0
+                conn.execute(
+                    """
+                    UPDATE scores SET
+                        score=?, total=?, percentage=?, grade_label=?, grade_remark=?,
+                        results_released=?, std_result_json=?, submitted=1,
+                        status='completed', end_time=CURRENT_TIMESTAMP, remaining_time=0,
+                        is_paused=0, force_submit=?, auto_submitted_reason=?
+                    WHERE id=?
+                    """,
+                    (
+                        score,
+                        total,
+                        percentage,
+                        grade_label,
+                        grade_remark,
+                        results_released,
+                        json.dumps(graded),
+                        f_submit,
+                        auto_submitted_reason,
+                        attempt_id,
+                    ),
+                )
+                conn.commit()
+                updated = conn.execute("SELECT * FROM scores WHERE id=?", (attempt_id,)).fetchone()
+                return dict(updated) if updated else None
+
         answers_dict = {}
         time_dict = {}
         assigned_order = []

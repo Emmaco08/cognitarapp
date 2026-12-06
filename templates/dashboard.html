@@ -139,8 +139,16 @@
               {% for exam in in_progress %}
               <div class="st-exam-row">
                 <div class="st-exam-row__info">
-                  <span class="st-exam-row__title">{{ exam.name }}</span>
+                  <span class="st-exam-row__title" style="display:inline-flex;align-items:center;gap:8px;">
+                    {% if exam.exam_body == 'jamb' %}
+                    <img src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB" style="width:20px;height:20px;border-radius:50%;object-fit:contain;background:#fff;border:1px solid #0b6b3a;">
+                    {% endif %}
+                    <span>{{ exam.name }}</span>
+                  </span>
                   <div class="st-exam-row__meta">
+                    {% if exam.exam_body == 'jamb' %}
+                    <span class="st-pill" style="background:#e9f5ee;color:#074f2a;border-color:#b7dec6;font-weight:700;">JAMB UTME</span>
+                    {% endif %}
                     <span class="st-mono">{{ ico('i-clock', 'ct-ico--xs') }}{{ exam.duration }} min</span>
                     <span class="st-pill st-pill--warn">In progress</span>
                   </div>
@@ -170,14 +178,22 @@
               {% for exam in exams %}
               <div class="st-exam-row">
                 <div class="st-exam-row__info">
-                  <span class="st-exam-row__title">{{ exam.name }}</span>
+                  <span class="st-exam-row__title" style="display:inline-flex;align-items:center;gap:8px;">
+                    {% if exam.exam_body == 'jamb' %}
+                    <img src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB" style="width:20px;height:20px;border-radius:50%;object-fit:contain;background:#fff;border:1px solid #0b6b3a;">
+                    {% endif %}
+                    <span>{{ exam.name }}</span>
+                  </span>
                   <div class="st-exam-row__meta">
+                    {% if exam.exam_body == 'jamb' %}
+                    <span class="st-pill" style="background:#e9f5ee;color:#074f2a;border-color:#b7dec6;font-weight:700;">JAMB UTME CBT</span>
+                    {% endif %}
                     <span class="st-mono">{{ ico('i-clock', 'ct-ico--xs') }}{{ exam.duration }} minutes</span>
                     <span>{{ ico('i-shield', 'ct-ico--xs') }}Auto-save &amp; integrity monitoring</span>
                   </div>
                 </div>
                 <button type="button" class="st-btn {% if not in_progress and loop.first %}st-btn--primary{% else %}st-btn--secondary{% endif %}" onclick="showStartPopup({{ exam.id }}, {{ exam.name|tojson|forceescape }}, {{ exam.duration }})">
-                  <span>Start Exam</span>
+                  <span>{% if exam.exam_body == 'jamb' %}Start JAMB CBT{% else %}Start Exam{% endif %}</span>
                   {{ ico('i-arrow-right', 'ct-ico--sm st-arrow') }}
                 </button>
               </div>

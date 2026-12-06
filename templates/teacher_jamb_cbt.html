@@ -1,0 +1,829 @@
+{%- from '_ct_shell.html' import admin_shell_start, teacher_shell_start, shell_end, ico, ct_boot_script with context -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>{% if is_admin_view %}JAMB CBT Oversight{% else %}JAMB CBT Builder{% endif %} - {{ school_branding.school_name if school_branding is defined and school_branding else 'CogniTara' }} | CogniTara</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/PlusJakartaSans-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/GeistMono-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-admin-studio.css') }}">
+  {{ ct_boot_script() }}
+  <style>
+    .jb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    .jb-head__actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .jb-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+    .jb-body-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .jb-body-card {
+      border: 1.5px solid var(--ct-line-2);
+      border-radius: 12px;
+      padding: 12px 14px;
+      background: var(--ct-surface);
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .jb-body-card.is-active { border-color: var(--ct-ink); box-shadow: 0 0 0 1px var(--ct-ink); }
+    .jb-body-card.is-soon { opacity: 0.65; border-style: dashed; }
+    .jb-body-card img { width: 38px; height: 38px; border-radius: 50%; object-fit: contain; background: #fff; padding: 2px; border: 1px solid var(--ct-line-2); flex-shrink: 0; }
+    .jb-pill {
+      display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 700; white-space: nowrap;
+      border: 1px solid var(--ct-line-2); background: var(--ct-surface-2, transparent); color: var(--ct-ink-2);
+    }
+    .jb-pill--active { background: var(--ct-ink); color: var(--ct-surface); border-color: var(--ct-ink); }
+    .jb-mode-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 18px; }
+    .jb-mode-btn {
+      padding: 11px 12px;
+      border: 1px solid var(--ct-line-2);
+      border-radius: 10px;
+      background: var(--ct-surface);
+      color: var(--ct-ink);
+      text-align: left;
+      cursor: pointer;
+    }
+    .jb-mode-btn strong { display: block; font-size: 13px; margin-bottom: 2px; }
+    .jb-mode-btn span { display: block; font-size: 11.5px; color: var(--ct-ink-3); }
+    .jb-mode-btn.is-active {
+      background: var(--ct-ink);
+      color: var(--ct-surface);
+      border-color: var(--ct-ink);
+    }
+    .jb-mode-btn.is-active span { color: var(--ct-surface-2, #d4d4d8); opacity: 0.85; }
+
+    .jb-subj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
+    .jb-subj-chip {
+      border: 1px solid var(--ct-line-2);
+      border-radius: 9px;
+      padding: 9px 11px;
+      background: var(--ct-surface);
+      color: var(--ct-ink);
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .jb-subj-chip strong { font-size: 12.5px; }
+    .jb-subj-chip small { font-size: 11px; color: var(--ct-ink-3); font-family: var(--ct-mono); }
+    .jb-subj-chip.is-selected {
+      background: var(--ct-ink);
+      color: var(--ct-surface);
+      border-color: var(--ct-ink);
+    }
+    .jb-subj-chip.is-selected small { color: inherit; opacity: 0.8; }
+
+    .jb-topic-list {
+      max-height: 240px;
+      overflow-y: auto;
+      border: 1px solid var(--ct-line-2);
+      border-radius: 10px;
+      padding: 8px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 6px;
+      background: var(--ct-surface-2, var(--ct-surface));
+    }
+    .jb-topic-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--ct-line-2);
+      background: var(--ct-surface);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .jb-topic-item input { margin: 0; }
+    .jb-bp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--ct-line-2);
+    }
+    .jb-bp-row:last-child { border-bottom: none; }
+    .jb-sticky { position: sticky; top: 80px; }
+    .jb-custom-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--ct-line-2);
+      border-radius: 8px;
+      margin-bottom: 6px;
+    }
+    @media (max-width: 1024px) {
+      .jb-grid { grid-template-columns: 1fr; }
+      .jb-sticky { position: static; }
+      .jb-mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body class="ct-app">
+  {% if is_admin_view %}
+    {{ admin_shell_start(active='jamb_cbt', crumb='JAMB CBT Oversight') }}
+  {% else %}
+    {{ teacher_shell_start(active='jamb_cbt', crumb='JAMB CBT Builder') }}
+  {% endif %}
+
+  <div class="jb-head">
+    <div>
+      <h1 class="ct-page-title" style="margin:0 0 4px;">{% if is_admin_view %}Standardized &amp; JAMB CBT Oversight{% else %}JAMB UTME CBT Exam Builder{% endif %}</h1>
+      <p class="ct-page-sub" style="margin:0;">
+        {% if is_admin_view %}
+          Monitor assigned JAMB UTME mock exams across classes and verify local question bank readiness. Teachers create and assign exams for their classes.
+        {% else %}
+          Assign authentic Full JAMB Mocks (180 Qs, 2 hrs), Subject-by-Subject drills, Topic tests, or Custom UTME papers directly from your local offline question bank.
+        {% endif %}
+      </p>
+    </div>
+    <div class="jb-head__actions">
+      <button type="button" class="ct-btn ct-btn--soft ct-btn--sm" id="jbSyncBtn">Check New Questions</button>
+      {% if not is_admin_view %}
+      <a class="ct-btn ct-btn--ghost ct-btn--sm" href="/teacher/exams-management">Exam Control Center</a>
+      {% else %}
+      <a class="ct-btn ct-btn--ghost ct-btn--sm" href="/admin/exams-management">Exam Control Center</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- EXTENSIBLE EXAM BODY STRIP (JAMB TODAY, WAEC/NECO READY) -->
+  <div class="jb-body-strip">
+    {% for body in catalog.exam_bodies %}
+      {% set is_jamb = (body.code == 'JAMB') %}
+      <div class="jb-body-card {% if is_jamb %}is-active{% elif body.question_count == 0 %}is-soon{% endif %}">
+        {% if is_jamb %}
+        <img src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB logo">
+        {% else %}
+        <div style="width:38px;height:38px;border-radius:50%;border:1px solid var(--ct-line-2);display:grid;place-items:center;font-weight:800;font-size:11px;flex-shrink:0;">{{ body.code[:4] }}</div>
+        {% endif %}
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong style="font-size:13px;">{{ body.name }}</strong>
+            {% if is_jamb %}
+            <span class="jb-pill jb-pill--active">Active</span>
+            {% elif body.question_count > 0 %}
+            <span class="jb-pill">{{ body.question_count }} Qs</span>
+            {% else %}
+            <span class="jb-pill">Coming Soon</span>
+            {% endif %}
+          </div>
+          <div style="font-size:11px;color:var(--ct-ink-3);margin-top:3px;line-height:1.35;">
+            {% if is_jamb %}
+              {{ "{:,}".format(body.question_count) }} offline questions · {{ catalog.subjects|length }} subjects
+            {% elif body.question_count > 0 %}
+              {{ "{:,}".format(body.question_count) }} mirrored questions ready
+            {% else %}
+              Ready for auto-sync when published
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if not is_admin_view %}
+  <div class="jb-grid">
+    <!-- LEFT: 4-MODE BUILDER -->
+    <div class="ct-card" style="padding:20px;">
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ct-ink-3);margin-bottom:8px;">1. Examination Mode</div>
+      <div class="jb-mode-tabs" id="jbModeTabs">
+        <button type="button" class="jb-mode-btn is-active" data-mode="full_mock">
+          <strong>Full JAMB Mock</strong>
+          <span>Eng 60 + 3 x 40 = 180 Qs · 120 min</span>
+        </button>
+        <button type="button" class="jb-mode-btn" data-mode="subject">
+          <strong>Subject Practice</strong>
+          <span>Eng 60 Qs / 60m or 40 Qs / 40m</span>
+        </button>
+        <button type="button" class="jb-mode-btn" data-mode="topic">
+          <strong>Topic Focus</strong>
+          <span>Drill selected syllabus topics</span>
+        </button>
+        <button type="button" class="jb-mode-btn" data-mode="custom">
+          <strong>Custom Builder</strong>
+          <span>Custom subjects, counts &amp; time</span>
+        </button>
+      </div>
+
+      <!-- SUBJECT PICKER -->
+      <div style="margin-bottom:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ct-ink-3);" id="jbSubjStepLabel">2. Choose 4 Subjects (Use of English + 3 Others)</div>
+          <span style="font-family:var(--ct-mono);font-size:12px;color:var(--ct-ink-2);" id="jbSubjCountHint">4 / 4 selected</span>
+        </div>
+        <div class="jb-subj-grid" id="jbSubjGrid"></div>
+      </div>
+
+      <!-- TOPIC SELECTOR (TOPIC MODE) -->
+      <div id="jbTopicSection" style="display:none;margin-bottom:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ct-ink-3);">3. Select Syllabus Topics</div>
+          <input type="text" class="ct-input" id="jbTopicSearch" placeholder="Filter topics..." style="max-width:220px;height:32px;font-size:12.5px;">
+        </div>
+        <div class="jb-topic-list" id="jbTopicList"></div>
+      </div>
+
+      <!-- CUSTOM PER-SUBJECT COUNTS (CUSTOM MODE) -->
+      <div id="jbCustomCountsSection" style="display:none;margin-bottom:18px;">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ct-ink-3);margin-bottom:8px;">Questions per Selected Subject</div>
+        <div id="jbCustomCountsList"></div>
+      </div>
+
+      <!-- QUESTION SETTINGS & ASSIGNMENT -->
+      <div style="border-top:1px solid var(--ct-line-2);padding-top:16px;">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--ct-ink-3);margin-bottom:12px;">Exam Configuration &amp; Class Assignment</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:12px;">
+          <div class="ct-field">
+            <label class="ct-label" for="jbExamName">Exam Title</label>
+            <input type="text" class="ct-input" id="jbExamName" placeholder="Auto-generated if left blank">
+          </div>
+          <div class="ct-field">
+            <label class="ct-label" for="jbTargetClass">Target Class</label>
+            <select class="ct-select" id="jbTargetClass">
+              {% for cls in classes %}
+              <option value="{{ cls }}">{{ cls }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="ct-field">
+            <label class="ct-label" for="jbSpec">Specialisation / Track</label>
+            <select class="ct-select" id="jbSpec">
+              <option value="General">General</option>
+            </select>
+          </div>
+          <div class="ct-field">
+            <label class="ct-label" for="jbDuration">Duration (Minutes)</label>
+            <input type="number" class="ct-input" id="jbDuration" min="5" max="240" value="120">
+          </div>
+          <div class="ct-field" id="jbSingleCountWrap" style="display:none;">
+            <label class="ct-label" for="jbSingleCount">Number of Questions</label>
+            <input type="number" class="ct-input" id="jbSingleCount" min="5" max="100" value="60">
+          </div>
+          <div class="ct-field">
+            <label class="ct-label" for="jbYearMode">Past Question Year Selection</label>
+            <select class="ct-select" id="jbYearMode">
+              <option value="random">Random / Mixed Years (1978-2025)</option>
+              <option value="recent">Recent Years Only (2015-2025)</option>
+              <option value="specific">Specific JAMB Year (Auto-Fill Deficits)</option>
+            </select>
+          </div>
+          <div class="ct-field" id="jbSpecificYearWrap" style="display:none;">
+            <label class="ct-label" for="jbTargetYear">Specific Year</label>
+            <select class="ct-select" id="jbTargetYear">
+              {% for yr in catalog.years %}
+              <option value="{{ yr }}">{{ yr }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="ct-field" id="jbNovelWrap">
+            <label class="ct-label" for="jbNovel">Use of English Novel</label>
+            <select class="ct-select" id="jbNovel">
+              {% for nv in catalog.novels %}
+              <option value="{{ nv.match }}">{{ nv.title }}</option>
+              {% endfor %}
+              <option value="any">Mix All JAMB Novels</option>
+            </select>
+          </div>
+          <div class="ct-field">
+            <label class="ct-label" for="jbPaperMode">Student Paper Generation</label>
+            <select class="ct-select" id="jbPaperMode">
+              <option value="per_student">Unique Fair Paper per Student (Anti-Cheating)</option>
+              <option value="shared">Same Paper for Whole Class</option>
+            </select>
+          </div>
+          <div class="ct-field">
+            <label class="ct-label" for="jbDiffMode">Difficulty Balancing (Teacher-Only)</label>
+            <select class="ct-select" id="jbDiffMode">
+              <option value="balanced_auto">Balanced Auto (30% Easy / 50% Med / 20% Hard)</option>
+              <option value="off">Pure Random Blueprint</option>
+            </select>
+          </div>
+          <div class="ct-field">
+            <label class="ct-label" for="jbReleasePolicy">Result Release</label>
+            <select class="ct-select" id="jbReleasePolicy">
+              <option value="immediate">Show Official JAMB Score Immediately</option>
+              <option value="withheld">Withhold Until Admin/Teacher Releases</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;">
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="jbAllowCalc" checked> Enable JAMB Basic 4-Function Calculator
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="jbShowExpl" checked> Show Worked Explanations After Submit
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" id="jbActiveNow" checked> Activate Immediately for Students
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: LIVE BLUEPRINT PREVIEW & PUBLISH CTA -->
+    <div class="ct-card jb-sticky" style="padding:18px;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+        <img src="{{ url_for('static', filename='img/exam-bodies/jamb-logo.png') }}" alt="JAMB" style="width:36px;height:36px;border-radius:50%;object-fit:contain;background:#fff;padding:2px;border:1px solid var(--ct-line-2);">
+        <div>
+          <strong style="font-size:14px;display:block;">Live UTME Blueprint</strong>
+          <span style="font-size:11.5px;color:var(--ct-ink-3);" id="jbPreviewSubtitle">Full JAMB UTME Mock</span>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;margin-bottom:14px;">
+        <div style="padding:10px;border:1px solid var(--ct-line-2);border-radius:8px;text-align:center;">
+          <div style="font-size:10.5px;color:var(--ct-ink-3);text-transform:uppercase;">Questions</div>
+          <strong style="font-family:var(--ct-mono);font-size:18px;" id="jbPrevTotalQ">180</strong>
+        </div>
+        <div style="padding:10px;border:1px solid var(--ct-line-2);border-radius:8px;text-align:center;">
+          <div style="font-size:10.5px;color:var(--ct-ink-3);text-transform:uppercase;">Time</div>
+          <strong style="font-family:var(--ct-mono);font-size:18px;" id="jbPrevTime">120m</strong>
+        </div>
+        <div style="padding:10px;border:1px solid var(--ct-line-2);border-radius:8px;text-align:center;">
+          <div style="font-size:10.5px;color:var(--ct-ink-3);text-transform:uppercase;">Scale</div>
+          <strong style="font-family:var(--ct-mono);font-size:18px;" id="jbPrevScale">/400</strong>
+        </div>
+      </div>
+
+      <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--ct-ink-3);margin-bottom:4px;">Selected Subjects</div>
+      <div id="jbPrevSubjects" style="margin-bottom:14px;"></div>
+
+      <div id="jbEngBlueprintBox" style="margin-bottom:16px;padding:10px 12px;border:1px solid var(--ct-line-2);border-radius:9px;background:var(--ct-surface-2, transparent);">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ct-ink-3);margin-bottom:6px;">Authentic Use of English Structure</div>
+        <div id="jbEngBlueprintRows"></div>
+      </div>
+
+      <button type="button" class="ct-btn ct-btn--primary ct-btn--block" id="jbCreateBtn" style="height:42px;font-size:13.5px;">Assign JAMB CBT Exam</button>
+      <p id="jbCreateMsg" style="font-size:12px;margin:10px 0 0;min-height:16px;color:var(--ct-ink-2);"></p>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ASSIGNED JAMB CBT EXAMS TABLE -->
+  <div class="ct-card" style="padding:18px;margin-top:20px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+      <div>
+        <h2 style="margin:0;font-size:16px;">Assigned JAMB CBT Examinations</h2>
+        <p style="margin:2px 0 0;font-size:12.5px;color:var(--ct-ink-3);">Students see these on their dashboard and take them inside the official JAMB UTME CBT interface.</p>
+      </div>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="ct-table" id="jbExamsTable">
+        <thead>
+          <tr>
+            <th>Exam Title</th>
+            <th>Class</th>
+            <th>Mode &amp; Subjects</th>
+            <th>Duration</th>
+            <th>Status</th>
+            <th>Attempts / Avg</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="jbExamsBody">
+          <tr><td colspan="7" style="text-align:center;color:var(--ct-ink-3);padding:20px;">Loading assigned JAMB exams...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {{ shell_end('admin' if is_admin_view else 'teacher') }}
+
+  <script>
+  (function () {
+    const IS_ADMIN = {{ is_admin_view | tojson }};
+    const CATALOG = {{ catalog | tojson }};
+    const SPECS_BY_CLASS = {{ specs_by_class | tojson }};
+    const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
+
+    const SUBJECTS = CATALOG.subjects || [];
+    const ENG_BP = CATALOG.english_blueprint || [];
+
+    let mode = "full_mock";
+    let selectedIds = [];
+    let customCounts = {};
+    let loadedTopics = [];
+    let selectedTopicIds = new Set();
+
+    // Default initial selection: English + Math + Physics + Chemistry (or first 4)
+    const defaultCodes = ["eng", "mth", "phy", "chm"];
+    defaultCodes.forEach((c) => {
+      const s = SUBJECTS.find((x) => x.code === c);
+      if (s && !selectedIds.includes(s.id)) selectedIds.push(s.id);
+    });
+    SUBJECTS.forEach((s) => {
+      customCounts[s.id] = s.default_questions || (s.code === "eng" ? 60 : 40);
+      if (selectedIds.length < 4 && !selectedIds.includes(s.id)) selectedIds.push(s.id);
+    });
+
+    const elGrid = document.getElementById("jbSubjGrid");
+    const elModeTabs = document.getElementById("jbModeTabs");
+    const elSubjLabel = document.getElementById("jbSubjStepLabel");
+    const elSubjHint = document.getElementById("jbSubjCountHint");
+    const elTopicSec = document.getElementById("jbTopicSection");
+    const elTopicList = document.getElementById("jbTopicList");
+    const elTopicSearch = document.getElementById("jbTopicSearch");
+    const elCustomSec = document.getElementById("jbCustomCountsSection");
+    const elCustomList = document.getElementById("jbCustomCountsList");
+    const elDuration = document.getElementById("jbDuration");
+    const elSingleCntWrap = document.getElementById("jbSingleCountWrap");
+    const elSingleCnt = document.getElementById("jbSingleCount");
+    const elYearMode = document.getElementById("jbYearMode");
+    const elSpecYearWrap = document.getElementById("jbSpecificYearWrap");
+    const elTargetYear = document.getElementById("jbTargetYear");
+    const elNovelWrap = document.getElementById("jbNovelWrap");
+    const elTargetClass = document.getElementById("jbTargetClass");
+    const elSpec = document.getElementById("jbSpec");
+
+    function updateSpecsForClass() {
+      if (!elTargetClass || !elSpec) return;
+      const cls = elTargetClass.value;
+      const list = SPECS_BY_CLASS[cls] || ["General"];
+      elSpec.innerHTML = "";
+      list.forEach((sp) => {
+        const o = document.createElement("option");
+        o.value = sp;
+        o.textContent = sp;
+        elSpec.appendChild(o);
+      });
+    }
+
+    function subjectById(id) { return SUBJECTS.find((s) => s.id === id); }
+
+    async function loadTopicsForActiveSubject() {
+      if (IS_ADMIN || mode !== "topic" || !selectedIds.length) return;
+      const sid = selectedIds[0];
+      elTopicList.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--ct-ink-3);">Loading syllabus topics...</div>';
+      selectedTopicIds = new Set();
+      try {
+        const res = await fetch("/api/bank/topics?subject_id=" + encodeURIComponent(sid));
+        const data = await res.json();
+        loadedTopics = data.topics || [];
+        renderTopics();
+      } catch (_) {
+        elTopicList.innerHTML = '<div style="padding:10px;font-size:12px;">Unable to load topics.</div>';
+      }
+    }
+
+    function renderTopics() {
+      if (!elTopicList) return;
+      const q = (elTopicSearch?.value || "").trim().toLowerCase();
+      const filtered = loadedTopics.filter((t) => !q || t.name.toLowerCase().includes(q));
+      elTopicList.innerHTML = "";
+      if (!filtered.length) {
+        elTopicList.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--ct-ink-3);">No matching topics found.</div>';
+        return;
+      }
+      filtered.forEach((t) => {
+        const lbl = document.createElement("label");
+        lbl.className = "jb-topic-item";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = selectedTopicIds.has(t.id);
+        cb.addEventListener("change", () => {
+          if (cb.checked) selectedTopicIds.add(t.id);
+          else selectedTopicIds.delete(t.id);
+          renderPreview();
+        });
+        const left = document.createElement("span");
+        left.style.display = "inline-flex";
+        left.style.alignItems = "center";
+        left.style.gap = "7px";
+        left.appendChild(cb);
+        left.appendChild(document.createTextNode(t.name));
+        const cnt = document.createElement("small");
+        cnt.style.fontFamily = "var(--ct-mono)";
+        cnt.style.color = "var(--ct-ink-3)";
+        cnt.textContent = String(t.question_count);
+        lbl.appendChild(left);
+        lbl.appendChild(cnt);
+        elTopicList.appendChild(lbl);
+      });
+    }
+
+    function toggleSubject(id) {
+      const s = subjectById(id);
+      if (!s) return;
+      if (mode === "full_mock") {
+        if (s.code === "eng") return; // Use of English is compulsory in Full JAMB Mock
+        if (selectedIds.includes(id)) {
+          selectedIds = selectedIds.filter((x) => x !== id);
+        } else {
+          if (selectedIds.length >= 4) selectedIds.pop();
+          selectedIds.push(id);
+        }
+      } else if (mode === "subject" || mode === "topic") {
+        selectedIds = [id];
+        if (mode === "subject") {
+          elSingleCnt.value = String(s.code === "eng" ? 60 : 40);
+          elDuration.value = String(s.code === "eng" ? 60 : 40);
+        } else {
+          elSingleCnt.value = "20";
+          elDuration.value = "25";
+          loadTopicsForActiveSubject();
+        }
+      } else {
+        if (selectedIds.includes(id)) {
+          if (selectedIds.length > 1) selectedIds = selectedIds.filter((x) => x !== id);
+        } else if (selectedIds.length < 4) {
+          selectedIds.push(id);
+        }
+      }
+      renderBuilder();
+    }
+
+    function renderBuilder() {
+      if (IS_ADMIN) return;
+      // Mode tabs
+      elModeTabs.querySelectorAll(".jb-mode-btn").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.mode === mode);
+      });
+
+      if (mode === "full_mock") {
+        const eng = SUBJECTS.find((s) => s.code === "eng");
+        if (eng && !selectedIds.includes(eng.id)) selectedIds.unshift(eng.id);
+        selectedIds = selectedIds.slice(0, 4);
+        elSubjLabel.textContent = "2. Choose 4 Subjects (Use of English is Compulsory + 3 Others)";
+        elSubjHint.textContent = selectedIds.length + " / 4 selected";
+        elTopicSec.style.display = "none";
+        elCustomSec.style.display = "none";
+        elSingleCntWrap.style.display = "none";
+      } else if (mode === "subject") {
+        selectedIds = selectedIds.slice(0, 1);
+        elSubjLabel.textContent = "2. Choose 1 Subject for Authentic Practice";
+        elSubjHint.textContent = "1 subject selected";
+        elTopicSec.style.display = "none";
+        elCustomSec.style.display = "none";
+        elSingleCntWrap.style.display = "block";
+      } else if (mode === "topic") {
+        selectedIds = selectedIds.slice(0, 1);
+        elSubjLabel.textContent = "2. Choose Subject, Then Select Topics Below";
+        elSubjHint.textContent = "1 subject selected";
+        elTopicSec.style.display = "block";
+        elCustomSec.style.display = "none";
+        elSingleCntWrap.style.display = "block";
+      } else {
+        elSubjLabel.textContent = "2. Choose 1 to 4 Subjects & Customize Counts";
+        elSubjHint.textContent = selectedIds.length + " / 4 selected";
+        elTopicSec.style.display = "none";
+        elCustomSec.style.display = "block";
+        elSingleCntWrap.style.display = "none";
+      }
+
+      // Subject chips
+      elGrid.innerHTML = "";
+      SUBJECTS.forEach((s) => {
+        const isSel = selectedIds.includes(s.id);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "jb-subj-chip" + (isSel ? " is-selected" : "");
+        btn.innerHTML =
+          "<strong>" + s.name + (mode === "full_mock" && s.code === "eng" ? " *" : "") + "</strong>" +
+          "<small>" + s.available_questions.toLocaleString() + " Qs · " + s.min_year + "-" + s.max_year + "</small>";
+        btn.addEventListener("click", () => toggleSubject(s.id));
+        elGrid.appendChild(btn);
+      });
+
+      // Custom counts rows
+      if (mode === "custom") {
+        elCustomList.innerHTML = "";
+        selectedIds.forEach((sid) => {
+          const s = subjectById(sid);
+          if (!s) return;
+          const row = document.createElement("div");
+          row.className = "jb-custom-row";
+          const lbl = document.createElement("strong");
+          lbl.style.fontSize = "13px";
+          lbl.textContent = s.name;
+          const inp = document.createElement("input");
+          inp.type = "number";
+          inp.className = "ct-input";
+          inp.style.width = "96px";
+          inp.min = "5";
+          inp.max = "100";
+          inp.value = String(customCounts[sid] || 40);
+          inp.addEventListener("input", () => {
+            customCounts[sid] = Math.max(5, Math.min(100, Number(inp.value) || 20));
+            renderPreview();
+          });
+          row.appendChild(lbl);
+          row.appendChild(inp);
+          elCustomList.appendChild(row);
+        });
+      }
+
+      const hasEng = selectedIds.some((id) => subjectById(id)?.code === "eng");
+      elNovelWrap.style.display = hasEng ? "block" : "none";
+      elSpecYearWrap.style.display = elYearMode.value === "specific" ? "block" : "none";
+      renderPreview();
+    }
+
+    function getActiveSubjectSpecs() {
+      return selectedIds.map((sid) => {
+        const s = subjectById(sid);
+        if (!s) return null;
+        let cnt = s.code === "eng" ? 60 : 40;
+        if (mode === "subject" || mode === "topic") cnt = Math.max(5, Math.min(100, Number(elSingleCnt.value) || cnt));
+        else if (mode === "custom") cnt = Math.max(5, Math.min(100, Number(customCounts[sid]) || cnt));
+        return { subject_id: s.id, code: s.code, name: s.name, count: cnt };
+      }).filter(Boolean);
+    }
+
+    function renderPreview() {
+      if (IS_ADMIN) return;
+      const specs = getActiveSubjectSpecs();
+      const totalQ = specs.reduce((a, s) => a + s.count, 0);
+      const mins = Number(elDuration.value) || 60;
+      const scale = 100 * Math.max(1, specs.length);
+      document.getElementById("jbPrevTotalQ").textContent = String(totalQ);
+      document.getElementById("jbPrevTime").textContent = mins + "m";
+      document.getElementById("jbPrevScale").textContent = "/" + scale;
+
+      const labels = { full_mock: "Full JAMB UTME Mock", subject: "Subject-by-Subject Practice", topic: "Topic-by-Topic Focus", custom: "Custom JAMB CBT" };
+      document.getElementById("jbPreviewSubtitle").textContent = labels[mode] || "JAMB CBT";
+
+      const prevSubjs = document.getElementById("jbPrevSubjects");
+      prevSubjs.innerHTML = "";
+      specs.forEach((s) => {
+        const row = document.createElement("div");
+        row.className = "jb-bp-row";
+        row.innerHTML = "<span>" + s.name + "</span><strong style='font-family:var(--ct-mono);'>" + s.count + " Qs</strong>";
+        prevSubjs.appendChild(row);
+      });
+
+      const engSpec = specs.find((s) => s.code === "eng");
+      const bpBox = document.getElementById("jbEngBlueprintBox");
+      const bpRows = document.getElementById("jbEngBlueprintRows");
+      if (engSpec && mode !== "topic") {
+        bpBox.style.display = "block";
+        bpRows.innerHTML = "";
+        const baseSum = ENG_BP.reduce((a, x) => a + (x.count || 5), 0) || 60;
+        ENG_BP.forEach((sec) => {
+          const scaled = engSpec.count === baseSum ? sec.count : Math.max(1, Math.round((sec.count * engSpec.count) / baseSum));
+          const row = document.createElement("div");
+          row.className = "jb-bp-row";
+          row.innerHTML = "<span>" + sec.label + "</span><span style='font-family:var(--ct-mono);color:var(--ct-ink-3);'>" + scaled + " Qs</span>";
+          bpRows.appendChild(row);
+        });
+      } else {
+        bpBox.style.display = "none";
+      }
+    }
+
+    async function loadAssignedExams() {
+      const tbody = document.getElementById("jbExamsBody");
+      try {
+        const res = await fetch("/api/teacher/jamb-cbt/exams");
+        const data = await res.json();
+        const exams = data.exams || [];
+        tbody.innerHTML = "";
+        if (!exams.length) {
+          tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--ct-ink-3);padding:20px;">No JAMB CBT exams assigned yet. Use the builder above to assign your first mock or practice test.</td></tr>';
+          return;
+        }
+        exams.forEach((ex) => {
+          const cfg = ex.std_config || {};
+          const subjs = (cfg.subjects || []).map((s) => s.name + " (" + s.count + ")").join(", ") || ex.subject_tag;
+          const scale = cfg.score_scale || 400;
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            '<td><strong>' + ex.name + '</strong><div style="font-size:11px;color:var(--ct-ink-3);">JAMB UTME · ' + (cfg.paper_mode === "shared" ? "Shared class paper" : "Unique per student") + '</div></td>' +
+            '<td>' + ex.class + '<div style="font-size:11px;color:var(--ct-ink-3);">' + (ex.specialisation_tag || "General") + '</div></td>' +
+            '<td style="max-width:260px;font-size:12.5px;">' + subjs + '</td>' +
+            '<td style="font-family:var(--ct-mono);">' + ex.duration + ' min</td>' +
+            '<td><span class="ct-badge ' + (ex.active ? "ct-badge--ok" : "") + '">' + (ex.active ? "Active" : "Inactive") + '</span></td>' +
+            '<td style="font-family:var(--ct-mono);font-size:12.5px;">' + (ex.completed_count || 0) + ' done' + (ex.avg_score != null ? ' · Avg ' + ex.avg_score + '/' + scale : '') + '</td>' +
+            '<td><a class="ct-btn ct-btn--soft ct-btn--sm" href="' + (IS_ADMIN ? '/admin/exams-management' : '/teacher/exams-management') + '">Manage</a></td>';
+          tbody.appendChild(tr);
+        });
+      } catch (_) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:18px;">Failed to load JAMB exams.</td></tr>';
+      }
+    }
+
+    if (!IS_ADMIN) {
+      elModeTabs.querySelectorAll(".jb-mode-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          mode = b.dataset.mode;
+          if (mode === "full_mock") {
+            elDuration.value = "120";
+            const eng = SUBJECTS.find((s) => s.code === "eng");
+            if (eng && !selectedIds.includes(eng.id)) selectedIds.unshift(eng.id);
+            SUBJECTS.forEach((s) => { if (selectedIds.length < 4 && !selectedIds.includes(s.id)) selectedIds.push(s.id); });
+          } else if (mode === "subject") {
+            selectedIds = selectedIds.slice(0, 1);
+            const s = subjectById(selectedIds[0]);
+            elSingleCnt.value = String(s?.code === "eng" ? 60 : 40);
+            elDuration.value = String(s?.code === "eng" ? 60 : 40);
+          } else if (mode === "topic") {
+            const mth = SUBJECTS.find((s) => s.code === "mth") || SUBJECTS[0];
+            selectedIds = [mth ? mth.id : selectedIds[0]];
+            elSingleCnt.value = "20";
+            elDuration.value = "25";
+            loadTopicsForActiveSubject();
+          }
+          renderBuilder();
+        });
+      });
+
+      elYearMode.addEventListener("change", renderBuilder);
+      elDuration.addEventListener("input", renderPreview);
+      elSingleCnt.addEventListener("input", renderPreview);
+      elTargetClass.addEventListener("change", updateSpecsForClass);
+      if (elTopicSearch) elTopicSearch.addEventListener("input", renderTopics);
+
+      document.getElementById("jbCreateBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("jbCreateBtn");
+        const msg = document.getElementById("jbCreateMsg");
+        const specs = getActiveSubjectSpecs();
+        if (mode === "full_mock" && specs.length !== 4) {
+          msg.textContent = "Please select Use of English plus 3 additional subjects (4 total).";
+          return;
+        }
+        if (mode === "topic" && selectedTopicIds.size === 0) {
+          msg.textContent = "Please check at least one syllabus topic.";
+          return;
+        }
+        btn.disabled = true;
+        msg.textContent = "Creating JAMB CBT exam...";
+        try {
+          const res = await fetch("/api/teacher/jamb-cbt/create", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF },
+            body: JSON.stringify({
+              exam_body: "jamb",
+              mode: mode,
+              name: document.getElementById("jbExamName").value.trim(),
+              target_class: elTargetClass.value,
+              specialisation_tag: elSpec.value,
+              subjects: specs,
+              topic_ids: Array.from(selectedTopicIds),
+              duration_minutes: Number(elDuration.value) || 60,
+              year_mode: elYearMode.value,
+              target_year: elYearMode.value === "specific" ? Number(elTargetYear.value) : null,
+              english_novel: document.getElementById("jbNovel").value,
+              paper_mode: document.getElementById("jbPaperMode").value,
+              difficulty_balance_mode: document.getElementById("jbDiffMode").value,
+              result_release_policy: document.getElementById("jbReleasePolicy").value,
+              allow_calculator: document.getElementById("jbAllowCalc").checked,
+              show_explanations: document.getElementById("jbShowExpl").checked,
+              active: document.getElementById("jbActiveNow").checked
+            })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            msg.textContent = data.error || "Unable to create JAMB exam.";
+          } else {
+            msg.textContent = "Assigned '" + data.name + "' (" + data.total_questions + " Qs, /" + data.score_scale + " scale).";
+            document.getElementById("jbExamName").value = "";
+            loadAssignedExams();
+          }
+        } catch (_) {
+          msg.textContent = "Request failed. Please try again.";
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      updateSpecsForClass();
+      renderBuilder();
+    }
+
+    document.getElementById("jbSyncBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("jbSyncBtn");
+      btn.disabled = true;
+      btn.textContent = "Checking...";
+      try {
+        const res = await fetch("/api/bank/sync-now", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": CSRF }
+        });
+        const data = await res.json();
+        if (data.ok) {
+          btn.textContent = data.delta_questions > 0 ? ("Added " + data.delta_questions + " New Qs") : "Bank Up to Date";
+        } else {
+          btn.textContent = "Offline Mode Ready";
+        }
+      } catch (_) {
+        btn.textContent = "Offline Mode Ready";
+      }
+      setTimeout(() => { btn.disabled = false; btn.textContent = "Check New Questions"; }, 3500);
+    });
+
+    loadAssignedExams();
+  })();
+  </script>
+</body>
+</html>

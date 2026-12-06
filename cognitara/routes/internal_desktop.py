@@ -1453,6 +1453,13 @@ def api_internal_portal_merge_online():
                     ("difficulty_mix_easy", diff_e),
                     ("difficulty_mix_medium", diff_m),
                     ("difficulty_mix_hard", diff_h),
+                    ("exam_body", str(ex.get("exam_body") or "").strip().lower()),
+                    (
+                        "std_config_json",
+                        json.dumps(ex.get("std_config_json"))
+                        if isinstance(ex.get("std_config_json"), dict)
+                        else (str(ex.get("std_config_json")) if ex.get("std_config_json") else "{}"),
+                    ),
                 ]
                 if mapped_tid is not None:
                     upd_pairs.append(("teacher_id", mapped_tid))
@@ -1488,6 +1495,13 @@ def api_internal_portal_merge_online():
                     ("difficulty_mix_easy", diff_e),
                     ("difficulty_mix_medium", diff_m),
                     ("difficulty_mix_hard", diff_h),
+                    ("exam_body", str(ex.get("exam_body") or "").strip().lower()),
+                    (
+                        "std_config_json",
+                        json.dumps(ex.get("std_config_json"))
+                        if isinstance(ex.get("std_config_json"), dict)
+                        else (str(ex.get("std_config_json")) if ex.get("std_config_json") else "{}"),
+                    ),
                 ]
                 if mapped_subj_id is not None:
                     ins_pairs.append(("subject_id", mapped_subj_id))
@@ -1871,6 +1885,17 @@ def api_internal_portal_merge_online():
             warnings = int(att.get("warnings_count") or 0)
             released = 1 if att.get("results_released", True) else 0
 
+            std_paper_val = (
+                json.dumps(att.get("std_paper_json"))
+                if isinstance(att.get("std_paper_json"), dict)
+                else (str(att.get("std_paper_json")) if att.get("std_paper_json") else None)
+            )
+            std_result_val = (
+                json.dumps(att.get("std_result_json"))
+                if isinstance(att.get("std_result_json"), dict)
+                else (str(att.get("std_result_json")) if att.get("std_result_json") else None)
+            )
+
             if existing_score:
                 score_row_id = int(existing_score["id"])
                 s_upd_pairs = [
@@ -1885,6 +1910,10 @@ def api_internal_portal_merge_online():
                     ("warnings_count", warnings),
                     ("results_released", released),
                 ]
+                if std_paper_val is not None:
+                    s_upd_pairs.append(("std_paper_json", std_paper_val))
+                if std_result_val is not None:
+                    s_upd_pairs.append(("std_result_json", std_result_val))
                 su_cols = [f"{col} = ?" for col, _ in s_upd_pairs if col in score_cols]
                 su_vals = [val for col, val in s_upd_pairs if col in score_cols]
                 if "updated_at" in score_cols:
@@ -1907,6 +1936,8 @@ def api_internal_portal_merge_online():
                     ("grade_label", grade_lbl),
                     ("grade_remark", grade_rmk),
                     ("results_released", released),
+                    ("std_paper_json", std_paper_val),
+                    ("std_result_json", std_result_val),
                 ]
                 si_cols = [col for col, _ in s_ins_pairs if col in score_cols]
                 si_vals = [val for col, val in s_ins_pairs if col in score_cols]

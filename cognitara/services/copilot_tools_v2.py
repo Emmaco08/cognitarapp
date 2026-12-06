@@ -1272,6 +1272,82 @@ def run_v2_read_tool(
             "sections": sections_out,
         }
 
+    if tool_name == "get_standardized_bank_summary":
+        from cognitara.services.standardized_exam_engine import get_standardized_bank_catalog
+
+        body_code = str(params.get("exam_body") or "JAMB").strip().upper()
+        cat = get_standardized_bank_catalog(body_code)
+        return {
+            "ok": True,
+            "exam_body": body_code,
+            "total_questions": int(cat.get("total_questions") or 0),
+            "years_count": len(cat.get("years") or []),
+            "min_year": min(cat["years"]) if cat.get("years") else None,
+            "max_year": max(cat["years"]) if cat.get("years") else None,
+            "exam_bodies": [
+                {
+                    "code": b.get("code"),
+                    "name": b.get("name"),
+                    "question_count": int(b.get("question_count") or 0),
+                }
+                for b in (cat.get("exam_bodies") or [])
+            ],
+            "subjects": [
+                {
+                    "id": s.get("id"),
+                    "code": s.get("code"),
+                    "name": s.get("name"),
+                    "available_questions": int(s.get("available_questions") or 0),
+                    "default_questions": int(s.get("default_questions") or 40),
+                }
+                for s in (cat.get("subjects") or [])
+            ],
+            "english_blueprint": [
+                {"key": sec.get("key"), "label": sec.get("label"), "count": int(sec.get("count") or 0)}
+                for sec in (cat.get("english_blueprint") or [])
+            ],
+        }
+
+    if tool_name == "list_standardized_topics":
+        from cognitara.services.standardized_exam_engine import get_standardized_bank_catalog, get_standardized_topics
+
+        body_code = str(params.get("exam_body") or "JAMB").strip().upper()
+        cat = get_standardized_bank_catalog(body_code)
+        subjs = cat.get("subjects") or []
+        target_sid = int(params.get("subject_id") or 0)
+        code_q = str(params.get("subject_code") or "").strip().lower()
+        name_q = str(params.get("subject_name") or "").strip().lower()
+        matched_subj = None
+        for s in subjs:
+            if target_sid and int(s.get("id") or 0) == target_sid:
+                matched_subj = s
+                break
+            if code_q and str(s.get("code") or "").strip().lower() == code_q:
+                matched_subj = s
+                break
+            if name_q and name_q in str(s.get("name") or "").strip().lower():
+                matched_subj = s
+                break
+        if not matched_subj:
+            return {
+                "ok": False,
+                "error": "Matching standardized subject not found.",
+                "available_subjects": [{"id": s.get("id"), "code": s.get("code"), "name": s.get("name")} for s in subjs],
+            }
+        topics = get_standardized_topics(int(matched_subj["id"]))
+        return {
+            "ok": True,
+            "exam_body": body_code,
+            "subject": {
+                "id": matched_subj.get("id"),
+                "code": matched_subj.get("code"),
+                "name": matched_subj.get("name"),
+                "available_questions": int(matched_subj.get("available_questions") or 0),
+            },
+            "topics_count": len(topics),
+            "topics": topics[:60],
+        }
+
     return None
 
 
@@ -3603,6 +3679,139 @@ def execute_v2_write_action(
             "refresh_hint": "questions",
         }
 
+    if action_type == "create_jamb_cbt_exam":
+        if undo:
+            verify_copilot_undo_payload(secret, actor, "create_jamb_cbt_exam", undo_payload)
+            eid = _require_int(undo_payload.get("exam_id"), "exam_id")
+            ename = str(undo_payload.get("exam_name") or f"Exam #{eid}")
+            att_cnt = int(
+                conn.execute("SELECT COUNT(*) FROM scores WHERE exam_id = ?", (eid,)).fetchone()[0] or 0
+            )
+            if att_cnt == 0:
+                if _table_exists(conn, "exam_sections"):
+                    conn.execute("DELETE FROM exam_sections WHERE exam_id = ?", (eid,))
+                conn.execute("DELETE FROM exams WHERE id = ?", (eid,))
+                _write_audit(conn, actor, f"Undid JAMB CBT exam creation '{ename}' (deleted)")
+                conn.commit()
+                return {
+                    "ok": True,
+                    "message": f"Removed newly created JAMB CBT exam '{ename}'.",
+                    "refresh_hint": "exams",
+                }
+            conn.execute("UPDATE exams SET active = 0, deactivated = 1 WHERE id = ?", (eid,))
+            _write_audit(conn, actor, f"Undid JAMB CBT exam creation '{ename}' (deactivated due to active attempts)")
+            conn.commit()
+            return {
+                "ok": True,
+                "message": f"Deactivated JAMB CBT exam '{ename}' because student attempts already started.",
+                "refresh_hint": "exams",
+            }
+
+        if actor.role != "teacher":
+            raise PermissionError("Only Teachers can create and assign JAMB CBT exams.")
+
+        from cognitara.services.standardized_exam_engine import (
+            assemble_standardized_paper,
+            normalize_standardized_config,
+        )
+
+        allowed_cls = get_teacher_assigned_classes(conn, actor.user_id)
+        target_class = str(params.get("target_class") or params.get("class_name") or params.get("class") or "").strip()
+        if not target_class and allowed_cls:
+            target_class = allowed_cls[0]
+        if not target_class:
+            raise ValueError("Target class is required to assign a JAMB CBT exam.")
+        if allowed_cls:
+            lookup = {c.lower(): c for c in allowed_cls}
+            if target_class.lower() not in lookup:
+                raise PermissionError(f"You are not assigned to class '{target_class}'.")
+            target_class = lookup[target_class.lower()]
+
+        cfg = normalize_standardized_config(params)
+        mode_labels = {
+            "full_mock": "JAMB UTME Full Mock",
+            "subject": f"JAMB {cfg['subjects'][0]['name']} Practice",
+            "topic": f"JAMB {cfg['subjects'][0]['name']} Topic Test",
+            "custom": "JAMB Custom CBT",
+        }
+        exam_name = str(params.get("name") or "").strip() or f"{mode_labels.get(cfg['mode'], 'JAMB CBT')} ({target_class})"
+        subject_tag = f"JAMB UTME ({len(cfg['subjects'])} Subjects)" if len(cfg["subjects"]) > 1 else cfg["subjects"][0]["name"]
+        spec_tag = str(params.get("specialisation_tag") or params.get("specialisation") or "General").strip() or "General"
+        active_flag = 1 if _parse_bool(params.get("active"), True) else 0
+        max_warnings = max(1, min(20, int(params.get("max_warnings") or 5)))
+        res_policy = "withheld" if str(params.get("result_release_policy") or "immediate").strip().lower() == "withheld" else "immediate"
+        res_released = 1 if res_policy == "immediate" else 0
+
+        cfg_to_store = dict(cfg)
+        if cfg["paper_mode"] == "shared":
+            shared_paper = assemble_standardized_paper(cfg)
+            if not shared_paper["total_questions"]:
+                raise ValueError("No published JAMB questions matched this configuration.")
+            cfg_to_store["_shared_paper"] = shared_paper
+        else:
+            probe = assemble_standardized_paper(cfg, seed="copilot_probe")
+            if not probe["total_questions"]:
+                raise ValueError("No published JAMB questions matched this configuration.")
+
+        exam_cols = _table_columns(conn, "exams")
+        ins_pairs = [
+            ("name", exam_name),
+            ("class", target_class),
+            ("duration", int(cfg["duration_minutes"])),
+            ("active", active_flag),
+            ("deactivated", 0),
+            ("teacher_id", int(actor.user_id)),
+            ("subject_tag", subject_tag),
+            ("specialisation_tag", spec_tag),
+            ("specialisation", spec_tag),
+            ("max_warnings", max_warnings),
+            ("calculator_type", "basic" if cfg["allow_calculator"] else "none"),
+            ("result_release_policy", res_policy),
+            ("results_released", res_released),
+            ("difficulty_balance_mode", cfg["difficulty_balance_mode"]),
+            ("difficulty_mix_easy", int(cfg["difficulty_mix"]["easy"])),
+            ("difficulty_mix_medium", int(cfg["difficulty_mix"]["medium"])),
+            ("difficulty_mix_hard", int(cfg["difficulty_mix"]["hard"])),
+            ("exam_body", cfg["exam_body"]),
+            ("std_config_json", json.dumps(cfg_to_store)),
+        ]
+        cols_ok = [c for c, _ in ins_pairs if c in exam_cols]
+        vals_ok = [v for c, v in ins_pairs if c in exam_cols]
+        cur = conn.execute(
+            f"INSERT INTO exams ({', '.join(cols_ok)}) VALUES ({', '.join(['?'] * len(cols_ok))})",
+            tuple(vals_ok),
+        )
+        new_eid = int(cur.lastrowid)
+
+        if _table_exists(conn, "exam_sections"):
+            for idx, s in enumerate(cfg["subjects"], start=1):
+                conn.execute(
+                    """
+                    INSERT INTO exam_sections (exam_id, section_name, section_order, questions_to_show, randomize, active)
+                    VALUES (?, ?, ?, ?, ?, 1)
+                    """,
+                    (new_eid, s["name"], idx, int(s["count"]), 0 if cfg["paper_mode"] == "shared" else 1),
+                )
+
+        total_q = sum(int(s["count"]) for s in cfg["subjects"])
+        _write_audit(conn, actor, f"Created JAMB CBT exam '{exam_name}' ({cfg['mode']}, {total_q} Qs) for {target_class}")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": new_eid,
+            "exam_name": exam_name,
+            "class_name": target_class,
+            "mode": cfg["mode"],
+            "duration_minutes": int(cfg["duration_minutes"]),
+            "total_questions": total_q,
+            "score_scale": int(cfg["score_scale"]),
+            "message": f"Created JAMB CBT exam '{exam_name}' for {target_class} ({total_q} questions, {cfg['duration_minutes']} min, /{cfg['score_scale']} UTME scale).",
+            "undo_payload": sign_copilot_undo_payload(
+                secret, actor, "create_jamb_cbt_exam", {"exam_id": new_eid, "exam_name": exam_name}
+            ),
+            "refresh_hint": "exams",
+        }
+
     return None
 
 
@@ -4071,6 +4280,32 @@ def validate_staged_action_params(
             details.append(f"Set difficulty: {str(p['default_difficulty']).lower()} (hidden from students)")
         if mode_in is not None:
             details.append(f"Balance mode: {str(mode_in).lower()}")
+
+    elif action_type == "create_jamb_cbt_exam":
+        if actor.role != "teacher":
+            raise PermissionError("Only Teachers can create and assign JAMB CBT exams.")
+        from cognitara.services.standardized_exam_engine import normalize_standardized_config
+
+        allowed_cls = get_teacher_assigned_classes(conn, actor.user_id)
+        cls_val = str(p.get("target_class") or p.get("class_name") or p.get("class") or "").strip()
+        if not cls_val and allowed_cls:
+            cls_val = allowed_cls[0]
+        if not cls_val:
+            raise ValueError("Specify target_class (e.g. 'SS 3') for this JAMB CBT exam.")
+        if allowed_cls:
+            lookup = {c.lower(): c for c in allowed_cls}
+            if cls_val.lower() not in lookup:
+                raise PermissionError(f"You are not assigned to class '{cls_val}'.")
+            cls_val = lookup[cls_val.lower()]
+        p["target_class"] = cls_val
+        cfg = normalize_standardized_config(p)
+        subj_summary = ", ".join(f"{s['name']} ({s['count']})" for s in cfg["subjects"])
+        details.extend([
+            f"Class: {cls_val}",
+            f"Mode: {cfg['mode'].replace('_', ' ').title()} ({cfg['duration_minutes']} min)",
+            f"Subjects: {subj_summary}",
+            f"Scale: /{cfg['score_scale']} UTME",
+        ])
 
     return p, details
 
