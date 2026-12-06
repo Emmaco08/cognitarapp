@@ -95,6 +95,9 @@
       </div>
     </div>
     <div class="tc-head__actions">
+      {% if teacher_student_reg_mode and teacher_student_reg_mode != 'disabled' %}
+      <a class="tc-btn tc-btn--secondary" href="/teacher/add-student">{{ ico('i-users', 'ct-ico--sm') }}Register Student</a>
+      {% endif %}
       <a class="tc-btn tc-btn--secondary" href="{{ url_for('import_exam') }}" target="_blank">{{ ico('i-upload', 'ct-ico--sm') }}Import</a>
       <a class="tc-btn tc-btn--secondary" href="/teacher/technical_support">{{ ico('i-activity', 'ct-ico--sm') }}Live Support</a>
       <a class="tc-btn tc-btn--primary" href="/teacher/create_exam">{{ ico('i-plus', 'ct-ico--sm') }}Create Exam</a>

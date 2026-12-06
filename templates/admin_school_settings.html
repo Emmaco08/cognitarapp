@@ -412,6 +412,16 @@
               <option value="withheld" {% if school_settings.default_result_visibility == 'withheld' %}selected{% endif %}>Withheld: Wait for admin release</option>
             </select>
           </div>
+          <div class="ss-field ss-field--full">
+            <label class="ss-label" for="ssTeacherStuRegMode">Teacher Student Registration Policy</label>
+            {% set tsr_mode = school_settings.teacher_student_registration_mode or 'disabled' %}
+            <select id="ssTeacherStuRegMode" name="teacher_student_registration_mode" class="ss-select">
+              <option value="disabled" {% if tsr_mode == 'disabled' %}selected{% endif %}>Disabled (Administrators Only)</option>
+              <option value="pending_approval" {% if tsr_mode == 'pending_approval' %}selected{% endif %}>Pending Approval (Teachers submit students to Admin Approval Queue)</option>
+              <option value="direct_approve" {% if tsr_mode == 'direct_approve' %}selected{% endif %}>Direct Approval (Teachers enroll students directly to Active Students List)</option>
+            </select>
+            <span class="ss-help">Controls whether teachers can register students into their assigned classes and whether submissions require Admin sign-off.</span>
+          </div>
         </div>
       </div>
       <div class="ss-foot">

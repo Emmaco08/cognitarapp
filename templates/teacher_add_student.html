@@ -1,0 +1,217 @@
+{%- from '_ct_shell.html' import ico, ct_boot_script, teacher_shell_start, shell_end with context -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>Register Student - {{ school_branding.school_name }} | CogniTara</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+  {{ ct_boot_script() }}
+  <style>
+    .tsr-banner {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--tc-line-2);
+      background: var(--tc-surface-2);
+      margin-bottom: 18px;
+      font-size: 13.5px;
+      color: var(--tc-ink-2);
+    }
+    .tsr-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .tsr-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .tsr-field label { font-weight: 600; color: var(--tc-ink); }
+    .tsr-input {
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid var(--tc-line-2);
+      background: var(--tc-surface);
+      color: var(--tc-ink);
+      font-size: 13.5px;
+    }
+  </style>
+</head>
+<body class="ct-app tc-studio">
+{{ teacher_shell_start(active='add_student', crumb='Register Student') }}
+
+  <header class="tc-head ct-animate-rise">
+    <div class="tc-head__txt">
+      <span class="tc-eyebrow">Student Enrollment</span>
+      <h1>Register Student</h1>
+      <p>Enroll new students into your assigned classes under your school administrator's registration policy.</p>
+    </div>
+    <div class="tc-head__actions">
+      <a href="/teacher" class="tc-btn tc-btn--secondary">{{ ico('i-home', 'ct-ico--sm') }}Dashboard</a>
+    </div>
+  </header>
+
+  {% if mode == 'disabled' %}
+  <section class="tc-card" style="padding:28px;text-align:center">
+    <h2 style="margin:0 0 8px;font-size:17px">Teacher Student Registration Disabled</h2>
+    <p style="margin:0;color:var(--tc-ink-2);font-size:14px">
+      Your school administrator has currently restricted student registration to administrators only.
+    </p>
+  </section>
+  {% else %}
+  <div class="tsr-banner">
+    {% if mode == 'direct_approve' %}
+    <span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>Direct Enrollment</span>
+    <span>Students you register are added <strong>directly to the active Students list</strong> and can log in immediately.</span>
+    {% else %}
+    <span class="tc-pill tc-pill--warn"><i class="tc-dot"></i>Pending Approval</span>
+    <span>Students you submit enter the <strong>Admin Pending Approvals</strong> queue before gaining exam access.</span>
+    {% endif %}
+  </div>
+
+  <section class="tc-card" style="padding:20px;margin-bottom:18px">
+    <h2 style="margin:0 0 14px;font-size:16px">Student Details</h2>
+    <form id="teacherAddStudentForm" onsubmit="event.preventDefault(); submitTeacherStudent();">
+      <div class="tsr-grid">
+        <div class="tsr-field">
+          <label for="tsFullName">Full Name *</label>
+          <input id="tsFullName" name="full_name" class="tsr-input" required placeholder="e.g. Chinedu Eze">
+        </div>
+        <div class="tsr-field">
+          <label for="tsUsername">Login Username *</label>
+          <input id="tsUsername" name="username" class="tsr-input tc-mono" required placeholder="e.g. chinedu.eze">
+        </div>
+        <div class="tsr-field">
+          <label for="tsPassword">Temporary Password *</label>
+          <input id="tsPassword" name="password" type="text" class="tsr-input tc-mono" required value="student123" minlength="4">
+        </div>
+        <div class="tsr-field">
+          <label for="tsClass">Class *</label>
+          <select id="tsClass" name="student_class" class="tsr-input" required>
+            {% for cls in allowed_classes %}
+            <option value="{{ cls }}">{{ cls }}</option>
+            {% endfor %}
+          </select>
+          {% if is_restricted %}
+          <span style="font-size:11.5px;color:var(--tc-ink-3)">Restricted to your assigned classes</span>
+          {% endif %}
+        </div>
+        <div class="tsr-field">
+          <label for="tsSpec">Academic Track / Specialisation</label>
+          <input id="tsSpec" name="specialisation" class="tsr-input" value="General" placeholder="General, Science, Arts, Commercial">
+        </div>
+        <div class="tsr-field">
+          <label for="tsEmail">Email (Optional)</label>
+          <input id="tsEmail" name="email" type="email" class="tsr-input" placeholder="student@school.edu">
+        </div>
+      </div>
+      <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;align-items:center">
+        <span id="tsStatusMsg" style="font-size:13px;color:var(--tc-ink-2)"></span>
+        <button type="submit" id="tsSubmitBtn" class="tc-btn tc-btn--primary">
+          {{ ico('i-plus', 'ct-ico--sm') }}
+          {% if mode == 'direct_approve' %}Register &amp; Approve Student{% else %}Submit for Admin Approval{% endif %}
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <section class="tc-card" style="padding:20px">
+    <h2 style="margin:0 0 12px;font-size:16px">Recent Students You Registered ({{ recent_students|length }})</h2>
+    {% if recent_students %}
+    <div class="tc-table-wrap ct-table-wrap">
+      <table class="tc-table">
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Username</th>
+            <th>Class</th>
+            <th>Track</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tsRecentBody">
+          {% for stu in recent_students %}
+          <tr>
+            <td><strong>{{ stu.full_name or stu.username }}</strong></td>
+            <td class="tc-mono">@{{ stu.username }}</td>
+            <td><span class="tc-pill">{{ stu.student_class }}</span></td>
+            <td>{{ stu.specialisation or 'General' }}</td>
+            <td>
+              {% if stu.status == 'pending' %}
+              <span class="tc-pill tc-pill--warn"><i class="tc-dot"></i>Pending Approval</span>
+              {% else %}
+              <span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>Approved</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p style="margin:0;font-size:13.5px;color:var(--tc-ink-3)">No students registered by you yet.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+{{ shell_end(role='teacher') }}
+<script>
+(function () {
+  var nameInput = document.getElementById("tsFullName");
+  var userInput = document.getElementById("tsUsername");
+  if (nameInput && userInput) {
+    nameInput.addEventListener("input", function () {
+      if (userInput.dataset.manual === "1") return;
+      userInput.value = nameInput.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "");
+    });
+    userInput.addEventListener("input", function () {
+      userInput.dataset.manual = userInput.value.trim() ? "1" : "0";
+    });
+  }
+
+  window.submitTeacherStudent = async function () {
+    var btn = document.getElementById("tsSubmitBtn");
+    var msg = document.getElementById("tsStatusMsg");
+    var form = document.getElementById("teacherAddStudentForm");
+    if (!form) return;
+    var payload = Object.fromEntries(new FormData(form).entries());
+    if (btn) btn.disabled = true;
+    if (msg) msg.textContent = "Saving...";
+    try {
+      var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      var res = await fetch("/teacher/add-student", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+          "X-CSRFToken": csrfMeta ? csrfMeta.content : ""
+        },
+        credentials: "same-origin",
+        body: JSON.stringify(payload)
+      });
+      var json = await res.json();
+      if (res.ok && json.ok) {
+        if (window.CT && CT.toast) CT.toast(json.message || "Student saved.", "ok");
+        form.reset();
+        if (userInput) userInput.dataset.manual = "0";
+        location.reload();
+      } else {
+        var errText = json.error || json.message || "Could not register student.";
+        if (msg) msg.textContent = errText;
+        if (window.CT && CT.toast) CT.toast(errText, "bad");
+      }
+    } catch (e) {
+      if (msg) msg.textContent = "Network error.";
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+})();
+</script>
+</body>
+</html>

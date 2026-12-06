@@ -136,6 +136,11 @@ export default function AdminPendingStudentsPage() {
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   <span className="tc-pill">{st.student_class || "General"}</span>
                   {st.specialisation && <span className="tc-pill">{st.specialisation}</span>}
+                  {st.registered_by_role === "teacher" && st.registered_by_name && (
+                    <span className="tc-pill tc-pill--accent">
+                      Submitted by Teacher: {st.registered_by_name}
+                    </span>
+                  )}
                   {st.email && <span className="tc-pill">{st.email}</span>}
                 </div>
                 <div className="pa-card__foot">

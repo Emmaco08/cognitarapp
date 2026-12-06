@@ -50,6 +50,7 @@ export default function AdminSchoolSettingsPage() {
   const [antiCheat, setAntiCheat] = useState("medium");
   const [maxWarnings, setMaxWarnings] = useState(5);
   const [defaultVis, setDefaultVis] = useState("immediate");
+  const [teacherRegMode, setTeacherRegMode] = useState("disabled");
 
   const [classes, setClasses] = useState<string[]>([]);
   const [newClass, setNewClass] = useState("");
@@ -112,6 +113,7 @@ export default function AdminSchoolSettingsPage() {
         setAntiCheat(s.anti_cheating_profile || "medium");
         setMaxWarnings(Number(s.max_warnings || 5));
         setDefaultVis(s.default_result_visibility || "immediate");
+        setTeacherRegMode(s.teacher_student_registration_mode || "disabled");
         setClasses(s.classes || []);
         setSchemeName(s.grading_scheme_name || "WAEC 9-Point");
         setSchemeDesc(s.grading_scheme_desc || "");
@@ -248,6 +250,7 @@ export default function AdminSchoolSettingsPage() {
                     anti_cheating_profile: antiCheat,
                     max_warnings: maxWarnings,
                     default_result_visibility: defaultVis,
+                    teacher_student_registration_mode: teacherRegMode,
                   });
                 }}
               >
@@ -351,12 +354,22 @@ export default function AdminSchoolSettingsPage() {
                   </div>
                 </div>
 
-                <div className="tc-field">
-                  <label className="tc-label">Default Result Release Policy</label>
-                  <select className="tc-select" value={defaultVis} onChange={(e) => setDefaultVis(e.target.value)}>
-                    <option value="immediate">Immediate score shown on submission</option>
-                    <option value="withheld">Withheld until admin or teacher releases</option>
-                  </select>
+                <div className="tc-form-row2">
+                  <div className="tc-field">
+                    <label className="tc-label">Default Result Release Policy</label>
+                    <select className="tc-select" value={defaultVis} onChange={(e) => setDefaultVis(e.target.value)}>
+                      <option value="immediate">Immediate score shown on submission</option>
+                      <option value="withheld">Withheld until admin or teacher releases</option>
+                    </select>
+                  </div>
+                  <div className="tc-field">
+                    <label className="tc-label">Teacher Student Registration Policy</label>
+                    <select className="tc-select" value={teacherRegMode} onChange={(e) => setTeacherRegMode(e.target.value)}>
+                      <option value="disabled">Disabled (Administrators Only)</option>
+                      <option value="pending_approval">Pending Approval (Admin Review Queue)</option>
+                      <option value="direct_approve">Direct Approval (Active Students Roster)</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "flex-end" }}>

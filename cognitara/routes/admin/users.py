@@ -208,6 +208,9 @@ def approve_student(student_id):
     if pending:
         pending_dict = dict(pending)
         specialisation = pending_dict.get('specialisation', 'General')
+        reg_role = pending_dict.get('registered_by_role') or 'self'
+        reg_id = pending_dict.get('registered_by_teacher_id')
+        reg_name = pending_dict.get('registered_by_name') or ''
         
         pwd = pending_dict['password']
         if pwd and not (pwd.startswith("scrypt:") or pwd.startswith("pbkdf2:")):
@@ -215,17 +218,28 @@ def approve_student(student_id):
             
         try:
             conn.execute("""
-                INSERT INTO students (username, password, full_name, email, class, specialisation, photo, status, approved_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP)
+                INSERT INTO students (
+                    username, password, full_name, email, class, specialisation,
+                    photo, status, approved_at, registered_by_role, registered_by_teacher_id, registered_by_name
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP, ?, ?, ?)
             """, (pending_dict['username'], pwd, pending_dict['full_name'], 
-                  pending_dict['email'], pending_dict['class'], specialisation, pending_dict['photo']))
+                  pending_dict['email'], pending_dict['class'], specialisation, pending_dict['photo'],
+                  reg_role, reg_id, reg_name))
         except sqlite3.OperationalError:
-            # Fallback without specialisation
-            conn.execute("""
-                INSERT INTO students (username, password, full_name, email, class, photo, status, approved_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP)
-            """, (pending_dict['username'], pwd, pending_dict['full_name'], 
-                  pending_dict['email'], pending_dict['class'], pending_dict['photo']))
+            # Fallback for older schema without provenance or specialisation
+            try:
+                conn.execute("""
+                    INSERT INTO students (username, password, full_name, email, class, specialisation, photo, status, approved_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP)
+                """, (pending_dict['username'], pwd, pending_dict['full_name'], 
+                      pending_dict['email'], pending_dict['class'], specialisation, pending_dict['photo']))
+            except sqlite3.OperationalError:
+                conn.execute("""
+                    INSERT INTO students (username, password, full_name, email, class, photo, status, approved_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP)
+                """, (pending_dict['username'], pwd, pending_dict['full_name'], 
+                      pending_dict['email'], pending_dict['class'], pending_dict['photo']))
         
         conn.execute("DELETE FROM pending_registrations WHERE id=?", (student_id,))
         

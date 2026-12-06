@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
   }
   if (singleKind === "student" && singleId > 0) {
     const [stRows, sRows] = await Promise.all([
-      sql`SELECT local_id, username, full_name, email, student_class, specialisation, status FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND local_id = ${singleId} LIMIT 1`,
+      sql`SELECT local_id, username, full_name, email, student_class, specialisation, status, registered_by_role, registered_by_teacher_id, registered_by_name FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND local_id = ${singleId} LIMIT 1`,
       sql`SELECT classes_json FROM portal_school_settings WHERE school_id = ${session.schoolId}::uuid LIMIT 1`,
     ]);
     if (!stRows.length) return NextResponse.json({ ok: false, message: "Student not found." }, { status: 404 });
@@ -55,7 +55,11 @@ export async function GET(req: NextRequest) {
 
   const [studentsRaw, teachersRaw, admins, settingsRows, attemptRows, teacherExamRows] = await Promise.all([
     sql`
-      SELECT local_id, username, full_name, email, student_class, specialisation, status, created_online, updated_at
+      SELECT local_id, username, full_name, email, student_class, specialisation, status,
+             COALESCE(registered_by_role, 'admin') AS registered_by_role,
+             registered_by_teacher_id,
+             COALESCE(registered_by_name, '') AS registered_by_name,
+             created_online, updated_at
       FROM portal_students
       WHERE school_id = ${session.schoolId}::uuid
       ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, student_class ASC, full_name ASC

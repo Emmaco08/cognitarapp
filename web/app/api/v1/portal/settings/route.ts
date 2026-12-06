@@ -75,6 +75,7 @@ export async function GET(req: NextRequest) {
         anti_cheating_profile: String(sRow.anti_cheating_profile || "medium"),
         max_warnings: Number(sRow.max_warnings || 5),
         default_result_visibility: String(sRow.default_result_visibility || "immediate"),
+        teacher_student_registration_mode: String(sRow.teacher_student_registration_mode || "disabled"),
         allow_teacher_release: sRow.allow_teacher_release !== false,
         allow_student_review: Boolean(sRow.allow_student_review),
         grading_scheme_name: String(sRow.grading_scheme_name || "WAEC 9-Point"),
@@ -113,6 +114,32 @@ export async function POST(req: NextRequest) {
       ON CONFLICT (school_id) DO NOTHING
     `;
 
+    if (action === "update_teacher_student_reg_mode") {
+      const regMode = String(body.teacher_student_registration_mode || "").trim().toLowerCase();
+      if (!["disabled", "pending_approval", "direct_approve"].includes(regMode)) {
+        return NextResponse.json(
+          { ok: false, message: "Mode must be disabled, pending_approval, or direct_approve." },
+          { status: 400 }
+        );
+      }
+      await sql`
+        UPDATE portal_school_settings
+        SET teacher_student_registration_mode = ${regMode}, updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid
+      `;
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: `Updated teacher student registration mode to ${regMode}`,
+      });
+      return NextResponse.json({
+        ok: true,
+        teacher_student_registration_mode: regMode,
+        message: "Teacher student registration policy updated.",
+      });
+    }
+
     if (action === "update_general") {
       const schoolName = String(body.school_name || "").trim().slice(0, 140);
       if (!schoolName) {
@@ -129,6 +156,10 @@ export async function POST(req: NextRequest) {
         : "medium";
       const maxWarnings = Math.max(1, Math.min(20, Math.floor(Number(body.max_warnings || 5))));
       const defaultVis = String(body.default_result_visibility) === "withheld" ? "withheld" : "immediate";
+      const rawRegMode = String(body.teacher_student_registration_mode || "").trim().toLowerCase();
+      const teacherRegMode = ["disabled", "pending_approval", "direct_approve"].includes(rawRegMode)
+        ? rawRegMode
+        : null;
 
       await sql`
         UPDATE portal_school_settings
@@ -142,6 +173,7 @@ export async function POST(req: NextRequest) {
             anti_cheating_profile = ${antiCheat},
             max_warnings = ${maxWarnings},
             default_result_visibility = ${defaultVis},
+            teacher_student_registration_mode = COALESCE(${teacherRegMode}, teacher_student_registration_mode),
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid
       `;

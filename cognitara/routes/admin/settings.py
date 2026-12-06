@@ -224,6 +224,9 @@ def admin_update_school_settings():
     default_result_visibility = _pick_str("default_result_visibility", "immediate")
     if default_result_visibility not in ("immediate", "withheld"):
         default_result_visibility = "immediate"
+    teacher_student_registration_mode = _pick_str("teacher_student_registration_mode", "disabled").lower()
+    if teacher_student_registration_mode not in ("disabled", "pending_approval", "direct_approve"):
+        teacher_student_registration_mode = "disabled"
     if "allow_teacher_release" in data:
         allow_teacher_release = 1 if str(data.get("allow_teacher_release")).lower() in ("1", "true", "on") else 0
     else:
@@ -286,6 +289,7 @@ def admin_update_school_settings():
                 allow_teacher_release=?, allow_student_review=?, active_grading_scheme_id=?,
                 anti_cheating_profile=?, max_warnings=?,
                 ai_provider=?, ai_api_key_enc=?, ai_model_override=?,
+                teacher_student_registration_mode=?,
                 updated_at=CURRENT_TIMESTAMP
             WHERE id=1
         """, (
@@ -293,7 +297,8 @@ def admin_update_school_settings():
             academic_session, current_term, default_result_visibility,
             allow_teacher_release, allow_student_review, active_scheme_id,
             anti_cheating_profile, max_warnings,
-            ai_provider, ai_api_key_enc, ai_model_override
+            ai_provider, ai_api_key_enc, ai_model_override,
+            teacher_student_registration_mode,
         ))
     except Exception:
         conn.execute("""

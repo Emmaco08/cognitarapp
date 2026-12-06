@@ -120,6 +120,9 @@
                     <span>
                       <strong class="row-title">{{ st_name }}</strong>
                       <span class="tc-mono row-sub">@{{ student.username }} · #{{ student.id }}</span>
+                      {% if student.registered_by_role is defined and student.registered_by_role == 'teacher' and student.registered_by_name %}
+                      <span class="tc-pill tc-pill--accent" style="font-size:10px;padding:1px 6px;margin-top:3px;display:inline-flex">Added by Teacher: {{ student.registered_by_name }}</span>
+                      {% endif %}
                     </span>
                   </a>
                 </td>

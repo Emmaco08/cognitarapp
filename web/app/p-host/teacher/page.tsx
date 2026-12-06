@@ -46,6 +46,7 @@ export default function TeacherDashboardPage() {
   const [exams, setExams] = useState<ExamRow[]>([]);
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [liveCount, setLiveCount] = useState(0);
+  const [teacherRegMode, setTeacherRegMode] = useState("disabled");
   const [loading, setLoading] = useState(true);
   const [classTab, setClassTab] = useState("all");
   const [examSearch, setExamSearch] = useState("");
@@ -70,6 +71,7 @@ export default function TeacherDashboardPage() {
         setTeacher(exJson.teacher);
         setExams(exJson.exams || []);
         setLiveCount(Number(exJson.live_sessions_count || 0));
+        setTeacherRegMode(String(exJson.school_policy?.teacher_student_registration_mode || "disabled"));
       }
       if (rosJson.ok) {
         setStudents((rosJson.students || []).filter((s: StudentRow) => s.status === "approved"));
@@ -229,6 +231,12 @@ export default function TeacherDashboardPage() {
             </div>
           </div>
           <div className="tc-head__actions">
+            {teacherRegMode !== "disabled" && (
+              <Link className="tc-btn tc-btn--secondary" href="/teacher/add-student">
+                <CtIco name="i-users" className="ct-ico--sm" />
+                Register Student
+              </Link>
+            )}
             <Link className="tc-btn tc-btn--secondary" href="/teacher/import-exam">
               <CtIco name="i-upload" className="ct-ico--sm" />
               Import

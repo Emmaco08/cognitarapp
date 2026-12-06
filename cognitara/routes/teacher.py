@@ -4097,4 +4097,107 @@ def api_teacher_promote_students():
         return {"success": False, "error": str(e)}, 500
 
 
+@teacher_bp.route("/teacher/add-student", methods=["GET", "POST"])
+@teacher_bp.route("/teacher/add_student", methods=["GET", "POST"])
+def teacher_add_student():
+    if "teacher_id" not in session:
+        if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify({"ok": False, "error": "Unauthorized"}), 401
+        return redirect("/")
+
+    from cognitara.services.teacher_enrollment import (
+        get_teacher_allowed_classes,
+        get_teacher_student_reg_mode,
+        list_teacher_registered_students,
+        register_student_as_teacher,
+    )
+
+    conn = get_db_connection()
+    try:
+        teacher_row = conn.execute(
+            "SELECT * FROM teachers WHERE id = ?",
+            (session["teacher_id"],),
+        ).fetchone()
+        if not teacher_row:
+            return redirect("/")
+
+        mode = get_teacher_student_reg_mode(conn)
+        allowed_classes, is_restricted = get_teacher_allowed_classes(conn, teacher_row["id"])
+        wants_json = (
+            request.is_json
+            or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+            or "application/json" in str(request.headers.get("Accept") or "")
+        )
+
+        if mode == "disabled":
+            if wants_json or request.method == "POST":
+                return (
+                    jsonify(
+                        {
+                            "ok": False,
+                            "error": "Teacher student registration is currently disabled by your school administrator.",
+                        }
+                    ),
+                    403,
+                )
+            return (
+                render_template(
+                    "teacher_add_student.html",
+                    mode="disabled",
+                    allowed_classes=allowed_classes,
+                    is_restricted=is_restricted,
+                    recent_students=[],
+                    teacher=dict(teacher_row),
+                ),
+                403,
+            )
+
+        if request.method == "POST":
+            payload = request.get_json(silent=True)
+            if payload is None:
+                payload = dict(request.form)
+            photo_filename = "default.png"
+            photo_file = request.files.get("photo")
+            if photo_file and photo_file.filename:
+                safe_user = secure_filename(str(payload.get("username") or "student")) or "student"
+                photo_filename = f"stu_{safe_user}_{int(datetime.now().timestamp())}.jpg"
+                save_path = get_upload_path(photo_filename)
+                compress_image(photo_file, save_path, 50)
+            payload["photo"] = photo_filename
+
+            res = register_student_as_teacher(conn, teacher_row, payload)
+            if res.get("ok"):
+                conn.commit()
+            status_code = int(res.get("status_code") or (201 if res.get("ok") else 400))
+            if wants_json:
+                return jsonify(res), status_code
+
+            recent_students = list_teacher_registered_students(conn, teacher_row["id"])
+            return (
+                render_template(
+                    "teacher_add_student.html",
+                    mode=mode,
+                    allowed_classes=allowed_classes,
+                    is_restricted=is_restricted,
+                    recent_students=recent_students,
+                    teacher=dict(teacher_row),
+                    result=res,
+                ),
+                200 if res.get("ok") else status_code,
+            )
+
+        recent_students = list_teacher_registered_students(conn, teacher_row["id"])
+        return render_template(
+            "teacher_add_student.html",
+            mode=mode,
+            allowed_classes=allowed_classes,
+            is_restricted=is_restricted,
+            recent_students=recent_students,
+            teacher=dict(teacher_row),
+        )
+    finally:
+        conn.close()
+
+
+
 

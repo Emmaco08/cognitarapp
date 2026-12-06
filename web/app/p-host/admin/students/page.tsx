@@ -371,6 +371,14 @@ export default function AdminStudentsDirectoryPage() {
                             <span>
                               <strong className="row-title">{stName}</strong>
                               <span className="tc-mono row-sub">@{s.username} · #{s.local_id}</span>
+                              {(s as any).registered_by_role === "teacher" && (s as any).registered_by_name && (
+                                <span
+                                  className="tc-pill tc-pill--accent"
+                                  style={{ fontSize: 10, padding: "1px 6px", marginTop: 3, display: "inline-flex" }}
+                                >
+                                  Added by Teacher: {(s as any).registered_by_name}
+                                </span>
+                              )}
                             </span>
                           </Link>
                         </td>
