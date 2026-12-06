@@ -640,6 +640,73 @@ export const READ_TOOL_SCHEMAS: Record<string, ReadToolSchema> = {
       "Admin-only: inspects database table counts, SQLite integrity/WAL health (Offline), and Online Cloud Portal sync status.",
     parameters: { type: "object", properties: {} },
   },
+  list_ce_teacher_access: {
+    roles: ["admin"],
+    label: "Listing Common Entrance teacher permissions...",
+    description:
+      "Admin-only (/ce-staff): lists teachers delegated to Common Entrance exams globally or per-exam along with their tier ('questions_only', 'exam_manager', 'full_access').",
+    parameters: {
+      type: "object",
+      properties: {
+        teacher_id: { type: "integer", description: "Optional teacher ID filter." },
+        teacher_name: { type: "string", description: "Optional teacher name or username filter." },
+        ce_exam_id: { type: "integer", description: "Optional Common Entrance exam ID filter." },
+      },
+    },
+  },
+  list_exam_collaborators: {
+    roles: ["admin", "teacher"],
+    label: "Listing exam co-teachers & collaborators...",
+    description:
+      "Lists primary owner and delegated co-teachers/editors assigned to a regular exam (or all exams for an admin).",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_id: { type: "integer", description: "Optional exam ID filter." },
+        exam_name: { type: "string", description: "Optional exam title filter." },
+        teacher_id: { type: "integer", description: "Optional teacher ID filter." },
+      },
+    },
+  },
+  list_school_subjects: {
+    roles: ["admin", "teacher"],
+    label: "Loading registered school subject catalog...",
+    description:
+      "Lists official registered school subjects/courses with short codes, departments, exam counts, and optional department analytics.",
+    parameters: {
+      type: "object",
+      properties: {
+        include_inactive: { type: "boolean", description: "Include archived subjects (default false)." },
+        with_department_analytics: { type: "boolean", description: "Include department coverage and unassessed subjects." },
+      },
+    },
+  },
+  get_usage_insights_report: {
+    roles: ["admin"],
+    label: "Analyzing school feature usage insights...",
+    description:
+      "Admin-only (/usage-insights): returns automatic feature adoption score, most-used features, unused features, role/device breakdown, and zero-survey recommendations.",
+    parameters: {
+      type: "object",
+      properties: {
+        window_days: { type: "integer", description: "Analysis window in days (7, 30, or 90; default 30)." },
+        surface: { type: "string", description: "Optional surface filter ('all', 'offline', 'online')." },
+      },
+    },
+  },
+  analyze_exam_difficulty_balance: {
+    roles: ["admin", "teacher"],
+    label: "Analyzing exam difficulty balance...",
+    description:
+      "Teacher/Admin: audits Easy/Medium/Hard question pools and per-student stratified delivery fairness per section (never visible to students).",
+    parameters: {
+      type: "object",
+      properties: {
+        exam_id: { type: "integer", description: "Exam ID." },
+        exam_name: { type: "string", description: "Exam title." },
+      },
+    },
+  },
 };
 
 export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
@@ -1149,6 +1216,67 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     description: "Teacher-only: attach a PNG STEM diagram to an existing regular exam question with full Undo.",
     params_doc: "{exam_id?: int, exam_name?: str, question_id: int, image_data?: str, diagram_type?: str, title?: str, spec?: dict}",
   },
+  grant_ce_teacher_access: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Admin-only (/ce-staff): grant a teacher Common Entrance access globally or for a single CE exam at tier 'questions_only', 'exam_manager', or 'full_access' with 30-min Undo.",
+    params_doc:
+      "{teacher_id?: int, teacher_name?: str, permission_level: 'questions_only'|'exam_manager'|'full_access', ce_exam_id?: int, ce_exam_name?: str}",
+  },
+  revoke_ce_teacher_access: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: true,
+    description:
+      "Admin-only (/ce-staff): revoke a teacher's Common Entrance permission grant (global, single-exam, or by permission_id) with 30-min Undo.",
+    params_doc:
+      "{permission_id?: int, teacher_id?: int, teacher_name?: str, ce_exam_id?: int, ce_exam_name?: str, revoke_all?: bool}",
+  },
+  set_teacher_student_registration_mode: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Admin-only: set whether teachers can register students ('disabled', 'pending_approval', or 'direct_approve') with 30-min Undo.",
+    params_doc: "{mode: 'disabled'|'pending_approval'|'direct_approve'}",
+  },
+  manage_exam_collaborators: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Admin-only (/handover): add, update, or remove a co-teacher ('co_teacher' or 'editor') on a regular exam with 30-min Undo.",
+    params_doc:
+      "{operation: 'add'|'update'|'remove', exam_id?: int, exam_name?: str, teacher_id?: int, teacher_name?: str, access_role?: 'co_teacher'|'editor'}",
+  },
+  manage_school_subjects: {
+    roles: ["admin"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Admin-only (/subjects): manage the school Subject Catalog ('add', 'update', 'archive', 'merge', or 'seed_standard' 24 courses) with 30-min Undo.",
+    params_doc:
+      "{operation: 'add'|'update'|'archive'|'merge'|'seed_standard', subject_id?: int, name?: str, new_name?: str, code?: str, department?: str, active?: bool, source_name?: str, target_name?: str, source_subject_id?: int, target_subject_id?: int}",
+  },
+  teacher_register_student: {
+    roles: ["teacher"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Teacher-only (when enabled by school policy): register a student into one of your assigned classes; routes to Pending Approvals or Active Student List per school mode.",
+    params_doc: "{full_name: str, class_name: str, username?: str, password?: str, email?: str, specialisation?: str}",
+  },
+  bulk_update_question_difficulty: {
+    roles: ["teacher"],
+    reversible: true,
+    cautionary: false,
+    description:
+      "Teacher-only: tag Easy, Medium, or Hard difficulty on questions and/or configure balanced difficulty mode ('balanced_auto'|'custom_mix'|'off') with Undo (hidden from students).",
+    params_doc:
+      "{exam_id?: int, exam_name?: str, updates?: [{question_id: int, difficulty: 'easy'|'medium'|'hard'}], question_ids?: int[], default_difficulty?: 'easy'|'medium'|'hard', section_id?: int, section_name?: str, difficulty_balance_mode?: 'balanced_auto'|'custom_mix'|'off', difficulty_mix_easy?: int, difficulty_mix_medium?: int, difficulty_mix_hard?: int}",
+  },
   execute_plan: {
     roles: ["admin", "teacher"],
     reversible: true,
@@ -1157,6 +1285,70 @@ export const WRITE_ACTION_SCHEMAS: Record<string, WriteActionSchema> = {
     params_doc: "{title: str, steps: [{action_type: str, title: str, params: dict}]}",
   },
 };
+
+export interface CeTeacherGrantRef {
+  ce_exam_id?: number | null;
+  ce_exam_local_id?: number | null;
+  permission_level?: string | null;
+}
+
+const CE_TIER_RANK: Record<string, number> = {
+  questions_only: 1,
+  exam_manager: 2,
+  full_access: 3,
+};
+
+export const CE_TEACHER_READ_TOOL_TIERS: Record<string, [string, boolean]> = {
+  list_ce_exams: ["questions_only", false],
+  get_ce_exam_summary: ["questions_only", false],
+  get_ce_questions: ["questions_only", false],
+  list_ce_candidates: ["exam_manager", false],
+  simulate_ce_admissions: ["exam_manager", false],
+  get_ce_settings: ["full_access", true],
+};
+
+export const CE_TEACHER_WRITE_ACTION_TIERS: Record<string, [string, boolean]> = {
+  add_ce_section: ["questions_only", false],
+  rename_ce_section: ["questions_only", false],
+  update_ce_section: ["questions_only", false],
+  delete_ce_section: ["questions_only", false],
+  toggle_ce_section_active: ["questions_only", false],
+  insert_ce_questions: ["questions_only", false],
+  bulk_edit_ce_questions: ["questions_only", false],
+  delete_ce_questions: ["questions_only", false],
+  attach_ce_question_diagram: ["questions_only", false],
+  update_ce_exam: ["exam_manager", false],
+  toggle_ce_exam_active: ["exam_manager", false],
+  register_ce_candidate: ["exam_manager", false],
+  approve_ce_candidates: ["exam_manager", false],
+  reject_ce_candidates: ["exam_manager", false],
+  reset_ce_attempt: ["exam_manager", false],
+  control_ce_live_attempts: ["exam_manager", false],
+  delete_ce_exam: ["full_access", false],
+  create_ce_exam: ["full_access", true],
+  update_ce_settings: ["full_access", true],
+};
+
+export function ceGrantsAllowTool(
+  ceGrants: ReadonlyArray<CeTeacherGrantRef> | null | undefined,
+  toolName: string,
+  isWrite = false
+): boolean {
+  if (!Array.isArray(ceGrants) || ceGrants.length === 0) return false;
+  const spec = (isWrite ? CE_TEACHER_WRITE_ACTION_TIERS : CE_TEACHER_READ_TOOL_TIERS)[toolName];
+  if (!spec) return false;
+  const [minTier, requireGlobal] = spec;
+  const minRank = CE_TIER_RANK[minTier] || 99;
+  for (const g of ceGrants) {
+    if (!g || typeof g !== "object") continue;
+    const rank = CE_TIER_RANK[String(g.permission_level || "").trim().toLowerCase()] || 0;
+    if (rank < minRank) continue;
+    const scopedExamId = g.ce_exam_id !== undefined ? g.ce_exam_id : g.ce_exam_local_id;
+    if (requireGlobal && scopedExamId != null) continue;
+    return true;
+  }
+  return false;
+}
 
 export function normalizeQuestionGroupType(raw: unknown): "comprehension" | "sequence" | "normal" {
   const s = String(raw || "")
@@ -1403,6 +1595,13 @@ export const PLAN_STEP_ACTION_ALLOWLIST = new Set<string>([
   "bulk_edit_ce_questions",
   "approve_ce_candidates",
   "update_ce_settings",
+  "grant_ce_teacher_access",
+  "revoke_ce_teacher_access",
+  "set_teacher_student_registration_mode",
+  "manage_exam_collaborators",
+  "manage_school_subjects",
+  "teacher_register_student",
+  "bulk_update_question_difficulty",
 ]);
 
 function platformAllows(meta: { platform?: "offline" | "online" }, platform: string): boolean {
@@ -1412,7 +1611,11 @@ function platformAllows(meta: { platform?: "offline" | "online" }, platform: str
   return req === cur;
 }
 
-export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "online"): string {
+export function buildAppKnowledgeBlock(
+  role: AgentRole,
+  platform: string = "online",
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
+): string {
   const isAdmin = role === "admin";
   const isOnline = String(platform || "online").trim().toLowerCase() === "online";
 
@@ -1423,42 +1626,44 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
     routes = isOnline
       ? [
           "- Dashboard: /admin",
-          "- Exam Control Center: /admin/exams-management",
-          "- Common Entrance & Admissions: /admin/common-entrance",
+          "- Exam Control Center & Handover: /admin/exams-management",
+          "- Common Entrance & Teacher Delegation: /admin/common-entrance",
           "- Results: /admin/results",
           "- School Analytics: /admin/school-analytics",
+          "- Feature Usage Insights: /admin/usage-insights",
           "- Live Technical Support: /admin/support",
           "- Exam Attempts: /admin/exam-attempts",
           "- Pending Student Approvals: /admin/pending-students",
           "- Students Directory: /admin/students (Add: /admin/add-student)",
           "- Teachers Directory: /admin/teachers (Add: /admin/add-teacher)",
           "- Administrators: /admin/add-admin",
-          "- School Settings: /admin/school-settings",
+          "- School Settings, Student Enrollment Policy & Subject Catalog: /admin/school-settings",
           "- Cloud & Online Portal Control: /admin/cloud",
           "- Audit Logs: /admin/audit-logs | Warning Logs: /admin/warning-logs",
         ].join("\n")
       : [
           "- Dashboard: /admin",
-          "- Exam Control Center: /admin/exams-management",
-          "- Common Entrance & Admissions: /admin/common-entrance",
+          "- Exam Control Center & Handover: /admin/exams-management",
+          "- Common Entrance & Teacher Delegation: /admin/common-entrance",
           "- Results: /admin/results",
           "- School Analytics: /admin/school-analytics",
+          "- Feature Usage Insights: /admin/usage-insights",
           "- Live Technical Support: /admin/exam_technical_support",
           "- Exam Attempts: /admin/exam_attempts",
           "- Pending Student Approvals: /admin/pending_students",
           "- Students Directory: /admin/students (Add: /admin/add_student)",
           "- Teachers Directory: /admin/teachers (Add: /admin/add_teacher)",
           "- Administrators: /admin/add_admin",
-          "- School Settings: /admin/school-settings",
+          "- School Settings, Student Enrollment Policy & Subject Catalog: /admin/school-settings",
           "- Audit Logs: /admin/logs | Warning Logs: /admin/warning_logs",
         ].join("\n");
 
     rbacRules = [
       "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR):",
       "- STRICT EXAM GOVERNANCE: Subject Teachers create regular class exams (`exams`) and author regular exam questions. Administrators NEVER create regular class exams or add/edit regular exam questions.",
-      "- COMMON ENTRANCE (`ce_exam`) IS ADMIN'S AUTHORING STUDIO: Administrators create, section, generate/import/edit questions, simulate cutoffs, and approve/enroll candidates for Common Entrance (`ce_exam`) exams across BOTH Offline Studio and Online Cloud Portal.",
-      "- REGULAR EXAM OVERSIGHT: Administrators oversee regular exams (start/stop, deactivate/reactivate, duration/settings, result release, reset attempts, delete 0-attempt exams, reassign teachers, live invigilation, readiness audits, item doctor, integrity forensics).",
-      "- EXECUTIVE GOVERNANCE: You have full confirmed write access across students, bulk student registration, teachers, administrators, classes, class presets, promotions, term rollovers, grading scales, Online Portal flags, printable Principal/Board/Broadsheet/CE Merit reports, and school settings.",
+      "- COMMON ENTRANCE (`ce_exam`) IS ADMIN'S AUTHORING STUDIO: Administrators create, section, generate/import/edit questions, simulate cutoffs, approve/enroll candidates, and delegate Common Entrance teacher access (`grant_ce_teacher_access` / `revoke_ce_teacher_access`) globally or per-exam at tier `questions_only`, `exam_manager`, or `full_access`.",
+      "- REGULAR EXAM OVERSIGHT & HANDOVER: Administrators oversee regular exams (start/stop, deactivate/reactivate, duration/settings, result release, reset attempts, delete 0-attempt exams, transfer ownership via `reassign_teacher_exams`, add/remove co-teachers and editors via `manage_exam_collaborators`, live invigilation, readiness audits, item doctor, integrity forensics).",
+      "- EXECUTIVE GOVERNANCE & CATALOG: You manage the official school Subject Catalog (`manage_school_subjects`, `list_school_subjects`), control the 3-mode teacher student registration policy (`set_teacher_student_registration_mode`: disabled, pending_approval, direct_approve), and inspect automatic Feature Usage Insights (`get_usage_insights_report`: adoption score, top features, unused features, recommendations) alongside students, teachers, administrators, classes, promotions, term rollovers, grading scales, Online Portal flags, and printable executive reports.",
       "- Always propose changes through stage_action or stage_plan (never pretend a database write already happened before the user clicks Confirm).",
     ].join("\n");
   } else {
@@ -1468,6 +1673,8 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
           "- Exam Control Center: /teacher/exams-management",
           "- Create Exam: /teacher/create-exam",
           "- Smart Document Importer: /teacher/import-exam",
+          "- Add Student (when school policy allows): /teacher/add-student",
+          "- Delegated Common Entrance (when granted): /teacher/common-entrance",
           "- Live Technical Support: /teacher/support",
           "- Class Analytics: /teacher/analytics",
           "- Student Progression: /teacher/progression",
@@ -1477,16 +1684,26 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
           "- Exam Control Center: /teacher/exams-management",
           "- Create Exam: /teacher/create_exam",
           "- Smart Document Importer: /teacher/import_exam",
+          "- Add Student (when school policy allows): /teacher/add-student",
+          "- Delegated Common Entrance (when granted): /teacher/common-entrance",
           "- Live Technical Support: /teacher/technical_support",
           "- Class Analytics: /teacher/analytics",
           "- Student Progression: /teacher/progression",
         ].join("\n");
 
+    const hasCeGrants = Array.isArray(ceGrants) && ceGrants.length > 0;
+    const ceNote = hasCeGrants
+      ? "- DELEGATED COMMON ENTRANCE ACCESS: This teacher holds explicit Common Entrance permission grants listed in ACTOR_PROFILE.ce_grants. Only use the CE tools included in your toolset, and strictly stay within the granted CE exam(s) and tier."
+      : "- Common Entrance management requires Administrator access or an explicit CE permission grant from an Administrator.";
+
     const adminLines = ADMIN_ONLY_CAPABILITY_SUMMARY.map((item) => `  * ${item}`).join("\n");
     rbacRules = [
       "ROLE PERMISSION BOUNDARY (SIGNED-IN AS TEACHER - NOT AN ADMINISTRATOR):",
-      "- You CAN inspect and manage ONLY this teacher's own exams (and unassigned exams in their assigned classes), including starting/stopping single or multiple exams (bulk_toggle_exams), releasing results if allowed by school policy, editing exam settings, adding/renaming/updating/deleting sections, running bulk question edits, duplicating or deleting empty exams they own, auditing/editing/generating questions and parallel Form B sets (generate_parallel_exam_forms), running Psychometric Item Doctor, Exam Integrity Forensics (/forensics), Class Remediation & Printable Reteach Sheets (/remediate), inspecting a student's exact exam script (get_student_exam_script), drafting Parent/Guardian Progress Briefings (/brief-parent using student performance + script data), exporting printable exam papers, invigilating live attempts on their exams (pause, resume, approve resume, extend time, reset warnings, force-submit), viewing analytics, progression, and at-risk students in their assigned classes, AND promoting, retaining, or graduating students in their own assigned Form/Class Teacher class via promote_students.",
-      "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access (including Common Entrance, Principal Executive Digest, deleting students/teachers, promoting students outside this teacher's Form Class, or school-wide settings):",
+      "- You CAN inspect and manage ONLY exams this teacher owns or collaborates on (`co_teacher`: full except delete; `editor`: questions, sections, difficulty tags, and non-activation settings only). Unassigned exams are inaccessible unless handed over by an Admin.",
+      "- SUBJECT CATALOG & BALANCED DIFFICULTY: Regular exams must use a registered Subject Catalog course (`list_school_subjects`). Use `analyze_exam_difficulty_balance` and `bulk_update_question_difficulty` to tag Easy/Medium/Hard items and configure `balanced_auto` or `custom_mix` stratified delivery (difficulty tags are strictly teacher-only and never shown to students).",
+      "- TEACHER STUDENT REGISTRATION: When ACTOR_PROFILE.can_register_students is true, use `teacher_register_student` to enroll a student into one of this teacher's assigned classes (routes to Pending Approvals or Active Students per school policy).",
+      ceNote,
+      "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access (including Principal Executive Digest, Feature Usage Insights, managing Subject Catalog, delegating CE access, deleting students/teachers, promoting students outside this teacher's Form Class, or school-wide settings):",
       adminLines,
       "- If a teacher asks for school-wide totals (e.g. 'how many students are in the whole school'), call get_school_overview first, report ONLY the count for their assigned classes clearly labeled as their assigned-class scope, and state plainly that school-wide totals across all classes require Administrator access.",
       "- NEVER say you will fetch, prepare, or perform an Administrator-only task for a teacher. Refuse clearly on the spot and offer a permitted teacher alternative.",
@@ -1497,21 +1714,25 @@ export function buildAppKnowledgeBlock(role: AgentRole, platform: string = "onli
     "COGNITARA APP KNOWLEDGE MAP:",
     `- Current Environment: ${isOnline ? "Online Cloud Portal (portal.cognitara.net)" : "Offline Studio (Local LAN Desktop Server)"}.`,
     "- CogniTara runs in two synced modes: Offline Studio (Windows LAN exam server, SQLite WAL, works offline) and Online Cloud Portal (browser exams via school code, synced with Offline Studio).",
-    "- Key Platform Features: Exams have Sections and optional Passage Groups; Questions support 4 options (A-D), KaTeX math ($...$) and chemistry ($\\ce{...}$), optional explanations (off by default unless asked), and Smart Document Import (.docx, .pdf, .xlsx, .csv, .txt, photos). Live exams support auto-save, anti-cheat tab-switch warnings, auto-pause with student resume requests, calculator modes (none, simple, advanced), printable exam papers/marking schemes, psychometric item doctor, and configurable result release policies.",
+    "- Key Platform Features: Official School Subject Catalog, Balanced Question Difficulty (teacher-only Easy/Medium/Hard stratified delivery hidden from students), Exam Handover and Co-Teacher Delegation, Admin-controlled Teacher Student Registration policies, Delegated Common Entrance tiers, Automatic Feature Usage Insights, Smart Document Import (.docx, .pdf, .xlsx, .csv, .txt, photos), KaTeX math and chemistry, anti-cheat proctoring, printable papers, and psychometric Item Doctor.",
     `- Key Pages for this user:\n${routes}`,
     "",
     rbacRules,
   ].join("\n");
 }
 
-function stageActionDeclaration(role: AgentRole, platform: string = "online"): Record<string, unknown> {
+function stageActionDeclaration(
+  role: AgentRole,
+  platform: string = "online",
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
+): Record<string, unknown> {
   const allowedActions = Object.entries(WRITE_ACTION_SCHEMAS)
     .filter(
       ([name, meta]) =>
         name !== "insert_questions_to_exam" &&
         name !== "insert_ce_questions" &&
         name !== "execute_plan" &&
-        meta.roles.includes(role) &&
+        (meta.roles.includes(role) || (role === "teacher" && ceGrantsAllowTool(ceGrants, name, true))) &&
         platformAllows(meta, platform)
     )
     .map(([name]) => name);
@@ -1524,8 +1745,8 @@ function stageActionDeclaration(role: AgentRole, platform: string = "online"): R
     name: "stage_action",
     description:
       "Queue a confirmed action card for the user to approve with 1 click (NEVER executes immediately). " +
-      "Use this whenever the user asks to start/stop/toggle/bulk-toggle exams, release results, update/delete exams, " +
-      "invigilate live attempts, navigate to a page, or (admins only) manage Common Entrance exams/sections/questions/candidates, students, teachers, co-admins, classes, promotions, or school settings.\n" +
+      "Use this whenever the user asks to start/stop/toggle/bulk-toggle exams, release results, update/delete exams, tag difficulty, register students (when permitted), " +
+      "invigilate live attempts, navigate to a page, or manage Common Entrance, Subject Catalog, exam collaborators, students, teachers, co-admins, classes, promotions, or school settings.\n" +
       `Allowed action_type values and params:\n${actionHints}`,
     parameters: {
       type: "object",
@@ -1558,10 +1779,18 @@ function stageActionDeclaration(role: AgentRole, platform: string = "online"): R
   };
 }
 
-function stagePlanDeclaration(role: AgentRole, platform: string = "online"): Record<string, unknown> {
+function stagePlanDeclaration(
+  role: AgentRole,
+  platform: string = "online",
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
+): Record<string, unknown> {
   const allowedPlanSteps = Array.from(PLAN_STEP_ACTION_ALLOWLIST).filter((name) => {
     const meta = WRITE_ACTION_SCHEMAS[name];
-    return Boolean(meta && meta.roles.includes(role) && platformAllows(meta, platform));
+    return Boolean(
+      meta &&
+        (meta.roles.includes(role) || (role === "teacher" && ceGrantsAllowTool(ceGrants, name, true))) &&
+        platformAllows(meta, platform)
+    );
   });
   return {
     name: "stage_plan",
@@ -1744,11 +1973,14 @@ function finishResponseDeclaration(): Record<string, unknown> {
 
 export function buildGeminiToolDeclarations(
   role: AgentRole,
-  platform: string = "online"
+  platform: string = "online",
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
 ): Array<Record<string, unknown>> {
   const decls: Array<Record<string, unknown>> = [];
   for (const [name, meta] of Object.entries(READ_TOOL_SCHEMAS)) {
-    if (meta.roles.includes(role) && platformAllows(meta, platform)) {
+    const allowedRole =
+      meta.roles.includes(role) || (role === "teacher" && ceGrantsAllowTool(ceGrants, name, false));
+    if (allowedRole && platformAllows(meta, platform)) {
       decls.push({
         name,
         description: meta.description,
@@ -1756,8 +1988,8 @@ export function buildGeminiToolDeclarations(
       });
     }
   }
-  decls.push(stageActionDeclaration(role, platform));
-  decls.push(stagePlanDeclaration(role, platform));
+  decls.push(stageActionDeclaration(role, platform, ceGrants));
+  decls.push(stagePlanDeclaration(role, platform, ceGrants));
   decls.push(editExamQuestionsDeclaration(role));
   decls.push(generateExamQuestionsDeclaration(role));
   decls.push(generateParallelExamFormsDeclaration(role));
@@ -1767,9 +1999,10 @@ export function buildGeminiToolDeclarations(
 
 export function buildOpenAiTools(
   role: AgentRole,
-  platform: string = "online"
+  platform: string = "online",
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
 ): Array<Record<string, unknown>> {
-  return buildGeminiToolDeclarations(role, platform).map((d) => ({
+  return buildGeminiToolDeclarations(role, platform, ceGrants).map((d) => ({
     type: "function",
     function: {
       name: d.name,
@@ -2538,6 +2771,9 @@ export function sanitizeFeedbackText(raw: string, maxLen = 1200): string {
   return s.slice(0, Math.max(1, maxLen)).trim();
 }
 
+const TEACHER_STUDENT_REGISTER_RULE_RE =
+  /\b(?:add|create|register)\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?students?\b/i;
+
 const TEACHER_ADMIN_ONLY_RULES: Array<[RegExp, string]> = [
   [
     /\b(?:approve|reject|decline|review|show|list|view)\b[^.!?\n]{0,40}\bpending\s+(?:student|registration)s?\b|\bpending\s+(?:student|registration)s?\b[^.!?\n]{0,30}\b(?:approv|reject|decline)/i,
@@ -2556,8 +2792,8 @@ const TEACHER_ADMIN_ONLY_RULES: Array<[RegExp, string]> = [
     "adding or deleting school classes",
   ],
   [
-    /\b(?:add|create|register|delete|remove|reset\s+(?:the\s+)?password\s+(?:for|of))\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?students?\b/i,
-    "creating, deleting, or resetting passwords for student accounts",
+    /\b(?:delete|remove|reset\s+(?:the\s+)?password\s+(?:for|of))\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?students?\b/i,
+    "deleting or resetting passwords for student accounts",
   ],
   [/\b(?:audit\s+logs?|admin(?:istrator)?\s+logs?)\b/i, "viewing school administrative audit logs"],
   [/\b(?:clear|delete|wipe|purge)\b[^.!?\n]{0,25}\bwarning\s+logs?\b/i, "clearing school warning logs"],
@@ -2567,11 +2803,19 @@ const TEACHER_ADMIN_ONLY_RULES: Array<[RegExp, string]> = [
     /(?:^|\s)\/principal\b|\bprincipal(?:'s)?\s+(?:executive\s+)?(?:digest|report|briefing)\b/i,
     "viewing the school-wide Principal Executive Digest",
   ],
+  [
+    /(?:^|\s)\/usage-insights\b|\b(?:feature\s+)?usage\s+insights?\b/i,
+    "viewing school-wide Feature Usage Insights",
+  ],
 ];
 
-export function detectTeacherAdminOnlyRequest(message: string): string | null {
+export function detectTeacherAdminOnlyRequest(
+  message: string,
+  opts?: { allowTeacherStudentReg?: boolean }
+): string | null {
   const clean = String(message || "").trim();
   if (!clean) return null;
+  const allowStudentReg = Boolean(opts?.allowTeacherStudentReg);
   for (const [pat, capability] of TEACHER_ADMIN_ONLY_RULES) {
     if (pat.test(clean)) {
       return (
@@ -2581,6 +2825,13 @@ export function detectTeacherAdminOnlyRequest(message: string): string | null {
         `running pre-exam readiness checks, finding at-risk students, generating multiple-choice questions, or checking live attempts).`
       );
     }
+  }
+  if (!allowStudentReg && TEACHER_STUDENT_REGISTER_RULE_RE.test(clean)) {
+    return (
+      `I cannot complete that request because **registering student accounts** is currently disabled for Teachers by your **School Administrator**. ` +
+      `Ask an Administrator to enable Teacher Student Registration in School Settings or register the student directly.\n\n` +
+      `As a Teacher, I can help you manage your exams, analyze difficulty balance, find at-risk students, or generate multiple-choice questions.`
+    );
   }
   return null;
 }

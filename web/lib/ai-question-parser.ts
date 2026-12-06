@@ -610,14 +610,15 @@ const TOPIC_GEN_SYSTEM_PROMPT = [
   "You are an expert CBT exam question author for CogniTara.",
   "Generate original, accurate, syllabus-appropriate multiple-choice questions for the requested topic.",
   "Return ONLY a valid JSON array (no markdown fences, no commentary) where each item has:",
-  '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"","mandatory":false,"bloom_level":""}',
+  '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"","mandatory":false,"bloom_level":"","difficulty":"medium"}',
   "Rules:",
   "1. Generate the exact requested number of distinct, unambiguous questions with 4 plausible options each (option1..option4) and NO leading 'A.'/'1.' prefixes.",
   "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 - 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.",
   "3. Double-check every calculation and set answer strictly to 'A', 'B', 'C', or 'D' matching the verified correct option.",
   '4. Set "explanation" to "" (empty string) for every question unless the prompt explicitly instructs include_explanations=true (in which case write a clear 1-sentence explanation).',
   '5. If a Bloom cognitive split is requested, set "bloom_level" to one of "Remember", "Understand", "Apply", or "Analyze"; otherwise leave "".',
-  "6. Do not use long dashes or emojis; use plain ASCII hyphens or commas.",
+  '6. Set "difficulty" strictly to "easy", "medium", or "hard" for every question (teacher-only balancing tag; when difficulty="mixed", distribute roughly 30% easy, 50% medium, 20% hard).',
+  "7. Do not use long dashes or emojis; use plain ASCII hyphens or commas.",
 ].join("\n");
 
 export async function generateQuestionsFromTopicWithWaterfall(params: {
@@ -635,7 +636,7 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
   provider?: AiProviderId;
   providerLabel?: string;
   model?: string;
-  questions: Array<ExtractedAiQuestion & { bloom_level?: string }>;
+  questions: Array<ExtractedAiQuestion & { bloom_level?: string; difficulty?: "easy" | "medium" | "hard" }>;
   errors: string[];
 }> {
   const { pool } = params;
@@ -676,10 +677,16 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
     return base.map((q, idx) => {
       const rawBl = String(rawArr[idx]?.bloom_level || "").trim();
       const normBl = rawBl ? rawBl[0].toUpperCase() + rawBl.slice(1).toLowerCase() : "";
+      const rawDiff = String(rawArr[idx]?.difficulty || (difficulty !== "mixed" ? difficulty : "medium"))
+        .trim()
+        .toLowerCase();
+      const normDiff: "easy" | "medium" | "hard" =
+        rawDiff === "easy" || rawDiff === "hard" ? rawDiff : "medium";
       return {
         ...q,
         explanation: incExp ? q.explanation : "",
         bloom_level: ["Remember", "Understand", "Apply", "Analyze"].includes(normBl) ? normBl : "",
+        difficulty: normDiff,
       };
     });
   };

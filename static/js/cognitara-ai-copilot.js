@@ -889,6 +889,10 @@
     { cmd: "/classes", title: "Academic class presets", desc: "Manage school classes or apply JSS/SS/Primary presets", mode: "fill", template: "Apply academic class preset ", roles: ["admin"], ico: "layers" },
     { cmd: "/admins", title: "Co-administrator accounts", desc: "View or manage school administrator accounts", mode: "send", prompt: "List all school administrator accounts", roles: ["admin"], ico: "shield" },
     { cmd: "/settings", title: "School & portal settings", desc: "Inspect or update school calendar, anti-cheating, and portal config", mode: "send", prompt: "Show current school and online portal settings", roles: ["admin"], ico: "shield" },
+    { cmd: "/usage-insights", title: "App usage insights", desc: "Analyze most-used features, unused tools, and adoption score across the school", mode: "send", prompt: "Show the school feature usage insights report for the last 30 days", roles: ["admin"], ico: "chart" },
+    { cmd: "/subjects", title: "Subject catalog", desc: "View, register, merge, or seed official school courses and subjects", mode: "send", prompt: "List all registered school subjects and department analytics", roles: ["admin"], ico: "layers" },
+    { cmd: "/ce-staff", title: "CE teacher permissions", desc: "View or delegate Common Entrance access tiers to teachers", mode: "send", prompt: "List teachers delegated to Common Entrance exams and their access tiers", roles: ["admin"], ico: "users" },
+    { cmd: "/handover", title: "Exam handover & co-teachers", desc: "Transfer exam ownership or add co-teachers and editors to an exam", mode: "fill", template: "Transfer exams or manage co-teachers for ", roles: ["admin"], ico: "arrowRight" },
     { cmd: "/logs", title: "Security & audit logs", desc: "Review live proctoring warnings and administrative audit trail", mode: "send", prompt: "Show recent security warnings and audit logs", roles: ["admin"], ico: "alert" },
     { cmd: "/blueprint", title: "Exam blueprint builder", desc: "Generate a Bloom's-balanced multi-section MCQ exam", mode: "fill", template: "Build an exam blueprint with Bloom's balance for ", roles: ["teacher"], ico: "layers" },
     { cmd: "/forms", title: "Generate Form B", desc: "Create an isomorphic parallel version of an exam", mode: "fill", template: "Generate an isomorphic Form B version of ", roles: ["teacher"], ico: "layers" },
@@ -921,12 +925,13 @@
     if (r === "admin") {
       return [
         { ico: "globe", label: "Search the web", mode: "fill", value: "Search the web for " },
+        { ico: "chart", label: "App Usage Insights (30d)", mode: "send", value: "Show the school feature usage insights report for the last 30 days" },
         { ico: "shield", label: "360 School Operations Audit", mode: "send", value: "Run a full 360 school operations audit" },
+        { ico: "layers", label: "Subject Catalog & Courses", mode: "send", value: "List all registered school subjects and department analytics" },
+        { ico: "users", label: "CE Teacher Permissions", mode: "send", value: "List teachers delegated to Common Entrance exams and their access tiers" },
         { ico: "spark", label: "Principal Board Report (PDF)", mode: "send", value: "Export the printable Principal Executive Board Report" },
         { ico: "layers", label: "Create Common Entrance exam", mode: "fill", value: "Create a Common Entrance exam for " },
-        { ico: "edit", label: "Generate Entrance questions", mode: "fill", value: "Generate 10 Common Entrance multiple-choice questions on " },
         { ico: "chart", label: "Admissions Cutoff Simulator", mode: "fill", value: "Simulate Common Entrance admissions cutoff at 60% for " },
-        { ico: "chart", label: "Class Master Broadsheet (PDF)", mode: "fill", value: "Export the printable Class Master Broadsheet for " },
         { ico: "users", label: "Pending student approvals", mode: "send", value: "Show all pending student approvals" },
         { ico: "shield", label: "Exam integrity forensics", mode: "fill", value: "Run exam integrity forensics on " },
       ];

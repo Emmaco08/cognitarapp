@@ -13,7 +13,7 @@ import { isStudentAnswerCorrect } from "./portal-grading";
 import { hashWerkzeugPassword } from "./werkzeug-password";
 import { resolveStoredAnswerLetter } from "./ai-question-copilot";
 import { AgentRole, READ_TOOL_CATALOG, WRITE_ACTION_CATALOG } from "./copilot-agent-prompt";
-import { READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS } from "./copilot-schemas";
+import { ceGrantsAllowTool, READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS } from "./copilot-schemas";
 import {
   executePortalPlanAction,
   executePortalV2WriteAction,
@@ -24,7 +24,21 @@ import {
   validatePortalV2StagedAction,
   verifyV2UndoPayload,
 } from "./copilot-tools-v2";
-import { ensurePortalCeSchema, resolveCanonicalAnswer, sanitizePortalImageData } from "./portal-schema";
+import {
+  ensurePortalCeSchema,
+  ensurePortalV221Schema,
+  resolveCanonicalAnswer,
+  sanitizePortalImageData,
+} from "./portal-schema";
+import {
+  getAccessiblePortalExamIds,
+  getTeacherCeGrants,
+  getTeacherExamAccess,
+  hasPortalExamRole,
+  type ExamAccessRole,
+} from "./portal-auth";
+import { listPortalSubjects, resolvePortalSubject } from "./subject-catalog";
+import { normalizeBalanceMode, normalizeDifficulty, normalizeMix } from "./question-balancer";
 
 const SAFE_HREF_RE = /^\/(?![\/\\])[^\x00-\x1f\x7f]*$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -379,30 +393,53 @@ async function getTeacherAssignedClasses(actor: PortalActor): Promise<string[]> 
   return out;
 }
 
-async function getAccessibleExams(actor: PortalActor): Promise<Array<Record<string, any>>> {
+async function getAccessibleExams(
+  actor: PortalActor,
+  minRole: ExamAccessRole = "editor"
+): Promise<Array<Record<string, any>>> {
+  await ensurePortalV221Schema();
   const sql = getSql();
-  const [rows, assigned] = await Promise.all([
+  const rows = (await sql`
+    SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation,
+           subject_tag, subject_local_id, max_warnings, calculator_type, deactivated, results_released,
+           is_paused_all, difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard
+    FROM portal_exams
+    WHERE school_id = ${actor.schoolId}::uuid
+    ORDER BY local_id DESC
+  `) as Array<Record<string, any>>;
+  if (actor.role === "admin") return rows;
+  const [allowedIds, collabRows] = await Promise.all([
+    getAccessiblePortalExamIds(sql, actor.schoolId, actor.localId, minRole),
     sql`
-      SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation,
-             subject_tag, max_warnings, calculator_type, deactivated, results_released, is_paused_all
-      FROM portal_exams
-      WHERE school_id = ${actor.schoolId}::uuid
-      ORDER BY local_id DESC
-    `,
-    getTeacherAssignedClasses(actor),
+      SELECT exam_local_id, access_role FROM portal_exam_collaborators
+      WHERE school_id = ${actor.schoolId}::uuid AND teacher_local_id = ${actor.localId} AND deleted_at IS NULL
+    `.catch(() => []),
   ]);
-  return (rows as Array<Record<string, any>>).filter((e) =>
-    canTeacherAccessPortalExam(actor.role, actor.localId, assigned, e)
-  );
+  const allowedSet = new Set<number>(allowedIds);
+  const roleMap = new Map<number, string>();
+  for (const r of collabRows as Array<Record<string, any>>) {
+    roleMap.set(Number(r.exam_local_id), String(r.access_role || "co_teacher"));
+  }
+  return rows
+    .filter((e) => allowedSet.has(Number(e.local_id)))
+    .map((e) => {
+      const eid = Number(e.local_id);
+      const accessRole =
+        e.teacher_local_id != null && Number(e.teacher_local_id) === Number(actor.localId)
+          ? "owner"
+          : roleMap.get(eid) || "editor";
+      return { ...e, access_role: accessRole };
+    });
 }
 
 export async function resolvePortalExamForActor(
   actor: PortalActor,
   examId?: unknown,
-  examName?: unknown
+  examName?: unknown,
+  minRole: ExamAccessRole = "editor"
 ): Promise<Record<string, any>> {
+  await ensurePortalV221Schema();
   const sql = getSql();
-  const assigned = await getTeacherAssignedClasses(actor);
 
   if (examId !== undefined && examId !== null && String(examId).trim() !== "") {
     const eid = Number(examId);
@@ -414,13 +451,23 @@ export async function resolvePortalExamForActor(
     `;
     if (!rows.length) throw new CopilotBadRequestError(`Exam #${eid} was not found.`);
     const exam = rows[0] as Record<string, any>;
-    if (!canTeacherAccessPortalExam(actor.role, actor.localId, assigned, exam)) {
-      throw new CopilotForbiddenError("You do not have permission to access this exam.");
+    if (actor.role !== "admin") {
+      const role = await getTeacherExamAccess(sql, actor.schoolId, actor.localId, Math.floor(eid));
+      if (!hasPortalExamRole(role, minRole)) {
+        throw new CopilotForbiddenError(
+          minRole === "owner"
+            ? "Only the primary exam owner or a School Administrator can perform this action."
+            : minRole === "co_teacher"
+              ? "This action requires Exam Owner, Co-Teacher, or School Administrator access."
+              : "You do not have permission to access this exam."
+        );
+      }
+      return { ...exam, access_role: role };
     }
     return exam;
   }
 
-  const accessible = await getAccessibleExams(actor);
+  const accessible = await getAccessibleExams(actor, minRole);
   if (!accessible.length) throw new CopilotBadRequestError("No accessible exams found.");
   const q = String(examName || "").trim().toLowerCase();
   if (!q) return accessible[0];
@@ -434,12 +481,15 @@ export async function resolvePortalExamForActor(
 
   if (actor.role === "teacher") {
     const other = await sql`
-      SELECT local_id, teacher_local_id, exam_class FROM portal_exams
+      SELECT local_id FROM portal_exams
       WHERE school_id = ${actor.schoolId}::uuid AND LOWER(name) LIKE ${`%${q}%`}
       LIMIT 1
     `;
-    if (other.length && !canTeacherAccessPortalExam(actor.role, actor.localId, assigned, other[0] as any)) {
-      throw new CopilotForbiddenError("You do not have permission to access that exam.");
+    if (other.length) {
+      const role = await getTeacherExamAccess(sql, actor.schoolId, actor.localId, Number(other[0].local_id));
+      if (!hasPortalExamRole(role, minRole)) {
+        throw new CopilotForbiddenError("You do not have permission to access that exam.");
+      }
     }
   }
   throw new CopilotBadRequestError(`No accessible exam matching '${String(examName)}' was found.`);
@@ -514,7 +564,7 @@ export async function validatePortalStagedPlan(
 }
 
 // ---------------------------------------------------------------------------
-// 21 Read Tools (Postgres)
+// Read Tools (Postgres)
 // ---------------------------------------------------------------------------
 
 export async function runPortalReadTool(
@@ -525,7 +575,19 @@ export async function runPortalReadTool(
   const meta = READ_TOOL_SCHEMAS[toolName] || READ_TOOL_CATALOG[toolName];
   if (!meta) throw new CopilotBadRequestError(`Unknown read tool: ${toolName}`);
   if (!meta.roles.includes(actor.role)) {
-    throw new CopilotForbiddenError(`Tool '${toolName}' requires admin access.`);
+    let ceAllowed = false;
+    if (actor.role === "teacher") {
+      await ensurePortalV221Schema();
+      const grants = await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId);
+      ceAllowed = ceGrantsAllowTool(
+        grants.map((g) => ({ ce_exam_id: g.ce_exam_local_id, permission_level: g.permission_level })),
+        toolName,
+        false
+      );
+    }
+    if (!ceAllowed) {
+      throw new CopilotForbiddenError(`Tool '${toolName}' requires admin access.`);
+    }
   }
 
   const v2Res = await runPortalV2ReadTool(actor, toolName, args, makePortalV2Helpers());
@@ -678,7 +740,7 @@ export async function runPortalReadTool(
   }
 
   if (toolName === "get_exam_results_summary") {
-    const exam = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const exam = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher");
     const eid = Number(exam.local_id);
     const rows = (await sql`
       SELECT a.student_local_id, a.score, a.total, a.percentage, a.warnings_count,
@@ -732,7 +794,7 @@ export async function runPortalReadTool(
   }
 
   if (toolName === "get_exam_item_difficulty") {
-    const exam = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const exam = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher");
     const eid = Number(exam.local_id);
     const [qRows, attRows] = await Promise.all([
       sql`
@@ -1093,9 +1155,9 @@ export async function runPortalReadTool(
 
   if (toolName === "get_warning_logs") {
     const limit = Math.max(1, Math.min(30, Number(args.limit || 20)));
-    let allowedExamIds = new Set((await getAccessibleExams(actor)).map((e) => Number(e.local_id)));
+    let allowedExamIds = new Set((await getAccessibleExams(actor, "co_teacher")).map((e) => Number(e.local_id)));
     if (args.exam_id) {
-      const ex = await resolvePortalExamForActor(actor, args.exam_id);
+      const ex = await resolvePortalExamForActor(actor, args.exam_id, undefined, "co_teacher");
       allowedExamIds = new Set([Number(ex.local_id)]);
     }
     const studentQ = String(args.student_name || "").trim().toLowerCase();
@@ -1146,9 +1208,9 @@ export async function runPortalReadTool(
   }
 
   if (toolName === "get_live_attempts") {
-    let allowedExamIds = new Set((await getAccessibleExams(actor)).map((e) => Number(e.local_id)));
+    let allowedExamIds = new Set((await getAccessibleExams(actor, "co_teacher")).map((e) => Number(e.local_id)));
     if (args.exam_id || args.exam_name) {
-      const ex = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+      const ex = await resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher");
       allowedExamIds = new Set([Number(ex.local_id)]);
     }
     const pausedOnly = parseBool(args.paused_only, false);
@@ -1198,7 +1260,7 @@ export async function runPortalReadTool(
 }
 
 // ---------------------------------------------------------------------------
-// 32 Confirmed Write Actions + Unified HMAC Undo (Postgres)
+// Confirmed Write Actions + Unified HMAC Undo (Postgres)
 // ---------------------------------------------------------------------------
 
 export async function executePortalWriteAction(
@@ -1216,7 +1278,19 @@ export async function executePortalWriteAction(
         `Administrators cannot perform '${actionType}' on regular school exams. Subject Teachers author regular exams; Administrators create and author Common Entrance exams.`
       );
     }
-    throw new CopilotForbiddenError(`Action '${actionType}' requires admin permissions.`);
+    let ceAllowed = false;
+    if (actor.role === "teacher") {
+      await ensurePortalV221Schema();
+      const grants = await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId);
+      ceAllowed = ceGrantsAllowTool(
+        grants.map((g) => ({ ce_exam_id: g.ce_exam_local_id, permission_level: g.permission_level })),
+        actionType,
+        true
+      );
+    }
+    if (!ceAllowed) {
+      throw new CopilotForbiddenError(`Action '${actionType}' requires admin permissions.`);
+    }
   }
 
   if (actionType === "navigate") {
@@ -1293,7 +1367,7 @@ async function runLegacyPortalWriteAction(
     if (undo) {
       const eid = requirePositiveInt(undoPayload.exam_id, "exam_id");
       const prev = parseBool(undoPayload.prev_active, false);
-      const ex = await resolvePortalExamForActor(actor, eid);
+      const ex = await resolvePortalExamForActor(actor, eid, undefined, "co_teacher");
       await sql`
         UPDATE portal_exams SET active = ${prev}, updated_at = NOW()
         WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
@@ -1301,7 +1375,7 @@ async function runLegacyPortalWriteAction(
       await audit(`Restored exam '${ex.name}' active=${prev}`);
       return { ok: true, message: `Restored '${ex.name}' to ${prev ? "active" : "inactive"}.`, refresh_hint: "exams" };
     }
-    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "co_teacher");
     const eid = Number(ex.local_id);
     const prev = Boolean(ex.active);
     const next = params.active !== undefined ? parseBool(params.active, !prev) : !prev;
@@ -1323,7 +1397,7 @@ async function runLegacyPortalWriteAction(
       const eid = requirePositiveInt(undoPayload.exam_id, "exam_id");
       const prevActive = parseBool(undoPayload.prev_active, false);
       const prevDeact = parseBool(undoPayload.prev_deactivated, false);
-      const ex = await resolvePortalExamForActor(actor, eid);
+      const ex = await resolvePortalExamForActor(actor, eid, undefined, "co_teacher");
       if (!prevDeact) {
         await sql`
           UPDATE portal_exams
@@ -1339,7 +1413,7 @@ async function runLegacyPortalWriteAction(
       await audit(`Undid deactivate/reactivate on '${ex.name}'`);
       return { ok: true, message: `Restored '${ex.name}' to its previous status.`, refresh_hint: "exams" };
     }
-    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "co_teacher");
     const eid = Number(ex.local_id);
     const prevActive = Boolean(ex.active);
     const prevDeact = Boolean(ex.deactivated);
@@ -1392,13 +1466,13 @@ async function runLegacyPortalWriteAction(
     if (undo) {
       const eid = requirePositiveInt(undoPayload.exam_id, "exam_id");
       const prev = parseBool(undoPayload.prev_released, false);
-      const ex = await resolvePortalExamForActor(actor, eid);
+      const ex = await resolvePortalExamForActor(actor, eid, undefined, "co_teacher");
       await sql`UPDATE portal_exams SET results_released = ${prev}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
       await sql`UPDATE portal_attempts SET results_released = ${prev}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND submitted = TRUE`;
       await audit(`Restored result visibility for '${ex.name}'`);
       return { ok: true, message: `Restored result visibility for '${ex.name}'.`, refresh_hint: "results" };
     }
-    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "co_teacher");
     const eid = Number(ex.local_id);
     const prev = Boolean(ex.results_released);
     const next = params.released !== undefined ? parseBool(params.released, !prev) : !prev;
@@ -1414,9 +1488,10 @@ async function runLegacyPortalWriteAction(
   }
 
   if (actionType === "create_exam") {
+    await ensurePortalV221Schema();
     if (undo) {
       const eid = requirePositiveInt(undoPayload.exam_id, "exam_id");
-      const ex = await resolvePortalExamForActor(actor, eid);
+      const ex = await resolvePortalExamForActor(actor, eid, undefined, "owner");
       if (actor.role === "teacher") {
         if (ex.teacher_local_id === null || ex.teacher_local_id === undefined || Number(ex.teacher_local_id) !== Number(actor.localId)) {
           throw new CopilotForbiddenError("Teachers can only undo exams they created themselves.");
@@ -1447,12 +1522,29 @@ async function runLegacyPortalWriteAction(
       }
     }
     const duration = Math.max(5, Math.min(360, Number(params.duration || 30)));
-    const subjectTag = String(params.subject_tag || "General").trim().slice(0, 60) || "General";
+    const rawSubj = String(params.subject_tag || "General").trim().slice(0, 60) || "General";
+    const reqSubjId = params.subject_id ? requirePositiveInt(params.subject_id, "subject_id") : null;
+    const resolvedSubj = await resolvePortalSubject(actor.schoolId, rawSubj, { subjectLocalId: reqSubjId });
+    if (!resolvedSubj) {
+      const catalog = await listPortalSubjects(actor.schoolId, false, false);
+      const sample = catalog.slice(0, 12).map((s) => s.name).join(", ");
+      throw new CopilotBadRequestError(
+        `'${rawSubj}' is not a registered subject in your school catalog. Pick a registered subject (e.g. ${sample || "General"}) or ask a School Administrator to register it.`
+      );
+    }
+    const subjectTag = resolvedSubj.name;
+    const subjectLocalId = resolvedSubj.local_id;
     const spec = String(params.specialisation || "General").trim().slice(0, 60) || "General";
     const calc = ["none", "simple", "advanced"].includes(String(params.calculator_type || "").toLowerCase())
       ? String(params.calculator_type).toLowerCase()
       : "none";
     const maxWarn = Math.max(1, Math.min(20, Number(params.max_warnings || 5)));
+    const balMode = normalizeBalanceMode(params.difficulty_balance_mode || "balanced_auto");
+    const [mixE, mixM, mixH] = normalizeMix(
+      params.difficulty_mix_easy !== undefined ? Number(params.difficulty_mix_easy) : 30,
+      params.difficulty_mix_medium !== undefined ? Number(params.difficulty_mix_medium) : 50,
+      params.difficulty_mix_hard !== undefined ? Number(params.difficulty_mix_hard) : 20
+    );
     const teacherLocalId =
       actor.role === "teacher" ? actor.localId : params.teacher_id ? requirePositiveInt(params.teacher_id, "teacher_id") : null;
 
@@ -1467,10 +1559,12 @@ async function runLegacyPortalWriteAction(
     await sql`
       INSERT INTO portal_exams (
         school_id, local_id, name, exam_class, duration, active, teacher_local_id,
-        specialisation, subject_tag, max_warnings, calculator_type, created_online
+        specialisation, subject_tag, subject_local_id, max_warnings, calculator_type,
+        difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard, created_online
       ) VALUES (
         ${actor.schoolId}::uuid, ${newEid}, ${name}, ${className}, ${duration}, FALSE, ${teacherLocalId},
-        ${spec}, ${subjectTag}, ${maxWarn}, ${calc}, TRUE
+        ${spec}, ${subjectTag}, ${subjectLocalId}, ${maxWarn}, ${calc},
+        ${balMode}, ${mixE}, ${mixM}, ${mixH}, TRUE
       )
     `;
     await sql`
@@ -1487,8 +1581,10 @@ async function runLegacyPortalWriteAction(
       created_exam_name: name,
       created_section_id: newSecId,
       created_section_name: "Section A",
+      subject_tag: subjectTag,
+      subject_id: subjectLocalId,
       href,
-      message: `Created '${name}' (${className}, ${duration} min) with Section A.`,
+      message: `Created '${name}' (${className}, ${subjectTag}, ${duration} min) with Section A.`,
       undo_payload: { exam_id: newEid },
       refresh_hint: "exams",
     };
@@ -1509,7 +1605,7 @@ async function runLegacyPortalWriteAction(
           LIMIT 1
         `) as Array<Record<string, any>>;
         if (!rows.length) continue;
-        await resolvePortalExamForActor(actor, Number(rows[0].exam_local_id));
+        await resolvePortalExamForActor(actor, Number(rows[0].exam_local_id), undefined, "co_teacher");
         verified.push({ id: attUuid, prevPaused });
       }
       for (const item of verified) {
@@ -1544,10 +1640,10 @@ async function runLegacyPortalWriteAction(
         WHERE school_id = ${actor.schoolId}::uuid AND id = ${attUuid}::uuid AND submitted = FALSE
       `) as Array<Record<string, any>>;
       if (!rows.length) throw new CopilotBadRequestError("Live attempt not found.");
-      await resolvePortalExamForActor(actor, rows[0].exam_local_id);
+      await resolvePortalExamForActor(actor, rows[0].exam_local_id, undefined, "co_teacher");
       targets = rows;
     } else {
-      const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+      const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "co_teacher");
       targets = (await sql`
         SELECT id, exam_local_id, is_paused FROM portal_attempts
         WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${Number(ex.local_id)}
@@ -1855,6 +1951,7 @@ async function runLegacyPortalWriteAction(
   }
 
   if (actionType === "update_exam_settings") {
+    await ensurePortalV221Schema();
     if (undo) {
       const eid = requirePositiveInt(undoPayload.exam_id, "exam_id");
       const ex = await resolvePortalExamForActor(actor, eid);
@@ -1870,15 +1967,27 @@ async function runLegacyPortalWriteAction(
       const prevWarn = Math.max(1, Math.min(20, Number.isFinite(rawWarn) ? Math.round(rawWarn) : Number(ex.max_warnings || 5)));
       const prevName = String(undoPayload.prev_name || ex.name || "").trim().slice(0, 140) || String(ex.name || "");
       const prevSubject = String(undoPayload.prev_subject_tag ?? ex.subject_tag ?? "General").trim().slice(0, 60) || "General";
+      const prevSubjId = undoPayload.prev_subject_id !== undefined ? (undoPayload.prev_subject_id ? Number(undoPayload.prev_subject_id) : null) : (ex.subject_local_id ?? null);
       const prevSpec = String(undoPayload.prev_specialisation ?? ex.specialisation ?? "General").trim().slice(0, 60) || "General";
+      const prevBalMode = normalizeBalanceMode(undoPayload.prev_difficulty_balance_mode ?? ex.difficulty_balance_mode);
+      const [prevE, prevM, prevH] = normalizeMix(
+        Number(undoPayload.prev_difficulty_mix_easy ?? ex.difficulty_mix_easy ?? 30),
+        Number(undoPayload.prev_difficulty_mix_medium ?? ex.difficulty_mix_medium ?? 50),
+        Number(undoPayload.prev_difficulty_mix_hard ?? ex.difficulty_mix_hard ?? 20)
+      );
       await sql`
         UPDATE portal_exams
         SET name = ${prevName},
             subject_tag = ${prevSubject},
+            subject_local_id = ${prevSubjId},
             specialisation = ${prevSpec},
             duration = ${prevDur},
             calculator_type = ${prevCalc},
             max_warnings = ${prevWarn},
+            difficulty_balance_mode = ${prevBalMode},
+            difficulty_mix_easy = ${prevE},
+            difficulty_mix_medium = ${prevM},
+            difficulty_mix_hard = ${prevH},
             updated_at = NOW()
         WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
       `;
@@ -1889,16 +1998,37 @@ async function runLegacyPortalWriteAction(
     const eid = Number(ex.local_id);
     const prevName = String(ex.name || "");
     const prevSubject = String(ex.subject_tag || "General");
+    const prevSubjId = ex.subject_local_id != null ? Number(ex.subject_local_id) : null;
     const prevSpec = String(ex.specialisation || "General");
     const prevDur = Number(ex.duration || 30);
     const prevCalc = String(ex.calculator_type || "none").toLowerCase();
     const prevWarn = Number(ex.max_warnings || 5);
+    const prevBalMode = normalizeBalanceMode(ex.difficulty_balance_mode);
+    const prevMixE = Number(ex.difficulty_mix_easy ?? 30);
+    const prevMixM = Number(ex.difficulty_mix_medium ?? 50);
+    const prevMixH = Number(ex.difficulty_mix_hard ?? 20);
     const nextName = params.name !== undefined && String(params.name).trim()
       ? String(params.name).trim().slice(0, 140)
       : prevName;
-    const nextSubject = params.subject_tag !== undefined && String(params.subject_tag).trim()
-      ? String(params.subject_tag).trim().slice(0, 60)
-      : prevSubject;
+    let nextSubject = prevSubject;
+    let nextSubjId = prevSubjId;
+    if ((params.subject_tag !== undefined && String(params.subject_tag).trim()) || params.subject_id) {
+      const rawS = String(params.subject_tag || "").trim().slice(0, 60);
+      const reqSid = params.subject_id ? requirePositiveInt(params.subject_id, "subject_id") : null;
+      const resolvedSubj = await resolvePortalSubject(actor.schoolId, rawS, {
+        subjectLocalId: reqSid,
+        allowArchivedLocalId: prevSubjId,
+      });
+      if (!resolvedSubj) {
+        const catalog = await listPortalSubjects(actor.schoolId, false, false);
+        const sample = catalog.slice(0, 12).map((s) => s.name).join(", ");
+        throw new CopilotBadRequestError(
+          `'${rawS || reqSid}' is not a registered subject in your school catalog. Pick a registered subject (e.g. ${sample || "General"}).`
+        );
+      }
+      nextSubject = resolvedSubj.name;
+      nextSubjId = resolvedSubj.local_id;
+    }
     const nextSpec = params.specialisation !== undefined && String(params.specialisation).trim()
       ? String(params.specialisation).trim().slice(0, 60)
       : prevSpec;
@@ -1908,29 +2038,47 @@ async function runLegacyPortalWriteAction(
     if (nextCalc === "scientific") nextCalc = "advanced";
     if (!["none", "simple", "advanced"].includes(nextCalc)) nextCalc = prevCalc;
     const nextWarn = params.max_warnings !== undefined ? Math.max(1, Math.min(20, Number(params.max_warnings) || prevWarn)) : prevWarn;
+    const nextBalMode = params.difficulty_balance_mode !== undefined ? normalizeBalanceMode(params.difficulty_balance_mode) : prevBalMode;
+    const eIn = params.difficulty_mix_easy !== undefined ? Number(params.difficulty_mix_easy) : prevMixE;
+    const mIn = params.difficulty_mix_medium !== undefined ? Number(params.difficulty_mix_medium) : prevMixM;
+    const hIn = params.difficulty_mix_hard !== undefined ? Number(params.difficulty_mix_hard) : prevMixH;
+    if (nextBalMode === "custom_mix" && eIn + mIn + hIn !== 100) {
+      throw new CopilotBadRequestError("Custom difficulty mix percentages (easy + medium + hard) must total 100%.");
+    }
+    const [nextMixE, nextMixM, nextMixH] = normalizeMix(eIn, mIn, hIn);
     await sql`
       UPDATE portal_exams
       SET name = ${nextName},
           subject_tag = ${nextSubject},
+          subject_local_id = ${nextSubjId},
           specialisation = ${nextSpec},
           duration = ${nextDur},
           calculator_type = ${nextCalc},
           max_warnings = ${nextWarn},
+          difficulty_balance_mode = ${nextBalMode},
+          difficulty_mix_easy = ${nextMixE},
+          difficulty_mix_medium = ${nextMixM},
+          difficulty_mix_hard = ${nextMixH},
           updated_at = NOW()
       WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
     `;
-    await audit(`Updated settings on '${nextName}' (#${eid}): ${nextDur}m, calc=${nextCalc}, warn=${nextWarn}`);
+    await audit(`Updated settings on '${nextName}' (#${eid}): ${nextDur}m, calc=${nextCalc}, warn=${nextWarn}, subject=${nextSubject}`);
     return {
       ok: true,
-      message: `Updated '${nextName}': ${nextDur} min, calculator ${nextCalc}, max warnings ${nextWarn}.`,
+      message: `Updated '${nextName}': ${nextDur} min, subject ${nextSubject}, calculator ${nextCalc}, max warnings ${nextWarn}.`,
       undo_payload: {
         exam_id: eid,
         prev_name: prevName,
         prev_subject_tag: prevSubject,
+        prev_subject_id: prevSubjId,
         prev_specialisation: prevSpec,
         prev_duration: prevDur,
         prev_calculator_type: prevCalc,
         prev_max_warnings: prevWarn,
+        prev_difficulty_balance_mode: prevBalMode,
+        prev_difficulty_mix_easy: prevMixE,
+        prev_difficulty_mix_medium: prevMixM,
+        prev_difficulty_mix_hard: prevMixH,
       },
       refresh_hint: "exams",
     };
@@ -2038,6 +2186,7 @@ async function runLegacyPortalWriteAction(
       option3: string;
       option4: string;
       answer: string;
+      difficulty: string;
       explanation: string;
       image_data: string;
       section: string;
@@ -2058,6 +2207,7 @@ async function runLegacyPortalWriteAction(
         option3: o3,
         option4: o4,
         answer: resolveCanonicalAnswer(item.answer, o1, o2, o3, o4),
+        difficulty: normalizeDifficulty(item.difficulty),
         explanation: String(item.explanation || "").trim().slice(0, 2000),
         image_data: sanitizePortalImageData(item.image_data),
         section: String(item.section || item.section_name || "").trim().slice(0, 100),
@@ -2208,6 +2358,7 @@ async function runLegacyPortalWriteAction(
           option3: item.option3,
           option4: item.option4,
           answer: item.answer,
+          difficulty: item.difficulty,
           explanation: item.explanation,
           image_data: item.image_data,
           display_order: nextOrd,
@@ -2219,17 +2370,17 @@ async function runLegacyPortalWriteAction(
         INSERT INTO portal_questions (
           school_id, local_id, exam_local_id, section_local_id, group_local_id,
           question, option1, option2, option3, option4,
-          answer, explanation, image_data, display_order, mandatory, created_online, updated_at
+          answer, difficulty, explanation, image_data, display_order, mandatory, created_online, updated_at
         )
         SELECT
           ${actor.schoolId}::uuid, x.local_id, ${eid}, x.section_local_id, x.group_local_id,
           x.question, x.option1, x.option2, x.option3, x.option4,
-          x.answer, x.explanation, x.image_data, x.display_order, x.mandatory, TRUE, NOW()
+          x.answer, x.difficulty, x.explanation, x.image_data, x.display_order, x.mandatory, TRUE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(prepared)}::jsonb)
           AS x(
             local_id int, section_local_id int, group_local_id int, question text,
             option1 text, option2 text, option3 text, option4 text,
-            answer text, explanation text, image_data text, display_order int, mandatory boolean
+            answer text, difficulty text, explanation text, image_data text, display_order int, mandatory boolean
           )
       `;
       insertedIds = prepared.map((p) => p.local_id);
@@ -2291,7 +2442,11 @@ export interface PortalActorProfile {
   form_class: string;
   is_form_teacher?: boolean;
   can_promote_students?: boolean;
+  teacher_student_registration_mode?: string;
+  can_register_students?: boolean;
   subjects: string[];
+  registered_subjects?: Array<{ id: number; name: string; code: string; department: string }>;
+  ce_grants?: Array<{ ce_exam_id: number | null; permission_level: string }>;
   exam_count: number;
   active_exam_count: number;
   pending_approvals_count: number;
@@ -2304,6 +2459,7 @@ export interface PortalActorProfile {
     subject_tag: string;
     active: boolean;
     owned_by_actor?: boolean;
+    access_role?: string;
     sections: Array<{ id: number; name: string }>;
   }>;
   accessible_ce_exams?: Array<{
@@ -2318,11 +2474,13 @@ export interface PortalActorProfile {
 }
 
 export async function buildPortalActorProfile(actor: PortalActor): Promise<PortalActorProfile> {
+  await ensurePortalV221Schema();
   const sql = getSql();
-  const [schoolRows, psetRows, exams] = await Promise.all([
+  const [schoolRows, psetRows, exams, regSubjs] = await Promise.all([
     sql`SELECT school_name FROM schools WHERE id = ${actor.schoolId}::uuid LIMIT 1`,
-    sql`SELECT school_name, academic_session, current_term, classes_json FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1`,
+    sql`SELECT school_name, academic_session, current_term, classes_json, teacher_student_registration_mode FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1`,
     getAccessibleExams(actor),
+    listPortalSubjects(actor.schoolId, false, false).catch(() => []),
   ]);
 
   const schoolRec = (schoolRows[0] || {}) as Record<string, any>;
@@ -2330,18 +2488,28 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
   const schoolName = String(pset.school_name || schoolRec.school_name || "CogniTara School").trim().slice(0, 120);
   const currentTerm = String(pset.current_term || "").trim().slice(0, 60);
   const academicSession = String(pset.academic_session || "").trim().slice(0, 40);
+  const teacherRegMode = String(pset.teacher_student_registration_mode || "disabled").trim().toLowerCase();
 
   let assignedClasses: string[] = [];
   let formClass = "";
+  let teacherCeGrants: Array<{ ce_exam_id: number | null; permission_level: string }> = [];
   if (actor.role === "teacher") {
-    assignedClasses = await getTeacherAssignedClasses(actor);
-    const tRows = await sql`
-      SELECT class_teacher_of FROM portal_teachers
-      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId} LIMIT 1
-    `;
+    const [clsList, tRows, rawGrants] = await Promise.all([
+      getTeacherAssignedClasses(actor),
+      sql`
+        SELECT class_teacher_of FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId} LIMIT 1
+      `,
+      getTeacherCeGrants(sql, actor.schoolId, actor.localId),
+    ]);
+    assignedClasses = clsList;
     if (tRows.length) {
       formClass = String((tRows[0] as Record<string, any>).class_teacher_of || "").trim().slice(0, 60);
     }
+    teacherCeGrants = rawGrants.map((g) => ({
+      ce_exam_id: g.ce_exam_local_id,
+      permission_level: g.permission_level,
+    }));
   } else if (Array.isArray(pset.classes_json)) {
     assignedClasses = (pset.classes_json as any[])
       .map((c) => (typeof c === "string" ? c : String(c?.name || "")).trim())
@@ -2401,6 +2569,7 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
       subject_tag: String(e.subject_tag || "General"),
       active: isAct,
       owned_by_actor: ownedByActor,
+      access_role: actor.role === "admin" ? "admin" : String(e.access_role || (ownedByActor ? "owner" : "editor")),
       sections: secMap.get(eid) || [],
     };
   });
@@ -2409,21 +2578,33 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
   let ceExamCount = 0;
   let cePendingAdmissions = 0;
   let accessibleCeExams: NonNullable<PortalActorProfile["accessible_ce_exams"]> = [];
-  if (actor.role === "admin") {
+  if (actor.role === "admin" || teacherCeGrants.length > 0) {
     await ensurePortalCeSchema().catch(() => {});
-    const [pend, ceRows, cePend] = await Promise.all([
-      sql`SELECT COUNT(*)::int AS cnt FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending'`,
+    const [pend, allCeRows, cePend] = await Promise.all([
+      actor.role === "admin"
+        ? sql`SELECT COUNT(*)::int AS cnt FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND status = 'pending'`
+        : Promise.resolve([{ cnt: 0 }]),
       sql`SELECT local_id, name, target_class, active, passing_score FROM portal_ce_exams WHERE school_id = ${actor.schoolId}::uuid ORDER BY active DESC, local_id DESC LIMIT 30`.catch(
         () => []
       ),
-      sql`SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts WHERE school_id = ${actor.schoolId}::uuid AND COALESCE(status, 'pending') = 'pending' AND completed_at IS NOT NULL`.catch(
-        () => [{ cnt: 0 }]
-      ),
+      actor.role === "admin"
+        ? sql`SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts WHERE school_id = ${actor.schoolId}::uuid AND COALESCE(status, 'pending') = 'pending' AND completed_at IS NOT NULL`.catch(
+            () => [{ cnt: 0 }]
+          )
+        : Promise.resolve([{ cnt: 0 }]),
     ]);
-    pendingCount = Number(pend[0]?.cnt || 0);
-    ceExamCount = (ceRows as any[]).length;
+    let ceRows = allCeRows as Array<Record<string, any>>;
+    if (actor.role === "teacher") {
+      const hasGlobal = teacherCeGrants.some((g) => g.ce_exam_id === null);
+      if (!hasGlobal) {
+        const allowCe = new Set(teacherCeGrants.map((g) => g.ce_exam_id).filter((id): id is number => id != null));
+        ceRows = ceRows.filter((c) => allowCe.has(Number(c.local_id)));
+      }
+    }
+    pendingCount = Number((pend as any[])[0]?.cnt || 0);
+    ceExamCount = ceRows.length;
     cePendingAdmissions = Number((cePend as any[])[0]?.cnt || 0);
-    const ceIds = (ceRows as Array<Record<string, any>>).map((c) => Number(c.local_id));
+    const ceIds = ceRows.map((c) => Number(c.local_id));
     const ceSecMap = new Map<number, Array<{ id: number; name: string }>>();
     if (ceIds.length) {
       const ceSecs = (await sql`
@@ -2439,7 +2620,7 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
         ceSecMap.set(cid, arr);
       }
     }
-    accessibleCeExams = (ceRows as Array<Record<string, any>>).map((c) => {
+    accessibleCeExams = ceRows.map((c) => {
       const cid = Number(c.local_id);
       const tCls = String(c.target_class || "JSS 1");
       return {
@@ -2466,7 +2647,16 @@ export async function buildPortalActorProfile(actor: PortalActor): Promise<Porta
     form_class: formClass,
     is_form_teacher: isFormTeacher,
     can_promote_students: actor.role === "admin" || isFormTeacher,
+    teacher_student_registration_mode: teacherRegMode,
+    can_register_students: actor.role === "admin" || teacherRegMode !== "disabled",
     subjects: subjects.slice(0, 12),
+    registered_subjects: regSubjs.slice(0, 40).map((s) => ({
+      id: s.local_id,
+      name: s.name,
+      code: s.code,
+      department: s.department,
+    })),
+    ce_grants: teacherCeGrants,
     exam_count: exams.length,
     active_exam_count: activeCount,
     pending_approvals_count: pendingCount,

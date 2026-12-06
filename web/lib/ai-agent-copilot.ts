@@ -916,8 +916,15 @@ export async function* runPortalAgentCopilot(params: {
   };
 
   // Path 0: Deterministic Teacher Admin-only fast-path refusal (zero wasted tool calls)
+  let preloadedActorProfile: PortalActorProfile | null = null;
   if (params.actor.role === "teacher" && attachmentsList.length === 0) {
-    const adminRefusal = detectTeacherAdminOnlyRequest(cleanMsg);
+    preloadedActorProfile = await buildProfileFn(params.actor).catch(() => null);
+    const allowTeacherStudentReg = Boolean(
+      preloadedActorProfile?.can_register_students ||
+        (preloadedActorProfile?.teacher_student_registration_mode &&
+          preloadedActorProfile.teacher_student_registration_mode !== "disabled")
+    );
+    const adminRefusal = detectTeacherAdminOnlyRequest(cleanMsg, { allowTeacherStudentReg });
     if (adminRefusal) {
       const fup = normalizeFollowupsV2({
         role: "teacher",
@@ -948,7 +955,6 @@ export async function* runPortalAgentCopilot(params: {
   }
 
   // Path 0B: Deterministic Admin regular-exam authoring governance guard (`ce_exam` ONLY for Admin)
-  let preloadedActorProfile: PortalActorProfile | null = null;
   if (params.actor.role === "admin" && attachmentsList.length === 0) {
     preloadedActorProfile = await buildProfileFn(params.actor).catch(() => null);
     const govRefusal = detectAdminRegularExamAuthoringRequest(

@@ -332,9 +332,19 @@ def tool_export_exam_paper(
 
 
 def tool_list_ce_exams(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
-    """Admin-only read tool listing Common Entrance exams with candidate & pending admission counts."""
+    """Lists Common Entrance exams for Admins or delegated CE Teachers (strictly scoped to granted exams)."""
+    allowed_cids: Optional[set] = None
     if actor.role != "admin":
-        raise PermissionError("Common Entrance management requires School Administrator access.")
+        if actor.role != "teacher":
+            raise PermissionError("Common Entrance management requires School Administrator access.")
+        from cognitara.security.permissions import get_teacher_ce_grants
+
+        grants = get_teacher_ce_grants(conn, int(actor.user_id))
+        if not grants:
+            raise PermissionError("Common Entrance management requires School Administrator access or a CE teacher delegation.")
+        has_global = any(g.get("ce_exam_id") is None for g in grants)
+        if not has_global:
+            allowed_cids = {int(g["ce_exam_id"]) for g in grants if g.get("ce_exam_id") is not None}
     if not _table_exists(conn, "ce_exams"):
         return {"ok": True, "exams": [], "note": "Common Entrance module is not initialized."}
     rows = conn.execute(
@@ -348,6 +358,8 @@ def tool_list_ce_exams(conn: sqlite3.Connection, actor: ActorContext) -> Dict[st
     exams = []
     for r in rows:
         cid = int(r["id"])
+        if allowed_cids is not None and cid not in allowed_cids:
+            continue
         q_cnt = int(conn.execute("SELECT COUNT(*) FROM ce_questions WHERE exam_id = ?", (cid,)).fetchone()[0] or 0) if has_q else 0
         a_cnt = int(conn.execute("SELECT COUNT(*) FROM ce_attempts WHERE exam_id = ?", (cid,)).fetchone()[0] or 0) if has_att else 0
         pend_cnt = (
@@ -384,8 +396,8 @@ def tool_get_ce_exam_summary(
     actor: ActorContext,
     params: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Admin-only read tool summarizing a Common Entrance exam."""
-    if actor.role != "admin":
+    """Summarizes a Common Entrance exam for Admins or delegated CE Teachers (strictly scoped to granted exams)."""
+    if actor.role not in ("admin", "teacher"):
         raise PermissionError("Common Entrance management requires School Administrator access.")
     if not _table_exists(conn, "ce_exams"):
         raise ValueError("Common Entrance module is not initialized.")
@@ -400,11 +412,28 @@ def tool_get_ce_exam_summary(
             (en, f"%{en}%"),
         ).fetchone()
     else:
-        row = conn.execute("SELECT * FROM ce_exams ORDER BY active DESC, id DESC LIMIT 1").fetchone()
+        if actor.role == "teacher":
+            from cognitara.security.permissions import get_teacher_ce_grants
+
+            grants = get_teacher_ce_grants(conn, int(actor.user_id))
+            if not grants:
+                raise PermissionError("Common Entrance management requires School Administrator access.")
+            first_cid = next((int(g["ce_exam_id"]) for g in grants if g.get("ce_exam_id") is not None), None)
+            if first_cid is not None:
+                row = conn.execute("SELECT * FROM ce_exams WHERE id = ?", (first_cid,)).fetchone()
+            else:
+                row = conn.execute("SELECT * FROM ce_exams ORDER BY active DESC, id DESC LIMIT 1").fetchone()
+        else:
+            row = conn.execute("SELECT * FROM ce_exams ORDER BY active DESC, id DESC LIMIT 1").fetchone()
     if not row:
         raise ValueError("Common Entrance exam not found.")
     ce = dict(row)
     cid = int(ce["id"])
+    if actor.role == "teacher":
+        from cognitara.security.permissions import get_teacher_ce_permission
+
+        if not get_teacher_ce_permission(conn, int(actor.user_id), ce_exam_id=cid):
+            raise PermissionError(f"You do not have Common Entrance permission for '{ce.get('name') or f'CE Exam #{cid}'}'.")
     secs = (
         [dict(s) for s in conn.execute("SELECT id, section_name, active FROM ce_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC", (cid,)).fetchall()]
         if _table_exists(conn, "ce_sections")

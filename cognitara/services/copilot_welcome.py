@@ -362,9 +362,9 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
         # Dedicated School Administrator & Principal Executive Starters (ZERO Teacher classroom/regular-exam authoring!)
         if page_type == "common_entrance":
             _add("chart", "Common Entrance overview", "List all Common Entrance exams and candidate pass rates")
-            _add("edit", "Create Common Entrance exam", "Create a new Common Entrance exam for JSS 1")
+            _add("users", "CE teacher permissions", "List teachers delegated to Common Entrance exams")
             _add("spark", "Simulate admission cutoff", "Simulate a 50% vs 60% vs 70% Common Entrance admission cutoff")
-            _add("users", "Approve qualified CE candidates", "List pending Common Entrance candidates ready for admission approval")
+            _add("edit", "Create Common Entrance exam", "Create a new Common Entrance exam for JSS 1")
         elif page_type == "teachers":
             _add("users", "Teacher workload & classes", "Show teacher workload and assigned classes across the school")
             _add("layers", "Curriculum coverage matrix", "Analyze class and teacher curriculum coverage across all classes")
@@ -376,18 +376,18 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
             _add("bolt", "Promote a class", "Promote students in SS 1 to SS 2")
             _add("chart", "Find at-risk students", "Find students scoring below 50% across all classes")
         elif page_type == "school_settings":
-            _add("shield", "School operations audit", "Run a 360-degree school operations and readiness audit")
-            _add("layers", "Apply class preset", "Show available school class presets and current classes")
+            _add("layers", "Registered subject catalog", "List all registered school subjects and department coverage")
+            _add("chart", "App usage insights", "Show the school feature usage insights report for the last 30 days")
             _add("bolt", "Term rollover wizard", "Prepare our end-of-term rollover plan")
             _add("check", "Check grading scales", "Show the active school grading scale and available presets")
         elif page_type in ("exam_results", "results", "school_analytics", "class_analytics", "exam_analytics", "analytics"):
             _add("spark", "Principal executive digest", "Give me the Principal executive digest")
+            _add("chart", "App usage insights", "Show the school feature usage insights report for the last 30 days")
             _add("layers", "Print class broadsheet", f"Export a printable class master broadsheet for {cur_class or (classes[0] if classes else 'SS 1')}")
-            _add("shield", "Exam integrity forensics", f"Run exam integrity forensics on {cur_exam}" if cur_exam else "Compare exam performance across all classes")
             if unreleased:
                 _add("bolt", f"Release {unreleased[0][:24]} results", f"Release results for {unreleased[0]}")
             else:
-                _add("users", "School-wide at-risk check", "Find students who scored below 50% or had integrity warnings")
+                _add("shield", "Exam integrity forensics", f"Run exam integrity forensics on {cur_exam}" if cur_exam else "Compare exam performance across all classes")
         elif page_type == "live_support":
             _add("clock", "Live exam & CE hall radar", "Show all live exam attempts, paused timers, and Common Entrance candidates in progress")
             _add("shield", "Check integrity warnings", "Show recent warning logs across active exams")
@@ -397,7 +397,7 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
             _add("shield", "Recent admin audit logs", "Show the latest administrative audit log entries")
             _add("clock", "Integrity warning logs", "Show recent anti-cheat warning logs across exams")
             _add("check", "Database & cloud health", "Check database health and Online Cloud Portal sync status")
-            _add("spark", "School operations audit", "Run a 360-degree school operations and readiness audit")
+            _add("chart", "App usage insights", "Show the school feature usage insights report for the last 30 days")
 
         if pending_cnt > 0:
             _add("users", f"Review {pending_cnt} pending approval{'s' if pending_cnt != 1 else ''}", "Show pending student registrations ready for approval")
@@ -413,9 +413,9 @@ def _build_deterministic_welcome(snapshot: Dict[str, Any], rotation_idx: int = 0
             _add("shield", f"Audit empty exam {short_e}", f"Run a pre-exam readiness check on {ex_e}")
 
         _add("shield", "School operations audit", "Run a 360-degree school operations and readiness audit")
-        _add("spark", "Principal executive digest", "Give me the Principal executive digest")
+        _add("chart", "App usage insights", "Show the school feature usage insights report for the last 30 days")
+        _add("layers", "Subject catalog & courses", "List all registered school subjects and department coverage")
         _add("edit", "Common Entrance studio", "List all Common Entrance exams and candidate pass rates")
-        _add("layers", "Teacher coverage matrix", "Analyze class and teacher curriculum coverage across the school")
     else:
         # Subject & Form Teacher Starters
         if page_type in ("exam_questions", "questions"):

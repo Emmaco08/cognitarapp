@@ -259,6 +259,9 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
     }
 
     add("shield", "School operations audit", "Run a 360-degree school operations and readiness audit");
+    add("chart", "Feature usage insights", "Show our automatic school feature usage insights and unused tools");
+    add("layers", "Subject catalog", "List all registered school subjects in our catalog");
+    add("users", "CE staff permissions", "List teachers with delegated Common Entrance permissions");
     add("spark", "Principal executive digest", "Give me the Principal executive digest");
     add("edit", "Common Entrance studio", "List all Common Entrance exams and candidate pass rates");
     add("layers", "Teacher coverage matrix", "Analyze class and teacher curriculum coverage across the school");

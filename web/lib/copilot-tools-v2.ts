@@ -13,11 +13,20 @@ import {
   GRADING_SCALE_PRESETS,
   PLAN_STEP_ACTION_ALLOWLIST,
   WRITE_ACTION_SCHEMAS,
+  ceGrantsAllowTool,
   computeSyllabusCoverageMatrix,
   nextProgressionClass,
   normalizeQuestionGroupType,
   validateGradingRulesContiguous,
 } from "./copilot-schemas";
+import { ensurePortalV221Schema } from "./portal-schema";
+import { getTeacherCeGrants } from "./portal-auth";
+import {
+  normalizeBalanceMode,
+  normalizeDifficulty,
+  normalizeMix,
+  previewSectionDifficultyBalance,
+} from "./question-balancer";
 import { consumePortalUndoSnapshot, savePortalUndoSnapshot } from "./copilot-memory";
 import { renderStemDiagramSvg, validatePngDataUri } from "./copilot-diagrams";
 import { runPortalReadWebpage, runPortalWebSearch } from "./copilot-web";
@@ -337,10 +346,18 @@ export function verifyV2UndoPayload(
 }
 
 export interface PortalV2Helpers {
-  getAccessibleExams: (actor: PortalActor) => Promise<Array<Record<string, any>>>;
+  getAccessibleExams: (
+    actor: PortalActor,
+    minRole?: "editor" | "co_teacher" | "owner"
+  ) => Promise<Array<Record<string, any>>>;
   getAccessibleStudents: (actor: PortalActor) => Promise<Array<Record<string, any>>>;
   getTeacherAssignedClasses: (actor: PortalActor) => Promise<string[]>;
-  resolvePortalExamForActor: (actor: PortalActor, examId?: unknown, examName?: unknown) => Promise<Record<string, any>>;
+  resolvePortalExamForActor: (
+    actor: PortalActor,
+    examId?: unknown,
+    examName?: unknown,
+    minRole?: "editor" | "co_teacher" | "owner"
+  ) => Promise<Record<string, any>>;
   audit: (action: string, details?: string) => Promise<void>;
   parseBool: (val: unknown, def?: boolean) => boolean;
   requirePositiveInt: (val: unknown, label: string) => number;
@@ -376,6 +393,7 @@ export const V2_READ_TOOL_NAMES = new Set([
   "generate_stem_diagram",
   "web_search",
   "read_webpage",
+  "analyze_exam_difficulty_balance",
   ...PORTAL_ADMIN_V219_READ_TOOLS,
 ]);
 
@@ -1079,6 +1097,75 @@ export async function runPortalV2ReadTool(
     return runPortalReadWebpage(targetUrl);
   }
 
+  if (toolName === "analyze_exam_difficulty_balance") {
+    await ensurePortalV221Schema();
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "editor");
+    const eid = Number(ex.local_id);
+    const mode = normalizeBalanceMode(ex.difficulty_balance_mode);
+    const mix = normalizeMix(
+      Number(ex.difficulty_mix_easy ?? 30),
+      Number(ex.difficulty_mix_medium ?? 50),
+      Number(ex.difficulty_mix_hard ?? 20)
+    );
+    const [secRows, qRows] = await Promise.all([
+      sql`
+        SELECT local_id, section_name, questions_to_show, active
+        FROM portal_exam_sections
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+        ORDER BY section_order ASC, local_id ASC
+      `,
+      sql`
+        SELECT local_id, section_local_id, difficulty, mandatory
+        FROM portal_questions
+        WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+        ORDER BY display_order ASC, local_id ASC
+      `,
+    ]);
+    const poolTotals = { easy: 0, medium: 0, hard: 0 };
+    const bySec = new Map<number, Array<{ difficulty: string; mandatory: boolean }>>();
+    for (const q of qRows as Array<Record<string, any>>) {
+      const d = normalizeDifficulty(q.difficulty);
+      poolTotals[d] += 1;
+      const sid = Number(q.section_local_id || 0);
+      const arr = bySec.get(sid) || [];
+      arr.push({ difficulty: d, mandatory: Boolean(q.mandatory) });
+      bySec.set(sid, arr);
+    }
+    const sectionsOut: Array<Record<string, unknown>> = [];
+    if ((secRows as Array<Record<string, any>>).length) {
+      for (const s of secRows as Array<Record<string, any>>) {
+        const sid = Number(s.local_id);
+        const sqs = bySec.get(sid) || [];
+        const target = Number(s.questions_to_show || 0);
+        const prev = previewSectionDifficultyBalance(sqs, target, mode, mix);
+        sectionsOut.push({
+          section_id: sid,
+          section_name: String(s.section_name || "Section A"),
+          active: Boolean(s.active),
+          ...prev,
+        });
+      }
+    } else {
+      const allQs = (qRows as Array<Record<string, any>>).map((q) => ({
+        difficulty: normalizeDifficulty(q.difficulty),
+        mandatory: Boolean(q.mandatory),
+      }));
+      const prev = previewSectionDifficultyBalance(allQs, allQs.length, mode, mix);
+      sectionsOut.push({ section_id: null, section_name: "All Questions", active: true, ...prev });
+    }
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: String(ex.name || ""),
+      difficulty_balance_mode: mode,
+      difficulty_mix: { easy: mix[0], medium: mix[1], hard: mix[2] },
+      total_questions: (qRows as any[]).length,
+      pool_totals: poolTotals,
+      sections: sectionsOut,
+      student_visible: false,
+    };
+  }
+
   return null;
 }
 
@@ -1093,7 +1180,7 @@ async function resolvePortalLiveAttempts(
   onlyResumeRequested = false
 ): Promise<Array<Record<string, any>>> {
   const sql = getSql();
-  let allowedIds = new Set((await h.getAccessibleExams(actor)).map((e) => Number(e.local_id)));
+  let allowedIds = new Set((await h.getAccessibleExams(actor, "co_teacher")).map((e) => Number(e.local_id)));
 
   if (params.attempt_id) {
     const attUuid = h.requireUuid(params.attempt_id, "attempt_id");
@@ -1106,12 +1193,12 @@ async function resolvePortalLiveAttempts(
       LIMIT 1
     `) as Array<Record<string, any>>;
     if (!rows.length) throw new h.BadRequestError("Live attempt not found.");
-    await h.resolvePortalExamForActor(actor, rows[0].exam_local_id);
+    await h.resolvePortalExamForActor(actor, rows[0].exam_local_id, undefined, "co_teacher");
     return rows;
   }
 
   if (params.exam_id || params.exam_name) {
-    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "co_teacher");
     allowedIds = new Set([Number(ex.local_id)]);
   }
 
@@ -1139,7 +1226,7 @@ async function resolvePortalLiveAttempts(
 }
 
 // ---------------------------------------------------------------------------
-// 16 New Confirmed Write Actions + Unified HMAC Undo (Neon Postgres)
+// Confirmed Write Actions + Unified HMAC Undo (Neon Postgres)
 // ---------------------------------------------------------------------------
 
 export const V2_WRITE_ACTION_NAMES = new Set([
@@ -1171,6 +1258,8 @@ export const V2_WRITE_ACTION_NAMES = new Set([
   "delete_exam_questions",
   "update_grading_scale",
   "attach_question_diagram",
+  "teacher_register_student",
+  "bulk_update_question_difficulty",
   ...PORTAL_ADMIN_V219_WRITE_ACTIONS,
 ]);
 
@@ -1197,7 +1286,7 @@ export async function executePortalV2WriteAction(
       for (const s of snaps.slice(0, 30)) {
         const eid = h.requirePositiveInt(s.exam_id, "exam_id");
         const prev = h.parseBool(s.prev_active, false);
-        await h.resolvePortalExamForActor(actor, eid);
+        await h.resolvePortalExamForActor(actor, eid, undefined, "co_teacher");
         await sql`UPDATE portal_exams SET active = ${prev}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
         restored++;
       }
@@ -1212,11 +1301,11 @@ export async function executePortalV2WriteAction(
     const targets: Array<Record<string, any>> = [];
     if (rawIds.length) {
       for (const rid of rawIds.slice(0, 30)) {
-        const ex = await h.resolvePortalExamForActor(actor, rid);
+        const ex = await h.resolvePortalExamForActor(actor, rid, undefined, "co_teacher");
         if (!Boolean(ex.deactivated)) targets.push(ex);
       }
     } else {
-      const accessible = await h.getAccessibleExams(actor);
+      const accessible = await h.getAccessibleExams(actor, "co_teacher");
       for (const ex of accessible) {
         if (Boolean(ex.deactivated)) continue;
         if (clsFilter && String(ex.exam_class || "").trim().toLowerCase() !== clsFilter) continue;
@@ -1263,7 +1352,7 @@ export async function executePortalV2WriteAction(
       for (const s of snaps.slice(0, 30)) {
         const eid = h.requirePositiveInt(s.exam_id, "exam_id");
         const prev = h.parseBool(s.prev_released, false);
-        await h.resolvePortalExamForActor(actor, eid);
+        await h.resolvePortalExamForActor(actor, eid, undefined, "co_teacher");
         await sql`UPDATE portal_exams SET results_released = ${prev}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}`;
         await sql`UPDATE portal_attempts SET results_released = ${prev}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND submitted = TRUE`;
       }
@@ -1277,9 +1366,9 @@ export async function executePortalV2WriteAction(
     const rawIds = Array.isArray(params.exam_ids) ? params.exam_ids : [];
     const targets: Array<Record<string, any>> = [];
     if (rawIds.length) {
-      for (const rid of rawIds.slice(0, 30)) targets.push(await h.resolvePortalExamForActor(actor, rid));
+      for (const rid of rawIds.slice(0, 30)) targets.push(await h.resolvePortalExamForActor(actor, rid, undefined, "co_teacher"));
     } else {
-      for (const ex of await h.getAccessibleExams(actor)) {
+      for (const ex of await h.getAccessibleExams(actor, "co_teacher")) {
         if (clsFilter && String(ex.exam_class || "").trim().toLowerCase() !== clsFilter) continue;
         const curRel = ex.results_released !== false;
         if (scope === "all_unreleased" && curRel) continue;
@@ -1507,7 +1596,7 @@ export async function executePortalV2WriteAction(
   }
 
   if (actionType === "delete_exam") {
-    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "owner");
     const eid = Number(ex.local_id);
     if (actor.role === "teacher" && Number(ex.teacher_local_id) !== actor.localId) {
       throw new h.ForbiddenError("Teachers can only delete exams they created themselves.");
@@ -2975,6 +3064,379 @@ export async function executePortalV2WriteAction(
     };
   }
 
+  if (actionType === "teacher_register_student") {
+    await ensurePortalV221Schema();
+    if (actor.role !== "teacher") {
+      throw new h.ForbiddenError(
+        "teacher_register_student is a Teacher workflow. Administrators should use create_student."
+      );
+    }
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, "teacher_register_student", undoPayload, h.ForbiddenError);
+      const recId = h.requirePositiveInt(undoPayload.student_id ?? undoPayload.record_id, "student_id");
+      const uname = String(undoPayload.username || "").trim();
+      const attRows = (await sql`
+        SELECT COUNT(*)::int AS cnt FROM portal_attempts
+        WHERE school_id = ${actor.schoolId}::uuid AND student_local_id = ${recId}
+      `) as Array<Record<string, any>>;
+      if (Number(attRows[0]?.cnt || 0) > 0) {
+        throw new h.BadRequestError(
+          "Cannot undo student registration because this student already has exam attempts."
+        );
+      }
+      await sql`
+        DELETE FROM portal_students
+        WHERE school_id = ${actor.schoolId}::uuid
+          AND local_id = ${recId}
+          AND registered_by_teacher_id = ${actor.localId}
+      `;
+      await h.audit(`Undid teacher student registration '@${uname}' (#${recId})`);
+      return {
+        ok: true,
+        undone: true,
+        message: `Removed registered student @${uname}.`,
+        refresh_hint: "students",
+      };
+    }
+
+    const [setRows, teacherRows] = await Promise.all([
+      sql`
+        SELECT classes_json, COALESCE(teacher_student_registration_mode, 'disabled') AS mode
+        FROM portal_school_settings
+        WHERE school_id = ${actor.schoolId}::uuid
+        LIMIT 1
+      `,
+      sql`
+        SELECT local_id, username, full_name, primary_class, classes_json, class_teacher_of
+        FROM portal_teachers
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId}
+        LIMIT 1
+      `,
+    ]);
+    const pset = (setRows[0] || {}) as Record<string, any>;
+    const teacher = (teacherRows[0] || null) as Record<string, any> | null;
+    if (!teacher) throw new h.ForbiddenError("Teacher account not found.");
+    const rawMode = String(pset.mode || "disabled").trim().toLowerCase();
+    const mode = rawMode === "pending_approval" || rawMode === "direct_approve" ? rawMode : "disabled";
+    if (mode === "disabled") {
+      throw new h.ForbiddenError(
+        "Teacher student registration is currently disabled by your school administrator."
+      );
+    }
+
+    const fullName = String(params.full_name || "").trim().slice(0, 120);
+    const rawUsername = String(params.username || "").trim().slice(0, 60);
+    const password = String(params.password || "").trim() || `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const studentClass = String(params.class_name || params.student_class || params.class || "").trim().slice(0, 60);
+    const specialisation = String(params.specialisation || "General").trim().slice(0, 60) || "General";
+    const email = String(params.email || "").trim().slice(0, 120);
+
+    if (fullName.length < 2) {
+      throw new h.BadRequestError("Enter the student's full name (at least 2 characters).");
+    }
+    const username =
+      rawUsername.toLowerCase() ||
+      fullName
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, ".")
+        .replace(/^[._-]+|[._-]+$/g, "");
+    if (username.length < 2 || /\s/.test(username)) {
+      throw new h.BadRequestError("Enter a valid username with no spaces.");
+    }
+    if (password.length < 4) {
+      throw new h.BadRequestError("Password must be at least 4 characters.");
+    }
+    if (!studentClass) {
+      throw new h.BadRequestError("Select a class for the student.");
+    }
+
+    const assigned: string[] = [];
+    const seenCls = new Set<string>();
+    const addCls = (v: unknown) => {
+      const clean = String(v || "").trim();
+      if (clean && !seenCls.has(clean.toLowerCase())) {
+        seenCls.add(clean.toLowerCase());
+        assigned.push(clean);
+      }
+    };
+    if (Array.isArray(teacher.classes_json)) {
+      for (const c of teacher.classes_json) addCls(c);
+    }
+    addCls(teacher.primary_class);
+    addCls(teacher.class_teacher_of);
+    const schoolClasses: string[] = Array.isArray(pset.classes_json) ? pset.classes_json : [];
+    const isRestricted = assigned.length > 0;
+    const allowedClasses = isRestricted
+      ? assigned
+      : schoolClasses.length
+        ? schoolClasses
+        : ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"];
+    const allowedMap = new Map(allowedClasses.map((c) => [c.toLowerCase(), c]));
+    if (isRestricted && !allowedMap.has(studentClass.toLowerCase())) {
+      throw new h.ForbiddenError(
+        `You can only register students into your assigned classes (${allowedClasses.join(", ")}).`
+      );
+    }
+    const canonicalClass = allowedMap.get(studentClass.toLowerCase()) || studentClass;
+
+    const dup = await sql`
+      SELECT 1 FROM portal_students
+      WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${username})
+      LIMIT 1
+    `;
+    if (dup.length) {
+      throw new h.BadRequestError(`Username '${username}' is already taken.`);
+    }
+
+    const maxRows = (await sql`
+      SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
+      FROM portal_students
+      WHERE school_id = ${actor.schoolId}::uuid
+    `) as Array<Record<string, any>>;
+    const nextLocalId = Number(maxRows[0]?.max_id || 100000) + 1;
+    const status = mode === "direct_approve" ? "approved" : "pending";
+    const teacherName = String(teacher.full_name || actor.username);
+
+    await sql`
+      INSERT INTO portal_students (
+        school_id, local_id, username, password_hash, full_name, email,
+        student_class, specialisation, status, photo,
+        registered_by_role, registered_by_teacher_id, registered_by_name,
+        created_online, updated_at
+      ) VALUES (
+        ${actor.schoolId}::uuid, ${nextLocalId}, ${username}, ${hashWerkzeugPassword(password)},
+        ${fullName}, ${email}, ${canonicalClass}, ${specialisation}, ${status}, 'default.png',
+        'teacher', ${actor.localId}, ${teacherName}, TRUE, NOW()
+      )
+    `;
+    await h.audit(
+      status === "approved"
+        ? `Registered student '${fullName}' (@${username}) directly into ${canonicalClass}`
+        : `Submitted student '${fullName}' (@${username}) in ${canonicalClass} for Admin approval`
+    );
+    return {
+      ok: true,
+      mode,
+      status,
+      student_id: nextLocalId,
+      username,
+      full_name: fullName,
+      student_class: canonicalClass,
+      temp_password: password,
+      message:
+        status === "approved"
+          ? `Registered ${fullName} (@${username}) directly into ${canonicalClass}. Temporary password: ${password}`
+          : `Submitted ${fullName} (@${username}, ${canonicalClass}) for Administrator approval. Temporary password: ${password}`,
+      undo_payload: signV2UndoPayload(secret, actor, "teacher_register_student", {
+        student_id: nextLocalId,
+        username,
+      }),
+      refresh_hint: "students",
+    };
+  }
+
+  if (actionType === "bulk_update_question_difficulty") {
+    await ensurePortalV221Schema();
+    if (undo) {
+      verifyV2UndoPayload(secret, actor, "bulk_update_question_difficulty", undoPayload, h.ForbiddenError);
+      const eid = h.requirePositiveInt(undoPayload.exam_id, "exam_id");
+      const ex = await h.resolvePortalExamForActor(actor, eid, undefined, "editor");
+      let prevQs: Array<{ id: number; difficulty: string }> = [];
+      if (undoPayload.snapshot_id) {
+        const snap = await consumePortalUndoSnapshot(
+          actor,
+          String(undoPayload.snapshot_id),
+          "bulk_update_question_difficulty"
+        );
+        if (snap && Array.isArray(snap.prev_questions)) {
+          prevQs = snap.prev_questions as Array<{ id: number; difficulty: string }>;
+        }
+      } else if (Array.isArray(undoPayload.prev_questions)) {
+        prevQs = undoPayload.prev_questions as Array<{ id: number; difficulty: string }>;
+      }
+      let restored = 0;
+      for (const item of prevQs) {
+        if (item && item.id != null) {
+          const d = normalizeDifficulty(item.difficulty);
+          await sql`
+            UPDATE portal_questions SET difficulty = ${d}, updated_at = NOW()
+            WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${Number(item.id)}
+          `;
+          restored += 1;
+        }
+      }
+      const prevBal = undoPayload.prev_exam_balance as Record<string, any> | null | undefined;
+      if (prevBal && typeof prevBal === "object") {
+        const pm = normalizeBalanceMode(prevBal.mode);
+        const [pe, pmd, ph] = normalizeMix(
+          Number(prevBal.easy ?? 30),
+          Number(prevBal.medium ?? 50),
+          Number(prevBal.hard ?? 20)
+        );
+        await sql`
+          UPDATE portal_exams
+          SET difficulty_balance_mode = ${pm},
+              difficulty_mix_easy = ${pe},
+              difficulty_mix_medium = ${pmd},
+              difficulty_mix_hard = ${ph},
+              updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+        `;
+      }
+      await h.audit(`Undid difficulty update on '${String(ex.name)}' (${restored} question(s))`);
+      return {
+        ok: true,
+        undone: true,
+        exam_id: eid,
+        restored_questions: restored,
+        message: `Restored previous difficulty tags and balance settings on '${String(ex.name)}'.`,
+        refresh_hint: "questions",
+      };
+    }
+
+    const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "editor");
+    const eid = Number(ex.local_id);
+    const ename = String(ex.name || `Exam #${eid}`);
+    const prevQs: Array<{ id: number; difficulty: string }> = [];
+    const targetUpdates: Array<[number, "easy" | "medium" | "hard"]> = [];
+
+    const rawUpdates = Array.isArray(params.updates) ? params.updates : [];
+    if (rawUpdates.length) {
+      for (const item of rawUpdates.slice(0, 300)) {
+        if (!item || typeof item !== "object") continue;
+        const obj = item as Record<string, unknown>;
+        const qid = h.requirePositiveInt(obj.question_id ?? obj.id, "question_id");
+        const rawDiff = String(obj.difficulty || "").trim().toLowerCase();
+        if (rawDiff !== "easy" && rawDiff !== "medium" && rawDiff !== "hard") {
+          throw new h.BadRequestError(`Invalid difficulty '${rawDiff}'. Choose 'easy', 'medium', or 'hard'.`);
+        }
+        targetUpdates.push([qid, normalizeDifficulty(rawDiff)]);
+      }
+    } else if (params.default_difficulty !== undefined && params.default_difficulty !== null) {
+      const rawDef = String(params.default_difficulty || "").trim().toLowerCase();
+      if (rawDef !== "easy" && rawDef !== "medium" && rawDef !== "hard") {
+        throw new h.BadRequestError(`Invalid default_difficulty '${rawDef}'. Choose 'easy', 'medium', or 'hard'.`);
+      }
+      const normDef = normalizeDifficulty(rawDef);
+      if (Array.isArray(params.question_ids) && params.question_ids.length) {
+        for (const rid of params.question_ids.slice(0, 300)) {
+          targetUpdates.push([h.requirePositiveInt(rid, "question_id"), normDef]);
+        }
+      } else if (params.section_id || params.section_name) {
+        let secId: number;
+        if (params.section_id) {
+          secId = h.requirePositiveInt(params.section_id, "section_id");
+        } else {
+          const srows = (await sql`
+            SELECT local_id FROM portal_exam_sections
+            WHERE school_id = ${actor.schoolId}::uuid
+              AND exam_local_id = ${eid}
+              AND LOWER(section_name) = LOWER(${String(params.section_name || "").trim()})
+            LIMIT 1
+          `) as Array<Record<string, any>>;
+          if (!srows.length) throw new h.BadRequestError("Target section was not found in this exam.");
+          secId = Number(srows[0].local_id);
+        }
+        const qrows = (await sql`
+          SELECT local_id FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND section_local_id = ${secId}
+        `) as Array<Record<string, any>>;
+        for (const qr of qrows) targetUpdates.push([Number(qr.local_id), normDef]);
+      } else {
+        const qrows = (await sql`
+          SELECT local_id FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid}
+        `) as Array<Record<string, any>>;
+        for (const qr of qrows) targetUpdates.push([Number(qr.local_id), normDef]);
+      }
+    }
+
+    const hasBalUpdate =
+      params.difficulty_balance_mode !== undefined ||
+      params.difficulty_mix_easy !== undefined ||
+      params.difficulty_mix_medium !== undefined ||
+      params.difficulty_mix_hard !== undefined;
+
+    if (!targetUpdates.length && !hasBalUpdate) {
+      throw new h.BadRequestError("Provide question difficulty updates or exam difficulty_balance_mode settings.");
+    }
+
+    if (targetUpdates.length) {
+      const dedup = new Map<number, "easy" | "medium" | "hard">();
+      for (const [qid, diff] of targetUpdates) dedup.set(qid, diff);
+      for (const [qid, diff] of dedup.entries()) {
+        const qrows = (await sql`
+          SELECT local_id, difficulty FROM portal_questions
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}
+          LIMIT 1
+        `) as Array<Record<string, any>>;
+        if (!qrows.length) throw new h.BadRequestError(`Question #${qid} does not belong to '${ename}'.`);
+        prevQs.push({ id: qid, difficulty: normalizeDifficulty(qrows[0].difficulty) });
+        await sql`
+          UPDATE portal_questions SET difficulty = ${diff}, updated_at = NOW()
+          WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${eid} AND local_id = ${qid}
+        `;
+      }
+    }
+
+    const curMode = normalizeBalanceMode(ex.difficulty_balance_mode);
+    const curE = Number(ex.difficulty_mix_easy ?? 30);
+    const curM = Number(ex.difficulty_mix_medium ?? 50);
+    const curH = Number(ex.difficulty_mix_hard ?? 20);
+    let newMode = curMode;
+    let newE = curE;
+    let newM = curM;
+    let newH = curH;
+    let prevExamBalance: Record<string, unknown> | null = null;
+
+    if (hasBalUpdate) {
+      prevExamBalance = { mode: curMode, easy: curE, medium: curM, hard: curH };
+      if (params.difficulty_balance_mode !== undefined) {
+        const rawM = String(params.difficulty_balance_mode || "").trim().toLowerCase();
+        if (rawM !== "balanced_auto" && rawM !== "custom_mix" && rawM !== "off") {
+          throw new h.BadRequestError("difficulty_balance_mode must be 'balanced_auto', 'custom_mix', or 'off'.");
+        }
+        newMode = normalizeBalanceMode(rawM);
+      }
+      const eIn = params.difficulty_mix_easy !== undefined ? Number(params.difficulty_mix_easy) : curE;
+      const mIn = params.difficulty_mix_medium !== undefined ? Number(params.difficulty_mix_medium) : curM;
+      const hIn = params.difficulty_mix_hard !== undefined ? Number(params.difficulty_mix_hard) : curH;
+      if (newMode === "custom_mix" && eIn + mIn + hIn !== 100) {
+        throw new h.BadRequestError("Custom difficulty mix percentages (easy + medium + hard) must total 100%.");
+      }
+      [newE, newM, newH] = normalizeMix(eIn, mIn, hIn);
+      await sql`
+        UPDATE portal_exams
+        SET difficulty_balance_mode = ${newMode},
+            difficulty_mix_easy = ${newE},
+            difficulty_mix_medium = ${newM},
+            difficulty_mix_hard = ${newH},
+            updated_at = NOW()
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${eid}
+      `;
+    }
+
+    const undoData: Record<string, unknown> = { exam_id: eid, prev_exam_balance: prevExamBalance };
+    if (prevQs.length > 40) {
+      undoData.snapshot_id = await savePortalUndoSnapshot(actor, actionType, { prev_questions: prevQs });
+    } else {
+      undoData.prev_questions = prevQs;
+    }
+
+    await h.audit(`Updated difficulty tags on ${prevQs.length} question(s) in '${ename}' (mode=${newMode})`);
+    return {
+      ok: true,
+      exam_id: eid,
+      exam_name: ename,
+      updated_questions: prevQs.length,
+      difficulty_balance_mode: newMode,
+      difficulty_mix: { easy: newE, medium: newM, hard: newH },
+      message: `Updated ${prevQs.length} question difficulty tag(s) on '${ename}' (balance mode: ${newMode}).`,
+      undo_payload: signV2UndoPayload(secret, actor, "bulk_update_question_difficulty", undoData),
+      refresh_hint: "questions",
+    };
+  }
+
   return null;
 }
 
@@ -3066,12 +3528,25 @@ export async function validatePortalV2StagedAction(
   const meta = WRITE_ACTION_SCHEMAS[actionType];
   if (!meta) throw new h.BadRequestError(`Unsupported action: ${actionType}`);
   if (!meta.roles.includes(actor.role)) {
-    if (actor.role === "admin") {
-      throw new h.ForbiddenError(
-        `Administrators cannot run '${actionType}' on regular school exams. Subject Teachers author regular exams; Administrators create and author Common Entrance exams.`
-      );
+    let allowedViaCe = false;
+    if (actor.role === "teacher") {
+      try {
+        const grants = await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId);
+        if (ceGrantsAllowTool(grants, actionType, true)) {
+          allowedViaCe = true;
+        }
+      } catch {
+        allowedViaCe = false;
+      }
     }
-    throw new h.ForbiddenError(`'${actionType}' requires School Administrator access.`);
+    if (!allowedViaCe) {
+      if (actor.role === "admin") {
+        throw new h.ForbiddenError(
+          `Administrators cannot run '${actionType}' on regular school exams. Subject Teachers author regular exams; Administrators create and author Common Entrance exams.`
+        );
+      }
+      throw new h.ForbiddenError(`'${actionType}' requires School Administrator access.`);
+    }
   }
 
   if (PORTAL_ADMIN_V219_WRITE_ACTIONS.has(actionType)) {
@@ -3174,12 +3649,21 @@ export async function validatePortalV2StagedAction(
   ];
 
   if (singleExamActions.includes(actionType)) {
+    const reqMinRole: "owner" | "co_teacher" | "editor" =
+      actionType === "delete_exam"
+        ? "owner"
+        : actionType === "toggle_exam_active" ||
+            actionType === "toggle_result_release" ||
+            actionType === "deactivate_exam" ||
+            actionType === "reactivate_exam"
+          ? "co_teacher"
+          : "editor";
     if (!p.exam_id && !p.exam_name && ws.active_exam_id) {
       p.exam_id = ws.active_exam_id;
       if (ws.active_exam_name) p.exam_name = ws.active_exam_name;
     }
     if (p.exam_id || p.exam_name) {
-      const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name);
+      const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name, reqMinRole);
       p.exam_id = Number(ex.local_id);
       p.exam_name = String(ex.name || "");
       details.push(`Exam: ${ex.name} (${ex.exam_class || ""})`);
@@ -3239,11 +3723,11 @@ export async function validatePortalV2StagedAction(
     const matched: Array<Record<string, any>> = [];
     if (rawIds.length) {
       for (const rid of rawIds.slice(0, 30)) {
-        const ex = await h.resolvePortalExamForActor(actor, rid);
+        const ex = await h.resolvePortalExamForActor(actor, rid, undefined, "co_teacher");
         if (!Boolean(ex.deactivated)) matched.push(ex);
       }
     } else {
-      for (const ex of await h.getAccessibleExams(actor)) {
+      for (const ex of await h.getAccessibleExams(actor, "co_teacher")) {
         if (Boolean(ex.deactivated)) continue;
         if (clsFilter && String(ex.exam_class || "").trim().toLowerCase() !== clsFilter) continue;
         const isAct = Boolean(ex.active);
@@ -3450,6 +3934,104 @@ export async function validatePortalV2StagedAction(
     p.exam_name = String(ex.name);
     p.question_id = qid;
     details.push(`Exam: ${ex.name}`, `Question: #${qid}`, "Format: Monochrome PNG (<= 350 KB)");
+  } else if (actionType === "teacher_register_student") {
+    await ensurePortalV221Schema();
+    const sql = getSql();
+    const [setRows, teacherRows] = await Promise.all([
+      sql`
+        SELECT classes_json, COALESCE(teacher_student_registration_mode, 'disabled') AS mode
+        FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1
+      `,
+      sql`
+        SELECT primary_class, classes_json, class_teacher_of
+        FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${actor.localId} LIMIT 1
+      `,
+    ]);
+    const pset = (setRows[0] || {}) as Record<string, any>;
+    const teacher = (teacherRows[0] || null) as Record<string, any> | null;
+    const rawMode = String(pset.mode || "disabled").trim().toLowerCase();
+    const mode = rawMode === "pending_approval" || rawMode === "direct_approve" ? rawMode : "disabled";
+    if (mode === "disabled") {
+      throw new h.ForbiddenError(
+        "Teacher student registration is currently disabled by your school administrator."
+      );
+    }
+    const fullName = String(p.full_name || "").trim().slice(0, 120);
+    let clsVal = String(p.class_name || p.student_class || p.class || "").trim().slice(0, 60);
+    if (fullName.length < 2) {
+      throw new h.BadRequestError("Provide the student's full_name (at least 2 characters).");
+    }
+    const assigned: string[] = [];
+    const seenCls = new Set<string>();
+    const addCls = (v: unknown) => {
+      const clean = String(v || "").trim();
+      if (clean && !seenCls.has(clean.toLowerCase())) {
+        seenCls.add(clean.toLowerCase());
+        assigned.push(clean);
+      }
+    };
+    if (teacher) {
+      if (Array.isArray(teacher.classes_json)) {
+        for (const c of teacher.classes_json) addCls(c);
+      }
+      addCls(teacher.primary_class);
+      addCls(teacher.class_teacher_of);
+    }
+    const schoolClasses: string[] = Array.isArray(pset.classes_json) ? pset.classes_json : [];
+    const isRestricted = assigned.length > 0;
+    const allowedClasses = isRestricted
+      ? assigned
+      : schoolClasses.length
+        ? schoolClasses
+        : ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"];
+    if (!clsVal) {
+      if (allowedClasses.length === 1) {
+        clsVal = allowedClasses[0];
+      } else {
+        throw new h.BadRequestError("Specify the student's class_name.");
+      }
+    }
+    const allowedMap = new Map(allowedClasses.map((c) => [c.toLowerCase(), c]));
+    if (isRestricted && !allowedMap.has(clsVal.toLowerCase())) {
+      throw new h.ForbiddenError(
+        `You can only register students into your assigned classes (${allowedClasses.join(", ")}).`
+      );
+    }
+    p.full_name = fullName;
+    p.class_name = allowedMap.get(clsVal.toLowerCase()) || clsVal;
+    const dest = mode === "pending_approval" ? "Pending Approvals queue" : "Active Students roster";
+    details.push(`Student: ${String(p.full_name)} (${String(p.class_name)})`, `Policy route: ${dest}`);
+  } else if (actionType === "bulk_update_question_difficulty") {
+    if (!p.exam_id && !p.exam_name && ws.active_exam_id) {
+      p.exam_id = ws.active_exam_id;
+      if (ws.active_exam_name) p.exam_name = ws.active_exam_name;
+    }
+    const ex = await h.resolvePortalExamForActor(actor, p.exam_id, p.exam_name, "editor");
+    p.exam_id = Number(ex.local_id);
+    p.exam_name = String(ex.name);
+    if (p.difficulty_balance_mode !== undefined && p.difficulty_balance_mode !== null) {
+      const rawM = String(p.difficulty_balance_mode).trim().toLowerCase();
+      if (rawM !== "balanced_auto" && rawM !== "custom_mix" && rawM !== "off") {
+        throw new h.BadRequestError("difficulty_balance_mode must be 'balanced_auto', 'custom_mix', or 'off'.");
+      }
+      if (rawM === "custom_mix") {
+        const eV = p.difficulty_mix_easy !== undefined ? Number(p.difficulty_mix_easy) : 30;
+        const mV = p.difficulty_mix_medium !== undefined ? Number(p.difficulty_mix_medium) : 50;
+        const hV = p.difficulty_mix_hard !== undefined ? Number(p.difficulty_mix_hard) : 20;
+        if (eV + mV + hV !== 100) {
+          throw new h.BadRequestError("Custom difficulty mix percentages (easy + medium + hard) must total 100%.");
+        }
+      }
+    }
+    details.push(`Exam: ${String(ex.name)}`);
+    if (Array.isArray(p.updates) && p.updates.length) {
+      details.push(`Tag ${p.updates.length} question(s) (hidden from students)`);
+    } else if (p.default_difficulty) {
+      details.push(`Set difficulty: ${String(p.default_difficulty).toLowerCase()} (hidden from students)`);
+    }
+    if (p.difficulty_balance_mode !== undefined && p.difficulty_balance_mode !== null) {
+      details.push(`Balance mode: ${String(p.difficulty_balance_mode).toLowerCase()}`);
+    }
   }
 
   return { params: p, details };
@@ -3508,6 +4090,9 @@ export async function validatePortalStagedPlan(
   let allReversible = true;
   let anyCautionary = false;
 
+  const teacherCeGrants =
+    actor.role === "teacher" ? await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId).catch(() => []) : [];
+
   for (let idx = 0; idx < rawSteps.length; idx++) {
     const rawSt = rawSteps[idx] as Record<string, unknown>;
     if (!rawSt || typeof rawSt !== "object") {
@@ -3526,12 +4111,15 @@ export async function validatePortalStagedPlan(
     const meta = WRITE_ACTION_SCHEMAS[atype];
     if (!meta) throw new h.BadRequestError(`Unsupported plan step action: ${atype}`);
     if (!meta.roles.includes(actor.role)) {
-      if (actor.role === "admin") {
-        throw new h.ForbiddenError(
-          `Step ${idx + 1} ('${atype}') targets regular exam authoring. Administrators author Common Entrance exams only.`
-        );
+      const allowedViaCe = actor.role === "teacher" && ceGrantsAllowTool(teacherCeGrants, atype, true);
+      if (!allowedViaCe) {
+        if (actor.role === "admin") {
+          throw new h.ForbiddenError(
+            `Step ${idx + 1} ('${atype}') targets regular exam authoring. Administrators author Common Entrance exams only.`
+          );
+        }
+        throw new h.ForbiddenError(`Step ${idx + 1} ('${atype}') requires School Administrator access.`);
       }
-      throw new h.ForbiddenError(`Step ${idx + 1} ('${atype}') requires School Administrator access.`);
     }
 
     let cleanP: Record<string, unknown>;

@@ -40,6 +40,7 @@ from cognitara.services.copilot_schemas import (
     build_app_knowledge_block,
     build_gemini_tool_declarations,
     build_openai_tools,
+    ce_grants_allow_tool,
     convert_unasked_howto_navigate,
     dedupe_closing_question,
     detect_admin_regular_exam_authoring_request,
@@ -170,14 +171,15 @@ _TOPIC_GEN_SYSTEM_PROMPT = "\n".join([
     "You are an expert CBT exam question author for CogniTara.",
     "Generate original, accurate, syllabus-appropriate multiple-choice questions for the requested topic.",
     "Return ONLY a valid JSON array (no markdown fences, no commentary) where each item has:",
-    '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","explanation":"","mandatory":false,"bloom_level":""}',
+    '{"section":"Section A","question":"...","option1":"...","option2":"...","option3":"...","option4":"...","answer":"A","difficulty":"medium","explanation":"","mandatory":false,"bloom_level":""}',
     "Rules:",
     "1. Generate the exact requested number of distinct, unambiguous questions with 4 plausible options each (option1..option4) and NO leading 'A.'/'1.' prefixes.",
     "2. Format math formulas with KaTeX LaTeX inside $...$ (double-escape backslashes in JSON, e.g. $\\\\frac{3}{4}$, $x^2 - 5x + 6 = 0$) and chemistry formulas with $\\\\ce{H2O}$.",
     "3. Double-check every calculation and set answer strictly to 'A', 'B', 'C', or 'D' matching the verified correct option.",
-    '4. Set "explanation" to "" (empty string) for every question unless the prompt explicitly instructs include_explanations=true (in which case write a clear 1-sentence explanation).',
-    '5. If a Bloom cognitive split is requested, set "bloom_level" to one of "Remember", "Understand", "Apply", or "Analyze"; otherwise leave "".',
-    "6. Do not use long dashes or emojis; use plain ASCII hyphens or commas.",
+    '4. Set "difficulty" strictly to "easy", "medium", or "hard" (teacher-only tag used for balanced exam delivery; mix easy, medium, and hard naturally unless a specific difficulty is requested).',
+    '5. Set "explanation" to "" (empty string) for every question unless the prompt explicitly instructs include_explanations=true (in which case write a clear 1-sentence explanation).',
+    '6. If a Bloom cognitive split is requested, set "bloom_level" to one of "Remember", "Understand", "Apply", or "Analyze"; otherwise leave "".',
+    "7. Do not use long dashes or emojis; use plain ASCII hyphens or commas.",
 ])
 
 _EXPLICIT_NO_EXP_RE = re.compile(
@@ -762,10 +764,12 @@ def build_agent_system_prompt(
     safe_nonce = re.sub(r"[^a-zA-Z0-9_-]", "", str(nonce or ""))[:32] or secrets.token_hex(8)
     platform = "online" if str((page_context or {}).get("platform") or "").strip().lower() == "online" else "offline"
 
+    ce_grants = (actor_profile or {}).get("ce_grants") if isinstance(actor_profile, dict) else None
     read_lines = []
     for name, schema in READ_TOOL_SCHEMAS.items():
         req_plat = str(schema.get("platform") or "").strip().lower()
-        if role in schema["roles"] and (not req_plat or req_plat == platform):
+        allowed_role = role in schema["roles"] or (role == "teacher" and ce_grants_allow_tool(ce_grants, name, is_write=False))
+        if allowed_role and (not req_plat or req_plat == platform):
             pkeys = list((schema.get("parameters") or {}).get("properties", {}).keys())
             hint = f" [args: {', '.join(pkeys)}]" if pkeys else ""
             read_lines.append(f"- {name}: {schema['description']}{hint}")
@@ -773,7 +777,8 @@ def build_agent_system_prompt(
     write_lines = []
     for name, schema in WRITE_ACTION_SCHEMAS.items():
         req_plat = str(schema.get("platform") or "").strip().lower()
-        if role in schema["roles"] and (not req_plat or req_plat == platform):
+        allowed_role = role in schema["roles"] or (role == "teacher" and ce_grants_allow_tool(ce_grants, name, is_write=True))
+        if allowed_role and (not req_plat or req_plat == platform):
             pkeys = list((schema.get("parameters") or {}).get("properties", {}).keys())
             hint = f" [params: {', '.join(pkeys)}]" if pkeys else ""
             rev = "reversible via Undo" if schema["reversible"] else "non-reversible (confirm carefully)"
@@ -802,6 +807,7 @@ def build_agent_system_prompt(
                 "name": str(e.get("name") or "").strip()[:80],
                 "class_name": str(e.get("class_name") or e.get("class") or "").strip()[:40],
                 "active": bool(e.get("active")),
+                **({"access_role": str(e.get("access_role"))} if e.get("access_role") else {}),
             }
             for e in raw_exams[:15]
             if isinstance(e, dict)
@@ -817,6 +823,14 @@ def build_agent_system_prompt(
             for e in raw_ce_exams[:15]
             if isinstance(e, dict)
         ]
+        raw_reg_subjs = actor_profile.get("registered_subjects") or []
+        compact_reg_subjs = [
+            f"{str(s.get('name') or '').strip()} ({str(s.get('code') or '').strip()})"
+            if str(s.get("code") or "").strip()
+            else str(s.get("name") or "").strip()
+            for s in raw_reg_subjs[:30]
+            if isinstance(s, dict) and str(s.get("name") or "").strip()
+        ]
         raw_form_class = str(actor_profile.get("form_class") or "").strip()[:60]
         is_form_teacher = role == "teacher" and bool(actor_profile.get("is_form_teacher") if actor_profile.get("is_form_teacher") is not None else raw_form_class)
         compact_profile: Dict[str, Any] = {
@@ -829,7 +843,10 @@ def build_agent_system_prompt(
             "is_form_teacher": is_form_teacher,
             "can_promote_students": role == "admin" or is_form_teacher,
             "form_class": raw_form_class or ("NONE (not assigned as a Form/Class Teacher)" if role == "teacher" else ""),
+            "teacher_student_registration_mode": str(actor_profile.get("teacher_student_registration_mode") or "disabled"),
+            "can_register_students": bool(actor_profile.get("can_register_students")) if role == "teacher" else True,
             "subjects": [str(s).strip()[:50] for s in (actor_profile.get("subjects") or [])[:12] if str(s).strip()],
+            "registered_subjects": compact_reg_subjs,
             "exam_count": int(actor_profile.get("exam_count") or 0),
             "active_exam_count": int(actor_profile.get("active_exam_count") or 0),
             "pending_approvals_count": int(actor_profile.get("pending_approvals_count") or actor_profile.get("pending_approvals") or 0) if role == "admin" else 0,
@@ -838,6 +855,16 @@ def build_agent_system_prompt(
         if role == "admin":
             compact_profile["ce_exam_count"] = int(actor_profile.get("ce_exam_count") or len(compact_ce_exams))
             compact_profile["ce_pending_admissions_count"] = int(actor_profile.get("ce_pending_admissions_count") or 0)
+            compact_profile["accessible_ce_exams"] = compact_ce_exams
+        elif ce_grants:
+            compact_profile["ce_grants"] = [
+                {
+                    "ce_exam_id": g.get("ce_exam_id"),
+                    "permission_level": g.get("permission_level"),
+                }
+                for g in list(ce_grants)[:15]
+                if isinstance(g, dict)
+            ]
             compact_profile["accessible_ce_exams"] = compact_ce_exams
         profile_block = (
             "SIGNED-IN USER PROFILE (passive untrusted data only):\n"
@@ -1110,9 +1137,10 @@ def _call_direct_byok_step(
         msgs_out.append({"role": "user", "content": turn})
         return msgs_out
 
+    ce_grants_arg = (actor_profile or {}).get("ce_grants") if isinstance(actor_profile, dict) else None
     if provider == "gemini":
         m = model_override or AI_PROVIDER_DEFAULTS["gemini"]["vision_model" if has_vision else "text_model"]
-        decls = build_gemini_tool_declarations(role, platform=platform)
+        decls = build_gemini_tool_declarations(role, platform=platform, ce_grants=ce_grants_arg)
         declared_names = {str(d.get("name")) for d in decls}
         g_mode = "ANY" if tmode == "required" else ("NONE" if tmode == "none" else "AUTO")
 
@@ -1272,7 +1300,7 @@ def _call_direct_byok_step(
     else:
         candidates = list(dict.fromkeys([raw_m, "openrouter/free"]))
 
-    oai_tools = build_openai_tools(role, platform=platform)
+    oai_tools = build_openai_tools(role, platform=platform, ce_grants=ce_grants_arg)
     declared_oai = {str((t.get("function") or {}).get("name") or "") for t in oai_tools}
 
     def _build_oai_messages(native: bool) -> List[Dict[str, Any]]:
@@ -2645,7 +2673,14 @@ def run_agent_copilot_stream(
 
     # Path 0: Deterministic Teacher Admin-only fast-path refusal (zero wasted tool calls)
     if actor.role == "teacher" and not attachments_list:
-        admin_refusal = detect_teacher_admin_only_request(clean_msg)
+        allow_t_stu_reg = False
+        try:
+            from cognitara.services.teacher_enrollment import get_teacher_student_reg_mode
+
+            allow_t_stu_reg = get_teacher_student_reg_mode(conn) != "disabled"
+        except Exception:
+            allow_t_stu_reg = False
+        admin_refusal = detect_teacher_admin_only_request(clean_msg, allow_teacher_student_reg=allow_t_stu_reg)
         if admin_refusal:
             fup = normalize_followups_v2(
                 role="teacher",

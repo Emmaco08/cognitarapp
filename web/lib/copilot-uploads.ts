@@ -289,6 +289,65 @@ export function sanitizeRelayedActorProfile(raw: unknown): Record<string, unknow
           .slice(0, max)
       : [];
 
+  const rawGrants = Array.isArray(p.ce_grants) ? p.ce_grants : [];
+  const ceGrants = rawGrants
+    .slice(0, 25)
+    .filter((g): g is Record<string, unknown> => Boolean(g && typeof g === "object"))
+    .map((g) => {
+      const lvl = String(g.permission_level ?? g.access_level ?? "").trim().toLowerCase();
+      const rawEid = g.ce_exam_id !== undefined ? g.ce_exam_id : g.ce_exam_local_id;
+      const eid =
+        rawEid === null || rawEid === undefined || rawEid === ""
+          ? null
+          : Number.isInteger(Number(rawEid)) && Number(rawEid) > 0
+            ? Number(rawEid)
+            : null;
+      return {
+        ce_exam_id: eid,
+        permission_level:
+          lvl === "full_access" || lvl === "exam_manager" || lvl === "questions_only" ? lvl : "questions_only",
+      };
+    });
+
+  const rawRegSubjs = Array.isArray(p.registered_subjects) ? p.registered_subjects : [];
+  const registeredSubjects = rawRegSubjs
+    .slice(0, 40)
+    .map((s) =>
+      typeof s === "string"
+        ? s.trim().slice(0, 60)
+        : s && typeof s === "object"
+          ? String((s as Record<string, unknown>).name || "").trim().slice(0, 60)
+          : ""
+    )
+    .filter(Boolean);
+
+  const rawExams = Array.isArray(p.accessible_exams) ? p.accessible_exams : [];
+  const accessibleExams = rawExams
+    .slice(0, 15)
+    .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+    .map((e) => ({
+      id: Number.isInteger(Number(e.id)) && Number(e.id) > 0 ? Number(e.id) : null,
+      name: String(e.name || "").trim().slice(0, 80),
+      class_name: String(e.class_name || e.class || "").trim().slice(0, 40),
+      active: Boolean(e.active),
+      access_role: String(e.access_role || "").trim().slice(0, 24),
+    }));
+
+  const rawCeExams = Array.isArray(p.accessible_ce_exams) ? p.accessible_ce_exams : [];
+  const accessibleCeExams = rawCeExams
+    .slice(0, 15)
+    .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === "object"))
+    .map((c) => ({
+      id: Number.isInteger(Number(c.id)) && Number(c.id) > 0 ? Number(c.id) : null,
+      name: String(c.name || "").trim().slice(0, 80),
+      target_class: String(c.target_class || c.class_name || "").trim().slice(0, 40),
+      active: Boolean(c.active),
+    }));
+
+  const rawRegMode = String(p.teacher_student_registration_mode || "disabled").trim().toLowerCase();
+  const regMode =
+    rawRegMode === "pending_approval" || rawRegMode === "direct_approve" ? rawRegMode : "disabled";
+
   return {
     role: String(p.role || "").toLowerCase() === "admin" ? "admin" : "teacher",
     display_name: String(p.display_name || "").trim().slice(0, 80),
@@ -297,13 +356,20 @@ export function sanitizeRelayedActorProfile(raw: unknown): Record<string, unknow
     current_term: String(p.current_term || "").trim().slice(0, 40),
     academic_session: String(p.academic_session || p.current_session || "").trim().slice(0, 40),
     assigned_classes: strList(p.assigned_classes, 16),
+    is_form_teacher: Boolean(p.is_form_teacher ?? String(p.form_class || "").trim()),
     form_class: String(p.form_class || "").trim().slice(0, 40),
     subjects: strList(p.subjects, 16),
+    registered_subjects: registeredSubjects,
+    teacher_student_registration_mode: regMode,
+    can_register_students: Boolean(p.can_register_students ?? regMode !== "disabled"),
+    ce_grants: ceGrants,
     exam_count: Math.max(0, Math.min(10000, Number(p.exam_count || 0) || 0)),
     active_exam_count: Math.max(0, Math.min(10000, Number(p.active_exam_count || 0) || 0)),
     pending_approvals_count: Math.max(
       0,
       Math.min(10000, Number(p.pending_approvals_count ?? p.pending_approvals ?? 0) || 0)
     ),
+    accessible_exams: accessibleExams,
+    accessible_ce_exams: accessibleCeExams,
   };
 }

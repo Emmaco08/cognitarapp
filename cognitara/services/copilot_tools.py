@@ -272,34 +272,54 @@ def get_teacher_assigned_classes(conn: sqlite3.Connection, teacher_id: int) -> L
     return seen
 
 
-def can_actor_access_exam(conn: sqlite3.Connection, actor: ActorContext, exam_row: Dict[str, Any]) -> bool:
+def can_actor_access_exam(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    exam_row: Dict[str, Any],
+    *,
+    min_role: str = "editor",
+) -> bool:
     """
-    Exact RBAC policy from spec Section 6.3:
+    Centralized RBAC policy (v2.21.0):
       - Admin: always True.
-      - Teacher: exam.teacher_id == teacher_id OR (exam.teacher_id IS NULL AND exam.class IN assigned_classes).
-      - Another teacher's exam is strictly denied.
+      - Teacher: resolved via `teacher_exam_access` (owner, co_teacher, editor).
+        Unassigned exams (`teacher_id IS NULL`) return False for teachers.
+      - `min_role` enforces collaborator tier boundaries (`editor` < `co_teacher` < `owner`).
     """
     if actor.role == "admin":
         return True
     if actor.role != "teacher":
         return False
+    from cognitara.security.permissions import has_exam_role, teacher_exam_access
+
+    eid = exam_row.get("id")
+    if eid is not None:
+        try:
+            role_found = teacher_exam_access(conn, int(actor.user_id), int(eid))
+            return has_exam_role(role_found, min_role)
+        except Exception:
+            pass
     tid = exam_row.get("teacher_id")
     if tid is not None:
         try:
-            return int(tid) == int(actor.user_id)
+            if int(tid) == int(actor.user_id):
+                return has_exam_role("owner", min_role)
         except Exception:
             return False
-    assigned = {c.lower() for c in get_teacher_assigned_classes(conn, actor.user_id)}
-    exam_cls = str(exam_row.get("class") or "").strip().lower()
-    return bool(exam_cls and exam_cls in assigned)
+    return False
 
 
-def _get_accessible_exams(conn: sqlite3.Connection, actor: ActorContext) -> List[Dict[str, Any]]:
+def _get_accessible_exams(
+    conn: sqlite3.Connection,
+    actor: ActorContext,
+    *,
+    min_role: str = "editor",
+) -> List[Dict[str, Any]]:
     rows = conn.execute("SELECT * FROM exams ORDER BY id DESC").fetchall()
     out: List[Dict[str, Any]] = []
     for r in rows:
         d = dict(r)
-        if can_actor_access_exam(conn, actor, d):
+        if can_actor_access_exam(conn, actor, d, min_role=min_role):
             out.append(d)
     return out
 
@@ -309,6 +329,8 @@ def _resolve_exam_for_actor(
     actor: ActorContext,
     exam_id: Any = None,
     exam_name: Any = None,
+    *,
+    min_role: str = "editor",
 ) -> Dict[str, Any]:
     if exam_id is not None and str(exam_id).strip() != "":
         try:
@@ -319,13 +341,21 @@ def _resolve_exam_for_actor(
         if not row:
             raise ValueError(f"Exam #{eid} was not found.")
         d = dict(row)
-        if not can_actor_access_exam(conn, actor, d):
+        if not can_actor_access_exam(conn, actor, d, min_role=min_role):
+            if actor.role == "teacher" and can_actor_access_exam(conn, actor, d, min_role="editor"):
+                raise PermissionError(
+                    f"This action requires '{min_role}' or primary owner access on '{d.get('name') or f'Exam #{eid}'}'."
+                )
             raise PermissionError("You do not have permission to access this exam.")
         return d
 
     query = str(exam_name or "").strip().lower()
-    accessible = _get_accessible_exams(conn, actor)
+    accessible = _get_accessible_exams(conn, actor, min_role=min_role)
     if not accessible:
+        if actor.role == "teacher" and min_role != "editor" and query:
+            editor_accessible = _get_accessible_exams(conn, actor, min_role="editor")
+            if any(query in str(e.get("name") or "").lower() for e in editor_accessible):
+                raise PermissionError(f"This action requires '{min_role}' or primary owner access on that exam.")
         raise ValueError("No accessible exams found.")
     if not query:
         return accessible[0]
@@ -341,13 +371,13 @@ def _resolve_exam_for_actor(
     if partial:
         return partial[0]
 
-    # Check if an inaccessible exam matches to give a clean permission denial instead of silent miss
+    # Check if an inaccessible or lower-privilege exam matches to give a clean permission denial instead of silent miss
     if actor.role == "teacher":
         other = conn.execute(
             "SELECT * FROM exams WHERE LOWER(name) LIKE ? LIMIT 1",
             (f"%{query}%",),
         ).fetchone()
-        if other and not can_actor_access_exam(conn, actor, dict(other)):
+        if other and not can_actor_access_exam(conn, actor, dict(other), min_role=min_role):
             raise PermissionError("You do not have permission to access that exam.")
     raise ValueError(f"No accessible exam matching '{exam_name}' was found.")
 
@@ -373,7 +403,7 @@ def _get_accessible_students(conn: sqlite3.Connection, actor: ActorContext) -> L
 
 
 # ---------------------------------------------------------------------------
-# 13 Read Tools
+# Read Tools
 # ---------------------------------------------------------------------------
 
 def run_read_tool(
@@ -387,7 +417,15 @@ def run_read_tool(
     if not meta:
         raise ValueError(f"Unknown read tool: {tool_name}")
     if actor.role not in meta["roles"]:
-        raise PermissionError(f"Tool '{tool_name}' requires admin access.")
+        from cognitara.security.permissions import get_teacher_ce_grants
+        from cognitara.services.copilot_schemas import ce_grants_allow_tool
+
+        ce_allowed = False
+        if actor.role == "teacher":
+            grants = get_teacher_ce_grants(conn, int(actor.user_id))
+            ce_allowed = ce_grants_allow_tool(grants, tool_name, is_write=False)
+        if not ce_allowed:
+            raise PermissionError(f"Tool '{tool_name}' requires admin access.")
 
     params = args or {}
 
@@ -602,7 +640,7 @@ def _tool_list_exams(conn: sqlite3.Connection, actor: ActorContext, params: Dict
 
 
 def _tool_exam_results_summary(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
-    exam = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"))
+    exam = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"), min_role="co_teacher")
     eid = int(exam["id"])
     rows = conn.execute(
         """
@@ -658,7 +696,7 @@ def _tool_exam_results_summary(conn: sqlite3.Connection, actor: ActorContext, pa
 
 
 def _tool_exam_item_difficulty(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
-    exam = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"))
+    exam = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"), min_role="co_teacher")
     eid = int(exam["id"])
     order = str(params.get("order") or "hardest").strip().lower()
 
@@ -1034,10 +1072,10 @@ def _tool_warning_logs(conn: sqlite3.Connection, actor: ActorContext, params: Di
     if not _table_exists(conn, "warning_logs"):
         return {"warnings": [], "count": 0}
     limit = max(1, min(30, int(params.get("limit") or 20)))
-    accessible_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor)}
+    accessible_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor, min_role="co_teacher")}
     exam_filter = params.get("exam_id")
     if exam_filter is not None and str(exam_filter).strip() != "":
-        exam = _resolve_exam_for_actor(conn, actor, exam_id=exam_filter)
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=exam_filter, min_role="co_teacher")
         accessible_ids = {int(exam["id"])}
     student_q = str(params.get("student_name") or "").strip().lower()
 
@@ -1092,9 +1130,9 @@ def _tool_audit_logs(conn: sqlite3.Connection, params: Dict[str, Any]) -> Dict[s
 def _tool_live_attempts(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
     if not _table_exists(conn, "scores"):
         return {"live_attempts": [], "count": 0, "scope": "school" if actor.role == "admin" else "teacher"}
-    accessible_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor)}
+    accessible_ids = {int(e["id"]) for e in _get_accessible_exams(conn, actor, min_role="co_teacher")}
     if params.get("exam_id") is not None and str(params.get("exam_id")).strip() != "" or params.get("exam_name"):
-        exam = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"), min_role="co_teacher")
         accessible_ids = {int(exam["id"])}
     paused_only = _parse_bool(params.get("paused_only"), False)
     resume_only = _parse_bool(params.get("resume_requested_only"), False)
@@ -1146,7 +1184,7 @@ def _tool_live_attempts(conn: sqlite3.Connection, actor: ActorContext, params: D
 
 
 # ---------------------------------------------------------------------------
-# Confirmed Write Actions + Atomic Undo (32 Actions)
+# Confirmed Write Actions + Atomic Undo
 # ---------------------------------------------------------------------------
 
 def execute_write_action(
@@ -1162,11 +1200,19 @@ def execute_write_action(
     if not meta:
         raise ValueError(f"Unsupported action: {action_type}")
     if actor.role not in meta["roles"]:
-        if "teacher" in meta["roles"] and "admin" not in meta["roles"]:
-            raise PermissionError(
-                f"Action '{action_type}' is for Subject Teachers on regular class exams. Administrators author Common Entrance exams."
-            )
-        raise PermissionError(f"Action '{action_type}' requires admin permissions.")
+        ce_allowed = False
+        if actor.role == "teacher":
+            from cognitara.security.permissions import get_teacher_ce_grants
+            from cognitara.services.copilot_schemas import ce_grants_allow_tool
+
+            grants = get_teacher_ce_grants(conn, int(actor.user_id))
+            ce_allowed = ce_grants_allow_tool(grants, action_type, is_write=True)
+        if not ce_allowed:
+            if "teacher" in meta["roles"] and "admin" not in meta["roles"]:
+                raise PermissionError(
+                    f"Action '{action_type}' is for Subject Teachers on regular class exams. Administrators author Common Entrance exams."
+                )
+            raise PermissionError(f"Action '{action_type}' requires admin permissions.")
 
     p = params or {}
     up = undo_payload or {}
@@ -1222,13 +1268,13 @@ def _exec_toggle_exam_active(
     if undo:
         eid = _require_int(up.get("exam_id"), "exam_id")
         prev_active = 1 if _parse_bool(up.get("prev_active"), False) else 0
-        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid, min_role="co_teacher")
         conn.execute("UPDATE exams SET active = ? WHERE id = ?", (prev_active, eid))
         _write_audit(conn, actor, f"Undid exam status change on '{exam['name']}' (active={prev_active})")
         conn.commit()
         return {"ok": True, "message": f"Restored '{exam['name']}' to {'active' if prev_active else 'inactive'}.", "refresh_hint": "exams"}
 
-    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"), min_role="co_teacher")
     eid = int(exam["id"])
     prev_active = int(exam.get("active") or 0)
     target = 1 if _parse_bool(p.get("active"), not bool(prev_active)) else 0
@@ -1330,7 +1376,7 @@ def _exec_toggle_result_release(
     if undo:
         eid = _require_int(up.get("exam_id"), "exam_id")
         prev_rel = 1 if _parse_bool(up.get("prev_released"), False) else 0
-        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid, min_role="co_teacher")
         conn.execute("UPDATE exams SET results_released = ? WHERE id = ?", (prev_rel, eid))
         if "results_released" in _table_columns(conn, "scores"):
             conn.execute("UPDATE scores SET results_released = ? WHERE exam_id = ? AND submitted = 1", (prev_rel, eid))
@@ -1338,7 +1384,7 @@ def _exec_toggle_result_release(
         conn.commit()
         return {"ok": True, "message": f"Restored result visibility for '{exam['name']}'.", "refresh_hint": "results"}
 
-    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"), min_role="co_teacher")
     eid = int(exam["id"])
     prev_rel = int(exam.get("results_released") if exam.get("results_released") is not None else 1)
     target = 1 if _parse_bool(p.get("released"), not bool(prev_rel)) else 0
@@ -1355,6 +1401,54 @@ def _exec_toggle_result_release(
     }
 
 
+def _resolve_copilot_subject(
+    conn: sqlite3.Connection,
+    raw_subject: Any,
+    *,
+    subject_id: Any = None,
+    allow_archived_id: Optional[int] = None,
+    fallback_general: bool = True,
+) -> tuple[str, Optional[int]]:
+    """Enforce the school Subject Catalog when `subjects` has active courses."""
+    if not _table_exists(conn, "subjects"):
+        return (str(raw_subject or "General").strip()[:60] or "General"), None
+    from cognitara.services.subject_service import list_subjects, resolve_registered_subject
+
+    active_subjects = list_subjects(conn, include_inactive=False)
+    if not active_subjects:
+        return (str(raw_subject or "General").strip()[:60] or "General"), None
+
+    raw_clean = str(raw_subject or "").strip()
+    sid_int = None
+    if subject_id is not None and str(subject_id).strip() != "":
+        try:
+            sid_int = int(subject_id)
+        except Exception:
+            sid_int = None
+
+    if not raw_clean and sid_int is None:
+        if fallback_general:
+            gen = resolve_registered_subject(conn, "General")
+            if gen:
+                return str(gen["name"]), int(gen["id"])
+        sample = ", ".join(s["name"] for s in active_subjects[:12])
+        raise ValueError(f"Choose a registered subject from the school Subject Catalog: {sample}.")
+
+    resolved = resolve_registered_subject(
+        conn,
+        raw_clean,
+        subject_id=sid_int,
+        allow_archived_id=allow_archived_id,
+    )
+    if not resolved:
+        sample = ", ".join(s["name"] for s in active_subjects[:12])
+        raise ValueError(
+            f"'{raw_clean or sid_int}' is not a registered subject in the school Subject Catalog. "
+            f"Choose one of: {sample}."
+        )
+    return str(resolved["name"]), int(resolved["id"])
+
+
 def _exec_create_exam(
     conn: sqlite3.Connection,
     actor: ActorContext,
@@ -1366,7 +1460,7 @@ def _exec_create_exam(
 ) -> Dict[str, Any]:
     if undo:
         eid = _require_int(up.get("exam_id"), "exam_id")
-        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid, min_role="owner")
         if actor.role == "teacher":
             owner_tid = exam.get("teacher_id")
             if owner_tid is None or int(owner_tid) != int(actor.user_id):
@@ -1393,7 +1487,12 @@ def _exec_create_exam(
         if class_name.lower() not in assigned:
             raise PermissionError(f"You are not assigned to create exams for '{class_name}'.")
     duration = max(5, min(360, _require_int(p.get("duration") if p.get("duration") is not None else 30, "duration")))
-    subject_tag = str(p.get("subject_tag") or "General").strip()[:60] or "General"
+    subject_tag, subject_id = _resolve_copilot_subject(
+        conn,
+        p.get("subject_tag") or p.get("subject"),
+        subject_id=p.get("subject_id"),
+        fallback_general=True,
+    )
     spec = str(p.get("specialisation") or "General").strip()[:60] or "General"
     calc = str(p.get("calculator_type") or "none").strip().lower()
     if calc not in ("none", "simple", "advanced"):
@@ -1401,13 +1500,32 @@ def _exec_create_exam(
     max_warn = max(1, min(20, _require_int(p.get("max_warnings") if p.get("max_warnings") is not None else 5, "max_warnings")))
     teacher_id = actor.user_id if actor.role == "teacher" else (_require_int(p["teacher_id"], "teacher_id") if p.get("teacher_id") else None)
 
-    cur = conn.execute(
-        """
-        INSERT INTO exams (name, class, duration, active, teacher_id, calculator_type, max_warnings, subject_tag, specialisation_tag)
-        VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
-        """,
-        (name, class_name, duration, teacher_id, calc, max_warn, subject_tag, spec),
-    )
+    e_cols = _table_columns(conn, "exams")
+    cols = ["name", "class", "duration", "active", "teacher_id", "calculator_type", "max_warnings", "subject_tag"]
+    vals: List[Any] = [name, class_name, duration, 0, teacher_id, calc, max_warn, subject_tag]
+    if "specialisation_tag" in e_cols:
+        cols.append("specialisation_tag")
+        vals.append(spec)
+    elif "specialisation" in e_cols:
+        cols.append("specialisation")
+        vals.append(spec)
+    if "subject_id" in e_cols and subject_id is not None:
+        cols.append("subject_id")
+        vals.append(subject_id)
+    if "difficulty_balance_mode" in e_cols and p.get("difficulty_balance_mode") is not None:
+        from cognitara.services.question_balancer import normalize_balance_mode, normalize_mix
+
+        bmode = normalize_balance_mode(p.get("difficulty_balance_mode"))
+        me, mm, mh = normalize_mix(
+            p.get("difficulty_mix_easy", 30),
+            p.get("difficulty_mix_medium", 50),
+            p.get("difficulty_mix_hard", 20),
+        )
+        cols.extend(["difficulty_balance_mode", "difficulty_mix_easy", "difficulty_mix_medium", "difficulty_mix_hard"])
+        vals.extend([bmode, me, mm, mh])
+
+    ph = ",".join("?" for _ in cols)
+    cur = conn.execute(f"INSERT INTO exams ({', '.join(cols)}) VALUES ({ph})", vals)
     eid = int(cur.lastrowid)
     sec_cur = conn.execute(
         "INSERT INTO exam_sections (exam_id, section_name, section_order, active) VALUES (?, 'Section A', 1, 1)",
@@ -1420,9 +1538,11 @@ def _exec_create_exam(
     href = f"/admin/exams-management" if actor.role == "admin" else f"/teacher/exam_section/{sec_id}/questions"
     return {
         "ok": True,
-        "message": f"Created '{name}' ({class_name}, {duration} min) with Section A.",
+        "message": f"Created '{name}' ({class_name}, {subject_tag}, {duration} min) with Section A.",
         "exam_id": eid,
         "section_id": sec_id,
+        "subject_tag": subject_tag,
+        "subject_id": subject_id,
         "created_exam_id": eid,
         "created_exam_name": name,
         "created_section_id": sec_id,
@@ -1449,7 +1569,7 @@ def _exec_pause_or_resume_attempt(
             row = conn.execute("SELECT id, exam_id FROM scores WHERE id = ?", (att_id,)).fetchone()
             if not row:
                 continue
-            _resolve_exam_for_actor(conn, actor, exam_id=int(row["exam_id"]))
+            _resolve_exam_for_actor(conn, actor, exam_id=int(row["exam_id"]), min_role="co_teacher")
             verified.append((prev_paused, att_id))
         for prev_paused, att_id in verified:
             conn.execute(
@@ -1460,7 +1580,7 @@ def _exec_pause_or_resume_attempt(
         conn.commit()
         return {"ok": True, "message": f"Restored pause state on {len(verified)} attempt(s).", "refresh_hint": "support"}
 
-    pause_flag = 1 if str(p.get("mode") or "pause").strip().lower() == "pause" else 0
+    pause_flag = 1 if str(p.get("mode") or p.get("action") or "pause").strip().lower() == "pause" else 0
     attempt_id = p.get("attempt_id")
     targets = []
     if attempt_id is not None and str(attempt_id).strip() != "":
@@ -1468,10 +1588,10 @@ def _exec_pause_or_resume_attempt(
         row = conn.execute("SELECT id, exam_id, is_paused FROM scores WHERE id = ? AND submitted = 0", (att_int,)).fetchone()
         if not row:
             raise ValueError("Live attempt not found.")
-        _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"])
+        _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"], min_role="co_teacher")
         targets = [dict(row)]
     else:
-        exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+        exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"), min_role="co_teacher")
         rows = conn.execute(
             "SELECT id, exam_id, is_paused FROM scores WHERE exam_id = ? AND submitted = 0 AND status = 'in_progress'",
             (int(exam["id"]),),
@@ -1529,27 +1649,52 @@ def _exec_approve_pending_students(conn: sqlite3.Connection, actor: ActorContext
             continue
         selected.append(d)
 
+    s_cols = _table_columns(conn, "students")
+    has_prov = {"registered_by_role", "registered_by_teacher_id", "registered_by_name"}.issubset(s_cols)
     approved = 0
     for d in selected:
-        existing = conn.execute("SELECT id FROM students WHERE username = ?", (d["username"],)).fetchone()
+        existing = conn.execute("SELECT id FROM students WHERE LOWER(username) = LOWER(?)", (d["username"],)).fetchone()
         if existing:
             conn.execute("UPDATE students SET status = 'approved', approved_at = CURRENT_TIMESTAMP WHERE id = ?", (existing[0],))
         else:
-            conn.execute(
-                """
-                INSERT INTO students (username, password, class, photo, status, approved_at, email, full_name, specialisation)
-                VALUES (?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP, ?, ?, ?)
-                """,
-                (
-                    d["username"],
-                    d["password"],
-                    d.get("class") or "",
-                    d.get("photo") or "default.png",
-                    d.get("email") or "",
-                    d.get("full_name") or d["username"],
-                    d.get("specialisation") or "General",
-                ),
-            )
+            if has_prov:
+                conn.execute(
+                    """
+                    INSERT INTO students (
+                        username, password, class, photo, status, approved_at, email, full_name, specialisation,
+                        registered_by_role, registered_by_teacher_id, registered_by_name
+                    )
+                    VALUES (?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        d["username"],
+                        d["password"],
+                        d.get("class") or "",
+                        d.get("photo") or "default.png",
+                        d.get("email") or "",
+                        d.get("full_name") or d["username"],
+                        d.get("specialisation") or "General",
+                        d.get("registered_by_role") or "self",
+                        d.get("registered_by_teacher_id"),
+                        d.get("registered_by_name") or "",
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO students (username, password, class, photo, status, approved_at, email, full_name, specialisation)
+                    VALUES (?, ?, ?, ?, 'approved', CURRENT_TIMESTAMP, ?, ?, ?)
+                    """,
+                    (
+                        d["username"],
+                        d["password"],
+                        d.get("class") or "",
+                        d.get("photo") or "default.png",
+                        d.get("email") or "",
+                        d.get("full_name") or d["username"],
+                        d.get("specialisation") or "General",
+                    ),
+                )
         conn.execute("DELETE FROM pending_registrations WHERE id = ?", (d["id"],))
         approved += 1
 
@@ -1819,6 +1964,41 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
     pending_cnt = 0
     accessible_ce_exams: List[Dict[str, Any]] = []
     ce_pending_admissions_cnt = 0
+    ce_grants: List[Dict[str, Any]] = []
+    teacher_student_reg_mode = "disabled"
+    if _table_exists(conn, "school_settings"):
+        try:
+            from cognitara.services.teacher_enrollment import get_teacher_student_reg_mode
+
+            teacher_student_reg_mode = get_teacher_student_reg_mode(conn)
+        except Exception:
+            teacher_student_reg_mode = "disabled"
+
+    registered_subjects: List[Dict[str, Any]] = []
+    if _table_exists(conn, "subjects"):
+        try:
+            from cognitara.services.subject_service import list_subjects
+
+            registered_subjects = [
+                {
+                    "id": s["id"],
+                    "name": s["name"],
+                    "code": s["code"],
+                    "department": s["department"],
+                }
+                for s in list_subjects(conn, include_inactive=False)[:60]
+            ]
+        except Exception:
+            registered_subjects = []
+
+    if actor.role == "teacher":
+        try:
+            from cognitara.security.permissions import get_teacher_ce_grants
+
+            ce_grants = get_teacher_ce_grants(conn, int(actor.user_id))
+        except Exception:
+            ce_grants = []
+
     if actor.role == "admin":
         if _table_exists(conn, "pending_registrations"):
             pending_cnt += int(
@@ -1870,6 +2050,30 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
                 ).fetchone()[0]
                 or 0
             )
+    elif actor.role == "teacher" and ce_grants and _table_exists(conn, "ce_exams"):
+        has_global = any(g.get("ce_exam_id") is None for g in ce_grants)
+        allowed_cids = {int(g["ce_exam_id"]) for g in ce_grants if g.get("ce_exam_id") is not None}
+        ce_rows = conn.execute(
+            "SELECT id, name, target_class, duration, passing_score, active FROM ce_exams ORDER BY active DESC, id DESC LIMIT 40"
+        ).fetchall()
+        for cr in ce_rows:
+            cid = int(cr["id"])
+            if not has_global and cid not in allowed_cids:
+                continue
+            accessible_ce_exams.append(
+                {
+                    "id": cid,
+                    "name": str(cr["name"] or f"Entrance Exam #{cid}"),
+                    "target_class": str(cr["target_class"] or ""),
+                    "class_name": str(cr["target_class"] or ""),
+                    "subject_tag": "Common Entrance",
+                    "duration": int(cr["duration"] or 60),
+                    "passing_score": int(cr["passing_score"] or 50),
+                    "active": bool(cr["active"]),
+                    "owned_by_actor": False,
+                    "sections": [],
+                }
+            )
 
     is_form_teacher = bool(form_class) if actor.role == "teacher" else False
     return {
@@ -1883,11 +2087,15 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
         "form_class": form_class,
         "is_form_teacher": is_form_teacher,
         "can_promote_students": actor.role == "admin" or is_form_teacher,
+        "teacher_student_registration_mode": teacher_student_reg_mode,
+        "can_register_students": actor.role == "admin" or teacher_student_reg_mode != "disabled",
         "subjects": subjects[:12],
+        "registered_subjects": registered_subjects,
         "exam_count": len(exams),
         "active_exam_count": active_count,
         "pending_approvals_count": pending_cnt if actor.role == "admin" else 0,
         "accessible_exams": accessible_exams,
+        "ce_grants": ce_grants,
         "ce_exam_count": len(accessible_ce_exams),
         "ce_pending_admissions_count": ce_pending_admissions_cnt,
         "accessible_ce_exams": accessible_ce_exams,
@@ -1957,9 +2165,25 @@ def _exec_update_exam_settings(
         if "subject_tag" in e_cols and "prev_subject_tag" in up:
             sets.append("subject_tag = ?")
             vals.append(str(up.get("prev_subject_tag") or "General")[:60])
+        if "subject_id" in e_cols and "prev_subject_id" in up:
+            sets.append("subject_id = ?")
+            vals.append(up.get("prev_subject_id"))
         if "specialisation" in e_cols and "prev_specialisation" in up:
             sets.append("specialisation = ?")
             vals.append(str(up.get("prev_specialisation") or "General")[:60])
+        if "difficulty_balance_mode" in e_cols and "prev_difficulty_balance_mode" in up:
+            sets.extend([
+                "difficulty_balance_mode = ?",
+                "difficulty_mix_easy = ?",
+                "difficulty_mix_medium = ?",
+                "difficulty_mix_hard = ?",
+            ])
+            vals.extend([
+                str(up.get("prev_difficulty_balance_mode") or "balanced_auto"),
+                int(up.get("prev_difficulty_mix_easy", 30)),
+                int(up.get("prev_difficulty_mix_medium", 50)),
+                int(up.get("prev_difficulty_mix_hard", 20)),
+            ])
         vals.append(eid)
         conn.execute(f"UPDATE exams SET {', '.join(sets)} WHERE id = ?", vals)
         _write_audit(conn, actor, f"Restored settings on exam '{prev_name}' (#{eid})")
@@ -1973,7 +2197,12 @@ def _exec_update_exam_settings(
     prev_calc = str(exam.get("calculator_type") or "none").lower()
     prev_warn = int(exam.get("max_warnings") or 5)
     prev_subj = str(exam.get("subject_tag") or "General")
+    prev_subj_id = exam.get("subject_id")
     prev_spec = str(exam.get("specialisation") or "General")
+    prev_bmode = str(exam.get("difficulty_balance_mode") or "balanced_auto")
+    prev_me = int(exam.get("difficulty_mix_easy") if exam.get("difficulty_mix_easy") is not None else 30)
+    prev_mm = int(exam.get("difficulty_mix_medium") if exam.get("difficulty_mix_medium") is not None else 50)
+    prev_mh = int(exam.get("difficulty_mix_hard") if exam.get("difficulty_mix_hard") is not None else 20)
 
     next_name = str(p.get("name") or prev_name).strip()[:140] or prev_name
     next_dur = max(5, min(360, _require_int(p["duration"], "duration"))) if p.get("duration") is not None else prev_dur
@@ -1985,7 +2214,18 @@ def _exec_update_exam_settings(
     if next_calc not in ("none", "simple", "advanced"):
         next_calc = prev_calc
     next_warn = max(1, min(20, _require_int(p["max_warnings"], "max_warnings"))) if p.get("max_warnings") is not None else prev_warn
-    next_subj = str(p.get("subject_tag") or prev_subj).strip()[:60] or prev_subj
+
+    if p.get("subject_tag") is not None or p.get("subject") is not None or p.get("subject_id") is not None:
+        next_subj, next_subj_id = _resolve_copilot_subject(
+            conn,
+            p.get("subject_tag") if p.get("subject_tag") is not None else p.get("subject"),
+            subject_id=p.get("subject_id"),
+            allow_archived_id=int(prev_subj_id) if prev_subj_id is not None else None,
+            fallback_general=False,
+        )
+    else:
+        next_subj, next_subj_id = prev_subj, prev_subj_id
+
     next_spec = str(p.get("specialisation") or prev_spec).strip()[:60] or prev_spec
 
     sets = ["name = ?", "duration = ?", "calculator_type = ?", "max_warnings = ?"]
@@ -1993,16 +2233,39 @@ def _exec_update_exam_settings(
     if "subject_tag" in e_cols:
         sets.append("subject_tag = ?")
         vals.append(next_subj)
+    if "subject_id" in e_cols:
+        sets.append("subject_id = ?")
+        vals.append(next_subj_id)
     if "specialisation" in e_cols:
         sets.append("specialisation = ?")
         vals.append(next_spec)
+
+    if "difficulty_balance_mode" in e_cols and any(
+        k in p for k in ("difficulty_balance_mode", "difficulty_mix_easy", "difficulty_mix_medium", "difficulty_mix_hard")
+    ):
+        from cognitara.services.question_balancer import normalize_balance_mode, normalize_mix
+
+        next_bmode = normalize_balance_mode(p.get("difficulty_balance_mode") or prev_bmode)
+        next_me, next_mm, next_mh = normalize_mix(
+            p.get("difficulty_mix_easy", prev_me),
+            p.get("difficulty_mix_medium", prev_mm),
+            p.get("difficulty_mix_hard", prev_mh),
+        )
+        sets.extend([
+            "difficulty_balance_mode = ?",
+            "difficulty_mix_easy = ?",
+            "difficulty_mix_medium = ?",
+            "difficulty_mix_hard = ?",
+        ])
+        vals.extend([next_bmode, next_me, next_mm, next_mh])
+
     vals.append(eid)
     conn.execute(f"UPDATE exams SET {', '.join(sets)} WHERE id = ?", vals)
     _write_audit(conn, actor, f"Updated settings on exam '{next_name}' (#{eid}): {next_dur}m, calc={next_calc}, warn={next_warn}")
     conn.commit()
     return {
         "ok": True,
-        "message": f"Updated '{next_name}': {next_dur} min, calculator {next_calc}, max warnings {next_warn}.",
+        "message": f"Updated '{next_name}': {next_dur} min, subject {next_subj}, calculator {next_calc}, max warnings {next_warn}.",
         "undo_payload": {
             "exam_id": eid,
             "prev_name": prev_name,
@@ -2010,7 +2273,12 @@ def _exec_update_exam_settings(
             "prev_calculator_type": prev_calc,
             "prev_max_warnings": prev_warn,
             "prev_subject_tag": prev_subj,
+            "prev_subject_id": prev_subj_id,
             "prev_specialisation": prev_spec,
+            "prev_difficulty_balance_mode": prev_bmode,
+            "prev_difficulty_mix_easy": prev_me,
+            "prev_difficulty_mix_medium": prev_mm,
+            "prev_difficulty_mix_hard": prev_mh,
         },
         "refresh_hint": "exams",
     }
@@ -2025,6 +2293,7 @@ def _exec_insert_questions_to_exam(
 ) -> Dict[str, Any]:
     from cognitara.services.copilot_uploads import validate_data_url_image
     from cognitara.services.document_parser import resolve_answer_letter
+    from cognitara.services.question_balancer import normalize_difficulty
 
     if undo:
         raw_ids = up.get("inserted_ids") if isinstance(up.get("inserted_ids"), list) else []
@@ -2109,6 +2378,7 @@ def _exec_insert_questions_to_exam(
         ans_val = ans_map.get(letter, o1)
         exp = str(item.get("explanation") or "").strip()[:2000]
         sec_hint = str(item.get("section") or item.get("section_name") or "").strip()[:100]
+        diff = normalize_difficulty(item.get("difficulty"))
         raw_img = str(item.get("image_data") or "").strip()
         img = ""
         if raw_img:
@@ -2129,6 +2399,7 @@ def _exec_insert_questions_to_exam(
                 "explanation": exp,
                 "image_data": img,
                 "section": sec_hint,
+                "difficulty": diff,
             }
         )
 
@@ -2236,6 +2507,7 @@ def _exec_insert_questions_to_exam(
         has_sec = "section_id" in q_cols
         has_img = "image_data" in q_cols
         has_grp = "group_id" in q_cols
+        has_diff = "difficulty" in q_cols
 
         inserted_ids: List[int] = []
         for item in prepared_qs:
@@ -2278,6 +2550,9 @@ def _exec_insert_questions_to_exam(
             if has_img:
                 cols.append("image_data")
                 vals.append(item["image_data"])
+            if has_diff:
+                cols.append("difficulty")
+                vals.append(item["difficulty"])
             ph = ",".join("?" for _ in cols)
             cur = conn.execute(f"INSERT INTO questions ({', '.join(cols)}) VALUES ({ph})", vals)
             inserted_ids.append(int(cur.lastrowid))

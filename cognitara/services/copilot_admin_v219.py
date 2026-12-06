@@ -34,6 +34,10 @@ ADMIN_V219_READ_TOOLS: Set[str] = {
     "list_admins",
     "list_exam_attempts",
     "get_db_and_cloud_health",
+    "list_ce_teacher_access",
+    "list_exam_collaborators",
+    "list_school_subjects",
+    "get_usage_insights_report",
 }
 
 ADMIN_V219_WRITE_ACTIONS: Set[str] = {
@@ -63,6 +67,11 @@ ADMIN_V219_WRITE_ACTIONS: Set[str] = {
     "apply_class_preset",
     "bulk_deactivate_or_reactivate_exams",
     "optimize_database",
+    "grant_ce_teacher_access",
+    "revoke_ce_teacher_access",
+    "set_teacher_student_registration_mode",
+    "manage_exam_collaborators",
+    "manage_school_subjects",
 }
 
 CLASS_PRESETS: Dict[str, Tuple[str, List[str]]] = {
@@ -71,6 +80,101 @@ CLASS_PRESETS: Dict[str, Tuple[str, List[str]]] = {
     "british_igcse": ("Secondary", ["Year 7", "Year 8", "Year 9", "Year 10", "Year 11", "Year 12"]),
     "american_k12": ("High School", ["Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"]),
 }
+
+
+def _require_ce_actor_permission(
+    conn: sqlite3.Connection,
+    actor: Any,
+    min_tier: str,
+    ce_exam_id: Optional[int] = None,
+    *,
+    require_global: bool = False,
+) -> None:
+    if getattr(actor, "role", "") == "admin":
+        return
+    if getattr(actor, "role", "") != "teacher":
+        raise PermissionError("Common Entrance access requires Administrator or delegated Teacher permissions.")
+    from cognitara.security.permissions import CE_TIER_RANK, get_teacher_ce_permission
+
+    needed = CE_TIER_RANK.get(str(min_tier).lower(), 99)
+    target_cid = None if require_global else (int(ce_exam_id) if ce_exam_id is not None else None)
+    lvl = get_teacher_ce_permission(conn, int(actor.user_id), ce_exam_id=target_cid)
+    if CE_TIER_RANK.get(str(lvl or "").lower(), 0) < needed:
+        scope_msg = "global Common Entrance" if require_global else (f"Common Entrance exam #{target_cid}" if target_cid else "Common Entrance")
+        raise PermissionError(
+            f"You do not have '{min_tier}' permission for {scope_msg}."
+        )
+
+
+def _enforce_teacher_ce_gate(
+    conn: sqlite3.Connection,
+    actor: Any,
+    name: str,
+    params: Dict[str, Any],
+    helpers: Dict[str, Any],
+    *,
+    is_write: bool,
+    undo: bool = False,
+    undo_payload: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Strictly enforce delegated CE teacher tier and single-exam isolation before executing any CE tool/action."""
+    if getattr(actor, "role", "") == "admin":
+        return
+    if getattr(actor, "role", "") != "teacher":
+        raise PermissionError(f"'{name}' requires School Administrator access.")
+
+    from cognitara.services.copilot_schemas import (
+        CE_TEACHER_READ_TOOL_TIERS,
+        CE_TEACHER_WRITE_ACTION_TIERS,
+    )
+
+    table = CE_TEACHER_WRITE_ACTION_TIERS if is_write else CE_TEACHER_READ_TOOL_TIERS
+    req = table.get(name)
+    if not req:
+        raise PermissionError(f"'{name}' requires School Administrator access.")
+
+    min_tier, require_global = req
+    if is_write and name == "insert_ce_questions" and not undo and (params.get("create_ce_exam") or params.get("create_exam")):
+        _require_ce_actor_permission(conn, actor, "full_access", ce_exam_id=None, require_global=True)
+        return
+
+    if require_global:
+        _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=None, require_global=True)
+        return
+
+    # Determine target ce_exam_id
+    cid: Optional[int] = None
+    up = undo_payload or {}
+    if undo and up.get("ce_exam_id") is not None:
+        cid = int(up["ce_exam_id"])
+    elif params.get("ce_exam_id") is not None and str(params.get("ce_exam_id")).strip() != "":
+        cid = int(params["ce_exam_id"])
+    elif params.get("exam_id") is not None and str(params.get("exam_id")).strip() != "":
+        cid = int(params["exam_id"])
+    elif params.get("ce_exam_name") or params.get("exam_name"):
+        ce = resolve_ce_exam(conn, helpers, None, params.get("ce_exam_name") or params.get("exam_name"), allow_default_first=False)
+        cid = int(ce["id"])
+    elif params.get("attempt_id") is not None and str(params.get("attempt_id")).strip() != "":
+        if helpers["table_exists"](conn, "ce_attempts"):
+            ar = conn.execute("SELECT exam_id FROM ce_attempts WHERE id = ?", (int(params["attempt_id"]),)).fetchone()
+            if ar and ar[0] is not None:
+                cid = int(ar[0])
+    elif not is_write and name == "list_ce_candidates":
+        # Checked & filtered per-exam inside list_ce_candidates if no explicit exam filter was passed
+        from cognitara.security.permissions import CE_TIER_RANK, get_teacher_ce_grants
+
+        needed = CE_TIER_RANK.get(min_tier, 99)
+        grants = get_teacher_ce_grants(conn, int(actor.user_id))
+        if not any(CE_TIER_RANK.get(str(g.get("permission_level") or ""), 0) >= needed for g in grants):
+            raise PermissionError(f"You do not have '{min_tier}' permission for Common Entrance candidates.")
+        return
+
+    if cid is None:
+        # No exam specified: require global grant at min_tier
+        _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=None, require_global=True)
+        return
+
+    _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=cid, require_global=False)
 
 
 def _slug_username(prefix: str, full_name: str) -> str:
@@ -390,7 +494,7 @@ def validate_admin_v219_staged_action(
     if action_type not in ADMIN_V219_WRITE_ACTIONS:
         return None
     if getattr(actor, "role", "") != "admin":
-        raise PermissionError(f"'{action_type}' requires School Administrator access.")
+        _enforce_teacher_ce_gate(conn, actor, action_type, dict(params or {}), helpers, is_write=True)
 
     p = dict(params or {})
     details: List[str] = []
@@ -629,11 +733,92 @@ def validate_admin_v219_staged_action(
         details.append("Action: Run non-destructive SQLite query planner & index optimization")
         return p, details
 
+    if action_type == "grant_ce_teacher_access":
+        tc = _resolve_teacher_row(conn, helpers, p.get("teacher_id"), p.get("teacher_name"), "teacher")
+        from cognitara.security.permissions import normalize_ce_permission_level
+
+        lvl = normalize_ce_permission_level(p.get("permission_level") or "questions_only")
+        p["teacher_id"] = int(tc["id"])
+        p["permission_level"] = lvl
+        scope_label = "Global (All Common Entrance Exams)"
+        if p.get("ce_exam_id") or p.get("ce_exam_name"):
+            ce = resolve_ce_exam(conn, helpers, p.get("ce_exam_id"), p.get("ce_exam_name"), allow_default_first=False)
+            p["ce_exam_id"] = int(ce["id"])
+            scope_label = str(ce["name"])
+        details.extend([
+            f"Teacher: {tc.get('full_name') or tc['username']}",
+            f"Permission Tier: {lvl}",
+            f"Scope: {scope_label}",
+        ])
+        return p, details
+
+    if action_type == "revoke_ce_teacher_access":
+        if p.get("permission_id"):
+            p["permission_id"] = require_int(p["permission_id"], "permission_id")
+            details.append(f"Revoke CE Grant #{p['permission_id']}")
+        else:
+            tc = _resolve_teacher_row(conn, helpers, p.get("teacher_id"), p.get("teacher_name"), "teacher")
+            p["teacher_id"] = int(tc["id"])
+            scope_label = "All CE Grants"
+            if p.get("ce_exam_id") or p.get("ce_exam_name"):
+                ce = resolve_ce_exam(conn, helpers, p.get("ce_exam_id"), p.get("ce_exam_name"), allow_default_first=False)
+                p["ce_exam_id"] = int(ce["id"])
+                scope_label = str(ce["name"])
+            details.extend([f"Teacher: {tc.get('full_name') or tc['username']}", f"Scope: {scope_label}"])
+        return p, details
+
+    if action_type == "set_teacher_student_registration_mode":
+        mode = str(p.get("mode") or "").strip().lower()
+        if mode not in ("disabled", "pending_approval", "direct_approve"):
+            raise ValueError("mode must be 'disabled', 'pending_approval', or 'direct_approve'.")
+        p["mode"] = mode
+        details.append(f"Teacher Student Registration Mode: {mode}")
+        return p, details
+
+    if action_type == "manage_exam_collaborators":
+        op = str(p.get("operation") or "add").strip().lower()
+        if op not in ("add", "update", "remove"):
+            raise ValueError("operation must be 'add', 'update', or 'remove'.")
+        exam = helpers["resolve_exam_for_actor"](conn, actor, p.get("exam_id"), p.get("exam_name"))
+        tc = _resolve_teacher_row(conn, helpers, p.get("teacher_id"), p.get("teacher_name"), "teacher")
+        role_val = str(p.get("access_role") or p.get("role") or "co_teacher").strip().lower()
+        if op != "remove" and role_val not in ("co_teacher", "editor"):
+            raise ValueError("access_role must be 'co_teacher' or 'editor'.")
+        p["operation"] = op
+        p["exam_id"] = int(exam["id"])
+        p["teacher_id"] = int(tc["id"])
+        p["access_role"] = role_val
+        details.extend([
+            f"Operation: {op.title()} Collaborator",
+            f"Exam: {exam['name']}",
+            f"Teacher: {tc.get('full_name') or tc['username']}" + (f" ({role_val})" if op != "remove" else ""),
+        ])
+        return p, details
+
+    if action_type == "manage_school_subjects":
+        op = str(p.get("operation") or "add").strip().lower()
+        if op not in ("add", "update", "archive", "merge", "seed_standard"):
+            raise ValueError("operation must be 'add', 'update', 'archive', 'merge', or 'seed_standard'.")
+        p["operation"] = op
+        if op == "add":
+            nm = str(p.get("name") or "").strip()[:80]
+            if not nm:
+                raise ValueError("Provide subject name to add.")
+            p["name"] = nm
+            details.append(f"Add Subject: {nm}")
+        elif op == "seed_standard":
+            details.append("Seed Standard 24 School Subjects (idempotent)")
+        elif op == "merge":
+            details.append(f"Merge Subject: {p.get('source_name') or p.get('source_subject_id')} -> {p.get('target_name') or p.get('target_subject_id')}")
+        else:
+            details.append(f"{op.title()} Subject: {p.get('name') or p.get('subject_name') or p.get('subject_id')}")
+        return p, details
+
     return p, details
 
 
 # ---------------------------------------------------------------------------
-# 10 Admin Read Tools (SQLite)
+# Admin & Delegated Read Tools (SQLite)
 # ---------------------------------------------------------------------------
 
 def run_admin_v219_read_tool(
@@ -646,7 +831,8 @@ def run_admin_v219_read_tool(
     if tool_name not in ADMIN_V219_READ_TOOLS:
         return None
     if getattr(actor, "role", "") != "admin":
-        raise PermissionError(f"Tool '{tool_name}' requires School Administrator access.")
+        if tool_name not in ("list_school_subjects", "list_exam_collaborators"):
+            _enforce_teacher_ce_gate(conn, actor, tool_name, params, helpers, is_write=False)
 
     table_exists = helpers["table_exists"]
     table_columns = helpers["table_columns"]
@@ -742,6 +928,27 @@ def run_admin_v219_read_tool(
         if cid_filter is not None:
             where_c.append("cs.exam_id = ?")
             c_args.append(cid_filter)
+        elif getattr(actor, "role", "") == "teacher":
+            from cognitara.security.permissions import CE_TIER_RANK, get_teacher_ce_grants
+
+            grants = get_teacher_ce_grants(conn, int(actor.user_id))
+            has_global_mgr = any(
+                g.get("ce_exam_id") is None and CE_TIER_RANK.get(str(g.get("permission_level") or ""), 0) >= 2
+                for g in grants
+            )
+            if not has_global_mgr:
+                allowed_ids = sorted(
+                    {
+                        int(g["ce_exam_id"])
+                        for g in grants
+                        if g.get("ce_exam_id") is not None
+                        and CE_TIER_RANK.get(str(g.get("permission_level") or ""), 0) >= 2
+                    }
+                )
+                if not allowed_ids:
+                    return {"ok": True, "total": 0, "candidates": []}
+                where_c.append(f"cs.exam_id IN ({','.join('?' for _ in allowed_ids)})")
+                c_args.extend(allowed_ids)
         if search_f:
             s_like = f"%{search_f}%"
             where_c.append("(LOWER(cs.full_name) LIKE ? OR LOWER(cs.username) LIKE ? OR LOWER(COALESCE(cs.email, '')) LIKE ?)")
@@ -1427,11 +1634,118 @@ def run_admin_v219_read_tool(
             "tables": counts,
         }
 
+    if tool_name == "list_ce_teacher_access":
+        if not table_exists(conn, "ce_teacher_permissions"):
+            return {"ok": True, "count": 0, "grants": []}
+        where_g: List[str] = ["p.deleted_at IS NULL"]
+        g_args: List[Any] = []
+        if params.get("teacher_id") or params.get("teacher_name"):
+            tc = _resolve_teacher_row(conn, helpers, params.get("teacher_id"), params.get("teacher_name"), "teacher")
+            where_g.append("p.teacher_id = ?")
+            g_args.append(int(tc["id"]))
+        if params.get("ce_exam_id") or params.get("ce_exam_name"):
+            ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id"), params.get("ce_exam_name"), allow_default_first=False)
+            where_g.append("(p.ce_exam_id = ? OR p.ce_exam_id IS NULL)")
+            g_args.append(int(ce["id"]))
+        rows = conn.execute(
+            f"""
+            SELECT p.id, p.sync_uid, p.teacher_id, p.ce_exam_id, p.permission_level, p.granted_by, p.created_at,
+                   COALESCE(t.full_name, t.username, '') AS teacher_name,
+                   COALESCE(t.username, '') AS teacher_username,
+                   COALESCE(ce.name, '') AS ce_exam_name
+            FROM ce_teacher_permissions p
+            LEFT JOIN teachers t ON t.id = p.teacher_id
+            LEFT JOIN ce_exams ce ON ce.id = p.ce_exam_id
+            WHERE {' AND '.join(where_g)}
+            ORDER BY CASE WHEN p.ce_exam_id IS NULL THEN 0 ELSE 1 END, p.id DESC
+            """,
+            g_args,
+        ).fetchall()
+        grants_out = []
+        for r in rows:
+            d = dict(r)
+            cid_val = int(d["ce_exam_id"]) if d.get("ce_exam_id") is not None else None
+            grants_out.append({
+                "id": int(d["id"]),
+                "teacher_id": int(d["teacher_id"]),
+                "teacher_name": str(d.get("teacher_name") or ""),
+                "teacher_username": str(d.get("teacher_username") or ""),
+                "ce_exam_id": cid_val,
+                "ce_exam_name": str(d.get("ce_exam_name") or "") if cid_val is not None else "Global (All Common Entrance Exams)",
+                "permission_level": str(d.get("permission_level") or "questions_only"),
+                "scope_label": "Global" if cid_val is None else str(d.get("ce_exam_name") or f"CE Exam #{cid_val}"),
+                "granted_by": str(d.get("granted_by") or "admin"),
+            })
+        return {"ok": True, "count": len(grants_out), "grants": grants_out}
+
+    if tool_name == "list_exam_collaborators":
+        exam = helpers["resolve_exam_for_actor"](conn, actor, params.get("exam_id"), params.get("exam_name"))
+        eid = int(exam["id"])
+        from cognitara.security.permissions import list_exam_collaborators
+
+        collabs = list_exam_collaborators(conn, eid)
+        owner_tid = exam.get("teacher_id")
+        owner_name = ""
+        if owner_tid is not None and table_exists(conn, "teachers"):
+            trow = conn.execute("SELECT full_name, username FROM teachers WHERE id = ?", (int(owner_tid),)).fetchone()
+            if trow:
+                owner_name = str(trow["full_name"] or trow["username"] or "")
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "exam_name": str(exam.get("name") or ""),
+            "owner_teacher_id": int(owner_tid) if owner_tid is not None else None,
+            "owner_teacher_name": owner_name,
+            "count": len(collabs),
+            "collaborators": collabs,
+        }
+
+    if tool_name == "list_school_subjects":
+        if not table_exists(conn, "subjects"):
+            return {"ok": True, "total": 0, "subjects": []}
+        from cognitara.services.subject_service import get_department_analytics_summary, list_subjects
+
+        inc_inact = helpers["parse_bool"](params.get("include_inactive"), False)
+        subjs = list_subjects(conn, include_inactive=inc_inact, with_exam_counts=True)
+        out: Dict[str, Any] = {
+            "ok": True,
+            "total": len(subjs),
+            "subjects": subjs,
+        }
+        if helpers["parse_bool"](params.get("with_department_analytics"), getattr(actor, "role", "") == "admin"):
+            dept = get_department_analytics_summary(conn)
+            out["departments"] = dept.get("departments") or []
+            out["unassessed_subjects"] = dept.get("unassessed_subjects") or []
+        return out
+
+    if tool_name == "get_usage_insights_report":
+        from cognitara.services.usage_telemetry import build_usage_insights_report
+
+        w_raw = params.get("window_days")
+        try:
+            w_days = int(w_raw) if w_raw is not None else 30
+        except Exception:
+            w_days = 30
+        if w_days not in (7, 30, 90):
+            w_days = 30 if w_days <= 45 else 90
+        surface_f = str(params.get("surface") or "all").strip().lower()
+        rep = build_usage_insights_report(conn, window_days=w_days, surface_filter=surface_f)
+        # Ensure zero banned long dashes anywhere in recommendations
+        recs = [
+            str(r).replace("\u2014", " - ").replace("\u2013", "-")
+            for r in (rep.get("recommendations") or [])
+        ]
+        rep["recommendations"] = recs
+        rep["used_features_count"] = int(rep.get("active_features_count") or 0)
+        rep["total_features_count"] = int(rep.get("total_features") or 0)
+        rep["ok"] = True
+        return rep
+
     return None
 
 
 # ---------------------------------------------------------------------------
-# 26 Admin Confirmed Write Actions + 30-min HMAC Undo (SQLite)
+# Admin & Delegated Confirmed Write Actions + 30-min HMAC Undo (SQLite)
 # ---------------------------------------------------------------------------
 
 def execute_admin_v219_write_action(
@@ -1448,7 +1762,16 @@ def execute_admin_v219_write_action(
     if action_type not in ADMIN_V219_WRITE_ACTIONS:
         return None
     if getattr(actor, "role", "") != "admin":
-        raise PermissionError(f"Action '{action_type}' requires School Administrator access.")
+        _enforce_teacher_ce_gate(
+            conn,
+            actor,
+            action_type,
+            params,
+            helpers,
+            is_write=True,
+            undo=undo,
+            undo_payload=undo_payload,
+        )
 
     secret = helpers["get_undo_hmac_secret"]()
     table_exists = helpers["table_exists"]
@@ -1891,6 +2214,8 @@ def execute_admin_v219_write_action(
             raise ValueError("You can insert at most 100 questions in a single batch.")
 
         prepared: List[Dict[str, str]] = []
+        from cognitara.services.question_balancer import normalize_difficulty
+
         for item in raw_qs[:100]:
             if not isinstance(item, dict):
                 continue
@@ -1906,6 +2231,7 @@ def execute_admin_v219_write_action(
             ans_val = ans_map.get(letter, o1)
             exp = str(item.get("explanation") or "").strip()[:2000]
             sec_hint = str(item.get("section") or item.get("section_name") or "").strip()[:100]
+            diff = normalize_difficulty(item.get("difficulty"))
             raw_img = str(item.get("image_data") or "").strip()
             img = ""
             if raw_img:
@@ -1926,6 +2252,7 @@ def execute_admin_v219_write_action(
                     "explanation": exp,
                     "image_data": img,
                     "section": sec_hint,
+                    "difficulty": diff,
                 }
             )
         if not prepared:
@@ -2011,6 +2338,7 @@ def execute_admin_v219_write_action(
         has_grp = "group_id" in q_cols
         has_img_data = "image_data" in q_cols
         has_img = "image" in q_cols
+        has_diff = "difficulty" in q_cols
 
         inserted_ids: List[int] = []
         for item in prepared:
@@ -2048,6 +2376,9 @@ def execute_admin_v219_write_action(
             elif has_img and item["image_data"]:
                 cols.append("image")
                 vals_q.append(item["image_data"])
+            if has_diff:
+                cols.append("difficulty")
+                vals_q.append(item["difficulty"])
             qcur = conn.execute(f"INSERT INTO ce_questions ({', '.join(cols)}) VALUES ({','.join('?' for _ in cols)})", vals_q)
             inserted_ids.append(int(qcur.lastrowid))
 
@@ -3095,5 +3426,402 @@ def execute_admin_v219_write_action(
         write_audit(conn, actor, "Ran non-destructive database optimization")
         conn.commit()
         return {"ok": True, "message": "Completed non-destructive database query planner and index optimization.", "refresh_hint": "settings"}
+
+    # 27. grant_ce_teacher_access
+    if action_type == "grant_ce_teacher_access":
+        if not table_exists(conn, "ce_teacher_permissions"):
+            raise ValueError("Common Entrance delegation table is not initialized.")
+        from cognitara.security.permissions import grant_ce_teacher_permission, normalize_ce_permission_level
+
+        if undo:
+            _verify()
+            gid = require_int(undo_payload.get("grant_id"), "grant_id")
+            if undo_payload.get("existed"):
+                prev_lvl = str(undo_payload.get("prev_level") or "questions_only")
+                conn.execute(
+                    "UPDATE ce_teacher_permissions SET permission_level = ?, deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (prev_lvl, gid),
+                )
+            else:
+                conn.execute(
+                    "UPDATE ce_teacher_permissions SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (gid,),
+                )
+            write_audit(conn, actor, f"Undid Common Entrance permission grant (#{gid})")
+            conn.commit()
+            return {"ok": True, "message": "Restored previous Common Entrance teacher permission state.", "refresh_hint": "common_entrance"}
+
+        tc = _resolve_teacher_row(conn, helpers, params.get("teacher_id"), params.get("teacher_name"), "teacher")
+        tid = int(tc["id"])
+        lvl = normalize_ce_permission_level(params.get("permission_level") or "questions_only")
+        cid: Optional[int] = None
+        scope_label = "Global (All Common Entrance Exams)"
+        if params.get("ce_exam_id") is not None and str(params.get("ce_exam_id")).strip() != "" or params.get("ce_exam_name"):
+            ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id"), params.get("ce_exam_name"), allow_default_first=False)
+            cid = int(ce["id"])
+            scope_label = str(ce["name"])
+
+        if cid is None:
+            prev_row = conn.execute(
+                "SELECT id, permission_level FROM ce_teacher_permissions WHERE teacher_id = ? AND ce_exam_id IS NULL AND deleted_at IS NULL LIMIT 1",
+                (tid,),
+            ).fetchone()
+        else:
+            prev_row = conn.execute(
+                "SELECT id, permission_level FROM ce_teacher_permissions WHERE teacher_id = ? AND ce_exam_id = ? AND deleted_at IS NULL LIMIT 1",
+                (tid, cid),
+            ).fetchone()
+
+        granted = grant_ce_teacher_permission(conn, tid, lvl, ce_exam_id=cid, granted_by=actor.username)
+        gid = int(granted["id"])
+        tdisp = str(tc.get("full_name") or tc["username"])
+        write_audit(conn, actor, f"Granted CE '{lvl}' to '{tdisp}' ({scope_label})")
+        conn.commit()
+        return {
+            "ok": True,
+            "grant_id": gid,
+            "teacher_id": tid,
+            "ce_exam_id": cid,
+            "permission_level": lvl,
+            "scope_label": scope_label,
+            "message": f"Granted {tdisp} Common Entrance '{lvl}' access ({scope_label}).",
+            "undo_payload": _sign({
+                "grant_id": gid,
+                "existed": prev_row is not None,
+                "prev_level": str(prev_row["permission_level"]) if prev_row else None,
+            }),
+            "refresh_hint": "common_entrance",
+        }
+
+    # 28. revoke_ce_teacher_access
+    if action_type == "revoke_ce_teacher_access":
+        if not table_exists(conn, "ce_teacher_permissions"):
+            raise ValueError("Common Entrance delegation table is not initialized.")
+        if undo:
+            _verify()
+            prev_rows = undo_payload.get("revoked_rows") if isinstance(undo_payload.get("revoked_rows"), list) else []
+            for pr in prev_rows:
+                if isinstance(pr, dict) and pr.get("id"):
+                    conn.execute(
+                        "UPDATE ce_teacher_permissions SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (int(pr["id"]),),
+                    )
+            write_audit(conn, actor, f"Undid revocation of {len(prev_rows)} Common Entrance permission grant(s)")
+            conn.commit()
+            return {"ok": True, "restored_count": len(prev_rows), "message": f"Restored {len(prev_rows)} Common Entrance permission grant(s).", "refresh_hint": "common_entrance"}
+
+        matched_rows: List[Dict[str, Any]] = []
+        if params.get("permission_id"):
+            pid = require_int(params["permission_id"], "permission_id")
+            r = conn.execute(
+                "SELECT id, teacher_id, ce_exam_id, permission_level FROM ce_teacher_permissions WHERE id = ? AND deleted_at IS NULL",
+                (pid,),
+            ).fetchone()
+            if r:
+                matched_rows = [dict(r)]
+        else:
+            tc = _resolve_teacher_row(conn, helpers, params.get("teacher_id"), params.get("teacher_name"), "teacher")
+            tid = int(tc["id"])
+            if params.get("ce_exam_id") is not None and str(params.get("ce_exam_id")).strip() != "" or params.get("ce_exam_name"):
+                ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id"), params.get("ce_exam_name"), allow_default_first=False)
+                cid = int(ce["id"])
+                rows = conn.execute(
+                    "SELECT id, teacher_id, ce_exam_id, permission_level FROM ce_teacher_permissions WHERE teacher_id = ? AND ce_exam_id = ? AND deleted_at IS NULL",
+                    (tid, cid),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, teacher_id, ce_exam_id, permission_level FROM ce_teacher_permissions WHERE teacher_id = ? AND deleted_at IS NULL",
+                    (tid,),
+                ).fetchall()
+            matched_rows = [dict(r) for r in rows]
+
+        if not matched_rows:
+            raise ValueError("No active Common Entrance permission grants matched that filter.")
+        for mr in matched_rows:
+            conn.execute(
+                "UPDATE ce_teacher_permissions SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (int(mr["id"]),),
+            )
+        write_audit(conn, actor, f"Revoked {len(matched_rows)} Common Entrance permission grant(s)")
+        conn.commit()
+        return {
+            "ok": True,
+            "revoked_count": len(matched_rows),
+            "message": f"Revoked {len(matched_rows)} Common Entrance permission grant(s).",
+            "undo_payload": _sign({"revoked_rows": matched_rows}),
+            "refresh_hint": "common_entrance",
+        }
+
+    # 29. set_teacher_student_registration_mode
+    if action_type == "set_teacher_student_registration_mode":
+        from cognitara.services.teacher_enrollment import get_teacher_student_reg_mode, set_teacher_student_reg_mode
+
+        if undo:
+            _verify()
+            prev_mode = str(undo_payload.get("prev_mode") or "disabled")
+            set_teacher_student_reg_mode(conn, prev_mode, actor_username=actor.username)
+            write_audit(conn, actor, f"Restored teacher student registration mode to '{prev_mode}'")
+            conn.commit()
+            return {"ok": True, "mode": prev_mode, "message": f"Restored teacher student registration policy to '{prev_mode}'.", "refresh_hint": "settings"}
+
+        prev_mode = get_teacher_student_reg_mode(conn)
+        nxt_mode = set_teacher_student_reg_mode(conn, str(params.get("mode") or ""), actor_username=actor.username)
+        write_audit(conn, actor, f"Changed teacher student registration mode from '{prev_mode}' to '{nxt_mode}'")
+        conn.commit()
+        return {
+            "ok": True,
+            "mode": nxt_mode,
+            "prev_mode": prev_mode,
+            "message": f"Updated teacher student registration mode to '{nxt_mode}'.",
+            "undo_payload": _sign({"prev_mode": prev_mode}),
+            "refresh_hint": "settings",
+        }
+
+    # 30. manage_exam_collaborators
+    if action_type == "manage_exam_collaborators":
+        from cognitara.security.permissions import add_exam_collaborator, remove_exam_collaborator
+
+        if undo:
+            _verify()
+            eid = require_int(undo_payload.get("exam_id"), "exam_id")
+            tid = require_int(undo_payload.get("teacher_id"), "teacher_id")
+            if undo_payload.get("existed"):
+                add_exam_collaborator(conn, eid, tid, role=str(undo_payload.get("prev_role") or "co_teacher"), granted_by=actor.username)
+            else:
+                remove_exam_collaborator(conn, eid, tid)
+            write_audit(conn, actor, f"Undid collaborator update on exam #{eid} for teacher #{tid}")
+            conn.commit()
+            return {"ok": True, "message": "Restored previous exam collaborator state.", "refresh_hint": "exams"}
+
+        op = str(params.get("operation") or "add").strip().lower()
+        exam = helpers["resolve_exam_for_actor"](conn, actor, params.get("exam_id"), params.get("exam_name"))
+        eid = int(exam["id"])
+        tc = _resolve_teacher_row(conn, helpers, params.get("teacher_id"), params.get("teacher_name"), "teacher")
+        tid = int(tc["id"])
+        tdisp = str(tc.get("full_name") or tc["username"])
+
+        prev_c = conn.execute(
+            "SELECT access_role FROM exam_collaborators WHERE exam_id = ? AND teacher_id = ? AND deleted_at IS NULL LIMIT 1",
+            (eid, tid),
+        ).fetchone()
+        existed = prev_c is not None
+        prev_role = str(prev_c["access_role"]) if prev_c else None
+
+        if op == "remove":
+            res_rm = remove_exam_collaborator(conn, eid, tid)
+            if int(res_rm.get("removed") or 0) == 0:
+                raise ValueError(f"{tdisp} is not an active collaborator on '{exam['name']}'.")
+            write_audit(conn, actor, f"Removed collaborator '{tdisp}' from '{exam['name']}' (#{eid})")
+            conn.commit()
+            return {
+                "ok": True,
+                "exam_id": eid,
+                "teacher_id": tid,
+                "message": f"Removed {tdisp} from '{exam['name']}'.",
+                "undo_payload": _sign({"exam_id": eid, "teacher_id": tid, "existed": True, "prev_role": prev_role or "co_teacher"}),
+                "refresh_hint": "exams",
+            }
+
+        role_val = str(params.get("access_role") or params.get("role") or "co_teacher").strip().lower()
+        added = add_exam_collaborator(conn, eid, tid, role=role_val, granted_by=actor.username)
+        write_audit(conn, actor, f"Assigned '{tdisp}' as {role_val} on '{exam['name']}' (#{eid})")
+        conn.commit()
+        return {
+            "ok": True,
+            "exam_id": eid,
+            "teacher_id": tid,
+            "access_role": role_val,
+            "collaborator": added,
+            "message": f"Assigned {tdisp} as {role_val} on '{exam['name']}'.",
+            "undo_payload": _sign({"exam_id": eid, "teacher_id": tid, "existed": existed, "prev_role": prev_role}),
+            "refresh_hint": "exams",
+        }
+
+    # 31. manage_school_subjects
+    if action_type == "manage_school_subjects":
+        from cognitara.services.subject_service import (
+            archive_or_delete_subject,
+            create_subject,
+            list_subjects,
+            merge_subjects,
+            resolve_registered_subject,
+            seed_standard_subjects,
+            update_subject,
+        )
+
+        if undo:
+            _verify()
+            uop = str(undo_payload.get("operation") or "")
+            if uop == "add":
+                sid = require_int(undo_payload.get("subject_id"), "subject_id")
+                ex_cnt = int(conn.execute("SELECT COUNT(*) FROM exams WHERE subject_id = ?", (sid,)).fetchone()[0] or 0)
+                if ex_cnt > 0:
+                    raise ValueError("Cannot undo subject creation because exams already use this subject.")
+                conn.execute("UPDATE subjects SET active = 0, deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (sid,))
+            elif uop == "update":
+                sid = require_int(undo_payload.get("subject_id"), "subject_id")
+                prev_n = str(undo_payload.get("prev_name") or "")
+                conn.execute(
+                    "UPDATE subjects SET name = ?, code = ?, department = ?, active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (prev_n, str(undo_payload.get("prev_code") or ""), str(undo_payload.get("prev_department") or "General"), 1 if undo_payload.get("prev_active") else 0, sid),
+                )
+                for aeid in undo_payload.get("affected_exam_ids") or []:
+                    conn.execute("UPDATE exams SET subject_tag = ?, subject_id = ? WHERE id = ?", (prev_n, sid, int(aeid)))
+            elif uop == "archive":
+                sid = require_int(undo_payload.get("subject_id"), "subject_id")
+                conn.execute(
+                    "UPDATE subjects SET active = ?, deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (1 if undo_payload.get("prev_active", True) else 0, sid),
+                )
+            elif uop == "merge":
+                src_id = require_int(undo_payload.get("source_id"), "source_id")
+                src_name = str(undo_payload.get("source_name") or "")
+                conn.execute("UPDATE subjects SET active = 1, deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (src_id,))
+                for meid in undo_payload.get("moved_exam_ids") or []:
+                    conn.execute("UPDATE exams SET subject_id = ?, subject_tag = ? WHERE id = ?", (src_id, src_name, int(meid)))
+            elif uop == "seed_standard":
+                for sid in undo_payload.get("added_ids") or []:
+                    ex_cnt = int(conn.execute("SELECT COUNT(*) FROM exams WHERE subject_id = ?", (int(sid),)).fetchone()[0] or 0)
+                    if ex_cnt == 0:
+                        conn.execute("UPDATE subjects SET active = 0, deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (int(sid),))
+            write_audit(conn, actor, f"Undid subject catalog operation '{uop}'")
+            conn.commit()
+            return {"ok": True, "message": "Restored Subject Catalog to its previous state.", "refresh_hint": "settings"}
+
+        op = str(params.get("operation") or "add").strip().lower()
+        if op == "add":
+            created = create_subject(
+                conn,
+                name=str(params.get("name") or ""),
+                code=str(params.get("code") or ""),
+                department=str(params.get("department") or "General"),
+            )
+            write_audit(conn, actor, f"Added school subject '{created['name']}' ({created['code']})")
+            conn.commit()
+            return {
+                "ok": True,
+                "operation": "add",
+                "subject": created,
+                "message": f"Registered subject '{created['name']}' ({created['code']}, {created['department']}).",
+                "undo_payload": _sign({"operation": "add", "subject_id": created["id"]}),
+                "refresh_hint": "settings",
+            }
+
+        if op == "seed_standard":
+            before_ids = {s["id"] for s in list_subjects(conn, include_inactive=True)}
+            res_seed = seed_standard_subjects(conn)
+            after_subs = list_subjects(conn, include_inactive=True)
+            added_ids = [s["id"] for s in after_subs if s["id"] not in before_ids]
+            write_audit(conn, actor, f"Seeded {res_seed['added']} standard school subject(s)")
+            conn.commit()
+            return {
+                "ok": True,
+                "operation": "seed_standard",
+                "added": res_seed["added"],
+                "total": res_seed["total"],
+                "message": f"Seeded {res_seed['added']} standard school subject(s) ({res_seed['total']} active total).",
+                "undo_payload": _sign({"operation": "seed_standard", "added_ids": added_ids}),
+                "refresh_hint": "settings",
+            }
+
+        def _find_subject(sid_raw: Any, name_raw: Any) -> Dict[str, Any]:
+            all_subs = list_subjects(conn, include_inactive=True)
+            if sid_raw is not None and str(sid_raw).strip() != "":
+                sid_i = require_int(sid_raw, "subject_id")
+                found = next((s for s in all_subs if s["id"] == sid_i), None)
+                if found:
+                    return found
+            q = str(name_raw or "").strip()
+            if q:
+                found = resolve_registered_subject(conn, q)
+                if found:
+                    return found
+                found = next((s for s in all_subs if s["name"].lower() == q.lower() or s["code"].upper() == q.upper()), None)
+                if found:
+                    return found
+            raise ValueError(f"Subject '{name_raw or sid_raw}' was not found in the Subject Catalog.")
+
+        if op == "update":
+            target = _find_subject(params.get("subject_id"), params.get("subject_name") or params.get("name"))
+            sid = int(target["id"])
+            affected_eids = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT id FROM exams WHERE subject_id = ? OR LOWER(TRIM(COALESCE(subject_tag, ''))) = LOWER(?)",
+                    (sid, target["name"]),
+                ).fetchall()
+            ]
+            updated = update_subject(
+                conn,
+                sid,
+                name=params.get("new_name") if params.get("new_name") is not None else (params.get("name") if params.get("subject_id") else None),
+                code=params.get("code"),
+                department=params.get("department"),
+                active=parse_bool(params["active"], True) if params.get("active") is not None else None,
+            )
+            write_audit(conn, actor, f"Updated school subject #{sid} to '{updated['name']}'")
+            conn.commit()
+            return {
+                "ok": True,
+                "operation": "update",
+                "subject": updated,
+                "message": f"Updated subject '{updated['name']}' ({updated['code']}, {updated['department']}).",
+                "undo_payload": _sign({
+                    "operation": "update",
+                    "subject_id": sid,
+                    "prev_name": target["name"],
+                    "prev_code": target["code"],
+                    "prev_department": target["department"],
+                    "prev_active": target["active"],
+                    "affected_exam_ids": affected_eids,
+                }),
+                "refresh_hint": "settings",
+            }
+
+        if op == "archive":
+            target = _find_subject(params.get("subject_id"), params.get("subject_name") or params.get("name"))
+            sid = int(target["id"])
+            res_arch = archive_or_delete_subject(conn, sid)
+            write_audit(conn, actor, f"{res_arch['action'].title()} school subject '{target['name']}'")
+            conn.commit()
+            return {
+                "ok": True,
+                "operation": "archive",
+                "result": res_arch,
+                "message": f"{res_arch['action'].title()} subject '{target['name']}'.",
+                "undo_payload": _sign({"operation": "archive", "subject_id": sid, "prev_active": target["active"]}),
+                "refresh_hint": "settings",
+            }
+
+        if op == "merge":
+            src = _find_subject(params.get("source_subject_id"), params.get("source_name") or params.get("source_subject_name"))
+            dst = _find_subject(params.get("target_subject_id"), params.get("target_name") or params.get("target_subject_name"))
+            moved_eids = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT id FROM exams WHERE subject_id = ? OR LOWER(TRIM(COALESCE(subject_tag, ''))) = LOWER(?)",
+                    (int(src["id"]), src["name"]),
+                ).fetchall()
+            ]
+            res_m = merge_subjects(conn, int(src["id"]), int(dst["id"]))
+            write_audit(conn, actor, f"Merged subject '{src['name']}' into '{dst['name']}' ({res_m['moved_exams']} exam(s))")
+            conn.commit()
+            return {
+                "ok": True,
+                "operation": "merge",
+                "moved_exams": res_m["moved_exams"],
+                "message": f"Merged '{src['name']}' into '{dst['name']}' ({res_m['moved_exams']} exam(s) updated).",
+                "undo_payload": _sign({
+                    "operation": "merge",
+                    "source_id": int(src["id"]),
+                    "source_name": src["name"],
+                    "target_id": int(dst["id"]),
+                    "moved_exam_ids": moved_eids,
+                }),
+                "refresh_hint": "settings",
+            }
+
+        raise ValueError(f"Unsupported subject operation '{op}'.")
 
     return None

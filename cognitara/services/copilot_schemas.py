@@ -650,6 +650,70 @@ READ_TOOL_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "description": "Admin-only: inspects database table counts, SQLite integrity/WAL health (Offline), and Online Cloud Portal sync status.",
         "parameters": {"type": "object", "properties": {}},
     },
+    "list_ce_teacher_access": {
+        "roles": ("admin",),
+        "label": "Checking Common Entrance staff permissions...",
+        "description": "Admin-only (/ce-staff): lists active Common Entrance teacher delegation grants (global or single-exam scoped) and permission tiers (questions_only, exam_manager, full_access).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "teacher_id": {"type": "integer", "description": "Optional teacher ID filter."},
+                "teacher_name": {"type": "string", "description": "Optional teacher name or username filter."},
+                "ce_exam_id": {"type": "integer", "description": "Optional Common Entrance exam ID filter."},
+                "ce_exam_name": {"type": "string", "description": "Optional Common Entrance exam title filter."},
+            },
+        },
+    },
+    "list_exam_collaborators": {
+        "roles": ("admin", "teacher"),
+        "label": "Checking exam collaborators...",
+        "description": "Lists the primary owner and co-teachers/editors assigned to a regular exam.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_id": {"type": "integer", "description": "Numeric exam ID."},
+                "exam_name": {"type": "string", "description": "Exam title if exam_id is unknown."},
+            },
+        },
+    },
+    "list_school_subjects": {
+        "roles": ("admin", "teacher"),
+        "label": "Checking registered school subjects...",
+        "description": "Lists official registered courses/subjects from the school Subject Catalog with short codes, departments, exam counts, and optional department analytics.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "include_inactive": {"type": "boolean", "description": "If true, include archived subjects."},
+                "with_department_analytics": {"type": "boolean", "description": "If true, include department performance rollups and unassessed subject gaps."},
+            },
+        },
+    },
+    "get_usage_insights_report": {
+        "roles": ("admin",),
+        "label": "Analyzing school feature usage and adoption...",
+        "description": "Admin-only (/usage-insights): automatic privacy-safe feature adoption report covering adoption %, top used features, rarely used and unused features, role/device breakdown, peak hours, and actionable recommendations.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "window_days": {"type": "integer", "description": "Lookback window in days (7, 30, or 90; default 30)."},
+                "surface": {"type": "string", "enum": ["all", "offline", "online"], "description": "Optional surface filter (default 'all')."},
+            },
+        },
+    },
+    "analyze_exam_difficulty_balance": {
+        "roles": ("admin", "teacher"),
+        "label": "Analyzing exam question difficulty balance...",
+        "description": "Inspects Easy, Medium, and Hard question pool distribution and per-section fairness preview for a regular exam (teacher/admin only; hidden from students).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "exam_id": {"type": "integer", "description": "Numeric exam ID."},
+                "exam_name": {"type": "string", "description": "Exam title if exam_id is unknown."},
+                "section_id": {"type": "integer", "description": "Optional section ID filter."},
+                "section_name": {"type": "string", "description": "Optional section name filter."},
+            },
+        },
+    },
 }
 
 WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
@@ -1142,6 +1206,56 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "description": "Teacher-only: attach a PNG STEM diagram to an existing regular exam question with full Undo.",
         "params_doc": "{exam_id?: int, exam_name?: str, question_id: int, image_data?: str, diagram_type?: str, title?: str, spec?: dict}",
     },
+    # v2.21.0 Governance, Enrollment, Difficulty Balance, and Subject Catalog Actions
+    "grant_ce_teacher_access": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/ce-staff): grant a teacher Common Entrance access globally or for a single CE exam at tier 'questions_only', 'exam_manager', or 'full_access' with 30-min Undo.",
+        "params_doc": "{teacher_id?: int, teacher_name?: str, permission_level: 'questions_only'|'exam_manager'|'full_access', ce_exam_id?: int, ce_exam_name?: str}",
+    },
+    "revoke_ce_teacher_access": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": True,
+        "description": "Admin-only (/ce-staff): revoke a teacher's Common Entrance permission grant (global, single-exam, or by permission_id) with 30-min Undo.",
+        "params_doc": "{permission_id?: int, teacher_id?: int, teacher_name?: str, ce_exam_id?: int, ce_exam_name?: str, revoke_all?: bool}",
+    },
+    "set_teacher_student_registration_mode": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only: set whether teachers can register students ('disabled', 'pending_approval', or 'direct_approve') with 30-min Undo.",
+        "params_doc": "{mode: 'disabled'|'pending_approval'|'direct_approve'}",
+    },
+    "manage_exam_collaborators": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/handover): add, update, or remove a co-teacher ('co_teacher' or 'editor') on a regular exam with 30-min Undo.",
+        "params_doc": "{operation: 'add'|'update'|'remove', exam_id?: int, exam_name?: str, teacher_id?: int, teacher_name?: str, access_role?: 'co_teacher'|'editor'}",
+    },
+    "manage_school_subjects": {
+        "roles": ("admin",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Admin-only (/subjects): manage the school Subject Catalog ('add', 'update', 'archive', 'merge', or 'seed_standard' 24 courses) with 30-min Undo.",
+        "params_doc": "{operation: 'add'|'update'|'archive'|'merge'|'seed_standard', subject_id?: int, name?: str, new_name?: str, code?: str, department?: str, active?: bool, source_name?: str, target_name?: str, source_subject_id?: int, target_subject_id?: int}",
+    },
+    "teacher_register_student": {
+        "roles": ("teacher",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Teacher-only (when enabled by school policy): register a student into one of your assigned classes; routes to Pending Approvals or Active Student List per school mode.",
+        "params_doc": "{full_name: str, class_name: str, username?: str, password?: str, email?: str, specialisation?: str}",
+    },
+    "bulk_update_question_difficulty": {
+        "roles": ("teacher",),
+        "reversible": True,
+        "cautionary": False,
+        "description": "Teacher-only: tag Easy, Medium, or Hard difficulty on questions and/or configure balanced difficulty mode ('balanced_auto'|'custom_mix'|'off') with Undo (hidden from students).",
+        "params_doc": "{exam_id?: int, exam_name?: str, updates?: [{question_id: int, difficulty: 'easy'|'medium'|'hard'}], question_ids?: int[], default_difficulty?: 'easy'|'medium'|'hard', section_id?: int, section_name?: str, difficulty_balance_mode?: 'balanced_auto'|'custom_mix'|'off', difficulty_mix_easy?: int, difficulty_mix_medium?: int, difficulty_mix_hard?: int}",
+    },
     "execute_plan": {
         "roles": ("admin", "teacher"),
         "reversible": True,
@@ -1150,6 +1264,74 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "params_doc": "{title: str, steps: [{action_type: str, title: str, params: dict}]}",
     },
 }
+
+# Dynamic tier-gated Common Entrance Copilot tools for delegated teachers (v2.21.0)
+# Format: tool_name -> (min_tier, require_global_grant)
+_CE_TIER_RANK: Dict[str, int] = {
+    "questions_only": 1,
+    "exam_manager": 2,
+    "full_access": 3,
+}
+
+CE_TEACHER_READ_TOOL_TIERS: Dict[str, Tuple[str, bool]] = {
+    "list_ce_exams": ("questions_only", False),
+    "get_ce_exam_summary": ("questions_only", False),
+    "get_ce_questions": ("questions_only", False),
+    "list_ce_candidates": ("exam_manager", False),
+    "simulate_ce_admissions": ("exam_manager", False),
+    "get_ce_settings": ("full_access", True),
+}
+
+CE_TEACHER_WRITE_ACTION_TIERS: Dict[str, Tuple[str, bool]] = {
+    "insert_ce_questions": ("questions_only", False),
+    "bulk_edit_ce_questions": ("questions_only", False),
+    "delete_ce_questions": ("questions_only", False),
+    "attach_ce_question_diagram": ("questions_only", False),
+    "update_ce_exam": ("exam_manager", False),
+    "toggle_ce_exam_active": ("exam_manager", False),
+    "add_ce_section": ("exam_manager", False),
+    "rename_ce_section": ("exam_manager", False),
+    "update_ce_section": ("exam_manager", False),
+    "delete_ce_section": ("exam_manager", False),
+    "toggle_ce_section_active": ("exam_manager", False),
+    "control_ce_live_attempts": ("exam_manager", False),
+    "register_ce_candidate": ("full_access", False),
+    "approve_ce_candidates": ("full_access", False),
+    "reject_ce_candidates": ("full_access", False),
+    "reset_ce_attempt": ("full_access", False),
+    "delete_ce_exam": ("full_access", False),
+    "create_ce_exam": ("full_access", True),
+    "update_ce_settings": ("full_access", True),
+}
+
+
+def ce_grants_allow_tool(
+    ce_grants: Optional[Sequence[Dict[str, Any]]],
+    name: str,
+    *,
+    is_write: bool = False,
+) -> bool:
+    """Return True if a delegated teacher's active CE grants unlock the named CE tool/action."""
+    if not ce_grants:
+        return False
+    table = CE_TEACHER_WRITE_ACTION_TIERS if is_write else CE_TEACHER_READ_TOOL_TIERS
+    req = table.get(name)
+    if not req:
+        return False
+    min_tier, require_global = req
+    needed_rank = _CE_TIER_RANK.get(min_tier, 99)
+    for g in ce_grants:
+        if not isinstance(g, dict):
+            continue
+        lvl = str(g.get("permission_level") or "").strip().lower()
+        rank = _CE_TIER_RANK.get(lvl, 0)
+        if rank < needed_rank:
+            continue
+        is_global = g.get("ce_exam_id") is None
+        if require_global and not is_global:
+            continue
+        return True
+    return False
 
 
 def normalize_question_group_type(raw: Any) -> str:
@@ -1373,6 +1555,13 @@ PLAN_STEP_ACTION_ALLOWLIST: Tuple[str, ...] = (
     "bulk_edit_ce_questions",
     "approve_ce_candidates",
     "update_ce_settings",
+    "grant_ce_teacher_access",
+    "revoke_ce_teacher_access",
+    "set_teacher_student_registration_mode",
+    "manage_exam_collaborators",
+    "manage_school_subjects",
+    "teacher_register_student",
+    "bulk_update_question_difficulty",
 )
 
 
@@ -1384,39 +1573,43 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
     if is_admin:
         routes = (
             "- Dashboard: /admin\n"
-            "- Exams Management (Oversight): /admin/exams-management\n"
-            "- Common Entrance Studio: /admin/common-entrance\n"
+            "- Exams Management (Oversight & Handover/Co-Teachers): /admin/exams-management\n"
+            "- Common Entrance Studio & Staff Delegation: /admin/common-entrance\n"
             "- Results: /admin/results\n"
             "- School Analytics: /admin/school-analytics\n"
+            "- Usage Insights & Adoption Report: /admin/usage-insights\n"
             "- Live Technical Support: /admin/support\n"
             "- Exam Attempts: /admin/exam-attempts\n"
             "- Pending Student Approvals: /admin/pending-students\n"
             "- Students Directory: /admin/students (Add: /admin/add-student)\n"
             "- Teachers Directory: /admin/teachers (Add: /admin/add-teacher)\n"
             "- Administrators: /admin/add-admin\n"
-            "- School Settings: /admin/school-settings\n"
+            "- School Settings & Subject Catalog: /admin/school-settings\n"
             "- Cloud & Online Portal Control: /admin/cloud\n"
             "- Audit Logs: /admin/audit-logs | Warning Logs: /admin/warning-logs"
             if is_online
             else "- Dashboard: /admin\n"
-            "- Exams Management (Oversight): /admin/exams-management\n"
-            "- Common Entrance Studio: /admin/common-entrance\n"
+            "- Exams Management (Oversight & Handover/Co-Teachers): /admin/exams-management\n"
+            "- Common Entrance Studio & Staff Delegation: /admin/common-entrance\n"
             "- Results: /admin/results\n"
             "- School Analytics: /admin/school-analytics\n"
+            "- Usage Insights & Adoption Report: /admin/usage-insights\n"
             "- Live Technical Support: /admin/exam_technical_support\n"
             "- Exam Attempts: /admin/exam_attempts\n"
             "- Pending Student Approvals: /admin/pending_students\n"
             "- Students Directory: /admin/students (Add: /admin/add_student)\n"
             "- Teachers Directory: /admin/teachers (Add: /admin/add_teacher)\n"
             "- Administrators: /admin/add_admin\n"
-            "- School Settings: /admin/school-settings\n"
+            "- School Settings & Subject Catalog: /admin/school-settings\n"
             "- Audit Logs: /admin/logs | Warning Logs: /admin/warning_logs"
         )
         rbac_rules = (
             "ROLE PERMISSION BOUNDARY (SIGNED-IN AS SCHOOL ADMINISTRATOR - EXECUTIVE COMMAND MODE):\n"
             "- STRICT EXAM AUTHORING RULE: Administrators NEVER create regular class exams (`exams`) or add/edit questions inside regular class exams - Subject Teachers own regular exam authoring! "
-            "Instead, Administrators CREATE AND AUTHOR Common Entrance (`ce_exam`) exams (`create_ce_exam`, `update_ce_exam`, `add_ce_section`, `rename_ce_section`, `generate_exam_questions` for CE, `bulk_edit_ce_questions`, `attach_ce_question_diagram`, `register_ce_candidate`, `simulate_ce_admissions`, `approve_ce_candidates`, `control_ce_live_attempts`, `update_ce_settings`).\n"
-            "- REGULAR EXAM OVERSIGHT: You CAN oversee every regular school exam (start/stop, `deactivate_exam`, `reactivate_exam`, `bulk_deactivate_or_reactivate_exams`, `update_exam_settings`, `toggle_result_release`, `bulk_release_results`, `reset_student_attempt`, `delete_exam` for 0-attempt exams, `reassign_teacher_exams`, live invigilation, readiness audits, item doctor, integrity forensics, and printable papers).\n"
+            "Instead, Administrators CREATE AND AUTHOR Common Entrance (`ce_exam`) exams (`create_ce_exam`, `update_ce_exam`, `add_ce_section`, `rename_ce_section`, `generate_exam_questions` for CE, `bulk_edit_ce_questions`, `attach_ce_question_diagram`, `register_ce_candidate`, `simulate_ce_admissions`, `approve_ce_candidates`, `control_ce_live_attempts`, `update_ce_settings`) "
+            "and delegate tiered Common Entrance teacher access (`list_ce_teacher_access`, `grant_ce_teacher_access`, `revoke_ce_teacher_access`).\n"
+            "- REGULAR EXAM OVERSIGHT & HANDOVER: You CAN oversee every regular school exam (start/stop, `deactivate_exam`, `reactivate_exam`, `bulk_deactivate_or_reactivate_exams`, `update_exam_settings`, `toggle_result_release`, `bulk_release_results`, `reset_student_attempt`, `delete_exam` for 0-attempt exams, `reassign_teacher_exams`, `list_exam_collaborators`, `manage_exam_collaborators`, live invigilation, readiness audits, difficulty balance checks, item doctor, integrity forensics, and printable papers).\n"
+            "- GOVERNANCE, SUBJECT CATALOG & USAGE INSIGHTS: You manage the school Subject Catalog (`list_school_subjects`, `manage_school_subjects` to add/rename/archive/merge/seed standard 24 subjects), Teacher Student Registration Policy (`set_teacher_student_registration_mode`: disabled, pending_approval, or direct_approve), and automatic Feature Usage Insights (`get_usage_insights_report` /usage-insights).\n"
             "- EXECUTIVE SCHOOL OPERATIONS: You have full school-wide executive tools including `run_school_operations_audit` (/audit-school), `get_curriculum_coverage_matrix` (/coverage), `get_principal_executive_digest` (/principal), `export_executive_report` ('principal_board_report', 'class_broadsheet', 'ce_merit_list', 'ce_exam_paper'), Term & Session Rollover plans (/new-term), co-admin management (`list_admins`, `create_admin`, `delete_admin`), teacher & student directories (`bulk_register_students`, password resets, Form Teacher assignment), class presets (`apply_class_preset`), grading scales, Online Portal controls, audit logs, and DB health/optimization.\n"
             "- NEVER show Teacher-style suggestions (drafting regular class quizzes, report-card remarks, or parent classroom briefs). Keep every suggestion and follow-up strictly executive and Administrator-focused.\n"
             "- Always propose database writes through stage_action or stage_plan (never pretend a database write already happened before the user clicks Confirm)."
@@ -1429,7 +1622,9 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "- Smart Document Importer: /teacher/import-exam\n"
             "- Live Technical Support: /teacher/support\n"
             "- Class Analytics: /teacher/analytics\n"
-            "- Student Progression: /teacher/progression"
+            "- Student Progression: /teacher/progression\n"
+            "- Add Student (when enabled by school policy): /teacher/add-student\n"
+            "- Delegated Common Entrance Workspace (only if granted): /teacher/common-entrance"
             if is_online
             else "- Dashboard: /teacher\n"
             "- Exam Control Center: /teacher/exams-management\n"
@@ -1437,21 +1632,23 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
             "- Smart Document Importer: /teacher/import_exam\n"
             "- Live Technical Support: /teacher/technical_support\n"
             "- Class Analytics: /teacher/analytics\n"
-            "- Student Progression: /teacher/progression"
+            "- Student Progression: /teacher/progression\n"
+            "- Add Student (when enabled by school policy): /teacher/add-student\n"
+            "- Delegated Common Entrance Workspace (only if granted): /teacher/common-entrance"
         )
         admin_lines = "\n".join(f"  * {item}" for item in ADMIN_ONLY_CAPABILITY_SUMMARY)
         rbac_rules = (
             "ROLE PERMISSION BOUNDARY (SIGNED-IN AS TEACHER - NOT AN ADMINISTRATOR):\n"
-            "- You CAN inspect and manage ONLY this teacher's own exams (and unassigned exams in their assigned classes), "
-            "including starting/stopping single or multiple exams (bulk_toggle_exams), releasing results if allowed by school policy, "
-            "editing exam settings, adding/renaming/updating/deleting sections, running bulk question edits, duplicating or deleting empty exams they own, "
-            "auditing/editing/generating questions and parallel Form B sets (generate_parallel_exam_forms), running Psychometric Item Doctor, "
-            "Exam Integrity Forensics (/forensics), Class Remediation & Printable Reteach Sheets (/remediate), inspecting a student's exact exam script (get_student_exam_script), "
-            "drafting Parent/Guardian Progress Briefings (/brief-parent using student performance + script data), exporting printable exam papers, "
-            "invigilating live attempts on their exams (pause, resume, approve resume, extend time, reset warnings, force-submit), "
-            "viewing analytics, progression, and at-risk students in their assigned classes, "
-            "AND promoting, retaining, or graduating students in their own assigned Form/Class Teacher class via promote_students.\n"
-            "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access (including Common Entrance, Principal Executive Digest, deleting students/teachers, promoting students outside this teacher's Form Class, or school-wide settings):\n"
+            "- You CAN inspect and manage ONLY exams this teacher owns or collaborates on (`co_teacher` has full management except delete; `editor` can edit questions, sections, difficulty tags, and non-activation settings only), "
+            "always picking subjects strictly from the school's registered Subject Catalog (`list_school_subjects`). "
+            "You can analyze and update teacher-only Easy/Medium/Hard difficulty balance (`analyze_exam_difficulty_balance`, `bulk_update_question_difficulty` - never revealed to students), "
+            "register students into assigned classes via `teacher_register_student` when the school's teacher student registration mode allows it, "
+            "run pre-exam readiness audits, Psychometric Item Doctor, Exam Integrity Forensics (/forensics), Class Remediation & Printable Reteach Sheets (/remediate), "
+            "inspect a student's exam script, draft Parent/Guardian Progress Briefings (/brief-parent), export printable exam papers, "
+            "invigilate live attempts on owned/co-taught exams, view analytics/progression/at-risk students in assigned classes, "
+            "AND promote, retain, or graduate students in their own assigned Form Class via promote_students.\n"
+            "- DELEGATED COMMON ENTRANCE: If the teacher holds active Common Entrance grants in ACTOR_PROFILE (`ce_grants`), ONLY the CE tools matching their granted tier and exam scope are unlocked; never claim access to ungranted CE exams or higher tiers.\n"
+            "- YOU MUST REFUSE IMMEDIATELY AND POLITELY any request requiring School Administrator access (including ungranted Common Entrance, Principal Executive Digest, Usage Insights, managing the Subject Catalog, deleting students/teachers, promoting students outside this teacher's Form Class, or school-wide settings):\n"
             f"{admin_lines}\n"
             "- If a teacher asks for school-wide totals (e.g. 'how many students are in the whole school'), call get_school_overview first, "
             "report ONLY the count for their assigned classes clearly labeled as their assigned-class scope, and state plainly that school-wide totals across all classes require Administrator access.\n"
@@ -1462,7 +1659,8 @@ def build_app_knowledge_block(role: str, platform: str = "offline") -> str:
         "COGNITARA APP KNOWLEDGE MAP:\n"
         f"- Current Environment: {'Online Cloud Portal (portal.cognitara.net)' if is_online else 'Offline Studio (Local LAN Desktop Server)'}.\n"
         "- CogniTara runs in two synced modes: Offline Studio (Windows LAN exam server, SQLite WAL, works offline) and Online Cloud Portal (browser exams via school code, synced with Offline Studio).\n"
-        "- Key Platform Features: Exams have Sections and optional Passage Groups; Questions support 4 options (A-D), KaTeX math ($...$) and chemistry ($\\ce{...}$), optional explanations (off by default unless asked), and Smart Document Import (.docx, .pdf, .xlsx, .csv, .txt, photos). "
+        "- Key Platform Features: Exams use registered Subject Catalog courses, Sections, optional Passage Groups, and Teacher-Only Balanced Difficulty (Easy/Medium/Hard stratified per-student fairness, never shown to students). "
+        "Questions support 4 options (A-D), KaTeX math ($...$) and chemistry ($\\ce{...}$), optional explanations (off by default unless asked), and Smart Document Import (.docx, .pdf, .xlsx, .csv, .txt, photos). "
         "Live exams support auto-save, anti-cheat tab-switch warnings, auto-pause with student resume requests, calculator modes (none, simple, advanced), printable exam papers/marking schemes, psychometric item doctor, and configurable result release policies.\n"
         f"- Key Pages for this user:\n{routes}\n\n"
         f"{rbac_rules}"
@@ -1477,12 +1675,18 @@ def _platform_allows(meta: Dict[str, Any], platform: str) -> bool:
     return req_plat == cur_plat
 
 
-def _stage_action_schema(role: str, platform: str = "offline") -> Dict[str, Any]:
+def _stage_action_schema(
+    role: str,
+    platform: str = "offline",
+    ce_grants: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     excluded = ("insert_questions_to_exam", "insert_ce_questions", "execute_plan")
     allowed_actions = [
         name
         for name, meta in WRITE_ACTION_SCHEMAS.items()
-        if role in meta["roles"] and _platform_allows(meta, platform) and name not in excluded
+        if (role in meta["roles"] or (role == "teacher" and ce_grants_allow_tool(ce_grants, name, is_write=True)))
+        and _platform_allows(meta, platform)
+        and name not in excluded
     ]
     action_hints = "\n".join(
         f"- {name}: {WRITE_ACTION_SCHEMAS[name]['params_doc']}"
@@ -1492,8 +1696,8 @@ def _stage_action_schema(role: str, platform: str = "offline") -> Dict[str, Any]
         "name": "stage_action",
         "description": (
             "Queue a confirmed action card for the user to approve with 1 click (NEVER executes immediately). "
-            "Use this whenever the user asks to perform any permitted write operation on exams, Common Entrance (for Admins), "
-            "live attempts, students, teachers, co-admins, classes, promotions, settings, or navigation.\n"
+            "Use this whenever the user asks to perform any permitted write operation on exams, Common Entrance (for Admins or delegated CE Teachers), "
+            "live attempts, students, teachers, co-admins, classes, subjects, collaborations, promotions, settings, or navigation.\n"
             f"Allowed action_type values and params:\n{action_hints}"
         ),
         "parameters": {
@@ -1527,12 +1731,16 @@ def _stage_action_schema(role: str, platform: str = "offline") -> Dict[str, Any]
     }
 
 
-def _stage_plan_schema(role: str, platform: str = "offline") -> Dict[str, Any]:
+def _stage_plan_schema(
+    role: str,
+    platform: str = "offline",
+    ce_grants: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     allowed_plan_steps = [
         name
         for name in PLAN_STEP_ACTION_ALLOWLIST
         if name in WRITE_ACTION_SCHEMAS
-        and role in WRITE_ACTION_SCHEMAS[name]["roles"]
+        and (role in WRITE_ACTION_SCHEMAS[name]["roles"] or (role == "teacher" and ce_grants_allow_tool(ce_grants, name, is_write=True)))
         and _platform_allows(WRITE_ACTION_SCHEMAS[name], platform)
     ]
     return {
@@ -1614,7 +1822,7 @@ def _generate_exam_questions_schema(role: str = "teacher") -> Dict[str, Any]:
             "into a reviewable card targeting an existing or new Common Entrance (ce_exam) exam ONLY. Explanations are OFF by default."
             if is_admin
             else "Generate 1 to 25 fresh multiple-choice questions on any topic, subject, class level, or Bloom's taxonomy blueprint "
-            "(with KaTeX formulas, options A-D, and verified answers; explanations are OFF by default unless include_explanations is true) "
+            "(with KaTeX formulas, options A-D, Easy/Medium/Hard difficulty tags, and verified answers; explanations are OFF by default unless include_explanations is true) "
             "into a reviewable card so the user can add them to an existing exam or create a new exam."
         ),
         "parameters": {
@@ -1717,18 +1925,25 @@ def _finish_response_schema() -> Dict[str, Any]:
     }
 
 
-def build_gemini_tool_declarations(role: str, platform: str = "offline") -> List[Dict[str, Any]]:
-    """Build native functionDeclarations filtered strictly by actor role and platform."""
+def build_gemini_tool_declarations(
+    role: str,
+    platform: str = "offline",
+    ce_grants: Optional[Sequence[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Build native functionDeclarations filtered strictly by actor role, platform, and delegated CE grants."""
     decls: List[Dict[str, Any]] = []
     for name, meta in READ_TOOL_SCHEMAS.items():
-        if role in meta["roles"] and _platform_allows(meta, platform):
+        allowed = role in meta["roles"] or (
+            role == "teacher" and ce_grants_allow_tool(ce_grants, name, is_write=False)
+        )
+        if allowed and _platform_allows(meta, platform):
             decls.append({
                 "name": name,
                 "description": meta["description"],
                 "parameters": meta["parameters"],
             })
-    decls.append(_stage_action_schema(role, platform=platform))
-    decls.append(_stage_plan_schema(role, platform=platform))
+    decls.append(_stage_action_schema(role, platform=platform, ce_grants=ce_grants))
+    decls.append(_stage_plan_schema(role, platform=platform, ce_grants=ce_grants))
     decls.append(_edit_exam_questions_schema(role))
     decls.append(_generate_exam_questions_schema(role))
     if role != "admin":
@@ -1739,8 +1954,12 @@ def build_gemini_tool_declarations(role: str, platform: str = "offline") -> List
     return decls
 
 
-def build_openai_tools(role: str, platform: str = "offline") -> List[Dict[str, Any]]:
-    """Build OpenAI-compatible tools array filtered strictly by role and platform."""
+def build_openai_tools(
+    role: str,
+    platform: str = "offline",
+    ce_grants: Optional[Sequence[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Build OpenAI-compatible tools array filtered strictly by role, platform, and delegated CE grants."""
     return [
         {
             "type": "function",
@@ -1750,7 +1969,7 @@ def build_openai_tools(role: str, platform: str = "offline") -> List[Dict[str, A
                 "parameters": d["parameters"],
             },
         }
-        for d in build_gemini_tool_declarations(role, platform=platform)
+        for d in build_gemini_tool_declarations(role, platform=platform, ce_grants=ce_grants)
     ]
 
 
@@ -2628,10 +2847,10 @@ _TEACHER_ADMIN_ONLY_RULES: List[Tuple[re.Pattern, str]] = [
     ),
     (
         re.compile(
-            r"\b(?:add|create|register|delete|remove|reset\s+(?:the\s+)?password\s+(?:for|of))\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?students?\b",
+            r"\b(?:delete|remove|reset\s+(?:the\s+)?password\s+(?:for|of))\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?students?\b",
             re.IGNORECASE,
         ),
-        "creating, deleting, or resetting passwords for student accounts",
+        "deleting or resetting passwords for student accounts",
     ),
     (
         re.compile(r"\b(?:audit\s+logs?|admin(?:istrator)?\s+logs?)\b", re.IGNORECASE),
@@ -2653,10 +2872,23 @@ _TEACHER_ADMIN_ONLY_RULES: List[Tuple[re.Pattern, str]] = [
         re.compile(r"(?:^|\s)/principal\b|\bprincipal(?:'s)?\s+(?:executive\s+)?(?:digest|report|briefing)\b", re.IGNORECASE),
         "viewing the school-wide Principal Executive Digest",
     ),
+    (
+        re.compile(r"(?:^|\s)/usage-insights\b|\bfeature\s+usage\s+(?:insights|report|analytics|telemetry)\b", re.IGNORECASE),
+        "viewing school-wide Feature Usage Insights",
+    ),
 ]
 
+_TEACHER_ADD_STUDENT_RULE_RE = re.compile(
+    r"\b(?:add|create|register)\b[^.!?\n]{0,35}\b(?:a\s+)?(?:new\s+)?students?\b",
+    re.IGNORECASE,
+)
 
-def detect_teacher_admin_only_request(message: str) -> Optional[str]:
+
+def detect_teacher_admin_only_request(
+    message: str,
+    *,
+    allow_teacher_student_reg: bool = False,
+) -> Optional[str]:
     """Return a clear, polite Administrator-required refusal if a Teacher explicitly requests an Admin-only operation."""
     clean = str(message or "").strip()
     if not clean:
@@ -2669,6 +2901,12 @@ def detect_teacher_admin_only_request(message: str) -> Optional[str]:
                 "As a Teacher, I can help you with your assigned classes and exams (for example: activating or pausing your exams, "
                 "running pre-exam readiness checks, finding at-risk students, generating multiple-choice questions, or checking live attempts)."
             )
+    if not allow_teacher_student_reg and _TEACHER_ADD_STUDENT_RULE_RE.search(clean):
+        return (
+            "I cannot complete that request because **registering student accounts** is currently restricted to **School Administrators** "
+            "(teacher student registration is disabled in School Settings). "
+            "Please ask a School Administrator to register the student or enable Teacher Student Registration in School Settings."
+        )
     return None
 
 
