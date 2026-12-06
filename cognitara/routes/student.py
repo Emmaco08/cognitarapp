@@ -416,23 +416,49 @@ def ce_start_exam():
                 else:
                     normal_ungrouped.append(q_dict)
         
+        from cognitara.services.question_balancer import (
+            normalize_balance_mode,
+            normalize_mix,
+            select_balanced_section_items,
+        )
+        ce_exam_dict = dict(exam)
+        ce_balance_mode = normalize_balance_mode(ce_exam_dict.get("difficulty_balance_mode"))
+        ce_balance_mix = normalize_mix(
+            ce_exam_dict.get("difficulty_mix_easy", 30),
+            ce_exam_dict.get("difficulty_mix_medium", 50),
+            ce_exam_dict.get("difficulty_mix_hard", 20),
+        )
+
+        # Keep comprehension/sequence passage groups atomic if any member is mandatory
+        for group_id, group_data in groups_data.items():
+            if group_data['group_type'] in ('sequence', 'comprehension') and group_data['mandatory_questions'] and group_data['normal_questions']:
+                group_data['mandatory_questions'] = list(group_data['all_questions_ordered'])
+                group_data['normal_questions'] = []
+
         section_final_questions = []
+        mandatory_items_for_balance = []
         
         # STEP 1: Add ALL mandatory questions (always included)
         for group_id, group_data in groups_data.items():
-            for q in group_data['mandatory_questions']:
-                section_final_questions.append({
+            for idx, q in enumerate(group_data['mandatory_questions']):
+                entry = {
                     'type': 'group_mandatory',
                     'group_id': group_id,
                     'group_data': group_data,
-                    'question': q
-                })
+                    'question': q,
+                    'is_first_in_group': (idx == 0),
+                    'total_in_group': len(group_data['mandatory_questions']),
+                }
+                section_final_questions.append(entry)
+                mandatory_items_for_balance.append(entry)
         
         for q in mandatory_ungrouped:
-            section_final_questions.append({
+            entry = {
                 'type': 'ungrouped_mandatory',
                 'question': q
-            })
+            }
+            section_final_questions.append(entry)
+            mandatory_items_for_balance.append(entry)
         
         # STEP 2: Handle normal questions
         if normal_allocation > 0:
@@ -452,25 +478,15 @@ def ce_start_exam():
                 for q in normal_ungrouped:
                     normal_items.append({'type': 'ungrouped_normal', 'question': q})
                 
-                random.shuffle(normal_items)
-                
-                # Weight-based allocation to protect reading passages
-                selected_normal_items = []
-                questions_added = 0
-                
-                for item in normal_items:
-                    if questions_added >= normal_allocation:
-                        break
-                        
-                    # Calculate how many questions are inside this item
-                    item_q_count = len(item['questions']) if item['type'] in ['sequence_group', 'comprehension_group'] else 1
-                    
-                    # Only add the item if the ENTIRE group fits into our remaining allocation
-                    if questions_added + item_q_count <= normal_allocation:
-                        selected_normal_items.append(item)
-                        questions_added += item_q_count
-                
-                normal_items = selected_normal_items
+                balanced_all, _ = select_balanced_section_items(
+                    normal_items=normal_items,
+                    mandatory_items=mandatory_items_for_balance,
+                    target_count=len(mandatory_items_for_balance) + normal_allocation,
+                    balance_mode=ce_balance_mode,
+                    mix=ce_balance_mix,
+                    randomize=True,
+                )
+                normal_items = balanced_all[len(mandatory_items_for_balance):]
                 
                 for item in normal_items:
                     if item['type'] == 'sequence_group':

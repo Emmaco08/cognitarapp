@@ -88,6 +88,9 @@ export async function POST(
           AND local_id = ${qid}
         LIMIT 1
       `;
+      const diffVal = ["easy", "medium", "hard"].includes(String(row.difficulty || "").trim().toLowerCase())
+        ? String(row.difficulty).trim().toLowerCase()
+        : "medium";
       if (existing.length) {
         await sql`
           UPDATE portal_questions
@@ -100,6 +103,7 @@ export async function POST(
               explanation = ${String(row.explanation || "")},
               image_data = ${String(row.image_data || "")},
               mandatory = ${Boolean(row.mandatory)},
+              difficulty = ${diffVal},
               display_order = ${Number(row.display_order || 0)},
               created_online = TRUE,
               updated_at = NOW()
@@ -112,7 +116,7 @@ export async function POST(
           INSERT INTO portal_questions (
             school_id, local_id, exam_local_id, section_local_id, group_local_id,
             question, option1, option2, option3, option4,
-            answer, explanation, image_data, display_order, mandatory, created_online, updated_at
+            answer, explanation, image_data, display_order, mandatory, difficulty, created_online, updated_at
           )
           VALUES (
             ${session.schoolId}::uuid, ${qid}, ${examLocalId},
@@ -128,6 +132,7 @@ export async function POST(
             ${String(row.image_data || "")},
             ${Number(row.display_order || 0)},
             ${Boolean(row.mandatory)},
+            ${diffVal},
             TRUE, NOW()
           )
         `;

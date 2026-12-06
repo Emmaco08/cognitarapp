@@ -516,6 +516,25 @@
                         </div>
 
                     </div>
+                    {% set ce_db_mode = (exam.difficulty_balance_mode if exam and exam.difficulty_balance_mode else 'balanced_auto') %}
+                    <div style="margin: 14px 0 18px; padding: 14px 16px; border: 1px solid var(--ct-line); border-radius: 14px; background: var(--ct-surface-2);">
+                        <div style="font-size: 13px; font-weight: 700; margin-bottom: 8px;"><i class="fas fa-scale-balanced"></i> Fair Question Difficulty Distribution (Hidden from Applicants)</div>
+                        <div class="row" style="align-items: flex-end;">
+                            <div class="col-md-5">
+                                <label class="form-label">Balancing Mode</label>
+                                <select name="difficulty_balance_mode" class="form-control-custom" onchange="document.getElementById('ceCustomMixRow').style.display = this.value === 'custom_mix' ? 'flex' : 'none';">
+                                    <option value="balanced_auto" {% if ce_db_mode == 'balanced_auto' %}selected{% endif %}>Auto-Proportional Balance (Recommended)</option>
+                                    <option value="custom_mix" {% if ce_db_mode == 'custom_mix' %}selected{% endif %}>Custom Easy / Medium / Hard % Mix</option>
+                                    <option value="off" {% if ce_db_mode == 'off' %}selected{% endif %}>Off (Plain Random Shuffle)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-7" id="ceCustomMixRow" style="display: {% if ce_db_mode == 'custom_mix' %}flex{% else %}none{% endif %}; gap: 10px;">
+                                <div style="flex:1;"><label class="form-label">Easy %</label><input type="number" name="difficulty_mix_easy" class="form-control-custom" min="0" max="100" value="{{ exam.difficulty_mix_easy if exam and exam.difficulty_mix_easy is not none else 30 }}"></div>
+                                <div style="flex:1;"><label class="form-label">Medium %</label><input type="number" name="difficulty_mix_medium" class="form-control-custom" min="0" max="100" value="{{ exam.difficulty_mix_medium if exam and exam.difficulty_mix_medium is not none else 50 }}"></div>
+                                <div style="flex:1;"><label class="form-label">Hard %</label><input type="number" name="difficulty_mix_hard" class="form-control-custom" min="0" max="100" value="{{ exam.difficulty_mix_hard if exam and exam.difficulty_mix_hard is not none else 20 }}"></div>
+                            </div>
+                        </div>
+                    </div>
                     <button type="submit" class="btn-save"><i class="fas fa-save"></i> {% if exam %}Save Settings{% else %}Create Exam{% endif %}</button>
                 </form>
             </div>

@@ -342,7 +342,7 @@
                 </div>
 
                 <div class="row mt-3">
-                    <div class="col-md-6 mb-2">
+                    <div class="col-md-4 mb-2">
                         <label class="form-label fw-bold" style="font-size:13px;">Correct Answer</label>
                         <select name="answer" class="form-select form-select-sm" required>
                             <option value="1" {% if question.answer == question.option1 %}selected{% endif %}>A</option>
@@ -351,7 +351,16 @@
                             <option value="4" {% if question.answer == question.option4 %}selected{% endif %}>D</option>
                         </select>
                     </div>
-                    <div class="col-md-6 mb-2 d-flex align-items-end">
+                    <div class="col-md-4 mb-2">
+                        <label class="form-label fw-bold" style="font-size:13px;">Difficulty (Teacher Only)</label>
+                        {% set q_diff = (question.difficulty if question.difficulty else 'medium')|lower %}
+                        <select name="difficulty" class="form-select form-select-sm">
+                            <option value="easy" {% if q_diff == 'easy' %}selected{% endif %}>Easy</option>
+                            <option value="medium" {% if q_diff == 'medium' %}selected{% endif %}>Medium</option>
+                            <option value="hard" {% if q_diff == 'hard' %}selected{% endif %}>Hard</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 mb-2 d-flex align-items-end">
                         <label style="font-size:13px;cursor:pointer;"><input type="checkbox" name="mandatory" value="1" style="width:16px;height:16px;margin-right:6px;" {% if question.mandatory %}checked{% endif %}> Mandatory Question</label>
                     </div>
                 </div>

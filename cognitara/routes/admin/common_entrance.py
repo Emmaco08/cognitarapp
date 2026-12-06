@@ -565,13 +565,22 @@ def update_ce_exam(exam_id):
     max_warnings = int(request.form.get("max_warnings", 5))
     calculator_type = request.form.get("calculator_type", "none")
     active = 1 if request.form.get("active") else 0
+    from cognitara.services.question_balancer import normalize_balance_mode, normalize_mix
+    diff_mode = normalize_balance_mode(request.form.get("difficulty_balance_mode", "balanced_auto"))
+    mix_e, mix_m, mix_h = normalize_mix(
+        request.form.get("difficulty_mix_easy", 30),
+        request.form.get("difficulty_mix_medium", 50),
+        request.form.get("difficulty_mix_hard", 20),
+    )
     
     conn.execute("""
         UPDATE ce_exams SET 
         name=?, target_class=?, duration=?, passing_score=?, 
-        total_questions_to_show=?, max_warnings=?, calculator_type=?, active=?, updated_at=CURRENT_TIMESTAMP
+        total_questions_to_show=?, max_warnings=?, calculator_type=?, active=?,
+        difficulty_balance_mode=?, difficulty_mix_easy=?, difficulty_mix_medium=?, difficulty_mix_hard=?,
+        updated_at=CURRENT_TIMESTAMP
         WHERE id=?
-    """, (name, target_class, duration, passing_score, total_questions_to_show, max_warnings, calculator_type, active, exam_id))
+    """, (name, target_class, duration, passing_score, total_questions_to_show, max_warnings, calculator_type, active, diff_mode, mix_e, mix_m, mix_h, exam_id))
     
     conn.commit()
     conn.close()
@@ -738,6 +747,8 @@ def add_ce_question(section_id):
     option4 = request.form.get("option4")
     answer_index = request.form.get("answer")
     mandatory = 1 if request.form.get("mandatory") else 0
+    from cognitara.services.question_balancer import normalize_difficulty
+    difficulty = normalize_difficulty(request.form.get("difficulty", "medium"))
     
     if answer_index == "1":
         answer = option1
@@ -758,9 +769,9 @@ def add_ce_question(section_id):
         compress_image(file, save_path, 50)
     
     conn.execute("""
-        INSERT INTO ce_questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (exam_id, section_id, question, option1, option2, option3, option4, answer, image_filename, mandatory))
+        INSERT INTO ce_questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, difficulty)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (exam_id, section_id, question, option1, option2, option3, option4, answer, image_filename, mandatory, difficulty))
     
     conn.commit()
     conn.close()
@@ -784,6 +795,8 @@ def edit_ce_question(question_id):
         option4 = request.form.get("option4")
         answer_index = request.form.get("answer")
         mandatory = 1 if request.form.get("mandatory") else 0
+        from cognitara.services.question_balancer import normalize_difficulty
+        difficulty = normalize_difficulty(request.form.get("difficulty", dict(question).get("difficulty", "medium")))
         
         if answer_index == "1":
             answer = option1
@@ -811,9 +824,9 @@ def edit_ce_question(question_id):
         
         conn.execute("""
             UPDATE ce_questions SET
-            question=?, option1=?, option2=?, option3=?, option4=?, answer=?, image=?, mandatory=?
+            question=?, option1=?, option2=?, option3=?, option4=?, answer=?, image=?, mandatory=?, difficulty=?
             WHERE id=?
-        """, (question_text, option1, option2, option3, option4, answer, image_filename, mandatory, question_id))
+        """, (question_text, option1, option2, option3, option4, answer, image_filename, mandatory, difficulty, question_id))
         
         conn.commit()
         conn.close()

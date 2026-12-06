@@ -181,6 +181,7 @@ def ce_exam_page(attempt_id):
     questions = []
     for q in attempt_questions:
         q_dict = dict(q)
+        q_dict.pop("difficulty", None)
         if q['shuffled_options']:
             shuffled_data = json.loads(q['shuffled_options'])
             q_dict['shuffled_options_data'] = shuffled_data

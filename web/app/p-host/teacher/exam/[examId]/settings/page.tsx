@@ -55,6 +55,10 @@ export default function TeacherExamSettingsPage() {
   const [calculatorType, setCalculatorType] = useState<"none" | "simple" | "advanced">("none");
   const [active, setActive] = useState(false);
   const [resultsReleased, setResultsReleased] = useState(true);
+  const [difficultyBalanceMode, setDifficultyBalanceMode] = useState<"balanced_auto" | "custom_mix" | "off">("balanced_auto");
+  const [mixEasy, setMixEasy] = useState(30);
+  const [mixMedium, setMixMedium] = useState(50);
+  const [mixHard, setMixHard] = useState(20);
 
   // Sections accordion state
   const [sections, setSections] = useState<SectionRow[]>([]);
@@ -117,6 +121,11 @@ export default function TeacherExamSettingsPage() {
         );
         setActive(Boolean(ex.active));
         setResultsReleased(Boolean(ex.results_released ?? true));
+        const dm = String(ex.difficulty_balance_mode || "balanced_auto");
+        setDifficultyBalanceMode(dm === "custom_mix" || dm === "off" ? dm : "balanced_auto");
+        setMixEasy(Number(ex.difficulty_mix_easy ?? 30));
+        setMixMedium(Number(ex.difficulty_mix_medium ?? 50));
+        setMixHard(Number(ex.difficulty_mix_hard ?? 20));
         setClasses(detail.classes || []);
         setSpecByClass(detail.specialisations_by_class || {});
         if (detail.school_policy) {
@@ -183,6 +192,10 @@ export default function TeacherExamSettingsPage() {
           calculator_type: calculatorType,
           active,
           results_released: resultsReleased,
+          difficulty_balance_mode: difficultyBalanceMode,
+          difficulty_mix_easy: mixEasy,
+          difficulty_mix_medium: mixMedium,
+          difficulty_mix_hard: mixHard,
         }),
       });
       const json = await res.json();
@@ -502,6 +515,52 @@ export default function TeacherExamSettingsPage() {
                         />
                         <span>Release results immediately after submission</span>
                       </label>
+                    </div>
+
+                    <div
+                      style={{
+                        marginTop: 18,
+                        padding: "14px 16px",
+                        border: "1px solid var(--ct-line)",
+                        borderRadius: 14,
+                        background: "var(--ct-well)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+                        <span className="es-label" style={{ margin: 0 }}>Fair Difficulty Distribution (Teacher Only)</span>
+                        <span className="es-hint" style={{ margin: 0 }}>Balances Easy, Medium, and Hard questions fairly per student without showing difficulty labels.</span>
+                      </div>
+                      <div className="es-grid-3" style={{ alignItems: "end" }}>
+                        <div className="es-field">
+                          <label className="es-label" htmlFor="onlineDiffMode">Balancing Mode</label>
+                          <select
+                            id="onlineDiffMode"
+                            className="es-input"
+                            value={difficultyBalanceMode}
+                            onChange={(e) => setDifficultyBalanceMode(e.target.value as "balanced_auto" | "custom_mix" | "off")}
+                          >
+                            <option value="balanced_auto">Auto-Proportional Balance (Recommended)</option>
+                            <option value="custom_mix">Custom Easy / Medium / Hard % Mix</option>
+                            <option value="off">Off (Plain Random Shuffle)</option>
+                          </select>
+                        </div>
+                        {difficultyBalanceMode === "custom_mix" && (
+                          <div style={{ gridColumn: "span 2", display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+                            <div className="es-field">
+                              <label className="es-label" htmlFor="onlineMixEasy">Easy %</label>
+                              <input id="onlineMixEasy" type="number" min={0} max={100} className="es-input" value={mixEasy} onChange={(e) => setMixEasy(Number(e.target.value))} />
+                            </div>
+                            <div className="es-field">
+                              <label className="es-label" htmlFor="onlineMixMed">Medium %</label>
+                              <input id="onlineMixMed" type="number" min={0} max={100} className="es-input" value={mixMedium} onChange={(e) => setMixMedium(Number(e.target.value))} />
+                            </div>
+                            <div className="es-field">
+                              <label className="es-label" htmlFor="onlineMixHard">Hard %</label>
+                              <input id="onlineMixHard" type="number" min={0} max={100} className="es-input" value={mixHard} onChange={(e) => setMixHard(Number(e.target.value))} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="es-form-foot">

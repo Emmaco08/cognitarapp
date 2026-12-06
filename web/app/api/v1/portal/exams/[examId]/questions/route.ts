@@ -53,7 +53,7 @@ export async function GET(
     sectionFilter && Number.isInteger(sectionFilter)
       ? await sql`
           SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-                 answer, explanation, image_data, display_order, mandatory, created_online
+                 answer, explanation, image_data, display_order, mandatory, COALESCE(difficulty, 'medium') AS difficulty, created_online
           FROM portal_questions
           WHERE school_id = ${session.schoolId}::uuid
             AND exam_local_id = ${examLocalId}
@@ -63,7 +63,7 @@ export async function GET(
       : groupFilter && Number.isInteger(groupFilter)
       ? await sql`
           SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-                 answer, explanation, image_data, display_order, mandatory, created_online
+                 answer, explanation, image_data, display_order, mandatory, COALESCE(difficulty, 'medium') AS difficulty, created_online
           FROM portal_questions
           WHERE school_id = ${session.schoolId}::uuid
             AND exam_local_id = ${examLocalId}
@@ -72,7 +72,7 @@ export async function GET(
         `
       : await sql`
           SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-                 answer, explanation, image_data, display_order, mandatory, created_online
+                 answer, explanation, image_data, display_order, mandatory, COALESCE(difficulty, 'medium') AS difficulty, created_online
           FROM portal_questions
           WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
           ORDER BY display_order ASC, local_id ASC
@@ -149,6 +149,9 @@ export async function POST(
         section_local_id: item.section_local_id ? Number(item.section_local_id) : fallbackSectionId,
         group_local_id: item.group_local_id ? Number(item.group_local_id) : null,
         mandatory: Boolean(item.mandatory),
+        difficulty: ["easy", "medium", "hard"].includes(String(item.difficulty || "").trim().toLowerCase())
+          ? String(item.difficulty).trim().toLowerCase()
+          : "medium",
       };
     })
     .filter((item) => item.question && item.option1 && item.option2);
@@ -179,17 +182,17 @@ export async function POST(
     INSERT INTO portal_questions (
       school_id, local_id, exam_local_id, section_local_id, group_local_id,
       question, option1, option2, option3, option4,
-      answer, explanation, image_data, display_order, mandatory, created_online, updated_at
+      answer, explanation, image_data, display_order, mandatory, difficulty, created_online, updated_at
     )
     SELECT
       ${session.schoolId}::uuid, x.local_id, ${examLocalId}, x.section_local_id, x.group_local_id,
       x.question, x.option1, x.option2,
-      x.option3, x.option4, x.answer, x.explanation, x.image_data, x.display_order, x.mandatory, TRUE, NOW()
+      x.option3, x.option4, x.answer, x.explanation, x.image_data, x.display_order, x.mandatory, x.difficulty, TRUE, NOW()
     FROM jsonb_to_recordset(${JSON.stringify(prepared)}::jsonb)
       AS x(
         local_id int, section_local_id int, group_local_id int,
         question text, option1 text, option2 text, option3 text, option4 text,
-        answer text, explanation text, image_data text, display_order int, mandatory boolean
+        answer text, explanation text, image_data text, display_order int, mandatory boolean, difficulty text
       )
   `;
 
@@ -250,6 +253,9 @@ export async function PATCH(
   const sectionLocalId = body?.section_local_id ? Number(body.section_local_id) : null;
   const groupLocalId = body?.group_local_id ? Number(body.group_local_id) : null;
   const mandatory = Boolean(body?.mandatory);
+  const difficulty = ["easy", "medium", "hard"].includes(String(body?.difficulty || "").trim().toLowerCase())
+    ? String(body?.difficulty).trim().toLowerCase()
+    : null;
   const removeImg = Boolean(body?.remove_image);
   const hasNewImg = body?.image_data !== undefined;
   const imageData = hasNewImg ? sanitizePortalImageData(body?.image_data) : "";
@@ -270,10 +276,12 @@ export async function PATCH(
         END,
         section_local_id = COALESCE(${sectionLocalId}, section_local_id),
         group_local_id = ${groupLocalId},
-        mandatory = ${mandatory}, created_online = TRUE, updated_at = NOW()
+        mandatory = ${mandatory},
+        difficulty = COALESCE(${difficulty}, difficulty),
+        created_online = TRUE, updated_at = NOW()
     WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId} AND local_id = ${qLocalId}
     RETURNING local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-              answer, explanation, image_data, display_order, mandatory
+              answer, explanation, image_data, display_order, mandatory, COALESCE(difficulty, 'medium') AS difficulty
   `;
 
   await sql`

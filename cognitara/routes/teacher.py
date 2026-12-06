@@ -570,13 +570,21 @@ def teacher_exam_settings_update(exam_id):
         max_warnings = 5
     calculator_type = request.form.get("calculator_type", "none")
     active = 1 if request.form.get("active") else 0
+    from cognitara.services.question_balancer import normalize_balance_mode, normalize_mix
+    diff_mode = normalize_balance_mode(request.form.get("difficulty_balance_mode", "balanced_auto"))
+    mix_e, mix_m, mix_h = normalize_mix(
+        request.form.get("difficulty_mix_easy", 30),
+        request.form.get("difficulty_mix_medium", 50),
+        request.form.get("difficulty_mix_hard", 20),
+    )
     
     try:
         conn.execute("""
             UPDATE exams SET 
-            name=?, class=?, duration=?, specialisation_tag=?, subject_tag=?, max_warnings=?, calculator_type=?, active=?
+            name=?, class=?, duration=?, specialisation_tag=?, subject_tag=?, max_warnings=?, calculator_type=?, active=?,
+            difficulty_balance_mode=?, difficulty_mix_easy=?, difficulty_mix_medium=?, difficulty_mix_hard=?
             WHERE id=?
-        """, (name, target_class, duration, specialisation_tag, subject_tag, max_warnings, calculator_type, active, exam_id))
+        """, (name, target_class, duration, specialisation_tag, subject_tag, max_warnings, calculator_type, active, diff_mode, mix_e, mix_m, mix_h, exam_id))
     except sqlite3.OperationalError:
         conn.execute("""
             UPDATE exams SET 
@@ -906,6 +914,8 @@ def add_exam_question(section_id):
     answer_index = request.form.get("answer")
     mandatory = 1 if request.form.get("mandatory") else 0
     explanation = request.form.get("explanation", "").strip()
+    from cognitara.services.question_balancer import normalize_difficulty
+    difficulty = normalize_difficulty(request.form.get("difficulty", "medium"))
     
     # Convert answer index to actual answer text
     if answer_index == "1":
@@ -934,9 +944,9 @@ def add_exam_question(section_id):
     ).fetchone()["max"]
     
     conn.execute("""
-        INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (exam_id, section_id, question_text, option1, option2, option3, option4, answer, image_filename, mandatory, max_order + 1, explanation))
+        INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation, difficulty)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (exam_id, section_id, question_text, option1, option2, option3, option4, answer, image_filename, mandatory, max_order + 1, explanation, difficulty))
     
     conn.commit()
     conn.close()
@@ -1693,6 +1703,8 @@ def apply_section_ai_ops(section_id):
             continue
         exp = _normalize_csv_latex(str(item.get("explanation") or "")).strip()
         mand = 1 if item.get("mandatory") else 0
+        from cognitara.services.question_balancer import normalize_difficulty
+        diff = normalize_difficulty(item.get("difficulty", "medium"))
         ans_letter = resolve_answer_letter(str(item.get("answer") or "A"), o1, o2, o3, o4) or "A"
         ans_text = {"A": o1, "B": o2, "C": o3, "D": o4}.get(ans_letter) or o1
         img_name = _save_data_url_question_image(
@@ -1702,10 +1714,10 @@ def apply_section_ai_ops(section_id):
         current_order += 1
         cur = conn.execute(
             """
-            INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, explanation, difficulty)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (exam_id, section_id, q_txt, o1, o2, o3, o4, ans_text, img_name, mand, current_order, exp),
+            (exam_id, section_id, q_txt, o1, o2, o3, o4, ans_text, img_name, mand, current_order, exp, diff),
         )
         if cur.lastrowid:
             added_ids.append(int(cur.lastrowid))
@@ -1755,6 +1767,8 @@ def edit_exam_question(question_id):
         answer_index = request.form.get("answer")
         mandatory = 1 if request.form.get("mandatory") else 0
         explanation = request.form.get("explanation", "").strip()
+        from cognitara.services.question_balancer import normalize_difficulty
+        difficulty = normalize_difficulty(request.form.get("difficulty", dict(question).get("difficulty", "medium")))
         
         if answer_index == "1":
             answer = option1
@@ -1782,9 +1796,9 @@ def edit_exam_question(question_id):
         
         conn.execute("""
             UPDATE questions SET
-            question=?, option1=?, option2=?, option3=?, option4=?, answer=?, image=?, mandatory=?, explanation=?
+            question=?, option1=?, option2=?, option3=?, option4=?, answer=?, image=?, mandatory=?, explanation=?, difficulty=?
             WHERE id=?
-        """, (question_text, option1, option2, option3, option4, answer, image_filename, mandatory, explanation, question_id))
+        """, (question_text, option1, option2, option3, option4, answer, image_filename, mandatory, explanation, difficulty, question_id))
         
         conn.commit()
         conn.close()

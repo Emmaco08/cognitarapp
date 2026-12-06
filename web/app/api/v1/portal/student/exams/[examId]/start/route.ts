@@ -3,6 +3,11 @@ import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { finalizePortalAttempt } from "@/lib/portal-grading";
 import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
+import {
+  normalizeBalanceMode,
+  normalizeMix,
+  selectBalancedSectionItems,
+} from "@/lib/question-balancer";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +51,11 @@ export async function POST(
     const exam = examRows[0] as Record<string, any>;
 
     // Load all questions, sections, and passage groups in one parallel round-trip
+    // Note: `difficulty` is strictly internal for balanced paper assembly and NEVER serialized to students.
     const [allQuestions, sections, groups, existingAttempts] = await Promise.all([
       sql`
         SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-               image_data, display_order, mandatory
+               image_data, display_order, mandatory, COALESCE(difficulty, 'medium') AS _internal_tier
         FROM portal_questions
         WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
         ORDER BY display_order ASC, local_id ASC
@@ -107,24 +113,77 @@ export async function POST(
     const durationSec = Math.max(60, Number(exam.duration || 30) * 60);
 
     if (!attempt) {
-      // Build deterministic-for-this-attempt question order honoring sections, mandatory flag & questions_to_show
+      const balanceMode = normalizeBalanceMode(exam.difficulty_balance_mode);
+      const balanceMix = normalizeMix(
+        Number(exam.difficulty_mix_easy ?? 30),
+        Number(exam.difficulty_mix_medium ?? 50),
+        Number(exam.difficulty_mix_hard ?? 20)
+      );
+      const groupMetaById = new Map<number, Record<string, any>>();
+      for (const g of groups as Record<string, any>[]) {
+        groupMetaById.set(Number(g.local_id), g);
+      }
+
+      // Build equitable per-section question order honoring passages, mandatory flag, randomize & difficulty balance
       let selectedOrder: number[] = [];
       if (sections.length) {
         for (const sec of sections as Record<string, any>[]) {
           const secQs = (allQuestions as Record<string, any>[]).filter(
             (q) => Number(q.section_local_id) === Number(sec.local_id)
           );
-          const mandatoryQs = secQs.filter((q) => Boolean(q.mandatory));
-          const optionalQs = secQs.filter((q) => !q.mandatory);
           const limit = Number(sec.questions_to_show || 0);
-          let chosen: Record<string, any>[];
-          if (limit > 0 && limit < secQs.length) {
-            const pool = sec.randomize ? shuffle(optionalQs) : optionalQs;
-            chosen = [...mandatoryQs, ...pool.slice(0, Math.max(0, limit - mandatoryQs.length))];
-          } else {
-            chosen = sec.randomize ? shuffle(secQs) : secQs;
+          const groupBuckets = new Map<number, Record<string, any>[]>();
+          const standaloneMand: Record<string, any>[] = [];
+          const standaloneNorm: Record<string, any>[] = [];
+
+          for (const q of secQs) {
+            const gid = q.group_local_id != null ? Number(q.group_local_id) : null;
+            const gInfo = gid != null ? groupMetaById.get(gid) : null;
+            if (gid != null && gInfo && ["sequence", "comprehension"].includes(String(gInfo.group_type || ""))) {
+              if (!groupBuckets.has(gid)) groupBuckets.set(gid, []);
+              groupBuckets.get(gid)!.push(q);
+            } else if (q.mandatory) {
+              standaloneMand.push(q);
+            } else {
+              standaloneNorm.push(q);
+            }
           }
-          selectedOrder.push(...chosen.map((q) => Number(q.local_id)));
+
+          type Unit = { questions: Record<string, any>[]; groupType?: string };
+          const mandUnits: Unit[] = [];
+          const normUnits: Unit[] = [];
+
+          for (const [gid, gQs] of groupBuckets.entries()) {
+            const gType = String(groupMetaById.get(gid)?.group_type || "comprehension");
+            const unit: Unit = {
+              questions: gQs.map((q) => ({ ...q, difficulty: q._internal_tier })),
+              groupType: gType,
+            };
+            if (gQs.some((q) => Boolean(q.mandatory))) mandUnits.push(unit);
+            else normUnits.push(unit);
+          }
+          for (const q of standaloneMand) {
+            mandUnits.push({ questions: [{ ...q, difficulty: q._internal_tier }] });
+          }
+          for (const q of standaloneNorm) {
+            normUnits.push({ questions: [{ ...q, difficulty: q._internal_tier }] });
+          }
+
+          const { selected } = selectBalancedSectionItems({
+            normalItems: normUnits,
+            mandatoryItems: mandUnits,
+            targetCount: limit > 0 ? limit : secQs.length,
+            balanceMode,
+            mix: balanceMix,
+            randomize: Boolean(sec.randomize),
+          });
+          for (const unit of selected) {
+            const qs =
+              unit.groupType === "comprehension" && Boolean(sec.randomize)
+                ? shuffle(unit.questions)
+                : unit.questions;
+            for (const q of qs) selectedOrder.push(Number(q.local_id));
+          }
         }
         // Append any unsectioned questions cleanly if sections existed but left orphan questions
         const seen = new Set(selectedOrder);
@@ -135,7 +194,19 @@ export async function POST(
         }
       }
       if (!selectedOrder.length) {
-        selectedOrder = (allQuestions as Record<string, any>[]).map((q) => Number(q.local_id));
+        const units = (allQuestions as Record<string, any>[]).map((q) => ({
+          questions: [{ ...q, difficulty: q._internal_tier }],
+          mandatory: Boolean(q.mandatory),
+        }));
+        const { selected } = selectBalancedSectionItems({
+          normalItems: units.filter((u) => !u.mandatory),
+          mandatoryItems: units.filter((u) => u.mandatory),
+          targetCount: units.length,
+          balanceMode,
+          mix: balanceMix,
+          randomize: Boolean(exam.randomize_questions),
+        });
+        selectedOrder = selected.map((u) => Number(u.questions[0].local_id));
       }
 
       // Shuffle A-D options per question cleanly per student

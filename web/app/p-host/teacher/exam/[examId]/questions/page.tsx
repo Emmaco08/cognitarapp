@@ -28,6 +28,7 @@ interface QuestionRow {
   explanation?: string;
   image_data?: string;
   mandatory?: boolean;
+  difficulty?: string;
 }
 
 interface SectionRow {
@@ -655,7 +656,14 @@ function TeacherExamQuestionsInner() {
                           <span className="stat-chip">Passage: {groupMap.get(Number(q.group_local_id))}</span>
                         )}
                       </div>
-                      {q.mandatory && <span className="stat-chip deactivated-badge">Mandatory</span>}
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        {q.difficulty && (
+                          <span className="stat-chip" style={{ textTransform: "capitalize" }}>
+                            {String(q.difficulty)}
+                          </span>
+                        )}
+                        {q.mandatory && <span className="stat-chip deactivated-badge">Mandatory</span>}
+                      </div>
                     </div>
 
                     <div className="eq-qcard__stem">
@@ -732,6 +740,9 @@ function TeacherExamQuestionsInner() {
                   answer: editingQuestion.answer,
                   explanation: editingQuestion.explanation || "",
                   mandatory: Boolean(editingQuestion.mandatory),
+                  difficulty: (editingQuestion.difficulty === "easy" || editingQuestion.difficulty === "hard"
+                    ? editingQuestion.difficulty
+                    : "medium"),
                   group_local_id: editingQuestion.group_local_id,
                   image_data: editingQuestion.image_data || "",
                 }

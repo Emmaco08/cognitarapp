@@ -62,7 +62,7 @@ export async function GET(
     `,
     sql`
       SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-             answer, explanation, image_data, display_order, mandatory
+             answer, explanation, image_data, display_order, mandatory, COALESCE(difficulty, 'medium') AS difficulty
       FROM portal_questions
       WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
       ORDER BY display_order ASC, local_id ASC
@@ -559,6 +559,17 @@ export async function PATCH(
   const calcType = body.calculator_type !== undefined ? normalizeCalculatorType(body.calculator_type) : null;
   const active = body.active !== undefined ? Boolean(body.active) : null;
   const resultsReleased = body.results_released !== undefined ? Boolean(body.results_released) : null;
+  const diffMode =
+    body.difficulty_balance_mode !== undefined &&
+    ["balanced_auto", "custom_mix", "off"].includes(String(body.difficulty_balance_mode).trim().toLowerCase())
+      ? String(body.difficulty_balance_mode).trim().toLowerCase()
+      : null;
+  const diffEasy =
+    body.difficulty_mix_easy !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_easy)))) : null;
+  const diffMed =
+    body.difficulty_mix_medium !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_medium)))) : null;
+  const diffHard =
+    body.difficulty_mix_hard !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_hard)))) : null;
 
   await sql`
     UPDATE portal_exams
@@ -570,6 +581,10 @@ export async function PATCH(
         calculator_type = CASE WHEN ${calcType !== null} THEN ${calcType || "none"} ELSE calculator_type END,
         active = CASE WHEN ${active !== null} THEN ${Boolean(active)} ELSE active END,
         results_released = CASE WHEN ${resultsReleased !== null} THEN ${Boolean(resultsReleased)} ELSE results_released END,
+        difficulty_balance_mode = CASE WHEN ${diffMode !== null} THEN ${diffMode || "balanced_auto"} ELSE difficulty_balance_mode END,
+        difficulty_mix_easy = CASE WHEN ${diffEasy !== null} THEN ${diffEasy ?? 30} ELSE difficulty_mix_easy END,
+        difficulty_mix_medium = CASE WHEN ${diffMed !== null} THEN ${diffMed ?? 50} ELSE difficulty_mix_medium END,
+        difficulty_mix_hard = CASE WHEN ${diffHard !== null} THEN ${diffHard ?? 20} ELSE difficulty_mix_hard END,
         created_online = TRUE,
         updated_at = NOW()
     WHERE school_id = ${session.schoolId}::uuid AND local_id = ${examLocalId}

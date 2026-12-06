@@ -753,6 +753,38 @@
                         </div>
                     </div>
 
+                    {% set db_mode = (exam.difficulty_balance_mode if exam and exam.difficulty_balance_mode else 'balanced_auto') %}
+                    <div style="margin-top: 18px; padding: 14px 16px; border: 1px solid var(--ct-line); border-radius: 14px; background: var(--ct-well);">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                            <span class="es-label" style="margin:0;"><i class="fas fa-scale-balanced"></i> Fair Difficulty Distribution (Hidden from Students)</span>
+                            <span class="es-hint" style="margin:0;">Every student receives a balanced Easy / Medium / Hard paper per randomized section.</span>
+                        </div>
+                        <div class="es-grid-3" style="align-items:end;">
+                            <div class="es-field">
+                                <label class="es-label" for="diffBalanceModeSelect">Balancing Mode</label>
+                                <select id="diffBalanceModeSelect" name="difficulty_balance_mode" class="es-input" onchange="document.getElementById('customMixFields').style.display = this.value === 'custom_mix' ? 'grid' : 'none';">
+                                    <option value="balanced_auto" {% if db_mode == 'balanced_auto' %}selected{% endif %}>Auto-Proportional Balance (Recommended)</option>
+                                    <option value="custom_mix" {% if db_mode == 'custom_mix' %}selected{% endif %}>Custom Easy / Medium / Hard % Mix</option>
+                                    <option value="off" {% if db_mode == 'off' %}selected{% endif %}>Off (Plain Random Shuffle)</option>
+                                </select>
+                            </div>
+                            <div id="customMixFields" style="grid-column: span 2; display: {% if db_mode == 'custom_mix' %}grid{% else %}none{% endif %}; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+                                <div class="es-field">
+                                    <label class="es-label" for="mixEasyInput">Easy %</label>
+                                    <input id="mixEasyInput" type="number" name="difficulty_mix_easy" class="es-input" min="0" max="100" value="{{ exam.difficulty_mix_easy if exam and exam.difficulty_mix_easy is not none else 30 }}">
+                                </div>
+                                <div class="es-field">
+                                    <label class="es-label" for="mixMedInput">Medium %</label>
+                                    <input id="mixMedInput" type="number" name="difficulty_mix_medium" class="es-input" min="0" max="100" value="{{ exam.difficulty_mix_medium if exam and exam.difficulty_mix_medium is not none else 50 }}">
+                                </div>
+                                <div class="es-field">
+                                    <label class="es-label" for="mixHardInput">Hard %</label>
+                                    <input id="mixHardInput" type="number" name="difficulty_mix_hard" class="es-input" min="0" max="100" value="{{ exam.difficulty_mix_hard if exam and exam.difficulty_mix_hard is not none else 20 }}">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="es-form-foot">
                         <button type="submit" class="es-btn es-btn--primary"><i class="fas fa-save"></i> Save Settings</button>
                     </div>

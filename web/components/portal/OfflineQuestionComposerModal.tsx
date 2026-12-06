@@ -14,6 +14,7 @@ export interface ComposerQuestionDraft {
   answer: string; // "1" | "2" | "3" | "4"
   explanation: string;
   mandatory: boolean;
+  difficulty?: "easy" | "medium" | "hard";
   group_local_id: number | null;
   image_data: string;
   remove_image?: boolean;
@@ -111,6 +112,7 @@ export function OfflineQuestionComposerModal({
   const [answerIdx, setAnswerIdx] = useState<"1" | "2" | "3" | "4" | "">("");
   const [explanation, setExplanation] = useState("");
   const [mandatory, setMandatory] = useState(false);
+  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [groupId, setGroupId] = useState<string>("");
   const [imageData, setImageData] = useState("");
   const [removeImage, setRemoveImage] = useState(false);
@@ -151,6 +153,7 @@ export function OfflineQuestionComposerModal({
     setAnswerIdx("");
     setExplanation("");
     setMandatory(false);
+    setDifficulty("medium");
     setGroupId(lockedGroupId ? String(lockedGroupId) : "");
     setImageData("");
     setRemoveImage(false);
@@ -172,6 +175,8 @@ export function OfflineQuestionComposerModal({
       setAnswerIdx(answerValueToIndex(initialQuestion));
       setExplanation(initialQuestion.explanation || "");
       setMandatory(Boolean(initialQuestion.mandatory));
+      const d = String(initialQuestion.difficulty || "medium").toLowerCase();
+      setDifficulty(d === "easy" || d === "hard" ? d : "medium");
       setGroupId(
         lockedGroupId
           ? String(lockedGroupId)
@@ -293,6 +298,7 @@ export function OfflineQuestionComposerModal({
         answer: answerIdx,
         explanation: explanation.trim(),
         mandatory,
+        difficulty,
         group_local_id: lockedGroupId ?? (groupId ? Number(groupId) : null),
         image_data: imageData,
         remove_image: removeImage,
@@ -322,7 +328,7 @@ export function OfflineQuestionComposerModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, saving, builderOpen, question, option1, option2, option3, option4, answerIdx, explanation, mandatory, groupId, imageData]);
+  }, [open, saving, builderOpen, question, option1, option2, option3, option4, answerIdx, explanation, mandatory, difficulty, groupId, imageData]);
 
   if (!open) return null;
 
@@ -744,6 +750,19 @@ export function OfflineQuestionComposerModal({
                 <option value="2">Option B</option>
                 <option value="3">Option C</option>
                 <option value="4">Option D</option>
+              </select>
+            </div>
+            <div className="es-field">
+              <label className="es-label" htmlFor="composerDifficultySelect">Difficulty (Teacher Only)</label>
+              <select
+                id="composerDifficultySelect"
+                className="es-input"
+                value={difficulty}
+                onChange={(e) => setDifficulty(e.target.value as "easy" | "medium" | "hard")}
+              >
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
               </select>
             </div>
             <div className="es-field">
