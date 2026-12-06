@@ -17,6 +17,7 @@ import {
   verifyPortalThreadOwner,
 } from "@/lib/copilot-history";
 import { validateOnlineAttachments } from "@/lib/copilot-uploads";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -49,6 +50,14 @@ export async function POST(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+
+  void recordPortalFeatureUsage({
+    schoolId: session.schoolId,
+    featureKey: session.role === "admin" ? "admin_copilot" : "teacher_copilot",
+    role: session.role,
+    actorId: session.localId,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   const contentLen = Number(req.headers.get("content-length") || 0);
   if (Number.isFinite(contentLen) && contentLen > MAX_AGENT_BODY_BYTES) {

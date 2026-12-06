@@ -16,6 +16,7 @@ import {
   resolveCanonicalAnswer,
   sanitizePortalImageData,
 } from "@/lib/portal-schema";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,14 @@ export async function GET(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session, school } = gate;
+
+  void recordPortalFeatureUsage({
+    schoolId: session.schoolId,
+    featureKey: session.role === "admin" ? "admin_dashboard" : "teacher_exam_authoring",
+    role: session.role,
+    actorId: session.localId,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   try {
     await ensurePortalAuthoringSchema();

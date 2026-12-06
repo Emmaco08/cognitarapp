@@ -1153,7 +1153,8 @@ def api_internal_portal_merge_online():
                 teacher_map[online_id] = int(cur.lastrowid)
             merged_teachers += 1
 
-        # 2. Merge online-created or updated students by username
+        # 2. Merge online-created or updated students by username (bridging pending -> pending_registrations)
+        pending_cols = _table_cols("pending_registrations")
         for st in students_in:
             if not isinstance(st, dict):
                 continue
@@ -1161,7 +1162,60 @@ def api_internal_portal_merge_online():
             if not uname:
                 continue
             online_id = int(st.get("local_id") or 0)
+            st_status = str(st.get("status") or "approved").strip().lower() or "approved"
+            reg_role = str(st.get("registered_by_role") or "self").strip().lower() or "self"
+            raw_reg_tid = st.get("registered_by_teacher_id")
+            reg_tid = (
+                teacher_map.get(int(raw_reg_tid), int(raw_reg_tid))
+                if raw_reg_tid is not None and str(raw_reg_tid).strip() != ""
+                else None
+            )
+            reg_name = str(st.get("registered_by_name") or "").strip()
+
             row = conn.execute("SELECT id FROM students WHERE LOWER(username) = LOWER(?)", (uname,)).fetchone()
+            if st_status == "pending" and not row and pending_cols:
+                pend_row = conn.execute(
+                    "SELECT id FROM pending_registrations WHERE LOWER(username) = LOWER(?)",
+                    (uname,),
+                ).fetchone()
+                if pend_row:
+                    p_upd_pairs = [
+                        ("full_name", str(st.get("full_name") or uname)),
+                        ("email", str(st.get("email") or "")),
+                        ("class", str(st.get("student_class") or "")),
+                        ("specialisation", str(st.get("specialisation") or "General")),
+                        ("status", "pending"),
+                        ("registered_by_role", reg_role),
+                        ("registered_by_teacher_id", reg_tid),
+                        ("registered_by_name", reg_name),
+                    ]
+                    pu_cols = [f"{c} = ?" for c, _ in p_upd_pairs if c in pending_cols]
+                    pu_vals = [v for c, v in p_upd_pairs if c in pending_cols]
+                    if pu_cols:
+                        pu_vals.append(int(pend_row["id"]))
+                        conn.execute(f"UPDATE pending_registrations SET {', '.join(pu_cols)} WHERE id = ?", tuple(pu_vals))
+                else:
+                    p_ins_pairs = [
+                        ("full_name", str(st.get("full_name") or uname)),
+                        ("username", uname),
+                        ("email", str(st.get("email") or "")),
+                        ("password", str(st.get("password_hash") or "")),
+                        ("class", str(st.get("student_class") or "")),
+                        ("specialisation", str(st.get("specialisation") or "General")),
+                        ("status", "pending"),
+                        ("registered_by_role", reg_role),
+                        ("registered_by_teacher_id", reg_tid),
+                        ("registered_by_name", reg_name),
+                    ]
+                    pi_cols = [c for c, _ in p_ins_pairs if c in pending_cols]
+                    pi_vals = [v for c, v in p_ins_pairs if c in pending_cols]
+                    conn.execute(
+                        f"INSERT INTO pending_registrations ({', '.join(pi_cols)}) VALUES ({', '.join(['?'] * len(pi_cols))})",
+                        tuple(pi_vals),
+                    )
+                    merged_students += 1
+                continue
+
             if row:
                 local_sid = int(row["id"])
                 if online_id:
@@ -1170,17 +1224,24 @@ def api_internal_portal_merge_online():
                 upd_vals = []
                 for col_name, val in [
                     ("class", str(st.get("student_class") or "")),
-                    ("status", str(st.get("status") or "approved")),
+                    ("status", st_status),
                     ("email", str(st.get("email") or "")),
                     ("full_name", str(st.get("full_name") or "")),
                     ("specialisation", str(st.get("specialisation") or "")),
+                    ("registered_by_role", reg_role if st.get("registered_by_role") else ""),
+                    ("registered_by_name", reg_name),
                 ]:
                     if col_name in student_cols and val:
                         upd_fields.append(f"{col_name} = ?")
                         upd_vals.append(val)
+                if "registered_by_teacher_id" in student_cols and reg_tid is not None:
+                    upd_fields.append("registered_by_teacher_id = ?")
+                    upd_vals.append(reg_tid)
                 if upd_fields:
                     upd_vals.append(local_sid)
                     conn.execute(f"UPDATE students SET {', '.join(upd_fields)} WHERE id = ?", tuple(upd_vals))
+                if st_status == "approved" and pending_cols:
+                    conn.execute("DELETE FROM pending_registrations WHERE LOWER(username) = LOWER(?)", (uname,))
                 continue
 
             ins_cols = ["username", "password", "class"]
@@ -1190,10 +1251,13 @@ def api_internal_portal_merge_online():
                 str(st.get("student_class") or ""),
             ]
             for col_name, val in [
-                ("status", str(st.get("status") or "approved")),
+                ("status", st_status),
                 ("email", str(st.get("email") or "")),
                 ("full_name", str(st.get("full_name") or uname)),
                 ("specialisation", str(st.get("specialisation") or "General")),
+                ("registered_by_role", reg_role),
+                ("registered_by_teacher_id", reg_tid),
+                ("registered_by_name", reg_name),
             ]:
                 if col_name in student_cols:
                     ins_cols.append(col_name)
@@ -1205,6 +1269,8 @@ def api_internal_portal_merge_online():
             )
             if online_id:
                 student_map[online_id] = int(cur.lastrowid)
+            if st_status == "approved" and pending_cols:
+                conn.execute("DELETE FROM pending_registrations WHERE LOWER(username) = LOWER(?)", (uname,))
             merged_students += 1
 
         # 3. Merge online-authored or modified exams
@@ -1239,6 +1305,12 @@ def api_internal_portal_merge_online():
 
             spec_val = str(ex.get("specialisation") or ex.get("specialisation_tag") or "General")
             subj_val = str(ex.get("subject_tag") or "General")
+            diff_mode = str(ex.get("difficulty_balance_mode") or "balanced_auto").strip().lower()
+            if diff_mode not in ("balanced_auto", "custom_mix", "off"):
+                diff_mode = "balanced_auto"
+            diff_e = max(0, min(100, int(ex.get("difficulty_mix_easy") if ex.get("difficulty_mix_easy") is not None else 30)))
+            diff_m = max(0, min(100, int(ex.get("difficulty_mix_medium") if ex.get("difficulty_mix_medium") is not None else 50)))
+            diff_h = max(0, min(100, int(ex.get("difficulty_mix_hard") if ex.get("difficulty_mix_hard") is not None else 20)))
 
             if local_ex_id is not None:
                 upd_pairs = [
@@ -1255,6 +1327,10 @@ def api_internal_portal_merge_online():
                     ("result_release_policy", str(ex.get("result_release_policy") or "immediate")),
                     ("results_released", 1 if ex.get("results_released", True) else 0),
                     ("anti_cheating_profile", str(ex.get("anti_cheating_profile") or "medium")),
+                    ("difficulty_balance_mode", diff_mode),
+                    ("difficulty_mix_easy", diff_e),
+                    ("difficulty_mix_medium", diff_m),
+                    ("difficulty_mix_hard", diff_h),
                 ]
                 upd_fields = []
                 upd_vals = []
@@ -1282,6 +1358,10 @@ def api_internal_portal_merge_online():
                     ("result_release_policy", str(ex.get("result_release_policy") or "immediate")),
                     ("results_released", 1 if ex.get("results_released", True) else 0),
                     ("anti_cheating_profile", str(ex.get("anti_cheating_profile") or "medium")),
+                    ("difficulty_balance_mode", diff_mode),
+                    ("difficulty_mix_easy", diff_e),
+                    ("difficulty_mix_medium", diff_m),
+                    ("difficulty_mix_hard", diff_h),
                 ]
                 ins_cols = []
                 ins_vals = []
@@ -1543,6 +1623,10 @@ def api_internal_portal_merge_online():
                     (local_ex_id, q_text),
                 ).fetchone()
 
+            q_diff = str(q.get("difficulty") or "medium").strip().lower()
+            if q_diff not in ("easy", "medium", "hard"):
+                q_diff = "medium"
+
             if existing_q:
                 local_qid = int(existing_q["id"])
                 q_upd_pairs = [
@@ -1555,6 +1639,7 @@ def api_internal_portal_merge_online():
                     ("explanation", str(q.get("explanation") or "")),
                     ("display_order", int(q.get("display_order") or 0)),
                     ("mandatory", 1 if q.get("mandatory") else 0),
+                    ("difficulty", q_diff),
                 ]
                 if q_img_file:
                     q_upd_pairs.append(("image", q_img_file))
@@ -1585,6 +1670,7 @@ def api_internal_portal_merge_online():
                     ("display_order", int(q.get("display_order") or 0)),
                     ("mandatory", 1 if q.get("mandatory") else 0),
                     ("explanation", str(q.get("explanation") or "")),
+                    ("difficulty", q_diff),
                 ]
                 if q_img_file:
                     q_ins_pairs.append(("image", q_img_file))
@@ -1784,6 +1870,12 @@ def api_internal_portal_merge_online():
                         "SELECT id FROM ce_exams WHERE LOWER(name) = LOWER(?) AND LOWER(COALESCE(target_class, '')) = LOWER(?)",
                         (cname, tcls),
                     ).fetchone()
+                ce_dmode = str(cex.get("difficulty_balance_mode") or "balanced_auto").strip().lower()
+                if ce_dmode not in ("balanced_auto", "custom_mix", "off"):
+                    ce_dmode = "balanced_auto"
+                ce_de = max(0, min(100, int(cex.get("difficulty_mix_easy") if cex.get("difficulty_mix_easy") is not None else 30)))
+                ce_dm = max(0, min(100, int(cex.get("difficulty_mix_medium") if cex.get("difficulty_mix_medium") is not None else 50)))
+                ce_dh = max(0, min(100, int(cex.get("difficulty_mix_hard") if cex.get("difficulty_mix_hard") is not None else 20)))
                 if row:
                     lid = int(row["id"])
                     if oid:
@@ -1800,6 +1892,10 @@ def api_internal_portal_merge_online():
                         ("max_warnings", int(cex.get("max_warnings") or 5)),
                         ("results_released", 1 if cex.get("results_released") else 0),
                         ("anti_cheating_profile", str(cex.get("anti_cheating_profile") or "strict")),
+                        ("difficulty_balance_mode", ce_dmode),
+                        ("difficulty_mix_easy", ce_de),
+                        ("difficulty_mix_medium", ce_dm),
+                        ("difficulty_mix_hard", ce_dh),
                     ]
                     ucols = [f"{c} = ?" for c, _ in upd_p if c in ce_ex_cols]
                     uvals = [v for c, v in upd_p if c in ce_ex_cols]
@@ -1818,6 +1914,10 @@ def api_internal_portal_merge_online():
                         ("max_warnings", int(cex.get("max_warnings") or 5)),
                         ("results_released", 1 if cex.get("results_released") else 0),
                         ("anti_cheating_profile", str(cex.get("anti_cheating_profile") or "strict")),
+                        ("difficulty_balance_mode", ce_dmode),
+                        ("difficulty_mix_easy", ce_de),
+                        ("difficulty_mix_medium", ce_dm),
+                        ("difficulty_mix_hard", ce_dh),
                     ]
                     icols = [c for c, _ in ins_p if c in ce_ex_cols]
                     ivals = [v for c, v in ins_p if c in ce_ex_cols]
@@ -1915,6 +2015,9 @@ def api_internal_portal_merge_online():
                         "SELECT id FROM ce_questions WHERE exam_id = ? AND LOWER(TRIM(question)) = LOWER(TRIM(?))",
                         (leid, qtxt),
                     ).fetchone()
+                cq_diff = str(cq.get("difficulty") or "medium").strip().lower()
+                if cq_diff not in ("easy", "medium", "hard"):
+                    cq_diff = "medium"
                 qp = [
                     ("exam_id", leid),
                     ("section_id", lsid),
@@ -1929,6 +2032,7 @@ def api_internal_portal_merge_online():
                     ("mandatory", 1 if cq.get("mandatory") else 0),
                     ("points", int(cq.get("points") or 1)),
                     ("display_order", int(cq.get("display_order") or 0)),
+                    ("difficulty", cq_diff),
                 ]
                 if qrow:
                     ucols = [f"{c} = ?" for c, _ in qp if c in ce_q_cols and c != "exam_id"]
@@ -2015,6 +2119,239 @@ def api_internal_portal_merge_online():
                 if cuuid:
                     ack_ce_attempt_ids.append(cuuid)
 
+        # 9. v2.21 Governance, Subject Catalog, Settings LWW & Online Surface Telemetry
+        def _parse_ts_epoch(raw_ts: Any) -> float:
+            if not raw_ts:
+                return 0.0
+            s = str(raw_ts).strip()
+            if not s:
+                return 0.0
+            try:
+                if s.endswith("Z"):
+                    s = s[:-1] + "+00:00"
+                dt = datetime.fromisoformat(s)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                return dt.timestamp()
+            except Exception:
+                return 0.0
+
+        def _norm_ts_str(raw_ts: Any) -> Optional[str]:
+            if raw_ts is None:
+                return None
+            s = str(raw_ts).strip()
+            return s or None
+
+        merged_subjects = 0
+        merged_ce_perms = 0
+        merged_collabs = 0
+        merged_usage_rows = 0
+
+        # 9a. Subjects catalog (LWW by updated_at + soft-delete tombstone + rename propagation)
+        subjects_in = delta.get("subjects") or []
+        subject_cols = _table_cols("subjects")
+        if subject_cols and isinstance(subjects_in, list):
+            for sj in subjects_in:
+                if not isinstance(sj, dict):
+                    continue
+                suid = str(sj.get("sync_uid") or "").strip()
+                sname = " ".join(str(sj.get("name") or "").split())
+                if not suid and not sname:
+                    continue
+                if not suid:
+                    suid = "subj_" + hashlib.sha256(sname.lower().encode("utf-8")).hexdigest()[:12]
+                in_upd = _norm_ts_str(sj.get("updated_at")) or datetime.now(timezone.utc).isoformat()
+                in_del = _norm_ts_str(sj.get("deleted_at"))
+                in_code = str(sj.get("code") or "").strip().upper()[:16]
+                in_dept = str(sj.get("department") or "General").strip()[:40] or "General"
+                in_active = 0 if in_del else (1 if sj.get("active", True) else 0)
+                in_ord = int(sj.get("display_order") or 0)
+
+                existing_s = conn.execute(
+                    "SELECT id, name, updated_at FROM subjects WHERE sync_uid = ?",
+                    (suid,),
+                ).fetchone()
+                if not existing_s and sname:
+                    existing_s = conn.execute(
+                        "SELECT id, name, updated_at FROM subjects WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1",
+                        (sname,),
+                    ).fetchone()
+                if existing_s:
+                    if _parse_ts_epoch(in_upd) < _parse_ts_epoch(existing_s["updated_at"]):
+                        continue
+                    old_name = str(existing_s["name"] or "")
+                    sid = int(existing_s["id"])
+                    conn.execute(
+                        """
+                        UPDATE subjects
+                        SET sync_uid = ?, name = ?, code = ?, department = ?, active = ?,
+                            display_order = ?, deleted_at = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (suid, sname or old_name, in_code, in_dept, in_active, in_ord, in_del, in_upd, sid),
+                    )
+                    if sname and old_name and old_name.lower() != sname.lower() and not in_del:
+                        if "subject_id" in exam_cols:
+                            conn.execute(
+                                "UPDATE exams SET subject_tag = ?, subject_id = ? WHERE subject_id = ? OR LOWER(TRIM(COALESCE(subject_tag, ''))) = LOWER(TRIM(?))",
+                                (sname, sid, sid, old_name),
+                            )
+                        else:
+                            conn.execute(
+                                "UPDATE exams SET subject_tag = ? WHERE LOWER(TRIM(COALESCE(subject_tag, ''))) = LOWER(TRIM(?))",
+                                (sname, old_name),
+                            )
+                    merged_subjects += 1
+                elif sname:
+                    conn.execute(
+                        """
+                        INSERT INTO subjects (sync_uid, name, code, department, active, display_order, deleted_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (suid, sname, in_code, in_dept, in_active, in_ord, in_del, in_upd),
+                    )
+                    merged_subjects += 1
+
+        # 9b. Common Entrance teacher permissions (LWW + deleted_at tombstones)
+        ce_perms_in = delta.get("ce_teacher_permissions") or []
+        ce_perm_cols = _table_cols("ce_teacher_permissions")
+        if ce_perm_cols and isinstance(ce_perms_in, list):
+            for perm in ce_perms_in:
+                if not isinstance(perm, dict):
+                    continue
+                puid = str(perm.get("sync_uid") or "").strip()
+                raw_tid = perm.get("teacher_local_id") if perm.get("teacher_local_id") is not None else perm.get("teacher_id")
+                if raw_tid is None:
+                    continue
+                local_tid = teacher_map.get(int(raw_tid), int(raw_tid))
+                raw_ce_id = perm.get("ce_exam_local_id") if "ce_exam_local_id" in perm else perm.get("ce_exam_id")
+                local_ce_id = ce_exam_map.get(int(raw_ce_id), int(raw_ce_id)) if raw_ce_id is not None else None
+                lvl = str(perm.get("permission_level") or "questions_only").strip().lower()
+                if lvl not in ("questions_only", "exam_manager", "full_access"):
+                    lvl = "questions_only"
+                gby = str(perm.get("granted_by") or "Admin").strip() or "Admin"
+                in_upd = _norm_ts_str(perm.get("updated_at")) or datetime.now(timezone.utc).isoformat()
+                in_del = _norm_ts_str(perm.get("deleted_at"))
+                if not puid:
+                    puid = f"ceperm_{local_tid}_{local_ce_id or 0}"
+
+                existing_p = conn.execute(
+                    "SELECT id, updated_at FROM ce_teacher_permissions WHERE sync_uid = ?",
+                    (puid,),
+                ).fetchone()
+                if not existing_p:
+                    existing_p = conn.execute(
+                        "SELECT id, updated_at FROM ce_teacher_permissions WHERE teacher_id = ? AND COALESCE(ce_exam_id, 0) = ?",
+                        (local_tid, int(local_ce_id or 0)),
+                    ).fetchone()
+                if existing_p:
+                    if _parse_ts_epoch(in_upd) < _parse_ts_epoch(existing_p["updated_at"]):
+                        continue
+                    conn.execute(
+                        """
+                        UPDATE ce_teacher_permissions
+                        SET sync_uid = ?, teacher_id = ?, permission_level = ?, ce_exam_id = ?,
+                            granted_by = ?, deleted_at = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (puid, local_tid, lvl, local_ce_id, gby, in_del, in_upd, int(existing_p["id"])),
+                    )
+                    merged_ce_perms += 1
+                else:
+                    if not conn.execute("SELECT id FROM teachers WHERE id = ?", (local_tid,)).fetchone():
+                        continue
+                    conn.execute(
+                        """
+                        INSERT INTO ce_teacher_permissions (
+                            sync_uid, teacher_id, permission_level, ce_exam_id, granted_by, deleted_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (puid, local_tid, lvl, local_ce_id, gby, in_del, in_upd),
+                    )
+                    merged_ce_perms += 1
+
+        # 9c. Exam collaborators (LWW + deleted_at tombstones)
+        collabs_in = delta.get("exam_collaborators") or []
+        collab_cols = _table_cols("exam_collaborators")
+        if collab_cols and isinstance(collabs_in, list):
+            for col in collabs_in:
+                if not isinstance(col, dict):
+                    continue
+                cuid = str(col.get("sync_uid") or "").strip()
+                raw_eid = col.get("exam_local_id") if col.get("exam_local_id") is not None else col.get("exam_id")
+                raw_tid = col.get("teacher_local_id") if col.get("teacher_local_id") is not None else col.get("teacher_id")
+                if raw_eid is None or raw_tid is None:
+                    continue
+                local_eid = exam_map.get(int(raw_eid), int(raw_eid))
+                local_tid = teacher_map.get(int(raw_tid), int(raw_tid))
+                arole = str(col.get("access_role") or "co_teacher").strip().lower()
+                if arole not in ("co_teacher", "editor"):
+                    arole = "co_teacher"
+                gby = str(col.get("granted_by") or "Admin").strip() or "Admin"
+                in_upd = _norm_ts_str(col.get("updated_at")) or datetime.now(timezone.utc).isoformat()
+                in_del = _norm_ts_str(col.get("deleted_at"))
+                if not cuid:
+                    cuid = f"collab_{local_eid}_{local_tid}"
+
+                existing_c = conn.execute(
+                    "SELECT id, updated_at FROM exam_collaborators WHERE sync_uid = ?",
+                    (cuid,),
+                ).fetchone()
+                if not existing_c:
+                    existing_c = conn.execute(
+                        "SELECT id, updated_at FROM exam_collaborators WHERE exam_id = ? AND teacher_id = ?",
+                        (local_eid, local_tid),
+                    ).fetchone()
+                if existing_c:
+                    if _parse_ts_epoch(in_upd) < _parse_ts_epoch(existing_c["updated_at"]):
+                        continue
+                    conn.execute(
+                        """
+                        UPDATE exam_collaborators
+                        SET sync_uid = ?, exam_id = ?, teacher_id = ?, access_role = ?,
+                            granted_by = ?, deleted_at = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (cuid, local_eid, local_tid, arole, gby, in_del, in_upd, int(existing_c["id"])),
+                    )
+                    merged_collabs += 1
+                else:
+                    if not conn.execute("SELECT id FROM exams WHERE id = ?", (local_eid,)).fetchone():
+                        continue
+                    if not conn.execute("SELECT id FROM teachers WHERE id = ?", (local_tid,)).fetchone():
+                        continue
+                    conn.execute(
+                        """
+                        INSERT INTO exam_collaborators (
+                            sync_uid, exam_id, teacher_id, access_role, granted_by, deleted_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (cuid, local_eid, local_tid, arole, gby, in_del, in_upd),
+                    )
+                    merged_collabs += 1
+
+        # 9d. School settings LWW (`teacher_student_registration_mode`)
+        ss_in = delta.get("school_settings")
+        ss_cols = _table_cols("school_settings")
+        if isinstance(ss_in, dict) and "teacher_student_registration_mode" in ss_cols:
+            in_mode = str(ss_in.get("teacher_student_registration_mode") or "").strip().lower()
+            if in_mode in ("disabled", "pending_approval", "direct_approve"):
+                in_upd = _norm_ts_str(ss_in.get("updated_at")) or datetime.now(timezone.utc).isoformat()
+                cur_ss = conn.execute("SELECT updated_at FROM school_settings WHERE id = 1").fetchone()
+                cur_upd = cur_ss["updated_at"] if cur_ss else None
+                if _parse_ts_epoch(in_upd) >= _parse_ts_epoch(cur_upd):
+                    conn.execute(
+                        "UPDATE school_settings SET teacher_student_registration_mode = ?, updated_at = ? WHERE id = 1",
+                        (in_mode, in_upd),
+                    )
+
+        # 9e. Online surface usage telemetry rollups (`surface='online'`)
+        usage_in = delta.get("usage_feature_daily") or []
+        if isinstance(usage_in, list) and usage_in:
+            from cognitara.services.usage_telemetry import merge_usage_daily_rows
+
+            merged_usage_rows = merge_usage_daily_rows(conn, usage_in)
+
         conn.commit()
     finally:
         conn.close()
@@ -2041,6 +2378,10 @@ def api_internal_portal_merge_online():
         + merged_memories
         + merged_playbooks
         + merged_saved_prompts
+        + merged_subjects
+        + merged_ce_perms
+        + merged_collabs
+        + merged_usage_rows
     )
     parts: List[str] = []
     if merged_exams or updated_exams:
@@ -2055,6 +2396,10 @@ def api_internal_portal_merge_online():
         parts.append(f"{merged_ce_exams + merged_ce_attempts} Common Entrance record(s)")
     if merged_teachers or merged_students:
         parts.append(f"{merged_teachers + merged_students} account(s)")
+    if merged_subjects or merged_ce_perms or merged_collabs:
+        parts.append(f"{merged_subjects + merged_ce_perms + merged_collabs} governance record(s)")
+    if merged_usage_rows:
+        parts.append(f"{merged_usage_rows} usage rollup(s)")
     if merged_memories or merged_playbooks or merged_saved_prompts:
         parts.append(
             f"{merged_memories + merged_playbooks + merged_saved_prompts} Copilot setting(s)"
@@ -2085,6 +2430,10 @@ def api_internal_portal_merge_online():
         "merged_actor_prefs": merged_actor_prefs,
         "merged_playbooks": merged_playbooks,
         "merged_saved_prompts": merged_saved_prompts,
+        "merged_subjects": merged_subjects,
+        "merged_ce_permissions": merged_ce_perms,
+        "merged_exam_collaborators": merged_collabs,
+        "merged_usage_rows": merged_usage_rows,
         "total_changes": total_changes,
         "acknowledged_attempt_ids": ack_attempt_ids,
         "acknowledged_ce_attempt_ids": ack_ce_attempt_ids,
@@ -2096,5 +2445,28 @@ def api_internal_portal_merge_online():
         "acknowledged_ce_student_ids": sorted(ce_stu_map.keys()),
         "message": summary_msg,
     }), 200
+
+
+@internal_desktop_bp.route("/usage-telemetry-export", methods=["GET"])
+def api_internal_usage_telemetry_export():
+    """Exports the last 30 days of offline feature usage rollups for authenticated Cloud HQ push."""
+    try:
+        days = max(1, min(90, int(request.args.get("days", 30))))
+    except (TypeError, ValueError):
+        days = 30
+    from cognitara.services.usage_telemetry import export_offline_usage_rows, get_source_instance_id
+
+    conn = get_db_connection()
+    try:
+        rows = export_offline_usage_rows(conn, days=days)
+    finally:
+        conn.close()
+    return jsonify({
+        "ok": True,
+        "source_instance_id": get_source_instance_id(),
+        "rows": rows,
+        "count": len(rows),
+    }), 200
+
 
 

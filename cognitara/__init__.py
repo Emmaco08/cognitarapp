@@ -437,9 +437,14 @@ def create_app(config_class=Config):
             return send_from_directory(upload_dir, norm)
         return send_from_directory(os.path.join(static_dir, "images"), norm)
 
+    @app.before_request
+    def _usage_telemetry_start_timer():
+        from flask import g
+        g._ct_usage_t0 = _time.monotonic()
+
     @app.after_request
     def apply_security_headers(response):
-        from flask import request
+        from flask import g, request, session as _sess
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -447,6 +452,63 @@ def create_app(config_class=Config):
         if not request.path.startswith("/static/") and not request.path.startswith("/uploads/"):
             response.headers.setdefault("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             response.headers.setdefault("Pragma", "no-cache")
+
+        # Passive automatic feature usage intelligence (zero surveys, zero PII, never fails request)
+        try:
+            path = request.path or ""
+            if not (
+                path.startswith("/static/")
+                or path.startswith("/uploads/")
+                or path.startswith("/avatar/")
+                or path in ("/favicon.ico", "/health", "/heartbeat", "/ce_heartbeat")
+            ):
+                if "admin_id" in _sess:
+                    role = "admin"
+                    actor_id = _sess.get("admin_id")
+                elif "teacher_id" in _sess:
+                    role = "teacher"
+                    actor_id = _sess.get("teacher_id")
+                elif "ce_student_id" in _sess:
+                    role = "ce_student"
+                    actor_id = _sess.get("ce_student_id")
+                elif "student_id" in _sess:
+                    role = "student"
+                    actor_id = _sess.get("student_id")
+                else:
+                    role = "system"
+                    actor_id = ""
+
+                from cognitara.services.usage_telemetry import (
+                    classify_request_feature,
+                    detect_device_class,
+                    record_feature_usage,
+                )
+
+                feature_key = classify_request_feature(path, request.method, role)
+                if feature_key:
+                    t0 = getattr(g, "_ct_usage_t0", None)
+                    dur_ms = int(round((_time.monotonic() - t0) * 1000)) if t0 is not None else 0
+                    device_class = detect_device_class(request.headers.get("User-Agent", ""))
+                    is_err = int(response.status_code or 200) >= 500
+                    t_conn = get_db_connection()
+                    try:
+                        record_feature_usage(
+                            t_conn,
+                            feature_key=feature_key,
+                            role=role,
+                            device_class=device_class,
+                            actor_key=str(actor_id or ""),
+                            duration_ms=dur_ms,
+                            is_error=is_err,
+                            surface="offline",
+                            salt=str(app.secret_key or ""),
+                            commit=True,
+                        )
+                    finally:
+                        t_conn.close()
+        except Exception:
+            pass
+
         return response
 
     @app.route("/health")

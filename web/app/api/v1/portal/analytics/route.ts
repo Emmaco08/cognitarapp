@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { getAccessiblePortalExamIds, requirePortalAccess } from "@/lib/portal-auth";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,18 @@ export async function GET(req: NextRequest) {
 
   try {
     const scope = String(req.nextUrl.searchParams.get("scope") || (session.role === "admin" ? "school" : "teacher"));
+    void recordPortalFeatureUsage({
+      schoolId: session.schoolId,
+      featureKey:
+        session.role === "teacher"
+          ? "teacher_analytics_progression"
+          : scope === "class"
+            ? "class_analytics"
+            : "school_analytics",
+      role: session.role,
+      actorId: session.localId,
+      userAgent: req.headers.get("user-agent"),
+    });
     const classFilter = String(req.nextUrl.searchParams.get("className") || "").trim();
     const examFilter = Number(req.nextUrl.searchParams.get("examId") || 0);
     const studentId = Number(req.nextUrl.searchParams.get("studentId") || 0);

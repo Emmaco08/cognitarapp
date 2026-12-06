@@ -3,6 +3,7 @@ import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
 import { logPortalAudit } from "@/lib/portal-audit";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,15 @@ export async function GET(req: NextRequest) {
   if (!gate.ok) return gate.response;
   const { session } = gate;
   const sql = getSql();
+  if (!req.nextUrl.searchParams.get("check_username")) {
+    void recordPortalFeatureUsage({
+      schoolId: session.schoolId,
+      featureKey: session.role === "admin" ? "student_management" : "teacher_student_registration",
+      role: session.role,
+      actorId: session.localId,
+      userAgent: req.headers.get("user-agent"),
+    });
+  }
 
   const checkUsername = String(req.nextUrl.searchParams.get("check_username") || "").trim();
   const checkKind = String(req.nextUrl.searchParams.get("kind") || "student").trim().toLowerCase();

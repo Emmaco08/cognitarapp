@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { extractBearerOrCookieToken, resolveAuthenticatedAccount } from "@/lib/auth";
 import { getPortalSessionFromRequest } from "@/lib/portal-auth";
 import { syncLatestCloudBackupToPortal, syncSqliteBufferToOnlinePortal } from "@/lib/portal-sync";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,13 @@ export async function POST(req: NextRequest) {
     if (!schoolId) {
       return NextResponse.json({ ok: false, error: "unauthorized", message: "School admin sign-in required." }, { status: 401 });
     }
+
+    void recordPortalFeatureUsage({
+      schoolId,
+      featureKey: "cloud_portal_sync",
+      role: "system",
+      userAgent: req.headers.get("user-agent"),
+    });
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 

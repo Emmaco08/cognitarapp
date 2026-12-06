@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { finalizePortalAttempt } from "@/lib/portal-grading";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,14 @@ export async function GET(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["teacher", "admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+
+  void recordPortalFeatureUsage({
+    schoolId: session.schoolId,
+    featureKey: session.role === "admin" ? "results_export" : "teacher_analytics_progression",
+    role: session.role,
+    actorId: session.localId,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   try {
     const examIdParam = req.nextUrl.searchParams.get("exam_id");

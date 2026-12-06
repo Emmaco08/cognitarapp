@@ -8,6 +8,7 @@ import {
 } from "@/lib/portal-auth";
 import { finalizePortalAttempt } from "@/lib/portal-grading";
 import { logPortalAudit } from "@/lib/portal-audit";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,14 @@ export async function GET(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["admin", "teacher"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+
+  void recordPortalFeatureUsage({
+    schoolId: session.schoolId,
+    featureKey: session.role === "admin" ? "live_proctoring_support" : "teacher_live_support",
+    role: session.role,
+    actorId: session.localId,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   try {
     const sql = getSql();

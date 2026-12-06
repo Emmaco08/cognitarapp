@@ -12,6 +12,7 @@ import {
   callSingleAiProvider,
   normalizeNvidiaModel,
 } from "@/lib/ai-question-parser";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,14 @@ export async function GET(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+
+  void recordPortalFeatureUsage({
+    schoolId: session.schoolId,
+    featureKey: "school_settings",
+    role: "admin",
+    actorId: session.localId,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   try {
     await ensureV290Schema();

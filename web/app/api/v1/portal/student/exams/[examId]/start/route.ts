@@ -8,6 +8,7 @@ import {
   normalizeMix,
   selectBalancedSectionItems,
 } from "@/lib/question-balancer";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,14 @@ export async function POST(
   const gate = await requirePortalAccess(req, ["student"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+
+  void recordPortalFeatureUsage({
+    schoolId: session.schoolId,
+    featureKey: "student_exam_taking",
+    role: "student",
+    actorId: session.localId,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   try {
     await ensurePortalAuthoringSchema();

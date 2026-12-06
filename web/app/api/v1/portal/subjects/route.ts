@@ -9,6 +9,7 @@ import {
   slugSubjectUid,
   STANDARD_SCHOOL_SUBJECTS,
 } from "@/lib/subject-catalog";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,14 @@ export async function POST(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["admin"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+
+  void recordPortalFeatureUsage({
+    schoolId: session.schoolId,
+    featureKey: "subject_catalog",
+    role: "admin",
+    actorId: session.localId,
+    userAgent: req.headers.get("user-agent"),
+  });
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const action = String(body.action || "create").trim().toLowerCase();

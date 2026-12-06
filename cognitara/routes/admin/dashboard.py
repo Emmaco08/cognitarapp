@@ -233,3 +233,50 @@ def delete_student_warning_logs(student_name):
     if request.method == "POST" or request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return {"success": True, "message": f"Cleared all warning logs for {student_name}."}
     return redirect("/admin/warning_logs")
+
+
+@admin_dashboard_bp.route("/admin/usage-insights")
+@admin_dashboard_bp.route("/api/admin/usage-insights")
+def admin_usage_insights():
+    if "admin_id" not in session:
+        if request.path.startswith("/api/") or request.args.get("format") == "json":
+            return jsonify({"ok": False, "error": "unauthorized"}), 401
+        return redirect("/")
+
+    raw_window = str(request.args.get("window", "30")).strip().lower()
+    if raw_window in ("all", "0"):
+        window_days = 0
+    else:
+        try:
+            window_days = int(raw_window.rstrip("d"))
+        except (TypeError, ValueError):
+            window_days = 30
+        if window_days not in (7, 30, 90):
+            window_days = 30
+
+    surface_filter = str(request.args.get("surface", "all")).strip().lower()
+    if surface_filter not in ("all", "offline", "online"):
+        surface_filter = "all"
+
+    from cognitara.services.usage_telemetry import build_usage_insights_report
+
+    conn = get_db_connection()
+    try:
+        report = build_usage_insights_report(
+            conn,
+            window_days=window_days,
+            surface_filter=surface_filter,
+        )
+    finally:
+        conn.close()
+
+    if request.path.startswith("/api/") or request.args.get("format") == "json":
+        return jsonify({"ok": True, "report": report}), 200
+
+    return render_template(
+        "admin_usage_insights.html",
+        report=report,
+        window_days=window_days,
+        surface_filter=surface_filter,
+    )
+

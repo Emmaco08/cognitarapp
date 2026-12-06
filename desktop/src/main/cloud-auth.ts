@@ -819,4 +819,26 @@ export class CloudAuthManager {
       message: res.data?.message || "Could not send error report to CogniTara HQ right now.",
     };
   }
+
+  public async pushUsageTelemetry(payload: {
+    source_instance_id: string;
+    rows: Array<Record<string, unknown>>;
+  }): Promise<{ ok: boolean; upserted?: number }> {
+    const token = this.getAccessToken();
+    if (!token || !Array.isArray(payload.rows) || payload.rows.length === 0) {
+      return { ok: false };
+    }
+    const res = await this.requestJson(
+      "/api/v1/telemetry/usage",
+      "POST",
+      {
+        source_instance_id: payload.source_instance_id,
+        rows: payload.rows.slice(0, 500),
+        app_version: app.getVersion(),
+      },
+      token,
+      15_000
+    );
+    return { ok: Boolean(res.ok && res.data?.ok), upserted: Number(res.data?.upserted || 0) };
+  }
 }

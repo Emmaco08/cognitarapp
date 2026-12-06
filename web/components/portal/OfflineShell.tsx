@@ -105,6 +105,45 @@ function OfflineShellBase({
     };
   }, [role]);
 
+  useEffect(() => {
+    const keyMap: Record<string, string> =
+      role === "admin"
+        ? {
+            overview: "admin_dashboard",
+            exams: "exam_handover_delegation",
+            control: "live_proctoring_support",
+            common_entrance: "ce_studio_overview",
+            support: "live_proctoring_support",
+            teachers: "teacher_management",
+            students: "student_management",
+            approvals: "pending_approvals",
+            results: "results_export",
+            analytics: "school_analytics",
+            attempts: "results_export",
+            settings: "school_settings",
+            logs: "audit_logs",
+            warnings: "live_proctoring_support",
+            usage_insights: "usage_insights_view",
+          }
+        : {
+            dashboard: "teacher_exam_authoring",
+            control: "teacher_live_support",
+            support: "teacher_live_support",
+            common_entrance: "ce_exam_authoring",
+            add_student: "teacher_student_registration",
+            analytics: "teacher_analytics_progression",
+            progression: "teacher_analytics_progression",
+          };
+    const featureKey = keyMap[active];
+    if (!featureKey || active === "usage_insights") return;
+    fetch("/api/v1/portal/usage-insights", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ feature_key: featureKey }),
+    }).catch(() => {});
+  }, [role, active]);
+
   const schoolName = school?.portal_school_name || school?.school_name || "CogniTara School";
   const schoolTerm = school?.current_term || "First Term";
   const schoolSession = school?.academic_session || "2026/2027";
@@ -256,6 +295,7 @@ function OfflineShellBase({
       { label: "Administrators", hint: "Manage admins", icon: "i-shield", href: "/admin/add-admin" },
       { label: "Results & Grades", hint: "Reports", icon: "i-chart", href: "/admin/results" },
       { label: "School Analytics", hint: "Insights", icon: "i-trend", href: "/admin/school-analytics" },
+      { label: "Usage & Adoption", hint: "Automatic app insights", icon: "i-activity", href: "/admin/usage-insights" },
       { label: "Exam Attempts", hint: "History & reset", icon: "i-layers", href: "/admin/exam-attempts" },
       { label: "School Settings", hint: "Identity, Classes, Grading", icon: "i-settings", href: "/admin/school-settings" },
       { label: "Audit Logs", hint: "Security", icon: "i-book", href: "/admin/audit-logs" },
@@ -478,6 +518,9 @@ function OfflineShellBase({
                   </Link>
                   <Link className={`ct-nav__link${active === "analytics" ? " is-active" : ""}`} href="/admin/school-analytics" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-trend" /><span className="ct-nav__text">School Analytics</span>
+                  </Link>
+                  <Link className={`ct-nav__link${active === "usage_insights" ? " is-active" : ""}`} href="/admin/usage-insights" onClick={() => setDrawerOpen(false)}>
+                    <CtIco name="i-activity" /><span className="ct-nav__text">Usage &amp; Adoption</span>
                   </Link>
                   <Link className={`ct-nav__link${active === "attempts" ? " is-active" : ""}`} href="/admin/exam-attempts" onClick={() => setDrawerOpen(false)}>
                     <CtIco name="i-layers" /><span className="ct-nav__text">Exam Attempts</span>

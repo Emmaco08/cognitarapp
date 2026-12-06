@@ -861,6 +861,21 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("portal:syncNow", async () => {
     if (!cloudAuth) return { ok: false, message: "Cloud service unavailable." };
+    // Best-effort non-blocking push of privacy-safe offline usage rollups for HQ + School Admin insights
+    if (engine) {
+      engine
+        .callInternal<any>("GET", "/usage-telemetry-export?days=30")
+        .then((exp) => {
+          if (exp?.data?.ok && Array.isArray(exp.data.rows) && exp.data.rows.length > 0) {
+            return cloudAuth!.pushUsageTelemetry({
+              source_instance_id: String(exp.data.source_instance_id || "local"),
+              rows: exp.data.rows,
+            });
+          }
+          return null;
+        })
+        .catch(() => {});
+    }
     return cloudAuth.syncOnlinePortalNow();
   });
 

@@ -1,6 +1,7 @@
 import zlib from "node:zlib";
 import { getSql } from "./db";
-import { ensurePortalAuthoringSchema, ensurePortalCeSchema, ensurePortalCopilotSchema } from "./portal-schema";
+import { ensurePortalAuthoringSchema, ensurePortalCeSchema, ensurePortalCopilotSchema, ensurePortalV221Schema } from "./portal-schema";
+import { upsertPortalUsageDailyRows, UsageDailyRowInput } from "./usage-telemetry";
 import {
   mergeCopilotRecordsLww,
   normalizeCategory,
@@ -141,6 +142,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
 
   await ensurePortalAuthoringSchema();
   await ensurePortalCeSchema();
+  await ensurePortalV221Schema();
   const SQL = await loadSqlJs();
   const db = new SQL.Database(new Uint8Array(sqliteBuf));
   const sql = getSql();
@@ -176,12 +178,17 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         }))
       : DEFAULT_GRADING_RULES;
 
+    const rawRegMode = String(sRow.teacher_student_registration_mode || "disabled").trim().toLowerCase();
+    const regMode = ["disabled", "pending_approval", "direct_approve"].includes(rawRegMode) ? rawRegMode : "disabled";
+    const sRowUpdatedAt = sRow.updated_at ? new Date(String(sRow.updated_at)).toISOString() : new Date().toISOString();
+
     await sql`
       INSERT INTO portal_school_settings (
         school_id, school_name, school_motto, school_address, school_phone, school_email,
         academic_session, current_term,
         default_result_visibility, allow_teacher_release, allow_student_review,
-        anti_cheating_profile, max_warnings, classes_json, grading_rules_json, updated_at
+        anti_cheating_profile, max_warnings, teacher_student_registration_mode,
+        classes_json, grading_rules_json, updated_at
       ) VALUES (
         ${schoolId}::uuid,
         ${String(sRow.school_name || "CogniTara School").slice(0, 160)},
@@ -196,9 +203,10 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         ${Boolean(sRow.allow_student_review ?? 0)},
         ${String(sRow.anti_cheating_profile || "medium")},
         ${Math.max(1, Math.min(20, Number(sRow.max_warnings || 5)))},
+        ${regMode},
         ${JSON.stringify(classesList)}::jsonb,
         ${JSON.stringify(gradingRules)}::jsonb,
-        NOW()
+        ${sRowUpdatedAt}::timestamptz
       )
       ON CONFLICT (school_id) DO UPDATE SET
         school_name = EXCLUDED.school_name,
@@ -213,9 +221,13 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         allow_student_review = EXCLUDED.allow_student_review,
         anti_cheating_profile = EXCLUDED.anti_cheating_profile,
         max_warnings = EXCLUDED.max_warnings,
+        teacher_student_registration_mode = CASE
+          WHEN EXCLUDED.updated_at >= portal_school_settings.updated_at THEN EXCLUDED.teacher_student_registration_mode
+          ELSE portal_school_settings.teacher_student_registration_mode
+        END,
         classes_json = EXCLUDED.classes_json,
         grading_rules_json = EXCLUDED.grading_rules_json,
-        updated_at = NOW()
+        updated_at = GREATEST(portal_school_settings.updated_at, EXCLUDED.updated_at)
     `;
 
     // 2. Admins (exact Werkzeug hashes from offline exam.db)
@@ -320,34 +332,65 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       `;
     }
 
-    // 4. Students
+    // 4. Students + pending_registrations bridge (preserving registered_by_* provenance)
     const studentRows = querySqliteTable(db, "SELECT * FROM students");
+    const approvedLower = new Set<string>();
     const cleanStudents = studentRows
       .filter((st) => st.username && st.password)
-      .map((st) => ({
-        local_id: Number(st.id),
-        username: String(st.username).trim(),
-        password_hash: String(st.password),
-        full_name: String(st.full_name || st.username || "").trim(),
-        email: String(st.email || "").trim(),
-        student_class: String(st.class || "").trim(),
-        specialisation: String(st.specialisation || "").trim(),
-        status: String(st.status || "approved").trim().toLowerCase() || "approved",
-      }));
+      .map((st) => {
+        const uname = String(st.username).trim();
+        approvedLower.add(uname.toLowerCase());
+        return {
+          local_id: Number(st.id),
+          username: uname,
+          password_hash: String(st.password),
+          full_name: String(st.full_name || st.username || "").trim(),
+          email: String(st.email || "").trim(),
+          student_class: String(st.class || "").trim(),
+          specialisation: String(st.specialisation || "").trim(),
+          status: String(st.status || "approved").trim().toLowerCase() || "approved",
+          registered_by_role: String(st.registered_by_role || "admin").trim().toLowerCase() || "admin",
+          registered_by_teacher_id: st.registered_by_teacher_id != null ? Number(st.registered_by_teacher_id) : null,
+          registered_by_name: String(st.registered_by_name || "").trim(),
+        };
+      });
+    const pendingRows = querySqliteTable(db, "SELECT * FROM pending_registrations WHERE COALESCE(status, 'pending') = 'pending'");
+    for (const pr of pendingRows) {
+      const uname = String(pr.username || "").trim();
+      if (!uname || !pr.password || approvedLower.has(uname.toLowerCase())) continue;
+      cleanStudents.push({
+        local_id: 900000 + Number(pr.id || 0),
+        username: uname,
+        password_hash: String(pr.password),
+        full_name: String(pr.full_name || uname).trim(),
+        email: String(pr.email || "").trim(),
+        student_class: String(pr.class || "").trim(),
+        specialisation: String(pr.specialisation || "General").trim(),
+        status: "pending",
+        registered_by_role: String(pr.registered_by_role || "self").trim().toLowerCase() || "self",
+        registered_by_teacher_id: pr.registered_by_teacher_id != null ? Number(pr.registered_by_teacher_id) : null,
+        registered_by_name: String(pr.registered_by_name || "").trim(),
+      });
+    }
 
     for (const batch of chunkArray(cleanStudents, 300)) {
       await sql`
         INSERT INTO portal_students (
           school_id, local_id, username, password_hash, full_name,
-          email, student_class, specialisation, status, created_online, updated_at
+          email, student_class, specialisation, status,
+          registered_by_role, registered_by_teacher_id, registered_by_name,
+          created_online, updated_at
         )
         SELECT
           ${schoolId}::uuid, x.local_id, x.username, x.password_hash, x.full_name,
-          x.email, x.student_class, x.specialisation, x.status, FALSE, NOW()
+          x.email, x.student_class, x.specialisation, x.status,
+          x.registered_by_role, x.registered_by_teacher_id, x.registered_by_name,
+          FALSE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
           AS x(
             local_id int, username text, password_hash text, full_name text,
-            email text, student_class text, specialisation text, status text
+            email text, student_class text, specialisation text, status text,
+            registered_by_role text, registered_by_teacher_id int, registered_by_name text
           )
         ON CONFLICT (school_id, local_id) DO UPDATE SET
           username = EXCLUDED.username,
@@ -357,6 +400,9 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           student_class = EXCLUDED.student_class,
           specialisation = EXCLUDED.specialisation,
           status = EXCLUDED.status,
+          registered_by_role = EXCLUDED.registered_by_role,
+          registered_by_teacher_id = EXCLUDED.registered_by_teacher_id,
+          registered_by_name = EXCLUDED.registered_by_name,
           updated_at = NOW()
       `;
     }
@@ -365,39 +411,52 @@ export async function syncSqliteBufferToOnlinePortal(params: {
     const examRows = querySqliteTable(db, "SELECT * FROM exams");
     const cleanExams = examRows
       .filter((ex) => ex.id != null && ex.name)
-      .map((ex) => ({
-        local_id: Number(ex.id),
-        name: String(ex.name).trim(),
-        exam_class: String(ex.class || "").trim(),
-        duration: Math.max(1, Number(ex.duration || 30)),
-        active: Boolean(Number(ex.active || 0)),
-        teacher_local_id: ex.teacher_id != null ? Number(ex.teacher_id) : null,
-        specialisation: String(ex.specialisation || ex.specialisation_tag || "").trim(),
-        subject_tag: String(ex.subject_tag || "").trim(),
-        max_warnings: Math.max(1, Number(ex.max_warnings || 5)),
-        calculator_type: String(ex.calculator_type || "none").trim().toLowerCase() || "none",
-        deactivated: Boolean(Number(ex.deactivated || 0)),
-        result_release_policy: String(ex.result_release_policy || "immediate").trim() || "immediate",
-        results_released: ex.results_released == null ? true : Boolean(Number(ex.results_released)),
-        anti_cheating_profile: String(ex.anti_cheating_profile || "medium").trim() || "medium",
-      }));
+      .map((ex) => {
+        const dMode = String(ex.difficulty_balance_mode || "balanced_auto").trim().toLowerCase();
+        return {
+          local_id: Number(ex.id),
+          name: String(ex.name).trim(),
+          exam_class: String(ex.class || "").trim(),
+          duration: Math.max(1, Number(ex.duration || 30)),
+          active: Boolean(Number(ex.active || 0)),
+          teacher_local_id: ex.teacher_id != null ? Number(ex.teacher_id) : null,
+          specialisation: String(ex.specialisation || ex.specialisation_tag || "").trim(),
+          subject_tag: String(ex.subject_tag || "").trim(),
+          subject_local_id: ex.subject_id != null ? Number(ex.subject_id) : null,
+          max_warnings: Math.max(1, Number(ex.max_warnings || 5)),
+          calculator_type: String(ex.calculator_type || "none").trim().toLowerCase() || "none",
+          deactivated: Boolean(Number(ex.deactivated || 0)),
+          result_release_policy: String(ex.result_release_policy || "immediate").trim() || "immediate",
+          results_released: ex.results_released == null ? true : Boolean(Number(ex.results_released)),
+          anti_cheating_profile: String(ex.anti_cheating_profile || "medium").trim() || "medium",
+          difficulty_balance_mode: ["balanced_auto", "custom_mix", "off"].includes(dMode) ? dMode : "balanced_auto",
+          difficulty_mix_easy: Math.max(0, Math.min(100, Number(ex.difficulty_mix_easy ?? 30))),
+          difficulty_mix_medium: Math.max(0, Math.min(100, Number(ex.difficulty_mix_medium ?? 50))),
+          difficulty_mix_hard: Math.max(0, Math.min(100, Number(ex.difficulty_mix_hard ?? 20))),
+        };
+      });
 
     for (const batch of chunkArray(cleanExams, 250)) {
       await sql`
         INSERT INTO portal_exams (
           school_id, local_id, name, exam_class, duration, active, teacher_local_id,
-          specialisation, subject_tag, max_warnings, calculator_type, deactivated,
-          result_release_policy, results_released, anti_cheating_profile, created_online, updated_at
+          specialisation, subject_tag, subject_local_id, max_warnings, calculator_type, deactivated,
+          result_release_policy, results_released, anti_cheating_profile,
+          difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard,
+          created_online, updated_at
         )
         SELECT
           ${schoolId}::uuid, x.local_id, x.name, x.exam_class, x.duration, x.active, x.teacher_local_id,
-          x.specialisation, x.subject_tag, x.max_warnings, x.calculator_type, x.deactivated,
-          x.result_release_policy, x.results_released, x.anti_cheating_profile, FALSE, NOW()
+          x.specialisation, x.subject_tag, x.subject_local_id, x.max_warnings, x.calculator_type, x.deactivated,
+          x.result_release_policy, x.results_released, x.anti_cheating_profile,
+          x.difficulty_balance_mode, x.difficulty_mix_easy, x.difficulty_mix_medium, x.difficulty_mix_hard,
+          FALSE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
           AS x(
             local_id int, name text, exam_class text, duration int, active boolean, teacher_local_id int,
-            specialisation text, subject_tag text, max_warnings int, calculator_type text, deactivated boolean,
-            result_release_policy text, results_released boolean, anti_cheating_profile text
+            specialisation text, subject_tag text, subject_local_id int, max_warnings int, calculator_type text, deactivated boolean,
+            result_release_policy text, results_released boolean, anti_cheating_profile text,
+            difficulty_balance_mode text, difficulty_mix_easy int, difficulty_mix_medium int, difficulty_mix_hard int
           )
         ON CONFLICT (school_id, local_id) DO UPDATE SET
           name = EXCLUDED.name,
@@ -407,12 +466,17 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           teacher_local_id = EXCLUDED.teacher_local_id,
           specialisation = EXCLUDED.specialisation,
           subject_tag = EXCLUDED.subject_tag,
+          subject_local_id = EXCLUDED.subject_local_id,
           max_warnings = EXCLUDED.max_warnings,
           calculator_type = EXCLUDED.calculator_type,
           deactivated = EXCLUDED.deactivated,
           result_release_policy = EXCLUDED.result_release_policy,
           results_released = EXCLUDED.results_released,
           anti_cheating_profile = EXCLUDED.anti_cheating_profile,
+          difficulty_balance_mode = EXCLUDED.difficulty_balance_mode,
+          difficulty_mix_easy = EXCLUDED.difficulty_mix_easy,
+          difficulty_mix_medium = EXCLUDED.difficulty_mix_medium,
+          difficulty_mix_hard = EXCLUDED.difficulty_mix_hard,
           updated_at = NOW()
         WHERE portal_exams.created_online = FALSE
       `;
@@ -499,38 +563,42 @@ export async function syncSqliteBufferToOnlinePortal(params: {
     const questionRows = querySqliteTable(db, "SELECT * FROM questions");
     const cleanQuestions = questionRows
       .filter((q) => q.id != null && q.exam_id != null && q.question)
-      .map((q) => ({
-        local_id: Number(q.id),
-        exam_local_id: Number(q.exam_id),
-        section_local_id: q.section_id != null ? Number(q.section_id) : null,
-        group_local_id: q.group_id != null ? Number(q.group_id) : null,
-        question: String(q.question || ""),
-        option1: String(q.option1 || ""),
-        option2: String(q.option2 || ""),
-        option3: String(q.option3 || ""),
-        option4: String(q.option4 || ""),
-        answer: String(q.answer || ""),
-        explanation: String(q.explanation || ""),
-        display_order: Number(q.display_order || 0),
-        mandatory: Boolean(Number(q.mandatory || 0)),
-      }));
+      .map((q) => {
+        const diff = String(q.difficulty || "medium").trim().toLowerCase();
+        return {
+          local_id: Number(q.id),
+          exam_local_id: Number(q.exam_id),
+          section_local_id: q.section_id != null ? Number(q.section_id) : null,
+          group_local_id: q.group_id != null ? Number(q.group_id) : null,
+          question: String(q.question || ""),
+          option1: String(q.option1 || ""),
+          option2: String(q.option2 || ""),
+          option3: String(q.option3 || ""),
+          option4: String(q.option4 || ""),
+          answer: String(q.answer || ""),
+          explanation: String(q.explanation || ""),
+          display_order: Number(q.display_order || 0),
+          mandatory: Boolean(Number(q.mandatory || 0)),
+          difficulty: ["easy", "medium", "hard"].includes(diff) ? diff : "medium",
+        };
+      });
 
     for (const batch of chunkArray(cleanQuestions, 400)) {
       await sql`
         INSERT INTO portal_questions (
           school_id, local_id, exam_local_id, section_local_id, group_local_id,
           question, option1, option2, option3, option4, answer, explanation,
-          display_order, mandatory, created_online, updated_at
+          display_order, mandatory, difficulty, created_online, updated_at
         )
         SELECT
           ${schoolId}::uuid, x.local_id, x.exam_local_id, x.section_local_id, x.group_local_id,
           x.question, x.option1, x.option2, x.option3, x.option4, x.answer, x.explanation,
-          x.display_order, x.mandatory, FALSE, NOW()
+          x.display_order, x.mandatory, x.difficulty, FALSE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
           AS x(
             local_id int, exam_local_id int, section_local_id int, group_local_id int,
             question text, option1 text, option2 text, option3 text, option4 text,
-            answer text, explanation text, display_order int, mandatory boolean
+            answer text, explanation text, display_order int, mandatory boolean, difficulty text
           )
         ON CONFLICT (school_id, local_id) DO UPDATE SET
           exam_local_id = EXCLUDED.exam_local_id,
@@ -545,6 +613,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           explanation = EXCLUDED.explanation,
           display_order = EXCLUDED.display_order,
           mandatory = EXCLUDED.mandatory,
+          difficulty = EXCLUDED.difficulty,
           updated_at = NOW()
         WHERE portal_questions.created_online = FALSE
       `;
@@ -917,37 +986,47 @@ export async function syncSqliteBufferToOnlinePortal(params: {
 
       const ceExams = querySqliteTable(db, "SELECT * FROM ce_exams")
         .filter((e) => Number(e.id) > 0 && e.name)
-        .map((e) => ({
-          local_id: Number(e.id),
-          name: String(e.name).trim().slice(0, 160),
-          description: String(e.description || "").slice(0, 400),
-          target_class: String(e.target_class || "JSS 1").trim().slice(0, 60),
-          duration: Math.max(5, Math.min(360, Number(e.duration || 60))),
-          passing_score: Math.max(1, Math.min(100, Number(e.passing_score || 50))),
-          total_questions_to_show: Math.max(1, Math.min(500, Number(e.total_questions_to_show || 100))),
-          active: Boolean(Number(e.active ?? 1)),
-          calculator_type: String(e.calculator_type || "none").slice(0, 20),
-          max_warnings: Math.max(1, Math.min(20, Number(e.max_warnings || 5))),
-          results_released: Boolean(Number(e.results_released ?? 0)),
-          anti_cheating_profile: String(e.anti_cheating_profile || "inherit").slice(0, 30),
-        }));
+        .map((e) => {
+          const dMode = String(e.difficulty_balance_mode || "balanced_auto").trim().toLowerCase();
+          return {
+            local_id: Number(e.id),
+            name: String(e.name).trim().slice(0, 160),
+            description: String(e.description || "").slice(0, 400),
+            target_class: String(e.target_class || "JSS 1").trim().slice(0, 60),
+            duration: Math.max(5, Math.min(360, Number(e.duration || 60))),
+            passing_score: Math.max(1, Math.min(100, Number(e.passing_score || 50))),
+            total_questions_to_show: Math.max(1, Math.min(500, Number(e.total_questions_to_show || 100))),
+            active: Boolean(Number(e.active ?? 1)),
+            calculator_type: String(e.calculator_type || "none").slice(0, 20),
+            max_warnings: Math.max(1, Math.min(20, Number(e.max_warnings || 5))),
+            results_released: Boolean(Number(e.results_released ?? 0)),
+            anti_cheating_profile: String(e.anti_cheating_profile || "inherit").slice(0, 30),
+            difficulty_balance_mode: ["balanced_auto", "custom_mix", "off"].includes(dMode) ? dMode : "balanced_auto",
+            difficulty_mix_easy: Math.max(0, Math.min(100, Number(e.difficulty_mix_easy ?? 30))),
+            difficulty_mix_medium: Math.max(0, Math.min(100, Number(e.difficulty_mix_medium ?? 50))),
+            difficulty_mix_hard: Math.max(0, Math.min(100, Number(e.difficulty_mix_hard ?? 20))),
+          };
+        });
       await sql`DELETE FROM portal_ce_exams WHERE school_id = ${schoolId}::uuid AND created_online = FALSE`;
       if (ceExams.length) {
         await sql`
           INSERT INTO portal_ce_exams (
             school_id, local_id, name, description, target_class, duration, passing_score,
             total_questions_to_show, active, calculator_type, max_warnings, results_released,
-            anti_cheating_profile, created_online, updated_at
+            anti_cheating_profile, difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard,
+            created_online, updated_at
           )
           SELECT
             ${schoolId}::uuid, x.local_id, x.name, x.description, x.target_class, x.duration, x.passing_score,
             x.total_questions_to_show, x.active, x.calculator_type, x.max_warnings, x.results_released,
-            x.anti_cheating_profile, FALSE, NOW()
+            x.anti_cheating_profile, x.difficulty_balance_mode, x.difficulty_mix_easy, x.difficulty_mix_medium, x.difficulty_mix_hard,
+            FALSE, NOW()
           FROM jsonb_to_recordset(${JSON.stringify(ceExams)}::jsonb)
             AS x(
               local_id int, name text, description text, target_class text, duration int, passing_score int,
               total_questions_to_show int, active boolean, calculator_type text, max_warnings int,
-              results_released boolean, anti_cheating_profile text
+              results_released boolean, anti_cheating_profile text,
+              difficulty_balance_mode text, difficulty_mix_easy int, difficulty_mix_medium int, difficulty_mix_hard int
             )
           ON CONFLICT (school_id, local_id) DO UPDATE SET
             name = EXCLUDED.name,
@@ -961,6 +1040,10 @@ export async function syncSqliteBufferToOnlinePortal(params: {
             max_warnings = EXCLUDED.max_warnings,
             results_released = EXCLUDED.results_released,
             anti_cheating_profile = EXCLUDED.anti_cheating_profile,
+            difficulty_balance_mode = EXCLUDED.difficulty_balance_mode,
+            difficulty_mix_easy = EXCLUDED.difficulty_mix_easy,
+            difficulty_mix_medium = EXCLUDED.difficulty_mix_medium,
+            difficulty_mix_hard = EXCLUDED.difficulty_mix_hard,
             created_online = FALSE,
             updated_at = NOW()
         `;
@@ -1030,40 +1113,44 @@ export async function syncSqliteBufferToOnlinePortal(params: {
 
       const ceQs = querySqliteTable(db, "SELECT * FROM ce_questions")
         .filter((q) => Number(q.id) > 0 && Number(q.exam_id) > 0 && q.question)
-        .map((q) => ({
-          local_id: Number(q.id),
-          exam_local_id: Number(q.exam_id),
-          section_local_id: q.section_id ? Number(q.section_id) : null,
-          group_local_id: q.group_id ? Number(q.group_id) : null,
-          question: String(q.question || "").slice(0, 4000),
-          option1: String(q.option1 || "").slice(0, 1000),
-          option2: String(q.option2 || "").slice(0, 1000),
-          option3: String(q.option3 || "").slice(0, 1000),
-          option4: String(q.option4 || "").slice(0, 1000),
-          answer: String(q.answer || "").slice(0, 1000),
-          explanation: String(q.explanation || "").slice(0, 2000),
-          image_data: String(q.image_data || (String(q.image || "").startsWith("data:image/") ? q.image : "") || "").slice(0, 480000),
-          mandatory: Boolean(Number(q.mandatory ?? 0)),
-          points: Math.max(1, Number(q.points || 1)),
-          display_order: Number(q.display_order || 0),
-        }));
+        .map((q) => {
+          const diff = String(q.difficulty || "medium").trim().toLowerCase();
+          return {
+            local_id: Number(q.id),
+            exam_local_id: Number(q.exam_id),
+            section_local_id: q.section_id ? Number(q.section_id) : null,
+            group_local_id: q.group_id ? Number(q.group_id) : null,
+            question: String(q.question || "").slice(0, 4000),
+            option1: String(q.option1 || "").slice(0, 1000),
+            option2: String(q.option2 || "").slice(0, 1000),
+            option3: String(q.option3 || "").slice(0, 1000),
+            option4: String(q.option4 || "").slice(0, 1000),
+            answer: String(q.answer || "").slice(0, 1000),
+            explanation: String(q.explanation || "").slice(0, 2000),
+            image_data: String(q.image_data || (String(q.image || "").startsWith("data:image/") ? q.image : "") || "").slice(0, 480000),
+            mandatory: Boolean(Number(q.mandatory ?? 0)),
+            points: Math.max(1, Number(q.points || 1)),
+            display_order: Number(q.display_order || 0),
+            difficulty: ["easy", "medium", "hard"].includes(diff) ? diff : "medium",
+          };
+        });
       await sql`DELETE FROM portal_ce_questions WHERE school_id = ${schoolId}::uuid AND created_online = FALSE`;
       for (const batch of chunkArray(ceQs, 250)) {
         await sql`
           INSERT INTO portal_ce_questions (
             school_id, local_id, exam_local_id, section_local_id, group_local_id, question,
             option1, option2, option3, option4, answer, explanation, image_data,
-            mandatory, points, display_order, created_online, updated_at
+            mandatory, points, display_order, difficulty, created_online, updated_at
           )
           SELECT
             ${schoolId}::uuid, x.local_id, x.exam_local_id, x.section_local_id, x.group_local_id, x.question,
             x.option1, x.option2, x.option3, x.option4, x.answer, x.explanation, x.image_data,
-            x.mandatory, x.points, x.display_order, FALSE, NOW()
+            x.mandatory, x.points, x.display_order, x.difficulty, FALSE, NOW()
           FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
             AS x(
               local_id int, exam_local_id int, section_local_id int, group_local_id int, question text,
               option1 text, option2 text, option3 text, option4 text, answer text, explanation text,
-              image_data text, mandatory boolean, points int, display_order int
+              image_data text, mandatory boolean, points int, display_order int, difficulty text
             )
           ON CONFLICT (school_id, local_id) DO UPDATE SET
             section_local_id = EXCLUDED.section_local_id,
@@ -1078,6 +1165,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
             image_data = COALESCE(NULLIF(EXCLUDED.image_data, ''), portal_ce_questions.image_data),
             mandatory = EXCLUDED.mandatory,
             display_order = EXCLUDED.display_order,
+            difficulty = EXCLUDED.difficulty,
             created_online = FALSE,
             updated_at = NOW()
         `;
@@ -1168,6 +1256,113 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       // Non-fatal: older Desktop DBs without Common Entrance tables still sync cleanly
     }
 
+    // 9. v2.21 Governance, Subjects Catalog & Offline Usage Telemetry (LWW + Tombstones)
+    try {
+      const nowIso = new Date().toISOString();
+
+      // 9a. subjects -> portal_subjects (LWW by updated_at)
+      const deskSubjects = querySqliteTable(db, "SELECT * FROM subjects");
+      for (const sj of deskSubjects) {
+        const suid = String(sj.sync_uid || "").trim();
+        const sname = String(sj.name || "").trim();
+        const lid = Number(sj.id || 0);
+        if (!suid || !sname || lid <= 0) continue;
+        const updIso = sj.updated_at ? new Date(String(sj.updated_at)).toISOString() : nowIso;
+        const delIso = sj.deleted_at ? new Date(String(sj.deleted_at)).toISOString() : null;
+        await sql`
+          INSERT INTO portal_subjects (
+            school_id, local_id, sync_uid, name, code, department, active, display_order, deleted_at, updated_at
+          ) VALUES (
+            ${schoolId}::uuid, ${lid}, ${suid}, ${sname.slice(0, 120)},
+            ${String(sj.code || "").trim().slice(0, 24)},
+            ${String(sj.department || "General").trim().slice(0, 60) || "General"},
+            ${delIso ? false : Boolean(Number(sj.active ?? 1))},
+            ${Number(sj.display_order || 0)},
+            ${delIso}::timestamptz,
+            ${updIso}::timestamptz
+          )
+          ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+            name = EXCLUDED.name,
+            code = EXCLUDED.code,
+            department = EXCLUDED.department,
+            active = EXCLUDED.active,
+            display_order = EXCLUDED.display_order,
+            deleted_at = EXCLUDED.deleted_at,
+            updated_at = EXCLUDED.updated_at
+          WHERE EXCLUDED.updated_at >= portal_subjects.updated_at
+        `;
+      }
+
+      // 9b. ce_teacher_permissions -> portal_ce_teacher_permissions (LWW + Tombstones)
+      const deskCePerms = querySqliteTable(db, "SELECT * FROM ce_teacher_permissions");
+      for (const perm of deskCePerms) {
+        const puid = String(perm.sync_uid || "").trim();
+        const tid = Number(perm.teacher_id || 0);
+        if (!puid || tid <= 0) continue;
+        const lvlRaw = String(perm.permission_level || "questions_only").trim().toLowerCase();
+        const lvl = ["questions_only", "exam_manager", "full_access"].includes(lvlRaw) ? lvlRaw : "questions_only";
+        const ceEid = perm.ce_exam_id != null ? Number(perm.ce_exam_id) : null;
+        const updIso = perm.updated_at ? new Date(String(perm.updated_at)).toISOString() : nowIso;
+        const delIso = perm.deleted_at ? new Date(String(perm.deleted_at)).toISOString() : null;
+        await sql`
+          INSERT INTO portal_ce_teacher_permissions (
+            school_id, local_id, sync_uid, teacher_local_id, permission_level, ce_exam_local_id,
+            granted_by, deleted_at, updated_at
+          ) VALUES (
+            ${schoolId}::uuid, ${perm.id != null ? Number(perm.id) : null}, ${puid}, ${tid}, ${lvl}, ${ceEid},
+            ${String(perm.granted_by || "Admin").slice(0, 80)}, ${delIso}::timestamptz, ${updIso}::timestamptz
+          )
+          ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+            permission_level = EXCLUDED.permission_level,
+            ce_exam_local_id = EXCLUDED.ce_exam_local_id,
+            granted_by = EXCLUDED.granted_by,
+            deleted_at = EXCLUDED.deleted_at,
+            updated_at = EXCLUDED.updated_at
+          WHERE EXCLUDED.updated_at >= portal_ce_teacher_permissions.updated_at
+        `;
+      }
+
+      // 9c. exam_collaborators -> portal_exam_collaborators (LWW + Tombstones)
+      const deskCollabs = querySqliteTable(db, "SELECT * FROM exam_collaborators");
+      for (const col of deskCollabs) {
+        const cuid = String(col.sync_uid || "").trim();
+        const eid = Number(col.exam_id || 0);
+        const tid = Number(col.teacher_id || 0);
+        if (!cuid || eid <= 0 || tid <= 0) continue;
+        const aRoleRaw = String(col.access_role || "co_teacher").trim().toLowerCase();
+        const aRole = aRoleRaw === "editor" ? "editor" : "co_teacher";
+        const updIso = col.updated_at ? new Date(String(col.updated_at)).toISOString() : nowIso;
+        const delIso = col.deleted_at ? new Date(String(col.deleted_at)).toISOString() : null;
+        await sql`
+          INSERT INTO portal_exam_collaborators (
+            school_id, local_id, sync_uid, exam_local_id, teacher_local_id, access_role,
+            granted_by, deleted_at, updated_at
+          ) VALUES (
+            ${schoolId}::uuid, ${col.id != null ? Number(col.id) : null}, ${cuid}, ${eid}, ${tid}, ${aRole},
+            ${String(col.granted_by || "Admin").slice(0, 80)}, ${delIso}::timestamptz, ${updIso}::timestamptz
+          )
+          ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+            access_role = EXCLUDED.access_role,
+            granted_by = EXCLUDED.granted_by,
+            deleted_at = EXCLUDED.deleted_at,
+            updated_at = EXCLUDED.updated_at
+          WHERE EXCLUDED.updated_at >= portal_exam_collaborators.updated_at
+        `;
+      }
+
+      // 9d. usage_feature_daily (offline last 30 days) -> portal_usage_feature_daily
+      const usageCutoff = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+      const deskUsage = querySqliteTable(
+        db,
+        `SELECT * FROM usage_feature_daily WHERE surface = 'offline' AND day_bucket >= '${usageCutoff}'`
+      ) as UsageDailyRowInput[];
+      if (deskUsage.length > 0) {
+        await upsertPortalUsageDailyRows(schoolId, deskUsage, "local");
+      }
+    } catch {
+      // Non-fatal: older Desktop DBs without v2.21 tables still sync cleanly
+    }
+
     const syncedAt = new Date().toISOString();
     await sql`
       UPDATE schools
@@ -1236,6 +1431,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
   await ensurePortalAuthoringSchema();
   await ensurePortalCopilotSchema();
   await ensurePortalCeSchema();
+  await ensurePortalV221Schema();
   const sql = getSql();
   const schoolRows = await sql`
     SELECT online_synced_at
@@ -1262,20 +1458,23 @@ export async function exportOnlinePortalDelta(schoolId: string) {
         `,
     syncedAt
       ? sql`
-          SELECT local_id, username, password_hash, full_name, email, student_class, specialisation, status
+          SELECT local_id, username, password_hash, full_name, email, student_class, specialisation, status,
+                 registered_by_role, registered_by_teacher_id, registered_by_name
           FROM portal_students
           WHERE school_id = ${schoolId}::uuid
             AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
         `
       : sql`
-          SELECT local_id, username, password_hash, full_name, email, student_class, specialisation, status
+          SELECT local_id, username, password_hash, full_name, email, student_class, specialisation, status,
+                 registered_by_role, registered_by_teacher_id, registered_by_name
           FROM portal_students
           WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
         `,
     syncedAt
       ? sql`
-          SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag,
-                 max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile
+          SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag, subject_local_id,
+                 max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile,
+                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard
           FROM portal_exams
           WHERE school_id = ${schoolId}::uuid
             AND (
@@ -1289,8 +1488,9 @@ export async function exportOnlinePortalDelta(schoolId: string) {
             )
         `
       : sql`
-          SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag,
-                 max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile
+          SELECT local_id, name, exam_class, duration, active, teacher_local_id, specialisation, subject_tag, subject_local_id,
+                 max_warnings, calculator_type, deactivated, result_release_policy, results_released, anti_cheating_profile,
+                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard
           FROM portal_exams
           WHERE school_id = ${schoolId}::uuid
             AND (
@@ -1304,7 +1504,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     syncedAt
       ? sql`
           SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
-                 option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory
+                 option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory, difficulty
           FROM portal_questions
           WHERE school_id = ${schoolId}::uuid
             AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
@@ -1312,7 +1512,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
         `
       : sql`
           SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
-                 option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory
+                 option1, option2, option3, option4, answer, explanation, image_data, display_order, mandatory, difficulty
           FROM portal_questions
           WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
           ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
@@ -1387,7 +1587,8 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     syncedAt
       ? sql`
           SELECT local_id, name, description, target_class, duration, passing_score, total_questions_to_show,
-                 active, calculator_type, max_warnings, results_released, anti_cheating_profile
+                 active, calculator_type, max_warnings, results_released, anti_cheating_profile,
+                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard
           FROM portal_ce_exams
           WHERE school_id = ${schoolId}::uuid
             AND (
@@ -1401,14 +1602,15 @@ export async function exportOnlinePortalDelta(schoolId: string) {
         `
       : sql`
           SELECT local_id, name, description, target_class, duration, passing_score, total_questions_to_show,
-                 active, calculator_type, max_warnings, results_released, anti_cheating_profile
+                 active, calculator_type, max_warnings, results_released, anti_cheating_profile,
+                 difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard
           FROM portal_ce_exams
           WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
         `,
     syncedAt
       ? sql`
           SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
-                 option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order
+                 option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order, difficulty
           FROM portal_ce_questions
           WHERE school_id = ${schoolId}::uuid
             AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
@@ -1416,7 +1618,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
         `
       : sql`
           SELECT local_id, exam_local_id, section_local_id, group_local_id, question,
-                 option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order
+                 option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order, difficulty
           FROM portal_ce_questions
           WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
           ORDER BY exam_local_id ASC, display_order ASC, local_id ASC
@@ -1444,6 +1646,60 @@ export async function exportOnlinePortalDelta(schoolId: string) {
           (ca.origin = 'online' AND ca.synced_to_desktop = FALSE)
           OR (${syncedAt}::timestamptz IS NOT NULL AND ca.updated_at > ${syncedAt}::timestamptz)
         )
+    `,
+  ]);
+
+  const usageCutoff = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const [subjects, ceTeacherPerms, examCollabs, schoolSettingsRows, onlineUsageRows] = await Promise.all([
+    syncedAt
+      ? sql`
+          SELECT local_id, sync_uid, name, code, department, active, display_order, deleted_at, updated_at
+          FROM portal_subjects
+          WHERE school_id = ${schoolId}::uuid
+            AND (updated_at > ${syncedAt}::timestamptz OR deleted_at > ${syncedAt}::timestamptz)
+        `
+      : sql`
+          SELECT local_id, sync_uid, name, code, department, active, display_order, deleted_at, updated_at
+          FROM portal_subjects
+          WHERE school_id = ${schoolId}::uuid
+        `,
+    syncedAt
+      ? sql`
+          SELECT local_id, sync_uid, teacher_local_id, permission_level, ce_exam_local_id, granted_by, deleted_at, updated_at
+          FROM portal_ce_teacher_permissions
+          WHERE school_id = ${schoolId}::uuid
+            AND (updated_at > ${syncedAt}::timestamptz OR deleted_at > ${syncedAt}::timestamptz)
+        `
+      : sql`
+          SELECT local_id, sync_uid, teacher_local_id, permission_level, ce_exam_local_id, granted_by, deleted_at, updated_at
+          FROM portal_ce_teacher_permissions
+          WHERE school_id = ${schoolId}::uuid
+        `,
+    syncedAt
+      ? sql`
+          SELECT local_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, deleted_at, updated_at
+          FROM portal_exam_collaborators
+          WHERE school_id = ${schoolId}::uuid
+            AND (updated_at > ${syncedAt}::timestamptz OR deleted_at > ${syncedAt}::timestamptz)
+        `
+      : sql`
+          SELECT local_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, deleted_at, updated_at
+          FROM portal_exam_collaborators
+          WHERE school_id = ${schoolId}::uuid
+        `,
+    sql`
+      SELECT teacher_student_registration_mode, updated_at
+      FROM portal_school_settings
+      WHERE school_id = ${schoolId}::uuid
+      LIMIT 1
+    `,
+    sql`
+      SELECT day_bucket::text AS day_bucket, feature_key, role, surface, source_instance_id, device_class,
+             hit_count, error_count, total_duration_ms, unique_actors_json, hourly_hits_json, last_used_at
+      FROM portal_usage_feature_daily
+      WHERE school_id = ${schoolId}::uuid
+        AND surface = 'online'
+        AND day_bucket >= ${usageCutoff}::date
     `,
   ]);
 
@@ -1504,6 +1760,17 @@ export async function exportOnlinePortalDelta(schoolId: string) {
       : Promise.resolve([]),
   ]);
 
+  const exportedSettings = schoolSettingsRows[0]
+    ? {
+        teacher_student_registration_mode: String(
+          (schoolSettingsRows[0] as any).teacher_student_registration_mode || "disabled"
+        ),
+        updated_at: (schoolSettingsRows[0] as any).updated_at
+          ? new Date((schoolSettingsRows[0] as any).updated_at).toISOString()
+          : new Date().toISOString(),
+      }
+    : null;
+
   return {
     teachers,
     students,
@@ -1518,6 +1785,11 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     ce_questions: ceQuestions,
     ce_students: ceStudents,
     ce_attempts: ceAttempts,
+    subjects,
+    ce_teacher_permissions: ceTeacherPerms,
+    exam_collaborators: examCollabs,
+    school_settings: exportedSettings,
+    usage_feature_daily: onlineUsageRows,
     copilot_memories: copilotMemories,
     copilot_actor_prefs: copilotActorPrefs,
     copilot_school_playbooks: copilotSchoolPlaybooks,
@@ -1534,6 +1806,10 @@ export async function exportOnlinePortalDelta(schoolId: string) {
       ce_questions: ceQuestions.length,
       ce_students: ceStudents.length,
       ce_attempts: ceAttempts.length,
+      subjects: subjects.length,
+      ce_teacher_permissions: ceTeacherPerms.length,
+      exam_collaborators: examCollabs.length,
+      usage_feature_daily: onlineUsageRows.length,
       copilot_memories: copilotMemories.length,
       copilot_actor_prefs: copilotActorPrefs.length,
       copilot_school_playbooks: copilotSchoolPlaybooks.length,

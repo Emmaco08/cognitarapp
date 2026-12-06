@@ -30,6 +30,7 @@ import { HqPaymentSettingsTab, HqSettingsData } from "@/components/hq/HqPaymentS
 import { HqCodeRow, HqCodesTab, HqPlanRow, HqPlansTab, HqRedemptionRow, HqSchoolRow, HqSchoolsTab } from "@/components/hq/HqSchoolsAndPlansTabs";
 import { HqErrorReportsTab } from "@/components/hq/HqErrorReportsTab";
 import { HqCopilotFeedbackTab } from "@/components/hq/HqCopilotFeedbackTab";
+import { HqUsageTelemetryTab } from "@/components/hq/HqUsageTelemetryTab";
 import {
   HqAiImporterTab,
   HqBackupsTab,
@@ -56,6 +57,7 @@ type TabId =
   | "backups"
   | "error_reports"
   | "copilot_feedback"
+  | "usage_telemetry"
   | "broadcasts"
   | "emails"
   | "ai_importer"
@@ -84,6 +86,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "backups", group: "App control", label: "Cloud exam backups", icon: <IconCloud size={15} /> },
   { id: "error_reports", group: "App control", label: "Error reports", icon: <IconBan size={15} /> },
   { id: "copilot_feedback", group: "App control", label: "Copilot feedback", icon: <IconStar size={15} /> },
+  { id: "usage_telemetry", group: "App control", label: "Usage telemetry", icon: <IconLayout size={15} /> },
   { id: "emails", group: "System", label: "Emails & OTP", icon: <IconMail size={15} /> },
   { id: "ai_importer", group: "System", label: "AI Document Importer", icon: <IconFileText size={15} /> },
   { id: "security", group: "System", label: "Staff & 2FA security", icon: <IconShield size={15} /> },
@@ -505,6 +508,8 @@ export default function DeveloperHqPage() {
           {tab === "copilot_feedback" ? (
             <HqCopilotFeedbackTab onToast={showToast} onRefreshOverview={() => void loadAllData()} />
           ) : null}
+
+          {tab === "usage_telemetry" ? <HqUsageTelemetryTab onToast={showToast} /> : null}
 
           {tab === "broadcasts" && settings ? (
             <HqBroadcastsTab settings={settings} onSaveSettings={saveSettings} />

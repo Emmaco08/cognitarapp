@@ -15,6 +15,7 @@ import {
   sanitizePortalImageData,
 } from "@/lib/portal-schema";
 import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
+import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,14 @@ export async function GET(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    void recordPortalFeatureUsage({
+      schoolId: session.schoolId,
+      featureKey: session.role === "admin" ? "ce_studio_overview" : "ce_exam_authoring",
+      role: session.role,
+      actorId: session.localId,
+      userAgent: req.headers.get("user-agent"),
+    });
 
     const isAdmin = session.role === "admin";
     const examParam = Number(req.nextUrl.searchParams.get("exam_local_id") || 0);

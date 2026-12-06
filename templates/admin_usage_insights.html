@@ -1,0 +1,395 @@
+{%- from '_ct_shell.html' import ico, ct_boot_script, admin_shell_start, shell_end with context -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>Usage &amp; Adoption Insights - {{ school_branding.school_name }} | CogniTara</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/PlusJakartaSans-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/ui/GeistMono-Variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-admin-studio.css') }}">
+  {{ ct_boot_script() }}
+  <style>
+    .ui-seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 9px;
+      background: var(--tc-surface-2);
+      border: 1px solid var(--tc-line-2);
+      gap: 2px;
+    }
+    .ui-seg a {
+      text-decoration: none;
+      color: var(--tc-ink-3);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 7px;
+      white-space: nowrap;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .ui-seg a.is-active {
+      background: var(--tc-surface);
+      color: var(--tc-ink);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    }
+    .ui-grid-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: 18px;
+      margin-top: 18px;
+    }
+    @media (max-width: 980px) {
+      .ui-grid-2 { grid-template-columns: 1fr; }
+    }
+    .ui-card {
+      background: var(--tc-surface);
+      border: 1px solid var(--tc-line);
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .ui-card__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .ui-card__head h2 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 650;
+      color: var(--tc-ink);
+    }
+    .ui-card__sub {
+      font-size: 12px;
+      color: var(--tc-ink-3);
+    }
+    .ui-bar-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--tc-line);
+    }
+    .ui-bar-row:last-child { border-bottom: 0; }
+    .ui-bar-track {
+      grid-column: 1 / -1;
+      height: 7px;
+      border-radius: 99px;
+      background: var(--tc-surface-2);
+      overflow: hidden;
+    }
+    .ui-bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--tc-ink);
+      transition: width 260ms ease;
+    }
+    .ui-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--tc-surface-2);
+      color: var(--tc-ink-2);
+      border: 1px solid var(--tc-line);
+    }
+    .ui-pill--warn {
+      background: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    [data-theme="dark"] .ui-pill--warn {
+      color: #fbbf24;
+    }
+    .ui-pill--bad {
+      background: rgba(239, 68, 68, 0.14);
+      color: #b91c1c;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    [data-theme="dark"] .ui-pill--bad {
+      color: #f87171;
+    }
+    .ui-rec-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 10px;
+    }
+    .ui-rec-item {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--tc-surface-2);
+      border: 1px solid var(--tc-line);
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--tc-ink);
+    }
+    .ui-hour-strip {
+      display: grid;
+      grid-template-columns: repeat(24, minmax(0, 1fr));
+      gap: 4px;
+      align-items: end;
+      height: 96px;
+      padding-top: 8px;
+    }
+    .ui-hour-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      height: 100%;
+      justify-content: flex-end;
+    }
+    .ui-hour-bar {
+      width: 100%;
+      min-height: 3px;
+      border-radius: 4px 4px 2px 2px;
+      background: var(--tc-ink);
+      opacity: 0.82;
+    }
+    .ui-hour-lbl {
+      font-size: 9px;
+      font-family: var(--ct-mono, monospace);
+      color: var(--tc-ink-3);
+    }
+    .ui-unused-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .ui-unused-card {
+      padding: 13px 14px;
+      border-radius: 11px;
+      border: 1px solid var(--tc-line);
+      background: var(--tc-surface-2);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .ui-unused-card h4 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--tc-ink);
+    }
+    .ui-unused-card p {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--tc-ink-2);
+    }
+    @media print {
+      .tc-head__actions, .ui-filter-bar { display: none !important; }
+    }
+  </style>
+</head>
+<body class="ct-app ad-studio">
+{{ admin_shell_start(active='usage_insights', crumb='Usage & Adoption', parent_href='/admin/school-analytics', parent_label='Analytics') }}
+
+  <header class="tc-head ct-animate-rise">
+    <div class="tc-head__txt">
+      <h1>Usage &amp; Adoption Intelligence</h1>
+      <p>Automatic, privacy-safe analysis of how staff and students use {{ school_branding.school_name }} across every module without surveys.</p>
+    </div>
+    <div class="tc-head__actions">
+      <button type="button" class="tc-btn tc-btn--secondary" onclick="window.print()">{{ ico('i-print', 'ct-ico--sm') }}Print Executive Report</button>
+      <a href="/admin/usage-insights?window={{ window_days }}&surface={{ surface_filter }}&format=json" target="_blank" class="tc-btn tc-btn--secondary">{{ ico('i-download', 'ct-ico--sm') }}Export JSON</a>
+      <a href="/admin/school-analytics" class="tc-btn tc-btn--secondary">{{ ico('i-trend', 'ct-ico--sm') }}School Analytics</a>
+    </div>
+  </header>
+
+  <div class="ui-filter-bar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+    <div class="ui-seg" role="group" aria-label="Time window">
+      {% for w_val, w_lbl in [(7, 'Last 7 Days'), (30, 'Last 30 Days'), (90, 'Last 90 Days'), (0, 'All Time')] %}
+      <a href="/admin/usage-insights?window={{ w_val }}&surface={{ surface_filter }}" class="{% if window_days == w_val %}is-active{% endif %}">{{ w_lbl }}</a>
+      {% endfor %}
+    </div>
+    <div class="ui-seg" role="group" aria-label="Surface filter">
+      {% for s_val, s_lbl in [('all', 'All Surfaces'), ('offline', 'Offline Studio'), ('online', 'Online Portal')] %}
+      <a href="/admin/usage-insights?window={{ window_days }}&surface={{ s_val }}" class="{% if surface_filter == s_val %}is-active{% endif %}">{{ s_lbl }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <section class="tc-kpi-strip ad-kpi-4" aria-label="Usage overview">
+    <div class="tc-kpi">
+      <span class="tc-kpi__label">Platform Adoption</span>
+      <strong class="tc-kpi__val">{{ report.adoption_pct }}%</strong>
+      <span class="tc-kpi__meta">{{ report.active_features_count }} of {{ report.total_features }} modules active</span>
+    </div>
+    <div class="tc-kpi">
+      <span class="tc-kpi__label">Tracked Actions</span>
+      <strong class="tc-kpi__val">{{ report.total_hits }}</strong>
+      <span class="tc-kpi__meta">Across {{ report.active_days }} active day(s)</span>
+    </div>
+    <div class="tc-kpi">
+      <span class="tc-kpi__label">Active Staff &amp; Students</span>
+      <strong class="tc-kpi__val">{{ report.unique_actors_total }}</strong>
+      <span class="tc-kpi__meta">Anonymous hashed sessions</span>
+    </div>
+    <div class="tc-kpi">
+      <span class="tc-kpi__label">Unused Features</span>
+      <strong class="tc-kpi__val">{{ report.unused_features_count }}</strong>
+      <span class="tc-kpi__meta">{{ report.rarely_used_count }} tried 1 to 3 times</span>
+    </div>
+  </section>
+
+  {% if report.reliability_alerts %}
+  <section class="ui-card" style="margin-top:18px;border-color:rgba(239,68,68,0.4);">
+    <div class="ui-card__head">
+      <h2>Reliability Alerts</h2>
+      <span class="ui-pill ui-pill--bad">{{ report.reliability_alerts|length }} module(s) need attention</span>
+    </div>
+    <ul class="ui-rec-list">
+      {% for alert in report.reliability_alerts %}
+      <li class="ui-rec-item"><strong>{{ alert.label }}:</strong> {{ alert.detail }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <div class="ui-grid-2">
+    <section class="ui-card">
+      <div class="ui-card__head">
+        <div>
+          <h2>Most Used Features</h2>
+          <div class="ui-card__sub">Ranked by interaction count and active users</div>
+        </div>
+        <span class="ui-pill">Peak: {{ report.peak_hour.label }} ({{ report.peak_hour.hits }})</span>
+      </div>
+      {% if report.top_features %}
+        {% set max_hits = report.top_features[0].hit_count if report.top_features[0].hit_count > 0 else 1 %}
+        {% for feat in report.top_features[:12] %}
+        <div class="ui-bar-row">
+          <div>
+            <strong style="font-size:13.5px;color:var(--tc-ink);">{{ feat.label }}</strong>
+            <span class="ui-pill" style="margin-left:6px;">{{ feat.category }}</span>
+            {% if feat.hit_count <= 3 %}<span class="ui-pill ui-pill--warn" style="margin-left:4px;">Low habit</span>{% endif %}
+          </div>
+          <div style="text-align:right;font-size:12px;color:var(--tc-ink-2);font-family:var(--ct-mono,monospace);">
+            <strong>{{ feat.hit_count }}</strong> hits · {{ feat.unique_actors }} user(s) · {{ feat.share_pct }}%
+          </div>
+          <div class="ui-bar-track">
+            <div class="ui-bar-fill" style="width:{{ ((feat.hit_count / max_hits) * 100)|round(1) }}%;"></div>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <p style="font-size:13px;color:var(--tc-ink-3);margin:8px 0;">No module activity has been logged in this window yet.</p>
+      {% endif %}
+    </section>
+
+    <div style="display:grid;gap:18px;align-content:start;">
+      <section class="ui-card">
+        <div class="ui-card__head">
+          <h2>Automatic Recommendations</h2>
+          <span class="ui-pill">Zero-survey feedback</span>
+        </div>
+        <ul class="ui-rec-list">
+          {% for rec in report.recommendations %}
+          <li class="ui-rec-item">{{ rec }}</li>
+          {% endfor %}
+        </ul>
+      </section>
+
+      <section class="ui-card">
+        <div class="ui-card__head">
+          <h2>Role, Surface &amp; Device Mix</h2>
+          <span class="ui-pill">{{ report.instances_count }} machine(s)</span>
+        </div>
+        <div style="display:grid;gap:10px;font-size:12.5px;">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <span style="color:var(--tc-ink-2);">Role Share</span>
+            <span style="font-family:var(--ct-mono,monospace);color:var(--tc-ink);">
+              Admin {{ report.role_breakdown.admin.share_pct }}% · Teacher {{ report.role_breakdown.teacher.share_pct }}% · Student {{ report.role_breakdown.student.share_pct }}% · CE {{ report.role_breakdown.ce_student.share_pct }}%
+            </span>
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <span style="color:var(--tc-ink-2);">Surface Split</span>
+            <span style="font-family:var(--ct-mono,monospace);color:var(--tc-ink);">
+              Offline {{ report.surface_pct.offline }}% ({{ report.surface_breakdown.offline }}) · Online {{ report.surface_pct.online }}% ({{ report.surface_breakdown.online }})
+            </span>
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <span style="color:var(--tc-ink-2);">Device Class</span>
+            <span style="font-family:var(--ct-mono,monospace);color:var(--tc-ink);">
+              Desktop {{ report.device_mix_pct.desktop }}% · Mobile {{ report.device_mix_pct.mobile }}% · Tablet {{ report.device_mix_pct.tablet }}%
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="ui-card" style="margin-top:18px;">
+    <div class="ui-card__head">
+      <div>
+        <h2>Peak Activity Hours (UTC)</h2>
+        <div class="ui-card__sub">Identify busiest exam windows and staff authoring times</div>
+      </div>
+      <span class="ui-pill">Busiest: {{ report.peak_hour.label }}</span>
+    </div>
+    {% set max_hr = namespace(val=1) %}
+    {% for h in report.peak_hours %}
+      {% if h.hits > max_hr.val %}{% set max_hr.val = h.hits %}{% endif %}
+    {% endfor %}
+    <div class="ui-hour-strip" aria-label="Hourly activity distribution">
+      {% for h in report.peak_hours %}
+      <div class="ui-hour-col" title="{{ h.label }}: {{ h.hits }} actions">
+        <div class="ui-hour-bar" style="height:{{ ((h.hits / max_hr.val) * 70)|round(0)|int + 3 }}px;"></div>
+        <span class="ui-hour-lbl">{{ h.hour if loop.index0 % 3 == 0 else '' }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="ui-card" style="margin-top:18px;">
+    <div class="ui-card__head">
+      <div>
+        <h2>Unused Features ({{ report.unused_features_count }})</h2>
+        <div class="ui-card__sub">Capabilities registered in CogniTara with zero recorded usage in this period</div>
+      </div>
+      <span class="ui-pill">Grouped by workspace area</span>
+    </div>
+    {% if report.unused_by_group %}
+      {% for grp_name, items in report.unused_by_group.items() %}
+      <div style="margin-top:14px;">
+        <h3 style="margin:0 0 8px;font-size:13px;font-weight:650;color:var(--tc-ink-2);text-transform:uppercase;letter-spacing:0.04em;">{{ grp_name }} ({{ items|length }})</h3>
+        <div class="ui-unused-grid">
+          {% for item in items %}
+          <div class="ui-unused-card">
+            <div>
+              <h4>{{ item.label }}</h4>
+              <p>{{ item.description }}</p>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
+              <span class="ui-pill">{{ item.audience_role|replace('_', ' ')|title }}</span>
+              <a href="{{ item.href }}" style="font-size:12px;font-weight:600;color:var(--tc-ink);text-decoration:underline;">Open module</a>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="font-size:13px;color:var(--tc-ink-2);margin:8px 0;">Every tracked CogniTara module has been used in this window.</p>
+    {% endif %}
+  </section>
+
+{{ shell_end(role='admin') }}
+</body>
+</html>

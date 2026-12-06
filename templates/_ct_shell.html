@@ -157,6 +157,7 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
         <span class="ct-nav__label">Reports &amp; Settings</span>
         <a class="ct-nav__link{% if active == 'results' %} is-active{% endif %}" data-nav-key="results" href="/admin/results">{{ ico('i-chart') }}<span class="ct-nav__text">Results</span></a>
         <a class="ct-nav__link{% if active == 'analytics' %} is-active{% endif %}" data-nav-key="analytics" href="/admin/school-analytics">{{ ico('i-trend') }}<span class="ct-nav__text">School Analytics</span></a>
+        <a class="ct-nav__link{% if active == 'usage_insights' %} is-active{% endif %}" data-nav-key="usage_insights" href="/admin/usage-insights">{{ ico('i-activity') }}<span class="ct-nav__text">Usage &amp; Adoption</span></a>
         <a class="ct-nav__link{% if active == 'attempts' %} is-active{% endif %}" data-nav-key="attempts" href="/admin/exam_attempts">{{ ico('i-layers') }}<span class="ct-nav__text">Exam Attempts</span></a>
         <a class="ct-nav__link{% if active == 'settings' %} is-active{% endif %}" data-nav-key="settings" href="/admin/school-settings">{{ ico('i-settings') }}<span class="ct-nav__text">School Settings</span></a>
         <a class="ct-nav__link{% if active == 'ce_settings' %} is-active{% endif %}" data-nav-key="ce_settings" href="/admin/ce-settings">{{ ico('i-sliders') }}<span class="ct-nav__text">CE Settings</span></a>
