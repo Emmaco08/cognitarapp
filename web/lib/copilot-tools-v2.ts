@@ -625,9 +625,9 @@ export async function runPortalV2ReadTool(
   if (toolName === "get_at_risk_students") {
     const threshold = Math.max(10, Math.min(95, Number(args.threshold_pct || 50)));
     const clsFilter = String(args.class_name || "").trim().toLowerCase();
-    let exams = await h.getAccessibleExams(actor);
+    let exams = await h.getAccessibleExams(actor, "co_teacher");
     if (args.exam_id || args.exam_name) {
-      exams = [await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name)];
+      exams = [await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher")];
     }
     const examIds = exams.map((e) => Number(e.local_id));
     if (!examIds.length) return { threshold_pct: threshold, at_risk_students: [], count: 0 };
@@ -676,7 +676,7 @@ export async function runPortalV2ReadTool(
   }
 
   if (toolName === "get_student_progression") {
-    const [exams, students] = await Promise.all([h.getAccessibleExams(actor), h.getAccessibleStudents(actor)]);
+    const [exams, students] = await Promise.all([h.getAccessibleExams(actor, "co_teacher"), h.getAccessibleStudents(actor)]);
     const examIds = exams.map((e) => Number(e.local_id));
     if (!examIds.length) return { timeline: [], trend: "insufficient_data", students: [] };
 
@@ -862,7 +862,7 @@ export async function runPortalV2ReadTool(
   }
 
   if (toolName === "get_student_exam_script") {
-    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher");
     const students = await h.getAccessibleStudents(actor);
     let targetStu: Record<string, any> | undefined;
     if (args.student_id) {
@@ -891,12 +891,12 @@ export async function runPortalV2ReadTool(
   }
 
   if (toolName === "get_exam_integrity_forensics") {
-    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher");
     return runPortalExamIntegrityForensics(actor, ex);
   }
 
   if (toolName === "get_class_remediation_plan") {
-    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+    const ex = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher");
     return runPortalClassRemediationPlan(actor, ex);
   }
 
@@ -1624,7 +1624,7 @@ export async function executePortalV2WriteAction(
         const prevRem = Math.max(30, Number(s.prev_remaining_time || 60));
         const rows = (await sql`SELECT exam_local_id, is_paused FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND id = ${aid}::uuid AND submitted = FALSE LIMIT 1`) as any[];
         if (!rows.length) continue;
-        await h.resolvePortalExamForActor(actor, Number(rows[0].exam_local_id));
+        await h.resolvePortalExamForActor(actor, Number(rows[0].exam_local_id), undefined, "co_teacher");
         const nextDl = new Date(nowMs + prevRem * 1000).toISOString();
         await sql`
           UPDATE portal_attempts
@@ -1682,7 +1682,7 @@ export async function executePortalV2WriteAction(
         const prevW = Math.max(0, Number(s.prev_warnings || 0));
         const rows = (await sql`SELECT exam_local_id FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND id = ${aid}::uuid AND submitted = FALSE LIMIT 1`) as any[];
         if (!rows.length) continue;
-        await h.resolvePortalExamForActor(actor, Number(rows[0].exam_local_id));
+        await h.resolvePortalExamForActor(actor, Number(rows[0].exam_local_id), undefined, "co_teacher");
         await sql`UPDATE portal_attempts SET warnings_count = ${prevW}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND id = ${aid}::uuid`;
       }
       await h.audit(`Undid warning reset on ${snaps.length} attempt(s)`);
@@ -1713,7 +1713,7 @@ export async function executePortalV2WriteAction(
         const aid = h.requireUuid(s.attempt_id, "attempt_id");
         const rows = (await sql`SELECT exam_local_id FROM portal_attempts WHERE school_id = ${actor.schoolId}::uuid AND id = ${aid}::uuid AND submitted = FALSE LIMIT 1`) as any[];
         if (!rows.length) continue;
-        await h.resolvePortalExamForActor(actor, Number(rows[0].exam_local_id));
+        await h.resolvePortalExamForActor(actor, Number(rows[0].exam_local_id), undefined, "co_teacher");
         await sql`UPDATE portal_attempts SET is_paused = TRUE, resume_requested = TRUE, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND id = ${aid}::uuid`;
       }
       await h.audit(`Undid resume approval on ${snaps.length} attempt(s)`);
@@ -2131,7 +2131,7 @@ export async function executePortalV2WriteAction(
 
   if (actionType === "clear_warning_logs") {
     if (params.exam_id || params.exam_name) {
-      const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+      const ex = await h.resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "co_teacher");
       const del = (await sql`
         DELETE FROM portal_warning_logs WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${Number(ex.local_id)} RETURNING id
       `) as any[];
@@ -2139,6 +2139,9 @@ export async function executePortalV2WriteAction(
       return { ok: true, deleted_count: del.length, message: `Cleared ${del.length} warning log(s) for '${ex.name}'.`, refresh_hint: "logs" };
     }
     if (h.parseBool(params.all, false)) {
+      if (actor.role !== "admin") {
+        throw new h.ForbiddenError("Clearing all school warning logs requires School Administrator access.");
+      }
       const del = (await sql`DELETE FROM portal_warning_logs WHERE school_id = ${actor.schoolId}::uuid RETURNING id`) as any[];
       await h.audit(`Cleared all ${del.length} warning log(s)`);
       return { ok: true, deleted_count: del.length, message: `Cleared ${del.length} warning log(s).`, refresh_hint: "logs" };
@@ -3191,7 +3194,7 @@ export async function executePortalV2WriteAction(
     const maxRows = (await sql`
       SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
       FROM portal_students
-      WHERE school_id = ${actor.schoolId}::uuid
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id < 900000
     `) as Array<Record<string, any>>;
     const nextLocalId = Number(maxRows[0]?.max_id || 100000) + 1;
     const status = mode === "direct_approve" ? "approved" : "pending";
@@ -3646,6 +3649,7 @@ export async function validatePortalV2StagedAction(
     "delete_exam",
     "deactivate_exam",
     "reactivate_exam",
+    "reset_student_attempt",
   ];
 
   if (singleExamActions.includes(actionType)) {
@@ -3655,7 +3659,8 @@ export async function validatePortalV2StagedAction(
         : actionType === "toggle_exam_active" ||
             actionType === "toggle_result_release" ||
             actionType === "deactivate_exam" ||
-            actionType === "reactivate_exam"
+            actionType === "reactivate_exam" ||
+            actionType === "reset_student_attempt"
           ? "co_teacher"
           : "editor";
     if (!p.exam_id && !p.exam_name && ws.active_exam_id) {

@@ -153,15 +153,27 @@ def add_question(exam_id):
             return redirect(f"/admin/exam/{exam_id}/preview")
         return redirect("/")
     if request.method == "POST":
+        conn = get_db_connection()
+        from cognitara.security.permissions import teacher_exam_access, has_exam_role
+        from cognitara.services.question_balancer import normalize_difficulty
+
+        role = teacher_exam_access(conn, session["teacher_id"], exam_id)
+        if not has_exam_role(role, "editor"):
+            conn.close()
+            if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return jsonify({"ok": False, "error": "forbidden", "message": "You do not have permission to edit this exam."}), 403
+            return "Access denied", 403
         q = request.form["question"]
         op1 = request.form["option1"]
         op2 = request.form["option2"]
         op3 = request.form["option3"]
         op4 = request.form["option4"]
         ans = request.form["answer"]
-        conn = get_db_connection()
-        conn.execute("INSERT INTO questions (exam_id, question, option1, option2, option3, option4, answer) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                     (exam_id, q, op1, op2, op3, op4, ans))
+        diff = normalize_difficulty(request.form.get("difficulty", "medium"))
+        conn.execute(
+            "INSERT INTO questions (exam_id, question, option1, option2, option3, option4, answer, difficulty) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (exam_id, q, op1, op2, op3, op4, ans, diff),
+        )
         conn.commit()
         conn.close()
         return redirect("/teacher")

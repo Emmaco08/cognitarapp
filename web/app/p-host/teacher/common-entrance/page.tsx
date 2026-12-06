@@ -377,7 +377,7 @@ export default function TeacherCommonEntrancePage() {
                                       {ex.active ? "Pause" : "Activate"}
                                     </button>
                                   )}
-                                  {rank >= 3 && Number(ex.attempt_count || 0) === 0 && (
+                                  {isGlobalCeAdmin && Number(ex.attempt_count || 0) === 0 && (
                                     <button
                                       type="button"
                                       className="tc-btn tc-btn--danger-soft tc-btn--sm"

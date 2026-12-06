@@ -360,3 +360,147 @@ def test_exam_handover_transfer_and_coteacher_vs_editor_rbac(tmp_path, monkeypat
     owners = {r[0]: r[1] for r in c_chk2.execute("SELECT id, teacher_id FROM exams WHERE id IN (301, 302)").fetchall()}
     c_chk2.close()
     assert owners == {301: 4, 302: 4}
+
+
+def test_hardening_delegated_ce_student_ops_and_editor_boundaries(tmp_path, monkeypatch):
+    db_path, conn = _setup_governance_db(tmp_path)
+    # Add a live in-progress attempt on Exam 301 and a section on Exam 302
+    conn.execute(
+        "INSERT INTO exam_sections (id, exam_id, section_name, section_order, questions_to_show, randomize, active) VALUES (402, 302, 'Section A', 1, 0, 1, 1)"
+    )
+    conn.execute(
+        "INSERT INTO scores (id, student_id, exam_id, score, total, percentage, submitted, status, is_paused, remaining_time) VALUES (802, 701, 301, 0, 10, 0.0, 0, 'in_progress', 0, 1800)"
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("COGNITARA_BYPASS_LICENSE", "1")
+    app = create_app()
+    app.config["TESTING"] = True
+    app.config["WTF_CSRF_ENABLED"] = False
+    app.config["DATABASE_NAME"] = db_path
+    client = app.test_client()
+
+    # Admin grants Teacher 1 single-exam full_access on CE Exam 10, and Teacher 3 editor on Exam 301
+    with client.session_transaction() as sess:
+        sess["admin_id"] = 1
+        sess["role"] = "Admin"
+        sess["username"] = "admin1"
+
+    assert client.post("/admin/ce_permissions/grant", json={"teacher_id": 1, "ce_exam_id": 10, "permission_level": "full_access"}).status_code == 200
+    assert client.post("/admin/exams/301/collaborators", json={"teacher_id": 3, "role": "editor"}).status_code == 200
+
+    # 1. Single-exam full_access teacher (Teacher 1 on CE Exam 10):
+    with client.session_transaction() as sess:
+        sess.clear()
+        sess["teacher_id"] = 1
+        sess["role"] = "Teacher"
+        sess["username"] = "t_alice"
+
+    # CAN register & delete CE candidate on granted Exam 10 (no TypeError 500)
+    r_reg = client.post(
+        "/admin/ce_register_student",
+        data={
+            "full_name": "Ada Candidate",
+            "username": "ada_cand_10",
+            "password": "Pass123!",
+            "email": "ada10@test.local",
+            "exam_id": "10",
+        },
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert r_reg.status_code == 200
+    reg_body = r_reg.get_json()
+    assert reg_body and reg_body.get("success") is True
+
+    c = sqlite3.connect(db_path)
+    new_cand_id = int(c.execute("SELECT id FROM ce_students WHERE username = 'ada_cand_10'").fetchone()[0])
+    c.close()
+
+    r_del = client.post(
+        f"/admin/ce_delete_student/{new_cand_id}",
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert r_del.status_code == 200
+
+    # BLOCKED (403) on registering/deleting candidate on CE Exam 20, creating CE exam, or deleting CE exam 10
+    r_reg20 = client.post(
+        "/admin/ce_register_student",
+        data={
+            "full_name": "Blocked Cand",
+            "username": "blocked_20",
+            "password": "Pass123!",
+            "email": "b20@test.local",
+            "exam_id": "20",
+        },
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert r_reg20.status_code == 403
+    assert client.post("/admin/ce_delete_student/1002", headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403
+    assert client.post(
+        "/admin/ce_exam/create",
+        data={"name": "Unauthorized Global CE", "target_class": "JSS 1", "duration": "45", "passing_score": "50"},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    ).status_code == 403
+    assert client.get("/admin/ce_exam/10/delete", headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403
+
+    # 2. Editor collaborator (Teacher 3 on Exam 301):
+    with client.session_transaction() as sess:
+        sess.clear()
+        sess["teacher_id"] = 3
+        sess["role"] = "Teacher"
+        sess["username"] = "t_cara"
+
+    # ALLOWED to add a question with difficulty to assigned Exam 301 Section 401
+    r_add_q = client.post(
+        "/teacher/exam_section/401/questions",
+        data={
+            "question": "Editor added question?",
+            "option1": "Opt A",
+            "option2": "Opt B",
+            "option3": "Opt C",
+            "option4": "Opt D",
+            "answer": "Opt A",
+            "difficulty": "hard",
+        },
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert r_add_q.status_code in (200, 302)
+    c = sqlite3.connect(db_path)
+    q_row = c.execute("SELECT difficulty FROM questions WHERE exam_id = 301 AND question = 'Editor added question?'").fetchone()
+    c.close()
+    assert q_row is not None and q_row[0] == "hard"
+
+    # BLOCKED (403) on another exam's section (Exam 302 Section 402)
+    r_other_q = client.post(
+        "/teacher/exam_section/402/questions",
+        data={
+            "question": "Unauthorized Q",
+            "option1": "A",
+            "option2": "B",
+            "option3": "C",
+            "option4": "D",
+            "answer": "A",
+        },
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert r_other_q.status_code == 403
+
+    # BLOCKED (403) on live exam controls for Exam 301 attempt 802
+    assert client.post("/teacher/exam_pause/802", headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403
+    assert client.post("/teacher/exam_add_time/802/5", headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403
+    assert client.post("/teacher/exam_force_submit/802", headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403
+
+    # Bulk pause_all by editor MUST NOT pause Exam 301's attempt 802
+    client.post("/teacher/exam_pause_all", headers={"X-Requested-With": "XMLHttpRequest"})
+    c = sqlite3.connect(db_path)
+    assert int(c.execute("SELECT is_paused FROM scores WHERE id = 802").fetchone()[0]) == 0
+    c.close()
+
+    # Analytics & student exam detail for Exam 301 must not grant editor access
+    r_detail = client.get("/teacher/student/701/exam/301", headers={"X-Requested-With": "XMLHttpRequest"})
+    assert r_detail.status_code in (302, 403)
+    r_ana = client.get("/teacher/analytics")
+    assert r_ana.status_code == 200
+    assert "Physics Term 1" not in r_ana.get_data(as_text=True)
+

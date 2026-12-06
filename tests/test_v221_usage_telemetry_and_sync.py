@@ -434,3 +434,95 @@ def test_review_focus_1_portal_merge_online_v221_tombstones_lww_pending_and_tele
     ).fetchone()
     assert u_row is not None and int(u_row["hit_count"]) == 25
     conn.close()
+
+
+def test_hardening_online_subjects_before_exams_and_ownership_transfer_sync(tmp_path, monkeypatch):
+    app, db_path, _admin_id, teacher_id, _student_id = _setup_isolated_app(tmp_path, monkeypatch)
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    # Add a second teacher to receive an online exam ownership transfer
+    conn.execute(
+        "INSERT INTO teachers (username, password, class, full_name) VALUES (?, ?, ?, ?)",
+        ("teacher_amara", generate_password_hash("TeacherPass123!"), "JSS 1", "Ms. Amara"),
+    )
+    conn.commit()
+    teacher2_id = int(conn.execute("SELECT id FROM teachers WHERE username = 'teacher_amara'").fetchone()["id"])
+    # Existing desktop exam owned by teacher_id=1
+    conn.execute(
+        "INSERT INTO exams (name, class, duration, active, teacher_id, subject_tag) VALUES ('JSS1 Transfer Exam', 'JSS 1', 40, 1, ?, 'General')",
+        (teacher_id,),
+    )
+    conn.commit()
+    existing_exam_id = int(conn.execute("SELECT id FROM exams WHERE name = 'JSS1 Transfer Exam'").fetchone()["id"])
+    conn.close()
+
+    client = app.test_client()
+    headers = {"X-CogniTara-Desktop-Token": "test-desktop-secret-token"}
+
+    # Delta brings a brand-new Online subject (local_id=500001) + a brand-new Online exam linked to it + ownership transfer of existing_exam_id to teacher2_id!
+    delta_payload = {
+        "delta": {
+            "subjects": [
+                {
+                    "local_id": 500001,
+                    "sync_uid": "subj:robotics",
+                    "name": "Robotics & AI",
+                    "code": "ROB",
+                    "department": "STEM",
+                    "active": True,
+                    "display_order": 50,
+                    "deleted_at": None,
+                    "updated_at": "2026-12-06T12:00:00Z",
+                }
+            ],
+            "exams": [
+                {
+                    "local_id": 100555,
+                    "name": "JSS1 Robotics Quiz",
+                    "exam_class": "JSS 1",
+                    "duration": 30,
+                    "active": True,
+                    "teacher_local_id": teacher2_id,
+                    "subject_local_id": 500001,
+                    "subject_tag": "Robotics & AI",
+                },
+                {
+                    "local_id": existing_exam_id,
+                    "name": "JSS1 Transfer Exam",
+                    "exam_class": "JSS 1",
+                    "duration": 40,
+                    "active": True,
+                    "teacher_local_id": teacher2_id,
+                    "subject_local_id": 500001,
+                    "subject_tag": "Robotics & AI",
+                },
+            ],
+        }
+    }
+
+    res = client.post("/api/internal/portal/merge-online", json=delta_payload, headers=headers)
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["ok"] is True
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    rob_sub = conn.execute("SELECT id, name FROM subjects WHERE sync_uid = 'subj:robotics'").fetchone()
+    assert rob_sub is not None and rob_sub["name"] == "Robotics & AI"
+    rob_sid = int(rob_sub["id"])
+
+    # New online exam resolved subject_id to the newly created Desktop subject row (NOT stale 500001!)
+    new_ex = conn.execute("SELECT teacher_id, subject_id, subject_tag FROM exams WHERE name = 'JSS1 Robotics Quiz'").fetchone()
+    assert new_ex is not None
+    assert int(new_ex["teacher_id"]) == teacher2_id
+    assert int(new_ex["subject_id"]) == rob_sid
+    assert new_ex["subject_tag"] == "Robotics & AI"
+
+    # Existing exam picked up BOTH the ownership transfer (teacher_id -> teacher2_id) AND new subject_id!
+    upd_ex = conn.execute("SELECT teacher_id, subject_id, subject_tag FROM exams WHERE id = ?", (existing_exam_id,)).fetchone()
+    assert int(upd_ex["teacher_id"]) == teacher2_id
+    assert int(upd_ex["subject_id"]) == rob_sid
+    assert upd_ex["subject_tag"] == "Robotics & AI"
+    conn.close()
+

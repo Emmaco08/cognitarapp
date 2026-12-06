@@ -1,11 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import {
+  FEATURE_CATALOG,
   buildPortalUsageInsightsReport,
   recordPortalFeatureUsage,
 } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
+
+const FEATURE_META_BY_KEY = new Map(FEATURE_CATALOG.map((f) => [f.key, f]));
+const TEACHER_DELEGATED_CE_KEYS = new Set(["ce_exam_management", "ce_admissions_review"]);
+
+function isBeaconFeatureAllowedForRole(role: string, featureKey: string): boolean {
+  const meta = FEATURE_META_BY_KEY.get(featureKey);
+  if (!meta) return false;
+  if (role === "admin") return meta.audience_role === "admin" || meta.audience_role === "system";
+  if (role === "teacher") {
+    return meta.audience_role === "teacher" || TEACHER_DELEGATED_CE_KEYS.has(featureKey);
+  }
+  if (role === "student") {
+    return meta.audience_role === "student" || meta.audience_role === "ce_student";
+  }
+  return false;
+}
 
 export async function GET(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["admin"]);
@@ -60,14 +77,17 @@ export async function POST(req: NextRequest) {
     if (!featureKey) {
       return NextResponse.json({ ok: false, error: "missing_feature_key" }, { status: 400 });
     }
+    if (!isBeaconFeatureAllowedForRole(session.role, featureKey)) {
+      return NextResponse.json({ ok: false, error: "forbidden_feature_key" }, { status: 403 });
+    }
     await recordPortalFeatureUsage({
       schoolId: session.schoolId,
       featureKey,
       role: session.role,
       actorId: session.localId,
       userAgent: req.headers.get("user-agent"),
-      durationMs: Number.isFinite(durationMs) ? durationMs : 0,
-      isError: Boolean(body.is_error),
+      durationMs: Number.isFinite(durationMs) && durationMs >= 0 ? Math.min(durationMs, 300_000) : 0,
+      isError: false,
       surface: "online",
     });
     return NextResponse.json({ ok: true });

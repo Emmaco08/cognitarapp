@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
-import { requirePortalAccess } from "@/lib/portal-auth";
+import { getTeacherExamAccess, hasPortalExamRole, requirePortalAccess } from "@/lib/portal-auth";
 import { finalizePortalAttempt } from "@/lib/portal-grading";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
@@ -98,6 +98,28 @@ export async function POST(req: NextRequest) {
     }
 
     const sql = getSql();
+    if (session.role === "teacher") {
+      const attRows = (await sql`
+        SELECT exam_local_id FROM portal_attempts
+        WHERE id = ${attemptId}::uuid AND school_id = ${session.schoolId}::uuid
+        LIMIT 1
+      `) as Array<{ exam_local_id?: number | null }>;
+      if (!attRows.length) {
+        return NextResponse.json({ ok: false, message: "Attempt not found." }, { status: 404 });
+      }
+      const examRole = await getTeacherExamAccess(
+        sql,
+        session.schoolId,
+        session.localId,
+        Number(attRows[0].exam_local_id)
+      );
+      if (!hasPortalExamRole(examRole, "co_teacher")) {
+        return NextResponse.json(
+          { ok: false, message: "Only the exam owner, co-teacher, or administrator can perform this action." },
+          { status: 403 }
+        );
+      }
+    }
     if (action === "force_submit") {
       const graded = await finalizePortalAttempt({
         schoolId: session.schoolId,

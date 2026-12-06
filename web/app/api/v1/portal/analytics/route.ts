@@ -39,8 +39,21 @@ export async function GET(req: NextRequest) {
     const studentId = Number(req.nextUrl.searchParams.get("studentId") || 0);
     const sql = getSql();
 
+    const teacherAllowedExamIds =
+      session.role === "teacher"
+        ? await getAccessiblePortalExamIds(sql, session.schoolId, session.localId, "co_teacher")
+        : [];
+    const teacherAllowedSet = new Set(teacherAllowedExamIds);
+
     // 1. Student Profile (+ optional single exam script detail)
     if (scope === "student" && studentId > 0) {
+      if (session.role === "teacher" && examFilter > 0 && !teacherAllowedSet.has(examFilter)) {
+        return NextResponse.json(
+          { ok: false, message: "You do not have permission to view student scripts for this examination." },
+          { status: 403 }
+        );
+      }
+
       const [stRows, attRows] = await Promise.all([
         sql`
           SELECT local_id, username, full_name, email, student_class, specialisation, status
@@ -48,28 +61,56 @@ export async function GET(req: NextRequest) {
           WHERE school_id = ${session.schoolId}::uuid AND local_id = ${studentId}
           LIMIT 1
         `,
-        sql`
-          SELECT a.id, a.exam_local_id, a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
-                 a.started_at, a.completed_at, a.warnings_count, a.time_spent_seconds, a.answers_json,
-                 e.name AS exam_name, e.subject_tag, e.duration
-          FROM portal_attempts a
-          LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
-          WHERE a.school_id = ${session.schoolId}::uuid
-            AND a.student_local_id = ${studentId}
-            AND a.submitted = TRUE
-          ORDER BY a.completed_at DESC
-        `,
+        session.role === "teacher"
+          ? teacherAllowedExamIds.length > 0
+            ? sql`
+                SELECT a.id, a.exam_local_id, a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
+                       a.started_at, a.completed_at, a.warnings_count, a.time_spent_seconds, a.answers_json,
+                       e.name AS exam_name, e.subject_tag, e.duration
+                FROM portal_attempts a
+                LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+                WHERE a.school_id = ${session.schoolId}::uuid
+                  AND a.student_local_id = ${studentId}
+                  AND a.submitted = TRUE
+                  AND a.exam_local_id = ANY(${teacherAllowedExamIds}::int[])
+                ORDER BY a.completed_at DESC
+              `
+            : Promise.resolve([])
+          : sql`
+              SELECT a.id, a.exam_local_id, a.score, a.total, a.percentage, a.grade_label, a.grade_remark,
+                     a.started_at, a.completed_at, a.warnings_count, a.time_spent_seconds, a.answers_json,
+                     e.name AS exam_name, e.subject_tag, e.duration
+              FROM portal_attempts a
+              LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+              WHERE a.school_id = ${session.schoolId}::uuid
+                AND a.student_local_id = ${studentId}
+                AND a.submitted = TRUE
+              ORDER BY a.completed_at DESC
+            `,
       ]);
       if (!stRows.length) return NextResponse.json({ ok: false, message: "Student not found." }, { status: 404 });
       const student = stRows[0] as Record<string, any>;
 
-      // Class average for comparison
-      const classAvgRows = await sql`
-        SELECT AVG(a.percentage)::numeric(5,1) AS avg_pct
-        FROM portal_attempts a
-        JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
-        WHERE a.school_id = ${session.schoolId}::uuid AND a.submitted = TRUE AND s.student_class = ${student.student_class}
-      `;
+      // Class average for comparison (scoped for teachers to their co_teacher exams)
+      const classAvgRows =
+        session.role === "teacher"
+          ? teacherAllowedExamIds.length > 0
+            ? await sql`
+                SELECT AVG(a.percentage)::numeric(5,1) AS avg_pct
+                FROM portal_attempts a
+                JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+                WHERE a.school_id = ${session.schoolId}::uuid
+                  AND a.submitted = TRUE
+                  AND s.student_class = ${student.student_class}
+                  AND a.exam_local_id = ANY(${teacherAllowedExamIds}::int[])
+              `
+            : [{ avg_pct: 0 }]
+          : await sql`
+              SELECT AVG(a.percentage)::numeric(5,1) AS avg_pct
+              FROM portal_attempts a
+              JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+              WHERE a.school_id = ${session.schoolId}::uuid AND a.submitted = TRUE AND s.student_class = ${student.student_class}
+            `;
 
       const completed = attRows as Record<string, any>[];
       const pcts = completed.map((a) => Number(a.percentage || 0));
@@ -133,11 +174,6 @@ export async function GET(req: NextRequest) {
     }
 
     // Load common datasets for School / Class / Teacher Analytics, Results Tree, & Attempts
-    const teacherAllowedExamIds =
-      session.role === "teacher"
-        ? await getAccessiblePortalExamIds(sql, session.schoolId, session.localId, "co_teacher")
-        : [];
-    const teacherAllowedSet = new Set(teacherAllowedExamIds);
 
     const [students, teachers, exams, attempts] = await Promise.all([
       sql`

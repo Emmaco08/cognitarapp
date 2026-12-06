@@ -263,3 +263,85 @@ console.log(JSON.stringify({ achieved: res.meta.achieved, len: res.selected.leng
     assert payload["achieved"] == {"easy": 3, "medium": 5, "hard": 2}
     assert payload["firstDiff"] in ("easy", "medium")
     assert payload["prev"]["per_student"] == {"easy": 3, "medium": 5, "hard": 2}
+
+
+def test_mixed_mandatory_and_normal_passage_groups_never_exceed_target_count():
+    # Mandatory passage of 3 questions + normal passage of 3 questions + standalone questions; target_count=5
+    mandatory_passage = _mk_item(10, "easy", weight=3)
+    normal_passage = _mk_item(20, "hard", weight=3)
+    pool = [
+        normal_passage,
+        _mk_item(1, "easy"),
+        _mk_item(2, "medium"),
+        _mk_item(3, "medium"),
+        _mk_item(4, "hard"),
+    ]
+    for seed in range(1, 25):
+        chosen, _ = select_balanced_section_items(
+            normal_items=pool,
+            mandatory_items=[mandatory_passage],
+            target_count=5,
+            balance_mode="balanced_auto",
+            randomize=True,
+            rng=random.Random(seed),
+        )
+        total_q = sum(len(it["questions"]) if "questions" in it else 1 for it in chosen)
+        assert total_q <= 5, f"Exceeded target_count=5 on seed {seed}: got {total_q}"
+        assert total_q == 5
+
+
+def test_legacy_zero_section_exam_routes_through_balanced_selection(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "legacy_zero_sec.db")
+    ensure_core_database_initialized(db_path, seed_sample_users=False)
+
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "INSERT INTO students (username, password, full_name, class, status) VALUES ('stu_leg', 'pass123', 'Legacy Student', 'JSS 1', 'approved')"
+    )
+    conn.execute(
+        "INSERT INTO teachers (username, password, full_name, class) VALUES ('teach_leg', 'pass123', 'Mr Legacy', 'JSS 1')"
+    )
+    # Exam with NO exam_sections rows at all!
+    conn.execute(
+        "INSERT INTO exams (name, class, duration, active, teacher_id, subject_tag, difficulty_balance_mode) VALUES ('Legacy Flat Exam', 'JSS 1', 30, 1, 1, 'Mathematics', 'balanced_auto')"
+    )
+    for i in range(1, 10):
+        diff = "easy" if i <= 3 else ("medium" if i <= 6 else "hard")
+        conn.execute(
+            """
+            INSERT INTO questions (exam_id, section_id, question, option1, option2, option3, option4, answer, display_order, mandatory, difficulty)
+            VALUES (1, NULL, ?, 'A1', 'B2', 'C3', 'D4', 'A1', ?, 0, ?)
+            """,
+            (f"Legacy Q{i}", i, diff),
+        )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("COGNITARA_BYPASS_LICENSE", "1")
+    app = create_app()
+    app.config["TESTING"] = True
+    app.config["WTF_CSRF_ENABLED"] = False
+    app.config["DATABASE_NAME"] = db_path
+    client = app.test_client()
+
+    with client.session_transaction() as sess:
+        sess["student_id"] = 1
+        sess["role"] = "Student"
+        sess["username"] = "stu_leg"
+        sess["class"] = "JSS 1"
+
+    resp = client.get("/exam_begin/1", follow_redirects=False)
+    assert resp.status_code in (301, 302)
+
+    conn = sqlite3.connect(db_path)
+    prog = json.loads(conn.execute("SELECT current_progress FROM scores WHERE student_id=1 AND exam_id=1").fetchone()[0])
+    qids = [it["question_id"] for it in prog["question_order"]]
+    diffs = [conn.execute("SELECT difficulty FROM questions WHERE id=?", (qid,)).fetchone()[0] for qid in qids]
+    conn.close()
+
+    assert len(qids) == 9
+    # Warm-up pacing ensures first question is not hard when easy/medium exist
+    assert diffs[0] in ("easy", "medium")
+    # Never 3 hard questions clustered in a row
+    assert not any(diffs[i] == diffs[i + 1] == diffs[i + 2] == "hard" for i in range(len(diffs) - 2))
+

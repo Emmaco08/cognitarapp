@@ -519,6 +519,15 @@ export async function upsertPortalUsageDailyRows(
     const dur = Math.max(0, Math.floor(Number(item.total_duration_ms || 0)));
     const inActors = parseActorList(item.unique_actors_json).slice(0, MAX_ACTORS_PER_ROW);
     const inHours = parseHourMap(item.hourly_hits_json);
+    const rawLastUsed = String(item.last_used_at || "").trim();
+    const normLastUsedStr = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(rawLastUsed)
+      ? `${rawLastUsed.replace(" ", "T")}Z`
+      : rawLastUsed;
+    const parsedLastUsed = normLastUsedStr ? new Date(normLastUsedStr) : null;
+    const inLastUsedIso =
+      parsedLastUsed && !Number.isNaN(parsedLastUsed.getTime())
+        ? parsedLastUsed.toISOString()
+        : `${day}T00:00:00.000Z`;
 
     const existing = await sql`
       SELECT hit_count, error_count, total_duration_ms, unique_actors_json, hourly_hits_json
@@ -540,13 +549,15 @@ export async function upsertPortalUsageDailyRows(
           hit_count, error_count, total_duration_ms, unique_actors_json, hourly_hits_json, last_used_at, updated_at
         ) VALUES (
           ${schoolId}::uuid, ${day}::date, ${key}, ${role}, ${surface}, ${inst}, ${device},
-          ${hits}, ${errs}, ${dur}, ${JSON.stringify(inActors)}::jsonb, ${JSON.stringify(inHours)}::jsonb, NOW(), NOW()
+          ${hits}, ${errs}, ${dur}, ${JSON.stringify(inActors)}::jsonb, ${JSON.stringify(inHours)}::jsonb,
+          ${inLastUsedIso}::timestamptz, NOW()
         )
         ON CONFLICT (school_id, day_bucket, feature_key, role, surface, source_instance_id, device_class)
         DO UPDATE SET
           hit_count = GREATEST(portal_usage_feature_daily.hit_count, EXCLUDED.hit_count),
           error_count = GREATEST(portal_usage_feature_daily.error_count, EXCLUDED.error_count),
           total_duration_ms = GREATEST(portal_usage_feature_daily.total_duration_ms, EXCLUDED.total_duration_ms),
+          last_used_at = GREATEST(portal_usage_feature_daily.last_used_at, EXCLUDED.last_used_at),
           updated_at = NOW()
       `;
     } else {
@@ -566,7 +577,7 @@ export async function upsertPortalUsageDailyRows(
             total_duration_ms = ${mergedDur},
             unique_actors_json = ${JSON.stringify(actorSet)}::jsonb,
             hourly_hits_json = ${JSON.stringify(exHours)}::jsonb,
-            last_used_at = NOW(),
+            last_used_at = GREATEST(COALESCE(last_used_at, '1970-01-01T00:00:00Z'::timestamptz), ${inLastUsedIso}::timestamptz),
             updated_at = NOW()
         WHERE school_id = ${schoolId}::uuid
           AND day_bucket = ${day}::date

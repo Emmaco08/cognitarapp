@@ -270,14 +270,45 @@ def ce_delete_warning_log(log_id):
     return {"success": True, "message": "Individual log deleted!"}
 
 
+def _scoped_ce_exam_ids(conn, min_level: str):
+    """Returns None when admin or teacher holds global access >= min_level; else sorted list of allowed ce_exam_ids."""
+    if is_admin():
+        return None
+    tid = session.get("teacher_id")
+    if not tid:
+        return []
+    needed = CE_TIER_RANK.get(str(min_level).lower(), 99)
+    grants = get_teacher_ce_grants(conn, int(tid))
+    allowed = set()
+    for g in grants:
+        if CE_TIER_RANK.get(str(g.get("permission_level") or "").lower(), 0) < needed:
+            continue
+        if g.get("ce_exam_id") is None:
+            return None
+        allowed.add(int(g["ce_exam_id"]))
+    return sorted(allowed)
+
+
 @admin_ce_bp.route("/admin/ce_get_students_by_status")
 @require_ce_access("full_access")
 def ce_get_students_by_status():
     status_type = request.args.get("type", "all")
     conn = get_db_connection()
-    
+    allowed_eids = _scoped_ce_exam_ids(conn, "full_access")
+
+    if allowed_eids is not None and not allowed_eids:
+        conn.close()
+        return {"students": []}
+
     if status_type == "exams":
-        exams_data = conn.execute("SELECT id, name, target_class FROM ce_exams").fetchall()
+        if allowed_eids is not None:
+            ph = ",".join("?" for _ in allowed_eids)
+            exams_data = conn.execute(
+                f"SELECT id, name, target_class FROM ce_exams WHERE id IN ({ph})",
+                tuple(allowed_eids),
+            ).fetchall()
+        else:
+            exams_data = conn.execute("SELECT id, name, target_class FROM ce_exams").fetchall()
         conn.close()
         exams_list = [{"id": e["id"], "name": e["name"], "target_class": e["target_class"]} for e in exams_data]
         return {"students": exams_list}
@@ -290,6 +321,11 @@ def ce_get_students_by_status():
         JOIN ce_exams e ON a.exam_id = e.id
         WHERE 1=1
     """
+    q_params = []
+    if allowed_eids is not None:
+        ph = ",".join("?" for _ in allowed_eids)
+        query += f" AND a.exam_id IN ({ph})"
+        q_params.extend(allowed_eids)
     
     if status_type == "passed":
         query += " AND a.percentage >= e.passing_score"
@@ -304,7 +340,7 @@ def ce_get_students_by_status():
     
     query += " ORDER BY a.percentage DESC"
     
-    students = conn.execute(query).fetchall()
+    students = conn.execute(query, tuple(q_params)).fetchall()
     conn.close()
     
     students_list = []
@@ -360,9 +396,8 @@ def admin_ce_register_student():
             target_eid = None
         if not has_ce_access(
             conn,
-            session["teacher_id"],
             "full_access",
-            ce_exam_id=target_eid,
+            exam_id=target_eid,
             require_global=(target_eid is None),
         ):
             conn.close()
@@ -471,9 +506,8 @@ def admin_ce_delete_student(student_id):
         target_eid = student["exam_id"] if student else None
         if not has_ce_access(
             conn,
-            session["teacher_id"],
             "full_access",
-            ce_exam_id=target_eid,
+            exam_id=target_eid,
             require_global=(target_eid is None),
         ):
             conn.close()
@@ -609,13 +643,13 @@ def update_ce_exam(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_exam/create", methods=["GET"])
-@require_ce_access("exam_manager", require_global=True)
+@require_ce_access("full_access", require_global=True)
 def create_ce_exam_page():
     return render_template("ce_exam_settings.html", exam=None)
 
 
 @admin_ce_bp.route("/admin/ce_exam/create", methods=["POST"])
-@require_ce_access("exam_manager", require_global=True)
+@require_ce_access("full_access", require_global=True)
 def create_ce_exam_ajax():
     conn = get_db_connection()
     ce_cfg = conn.execute("SELECT default_passing_score, anti_cheating_profile FROM ce_settings WHERE id=1").fetchone()
@@ -651,7 +685,7 @@ def create_ce_exam_ajax():
 
 
 @admin_ce_bp.route("/admin/ce_exam/create", methods=["POST"])
-@require_ce_access("exam_manager", require_global=True)
+@require_ce_access("full_access", require_global=True)
 def create_ce_exam():
     conn = get_db_connection()
     
@@ -1024,11 +1058,13 @@ def add_question_to_group(group_id):
         compress_image(file, save_path, 50)
     
     max_order = conn.execute("SELECT COALESCE(MAX(display_order), 0) as max FROM ce_questions WHERE group_id=?", (group_id,)).fetchone()["max"]
+    from cognitara.services.question_balancer import normalize_difficulty
+    difficulty = normalize_difficulty(request.form.get("difficulty", "medium"))
     
     conn.execute("""
-        INSERT INTO ce_questions (exam_id, section_id, group_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (group["exam_id"], group["section_id"], group_id, question, option1, option2, option3, option4, answer, image_filename, mandatory, max_order + 1))
+        INSERT INTO ce_questions (exam_id, section_id, group_id, question, option1, option2, option3, option4, answer, image, mandatory, display_order, difficulty)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (group["exam_id"], group["section_id"], group_id, question, option1, option2, option3, option4, answer, image_filename, mandatory, max_order + 1, difficulty))
     
     conn.commit()
     conn.close()
@@ -1068,7 +1104,7 @@ def toggle_ce_exam_status(exam_id):
 
 
 @admin_ce_bp.route("/admin/ce_exam/<int:exam_id>/delete")
-@require_ce_access("exam_manager", exam_param="exam_id")
+@require_ce_access("full_access", require_global=True)
 def delete_ce_exam(exam_id):
     conn = get_db_connection()
     exam = conn.execute("SELECT name FROM ce_exams WHERE id=?", (exam_id,)).fetchone()
@@ -1724,19 +1760,29 @@ def ce_student_reject(student_id, exam_id):
 @require_ce_access("exam_manager")
 def admin_ce_active_exams():
     conn = get_db_connection()
-    
-    # Get all in-progress attempts
-    active_attempts = conn.execute("""
-        SELECT a.*, s.full_name, s.username, s.email, e.name as exam_name, e.target_class
-        FROM ce_attempts a
-        JOIN ce_students s ON a.student_id = s.id
-        JOIN ce_exams e ON a.exam_id = e.id
-        WHERE a.status = 'in_progress'
-        ORDER BY a.started_at DESC
-    """).fetchall()
-    
+    allowed_eids = _scoped_ce_exam_ids(conn, "exam_manager")
+    if allowed_eids is not None and not allowed_eids:
+        active_attempts = []
+    elif allowed_eids is not None:
+        ph = ",".join("?" for _ in allowed_eids)
+        active_attempts = conn.execute(f"""
+            SELECT a.*, s.full_name, s.username, s.email, e.name as exam_name, e.target_class
+            FROM ce_attempts a
+            JOIN ce_students s ON a.student_id = s.id
+            JOIN ce_exams e ON a.exam_id = e.id
+            WHERE a.status = 'in_progress' AND a.exam_id IN ({ph})
+            ORDER BY a.started_at DESC
+        """, tuple(allowed_eids)).fetchall()
+    else:
+        active_attempts = conn.execute("""
+            SELECT a.*, s.full_name, s.username, s.email, e.name as exam_name, e.target_class
+            FROM ce_attempts a
+            JOIN ce_students s ON a.student_id = s.id
+            JOIN ce_exams e ON a.exam_id = e.id
+            WHERE a.status = 'in_progress'
+            ORDER BY a.started_at DESC
+        """).fetchall()
     conn.close()
-    
     return render_template("admin_active_exams.html", active_attempts=active_attempts)
 
 
@@ -1836,21 +1882,30 @@ def ce_approve_resume_request(attempt_id):
 @admin_ce_bp.route('/admin/ce_technical_support')
 @require_ce_access("exam_manager")
 def ce_technical_support():
-   
     conn = get_db_connection()
-    
-    # Get all active/in-progress attempts with resume requests
-    active_attempts = conn.execute("""
-        SELECT a.*, s.full_name, s.username, s.email, e.name as exam_name, e.target_class
-        FROM ce_attempts a
-        JOIN ce_students s ON a.student_id = s.id
-        JOIN ce_exams e ON a.exam_id = e.id
-        WHERE a.status = 'in_progress'
-        ORDER BY a.resume_requested DESC, a.started_at DESC
-    """).fetchall()
-    
+    allowed_eids = _scoped_ce_exam_ids(conn, "exam_manager")
+    if allowed_eids is not None and not allowed_eids:
+        active_attempts = []
+    elif allowed_eids is not None:
+        ph = ",".join("?" for _ in allowed_eids)
+        active_attempts = conn.execute(f"""
+            SELECT a.*, s.full_name, s.username, s.email, e.name as exam_name, e.target_class
+            FROM ce_attempts a
+            JOIN ce_students s ON a.student_id = s.id
+            JOIN ce_exams e ON a.exam_id = e.id
+            WHERE a.status = 'in_progress' AND a.exam_id IN ({ph})
+            ORDER BY a.resume_requested DESC, a.started_at DESC
+        """, tuple(allowed_eids)).fetchall()
+    else:
+        active_attempts = conn.execute("""
+            SELECT a.*, s.full_name, s.username, s.email, e.name as exam_name, e.target_class
+            FROM ce_attempts a
+            JOIN ce_students s ON a.student_id = s.id
+            JOIN ce_exams e ON a.exam_id = e.id
+            WHERE a.status = 'in_progress'
+            ORDER BY a.resume_requested DESC, a.started_at DESC
+        """).fetchall()
     conn.close()
-    
     return render_template("ce_technical_support.html", active_attempts=active_attempts)
 
 
@@ -1859,11 +1914,20 @@ def ce_technical_support():
 def ce_technical_support_count():
     """Get count of pending resume requests for badge"""
     conn = get_db_connection()
-    count = conn.execute(
-        "SELECT COUNT(*) as count FROM ce_attempts WHERE status='in_progress' AND resume_requested=1"
-    ).fetchone()["count"]
+    allowed_eids = _scoped_ce_exam_ids(conn, "exam_manager")
+    if allowed_eids is not None and not allowed_eids:
+        count = 0
+    elif allowed_eids is not None:
+        ph = ",".join("?" for _ in allowed_eids)
+        count = conn.execute(
+            f"SELECT COUNT(*) as count FROM ce_attempts WHERE status='in_progress' AND resume_requested=1 AND exam_id IN ({ph})",
+            tuple(allowed_eids),
+        ).fetchone()["count"]
+    else:
+        count = conn.execute(
+            "SELECT COUNT(*) as count FROM ce_attempts WHERE status='in_progress' AND resume_requested=1"
+        ).fetchone()["count"]
     conn.close()
-    
     return {"count": count}
 
 
@@ -2075,17 +2139,34 @@ def ce_live_data():
     try:
         sweep_disconnected_attempts(conn)
         now_dt = get_utc_now()
-        active = conn.execute("""
-            SELECT a.id, a.student_id, a.remaining_time, a.warnings_count, a.is_paused, 
-                   a.resume_requested, a.last_heartbeat, a.start_time,
-                   s.full_name, s.username, s.candidate_number, s.application_number, s.photo,
-                   e.name as exam_name, e.target_class
-            FROM ce_attempts a
-            JOIN ce_students s ON a.student_id = s.id
-            JOIN ce_exams e ON a.exam_id = e.id
-            WHERE a.status = 'in_progress'
-            ORDER BY a.resume_requested DESC, a.start_time DESC
-        """).fetchall()
+        allowed_eids = _scoped_ce_exam_ids(conn, "exam_manager")
+        if allowed_eids is not None and not allowed_eids:
+            active = []
+        elif allowed_eids is not None:
+            ph = ",".join("?" for _ in allowed_eids)
+            active = conn.execute(f"""
+                SELECT a.id, a.student_id, a.remaining_time, a.warnings_count, a.is_paused,
+                       a.resume_requested, a.last_heartbeat, a.start_time,
+                       s.full_name, s.username, s.candidate_number, s.application_number, s.photo,
+                       e.name as exam_name, e.target_class
+                FROM ce_attempts a
+                JOIN ce_students s ON a.student_id = s.id
+                JOIN ce_exams e ON a.exam_id = e.id
+                WHERE a.status = 'in_progress' AND a.exam_id IN ({ph})
+                ORDER BY a.resume_requested DESC, a.start_time DESC
+            """, tuple(allowed_eids)).fetchall()
+        else:
+            active = conn.execute("""
+                SELECT a.id, a.student_id, a.remaining_time, a.warnings_count, a.is_paused,
+                       a.resume_requested, a.last_heartbeat, a.start_time,
+                       s.full_name, s.username, s.candidate_number, s.application_number, s.photo,
+                       e.name as exam_name, e.target_class
+                FROM ce_attempts a
+                JOIN ce_students s ON a.student_id = s.id
+                JOIN ce_exams e ON a.exam_id = e.id
+                WHERE a.status = 'in_progress'
+                ORDER BY a.resume_requested DESC, a.start_time DESC
+            """).fetchall()
         
         sessions = []
         total_running = 0

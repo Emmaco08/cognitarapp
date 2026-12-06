@@ -158,7 +158,7 @@ export async function POST(
 
   const existingRows = await sql`
     SELECT local_id, section_local_id, group_local_id, question, option1, option2, option3, option4,
-           answer, explanation, image_data, display_order, mandatory
+           answer, explanation, image_data, display_order, mandatory, COALESCE(difficulty, 'medium') AS difficulty
     FROM portal_questions
     WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${examLocalId}
   `;
@@ -193,6 +193,13 @@ export async function POST(
     }
   }
 
+  const normDiff = (raw: unknown, fallback = "medium"): "easy" | "medium" | "hard" => {
+    const v = String(raw || "").trim().toLowerCase();
+    if (v === "easy" || v === "medium" || v === "hard") return v;
+    const f = String(fallback || "medium").trim().toLowerCase();
+    return f === "easy" || f === "hard" ? f : "medium";
+  };
+
   let updatedCount = 0;
   for (const upd of updates) {
     const qid = Number(upd.local_id ?? upd.id);
@@ -214,6 +221,7 @@ export async function POST(
     const newO4 = "option4" in patch ? String(patch.option4 ?? "").trim() : oldO4;
     const newExp = "explanation" in patch ? String(patch.explanation ?? "").trim() : String(row.explanation || "");
     const newMand = "mandatory" in patch ? Boolean(patch.mandatory) : Boolean(row.mandatory);
+    const newDiff = "difficulty" in patch ? normDiff(patch.difficulty, String(row.difficulty || "medium")) : normDiff(row.difficulty, "medium");
 
     const targetLetter = "answer" in patch ? resolveStoredAnswerLetter(patch.answer, newO1, newO2, newO3, newO4) : oldLetter;
     const newAnsText = resolveCanonicalAnswer(targetLetter, newO1, newO2, newO3, newO4);
@@ -229,6 +237,7 @@ export async function POST(
           answer = ${newAnsText},
           explanation = ${newExp},
           mandatory = ${newMand},
+          difficulty = ${newDiff},
           created_online = TRUE,
           updated_at = NOW()
       WHERE school_id = ${session.schoolId}::uuid
@@ -271,19 +280,20 @@ export async function POST(
       const exp = String(item.explanation || "").trim();
       const img = sanitizePortalImageData(item.image_data);
       const mand = Boolean(item.mandatory);
+      const diff = normDiff(item.difficulty, "medium");
       nextId++;
       nextOrder++;
       await sql`
         INSERT INTO portal_questions (
           school_id, local_id, exam_local_id, section_local_id, group_local_id,
           question, option1, option2, option3, option4,
-          answer, explanation, image_data, display_order, mandatory, created_online, updated_at
+          answer, explanation, image_data, display_order, mandatory, difficulty, created_online, updated_at
         )
         VALUES (
           ${session.schoolId}::uuid, ${nextId}, ${examLocalId},
           ${item.section_local_id ? Number(item.section_local_id) : fallbackSectionId},
           NULL, ${q}, ${o1}, ${o2}, ${o3}, ${o4},
-          ${ans}, ${exp}, ${img}, ${nextOrder}, ${mand}, TRUE, NOW()
+          ${ans}, ${exp}, ${img}, ${nextOrder}, ${mand}, ${diff}, TRUE, NOW()
         )
       `;
       addedIds.push(nextId);

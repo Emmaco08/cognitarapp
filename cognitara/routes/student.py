@@ -430,10 +430,14 @@ def ce_start_exam():
         )
 
         # Keep comprehension/sequence passage groups atomic if any member is mandatory
+        promoted_from_normal = 0
         for group_id, group_data in groups_data.items():
             if group_data['group_type'] in ('sequence', 'comprehension') and group_data['mandatory_questions'] and group_data['normal_questions']:
+                promoted_from_normal += len(group_data['normal_questions'])
                 group_data['mandatory_questions'] = list(group_data['all_questions_ordered'])
                 group_data['normal_questions'] = []
+        if promoted_from_normal > 0:
+            normal_allocation = max(0, normal_allocation - promoted_from_normal)
 
         section_final_questions = []
         mandatory_items_for_balance = []

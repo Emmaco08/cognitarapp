@@ -134,14 +134,16 @@ async function enforcePortalTeacherCeGate(
   isWrite: boolean,
   params: Record<string, unknown>,
   h: PortalV2Helpers,
-  resolvedCeExamId?: number | null
+  resolvedCeExamId?: number | null,
+  requireGlobalOverride = false
 ): Promise<PortalCeGrant[] | null> {
   if (actor.role === "admin") return null;
   const spec = (isWrite ? CE_TEACHER_WRITE_ACTION_TIERS : CE_TEACHER_READ_TOOL_TIERS)[name];
   if (!spec || actor.role !== "teacher") {
     throw new h.ForbiddenError(`'${name}' requires School Administrator access.`);
   }
-  const [minTier, requireGlobal] = spec;
+  const [minTier, requireGlobalSpec] = spec;
+  const requireGlobal = requireGlobalSpec || requireGlobalOverride;
   await ensurePortalV221Schema();
   const sql = getSql();
   const grants = await getTeacherCeGrants(sql, actor.schoolId, actor.localId);
@@ -156,6 +158,16 @@ async function enforcePortalTeacherCeGate(
   }
   let targetCid: number | null = resolvedCeExamId ?? null;
   if (targetCid == null) {
+    const rawCids = Array.isArray(params?.ce_exam_ids) ? params.ce_exam_ids : [];
+    const cleanCids = rawCids.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    if (cleanCids.length) {
+      for (const ecid of cleanCids) {
+        if (!grantsSatisfyCeScope(grants, minTier, ecid, false)) {
+          throw new h.ForbiddenError(`Your Common Entrance permission does not cover '${name}' on CE exam #${ecid}.`);
+        }
+      }
+      return grants;
+    }
     const rawCid = params?.ce_exam_id ?? params?.exam_id;
     const rawName = params?.ce_exam_name ?? params?.exam_name;
     if (rawCid !== undefined && rawCid !== null && String(rawCid).trim() !== "" && String(rawCid) !== "$prev_ce_exam") {
@@ -163,6 +175,44 @@ async function enforcePortalTeacherCeGate(
     } else if (rawName && String(rawName).trim() && String(rawName) !== "$prev_ce_exam") {
       const ce = await resolvePortalCeExam(actor.schoolId, h, undefined, rawName, false);
       targetCid = Number(ce.local_id);
+    } else if (params?.section_id !== undefined && params?.section_id !== null && String(params.section_id).trim() !== "") {
+      const secId = h.requirePositiveInt(params.section_id, "section_id");
+      const sRows = await sql`
+        SELECT exam_local_id FROM portal_ce_sections
+        WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${secId}
+        LIMIT 1
+      `;
+      if (sRows.length && sRows[0].exam_local_id != null) {
+        targetCid = Number(sRows[0].exam_local_id);
+      }
+    }
+  }
+  const checkAttemptIds: number[] = [];
+  if (params?.attempt_id !== undefined && params?.attempt_id !== null && String(params.attempt_id).trim() !== "") {
+    const aid = Number(params.attempt_id);
+    if (Number.isInteger(aid) && aid > 0) checkAttemptIds.push(aid);
+  }
+  if (Array.isArray(params?.attempt_ids)) {
+    for (const rawAid of params.attempt_ids.slice(0, 100)) {
+      const aid = Number(rawAid);
+      if (Number.isInteger(aid) && aid > 0) checkAttemptIds.push(aid);
+    }
+  }
+  if (checkAttemptIds.length) {
+    const aRows = (await sql`
+      SELECT DISTINCT exam_local_id FROM portal_ce_attempts
+      WHERE school_id = ${actor.schoolId}::uuid AND local_id = ANY(${checkAttemptIds}::int[])
+    `) as Array<Record<string, any>>;
+    for (const row of aRows) {
+      if (row.exam_local_id == null) continue;
+      const attCid = Number(row.exam_local_id);
+      if (targetCid != null && attCid !== targetCid) {
+        throw new h.ForbiddenError(`Attempt belongs to a different Common Entrance exam (#${attCid}).`);
+      }
+      if (!grantsSatisfyCeScope(grants, minTier, attCid, false)) {
+        throw new h.ForbiddenError(`Your Common Entrance permission does not cover '${name}' on CE exam #${attCid}.`);
+      }
+      if (targetCid == null) targetCid = attCid;
     }
   }
   if (!grantsSatisfyCeScope(grants, minTier, targetCid, false)) {
@@ -553,6 +603,9 @@ export async function validatePortalAdminV219StagedAction(
   if (actionType === "update_ce_exam" || actionType === "toggle_ce_exam_active" || actionType === "delete_ce_exam") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+    }
     p.ce_exam_id = cid;
     p.ce_exam_name = String(ce.name);
     if (actionType === "delete_ce_exam") {
@@ -587,7 +640,11 @@ export async function validatePortalAdminV219StagedAction(
       throw new h.BadRequestError("section_name is required.");
     }
     const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
-    p.ce_exam_id = Number(ce.local_id);
+    const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+    }
+    p.ce_exam_id = cid;
     p.ce_exam_name = String(ce.name);
     p.section_name = sname.slice(0, 100);
     details.push(`Entrance Exam: ${ce.name}`, `New Section: ${p.section_name}`);
@@ -600,8 +657,17 @@ export async function validatePortalAdminV219StagedAction(
     actionType === "delete_ce_section" ||
     actionType === "toggle_ce_section_active"
   ) {
-    const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
+    let inferredCeId: unknown = p.ce_exam_id ?? p.exam_id;
+    if ((inferredCeId === undefined || inferredCeId === null || String(inferredCeId).trim() === "") && !p.ce_exam_name && !p.exam_name && p.section_id) {
+      const sql = getSql();
+      const sRows = (await sql`SELECT exam_local_id FROM portal_ce_sections WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(p.section_id)} LIMIT 1`) as Array<Record<string, any>>;
+      if (sRows[0]?.exam_local_id != null) inferredCeId = Number(sRows[0].exam_local_id);
+    }
+    const ce = await resolvePortalCeExam(actor.schoolId, h, inferredCeId, p.ce_exam_name ?? p.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+    }
     const sec = await resolvePortalCeSection(actor.schoolId, h, cid, p.section_id, p.section_name, true);
     p.ce_exam_id = cid;
     p.ce_exam_name = String(ce.name);
@@ -633,13 +699,20 @@ export async function validatePortalAdminV219StagedAction(
     const qs = Array.isArray(p.questions) ? p.questions : [];
     if (!qs.length) throw new h.BadRequestError("Provide at least 1 question to insert.");
     if (p.create_ce_exam && typeof p.create_ce_exam === "object") {
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, "create_ce_exam", true, p, h);
+      }
       const cSpec = p.create_ce_exam as Record<string, unknown>;
       const cname = String(cSpec.name || "").trim();
       if (!cname) throw new h.BadRequestError("New Common Entrance exam name is required.");
       details.push(`Create Entrance Exam: ${cname}`, `Insert: ${qs.length} question(s)`);
     } else {
       const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
-      p.ce_exam_id = Number(ce.local_id);
+      const cid = Number(ce.local_id);
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+      }
+      p.ce_exam_id = cid;
       p.ce_exam_name = String(ce.name);
       details.push(`Entrance Exam: ${ce.name}`, `Insert: ${qs.length} question(s)`);
     }
@@ -648,6 +721,10 @@ export async function validatePortalAdminV219StagedAction(
 
   if (actionType === "bulk_edit_ce_questions") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
+    const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+    }
     const op = String(p.operation || "").trim().toLowerCase();
     if (
       ![
@@ -662,7 +739,7 @@ export async function validatePortalAdminV219StagedAction(
     ) {
       throw new h.BadRequestError("Specify a valid Common Entrance bulk question operation.");
     }
-    p.ce_exam_id = Number(ce.local_id);
+    p.ce_exam_id = cid;
     p.ce_exam_name = String(ce.name);
     p.operation = op;
     details.push(`Entrance Exam: ${ce.name}`, `Operation: ${op.replace(/_/g, " ")}`);
@@ -672,6 +749,9 @@ export async function validatePortalAdminV219StagedAction(
   if (actionType === "delete_ce_questions") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+    }
     const sql = getSql();
     const att = await sql`SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${cid}`;
     if (Number(att[0]?.cnt || 0) > 0) {
@@ -688,6 +768,10 @@ export async function validatePortalAdminV219StagedAction(
 
   if (actionType === "attach_ce_question_diagram") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
+    const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+    }
     const qid = h.requirePositiveInt(p.question_id, "question_id");
     if (String(p.image_data || "").trim()) {
       validatePngDataUri(p.image_data);
@@ -701,7 +785,7 @@ export async function validatePortalAdminV219StagedAction(
     } else {
       throw new h.BadRequestError("Provide a PNG image_data URI or diagram_type to attach.");
     }
-    p.ce_exam_id = Number(ce.local_id);
+    p.ce_exam_id = cid;
     p.ce_exam_name = String(ce.name);
     p.question_id = qid;
     details.push(`Entrance Exam: ${ce.name}`, `Question: #${qid}`);
@@ -715,6 +799,17 @@ export async function validatePortalAdminV219StagedAction(
       if (card) throw new CopilotInputCardError("Enter the Common Entrance candidate's full name.", card, ["full_name"]);
       throw new h.BadRequestError("Candidate full_name is required.");
     }
+    if (p.ce_exam_id || p.ce_exam_name || p.exam_id || p.exam_name) {
+      const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
+      const cid = Number(ce.local_id);
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+      }
+      p.ce_exam_id = cid;
+      p.ce_exam_name = String(ce.name);
+    } else if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, null, true);
+    }
     p.full_name = fullName.slice(0, 120);
     details.push(`Candidate: ${p.full_name}`, `Username: ${String(p.username || "auto-generated")}`);
     return { params: p, details };
@@ -724,9 +819,15 @@ export async function validatePortalAdminV219StagedAction(
     const verb = actionType === "approve_ce_candidates" ? "Approve" : "Reject";
     if (p.ce_exam_id || p.ce_exam_name || p.exam_id || p.exam_name) {
       const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
-      p.ce_exam_id = Number(ce.local_id);
+      const cid = Number(ce.local_id);
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+      }
+      p.ce_exam_id = cid;
       p.ce_exam_name = String(ce.name);
       details.push(`Entrance Exam: ${ce.name}`);
+    } else if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, null, true);
     }
     if (p.min_score_pct !== undefined && p.min_score_pct !== null) {
       details.push(`${verb} Cutoff Threshold: ${Number(p.min_score_pct)}%`);
@@ -738,7 +839,11 @@ export async function validatePortalAdminV219StagedAction(
 
   if (actionType === "reset_ce_attempt") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
-    p.ce_exam_id = Number(ce.local_id);
+    const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+    }
+    p.ce_exam_id = cid;
     p.ce_exam_name = String(ce.name);
     details.push(`Entrance Exam: ${ce.name}`, `Candidate: ${String(p.candidate_name || p.candidate_id || p.attempt_id || "")}`);
     return { params: p, details };
@@ -748,6 +853,18 @@ export async function validatePortalAdminV219StagedAction(
     const op = String(p.operation || "").trim().toLowerCase();
     if (!["pause", "resume", "extend_time", "approve_resume", "force_submit", "reset_warnings"].includes(op)) {
       throw new h.BadRequestError("Invalid live Common Entrance operation.");
+    }
+    if (p.ce_exam_id || p.ce_exam_name || p.exam_id || p.exam_name) {
+      const ce = await resolvePortalCeExam(actor.schoolId, h, p.ce_exam_id ?? p.exam_id, p.ce_exam_name ?? p.exam_name);
+      const cid = Number(ce.local_id);
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, p, h, cid);
+      }
+      p.ce_exam_id = cid;
+      p.ce_exam_name = String(ce.name);
+      details.push(`Entrance Exam: ${ce.name}`);
+    } else if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, p, h, null, true);
     }
     p.operation = op;
     details.push(`Operation: ${op.replace(/_/g, " ")}`);
@@ -977,9 +1094,12 @@ export async function runPortalAdminV219ReadTool(
   if (toolName === "get_ce_exam_summary") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, args.ce_exam_id ?? args.exam_id, args.ce_exam_name ?? args.exam_name);
     const cid = Number(ce.local_id);
+    let summaryGrants: PortalCeGrant[] | null = null;
     if (actor.role === "teacher") {
-      await enforcePortalTeacherCeGate(actor, toolName, false, args || {}, h, cid);
+      summaryGrants = await enforcePortalTeacherCeGate(actor, toolName, false, args || {}, h, cid);
     }
+    const canViewCandidates =
+      actor.role === "admin" || grantsSatisfyCeScope(summaryGrants || [], "exam_manager", cid, false);
     const [secRows, qCntRows, attRows] = await Promise.all([
       sql`
         SELECT s.local_id, s.section_name, s.active, s.questions_to_show,
@@ -1023,11 +1143,13 @@ export async function runPortalAdminV219ReadTool(
       pending_review_count: completed.filter((a) => String(a.status || "pending") === "pending").length,
       approved_count: completed.filter((a) => String(a.status || "") === "approved").length,
       rejected_count: completed.filter((a) => String(a.status || "") === "rejected").length,
-      top_candidates: completed.slice(0, 8).map((a) => ({
-        full_name: String(a.full_name || a.username || ""),
-        percentage: Math.round(Number(a.percentage || 0) * 10) / 10,
-        status: String(a.status || "pending"),
-      })),
+      top_candidates: canViewCandidates
+        ? completed.slice(0, 8).map((a) => ({
+            full_name: String(a.full_name || a.username || ""),
+            percentage: Math.round(Number(a.percentage || 0) * 10) / 10,
+            status: String(a.status || "pending"),
+          }))
+        : [],
     };
   }
 
@@ -1875,6 +1997,9 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const cid = h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id");
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, cid);
+      }
       const prev = (undoPayload.prev || {}) as Record<string, any>;
       await sql`
         UPDATE portal_ce_exams
@@ -1894,6 +2019,9 @@ export async function executePortalAdminV219WriteAction(
     }
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const nextName = params.name !== undefined ? String(params.name).trim().slice(0, 140) || String(ce.name) : String(ce.name);
     const nextCls = params.target_class !== undefined ? String(params.target_class).trim().slice(0, 60) || String(ce.target_class) : String(ce.target_class || "JSS 1");
     const nextDur = params.duration !== undefined ? Math.max(10, Math.min(360, Number(params.duration))) : Number(ce.duration || 60);
@@ -1941,6 +2069,9 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const cid = h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id");
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, cid);
+      }
       const prev = h.parseBool(undoPayload.prev_active, false);
       await sql`
         UPDATE portal_ce_exams SET active = ${prev}, created_online = TRUE, updated_at = NOW()
@@ -1951,6 +2082,9 @@ export async function executePortalAdminV219WriteAction(
     }
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const prev = Boolean(ce.active);
     const nxt = params.active !== undefined ? h.parseBool(params.active, !prev) : !prev;
     await sql`
@@ -1971,6 +2105,9 @@ export async function executePortalAdminV219WriteAction(
   if (actionType === "delete_ce_exam") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const att = await sql`SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${cid}`;
     if (Number(att[0]?.cnt || 0) > 0) {
       throw new h.BadRequestError("Cannot delete a Common Entrance exam that already has candidate attempts.");
@@ -1987,6 +2124,10 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const sid = h.requirePositiveInt(undoPayload.section_id, "section_id");
+      const undoCid = undoPayload.ce_exam_id ? h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id") : null;
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, undoCid);
+      }
       const qCnt = await sql`SELECT COUNT(*)::int AS cnt FROM portal_ce_questions WHERE school_id = ${actor.schoolId}::uuid AND section_local_id = ${sid}`;
       if (Number(qCnt[0]?.cnt || 0) > 0) {
         return { ok: false, message: "Cannot undo section creation because questions were already added to it." };
@@ -1996,6 +2137,9 @@ export async function executePortalAdminV219WriteAction(
     }
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const sname = String(params.section_name || "").trim().slice(0, 100);
     if (!sname) throw new h.BadRequestError("section_name is required.");
     const maxRows = await sql`
@@ -2029,10 +2173,25 @@ export async function executePortalAdminV219WriteAction(
     };
   }
 
+  const inferCeExamIdFromSection = async (): Promise<unknown> => {
+    const explicit = params.ce_exam_id ?? params.exam_id;
+    if (explicit !== undefined && explicit !== null && String(explicit).trim() !== "") return explicit;
+    if (params.ce_exam_name || params.exam_name) return undefined;
+    if (params.section_id !== undefined && params.section_id !== null && String(params.section_id).trim() !== "") {
+      const sRows = (await sql`SELECT exam_local_id FROM portal_ce_sections WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${Number(params.section_id)} LIMIT 1`) as Array<Record<string, any>>;
+      if (sRows[0]?.exam_local_id != null) return Number(sRows[0].exam_local_id);
+    }
+    return undefined;
+  };
+
   if (actionType === "rename_ce_section") {
     if (undo) {
       verify();
       const sid = h.requirePositiveInt(undoPayload.section_id, "section_id");
+      const undoCid = undoPayload.ce_exam_id ? h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id") : null;
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, undoCid);
+      }
       const prevName = String(undoPayload.prev_name || "Section A");
       await sql`
         UPDATE portal_ce_sections SET section_name = ${prevName}, created_online = TRUE, updated_at = NOW()
@@ -2040,8 +2199,11 @@ export async function executePortalAdminV219WriteAction(
       `;
       return { ok: true, message: `Restored section name '${prevName}'.`, refresh_hint: "common_entrance" };
     }
-    const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
+    const ce = await resolvePortalCeExam(actor.schoolId, h, await inferCeExamIdFromSection(), params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const sec = await resolvePortalCeSection(actor.schoolId, h, cid, params.section_id, params.section_name, true);
     const sid = Number(sec.local_id);
     const nn = String(params.new_name || "").trim().slice(0, 100);
@@ -2067,6 +2229,10 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const sid = h.requirePositiveInt(undoPayload.section_id, "section_id");
+      const undoCid = undoPayload.ce_exam_id ? h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id") : null;
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, undoCid);
+      }
       const prev = (undoPayload.prev || {}) as Record<string, any>;
       await sql`
         UPDATE portal_ce_sections
@@ -2079,8 +2245,11 @@ export async function executePortalAdminV219WriteAction(
       `;
       return { ok: true, message: "Restored Common Entrance section settings.", refresh_hint: "common_entrance" };
     }
-    const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
+    const ce = await resolvePortalCeExam(actor.schoolId, h, await inferCeExamIdFromSection(), params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const sec = await resolvePortalCeSection(actor.schoolId, h, cid, params.section_id, params.section_name, true);
     const sid = Number(sec.local_id);
     const nextQShow = params.questions_to_show !== undefined ? Math.max(0, Number(params.questions_to_show)) : Number(sec.questions_to_show || 0);
@@ -2104,6 +2273,7 @@ export async function executePortalAdminV219WriteAction(
       section_id: sid,
       message: `Updated section '${sec.section_name}' in '${ce.name}'.`,
       undo_payload: sign({
+        ce_exam_id: cid,
         section_id: sid,
         prev: { questions_to_show: sec.questions_to_show, randomize: sec.randomize, active: sec.active },
       }),
@@ -2114,10 +2284,17 @@ export async function executePortalAdminV219WriteAction(
   if (actionType === "delete_ce_section") {
     if (undo) {
       verify();
+      const undoCid = undoPayload.ce_exam_id ? h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id") : null;
+      if (actor.role === "teacher" && undoCid != null) {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, undoCid);
+      }
       const snapId = String(undoPayload.snapshot_id || "").trim();
       const snap = snapId ? ((await consumePortalUndoSnapshot(actor, snapId, actionType)) as Record<string, any> | null) : null;
       if (!snap || !snap.section) throw new h.BadRequestError("Undo snapshot expired.");
       const s = snap.section;
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, Number(s.exam_local_id));
+      }
       await sql`
         INSERT INTO portal_ce_sections (school_id, local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active, created_online, updated_at)
         VALUES (${actor.schoolId}::uuid, ${Number(s.local_id)}, ${Number(s.exam_local_id)}, ${String(s.section_name)}, ${Number(s.section_order || 1)}, ${Number(s.questions_to_show || 0)}, ${Boolean(s.randomize)}, ${Boolean(s.active)}, TRUE, NOW())
@@ -2127,19 +2304,22 @@ export async function executePortalAdminV219WriteAction(
         await sql`
           INSERT INTO portal_ce_questions (
             school_id, local_id, exam_local_id, section_local_id, group_local_id, question,
-            option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order, created_online, updated_at
+            option1, option2, option3, option4, answer, difficulty, explanation, image_data, mandatory, points, display_order, created_online, updated_at
           ) VALUES (
             ${actor.schoolId}::uuid, ${Number(q.local_id)}, ${Number(q.exam_local_id)}, ${q.section_local_id}, ${q.group_local_id},
             ${String(q.question)}, ${String(q.option1 || "")}, ${String(q.option2 || "")}, ${String(q.option3 || "")}, ${String(q.option4 || "")},
-            ${String(q.answer)}, ${String(q.explanation || "")}, ${String(q.image_data || "")}, ${Boolean(q.mandatory)}, ${Number(q.points || 1)}, ${Number(q.display_order || 0)}, TRUE, NOW()
+            ${String(q.answer)}, ${normalizeDifficulty(q.difficulty)}, ${String(q.explanation || "")}, ${String(q.image_data || "")}, ${Boolean(q.mandatory)}, ${Number(q.points || 1)}, ${Number(q.display_order || 0)}, TRUE, NOW()
           )
           ON CONFLICT (school_id, local_id) DO NOTHING
         `;
       }
       return { ok: true, message: `Restored Common Entrance section '${s.section_name}'.`, refresh_hint: "common_entrance" };
     }
-    const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
+    const ce = await resolvePortalCeExam(actor.schoolId, h, await inferCeExamIdFromSection(), params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const sec = await resolvePortalCeSection(actor.schoolId, h, cid, params.section_id, params.section_name, false);
     const sid = Number(sec.local_id);
     const qRows = await sql`SELECT * FROM portal_ce_questions WHERE school_id = ${actor.schoolId}::uuid AND section_local_id = ${sid}`;
@@ -2150,7 +2330,7 @@ export async function executePortalAdminV219WriteAction(
     return {
       ok: true,
       message: `Deleted section '${sec.section_name}' from '${ce.name}'.`,
-      undo_payload: sign({ snapshot_id: snapId }),
+      undo_payload: sign({ ce_exam_id: cid, snapshot_id: snapId }),
       refresh_hint: "common_entrance",
     };
   }
@@ -2159,6 +2339,9 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const cid = h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id");
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, cid);
+      }
       const insIds = Array.isArray(undoPayload.inserted_ids) ? undoPayload.inserted_ids.map(Number).filter((n) => n > 0) : [];
       const createdCid = undoPayload.created_ce_exam_id ? Number(undoPayload.created_ce_exam_id) : null;
       const createdSecs = Array.isArray(undoPayload.created_section_ids) ? undoPayload.created_section_ids.map(Number).filter((n) => n > 0) : [];
@@ -2298,6 +2481,9 @@ export async function executePortalAdminV219WriteAction(
       if (!item.section || explicitTargetSec) continue;
       const k = item.section.toLowerCase();
       if (!secMap.has(k)) {
+        if (actor.role === "teacher") {
+          await enforcePortalTeacherCeGate(actor, "add_ce_section", true, params || {}, h, cid);
+        }
         nextSecId += 1;
         maxOrd += 1;
         await sql`
@@ -2367,6 +2553,9 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const cid = h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id");
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, cid);
+      }
       const snapId = String(undoPayload.snapshot_id || "").trim();
       const snap = snapId ? ((await consumePortalUndoSnapshot(actor, snapId, actionType)) as Record<string, any> | null) : null;
       if (!snap) throw new h.BadRequestError("Undo snapshot expired.");
@@ -2379,6 +2568,7 @@ export async function executePortalAdminV219WriteAction(
           UPDATE portal_ce_questions
           SET question = ${String(u.question)}, option1 = ${String(u.option1)}, option2 = ${String(u.option2)},
               option3 = ${String(u.option3)}, option4 = ${String(u.option4)}, answer = ${String(u.answer)},
+              difficulty = ${normalizeDifficulty(u.difficulty)},
               explanation = ${String(u.explanation || "")}, mandatory = ${Boolean(u.mandatory)}, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${cid} AND local_id = ${Number(u.local_id)}
         `;
@@ -2387,11 +2577,11 @@ export async function executePortalAdminV219WriteAction(
         await sql`
           INSERT INTO portal_ce_questions (
             school_id, local_id, exam_local_id, section_local_id, group_local_id, question,
-            option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order, created_online, updated_at
+            option1, option2, option3, option4, answer, difficulty, explanation, image_data, mandatory, points, display_order, created_online, updated_at
           ) VALUES (
             ${actor.schoolId}::uuid, ${Number(d.local_id)}, ${cid}, ${d.section_local_id}, ${d.group_local_id},
             ${String(d.question)}, ${String(d.option1 || "")}, ${String(d.option2 || "")}, ${String(d.option3 || "")}, ${String(d.option4 || "")},
-            ${String(d.answer)}, ${String(d.explanation || "")}, ${String(d.image_data || "")}, ${Boolean(d.mandatory)}, ${Number(d.points || 1)}, ${Number(d.display_order || 0)}, TRUE, NOW()
+            ${String(d.answer)}, ${normalizeDifficulty(d.difficulty)}, ${String(d.explanation || "")}, ${String(d.image_data || "")}, ${Boolean(d.mandatory)}, ${Number(d.points || 1)}, ${Number(d.display_order || 0)}, TRUE, NOW()
           )
           ON CONFLICT (school_id, local_id) DO NOTHING
         `;
@@ -2401,6 +2591,9 @@ export async function executePortalAdminV219WriteAction(
 
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const op = String(params.operation || "").trim().toLowerCase();
 
     if (op === "apply_patch") {
@@ -2427,12 +2620,13 @@ export async function executePortalAdminV219WriteAction(
         const no3 = String(patch.option3 ?? cur.option3 ?? "").trim();
         const no4 = String(patch.option4 ?? cur.option4 ?? "").trim();
         const nans = resolveCanonicalAnswer(patch.answer ?? cur.answer ?? "A", no1, no2, no3, no4);
+        const ndiff = patch.difficulty !== undefined ? normalizeDifficulty(patch.difficulty) : normalizeDifficulty(cur.difficulty);
         const nexp = String(patch.explanation ?? cur.explanation ?? "").trim();
         const nmand = patch.mandatory !== undefined ? h.parseBool(patch.mandatory) : Boolean(cur.mandatory);
         await sql`
           UPDATE portal_ce_questions
           SET question = ${nq}, option1 = ${no1}, option2 = ${no2}, option3 = ${no3}, option4 = ${no4},
-              answer = ${nans}, explanation = ${nexp}, mandatory = ${nmand}, created_online = TRUE, updated_at = NOW()
+              answer = ${nans}, difficulty = ${ndiff}, explanation = ${nexp}, mandatory = ${nmand}, created_online = TRUE, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${cid} AND local_id = ${qid}
         `;
       }
@@ -2457,10 +2651,11 @@ export async function executePortalAdminV219WriteAction(
           await sql`
             INSERT INTO portal_ce_questions (
               school_id, local_id, exam_local_id, section_local_id, question, option1, option2, option3, option4,
-              answer, explanation, mandatory, points, display_order, created_online, updated_at
+              answer, difficulty, explanation, mandatory, points, display_order, created_online, updated_at
             ) VALUES (
               ${actor.schoolId}::uuid, ${nextQid}, ${cid}, ${secId}, ${aq}, ${ao1}, ${ao2}, ${ao3}, ${ao4},
-              ${resolveCanonicalAnswer(a.answer || "A", ao1, ao2, ao3, ao4)}, ${String(a.explanation || "").trim()},
+              ${resolveCanonicalAnswer(a.answer || "A", ao1, ao2, ao3, ao4)}, ${normalizeDifficulty(a.difficulty)},
+              ${String(a.explanation || "").trim()},
               ${Boolean(a.mandatory)}, 1, ${nextOrd}, TRUE, NOW()
             )
           `;
@@ -2567,6 +2762,9 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const cid = h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id");
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, cid);
+      }
       const snapId = String(undoPayload.snapshot_id || "").trim();
       const snap = snapId ? ((await consumePortalUndoSnapshot(actor, snapId, actionType)) as Record<string, any> | null) : null;
       if (!snap || !Array.isArray(snap.deleted)) throw new h.BadRequestError("Undo snapshot expired.");
@@ -2574,11 +2772,11 @@ export async function executePortalAdminV219WriteAction(
         await sql`
           INSERT INTO portal_ce_questions (
             school_id, local_id, exam_local_id, section_local_id, group_local_id, question,
-            option1, option2, option3, option4, answer, explanation, image_data, mandatory, points, display_order, created_online, updated_at
+            option1, option2, option3, option4, answer, difficulty, explanation, image_data, mandatory, points, display_order, created_online, updated_at
           ) VALUES (
             ${actor.schoolId}::uuid, ${Number(d.local_id)}, ${cid}, ${d.section_local_id}, ${d.group_local_id},
             ${String(d.question)}, ${String(d.option1 || "")}, ${String(d.option2 || "")}, ${String(d.option3 || "")}, ${String(d.option4 || "")},
-            ${String(d.answer)}, ${String(d.explanation || "")}, ${String(d.image_data || "")}, ${Boolean(d.mandatory)}, ${Number(d.points || 1)}, ${Number(d.display_order || 0)}, TRUE, NOW()
+            ${String(d.answer)}, ${normalizeDifficulty(d.difficulty)}, ${String(d.explanation || "")}, ${String(d.image_data || "")}, ${Boolean(d.mandatory)}, ${Number(d.points || 1)}, ${Number(d.display_order || 0)}, TRUE, NOW()
           )
           ON CONFLICT (school_id, local_id) DO NOTHING
         `;
@@ -2587,6 +2785,9 @@ export async function executePortalAdminV219WriteAction(
     }
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const qids = (Array.isArray(params.question_ids) ? params.question_ids : []).map((x) => h.requirePositiveInt(x, "question_id"));
     const rows = await sql`SELECT * FROM portal_ce_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${cid} AND local_id = ANY(${qids}::int[])`;
     const snapId = await savePortalUndoSnapshot(actor, actionType, { deleted: rows });
@@ -2604,6 +2805,9 @@ export async function executePortalAdminV219WriteAction(
     if (undo) {
       verify();
       const cid = h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id");
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, cid);
+      }
       const qid = h.requirePositiveInt(undoPayload.question_id, "question_id");
       const prevImg = String(undoPayload.prev_image_data || "");
       await sql`UPDATE portal_ce_questions SET image_data = ${prevImg}, updated_at = NOW() WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${cid} AND local_id = ${qid}`;
@@ -2611,6 +2815,9 @@ export async function executePortalAdminV219WriteAction(
     }
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const qid = h.requirePositiveInt(params.question_id, "question_id");
     const curRows = await sql`SELECT image_data FROM portal_ce_questions WHERE school_id = ${actor.schoolId}::uuid AND exam_local_id = ${cid} AND local_id = ${qid} LIMIT 1`;
     if (!curRows.length) throw new h.BadRequestError(`Question #${qid} was not found in '${ce.name}'.`);
@@ -2636,6 +2843,10 @@ export async function executePortalAdminV219WriteAction(
   if (actionType === "register_ce_candidate") {
     if (undo) {
       verify();
+      const undoCid = undoPayload.ce_exam_id ? h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id") : null;
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, undoCid, undoCid == null);
+      }
       const candId = h.requirePositiveInt(undoPayload.candidate_id, "candidate_id");
       const att = await sql`SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts WHERE school_id = ${actor.schoolId}::uuid AND student_local_id = ${candId}`;
       if (Number(att[0]?.cnt || 0) > 0) {
@@ -2643,6 +2854,16 @@ export async function executePortalAdminV219WriteAction(
       }
       await sql`DELETE FROM portal_ce_students WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${candId}`;
       return { ok: true, message: "Removed newly registered Common Entrance candidate.", refresh_hint: "common_entrance" };
+    }
+    let regCid: number | null = null;
+    if (params.ce_exam_id || params.ce_exam_name || params.exam_id || params.exam_name) {
+      const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
+      regCid = Number(ce.local_id);
+      if (actor.role === "teacher") {
+        await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, regCid);
+      }
+    } else if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, null, true);
     }
     const fullName = String(params.full_name || "").trim().slice(0, 120);
     if (!fullName) throw new h.BadRequestError("Candidate full_name is required.");
@@ -2667,7 +2888,7 @@ export async function executePortalAdminV219WriteAction(
       username: uname,
       temporary_password: rawPw,
       message: `Registered candidate '${fullName}' (username: @${uname}, temporary password: ${rawPw}).`,
-      undo_payload: sign({ candidate_id: candId }),
+      undo_payload: sign(regCid != null ? { ce_exam_id: regCid, candidate_id: candId } : { candidate_id: candId }),
       refresh_hint: "common_entrance",
     };
   }
@@ -2676,6 +2897,11 @@ export async function executePortalAdminV219WriteAction(
     const isApprove = actionType === "approve_ce_candidates";
     if (undo) {
       verify();
+      if (actor.role === "teacher") {
+        const undoCid = undoPayload.ce_exam_id ? h.requirePositiveInt(undoPayload.ce_exam_id, "ce_exam_id") : null;
+        const hasIds = Array.isArray(undoPayload.ce_exam_ids) && undoPayload.ce_exam_ids.length > 0;
+        await enforcePortalTeacherCeGate(actor, actionType, true, undoPayload, h, undoCid, undoCid == null && !hasIds);
+      }
       const snaps = Array.isArray(undoPayload.snapshots) ? (undoPayload.snapshots as Array<Record<string, any>>) : [];
       const enrolledIds = Array.isArray(undoPayload.enrolled_student_ids) ? undoPayload.enrolled_student_ids.map(Number).filter((n) => n > 0) : [];
       for (const s of snaps) {
@@ -2694,9 +2920,15 @@ export async function executePortalAdminV219WriteAction(
     const minPct = params.min_score_pct !== undefined && params.min_score_pct !== null ? Number(params.min_score_pct) : null;
     const maxPct = params.max_score_pct !== undefined && params.max_score_pct !== null ? Number(params.max_score_pct) : null;
     let cidFilter: number | null = null;
-    if (params.ce_exam_id || params.ce_exam_name) {
-      const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id, params.ce_exam_name);
+    let teacherGrants: PortalCeGrant[] | null = null;
+    if (params.ce_exam_id || params.ce_exam_name || params.exam_id || params.exam_name) {
+      const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
       cidFilter = Number(ce.local_id);
+      if (actor.role === "teacher") {
+        teacherGrants = await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cidFilter);
+      }
+    } else if (actor.role === "teacher") {
+      teacherGrants = await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, null, true);
     }
     const rows = (await sql`
       SELECT ca.*, cs.full_name, cs.username, cs.email, cs.password_hash, cs.photo, ce.target_class
@@ -2707,6 +2939,9 @@ export async function executePortalAdminV219WriteAction(
     `) as Array<Record<string, any>>;
     const matched = rows.filter((r) => {
       if (cidFilter && Number(r.exam_local_id) !== cidFilter) return false;
+      if (actor.role === "teacher" && !grantsSatisfyCeScope(teacherGrants || [], "full_access", Number(r.exam_local_id), false)) {
+        return false;
+      }
       if (candIds.length && !candIds.includes(Number(r.student_local_id))) return false;
       if (h.parseBool(params.approve_all_pending, false) && String(r.status || "pending") !== "pending") return false;
       const pct = Number(r.percentage || 0);
@@ -2715,10 +2950,12 @@ export async function executePortalAdminV219WriteAction(
       return true;
     });
     const snaps: Array<{ id: string; prev_status: string }> = [];
+    const matchedExamIds = new Set<number>();
     const enrolledIds: number[] = [];
     const notes = String(params.admin_notes || "").trim().slice(0, 240);
 
     for (const r of matched.slice(0, 100)) {
+      if (r.exam_local_id != null) matchedExamIds.add(Number(r.exam_local_id));
       snaps.push({ id: String(r.id), prev_status: String(r.status || "pending") });
       await sql`
         UPDATE portal_ce_attempts
@@ -2734,7 +2971,7 @@ export async function executePortalAdminV219WriteAction(
         let stuUname = slugUsername("", String(r.username || r.full_name));
         const uChk = await sql`SELECT 1 FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${stuUname}) LIMIT 1`;
         if (uChk.length) stuUname = `${stuUname}_${crypto.randomBytes(2).toString("hex")}`;
-        const maxStu = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid`;
+        const maxStu = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id < 900000`;
         const nextSid = Number(maxStu[0]?.m || 100000) + 1;
         await sql`
           INSERT INTO portal_students (
@@ -2750,13 +2987,17 @@ export async function executePortalAdminV219WriteAction(
       }
     }
     await h.audit(`${isApprove ? "Approved" : "Rejected"} ${snaps.length} Common Entrance candidate(s)`);
+    const undoData: Record<string, unknown> = { snapshots: snaps, enrolled_student_ids: enrolledIds };
+    if (cidFilter != null) undoData.ce_exam_id = cidFilter;
+    else if (matchedExamIds.size === 1) undoData.ce_exam_id = Array.from(matchedExamIds)[0];
+    else if (matchedExamIds.size > 1) undoData.ce_exam_ids = Array.from(matchedExamIds);
     return {
       ok: true,
       updated_count: snaps.length,
       message: isApprove
         ? `Approved and enrolled ${snaps.length} Common Entrance candidate(s).`
         : `Rejected ${snaps.length} Common Entrance candidate(s).`,
-      undo_payload: sign({ snapshots: snaps, enrolled_student_ids: enrolledIds }),
+      undo_payload: sign(undoData),
       refresh_hint: "common_entrance",
     };
   }
@@ -2764,6 +3005,9 @@ export async function executePortalAdminV219WriteAction(
   if (actionType === "reset_ce_attempt") {
     const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
     const cid = Number(ce.local_id);
+    if (actor.role === "teacher") {
+      await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cid);
+    }
     const qName = String(params.candidate_name || "").trim().toLowerCase();
     const candId = params.candidate_id ? Number(params.candidate_id) : 0;
     const rows = (await sql`
@@ -2791,9 +3035,15 @@ export async function executePortalAdminV219WriteAction(
     const op = String(params.operation || "pause").trim().toLowerCase();
     const mins = Math.max(1, Math.min(120, Number(params.minutes || 10)));
     let cidFilter: number | null = null;
-    if (params.ce_exam_id || params.ce_exam_name) {
-      const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id, params.ce_exam_name);
+    let liveGrants: PortalCeGrant[] | null = null;
+    if (params.ce_exam_id || params.ce_exam_name || params.exam_id || params.exam_name) {
+      const ce = await resolvePortalCeExam(actor.schoolId, h, params.ce_exam_id ?? params.exam_id, params.ce_exam_name ?? params.exam_name);
       cidFilter = Number(ce.local_id);
+      if (actor.role === "teacher") {
+        liveGrants = await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, cidFilter);
+      }
+    } else if (actor.role === "teacher") {
+      liveGrants = await enforcePortalTeacherCeGate(actor, actionType, true, params || {}, h, null, true);
     }
     const rows = (await sql`
       SELECT ca.*, cs.full_name, cs.username
@@ -2804,6 +3054,9 @@ export async function executePortalAdminV219WriteAction(
     const qCand = String(params.candidate_name || "").trim().toLowerCase();
     const targets = rows.filter((r) => {
       if (cidFilter && Number(r.exam_local_id) !== cidFilter) return false;
+      if (actor.role === "teacher" && !grantsSatisfyCeScope(liveGrants || [], "exam_manager", Number(r.exam_local_id), false)) {
+        return false;
+      }
       if (qCand && !`${r.full_name || ""} ${r.username || ""}`.toLowerCase().includes(qCand)) return false;
       return true;
     });
@@ -2971,7 +3224,7 @@ export async function executePortalAdminV219WriteAction(
     const rawArr = Array.isArray(params.students) ? (params.students as Array<Record<string, any>>) : [];
     const defCls = String(params.default_class || "JSS 1").trim();
     const defSpec = String(params.default_specialisation || "General").trim();
-    const maxR = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid`;
+    const maxR = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id < 900000`;
     let nextSid = Number(maxR[0]?.m || 100000);
     const created: Array<Record<string, unknown>> = [];
     const createdIds: number[] = [];
@@ -3184,7 +3437,7 @@ export async function executePortalAdminV219WriteAction(
       ceExamName = String(ce.name || `CE Exam #${ceExamId}`);
     }
     const scopeKey = ceExamId != null ? ceExamId : 0;
-    const syncUid = `ceperm:${tid}:${ceExamId != null ? ceExamId : "all"}`;
+    const syncUid = `ceperm:t${tid}:e${ceExamId != null ? ceExamId : "all"}`;
     const prevRows = (await sql`
       SELECT id, sync_uid, permission_level, deleted_at
       FROM portal_ce_teacher_permissions
@@ -3194,12 +3447,11 @@ export async function executePortalAdminV219WriteAction(
       LIMIT 1
     `) as Array<Record<string, any>>;
     const prevActive = prevRows.length && !prevRows[0].deleted_at ? { permission_level: prevRows[0].permission_level } : null;
-    const existingUid = prevRows.length ? String(prevRows[0].sync_uid) : syncUid;
 
     if (prevRows.length) {
       await sql`
         UPDATE portal_ce_teacher_permissions
-        SET permission_level = ${level}, granted_by = ${actor.username || "Admin"}, deleted_at = NULL, updated_at = NOW()
+        SET sync_uid = ${syncUid}, permission_level = ${level}, granted_by = ${actor.username || "Admin"}, deleted_at = NULL, updated_at = NOW()
         WHERE school_id = ${actor.schoolId}::uuid AND id = ${Number(prevRows[0].id)}
       `;
     } else {
@@ -3207,8 +3459,13 @@ export async function executePortalAdminV219WriteAction(
         INSERT INTO portal_ce_teacher_permissions (
           school_id, sync_uid, teacher_local_id, permission_level, ce_exam_local_id, granted_by, deleted_at, created_at, updated_at
         ) VALUES (
-          ${actor.schoolId}::uuid, ${existingUid}, ${tid}, ${level}, ${ceExamId}, ${actor.username || "Admin"}, NULL, NOW(), NOW()
+          ${actor.schoolId}::uuid, ${syncUid}, ${tid}, ${level}, ${ceExamId}, ${actor.username || "Admin"}, NULL, NOW(), NOW()
         )
+        ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+          permission_level = EXCLUDED.permission_level,
+          granted_by = EXCLUDED.granted_by,
+          deleted_at = NULL,
+          updated_at = NOW()
       `;
     }
     await h.audit(`Granted Common Entrance '${level}' to '${tName}' (${ceExamName})`);
@@ -3220,7 +3477,7 @@ export async function executePortalAdminV219WriteAction(
       ce_exam_name: ceExamName,
       permission_level: level,
       message: `Granted ${tName} '${level}' access on ${ceExamName}.`,
-      undo_payload: sign({ sync_uid: existingUid, prev: prevActive }),
+      undo_payload: sign({ sync_uid: syncUid, prev: prevActive }),
       refresh_hint: "common_entrance",
     };
   }
@@ -3381,13 +3638,13 @@ export async function executePortalAdminV219WriteAction(
       LIMIT 1
     `) as Array<Record<string, any>>;
     const prevRole = prevRows.length && !prevRows[0].deleted_at ? String(prevRows[0].access_role) : null;
-    const syncUid = prevRows.length ? String(prevRows[0].sync_uid) : `collab:${eid}:${tid}`;
+    const syncUid = `collab:e${eid}:t${tid}`;
 
     if (op === "remove") {
       if (!prevRole) throw new h.BadRequestError(`${tName} is not an active collaborator on '${ex.name}'.`);
       await sql`
         UPDATE portal_exam_collaborators
-        SET deleted_at = NOW(), updated_at = NOW()
+        SET sync_uid = ${syncUid}, deleted_at = NOW(), updated_at = NOW()
         WHERE school_id = ${actor.schoolId}::uuid AND id = ${Number(prevRows[0].id)}
       `;
       await h.audit(`Removed collaborator '${tName}' from exam '${ex.name}'`);
@@ -3408,7 +3665,7 @@ export async function executePortalAdminV219WriteAction(
     if (prevRows.length) {
       await sql`
         UPDATE portal_exam_collaborators
-        SET access_role = ${roleVal}, granted_by = ${actor.username || "Admin"}, deleted_at = NULL, updated_at = NOW()
+        SET sync_uid = ${syncUid}, access_role = ${roleVal}, granted_by = ${actor.username || "Admin"}, deleted_at = NULL, updated_at = NOW()
         WHERE school_id = ${actor.schoolId}::uuid AND id = ${Number(prevRows[0].id)}
       `;
     } else {
@@ -3418,6 +3675,12 @@ export async function executePortalAdminV219WriteAction(
         ) VALUES (
           ${actor.schoolId}::uuid, ${syncUid}, ${eid}, ${tid}, ${roleVal}, ${actor.username || "Admin"}, NULL, NOW(), NOW()
         )
+        ON CONFLICT (school_id, exam_local_id, teacher_local_id) DO UPDATE SET
+          sync_uid = EXCLUDED.sync_uid,
+          access_role = EXCLUDED.access_role,
+          granted_by = EXCLUDED.granted_by,
+          deleted_at = NULL,
+          updated_at = NOW()
       `;
     }
     await h.audit(`Assigned '${tName}' as '${roleVal}' on exam '${ex.name}'`);
@@ -3454,7 +3717,7 @@ export async function executePortalAdminV219WriteAction(
         if (prev.name && undoPayload.new_name && prev.name !== undoPayload.new_name) {
           await sql`
             UPDATE portal_exams
-            SET subject_tag = ${String(prev.name)}, updated_at = NOW()
+            SET subject_tag = ${String(prev.name)}, created_online = TRUE, updated_at = NOW()
             WHERE school_id = ${actor.schoolId}::uuid AND subject_local_id = ${lid}
           `;
         }
@@ -3471,7 +3734,7 @@ export async function executePortalAdminV219WriteAction(
         if (movedIds.length && src.name) {
           await sql`
             UPDATE portal_exams
-            SET subject_local_id = ${Number(src.local_id)}, subject_tag = ${String(src.name)}, updated_at = NOW()
+            SET subject_local_id = ${Number(src.local_id)}, subject_tag = ${String(src.name)}, created_online = TRUE, updated_at = NOW()
             WHERE school_id = ${actor.schoolId}::uuid AND local_id = ANY(${movedIds}::int[])
           `;
         }
@@ -3537,13 +3800,26 @@ export async function executePortalAdminV219WriteAction(
         SELECT GREATEST(500000, COALESCE(MAX(local_id), 500000))::int AS m FROM portal_subjects WHERE school_id = ${actor.schoolId}::uuid
       `;
       const nextId = Number(maxRow[0]?.m || 500000) + 1;
-      const uid = `${slugSubjectUid(cleanName)}-${nextId}`;
+      const baseUid = slugSubjectUid(cleanName);
+      const uidTaken = await sql`
+        SELECT 1 FROM portal_subjects
+        WHERE school_id = ${actor.schoolId}::uuid AND sync_uid = ${baseUid} AND deleted_at IS NULL
+        LIMIT 1
+      `;
+      const uid = uidTaken.length ? `${baseUid}-${nextId}` : baseUid;
       await sql`
         INSERT INTO portal_subjects (
           school_id, local_id, sync_uid, name, code, department, active, display_order, deleted_at, created_at, updated_at
         ) VALUES (
           ${actor.schoolId}::uuid, ${nextId}, ${uid}, ${cleanName}, ${code}, ${dept}, TRUE, ${allSubjs.length + 1}, NULL, NOW(), NOW()
         )
+        ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+          name = EXCLUDED.name,
+          code = EXCLUDED.code,
+          department = EXCLUDED.department,
+          active = TRUE,
+          deleted_at = NULL,
+          updated_at = NOW()
       `;
       await h.audit(`Added subject '${cleanName}' (${code}, ${dept})`);
       return {
@@ -3567,6 +3843,13 @@ export async function executePortalAdminV219WriteAction(
       const target = findRef(params.subject_id, params.name);
       if (!target) throw new h.BadRequestError("Subject not found in catalog.");
       const nextName = params.new_name ? String(params.new_name).replace(/\s+/g, " ").trim().slice(0, 80) : target.name;
+      if (nextName.length < 2) throw new h.BadRequestError("Subject name must be at least 2 characters.");
+      if (
+        nextName.toLowerCase() !== target.name.toLowerCase() &&
+        allSubjs.some((s) => s.local_id !== target.local_id && s.name.toLowerCase() === nextName.toLowerCase())
+      ) {
+        throw new h.BadRequestError(`Another subject named '${nextName}' already exists.`);
+      }
       const nextCode = params.code !== undefined ? normalizeSubjectCode(params.code, nextName) : target.code;
       const nextDept = params.department !== undefined ? normalizeDepartment(params.department) : target.department;
       const nextActive = op === "archive" ? false : params.active !== undefined ? h.parseBool(params.active, target.active) : target.active;
@@ -3579,7 +3862,7 @@ export async function executePortalAdminV219WriteAction(
       if (nextName !== target.name) {
         await sql`
           UPDATE portal_exams
-          SET subject_tag = ${nextName}, updated_at = NOW()
+          SET subject_tag = ${nextName}, created_online = TRUE, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid
             AND (subject_local_id = ${target.local_id} OR LOWER(TRIM(COALESCE(subject_tag, ''))) = LOWER(${target.name}))
         `;
@@ -3617,7 +3900,7 @@ export async function executePortalAdminV219WriteAction(
       if (movedIds.length) {
         await sql`
           UPDATE portal_exams
-          SET subject_local_id = ${dst.local_id}, subject_tag = ${dst.name}, updated_at = NOW()
+          SET subject_local_id = ${dst.local_id}, subject_tag = ${dst.name}, created_online = TRUE, updated_at = NOW()
           WHERE school_id = ${actor.schoolId}::uuid AND local_id = ANY(${movedIds}::int[])
         `;
       }

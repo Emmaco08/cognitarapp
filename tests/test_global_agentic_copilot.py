@@ -256,13 +256,14 @@ def test_rbac_teacher_exam_and_student_scoping():
 
     exams = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM exams").fetchall()}
     assert can_actor_access_exam(conn, teacher1, exams[1]) is True
-    assert can_actor_access_exam(conn, teacher1, exams[2]) is True  # teacher_id IS NULL in SS 2
+    assert can_actor_access_exam(conn, teacher1, exams[2]) is False  # v2.21: unassigned teacher_id IS NULL is Admin-only until transferred/shared
     assert can_actor_access_exam(conn, teacher1, exams[3]) is False  # owned by teacher2
+    assert can_actor_access_exam(conn, admin, exams[2]) is True
     assert can_actor_access_exam(conn, admin, exams[3]) is True
 
-    # Teacher list_exams must never expose exam 3
+    # Teacher list_exams must only expose exams owned or collaborated on (not unassigned exam 2 or teacher2's exam 3)
     listed = run_read_tool(conn, teacher1, "list_exams", {})
-    assert sorted(e["id"] for e in listed["exams"]) == [1, 2]
+    assert sorted(e["id"] for e in listed["exams"]) == [1]
 
     # Teacher denied direct item difficulty lookup on another teacher's exam
     with pytest.raises(PermissionError):

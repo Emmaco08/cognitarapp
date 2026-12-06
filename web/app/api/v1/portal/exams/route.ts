@@ -17,6 +17,7 @@ import {
   sanitizePortalImageData,
 } from "@/lib/portal-schema";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
+import { normalizeBalanceMode, normalizeDifficulty, normalizeMix } from "@/lib/question-balancer";
 
 export const dynamic = "force-dynamic";
 
@@ -297,12 +298,21 @@ export async function POST(req: NextRequest) {
           ? Number(body.teacher_local_id)
           : null;
 
+    const diffMode = normalizeBalanceMode(body.difficulty_balance_mode);
+    const [diffEasy, diffMed, diffHard] = normalizeMix(
+      body.difficulty_mix_easy != null ? Number(body.difficulty_mix_easy) : undefined,
+      body.difficulty_mix_medium != null ? Number(body.difficulty_mix_medium) : undefined,
+      body.difficulty_mix_hard != null ? Number(body.difficulty_mix_hard) : undefined
+    );
+
     const inserted = await sql`
       INSERT INTO portal_exams (
         school_id, local_id, name, exam_class, duration, active, teacher_local_id,
         specialisation, subject_tag, subject_local_id, max_warnings, calculator_type, deactivated,
         result_release_policy, results_released, anti_cheating_profile,
-        randomize_questions, randomize_options, created_online, updated_at
+        randomize_questions, randomize_options,
+        difficulty_balance_mode, difficulty_mix_easy, difficulty_mix_medium, difficulty_mix_hard,
+        created_online, updated_at
       ) VALUES (
         ${session.schoolId}::uuid,
         ${nextLocalId},
@@ -322,6 +332,10 @@ export async function POST(req: NextRequest) {
         ${antiCheatingProfile},
         ${randomizeQuestions},
         ${randomizeOptions},
+        ${diffMode},
+        ${diffEasy},
+        ${diffMed},
+        ${diffHard},
         TRUE,
         NOW()
       )
@@ -416,6 +430,7 @@ export async function POST(req: NextRequest) {
             image_data: sanitizePortalImageData(item.image_data),
             display_order: idx + 1,
             mandatory: Boolean(item.mandatory),
+            difficulty: normalizeDifficulty(item.difficulty),
           };
         })
         .filter(Boolean) as Array<Record<string, unknown>>;
@@ -425,17 +440,17 @@ export async function POST(req: NextRequest) {
           INSERT INTO portal_questions (
             school_id, local_id, exam_local_id, section_local_id, question,
             option1, option2, option3, option4, answer, explanation, image_data,
-            display_order, mandatory, created_online, updated_at
+            display_order, mandatory, difficulty, created_online, updated_at
           )
           SELECT
             ${session.schoolId}::uuid, x.local_id, ${nextLocalId}, x.section_local_id, x.question,
             x.option1, x.option2, x.option3, x.option4, x.answer, x.explanation, x.image_data,
-            x.display_order, x.mandatory, TRUE, NOW()
+            x.display_order, x.mandatory, x.difficulty, TRUE, NOW()
           FROM jsonb_to_recordset(${JSON.stringify(preparedQs)}::jsonb)
             AS x(
               local_id int, section_local_id int, question text,
               option1 text, option2 text, option3 text, option4 text,
-              answer text, explanation text, image_data text, display_order int, mandatory boolean
+              answer text, explanation text, image_data text, display_order int, mandatory boolean, difficulty text
             )
         `;
         addedQuestions = preparedQs.length;
@@ -500,16 +515,17 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ ok: false, message: "You do not have permission to edit this examination." }, { status: 403 });
       }
       const touchesActivationOrResults =
-        (typeof body?.active === "boolean" && body.active !== Boolean(cur.active)) ||
-        (typeof body?.deactivated === "boolean" && body.deactivated !== Boolean(cur.deactivated)) ||
-        (typeof body?.is_paused_all === "boolean" && body.is_paused_all !== Boolean(cur.is_paused_all)) ||
-        (typeof body?.results_released === "boolean" && body.results_released !== Boolean(cur.results_released));
+        body?.active !== undefined ||
+        body?.deactivated !== undefined ||
+        body?.is_paused_all !== undefined ||
+        body?.results_released !== undefined ||
+        body?.result_release_policy !== undefined;
       if (teacherRole === "editor" && touchesActivationOrResults) {
         return NextResponse.json(
           {
             ok: false,
             message:
-              "Editors can edit questions and non-activation settings, but only the exam owner, co-teacher, or administrator can toggle activation, pause, or release results.",
+              "Editors can edit questions and non-activation settings, but only the exam owner, co-teacher, or administrator can toggle activation, pause, or change result release settings.",
           },
           { status: 403 }
         );
@@ -600,8 +616,8 @@ export async function PATCH(req: NextRequest) {
       RETURNING *
     `;
 
-    // Propagate result release toggle to completed attempts for this exam when explicitly changed
-    if (typeof body?.results_released === "boolean") {
+    // Propagate result release toggle to completed attempts for this exam when explicitly changed (never for editor)
+    if (teacherRole !== "editor" && typeof body?.results_released === "boolean") {
       await sql`
         UPDATE portal_attempts
         SET results_released = ${body.results_released}, updated_at = NOW()
@@ -609,8 +625,8 @@ export async function PATCH(req: NextRequest) {
       `;
     }
 
-    // If pausing/resuming all active attempts on this exam, adjust deadlines fairly when resuming!
-    if (typeof body?.is_paused_all === "boolean") {
+    // If pausing/resuming all active attempts on this exam, adjust deadlines fairly when resuming! (never for editor)
+    if (teacherRole !== "editor" && typeof body?.is_paused_all === "boolean") {
       if (body.is_paused_all) {
         await sql`
           UPDATE portal_attempts

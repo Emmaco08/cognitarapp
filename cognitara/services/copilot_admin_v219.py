@@ -142,24 +142,90 @@ def _enforce_teacher_ce_gate(
         _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=None, require_global=True)
         return
 
-    # Determine target ce_exam_id
+    # Determine target ce_exam_id(s)
     cid: Optional[int] = None
     up = undo_payload or {}
-    if undo and up.get("ce_exam_id") is not None:
-        cid = int(up["ce_exam_id"])
-    elif params.get("ce_exam_id") is not None and str(params.get("ce_exam_id")).strip() != "":
-        cid = int(params["ce_exam_id"])
+    if undo:
+        if up.get("ce_exam_id") is not None:
+            cid = int(up["ce_exam_id"])
+        elif isinstance(up.get("row"), dict) and up["row"].get("exam_id") is not None:
+            cid = int(up["row"]["exam_id"])
+        elif isinstance(up.get("ce_exam_ids"), list) and up["ce_exam_ids"]:
+            exam_ids = sorted({int(x) for x in up["ce_exam_ids"] if not isinstance(x, bool) and int(x) > 0})
+            if exam_ids:
+                for ecid in exam_ids:
+                    _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=ecid, require_global=False)
+                return
+        if cid is None:
+            _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=None, require_global=True)
+            return
+        _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=cid, require_global=False)
+        return
+
+    explicit_cid: Optional[int] = None
+    if params.get("ce_exam_id") is not None and str(params.get("ce_exam_id")).strip() != "":
+        explicit_cid = int(params["ce_exam_id"])
     elif params.get("exam_id") is not None and str(params.get("exam_id")).strip() != "":
-        cid = int(params["exam_id"])
+        explicit_cid = int(params["exam_id"])
     elif params.get("ce_exam_name") or params.get("exam_name"):
         ce = resolve_ce_exam(conn, helpers, None, params.get("ce_exam_name") or params.get("exam_name"), allow_default_first=False)
-        cid = int(ce["id"])
-    elif params.get("attempt_id") is not None and str(params.get("attempt_id")).strip() != "":
+        explicit_cid = int(ce["id"])
+
+    # Always resolve attempt_id even when ce_exam_id was also supplied (prevents cross-exam bypass)
+    if params.get("attempt_id") is not None and str(params.get("attempt_id")).strip() != "":
         if helpers["table_exists"](conn, "ce_attempts"):
             ar = conn.execute("SELECT exam_id FROM ce_attempts WHERE id = ?", (int(params["attempt_id"]),)).fetchone()
             if ar and ar[0] is not None:
-                cid = int(ar[0])
-    elif not is_write and name == "list_ce_candidates":
+                att_cid = int(ar[0])
+                if explicit_cid is not None and att_cid != explicit_cid:
+                    raise PermissionError(
+                        f"Attempt #{int(params['attempt_id'])} belongs to a different Common Entrance exam (#{att_cid})."
+                    )
+                _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=att_cid, require_global=False)
+                return
+
+    # Always verify every attempt_id in attempt_ids list against teacher's CE grants (prevents cross-exam spoofing)
+    raw_aids = params.get("attempt_ids") if isinstance(params.get("attempt_ids"), list) else []
+    if raw_aids and helpers["table_exists"](conn, "ce_attempts"):
+        clean_aids = [int(x) for x in raw_aids[:100] if not isinstance(x, bool) and str(x).strip().isdigit()]
+        if clean_aids:
+            ph = ",".join("?" for _ in clean_aids)
+            att_rows = conn.execute(f"SELECT DISTINCT exam_id FROM ce_attempts WHERE id IN ({ph})", clean_aids).fetchall()
+            att_cids = sorted({int(r[0]) for r in att_rows if r[0] is not None})
+            for ecid in att_cids:
+                if explicit_cid is not None and ecid != explicit_cid:
+                    raise PermissionError(
+                        f"Attempt list includes an attempt belonging to a different Common Entrance exam (#{ecid})."
+                    )
+                _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=ecid, require_global=False)
+            if explicit_cid is not None:
+                _require_ce_actor_permission(conn, actor, min_tier, ce_exam_id=explicit_cid, require_global=False)
+                return
+            if att_cids:
+                return
+
+    # Resolve section_id ownership when present
+    if params.get("section_id") is not None and str(params.get("section_id")).strip() != "":
+        if helpers["table_exists"](conn, "ce_sections"):
+            sr = conn.execute("SELECT exam_id FROM ce_sections WHERE id = ?", (int(params["section_id"]),)).fetchone()
+            if sr and sr[0] is not None:
+                sec_cid = int(sr[0])
+                if explicit_cid is not None and sec_cid != explicit_cid:
+                    raise PermissionError(
+                        f"Section #{int(params['section_id'])} does not belong to Common Entrance exam #{explicit_cid}."
+                    )
+                explicit_cid = sec_cid
+
+    # Resolve candidate_id ownership when no explicit exam was passed
+    if explicit_cid is None and params.get("candidate_id") is not None and str(params.get("candidate_id")).strip() != "":
+        if helpers["table_exists"](conn, "ce_students"):
+            cr = conn.execute("SELECT exam_id FROM ce_students WHERE id = ?", (int(params["candidate_id"]),)).fetchone()
+            if cr and cr[0] is not None:
+                explicit_cid = int(cr[0])
+
+    cid = explicit_cid
+
+    if cid is None and not is_write and name == "list_ce_candidates":
         # Checked & filtered per-exam inside list_ce_candidates if no explicit exam filter was passed
         from cognitara.security.permissions import CE_TIER_RANK, get_teacher_ce_grants
 
@@ -2029,6 +2095,24 @@ def execute_admin_v219_write_action(
             "refresh_hint": "common_entrance",
         }
 
+    def _ce_exam_id_from_section_or_params() -> Any:
+        explicit = params.get("ce_exam_id") or params.get("exam_id")
+        if explicit is not None and str(explicit).strip() != "":
+            return explicit
+        if params.get("ce_exam_name") or params.get("exam_name"):
+            return None
+        if params.get("section_id") is not None and str(params.get("section_id")).strip() != "" and table_exists(conn, "ce_sections"):
+            try:
+                sec_row = conn.execute(
+                    "SELECT exam_id FROM ce_sections WHERE id = ?",
+                    (int(params.get("section_id")),),
+                ).fetchone()
+                if sec_row and sec_row["exam_id"] is not None:
+                    return int(sec_row["exam_id"])
+            except Exception:
+                pass
+        return None
+
     # 6. rename_ce_section
     if action_type == "rename_ce_section":
         if undo:
@@ -2040,7 +2124,7 @@ def execute_admin_v219_write_action(
             conn.commit()
             return {"ok": True, "updated_section_id": sid, "updated_section_name": prev_n, "message": f"Restored section name to '{prev_n}'.", "refresh_hint": "common_entrance"}
 
-        ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id") or params.get("exam_id"), params.get("ce_exam_name") or params.get("exam_name"))
+        ce = resolve_ce_exam(conn, helpers, _ce_exam_id_from_section_or_params(), params.get("ce_exam_name") or params.get("exam_name"))
         cid = int(ce["id"])
         sec = resolve_ce_section(conn, helpers, cid, params.get("section_id"), params.get("section_name"), allow_default_first=True)
         new_name = str(params.get("new_name") or "").strip()[:120]
@@ -2058,7 +2142,7 @@ def execute_admin_v219_write_action(
             "updated_section_id": sid,
             "updated_section_name": new_name,
             "message": f"Renamed section '{prev_name}' to '{new_name}' in '{ce['name']}'.",
-            "undo_payload": _sign({"section_id": sid, "prev_name": prev_name}),
+            "undo_payload": _sign({"ce_exam_id": cid, "section_id": sid, "prev_name": prev_name}),
             "refresh_hint": "common_entrance",
         }
 
@@ -2080,7 +2164,7 @@ def execute_admin_v219_write_action(
             conn.commit()
             return {"ok": True, "message": "Restored Common Entrance section settings.", "refresh_hint": "common_entrance"}
 
-        ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id") or params.get("exam_id"), params.get("ce_exam_name") or params.get("exam_name"))
+        ce = resolve_ce_exam(conn, helpers, _ce_exam_id_from_section_or_params(), params.get("ce_exam_name") or params.get("exam_name"))
         cid = int(ce["id"])
         sec = resolve_ce_section(conn, helpers, cid, params.get("section_id"), params.get("section_name"), allow_default_first=True)
         sid = int(sec["id"])
@@ -2101,6 +2185,7 @@ def execute_admin_v219_write_action(
             "message": f"Updated section '{nxt_name}' in '{ce['name']}'.",
             "undo_payload": _sign(
                 {
+                    "ce_exam_id": cid,
                     "section_id": sid,
                     "prev_name": str(sec.get("section_name") or ""),
                     "prev_qshow": int(sec.get("questions_to_show") or 0),
@@ -2125,7 +2210,7 @@ def execute_admin_v219_write_action(
             conn.commit()
             return {"ok": True, "message": "Restored deleted Common Entrance section.", "refresh_hint": "common_entrance"}
 
-        ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id") or params.get("exam_id"), params.get("ce_exam_name") or params.get("exam_name"))
+        ce = resolve_ce_exam(conn, helpers, _ce_exam_id_from_section_or_params(), params.get("ce_exam_name") or params.get("exam_name"))
         cid = int(ce["id"])
         sec = resolve_ce_section(conn, helpers, cid, params.get("section_id"), params.get("section_name"))
         sid = int(sec["id"])
@@ -2141,7 +2226,7 @@ def execute_admin_v219_write_action(
         return {
             "ok": True,
             "message": f"Deleted empty section '{sec['section_name']}' from '{ce['name']}'.",
-            "undo_payload": _sign({"row": sec}),
+            "undo_payload": _sign({"ce_exam_id": cid, "row": sec}),
             "refresh_hint": "common_entrance",
         }
 
@@ -2155,7 +2240,7 @@ def execute_admin_v219_write_action(
             conn.commit()
             return {"ok": True, "message": "Restored Common Entrance section active state.", "refresh_hint": "common_entrance"}
 
-        ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id") or params.get("exam_id"), params.get("ce_exam_name") or params.get("exam_name"))
+        ce = resolve_ce_exam(conn, helpers, _ce_exam_id_from_section_or_params(), params.get("ce_exam_name") or params.get("exam_name"))
         cid = int(ce["id"])
         sec = resolve_ce_section(conn, helpers, cid, params.get("section_id"), params.get("section_name"), allow_default_first=True)
         sid = int(sec["id"])
@@ -2169,7 +2254,7 @@ def execute_admin_v219_write_action(
             "ce_exam_id": cid,
             "section_id": sid,
             "message": f"{'Enabled' if nxt else 'Disabled'} section '{sec['section_name']}'.",
-            "undo_payload": _sign({"section_id": sid, "prev_active": prev}),
+            "undo_payload": _sign({"ce_exam_id": cid, "section_id": sid, "prev_active": prev}),
             "refresh_hint": "common_entrance",
         }
 
@@ -2294,6 +2379,25 @@ def execute_admin_v219_write_action(
                 sec = resolve_ce_section(conn, helpers, cid, params.get("section_id"), None)
                 sec_id = int(sec["id"])
                 default_sec_name = str(sec["section_name"] or "Section A")
+            elif str(params.get("section_name") or "").strip():
+                req_sname = str(params.get("section_name") or "").strip()[:100]
+                srow = conn.execute(
+                    "SELECT id, section_name FROM ce_sections WHERE exam_id = ? AND LOWER(TRIM(section_name)) = LOWER(TRIM(?)) LIMIT 1",
+                    (cid, req_sname),
+                ).fetchone()
+                if srow:
+                    sec_id = int(srow["id"])
+                    default_sec_name = str(srow["section_name"] or req_sname)
+                else:
+                    _require_ce_actor_permission(conn, actor, "exam_manager", ce_exam_id=cid, require_global=False)
+                    max_o = int(conn.execute("SELECT COALESCE(MAX(section_order), 0) FROM ce_sections WHERE exam_id = ?", (cid,)).fetchone()[0] or 0)
+                    scur = conn.execute(
+                        "INSERT INTO ce_sections (exam_id, section_name, section_order, active) VALUES (?, ?, ?, 1)",
+                        (cid, req_sname, max_o + 1),
+                    )
+                    sec_id = int(scur.lastrowid)
+                    default_sec_name = req_sname
+                    created_sec_ids.append(sec_id)
             else:
                 srow = conn.execute(
                     "SELECT id, section_name FROM ce_sections WHERE exam_id = ? ORDER BY section_order ASC, id ASC LIMIT 1",
@@ -2303,6 +2407,7 @@ def execute_admin_v219_write_action(
                     sec_id = int(srow["id"])
                     default_sec_name = str(srow["section_name"] or "Section A")
                 else:
+                    _require_ce_actor_permission(conn, actor, "exam_manager", ce_exam_id=cid, require_global=False)
                     scur = conn.execute(
                         "INSERT INTO ce_sections (exam_id, section_name, section_order, active) VALUES (?, 'Section A', 1, 1)",
                         (cid,),
@@ -2349,6 +2454,7 @@ def execute_admin_v219_write_action(
                 if sk in sec_map:
                     item_sec_id = sec_map[sk]
                 else:
+                    _require_ce_actor_permission(conn, actor, "exam_manager", ce_exam_id=cid, require_global=False)
                     max_ord += 1
                     ns_cur = conn.execute(
                         "INSERT INTO ce_sections (exam_id, section_name, section_order, active) VALUES (?, ?, ?, 1)",
@@ -2808,7 +2914,7 @@ def execute_admin_v219_write_action(
             "temp_password": temp_pw,
             "ce_exam_id": cid,
             "message": f"Registered candidate {full_name} (@{uname}) for '{ce['name']}'. Temporary password: {temp_pw}",
-            "undo_payload": _sign({"candidate_id": cand_id}),
+            "undo_payload": _sign({"ce_exam_id": cid, "candidate_id": cand_id}),
             "refresh_hint": "common_entrance",
         }
 
@@ -2837,10 +2943,12 @@ def execute_admin_v219_write_action(
         if "completed_at" in ca_cols_ap:
             where_ap.append("ca.completed_at IS NOT NULL")
         ap_args: List[Any] = []
+        scoped_ap_cid: Optional[int] = None
         if params.get("ce_exam_id") or params.get("ce_exam_name") or params.get("exam_name"):
             ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id"), params.get("ce_exam_name") or params.get("exam_name"))
+            scoped_ap_cid = int(ce["id"])
             where_ap.append("ca.exam_id = ?")
-            ap_args.append(int(ce["id"]))
+            ap_args.append(scoped_ap_cid)
         raw_aids = params.get("attempt_ids") if isinstance(params.get("attempt_ids"), list) else []
         if raw_aids:
             clean_aids = [require_int(x, "attempt_id") for x in raw_aids[:100]]
@@ -2867,12 +2975,17 @@ def execute_admin_v219_write_action(
         ).fetchall()
 
         approved_aids: List[int] = []
+        approved_exam_ids: List[int] = []
         enrolled_sids: List[int] = []
         override_cls = str(params.get("target_class") or "").strip()[:60]
         notes = str(params.get("admin_notes") or "").strip()[:240]
 
         for r in rows:
             d = dict(r)
+            if d.get("exam_id") is not None:
+                _require_ce_actor_permission(conn, actor, "full_access", ce_exam_id=int(d["exam_id"]), require_global=False)
+                if int(d["exam_id"]) not in approved_exam_ids:
+                    approved_exam_ids.append(int(d["exam_id"]))
             aid = int(d["id"])
             tcls = override_cls or str(d.get("target_class") or "JSS 1").strip() or "JSS 1"
             if {"reviewed_at", "reviewed_by", "admin_notes"}.issubset(ca_cols_ap):
@@ -2904,12 +3017,19 @@ def execute_admin_v219_write_action(
 
         write_audit(conn, actor, f"Approved {len(approved_aids)} Common Entrance candidate(s) and enrolled into students")
         conn.commit()
+        ap_undo: Dict[str, Any] = {"attempt_ids": approved_aids, "enrolled_student_ids": enrolled_sids}
+        if scoped_ap_cid is not None:
+            ap_undo["ce_exam_id"] = scoped_ap_cid
+        elif len(approved_exam_ids) == 1:
+            ap_undo["ce_exam_id"] = approved_exam_ids[0]
+        elif approved_exam_ids:
+            ap_undo["ce_exam_ids"] = approved_exam_ids
         return {
             "ok": True,
             "approved_count": len(approved_aids),
             "enrolled_student_ids": enrolled_sids,
             "message": f"Approved and enrolled {len(approved_aids)} Common Entrance candidate(s).",
-            "undo_payload": _sign({"attempt_ids": approved_aids, "enrolled_student_ids": enrolled_sids}),
+            "undo_payload": _sign(ap_undo),
             "refresh_hint": "common_entrance",
         }
 
@@ -2931,10 +3051,12 @@ def execute_admin_v219_write_action(
         if "completed_at" in ca_cols_rj:
             where_rj.append("ca.completed_at IS NOT NULL")
         rj_args: List[Any] = []
+        scoped_rj_cid: Optional[int] = None
         if params.get("ce_exam_id") or params.get("ce_exam_name") or params.get("exam_name"):
             ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id"), params.get("ce_exam_name") or params.get("exam_name"))
+            scoped_rj_cid = int(ce["id"])
             where_rj.append("ca.exam_id = ?")
-            rj_args.append(int(ce["id"]))
+            rj_args.append(scoped_rj_cid)
         raw_aids = params.get("attempt_ids") if isinstance(params.get("attempt_ids"), list) else []
         if raw_aids:
             clean_aids = [require_int(x, "attempt_id") for x in raw_aids[:100]]
@@ -2948,8 +3070,15 @@ def execute_admin_v219_write_action(
         else:
             raise ValueError("Specify attempt_ids, max_score_pct, or reject_all_failed=true.")
 
-        rows = conn.execute(f"SELECT id FROM ce_attempts ca WHERE {' AND '.join(where_rj)}", rj_args).fetchall()
-        rj_ids = [int(r["id"]) for r in rows]
+        rows = conn.execute(f"SELECT id, exam_id FROM ce_attempts ca WHERE {' AND '.join(where_rj)}", rj_args).fetchall()
+        rj_ids: List[int] = []
+        rj_exam_ids: List[int] = []
+        for r in rows:
+            if r["exam_id"] is not None:
+                _require_ce_actor_permission(conn, actor, "full_access", ce_exam_id=int(r["exam_id"]), require_global=False)
+                if int(r["exam_id"]) not in rj_exam_ids:
+                    rj_exam_ids.append(int(r["exam_id"]))
+            rj_ids.append(int(r["id"]))
         notes = str(params.get("admin_notes") or "").strip()[:240]
         for aid in rj_ids:
             if {"reviewed_at", "reviewed_by", "admin_notes"}.issubset(ca_cols_rj):
@@ -2961,37 +3090,65 @@ def execute_admin_v219_write_action(
                 conn.execute("UPDATE ce_attempts SET status = 'rejected' WHERE id = ?", (aid,))
         write_audit(conn, actor, f"Rejected {len(rj_ids)} Common Entrance candidate attempt(s)")
         conn.commit()
+        rj_undo: Dict[str, Any] = {"attempt_ids": rj_ids}
+        if scoped_rj_cid is not None:
+            rj_undo["ce_exam_id"] = scoped_rj_cid
+        elif len(rj_exam_ids) == 1:
+            rj_undo["ce_exam_id"] = rj_exam_ids[0]
+        elif rj_exam_ids:
+            rj_undo["ce_exam_ids"] = rj_exam_ids
         return {
             "ok": True,
             "rejected_count": len(rj_ids),
             "message": f"Marked {len(rj_ids)} Common Entrance candidate(s) as rejected.",
-            "undo_payload": _sign({"attempt_ids": rj_ids}),
+            "undo_payload": _sign(rj_undo),
             "refresh_hint": "common_entrance",
         }
 
     # 17. reset_ce_attempt
     if action_type == "reset_ce_attempt":
         row = None
+        explicit_reset_cid: Optional[int] = None
+        if params.get("ce_exam_id") is not None and str(params.get("ce_exam_id")).strip() != "":
+            explicit_reset_cid = require_int(params["ce_exam_id"], "ce_exam_id")
+        elif params.get("ce_exam_name") or params.get("exam_name"):
+            ce_r = resolve_ce_exam(conn, helpers, None, params.get("ce_exam_name") or params.get("exam_name"), allow_default_first=False)
+            explicit_reset_cid = int(ce_r["id"])
+
         if params.get("attempt_id"):
-            row = conn.execute("SELECT * FROM ce_attempts WHERE id = ?", (require_int(params["attempt_id"], "attempt_id"),)).fetchone()
+            if explicit_reset_cid is not None:
+                row = conn.execute(
+                    "SELECT * FROM ce_attempts WHERE id = ? AND exam_id = ?",
+                    (require_int(params["attempt_id"], "attempt_id"), explicit_reset_cid),
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT * FROM ce_attempts WHERE id = ?", (require_int(params["attempt_id"], "attempt_id"),)).fetchone()
         else:
             cand_id = params.get("candidate_id")
             if not cand_id and params.get("candidate_name"):
                 q = f"%{str(params['candidate_name']).strip()}%"
-                cr = conn.execute("SELECT id FROM ce_students WHERE full_name LIKE ? OR username LIKE ? LIMIT 1", (q, q)).fetchone()
+                if explicit_reset_cid is not None:
+                    cr = conn.execute(
+                        "SELECT id FROM ce_students WHERE exam_id = ? AND (full_name LIKE ? OR username LIKE ?) LIMIT 1",
+                        (explicit_reset_cid, q, q),
+                    ).fetchone()
+                else:
+                    cr = conn.execute("SELECT id FROM ce_students WHERE full_name LIKE ? OR username LIKE ? LIMIT 1", (q, q)).fetchone()
                 if cr:
                     cand_id = int(cr["id"])
             if not cand_id:
                 raise ValueError("Specify attempt_id, candidate_id, or candidate_name.")
-            if params.get("ce_exam_id"):
+            if explicit_reset_cid is not None:
                 row = conn.execute(
                     "SELECT * FROM ce_attempts WHERE student_id = ? AND exam_id = ? ORDER BY id DESC LIMIT 1",
-                    (int(cand_id), int(params["ce_exam_id"])),
+                    (int(cand_id), explicit_reset_cid),
                 ).fetchone()
             else:
                 row = conn.execute("SELECT * FROM ce_attempts WHERE student_id = ? ORDER BY id DESC LIMIT 1", (int(cand_id),)).fetchone()
         if not row:
             raise ValueError("Common Entrance attempt not found.")
+        if row["exam_id"] is not None:
+            _require_ce_actor_permission(conn, actor, "full_access", ce_exam_id=int(row["exam_id"]), require_global=False)
         aid = int(row["id"])
         if table_exists(conn, "ce_attempt_questions"):
             conn.execute("DELETE FROM ce_attempt_questions WHERE attempt_id = ?", (aid,))
@@ -3018,13 +3175,15 @@ def execute_admin_v219_write_action(
         op = str(params.get("operation") or "").strip().lower()
         where_l = ["ca.status = 'in_progress'"]
         l_args: List[Any] = []
+        scoped_live_cid: Optional[int] = None
         if params.get("attempt_id"):
             where_l.append("ca.id = ?")
             l_args.append(require_int(params["attempt_id"], "attempt_id"))
         if params.get("ce_exam_id") or params.get("ce_exam_name"):
             ce = resolve_ce_exam(conn, helpers, params.get("ce_exam_id"), params.get("ce_exam_name"))
+            scoped_live_cid = int(ce["id"])
             where_l.append("ca.exam_id = ?")
-            l_args.append(int(ce["id"]))
+            l_args.append(scoped_live_cid)
         if params.get("candidate_name"):
             ql = f"%{str(params['candidate_name']).strip().lower()}%"
             where_l.append("(LOWER(cs.full_name) LIKE ? OR LOWER(cs.username) LIKE ?)")
@@ -3043,6 +3202,13 @@ def execute_admin_v219_write_action(
         ]
         if not targets:
             return {"ok": True, "updated_count": 0, "message": "No live in-progress Common Entrance attempts matched.", "refresh_hint": "common_entrance"}
+
+        live_exam_ids: List[int] = []
+        for t in targets[:100]:
+            if t.get("exam_id") is not None:
+                _require_ce_actor_permission(conn, actor, "exam_manager", ce_exam_id=int(t["exam_id"]), require_global=False)
+                if int(t["exam_id"]) not in live_exam_ids:
+                    live_exam_ids.append(int(t["exam_id"]))
 
         snaps = [
             {
@@ -3088,7 +3254,14 @@ def execute_admin_v219_write_action(
             "refresh_hint": "common_entrance",
         }
         if op != "force_submit":
-            res_ctrl["undo_payload"] = _sign({"snapshots": snaps})
+            ctrl_undo: Dict[str, Any] = {"snapshots": snaps}
+            if scoped_live_cid is not None:
+                ctrl_undo["ce_exam_id"] = scoped_live_cid
+            elif len(live_exam_ids) == 1:
+                ctrl_undo["ce_exam_id"] = live_exam_ids[0]
+            elif live_exam_ids:
+                ctrl_undo["ce_exam_ids"] = live_exam_ids
+            res_ctrl["undo_payload"] = _sign(ctrl_undo)
         return res_ctrl
 
     # 19. update_ce_settings

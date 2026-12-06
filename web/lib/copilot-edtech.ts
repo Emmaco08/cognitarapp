@@ -253,7 +253,7 @@ export async function runPortalExamItemDoctor(
   h: PortalV2Helpers
 ): Promise<Record<string, unknown>> {
   const sql = getSql();
-  const exam = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name);
+  const exam = await h.resolvePortalExamForActor(actor, args.exam_id, args.exam_name, "co_teacher");
   const eid = Number(exam.local_id);
   const [qRows, attRows] = await Promise.all([
     sql`

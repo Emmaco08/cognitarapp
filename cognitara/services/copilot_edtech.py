@@ -43,7 +43,7 @@ def tool_exam_item_doctor(
 ) -> Dict[str, Any]:
     """Run psychometric item & distractor analysis with low-sample (<5 attempts) safety guard."""
     p = params or {}
-    exam = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"))
+    exam = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"), min_role="co_teacher")
     eid = int(exam["id"])
     exam_name = str(exam.get("name") or f"Exam #{eid}")
 

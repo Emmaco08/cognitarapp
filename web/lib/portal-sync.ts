@@ -102,6 +102,17 @@ function maybeGunzipSqlite(rawBuf: Buffer): Buffer {
   return rawBuf;
 }
 
+function normalizeSqliteUtcIso(raw: unknown, fallbackIso = "1970-01-01T00:00:00.000Z"): string {
+  if (raw === null || raw === undefined) return fallbackIso;
+  let s = String(raw).trim();
+  if (!s) return fallbackIso;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
+    s = `${s.replace(" ", "T")}Z`;
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? fallbackIso : d.toISOString();
+}
+
 let sqlJsPromise: Promise<any> | null = null;
 async function loadSqlJs(): Promise<any> {
   if (!sqlJsPromise) {
@@ -180,7 +191,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
 
     const rawRegMode = String(sRow.teacher_student_registration_mode || "disabled").trim().toLowerCase();
     const regMode = ["disabled", "pending_approval", "direct_approve"].includes(rawRegMode) ? rawRegMode : "disabled";
-    const sRowUpdatedAt = sRow.updated_at ? new Date(String(sRow.updated_at)).toISOString() : new Date().toISOString();
+    const sRowUpdatedAt = normalizeSqliteUtcIso(sRow.updated_at, "1970-01-01T00:00:00.000Z");
 
     await sql`
       INSERT INTO portal_school_settings (
@@ -332,16 +343,38 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       `;
     }
 
-    // 4. Students + pending_registrations bridge (preserving registered_by_* provenance)
+    // 4. Students + pending_registrations bridge (username-reconciled, collision-safe, preserving registered_by_* provenance)
+    const existingPortalStudents = (await sql`
+      SELECT local_id, username, status, created_online
+      FROM portal_students
+      WHERE school_id = ${schoolId}::uuid
+    `) as Array<Record<string, any>>;
+    const existingStuByUname = new Map<string, { local_id: number; status: string; created_online: boolean }>();
+    const usedStudentIds = new Set<number>();
+    for (const row of existingPortalStudents) {
+      const lid = Number(row.local_id || 0);
+      if (lid > 0) usedStudentIds.add(lid);
+      const uLow = String(row.username || "").trim().toLowerCase();
+      if (uLow) {
+        existingStuByUname.set(uLow, {
+          local_id: lid,
+          status: String(row.status || "approved").trim().toLowerCase(),
+          created_online: Boolean(row.created_online),
+        });
+      }
+    }
+
     const studentRows = querySqliteTable(db, "SELECT * FROM students");
     const approvedLower = new Set<string>();
     const cleanStudents = studentRows
       .filter((st) => st.username && st.password)
       .map((st) => {
         const uname = String(st.username).trim();
+        const lid = Number(st.id);
         approvedLower.add(uname.toLowerCase());
+        usedStudentIds.add(lid);
         return {
-          local_id: Number(st.id),
+          local_id: lid,
           username: uname,
           password_hash: String(st.password),
           full_name: String(st.full_name || st.username || "").trim(),
@@ -354,12 +387,47 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           registered_by_name: String(st.registered_by_name || "").trim(),
         };
       });
+
+    // Prune stale offline-synced synthetic pending rows whose username is now approved in Desktop students
+    if (approvedLower.size > 0) {
+      const stalePendingIds: number[] = [];
+      for (const [uLow, ex] of existingStuByUname.entries()) {
+        if (ex.status === "pending" && !ex.created_online && approvedLower.has(uLow)) {
+          stalePendingIds.push(ex.local_id);
+        }
+      }
+      if (stalePendingIds.length) {
+        await sql`
+          DELETE FROM portal_students
+          WHERE school_id = ${schoolId}::uuid
+            AND local_id = ANY(${stalePendingIds}::int[])
+            AND status = 'pending'
+            AND created_online = FALSE
+        `;
+      }
+    }
+
     const pendingRows = querySqliteTable(db, "SELECT * FROM pending_registrations WHERE COALESCE(status, 'pending') = 'pending'");
+    const seenPendingUname = new Set<string>();
     for (const pr of pendingRows) {
       const uname = String(pr.username || "").trim();
-      if (!uname || !pr.password || approvedLower.has(uname.toLowerCase())) continue;
+      const uLow = uname.toLowerCase();
+      if (!uname || !pr.password || approvedLower.has(uLow) || seenPendingUname.has(uLow)) continue;
+      seenPendingUname.add(uLow);
+      const ex = existingStuByUname.get(uLow);
+      if (ex && ex.status === "approved") continue;
+      let targetLid: number;
+      if (ex && ex.status === "pending") {
+        targetLid = ex.local_id;
+      } else {
+        targetLid = 900000 + Number(pr.id || 0);
+        while (usedStudentIds.has(targetLid)) {
+          targetLid += 1;
+        }
+        usedStudentIds.add(targetLid);
+      }
       cleanStudents.push({
-        local_id: 900000 + Number(pr.id || 0),
+        local_id: targetLid,
         username: uname,
         password_hash: String(pr.password),
         full_name: String(pr.full_name || uname).trim(),
@@ -407,12 +475,142 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       `;
     }
 
+    // 4b. Subjects catalog BEFORE exams so portal_exams.subject_local_id & renamed subject_tag stay consistent
+    const desktopSubjectIdToPortalLocalId = new Map<number, number>();
+    const portalSubjectNameByLocalId = new Map<number, string>();
+    const portalSubjectLocalIdByNameLower = new Map<string, number>();
+    try {
+      const existingPortalSubjects = (await sql`
+        SELECT id, local_id, sync_uid, name, updated_at
+        FROM portal_subjects
+        WHERE school_id = ${schoolId}::uuid
+      `) as Array<Record<string, any>>;
+      const byUid = new Map<string, Record<string, any>>();
+      const byNameLow = new Map<string, Record<string, any>>();
+      const usedSubjIds = new Set<number>();
+      let maxSubjId = 500000;
+      for (const row of existingPortalSubjects) {
+        const lid = Number(row.local_id || 0);
+        if (lid > 0) {
+          usedSubjIds.add(lid);
+          if (lid > maxSubjId) maxSubjId = lid;
+        }
+        const uid = String(row.sync_uid || "").trim();
+        const nm = String(row.name || "").trim();
+        if (uid) byUid.set(uid, row);
+        if (nm) {
+          byNameLow.set(nm.toLowerCase(), row);
+          if (lid > 0) {
+            portalSubjectNameByLocalId.set(lid, nm);
+            portalSubjectLocalIdByNameLower.set(nm.toLowerCase(), lid);
+          }
+        }
+      }
+
+      const deskSubjects = querySqliteTable(db, "SELECT * FROM subjects");
+      for (const sj of deskSubjects) {
+        const suid = String(sj.sync_uid || "").trim();
+        const sname = String(sj.name || "").trim().slice(0, 120);
+        const deskId = Number(sj.id || 0);
+        if (!suid || !sname || deskId <= 0) continue;
+        const updIso = normalizeSqliteUtcIso(sj.updated_at, "1970-01-01T00:00:00.000Z");
+        const delIso = sj.deleted_at ? normalizeSqliteUtcIso(sj.deleted_at, updIso) : null;
+        const code = String(sj.code || "").trim().slice(0, 24);
+        const dept = String(sj.department || "General").trim().slice(0, 60) || "General";
+        const isActive = delIso ? false : Boolean(Number(sj.active ?? 1));
+        const dispOrd = Number(sj.display_order || 0);
+
+        const existingRow = byUid.get(suid) || byNameLow.get(sname.toLowerCase()) || null;
+        if (existingRow) {
+          const portalLid = Number(existingRow.local_id);
+          desktopSubjectIdToPortalLocalId.set(deskId, portalLid);
+          const existingUpdMs = existingRow.updated_at ? new Date(String(existingRow.updated_at)).getTime() : 0;
+          const incomingUpdMs = new Date(updIso).getTime();
+          if (incomingUpdMs >= existingUpdMs) {
+            const oldName = String(existingRow.name || "").trim();
+            await sql`
+              UPDATE portal_subjects
+              SET sync_uid = ${suid},
+                  name = ${sname},
+                  code = ${code},
+                  department = ${dept},
+                  active = ${isActive},
+                  display_order = ${dispOrd},
+                  deleted_at = ${delIso}::timestamptz,
+                  updated_at = ${updIso}::timestamptz
+              WHERE school_id = ${schoolId}::uuid AND id = ${Number(existingRow.id)}
+            `;
+            if (oldName && oldName.toLowerCase() !== sname.toLowerCase() && !delIso) {
+              await sql`
+                UPDATE portal_exams
+                SET subject_tag = ${sname}, subject_local_id = ${portalLid}, updated_at = NOW()
+                WHERE school_id = ${schoolId}::uuid
+                  AND (subject_local_id = ${portalLid} OR LOWER(TRIM(COALESCE(subject_tag, ''))) = LOWER(${oldName}))
+              `;
+            }
+            portalSubjectNameByLocalId.set(portalLid, sname);
+            portalSubjectLocalIdByNameLower.set(sname.toLowerCase(), portalLid);
+            byUid.set(suid, { ...existingRow, sync_uid: suid, name: sname, updated_at: updIso });
+            byNameLow.set(sname.toLowerCase(), { ...existingRow, sync_uid: suid, name: sname, updated_at: updIso });
+          } else {
+            const keepName = String(existingRow.name || sname).trim();
+            portalSubjectNameByLocalId.set(portalLid, keepName);
+            portalSubjectLocalIdByNameLower.set(keepName.toLowerCase(), portalLid);
+          }
+        } else {
+          let targetLid = deskId;
+          if (usedSubjIds.has(targetLid)) {
+            maxSubjId += 1;
+            targetLid = maxSubjId;
+          }
+          usedSubjIds.add(targetLid);
+          await sql`
+            INSERT INTO portal_subjects (
+              school_id, local_id, sync_uid, name, code, department, active, display_order, deleted_at, updated_at
+            ) VALUES (
+              ${schoolId}::uuid, ${targetLid}, ${suid}, ${sname}, ${code}, ${dept}, ${isActive}, ${dispOrd},
+              ${delIso}::timestamptz, ${updIso}::timestamptz
+            )
+            ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+              name = EXCLUDED.name,
+              code = EXCLUDED.code,
+              department = EXCLUDED.department,
+              active = EXCLUDED.active,
+              display_order = EXCLUDED.display_order,
+              deleted_at = EXCLUDED.deleted_at,
+              updated_at = EXCLUDED.updated_at
+            WHERE EXCLUDED.updated_at >= portal_subjects.updated_at
+          `;
+          desktopSubjectIdToPortalLocalId.set(deskId, targetLid);
+          portalSubjectNameByLocalId.set(targetLid, sname);
+          portalSubjectLocalIdByNameLower.set(sname.toLowerCase(), targetLid);
+          byUid.set(suid, { local_id: targetLid, sync_uid: suid, name: sname, updated_at: updIso });
+          byNameLow.set(sname.toLowerCase(), { local_id: targetLid, sync_uid: suid, name: sname, updated_at: updIso });
+        }
+      }
+    } catch (err) {
+      console.error("[portal-sync] subjects sync error:", err);
+    }
+
     // 5. Exams (preserve created_online = TRUE exams!)
     const examRows = querySqliteTable(db, "SELECT * FROM exams");
     const cleanExams = examRows
       .filter((ex) => ex.id != null && ex.name)
       .map((ex) => {
         const dMode = String(ex.difficulty_balance_mode || "balanced_auto").trim().toLowerCase();
+        const rawSubjTag = String(ex.subject_tag || "").trim();
+        const mappedSubjLid =
+          ex.subject_id != null && desktopSubjectIdToPortalLocalId.has(Number(ex.subject_id))
+            ? desktopSubjectIdToPortalLocalId.get(Number(ex.subject_id))!
+            : rawSubjTag && portalSubjectLocalIdByNameLower.has(rawSubjTag.toLowerCase())
+              ? portalSubjectLocalIdByNameLower.get(rawSubjTag.toLowerCase())!
+              : ex.subject_id != null
+                ? Number(ex.subject_id)
+                : null;
+        const canonicalSubjTag =
+          mappedSubjLid != null && portalSubjectNameByLocalId.has(mappedSubjLid)
+            ? portalSubjectNameByLocalId.get(mappedSubjLid)!
+            : rawSubjTag;
         return {
           local_id: Number(ex.id),
           name: String(ex.name).trim(),
@@ -421,8 +619,8 @@ export async function syncSqliteBufferToOnlinePortal(params: {
           active: Boolean(Number(ex.active || 0)),
           teacher_local_id: ex.teacher_id != null ? Number(ex.teacher_id) : null,
           specialisation: String(ex.specialisation || ex.specialisation_tag || "").trim(),
-          subject_tag: String(ex.subject_tag || "").trim(),
-          subject_local_id: ex.subject_id != null ? Number(ex.subject_id) : null,
+          subject_tag: canonicalSubjTag,
+          subject_local_id: mappedSubjLid,
           max_warnings: Math.max(1, Number(ex.max_warnings || 5)),
           calculator_type: String(ex.calculator_type || "none").trim().toLowerCase() || "none",
           deactivated: Boolean(Number(ex.deactivated || 0)),
@@ -1256,101 +1454,154 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       // Non-fatal: older Desktop DBs without Common Entrance tables still sync cleanly
     }
 
-    // 9. v2.21 Governance, Subjects Catalog & Offline Usage Telemetry (LWW + Tombstones)
+    // 9. v2.21 Governance & Offline Usage Telemetry (LWW + Tombstones, isolated per table)
+    // Note: subjects -> portal_subjects already ran in Step 4b before exams so subject_local_id maps cleanly.
+
+    // 9b. ce_teacher_permissions -> portal_ce_teacher_permissions (LWW + Tombstones + natural-key reconciliation)
     try {
-      const nowIso = new Date().toISOString();
-
-      // 9a. subjects -> portal_subjects (LWW by updated_at)
-      const deskSubjects = querySqliteTable(db, "SELECT * FROM subjects");
-      for (const sj of deskSubjects) {
-        const suid = String(sj.sync_uid || "").trim();
-        const sname = String(sj.name || "").trim();
-        const lid = Number(sj.id || 0);
-        if (!suid || !sname || lid <= 0) continue;
-        const updIso = sj.updated_at ? new Date(String(sj.updated_at)).toISOString() : nowIso;
-        const delIso = sj.deleted_at ? new Date(String(sj.deleted_at)).toISOString() : null;
-        await sql`
-          INSERT INTO portal_subjects (
-            school_id, local_id, sync_uid, name, code, department, active, display_order, deleted_at, updated_at
-          ) VALUES (
-            ${schoolId}::uuid, ${lid}, ${suid}, ${sname.slice(0, 120)},
-            ${String(sj.code || "").trim().slice(0, 24)},
-            ${String(sj.department || "General").trim().slice(0, 60) || "General"},
-            ${delIso ? false : Boolean(Number(sj.active ?? 1))},
-            ${Number(sj.display_order || 0)},
-            ${delIso}::timestamptz,
-            ${updIso}::timestamptz
-          )
-          ON CONFLICT (school_id, sync_uid) DO UPDATE SET
-            name = EXCLUDED.name,
-            code = EXCLUDED.code,
-            department = EXCLUDED.department,
-            active = EXCLUDED.active,
-            display_order = EXCLUDED.display_order,
-            deleted_at = EXCLUDED.deleted_at,
-            updated_at = EXCLUDED.updated_at
-          WHERE EXCLUDED.updated_at >= portal_subjects.updated_at
-        `;
-      }
-
-      // 9b. ce_teacher_permissions -> portal_ce_teacher_permissions (LWW + Tombstones)
       const deskCePerms = querySqliteTable(db, "SELECT * FROM ce_teacher_permissions");
       for (const perm of deskCePerms) {
-        const puid = String(perm.sync_uid || "").trim();
         const tid = Number(perm.teacher_id || 0);
-        if (!puid || tid <= 0) continue;
+        if (tid <= 0) continue;
+        const ceEid = perm.ce_exam_id != null ? Number(perm.ce_exam_id) : null;
+        const puid = String(perm.sync_uid || "").trim() || `ceperm:t${tid}:e${ceEid ?? "all"}`;
         const lvlRaw = String(perm.permission_level || "questions_only").trim().toLowerCase();
         const lvl = ["questions_only", "exam_manager", "full_access"].includes(lvlRaw) ? lvlRaw : "questions_only";
-        const ceEid = perm.ce_exam_id != null ? Number(perm.ce_exam_id) : null;
-        const updIso = perm.updated_at ? new Date(String(perm.updated_at)).toISOString() : nowIso;
-        const delIso = perm.deleted_at ? new Date(String(perm.deleted_at)).toISOString() : null;
-        await sql`
-          INSERT INTO portal_ce_teacher_permissions (
-            school_id, local_id, sync_uid, teacher_local_id, permission_level, ce_exam_local_id,
-            granted_by, deleted_at, updated_at
-          ) VALUES (
-            ${schoolId}::uuid, ${perm.id != null ? Number(perm.id) : null}, ${puid}, ${tid}, ${lvl}, ${ceEid},
-            ${String(perm.granted_by || "Admin").slice(0, 80)}, ${delIso}::timestamptz, ${updIso}::timestamptz
-          )
-          ON CONFLICT (school_id, sync_uid) DO UPDATE SET
-            permission_level = EXCLUDED.permission_level,
-            ce_exam_local_id = EXCLUDED.ce_exam_local_id,
-            granted_by = EXCLUDED.granted_by,
-            deleted_at = EXCLUDED.deleted_at,
-            updated_at = EXCLUDED.updated_at
-          WHERE EXCLUDED.updated_at >= portal_ce_teacher_permissions.updated_at
-        `;
-      }
+        const gby = String(perm.granted_by || "Admin").slice(0, 80);
+        const updIso = normalizeSqliteUtcIso(perm.updated_at, "1970-01-01T00:00:00.000Z");
+        const delIso = perm.deleted_at ? normalizeSqliteUtcIso(perm.deleted_at, updIso) : null;
+        const incomingMs = new Date(updIso).getTime();
 
-      // 9c. exam_collaborators -> portal_exam_collaborators (LWW + Tombstones)
+        const existingRows = (await sql`
+          SELECT id, sync_uid, updated_at
+          FROM portal_ce_teacher_permissions
+          WHERE school_id = ${schoolId}::uuid
+            AND (
+              sync_uid = ${puid}
+              OR (teacher_local_id = ${tid} AND COALESCE(ce_exam_local_id, 0) = ${ceEid ?? 0})
+            )
+          ORDER BY (sync_uid = ${puid}) DESC, updated_at DESC
+        `) as Array<Record<string, any>>;
+
+        if (existingRows.length > 0) {
+          const primary = existingRows[0];
+          const existingMs = primary.updated_at ? new Date(String(primary.updated_at)).getTime() : 0;
+          if (incomingMs >= existingMs) {
+            for (const dup of existingRows.slice(1)) {
+              await sql`
+                DELETE FROM portal_ce_teacher_permissions
+                WHERE school_id = ${schoolId}::uuid AND id = ${Number(dup.id)}
+              `;
+            }
+            await sql`
+              UPDATE portal_ce_teacher_permissions
+              SET sync_uid = ${puid},
+                  local_id = COALESCE(${perm.id != null ? Number(perm.id) : null}, local_id),
+                  teacher_local_id = ${tid},
+                  permission_level = ${lvl},
+                  ce_exam_local_id = ${ceEid},
+                  granted_by = ${gby},
+                  deleted_at = ${delIso}::timestamptz,
+                  updated_at = ${updIso}::timestamptz
+              WHERE school_id = ${schoolId}::uuid AND id = ${Number(primary.id)}
+            `;
+          }
+        } else {
+          await sql`
+            INSERT INTO portal_ce_teacher_permissions (
+              school_id, local_id, sync_uid, teacher_local_id, permission_level, ce_exam_local_id,
+              granted_by, deleted_at, updated_at
+            ) VALUES (
+              ${schoolId}::uuid, ${perm.id != null ? Number(perm.id) : null}, ${puid}, ${tid}, ${lvl}, ${ceEid},
+              ${gby}, ${delIso}::timestamptz, ${updIso}::timestamptz
+            )
+            ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+              permission_level = EXCLUDED.permission_level,
+              ce_exam_local_id = EXCLUDED.ce_exam_local_id,
+              granted_by = EXCLUDED.granted_by,
+              deleted_at = EXCLUDED.deleted_at,
+              updated_at = EXCLUDED.updated_at
+            WHERE EXCLUDED.updated_at >= portal_ce_teacher_permissions.updated_at
+          `;
+        }
+      }
+    } catch (err) {
+      console.error("[portal-sync] ce_teacher_permissions sync error:", err);
+    }
+
+    // 9c. exam_collaborators -> portal_exam_collaborators (LWW + Tombstones + natural-key reconciliation)
+    try {
       const deskCollabs = querySqliteTable(db, "SELECT * FROM exam_collaborators");
       for (const col of deskCollabs) {
-        const cuid = String(col.sync_uid || "").trim();
         const eid = Number(col.exam_id || 0);
         const tid = Number(col.teacher_id || 0);
-        if (!cuid || eid <= 0 || tid <= 0) continue;
+        if (eid <= 0 || tid <= 0) continue;
+        const cuid = String(col.sync_uid || "").trim() || `collab:e${eid}:t${tid}`;
         const aRoleRaw = String(col.access_role || "co_teacher").trim().toLowerCase();
         const aRole = aRoleRaw === "editor" ? "editor" : "co_teacher";
-        const updIso = col.updated_at ? new Date(String(col.updated_at)).toISOString() : nowIso;
-        const delIso = col.deleted_at ? new Date(String(col.deleted_at)).toISOString() : null;
-        await sql`
-          INSERT INTO portal_exam_collaborators (
-            school_id, local_id, sync_uid, exam_local_id, teacher_local_id, access_role,
-            granted_by, deleted_at, updated_at
-          ) VALUES (
-            ${schoolId}::uuid, ${col.id != null ? Number(col.id) : null}, ${cuid}, ${eid}, ${tid}, ${aRole},
-            ${String(col.granted_by || "Admin").slice(0, 80)}, ${delIso}::timestamptz, ${updIso}::timestamptz
-          )
-          ON CONFLICT (school_id, sync_uid) DO UPDATE SET
-            access_role = EXCLUDED.access_role,
-            granted_by = EXCLUDED.granted_by,
-            deleted_at = EXCLUDED.deleted_at,
-            updated_at = EXCLUDED.updated_at
-          WHERE EXCLUDED.updated_at >= portal_exam_collaborators.updated_at
-        `;
-      }
+        const gby = String(col.granted_by || "Admin").slice(0, 80);
+        const updIso = normalizeSqliteUtcIso(col.updated_at, "1970-01-01T00:00:00.000Z");
+        const delIso = col.deleted_at ? normalizeSqliteUtcIso(col.deleted_at, updIso) : null;
+        const incomingMs = new Date(updIso).getTime();
 
-      // 9d. usage_feature_daily (offline last 30 days) -> portal_usage_feature_daily
+        const existingRows = (await sql`
+          SELECT id, sync_uid, updated_at
+          FROM portal_exam_collaborators
+          WHERE school_id = ${schoolId}::uuid
+            AND (
+              sync_uid = ${cuid}
+              OR (exam_local_id = ${eid} AND teacher_local_id = ${tid})
+            )
+          ORDER BY (sync_uid = ${cuid}) DESC, updated_at DESC
+        `) as Array<Record<string, any>>;
+
+        if (existingRows.length > 0) {
+          const primary = existingRows[0];
+          const existingMs = primary.updated_at ? new Date(String(primary.updated_at)).getTime() : 0;
+          if (incomingMs >= existingMs) {
+            for (const dup of existingRows.slice(1)) {
+              await sql`
+                DELETE FROM portal_exam_collaborators
+                WHERE school_id = ${schoolId}::uuid AND id = ${Number(dup.id)}
+              `;
+            }
+            await sql`
+              UPDATE portal_exam_collaborators
+              SET sync_uid = ${cuid},
+                  local_id = COALESCE(${col.id != null ? Number(col.id) : null}, local_id),
+                  exam_local_id = ${eid},
+                  teacher_local_id = ${tid},
+                  access_role = ${aRole},
+                  granted_by = ${gby},
+                  deleted_at = ${delIso}::timestamptz,
+                  updated_at = ${updIso}::timestamptz
+              WHERE school_id = ${schoolId}::uuid AND id = ${Number(primary.id)}
+            `;
+          }
+        } else {
+          await sql`
+            INSERT INTO portal_exam_collaborators (
+              school_id, local_id, sync_uid, exam_local_id, teacher_local_id, access_role,
+              granted_by, deleted_at, updated_at
+            ) VALUES (
+              ${schoolId}::uuid, ${col.id != null ? Number(col.id) : null}, ${cuid}, ${eid}, ${tid}, ${aRole},
+              ${gby}, ${delIso}::timestamptz, ${updIso}::timestamptz
+            )
+            ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+              access_role = EXCLUDED.access_role,
+              granted_by = EXCLUDED.granted_by,
+              deleted_at = EXCLUDED.deleted_at,
+              updated_at = EXCLUDED.updated_at
+            WHERE EXCLUDED.updated_at >= portal_exam_collaborators.updated_at
+          `;
+        }
+      }
+    } catch (err) {
+      console.error("[portal-sync] exam_collaborators sync error:", err);
+    }
+
+    // 9d. usage_feature_daily (offline last 30 days) -> portal_usage_feature_daily
+    try {
       const usageCutoff = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
       const deskUsage = querySqliteTable(
         db,
@@ -1359,8 +1610,8 @@ export async function syncSqliteBufferToOnlinePortal(params: {
       if (deskUsage.length > 0) {
         await upsertPortalUsageDailyRows(schoolId, deskUsage, "local");
       }
-    } catch {
-      // Non-fatal: older Desktop DBs without v2.21 tables still sync cleanly
+    } catch (err) {
+      console.error("[portal-sync] usage_feature_daily sync error:", err);
     }
 
     const syncedAt = new Date().toISOString();

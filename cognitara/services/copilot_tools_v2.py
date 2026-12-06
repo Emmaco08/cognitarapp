@@ -711,9 +711,9 @@ def run_v2_read_tool(
         threshold = float(params.get("threshold_pct") or 50.0)
         threshold = max(10.0, min(95.0, threshold))
         cls_filter = str(params.get("class_name") or "").strip().lower()
-        exams = _get_accessible_exams(conn, actor)
+        exams = _get_accessible_exams(conn, actor, min_role="co_teacher")
         if params.get("exam_id") or params.get("exam_name"):
-            ex = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"))
+            ex = _resolve_exam_for_actor(conn, actor, params.get("exam_id"), params.get("exam_name"), min_role="co_teacher")
             exams = [ex]
         exam_ids = [int(e["id"]) for e in exams]
         if not exam_ids or not _table_exists(conn, "scores"):
@@ -767,7 +767,7 @@ def run_v2_read_tool(
         return {"threshold_pct": threshold, "at_risk_students": at_risk[:25], "count": len(at_risk)}
 
     if tool_name == "get_student_progression":
-        exams = _get_accessible_exams(conn, actor)
+        exams = _get_accessible_exams(conn, actor, min_role="co_teacher")
         exam_ids = [int(e["id"]) for e in exams]
         if not exam_ids or not _table_exists(conn, "scores"):
             return {"timeline": [], "trend": "insufficient_data", "students": []}
@@ -938,7 +938,7 @@ def run_v2_read_tool(
     if tool_name == "get_student_exam_script":
         from cognitara.services.copilot_forensics import run_student_exam_script
 
-        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"), min_role="co_teacher")
         students = _get_accessible_students(conn, actor)
         target_stu = None
         if params.get("student_id"):
@@ -963,13 +963,13 @@ def run_v2_read_tool(
     if tool_name == "get_exam_integrity_forensics":
         from cognitara.services.copilot_forensics import run_exam_integrity_forensics
 
-        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"), min_role="co_teacher")
         return run_exam_integrity_forensics(conn, ex)
 
     if tool_name == "get_class_remediation_plan":
         from cognitara.services.copilot_forensics import run_class_remediation_plan
 
-        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+        ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"), min_role="co_teacher")
         return run_class_remediation_plan(conn, ex)
 
     if tool_name == "get_principal_executive_digest":
@@ -1699,7 +1699,7 @@ def execute_v2_write_action(
                 row = conn.execute("SELECT exam_id, is_paused FROM scores WHERE id = ? AND submitted = 0", (aid,)).fetchone()
                 if not row:
                     continue
-                _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"])
+                _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"], min_role="co_teacher")
                 if has_dl and int(row["is_paused"] or 0) == 0:
                     dl = (datetime.now(timezone.utc) + timedelta(seconds=prev_rem)).isoformat()
                     conn.execute("UPDATE scores SET remaining_time = ?, authoritative_deadline = ? WHERE id = ?", (prev_rem, dl, aid))
@@ -1748,7 +1748,7 @@ def execute_v2_write_action(
                 row = conn.execute("SELECT exam_id FROM scores WHERE id = ? AND submitted = 0", (aid,)).fetchone()
                 if not row:
                     continue
-                _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"])
+                _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"], min_role="co_teacher")
                 conn.execute("UPDATE scores SET warnings_count = ? WHERE id = ?", (prev_w, aid))
             _write_audit(conn, actor, f"Undid warning reset on {len(snaps)} live attempt(s)")
             conn.commit()
@@ -1794,7 +1794,7 @@ def execute_v2_write_action(
                 row = conn.execute("SELECT exam_id FROM scores WHERE id = ? AND submitted = 0", (aid,)).fetchone()
                 if not row:
                     continue
-                _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"])
+                _resolve_exam_for_actor(conn, actor, exam_id=row["exam_id"], min_role="co_teacher")
                 conn.execute("UPDATE scores SET is_paused = 1, resume_requested = 1 WHERE id = ?", (aid,))
             _write_audit(conn, actor, f"Undid resume approval on {len(snaps)} live attempt(s)")
             conn.commit()
@@ -2207,13 +2207,15 @@ def execute_v2_write_action(
         if not _table_exists(conn, "warning_logs"):
             return {"ok": True, "deleted_count": 0, "message": "No warning logs exist.", "refresh_hint": "logs"}
         if params.get("exam_id") or params.get("exam_name"):
-            ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"))
+            ex = _resolve_exam_for_actor(conn, actor, exam_id=params.get("exam_id"), exam_name=params.get("exam_name"), min_role="co_teacher")
             cur = conn.execute("DELETE FROM warning_logs WHERE exam_id = ?", (int(ex["id"]),))
             cnt = int(cur.rowcount or 0)
             _write_audit(conn, actor, f"Cleared {cnt} warning log(s) for '{ex['name']}'")
             conn.commit()
             return {"ok": True, "deleted_count": cnt, "message": f"Cleared {cnt} warning log(s) for '{ex['name']}'.", "refresh_hint": "logs"}
         if _parse_bool(params.get("all"), False):
+            if actor.role != "admin":
+                raise PermissionError("Clearing all school warning logs requires School Administrator access.")
             cur = conn.execute("DELETE FROM warning_logs")
             cnt = int(cur.rowcount or 0)
             _write_audit(conn, actor, f"Cleared all {cnt} warning log(s)")
@@ -3740,6 +3742,7 @@ def validate_staged_action_params(
         "delete_exam",
         "deactivate_exam",
         "reactivate_exam",
+        "reset_student_attempt",
     )
     if action_type in single_exam_actions:
         if not p.get("exam_id") and not p.get("exam_name") and ws.get("active_exam_id"):
@@ -3749,7 +3752,7 @@ def validate_staged_action_params(
         req_role = "editor"
         if action_type == "delete_exam":
             req_role = "owner"
-        elif action_type in ("toggle_exam_active", "toggle_result_release", "deactivate_exam", "reactivate_exam"):
+        elif action_type in ("toggle_exam_active", "toggle_result_release", "deactivate_exam", "reactivate_exam", "reset_student_attempt"):
             req_role = "co_teacher"
         if p.get("exam_id") or p.get("exam_name"):
             ex = _resolve_exam_for_actor(conn, actor, exam_id=p.get("exam_id"), exam_name=p.get("exam_name"), min_role=req_role)

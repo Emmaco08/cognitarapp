@@ -147,11 +147,33 @@ def exam_begin(exam_id):
 
     
     if not sections:
-        # No sections - legacy: shuffle all questions
-        questions = conn.execute("SELECT * FROM questions WHERE exam_id=?", (exam_id,)).fetchall()
-        questions_list = list(questions)
-        import random
-        random.shuffle(questions_list)
+        # No sections - legacy: apply balanced difficulty selection & pacing
+        questions = conn.execute("SELECT * FROM questions WHERE exam_id=? ORDER BY id", (exam_id,)).fetchall()
+        from cognitara.services.question_balancer import (
+            normalize_balance_mode,
+            normalize_mix,
+            select_balanced_section_items,
+        )
+        exam_dict = dict(exam)
+        balance_mode = normalize_balance_mode(exam_dict.get("difficulty_balance_mode"))
+        balance_mix = normalize_mix(
+            exam_dict.get("difficulty_mix_easy", 30),
+            exam_dict.get("difficulty_mix_medium", 50),
+            exam_dict.get("difficulty_mix_hard", 20),
+        )
+        raw_total = int(exam_dict.get("total_questions_to_show") or 0)
+        target_cnt = raw_total if 0 < raw_total < len(questions) else len(questions)
+        mandatory_items = [{'type': 'ungrouped_mandatory', 'question': dict(q)} for q in questions if q['mandatory']]
+        normal_items = [{'type': 'ungrouped_normal', 'question': dict(q)} for q in questions if not q['mandatory']]
+        balanced_items, _ = select_balanced_section_items(
+            normal_items=normal_items,
+            mandatory_items=mandatory_items,
+            target_count=max(len(mandatory_items), target_cnt),
+            balance_mode=balance_mode,
+            mix=balance_mix,
+            randomize=True,
+        )
+        questions_list = [it['question'] for it in balanced_items]
         
         # Store question order exclusively in SQLite current_progress (never in the 4KB session cookie)
         question_order = [{
@@ -371,10 +393,14 @@ def exam_begin(exam_id):
         )
 
         # Keep comprehension/sequence passage groups atomic if any member is mandatory
+        promoted_from_normal = 0
         for group_id, group_data in groups_data.items():
             if group_data['group_type'] in ('sequence', 'comprehension') and group_data['mandatory_questions'] and group_data['normal_questions']:
+                promoted_from_normal += len(group_data['normal_questions'])
                 group_data['mandatory_questions'] = list(group_data['all_questions_ordered'])
                 group_data['normal_questions'] = []
+        if promoted_from_normal > 0:
+            normal_allocation = max(0, normal_allocation - promoted_from_normal)
 
         section_final_questions = []
         mandatory_items_for_balance = []

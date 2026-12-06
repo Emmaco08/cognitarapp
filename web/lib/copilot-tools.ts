@@ -943,7 +943,7 @@ export async function runPortalReadTool(
     if (!target) throw new CopilotBadRequestError("Student not found in your accessible scope.");
 
     const sid = Number(target.local_id);
-    const accessibleExamIdList = (await getAccessibleExams(actor)).map((e) => Number(e.local_id));
+    const accessibleExamIdList = (await getAccessibleExams(actor, "co_teacher")).map((e) => Number(e.local_id));
     const accessibleExamIds = new Set(accessibleExamIdList);
     const rows = (await sql`
       SELECT a.exam_local_id, a.score, a.total, a.percentage, a.warnings_count, e.name AS exam_name, e.subject_tag
@@ -1015,7 +1015,7 @@ export async function runPortalReadTool(
 
   if (toolName === "get_class_analytics") {
     const clsFilter = String(args.class_name || "").trim().toLowerCase();
-    const exams = await getAccessibleExams(actor);
+    const exams = await getAccessibleExams(actor, "co_teacher");
     const examIds = exams.map((e) => Number(e.local_id));
     const attRows = examIds.length
       ? ((await sql`
@@ -1067,7 +1067,7 @@ export async function runPortalReadTool(
   }
 
   if (toolName === "compare_classes") {
-    const exams = await getAccessibleExams(actor);
+    const exams = await getAccessibleExams(actor, "co_teacher");
     const examIds = exams.map((e) => Number(e.local_id));
     const attRows = examIds.length
       ? ((await sql`
@@ -1760,7 +1760,7 @@ async function runLegacyPortalWriteAction(
   }
 
   if (actionType === "reset_student_attempt") {
-    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name);
+    const ex = await resolvePortalExamForActor(actor, params.exam_id, params.exam_name, "co_teacher");
     const eid = Number(ex.local_id);
     let sid =
       params.student_id !== undefined && params.student_id !== null && String(params.student_id).trim() !== ""
@@ -1843,7 +1843,7 @@ async function runLegacyPortalWriteAction(
     const dup = await sql`SELECT 1 FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = ${username} LIMIT 1`;
     if (dup.length) throw new CopilotBadRequestError(`Student username '${username}' already exists.`);
     const tempPw = String(params.password || "").trim() || `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
-    const maxS = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid`;
+    const maxS = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id < 900000`;
     const newSid = Number(maxS[0]?.m || 100000) + 1;
     await sql`
       INSERT INTO portal_students (

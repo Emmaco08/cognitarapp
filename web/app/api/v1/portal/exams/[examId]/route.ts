@@ -14,6 +14,7 @@ import {
   normalizeCalculatorType,
   sanitizePortalImageData,
 } from "@/lib/portal-schema";
+import { normalizeMix } from "@/lib/question-balancer";
 
 export const dynamic = "force-dynamic";
 
@@ -399,7 +400,7 @@ export async function PATCH(
         }
       } else {
         for (const eid of examIds) {
-          const syncUid = crypto.randomUUID();
+          const syncUid = `collab:e${eid}:t${toId}`;
           await sql`
             INSERT INTO portal_exam_collaborators (
               school_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, updated_at, deleted_at
@@ -407,6 +408,7 @@ export async function PATCH(
               ${session.schoolId}::uuid, ${syncUid}, ${eid}, ${toId}, 'co_teacher', ${session.username}, NOW(), NULL
             )
             ON CONFLICT (school_id, exam_local_id, teacher_local_id) DO UPDATE SET
+              sync_uid = EXCLUDED.sync_uid,
               access_role = 'co_teacher',
               granted_by = EXCLUDED.granted_by,
               deleted_at = NULL,
@@ -534,10 +536,11 @@ export async function PATCH(
           INSERT INTO portal_exam_collaborators (
             school_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, updated_at, deleted_at
           ) VALUES (
-            ${session.schoolId}::uuid, ${crypto.randomUUID()}, ${examLocalId}, ${prevOwnerId},
+            ${session.schoolId}::uuid, ${`collab:e${examLocalId}:t${prevOwnerId}`}, ${examLocalId}, ${prevOwnerId},
             'co_teacher', ${session.username}, NOW(), NULL
           )
           ON CONFLICT (school_id, exam_local_id, teacher_local_id) DO UPDATE SET
+            sync_uid = EXCLUDED.sync_uid,
             access_role = 'co_teacher',
             granted_by = EXCLUDED.granted_by,
             deleted_at = NULL,
@@ -581,10 +584,11 @@ export async function PATCH(
         INSERT INTO portal_exam_collaborators (
           school_id, sync_uid, exam_local_id, teacher_local_id, access_role, granted_by, updated_at, deleted_at
         ) VALUES (
-          ${session.schoolId}::uuid, ${crypto.randomUUID()}, ${examLocalId}, ${teacherId},
+          ${session.schoolId}::uuid, ${`collab:e${examLocalId}:t${teacherId}`}, ${examLocalId}, ${teacherId},
           ${accessRole}, ${session.username}, NOW(), NULL
         )
         ON CONFLICT (school_id, exam_local_id, teacher_local_id) DO UPDATE SET
+          sync_uid = EXCLUDED.sync_uid,
           access_role = EXCLUDED.access_role,
           granted_by = EXCLUDED.granted_by,
           deleted_at = NULL,
@@ -893,12 +897,25 @@ export async function PATCH(
     ["balanced_auto", "custom_mix", "off"].includes(String(body.difficulty_balance_mode).trim().toLowerCase())
       ? String(body.difficulty_balance_mode).trim().toLowerCase()
       : null;
-  const diffEasy =
-    body.difficulty_mix_easy !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_easy)))) : null;
-  const diffMed =
-    body.difficulty_mix_medium !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_medium)))) : null;
-  const diffHard =
-    body.difficulty_mix_hard !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_hard)))) : null;
+  const hasAnyMix =
+    body.difficulty_mix_easy !== undefined ||
+    body.difficulty_mix_medium !== undefined ||
+    body.difficulty_mix_hard !== undefined;
+  let diffEasy: number | null = null;
+  let diffMed: number | null = null;
+  let diffHard: number | null = null;
+  if (hasAnyMix) {
+    const rawE = body.difficulty_mix_easy !== undefined ? Number(body.difficulty_mix_easy) : Number(check.exam.difficulty_mix_easy ?? 30);
+    const rawM = body.difficulty_mix_medium !== undefined ? Number(body.difficulty_mix_medium) : Number(check.exam.difficulty_mix_medium ?? 50);
+    const rawH = body.difficulty_mix_hard !== undefined ? Number(body.difficulty_mix_hard) : Number(check.exam.difficulty_mix_hard ?? 20);
+    if (!Number.isFinite(rawE) || !Number.isFinite(rawM) || !Number.isFinite(rawH)) {
+      return NextResponse.json({ ok: false, message: "Difficulty mix percentages must be valid numbers." }, { status: 400 });
+    }
+    const [ne, nm, nh] = normalizeMix(rawE, rawM, rawH);
+    diffEasy = ne;
+    diffMed = nm;
+    diffHard = nh;
+  }
 
   await sql`
     UPDATE portal_exams

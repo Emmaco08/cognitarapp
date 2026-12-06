@@ -910,7 +910,7 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
         raise ValueError("Provide student_id or student_name.")
 
     tid = int(target["id"])
-    exam_ids = [int(e["id"]) for e in _get_accessible_exams(conn, actor)]
+    exam_ids = [int(e["id"]) for e in _get_accessible_exams(conn, actor, min_role="co_teacher")]
     exam_id_set = set(exam_ids)
     rows = conn.execute(
         """
@@ -989,7 +989,7 @@ def _tool_student_performance(conn: sqlite3.Connection, actor: ActorContext, par
 
 def _tool_class_analytics(conn: sqlite3.Connection, actor: ActorContext, params: Dict[str, Any]) -> Dict[str, Any]:
     cls_filter = str(params.get("class_name") or "").strip().lower()
-    exams = _get_accessible_exams(conn, actor)
+    exams = _get_accessible_exams(conn, actor, min_role="co_teacher")
     by_class: Dict[str, Dict[str, Any]] = {}
     for e in exams:
         cname = str(e.get("class") or "Unassigned").strip() or "Unassigned"
@@ -1305,13 +1305,13 @@ def _exec_deactivate_or_reactivate_exam(
         eid = _require_int(up.get("exam_id"), "exam_id")
         prev_active = 1 if _parse_bool(up.get("prev_active"), False) else 0
         prev_deact = 1 if _parse_bool(up.get("prev_deactivated"), False) else 0
-        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid)
+        exam = _resolve_exam_for_actor(conn, actor, exam_id=eid, min_role="co_teacher")
         conn.execute("UPDATE exams SET active = ?, deactivated = ? WHERE id = ?", (prev_active, prev_deact, eid))
         _write_audit(conn, actor, f"Undid deactivate/reactivate on '{exam['name']}' (#{eid})")
         conn.commit()
         return {"ok": True, "message": f"Restored '{exam['name']}' to its previous status.", "refresh_hint": "exams"}
 
-    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"), min_role="co_teacher")
     eid = int(exam["id"])
     prev_active = int(exam.get("active") or 0)
     prev_deact = int(exam.get("deactivated") or 0)
@@ -1727,7 +1727,7 @@ def _exec_reject_pending_student(conn: sqlite3.Connection, actor: ActorContext, 
 
 
 def _exec_reset_student_attempt(conn: sqlite3.Connection, actor: ActorContext, p: Dict[str, Any]) -> Dict[str, Any]:
-    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"))
+    exam = _resolve_exam_for_actor(conn, actor, p.get("exam_id"), p.get("exam_name"), min_role="co_teacher")
     eid = int(exam["id"])
     sid = p.get("student_id")
     if not sid and p.get("student_name"):
@@ -2104,7 +2104,7 @@ def build_actor_profile(conn: sqlite3.Connection, actor: ActorContext) -> Dict[s
 
 def _tool_compare_classes(conn: sqlite3.Connection, actor: ActorContext) -> Dict[str, Any]:
     """Compare average score, pass rate, and attempts across accessible classes."""
-    exams = _get_accessible_exams(conn, actor)
+    exams = _get_accessible_exams(conn, actor, min_role="co_teacher")
     by_class: Dict[str, Dict[str, Any]] = {}
     for e in exams:
         cls = str(e.get("class") or "Unassigned").strip() or "Unassigned"

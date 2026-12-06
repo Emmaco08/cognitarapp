@@ -1278,7 +1278,7 @@ CE_TEACHER_READ_TOOL_TIERS: Dict[str, Tuple[str, bool]] = {
     "get_ce_exam_summary": ("questions_only", False),
     "get_ce_questions": ("questions_only", False),
     "list_ce_candidates": ("exam_manager", False),
-    "simulate_ce_admissions": ("exam_manager", False),
+    "simulate_ce_admissions": ("full_access", False),
     "get_ce_settings": ("full_access", True),
 }
 
@@ -1299,7 +1299,7 @@ CE_TEACHER_WRITE_ACTION_TIERS: Dict[str, Tuple[str, bool]] = {
     "approve_ce_candidates": ("full_access", False),
     "reject_ce_candidates": ("full_access", False),
     "reset_ce_attempt": ("full_access", False),
-    "delete_ce_exam": ("full_access", False),
+    "delete_ce_exam": ("full_access", True),
     "create_ce_exam": ("full_access", True),
     "update_ce_settings": ("full_access", True),
 }
@@ -1327,7 +1327,8 @@ def ce_grants_allow_tool(
         rank = _CE_TIER_RANK.get(lvl, 0)
         if rank < needed_rank:
             continue
-        is_global = g.get("ce_exam_id") is None
+        scoped_exam_id = g.get("ce_exam_id") if "ce_exam_id" in g else g.get("ce_exam_local_id")
+        is_global = scoped_exam_id is None
         if require_global and not is_global:
             continue
         return True

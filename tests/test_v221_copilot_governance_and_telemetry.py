@@ -648,3 +648,117 @@ def test_typescript_schema_and_slash_command_parity():
         assert "\u2014" not in kb and "\u2013" not in kb
     assert "Usage Insights" in build_app_knowledge_block("admin", "offline")
     assert "Subject Catalog" in build_app_knowledge_block("admin", "offline")
+
+
+def test_hardening_copilot_ce_tiers_undo_and_editor_restrictions(tmp_path: Path):
+    conn = _make_v221_db(tmp_path)
+    admin = ActorContext(role="admin", user_id=1, username="principal", display_name="Principal")
+    ada = ActorContext(role="teacher", user_id=10, username="t_ada", display_name="Ada Lovelace")
+    ben = ActorContext(role="teacher", user_id=11, username="t_ben", display_name="Ben Okafor")
+    chidi = ActorContext(role="teacher", user_id=12, username="t_chidi", display_name="Chidi Eze")
+
+    # Add a CE attempt on exam 302 for cross-exam spoofing tests
+    conn.execute(
+        "INSERT INTO ce_students (id, username, password, full_name, exam_id) VALUES (702, 'ce_tola', 'hash', 'Tola Bello', 302)"
+    )
+    conn.execute(
+        "INSERT INTO ce_attempts (id, student_id, exam_id, score, total, percentage, passed, status, completed_at) "
+        "VALUES (802, 702, 302, 7, 10, 70.0, 1, 'pending', CURRENT_TIMESTAMP)"
+    )
+    conn.commit()
+
+    # 1. questions_only teacher (Ada on CE 301) blocked from add_ce_section, auto-section creation, list_ce_candidates, simulate_ce_admissions
+    execute_write_action(conn, admin, "grant_ce_teacher_access", {"teacher_id": 10, "ce_exam_id": 301, "permission_level": "questions_only"})
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(conn, ada, "add_ce_section", {"ce_exam_id": 301, "section_name": "New Sec"})
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(
+            conn,
+            ada,
+            "insert_ce_questions",
+            {
+                "ce_exam_id": 301,
+                "section_name": "AutoCreated Unauthorized Section",
+                "questions": [{"question": "Q?", "option1": "A", "option2": "B", "option3": "C", "option4": "D", "answer": "A"}],
+            },
+        )
+    with pytest.raises(CopilotForbiddenError):
+        run_read_tool(conn, ada, "list_ce_candidates", {"ce_exam_id": 301})
+    with pytest.raises(CopilotForbiddenError):
+        run_read_tool(conn, ada, "simulate_ce_admissions", {"ce_exam_id": 301, "cutoff": 60})
+
+    # 2. exam_manager teacher (Ben on CE 301) blocked from simulate_ce_admissions, approve_ce_candidates, reject_ce_candidates
+    execute_write_action(conn, admin, "grant_ce_teacher_access", {"teacher_id": 11, "ce_exam_id": 301, "permission_level": "exam_manager"})
+    with pytest.raises(CopilotForbiddenError):
+        run_read_tool(conn, ben, "simulate_ce_admissions", {"ce_exam_id": 301, "cutoff": 60})
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(conn, ben, "approve_ce_candidates", {"ce_exam_id": 301, "attempt_ids": [801]})
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(conn, ben, "reject_ce_candidates", {"ce_exam_id": 301, "attempt_ids": [801]})
+
+    # 3. Single-exam full_access teacher (Chidi on CE 301):
+    execute_write_action(conn, admin, "grant_ce_teacher_access", {"teacher_id": 12, "ce_exam_id": 301, "permission_level": "full_access"})
+    # Blocked from create_ce_exam, delete_ce_exam, and cross-exam reset_ce_attempt even when spoofing ce_exam_id=301 with attempt_id=802 (from exam 302!)
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(conn, chidi, "create_ce_exam", {"name": "Blocked", "target_class": "JSS 1"})
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(conn, chidi, "delete_ce_exam", {"ce_exam_id": 301})
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(conn, chidi, "reset_ce_attempt", {"ce_exam_id": 301, "attempt_id": 802})
+    with pytest.raises(CopilotForbiddenError):
+        execute_write_action(conn, chidi, "approve_ce_candidates", {"ce_exam_id": 301, "attempt_ids": [802]})
+
+    # Single-exam full_access teacher CAN rename_ce_section, register_ce_candidate, approve_ce_candidates AND UNDO each cleanly!
+    ren = execute_write_action(conn, chidi, "rename_ce_section", {"section_id": 401, "new_name": "Mathematics Core"})
+    assert ren["ok"] is True
+    ren_undo = execute_write_action(conn, chidi, "rename_ce_section", {}, undo=True, undo_payload=ren["undo_payload"])
+    assert ren_undo["ok"] is True
+    assert conn.execute("SELECT section_name FROM ce_sections WHERE id = 401").fetchone()[0] == "Mathematics"
+
+    reg = execute_write_action(
+        conn,
+        chidi,
+        "register_ce_candidate",
+        {"ce_exam_id": 301, "full_name": "Yemi Salami", "username": "ce_yemi"},
+    )
+    assert reg["ok"] is True
+    reg_undo = execute_write_action(conn, chidi, "register_ce_candidate", {}, undo=True, undo_payload=reg["undo_payload"])
+    assert reg_undo["ok"] is True
+    assert conn.execute("SELECT 1 FROM ce_students WHERE username = 'ce_yemi'").fetchone() is None
+
+    app_res = execute_write_action(conn, chidi, "approve_ce_candidates", {"ce_exam_id": 301, "attempt_ids": [801]})
+    assert app_res["ok"] is True
+    app_undo = execute_write_action(conn, chidi, "approve_ce_candidates", {}, undo=True, undo_payload=app_res["undo_payload"])
+    assert app_undo["ok"] is True
+    assert conn.execute("SELECT status FROM ce_attempts WHERE id = 801").fetchone()[0] == "pending"
+
+    # 4. Editor collaborator (Chidi on regular Exam 100) blocked on co_teacher/analytics/live-reset/warning-clear Copilot tools
+    execute_write_action(conn, admin, "manage_exam_collaborators", {"operation": "add", "exam_id": 100, "teacher_id": 12, "access_role": "editor"})
+    for blocked_write, args in (
+        ("reset_student_attempt", {"attempt_id": 600}),
+        ("deactivate_exam", {"exam_id": 100}),
+        ("clear_warning_logs", {"exam_id": 100}),
+    ):
+        with pytest.raises(CopilotForbiddenError):
+            execute_write_action(conn, chidi, blocked_write, args)
+
+    for blocked_read, args in (
+        ("get_student_exam_script", {"exam_id": 100, "student_id": 500}),
+        ("get_exam_item_doctor", {"exam_id": 100}),
+    ):
+        with pytest.raises(CopilotForbiddenError):
+            run_read_tool(conn, chidi, blocked_read, args)
+
+    # Analytics read tools scoped to co_teacher+ must exclude Exam 100 from editor Chidi
+    stu_perf = run_read_tool(conn, chidi, "get_student_performance", {"student_id": 500})
+    assert all(int(r.get("exam_id", 0)) != 100 for r in stu_perf.get("attempts", stu_perf.get("history", [])))
+    cls_ana = run_read_tool(conn, chidi, "get_class_analytics", {"class_name": "SS 1"})
+    assert int(cls_ana.get("total_attempts", 0)) == 0
+    cmp_cls = run_read_tool(conn, chidi, "compare_classes", {})
+    ss1_cmp = [c for c in cmp_cls.get("classes", []) if c.get("class") == "SS 1"]
+    assert all(int(c.get("attempts", 0)) == 0 for c in ss1_cmp)
+    at_risk = run_read_tool(conn, chidi, "get_at_risk_students", {"class_name": "SS 1"})
+    assert all(int(s.get("student_id", 0)) != 500 for s in at_risk.get("students", []))
+    prog = run_read_tool(conn, chidi, "get_student_progression", {"student_id": 500})
+    assert all(int(r.get("exam_id", 0)) != 100 for r in prog.get("history", prog.get("attempts", [])))
+

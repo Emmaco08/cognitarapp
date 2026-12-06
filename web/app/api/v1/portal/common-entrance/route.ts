@@ -16,6 +16,7 @@ import {
 } from "@/lib/portal-schema";
 import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
+import { normalizeMix } from "@/lib/question-balancer";
 
 export const dynamic = "force-dynamic";
 
@@ -258,7 +259,7 @@ export async function GET(req: NextRequest) {
         online_synced_at: sc.online_synced_at || null,
       },
       classes,
-      settings: ceSetRows[0] ? { ...defaultSettings, ...ceSetRows[0] } : defaultSettings,
+      settings: isGlobalFull ? (ceSetRows[0] ? { ...defaultSettings, ...ceSetRows[0] } : defaultSettings) : null,
       exams: ceExamRows,
       selected_exam_id: selectedExamId,
       sections,
@@ -335,6 +336,7 @@ export async function POST(req: NextRequest) {
         `;
         if (!tRows.length) return NextResponse.json({ ok: false, message: "Teacher not found." }, { status: 404 });
 
+        const deterministicUid = `ceperm:t${teacherId}:e${ceExamId !== null ? ceExamId : "all"}`;
         const existing = ceExamId === null
           ? await sql`
               SELECT sync_uid FROM portal_ce_teacher_permissions
@@ -365,9 +367,14 @@ export async function POST(req: NextRequest) {
             INSERT INTO portal_ce_teacher_permissions (
               school_id, sync_uid, teacher_local_id, ce_exam_local_id, permission_level, granted_by, updated_at, deleted_at
             ) VALUES (
-              ${session.schoolId}::uuid, ${crypto.randomUUID()}, ${teacherId}, ${ceExamId},
+              ${session.schoolId}::uuid, ${deterministicUid}, ${teacherId}, ${ceExamId},
               ${permLevel}, ${session.username}, NOW(), NULL
             )
+            ON CONFLICT (school_id, sync_uid) DO UPDATE SET
+              permission_level = EXCLUDED.permission_level,
+              granted_by = EXCLUDED.granted_by,
+              deleted_at = NULL,
+              updated_at = NOW()
           `;
         }
         await logPortalAudit({
@@ -476,12 +483,25 @@ export async function POST(req: NextRequest) {
         ["balanced_auto", "custom_mix", "off"].includes(String(body.difficulty_balance_mode).trim().toLowerCase())
           ? String(body.difficulty_balance_mode).trim().toLowerCase()
           : null;
-      const diffEasy =
-        body.difficulty_mix_easy !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_easy)))) : null;
-      const diffMed =
-        body.difficulty_mix_medium !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_medium)))) : null;
-      const diffHard =
-        body.difficulty_mix_hard !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.difficulty_mix_hard)))) : null;
+      const hasAnyMix =
+        body.difficulty_mix_easy !== undefined ||
+        body.difficulty_mix_medium !== undefined ||
+        body.difficulty_mix_hard !== undefined;
+      let diffEasy: number | null = null;
+      let diffMed: number | null = null;
+      let diffHard: number | null = null;
+      if (hasAnyMix) {
+        const rawE = body.difficulty_mix_easy !== undefined ? Number(body.difficulty_mix_easy) : 30;
+        const rawM = body.difficulty_mix_medium !== undefined ? Number(body.difficulty_mix_medium) : 50;
+        const rawH = body.difficulty_mix_hard !== undefined ? Number(body.difficulty_mix_hard) : 20;
+        if (!Number.isFinite(rawE) || !Number.isFinite(rawM) || !Number.isFinite(rawH)) {
+          return NextResponse.json({ ok: false, message: "Difficulty mix percentages must be valid numbers." }, { status: 400 });
+        }
+        const [ne, nm, nh] = normalizeMix(rawE, rawM, rawH);
+        diffEasy = ne;
+        diffMed = nm;
+        diffHard = nh;
+      }
 
       await sql`
         UPDATE portal_ce_exams
@@ -501,7 +521,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "delete_exam") {
       const examId = Number(body.exam_local_id);
-      const denied = await enforceCe("full_access", examId);
+      const denied = await enforceCe("full_access", examId, true);
       if (denied) return denied;
       const cntRows = await sql`
         SELECT COUNT(*)::int AS cnt FROM portal_ce_attempts

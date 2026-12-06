@@ -195,7 +195,7 @@ export async function POST(req: NextRequest) {
     const maxRows = await sql`
       SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
       FROM portal_students
-      WHERE school_id = ${session.schoolId}::uuid
+      WHERE school_id = ${session.schoolId}::uuid AND local_id < 900000
     `;
     const nextLocalId = Number(maxRows[0]?.max_id || 100000) + 1;
     const status = mode === "direct_approve" ? "approved" : "pending";

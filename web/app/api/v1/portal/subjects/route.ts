@@ -133,7 +133,18 @@ export async function POST(req: NextRequest) {
   `;
   const nextId = Number(maxRows[0]?.max_id || 500000) + 1;
   const nextOrder = Number(maxRows[0]?.max_ord || 0) + 1;
-  const uid = slugSubjectUid(name);
+  const baseUid = slugSubjectUid(name);
+  const uidConflict = await sql`
+    SELECT local_id, name, deleted_at FROM portal_subjects
+    WHERE school_id = ${session.schoolId}::uuid AND sync_uid = ${baseUid}
+    LIMIT 1
+  `;
+  const uid =
+    uidConflict.length &&
+    uidConflict[0].deleted_at === null &&
+    String(uidConflict[0].name || "").trim().toLowerCase() !== name.toLowerCase()
+      ? `${baseUid}-${nextId}`
+      : baseUid;
 
   await sql`
     INSERT INTO portal_subjects (
@@ -180,6 +191,17 @@ export async function PATCH(req: NextRequest) {
   const oldName = String(cur.name);
   const newName = body.name !== undefined ? String(body.name || "").replace(/\s+/g, " ").trim().slice(0, 80) : oldName;
   if (!newName) return NextResponse.json({ ok: false, message: "Subject name cannot be empty." }, { status: 400 });
+  const dupRows = await sql`
+    SELECT local_id FROM portal_subjects
+    WHERE school_id = ${session.schoolId}::uuid
+      AND local_id <> ${localId}
+      AND deleted_at IS NULL
+      AND LOWER(TRIM(name)) = LOWER(${newName})
+    LIMIT 1
+  `;
+  if (dupRows.length) {
+    return NextResponse.json({ ok: false, message: `Another subject named "${newName}" already exists.` }, { status: 409 });
+  }
   const newCode = body.code !== undefined ? normalizeSubjectCode(body.code, newName) : String(cur.code || "");
   const newDept = body.department !== undefined ? normalizeDepartment(body.department) : String(cur.department || "General");
   const newActive = body.active !== undefined ? Boolean(body.active) : Boolean(cur.active);
