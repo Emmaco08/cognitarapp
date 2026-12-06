@@ -666,6 +666,8 @@ def restore_database_with_vault_preservation(
                 prev_code_cols=prev_code_cols,
                 preserve_current_admin=preserve_current_admin,
             )
+            from cognitara.database.initialization import init_v221_governance_telemetry_schema
+            init_v221_governance_telemetry_schema(st_conn)
             st_conn.commit()
             st_conn.execute("PRAGMA foreign_keys = ON")
             st_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")

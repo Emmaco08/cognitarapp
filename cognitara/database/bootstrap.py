@@ -522,6 +522,7 @@ def ensure_core_database_initialized(
             init_exam_management_tables,
             init_license_tables,
             init_phase4_6_schema,
+            init_v221_governance_telemetry_schema,
         )
 
         ensure_deadline_columns(conn)
@@ -531,6 +532,7 @@ def ensure_core_database_initialized(
         init_exam_management_tables(conn)
         init_phase4_6_schema(conn)
         init_license_tables(conn)
+        init_v221_governance_telemetry_schema(conn)
         from cognitara.services.copilot_history import ensure_copilot_history_tables
         ensure_copilot_history_tables(conn)
 

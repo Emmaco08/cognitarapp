@@ -799,3 +799,90 @@ CREATE INDEX IF NOT EXISTS idx_error_reports_created ON error_reports(created_at
 ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS image_data TEXT NOT NULL DEFAULT '';
 ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS group_image_data TEXT NOT NULL DEFAULT '';
 ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS specialisations_by_class_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- 30. v2.21.0: CE Teacher Delegation, Teacher Student Registration Policy, Balanced Difficulty, Exam Handover, Subject Catalog & Usage Telemetry
+CREATE TABLE IF NOT EXISTS portal_ce_teacher_permissions (
+    id BIGSERIAL PRIMARY KEY,
+    school_id UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+    local_id INTEGER,
+    sync_uid TEXT NOT NULL,
+    teacher_local_id INTEGER NOT NULL,
+    permission_level TEXT NOT NULL CHECK (permission_level IN ('questions_only', 'exam_manager', 'full_access')),
+    ce_exam_local_id INTEGER DEFAULT NULL,
+    granted_by TEXT NOT NULL DEFAULT 'Admin',
+    deleted_at TIMESTAMPTZ DEFAULT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (school_id, sync_uid)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_ce_teacher_perm_scope ON portal_ce_teacher_permissions(school_id, teacher_local_id, COALESCE(ce_exam_local_id, 0));
+CREATE INDEX IF NOT EXISTS idx_portal_ce_teacher_perm_active ON portal_ce_teacher_permissions(school_id, teacher_local_id, deleted_at);
+
+CREATE TABLE IF NOT EXISTS portal_exam_collaborators (
+    id BIGSERIAL PRIMARY KEY,
+    school_id UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+    local_id INTEGER,
+    sync_uid TEXT NOT NULL,
+    exam_local_id INTEGER NOT NULL,
+    teacher_local_id INTEGER NOT NULL,
+    access_role TEXT NOT NULL DEFAULT 'co_teacher' CHECK (access_role IN ('co_teacher', 'editor')),
+    granted_by TEXT NOT NULL DEFAULT 'Admin',
+    deleted_at TIMESTAMPTZ DEFAULT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (school_id, sync_uid),
+    UNIQUE (school_id, exam_local_id, teacher_local_id)
+);
+CREATE INDEX IF NOT EXISTS idx_portal_exam_collab_teacher ON portal_exam_collaborators(school_id, teacher_local_id, deleted_at);
+
+CREATE TABLE IF NOT EXISTS portal_subjects (
+    id BIGSERIAL PRIMARY KEY,
+    school_id UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+    local_id INTEGER NOT NULL,
+    sync_uid TEXT NOT NULL,
+    name TEXT NOT NULL,
+    code TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT 'General',
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    display_order INTEGER NOT NULL DEFAULT 0,
+    deleted_at TIMESTAMPTZ DEFAULT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (school_id, sync_uid),
+    UNIQUE (school_id, local_id)
+);
+CREATE INDEX IF NOT EXISTS idx_portal_subjects_active ON portal_subjects(school_id, deleted_at, active, name);
+
+CREATE TABLE IF NOT EXISTS portal_usage_feature_daily (
+    school_id UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+    day_bucket DATE NOT NULL,
+    feature_key TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'system',
+    surface TEXT NOT NULL DEFAULT 'online',
+    source_instance_id TEXT NOT NULL DEFAULT 'portal',
+    device_class TEXT NOT NULL DEFAULT 'desktop',
+    hit_count INTEGER NOT NULL DEFAULT 0,
+    error_count INTEGER NOT NULL DEFAULT 0,
+    total_duration_ms BIGINT NOT NULL DEFAULT 0,
+    unique_actors_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    hourly_hits_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (school_id, day_bucket, feature_key, role, surface, source_instance_id, device_class)
+);
+CREATE INDEX IF NOT EXISTS idx_portal_usage_school_day ON portal_usage_feature_daily(school_id, day_bucket DESC, feature_key);
+CREATE INDEX IF NOT EXISTS idx_portal_usage_hq_day ON portal_usage_feature_daily(day_bucket DESC, feature_key, school_id);
+
+ALTER TABLE portal_school_settings ADD COLUMN IF NOT EXISTS teacher_student_registration_mode TEXT NOT NULL DEFAULT 'disabled';
+ALTER TABLE portal_school_settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE portal_students ADD COLUMN IF NOT EXISTS registered_by_role TEXT NOT NULL DEFAULT 'admin';
+ALTER TABLE portal_students ADD COLUMN IF NOT EXISTS registered_by_teacher_id INTEGER DEFAULT NULL;
+ALTER TABLE portal_students ADD COLUMN IF NOT EXISTS registered_by_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE portal_students ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS difficulty TEXT NOT NULL DEFAULT 'medium';
+ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS difficulty_balance_mode TEXT NOT NULL DEFAULT 'balanced_auto';
+ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS difficulty_mix_easy INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS difficulty_mix_medium INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS difficulty_mix_hard INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS subject_local_id INTEGER DEFAULT NULL;
+

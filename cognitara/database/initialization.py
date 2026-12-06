@@ -563,3 +563,268 @@ def init_license_tables(conn):
         logger.error(f"Error in init_license_tables: {e}")
 
 
+def _slug_subject_uid(name: str) -> str:
+    import re
+    cleaned = re.sub(r"[^a-z0-9]+", "-", str(name or "").strip().lower()).strip("-")
+    return f"subj:{cleaned or 'general'}"
+
+
+def _default_subject_code(name: str) -> str:
+    import re
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", str(name or "").strip()) if w]
+    if not words:
+        return "GEN"
+    if len(words) == 1:
+        return words[0][:3].upper()
+    return "".join(w[0] for w in words[:4]).upper()
+
+
+def _infer_subject_department(name: str) -> str:
+    low = str(name or "").strip().lower()
+    if any(k in low for k in ("math", "physic", "chem", "bio", "science", "computer", "ict", "tech", "data", "agri")):
+        return "STEM"
+    if any(k in low for k in ("english", "french", "yoruba", "igbo", "hausa", "arabic", "literature", "language")):
+        return "Languages"
+    if any(k in low for k in ("econ", "account", "commerce", "business", "marketing", "book keeping")):
+        return "Commercial"
+    if any(k in low for k in ("gov", "hist", "civic", "social", "geo", "crs", "irs", "christian", "islamic", "relig")):
+        return "Humanities"
+    if any(k in low for k in ("art", "music", "home econ", "catering", "garment", "wood", "metal", "craft", "dye")):
+        return "Vocational"
+    return "General"
+
+
+def backfill_school_subjects(conn):
+    """
+    Idempotently imports distinct non-empty exams.subject_tag values into subjects,
+    seeds 'General' if subjects is empty, and backfills exams.subject_id.
+    """
+    cur = conn.cursor()
+    existing_rows = cur.execute(
+        "SELECT id, name, sync_uid FROM subjects WHERE deleted_at IS NULL"
+    ).fetchall()
+    by_lower = {}
+    used_uids = set()
+    for row in existing_rows:
+        rid = int(row[0])
+        rname = str(row[1] or "").strip()
+        ruid = str(row[2] or "").strip()
+        if rname:
+            by_lower[rname.lower()] = (rid, rname)
+        if ruid:
+            used_uids.add(ruid)
+
+    # Collect existing exam subject tags
+    exam_tags = []
+    try:
+        rows = cur.execute(
+            "SELECT DISTINCT TRIM(subject_tag) FROM exams WHERE subject_tag IS NOT NULL AND TRIM(subject_tag) != ''"
+        ).fetchall()
+        exam_tags = [str(r[0]).strip() for r in rows if r and str(r[0] or "").strip()]
+    except Exception:
+        exam_tags = []
+
+    if not by_lower and not exam_tags:
+        exam_tags = ["General"]
+    elif "general" not in by_lower:
+        # Always ensure General exists as a safe fallback for unmapped imports
+        exam_tags = ["General"] + [t for t in exam_tags if t.lower() != "general"]
+
+    next_order = len(by_lower) + 1
+    for raw_tag in exam_tags:
+        clean_name = " ".join(raw_tag.split())
+        low = clean_name.lower()
+        if low in by_lower:
+            continue
+        base_uid = _slug_subject_uid(clean_name)
+        uid = base_uid
+        suffix = 2
+        while uid in used_uids or cur.execute("SELECT 1 FROM subjects WHERE sync_uid = ?", (uid,)).fetchone():
+            uid = f"{base_uid}-{suffix}"
+            suffix += 1
+        code = _default_subject_code(clean_name)
+        dept = _infer_subject_department(clean_name)
+        cur.execute(
+            """
+            INSERT INTO subjects (sync_uid, name, code, department, active, display_order, deleted_at, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 1, ?, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            """,
+            (uid, clean_name, code, dept, next_order),
+        )
+        new_id = int(cur.lastrowid)
+        by_lower[low] = (new_id, clean_name)
+        used_uids.add(uid)
+        next_order += 1
+
+    # Backfill exams.subject_id where missing
+    try:
+        unlinked = cur.execute(
+            "SELECT id, subject_tag FROM exams WHERE subject_id IS NULL"
+        ).fetchall()
+        for ex_id, ex_tag in unlinked:
+            key = " ".join(str(ex_tag or "General").split()).lower() or "general"
+            match = by_lower.get(key) or by_lower.get("general")
+            if match:
+                cur.execute(
+                    "UPDATE exams SET subject_id = ? WHERE id = ?",
+                    (match[0], int(ex_id)),
+                )
+    except Exception as exc:
+        logger.debug("Subject backfill exam linking note: %s", exc)
+
+
+def init_v221_governance_telemetry_schema(conn):
+    """
+    Idempotent v2.21.0 schema migrations:
+    - ce_teacher_permissions (tiered Common Entrance delegation with sync_uid + deleted_at)
+    - exam_collaborators (co-teacher & editor delegation with sync_uid + deleted_at)
+    - subjects (Admin course/subject catalog with sync_uid + deleted_at)
+    - usage_feature_daily (privacy-safe daily feature rollups with source_instance_id)
+    - Columns on school_settings, pending_registrations, students, questions, ce_questions, exams, ce_exams
+    """
+    try:
+        cur = conn.cursor()
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS ce_teacher_permissions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sync_uid TEXT NOT NULL UNIQUE,
+                teacher_id INTEGER NOT NULL,
+                permission_level TEXT NOT NULL CHECK (permission_level IN ('questions_only', 'exam_manager', 'full_access')),
+                ce_exam_id INTEGER DEFAULT NULL,
+                granted_by TEXT DEFAULT 'Admin',
+                deleted_at DATETIME DEFAULT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE
+            );
+        """)
+        cur.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_ce_teacher_perm_unique
+            ON ce_teacher_permissions (teacher_id, COALESCE(ce_exam_id, 0));
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_ce_teacher_perm_active
+            ON ce_teacher_permissions (teacher_id, deleted_at);
+        """)
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS exam_collaborators (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sync_uid TEXT NOT NULL UNIQUE,
+                exam_id INTEGER NOT NULL,
+                teacher_id INTEGER NOT NULL,
+                access_role TEXT NOT NULL DEFAULT 'co_teacher' CHECK (access_role IN ('co_teacher', 'editor')),
+                granted_by TEXT DEFAULT 'Admin',
+                deleted_at DATETIME DEFAULT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+                FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+                UNIQUE (exam_id, teacher_id)
+            );
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_exam_collab_teacher
+            ON exam_collaborators (teacher_id, deleted_at);
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_exam_collab_exam
+            ON exam_collaborators (exam_id, deleted_at);
+        """)
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS subjects (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sync_uid TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                code TEXT DEFAULT '',
+                department TEXT DEFAULT 'General',
+                active INTEGER NOT NULL DEFAULT 1,
+                display_order INTEGER NOT NULL DEFAULT 0,
+                deleted_at DATETIME DEFAULT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_subjects_active_name
+            ON subjects (deleted_at, active, name);
+        """)
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS usage_feature_daily (
+                day_bucket TEXT NOT NULL,
+                feature_key TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'system',
+                surface TEXT NOT NULL DEFAULT 'offline',
+                source_instance_id TEXT NOT NULL DEFAULT 'local',
+                device_class TEXT NOT NULL DEFAULT 'desktop',
+                hit_count INTEGER NOT NULL DEFAULT 0,
+                error_count INTEGER NOT NULL DEFAULT 0,
+                total_duration_ms INTEGER NOT NULL DEFAULT 0,
+                unique_actors_json TEXT NOT NULL DEFAULT '[]',
+                hourly_hits_json TEXT NOT NULL DEFAULT '{}',
+                last_used_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (day_bucket, feature_key, role, surface, source_instance_id, device_class)
+            );
+        """)
+        cur.execute("""
+            CREATE INDEX IF NOT EXISTS idx_usage_feature_day
+            ON usage_feature_daily (day_bucket DESC, feature_key);
+        """)
+
+        def _ensure_cols(table_name: str, specs):
+            try:
+                existing = {c[1] for c in cur.execute(f"PRAGMA table_info({table_name})").fetchall()}
+            except Exception:
+                return
+            if not existing:
+                return
+            for col_name, col_def in specs:
+                if col_name not in existing:
+                    cur.execute(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def};")
+
+        _ensure_cols("school_settings", [
+            ("teacher_student_registration_mode", "TEXT NOT NULL DEFAULT 'disabled'"),
+            ("updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP"),
+        ])
+        _ensure_cols("pending_registrations", [
+            ("registered_by_role", "TEXT DEFAULT 'self'"),
+            ("registered_by_teacher_id", "INTEGER DEFAULT NULL"),
+            ("registered_by_name", "TEXT DEFAULT ''"),
+            ("updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP"),
+        ])
+        _ensure_cols("students", [
+            ("registered_by_role", "TEXT DEFAULT 'admin'"),
+            ("registered_by_teacher_id", "INTEGER DEFAULT NULL"),
+            ("registered_by_name", "TEXT DEFAULT ''"),
+            ("updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP"),
+        ])
+        _ensure_cols("questions", [
+            ("difficulty", "TEXT NOT NULL DEFAULT 'medium'"),
+        ])
+        _ensure_cols("ce_questions", [
+            ("difficulty", "TEXT NOT NULL DEFAULT 'medium'"),
+        ])
+        _ensure_cols("exams", [
+            ("difficulty_balance_mode", "TEXT NOT NULL DEFAULT 'balanced_auto'"),
+            ("difficulty_mix_easy", "INTEGER NOT NULL DEFAULT 30"),
+            ("difficulty_mix_medium", "INTEGER NOT NULL DEFAULT 50"),
+            ("difficulty_mix_hard", "INTEGER NOT NULL DEFAULT 20"),
+            ("subject_id", "INTEGER DEFAULT NULL"),
+        ])
+        _ensure_cols("ce_exams", [
+            ("difficulty_balance_mode", "TEXT NOT NULL DEFAULT 'balanced_auto'"),
+            ("difficulty_mix_easy", "INTEGER NOT NULL DEFAULT 30"),
+            ("difficulty_mix_medium", "INTEGER NOT NULL DEFAULT 50"),
+            ("difficulty_mix_hard", "INTEGER NOT NULL DEFAULT 20"),
+        ])
+
+        backfill_school_subjects(conn)
+        conn.commit()
+    except Exception as e:
+        logger.error(f"Error in init_v221_governance_telemetry_schema: {e}")
+
+
+
