@@ -826,7 +826,11 @@
                         <span class="q-num-badge">{{ loop.index }}</span>
                         <span class="q-num-label">Question {{ loop.index }}</span>
                     </span>
-                    {% if q.mandatory %}<span class="mandatory-badge"><i class="fas fa-star"></i> Mandatory</span>{% endif %}
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                        {% set q_diff = (q.difficulty if 'difficulty' in q.keys() and q.difficulty else 'medium')|lower %}
+                        <span class="ct-diff-pill" style="font-size:11px;font-weight:600;letter-spacing:0.03em;text-transform:uppercase;padding:3px 9px;border-radius:999px;border:1px solid var(--ct-border, #d4d4d8);background:{% if q_diff == 'hard' %}var(--ct-ink, #111){% elif q_diff == 'easy' %}transparent{% else %}var(--ct-surface-2, #f4f4f5){% endif %};color:{% if q_diff == 'hard' %}var(--ct-bg, #fff){% else %}var(--ct-ink-2, #3f3f46){% endif %};">{{ q_diff }}</span>
+                        {% if q.mandatory %}<span class="mandatory-badge"><i class="fas fa-star"></i> Mandatory</span>{% endif %}
+                    </div>
                 </div>
                 <div class="q-display">{{ q.question | sanitize | safe }}</div>
                 {% if q.image %}<img src="/static/images/{{ q.image }}" class="q-image" alt="Question diagram">{% endif %}

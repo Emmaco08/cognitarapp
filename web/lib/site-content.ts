@@ -15,6 +15,29 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "v2.21.0",
+    date: "December 6, 2026",
+    title: "School Governance Suite, Fair Difficulty Engine & Automatic Usage Intelligence",
+    summary:
+      "CogniTara Studio v2.21.0 ships six major school governance, assessment fairness, and operational intelligence upgrades across Offline Desktop Studio, the Online Cloud Portal, Bidirectional Sync, Developer HQ, and both Admin and Teacher Copilots: tiered Common Entrance teacher delegation, 3-mode teacher student enrollment policy, teacher-only balanced question difficulty delivery, exam ownership handover and co-teacher access, an official school course and subject catalog, and automatic privacy-safe feature usage insights.",
+    newItems: [
+      "Common Entrance Teacher Delegation & Tiered Permissions: Administrators can delegate individual or all Common Entrance exams to teachers with three permission tiers (Questions Only, Exam Manager, or Full Access), unlocking a dedicated Teacher Common Entrance workspace and tier-gated Copilot tools while keeping single-exam grants strictly isolated.",
+      "Admin-Controlled 3-Mode Teacher Student Registration Policy: Administrators can configure whether teachers cannot register students (Admin Only), submit students into Pending Approvals for review, or directly enroll students into their assigned classes with full provenance badges and case-insensitive duplicate protection.",
+      "Balanced Question Difficulty Engine (Teacher-Only): Tag regular and Common Entrance questions as Easy, Medium, or Hard and let CogniTara automatically deliver an equitable stratified difficulty mix to every student (preserving atomic comprehension passages and warm-up pacing) while keeping difficulty tags completely hidden from students.",
+      "Exam Ownership Transfer & Co-Teacher Handover: Administrators can transfer a single exam or an entire departing teacher's portfolio to a successor in one click, or assign Co-Teachers and Question Editors with strict role boundaries.",
+      "Admin-Managed Course & Subject Catalog Registry: Register official school subjects with short codes and departments (or seed 24 standard subjects in one click), enforce catalog picks during exam authoring, and propagate renames or duplicate merges cleanly across existing exams.",
+      "Automatic Feature Usage Intelligence: Zero-survey, privacy-safe passive daily rollups across 34 canonical features show School Administrators and Developer HQ which capabilities are heavily adopted, which tools remain unused, peak usage hours, surface and device mix, and actionable recommendations.",
+    ],
+    improvedItems: [
+      "Full Admin & Teacher Copilot Parity with 30-Minute HMAC Undo: Operate Common Entrance staff delegation (/ce-staff), Subject Catalog management (/subjects), Exam Handover (/handover), Usage Insights (/usage-insights), Teacher Student Registration, and Exam Difficulty Audits directly in Copilot.",
+      "Bidirectional v2.21 Cloud Sync: Subjects catalog (with rename propagation), Common Entrance teacher grants, exam collaborators (with LWW revocation tombstones), school enrollment policy, pending teacher-submitted students, question difficulties, exam ownership transfers, and surface telemetry now sync cleanly between Desktop Studio and Cloud Portal.",
+    ],
+    fixedItems: [
+      "Preserved Python runtime ABI (py311-v2) so existing CogniTara Studio installations receive v2.21.0 as a fast lightweight native delta update.",
+      "Hardened unassigned legacy exams (teacher_id IS NULL) to Administrator-only access until explicitly transferred or shared, preventing unintended cross-teacher exposure.",
+    ],
+  },
+  {
     version: "v2.20.0",
     date: "December 5, 2026",
     title: "Native Win32 In-App Updater & Self-Healing Setup Fallback",

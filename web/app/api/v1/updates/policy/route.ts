@@ -52,7 +52,7 @@ export async function GET() {
     ]);
     const latestFromConfig = pickNewerSemver(
       (s.latest_desktop_version || LATEST_WINDOWS_RELEASE.version).replace(/^v/i, ""),
-      (LATEST_WINDOWS_RELEASE.version || "2.20.0").replace(/^v/i, "")
+      (LATEST_WINDOWS_RELEASE.version || "2.21.0").replace(/^v/i, "")
     );
     const latestVersion = pickNewerSemver(
       latestFromConfig,

@@ -29,7 +29,7 @@ UPDATER_DIST = DESKTOP_DIR / "dist" / "main" / "updater.js"
 def test_version_and_abi_invariants():
     pkg = json.loads((DESKTOP_DIR / "package.json").read_text(encoding="utf-8"))
     ver = pkg["version"]
-    assert ver == "2.20.0"
+    assert ver == "2.21.0"
 
     after_pack = (DESKTOP_DIR / "scripts" / "after-pack.cjs").read_text(encoding="utf-8")
     assert 'const ENGINE_RUNTIME_ABI = "py311-v2";' in after_pack

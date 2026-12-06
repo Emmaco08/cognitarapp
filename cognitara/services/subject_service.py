@@ -422,6 +422,7 @@ def get_department_analytics_summary(conn: sqlite3.Connection) -> Dict[str, Any]
                 "department": dept,
                 "exam_count": int(r[1] or 0),
                 "attempt_count": att,
+                "avg_score": avg_p,
                 "avg_percentage": avg_p,
                 "pass_rate": pass_r,
             }

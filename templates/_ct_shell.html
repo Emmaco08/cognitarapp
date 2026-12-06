@@ -279,10 +279,10 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
         <a class="ct-nav__link{% if active == 'import' %} is-active{% endif %}" href="/teacher/import_exam">{{ ico('i-upload') }}<span class="ct-nav__text">Import Exam</span></a>
         <a class="ct-nav__link{% if active == 'support' %} is-active{% endif %}" href="/teacher/technical_support">{{ ico('i-activity') }}<span class="ct-nav__text">Live Support</span></a>
         {% if teacher_has_ce_access %}
-        <a class="ct-nav__link{% if active == 'teacher_ce' %} is-active{% endif %}" href="/teacher/common-entrance">{{ ico('i-award') }}<span class="ct-nav__text">Common Entrance</span></a>
+        <a class="ct-nav__link{% if active == 'teacher_ce' %} is-active{% endif %}" href="/teacher/common-entrance">{{ ico('i-door') }}<span class="ct-nav__text">Common Entrance</span></a>
         {% endif %}
         {% if teacher_student_reg_mode and teacher_student_reg_mode != 'disabled' %}
-        <a class="ct-nav__link{% if active == 'add_student' %} is-active{% endif %}" href="/teacher/add-student">{{ ico('i-user-plus') }}<span class="ct-nav__text">Register Student</span></a>
+        <a class="ct-nav__link{% if active == 'add_student' %} is-active{% endif %}" href="/teacher/add-student">{{ ico('i-users') }}<span class="ct-nav__text">Register Student</span></a>
         {% endif %}
       </nav>
 

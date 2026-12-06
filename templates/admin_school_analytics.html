@@ -213,8 +213,8 @@
             <strong style="font-size:13.5px">{{ d.department }}</strong>
             <span class="tc-pill">{{ d.exam_count }} exam{% if d.exam_count != 1 %}s{% endif %}</span>
           </div>
-          <div class="tc-mono" style="font-size:22px;font-weight:750">{{ "%.1f"|format(d.avg_score) }}%</div>
-          <span style="font-size:12px;color:var(--tc-ink-3)">{{ d.attempt_count }} completed attempt{% if d.attempt_count != 1 %}s{% endif %} · {{ "%.0f"|format(d.pass_rate) }}% pass rate</span>
+          <div class="tc-mono" style="font-size:22px;font-weight:750">{{ "%.1f"|format(d.get('avg_score', d.get('avg_percentage', 0))|float) }}%</div>
+          <span style="font-size:12px;color:var(--tc-ink-3)">{{ d.attempt_count }} completed attempt{% if d.attempt_count != 1 %}s{% endif %} · {{ "%.0f"|format(d.get('pass_rate', 0)|float) }}% pass rate</span>
         </div>
         {% endfor %}
       </div>

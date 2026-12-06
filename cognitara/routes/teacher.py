@@ -641,13 +641,14 @@ def teacher_exam_settings_update(exam_id):
 
     from cognitara.services.subject_service import list_subjects, resolve_registered_subject
     registered_catalog = list_subjects(conn, include_inactive=False)
+    has_custom_catalog = any(str(s.get("name") or "").strip().lower() != "general" for s in registered_catalog)
     resolved_subject = resolve_registered_subject(
         conn,
         raw_subject_tag or (exam["subject_tag"] or "General"),
         subject_id=int(raw_subject_id) if raw_subject_id and str(raw_subject_id).isdigit() else None,
         allow_archived_id=existing_subject_id,
     )
-    if registered_catalog and not resolved_subject:
+    if has_custom_catalog and not resolved_subject:
         conn.close()
         return {
             "success": False,
@@ -770,12 +771,13 @@ def teacher_create_exam_post():
 
     from cognitara.services.subject_service import list_subjects, resolve_registered_subject
     registered_catalog = list_subjects(conn, include_inactive=False)
+    has_custom_catalog = any(str(s.get("name") or "").strip().lower() != "general" for s in registered_catalog)
     resolved_subject = resolve_registered_subject(
         conn,
         raw_subject_tag,
         subject_id=int(raw_subject_id) if raw_subject_id and str(raw_subject_id).isdigit() else None,
     )
-    if registered_catalog and not resolved_subject:
+    if has_custom_catalog and not resolved_subject:
         conn.close()
         return {
             "success": False,
@@ -3384,22 +3386,23 @@ def teacher_add_exam():
             conn.close()
             return "You are not authorized to create exams for this class/specialisation.", 403
         
-        from cognitara.services.subject_service import resolve_registered_subject
+        from cognitara.services.subject_service import list_subjects, resolve_registered_subject
         from cognitara.services.question_balancer import normalize_difficulty
 
         raw_subject_id = request.form.get("subject_id")
         subj_id_arg = int(raw_subject_id) if (raw_subject_id and str(raw_subject_id).isdigit()) else None
+        active_catalog = list_subjects(conn, include_inactive=False)
+        has_custom_catalog = any(str(s.get("name") or "").strip().lower() != "general" for s in active_catalog)
         resolved_subj = resolve_registered_subject(
             conn,
+            subject_tag,
             subject_id=subj_id_arg,
-            subject_name=subject_tag,
-            allow_general_fallback=(not subject_tag or subject_tag.strip().lower() == "general"),
         )
-        if not resolved_subj:
+        if has_custom_catalog and not resolved_subj:
             conn.close()
             return "Subject must be selected from your school's registered Subject Catalog.", 400
-        subject_id = resolved_subj["id"]
-        subject_tag = resolved_subj["name"]
+        subject_id = resolved_subj["id"] if resolved_subj else None
+        subject_tag = resolved_subj["name"] if resolved_subj else (subject_tag or "General")
 
         teacher_id = session["teacher_id"]
         
@@ -3757,8 +3760,9 @@ def import_exam():
         raw_subject_tag = (exam_data.get("subject") or request.form.get("subject") or "General").strip()
         from cognitara.services.subject_service import list_subjects, resolve_registered_subject
         active_catalog = list_subjects(conn, include_inactive=False)
+        has_custom_catalog = any(str(s.get("name") or "").strip().lower() != "general" for s in active_catalog)
         resolved_subj = resolve_registered_subject(conn, raw_subject_tag)
-        if active_catalog and not resolved_subj:
+        if has_custom_catalog and not resolved_subj:
             conn.close()
             return Response(json.dumps({
                 "success": False,
