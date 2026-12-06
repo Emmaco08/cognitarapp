@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
 import { logPortalAudit } from "@/lib/portal-audit";
+import { listPortalSubjects, resolvePortalSubject } from "@/lib/subject-catalog";
 import {
   buildSpecialisationsByClass,
   ensurePortalAuthoringSchema,
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   try {
     await ensurePortalAuthoringSchema();
     const sql = getSql();
-    const [settingsRows, teacherRows, examRows, studentCountRows, studentSpecRows, pendingRows, liveRows, allTeachersRows] = await Promise.all([
+    const [settingsRows, teacherRows, examRows, studentCountRows, studentSpecRows, pendingRows, liveRows, allTeachersRows, registeredSubjects] = await Promise.all([
       sql`
         SELECT school_name, school_motto, academic_session, current_term, classes_json,
                default_result_visibility, allow_teacher_release, allow_student_review,
@@ -95,6 +96,7 @@ export async function GET(req: NextRequest) {
             ORDER BY full_name ASC
           `
         : Promise.resolve([]),
+      listPortalSubjects(session.schoolId, false, false),
     ]);
 
     const pset = (settingsRows[0] || {}) as Record<string, any>;
@@ -160,6 +162,7 @@ export async function GET(req: NextRequest) {
       classes: effectiveClasses,
       all_classes: schoolClasses,
       specialisations_by_class: specialisationsByClass,
+      subjects: registeredSubjects,
       teachers: allTeachersRows,
       exams: examRows,
     });
@@ -203,7 +206,24 @@ export async function POST(req: NextRequest) {
     const duration = Math.max(1, Math.min(360, Math.floor(Number(body.duration || 60))));
     const active = Boolean(body.active);
     const specialisation = String(body.specialisation || body.specialisation_tag || "General").trim().slice(0, 80) || "General";
-    const subjectTag = String(body.subject_tag || "General").trim().slice(0, 80) || "General";
+    const rawSubjectTag = String(body.subject_tag || "").trim().slice(0, 80);
+    const rawSubjectLocalId = body.subject_local_id != null ? Number(body.subject_local_id) : null;
+    const activeCatalog = await listPortalSubjects(session.schoolId, false, false);
+    const resolvedSubj = await resolvePortalSubject(session.schoolId, rawSubjectTag || "General", {
+      subjectLocalId: rawSubjectLocalId && Number.isInteger(rawSubjectLocalId) ? rawSubjectLocalId : null,
+    });
+    if (activeCatalog.length > 0 && !resolvedSubj) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            "Subject must be picked from the school's registered course catalog. Ask your Admin to register it in School Settings.",
+        },
+        { status: 400 }
+      );
+    }
+    const subjectTag = resolvedSubj ? resolvedSubj.name : rawSubjectTag || "General";
+    const subjectLocalId = resolvedSubj ? resolvedSubj.local_id : null;
     const calculatorType = normalizeCalculatorType(body.calculator_type);
     const maxWarnings = Math.max(1, Math.min(20, Math.floor(Number(pset.max_warnings || body.max_warnings || 5))));
     const defaultVisibility = String(pset.default_result_visibility || "immediate") === "withheld" ? "withheld" : "immediate";
@@ -245,7 +265,7 @@ export async function POST(req: NextRequest) {
     const inserted = await sql`
       INSERT INTO portal_exams (
         school_id, local_id, name, exam_class, duration, active, teacher_local_id,
-        specialisation, subject_tag, max_warnings, calculator_type, deactivated,
+        specialisation, subject_tag, subject_local_id, max_warnings, calculator_type, deactivated,
         result_release_policy, results_released, anti_cheating_profile,
         randomize_questions, randomize_options, created_online, updated_at
       ) VALUES (
@@ -258,6 +278,7 @@ export async function POST(req: NextRequest) {
         ${teacherId},
         ${specialisation},
         ${subjectTag},
+        ${subjectLocalId},
         ${maxWarnings},
         ${calculatorType},
         FALSE,

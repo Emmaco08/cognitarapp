@@ -34,7 +34,7 @@ const LETTER_PRESET: GradeRule[] = [
 
 export default function AdminSchoolSettingsPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<"identity" | "classes" | "grading" | "release">("identity");
+  const [tab, setTab] = useState<"identity" | "classes" | "subjects" | "grading" | "release">("identity");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -54,6 +54,13 @@ export default function AdminSchoolSettingsPage() {
   const [classes, setClasses] = useState<string[]>([]);
   const [newClass, setNewClass] = useState("");
 
+  const [subjects, setSubjects] = useState<Array<{ local_id: number; name: string; code: string; department: string; active: boolean; exam_count?: number }>>([]);
+  const [newSubjName, setNewSubjName] = useState("");
+  const [newSubjCode, setNewSubjCode] = useState("");
+  const [newSubjDept, setNewSubjDept] = useState("STEM");
+  const [mergeSrcId, setMergeSrcId] = useState("");
+  const [mergeDstId, setMergeDstId] = useState("");
+
   const [schemeName, setSchemeName] = useState("WAEC 9-Point");
   const [schemeDesc, setSchemeDesc] = useState("");
   const [rules, setRules] = useState<GradeRule[]>(WAEC_PRESET);
@@ -70,9 +77,22 @@ export default function AdminSchoolSettingsPage() {
   const [aiModelOverride, setAiModelOverride] = useState("");
   const [aiTesting, setAiTesting] = useState(false);
 
+  const loadSubjects = useCallback(async () => {
+    try {
+      const r = await fetch("/api/v1/portal/subjects?include_inactive=1", { credentials: "include" });
+      if (r.ok) {
+        const j = await r.json();
+        if (j?.ok && Array.isArray(j.subjects)) setSubjects(j.subjects);
+      }
+    } catch {}
+  }, []);
+
   const loadSettings = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/portal/settings", { credentials: "include" });
+      const [res] = await Promise.all([
+        fetch("/api/v1/portal/settings", { credentials: "include" }),
+        loadSubjects(),
+      ]);
       if (res.status === 401 || res.status === 403) {
         router.replace("/");
         return;
@@ -105,7 +125,7 @@ export default function AdminSchoolSettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, loadSubjects]);
 
   useEffect(() => {
     void loadSettings();
@@ -179,6 +199,7 @@ export default function AdminSchoolSettingsPage() {
             [
               { id: "identity", label: "Identity & Session", icon: "i-settings" },
               { id: "classes", label: "Class Structure", icon: "i-layers" },
+              { id: "subjects", label: "Courses & Subjects", icon: "i-book" },
               { id: "grading", label: "Grading Scheme", icon: "i-chart" },
               { id: "release", label: "Result Release", icon: "i-unlock" },
             ] as const
@@ -553,6 +574,235 @@ export default function AdminSchoolSettingsPage() {
                   </span>
                 ))}
               </div>
+            </div>
+          </section>
+        ) : tab === "subjects" ? (
+          <section className="tc-card">
+            <div className="tc-card__head">
+              <div className="tc-card__title">
+                <h2>Courses &amp; Subject Catalog ({subjects.length})</h2>
+                <p>Official subjects teachers select when creating exams. Keeps analytics, department rollups, and AI Copilot clean.</p>
+              </div>
+              <button
+                type="button"
+                className="tc-btn tc-btn--secondary tc-btn--sm"
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  try {
+                    const r = await fetch("/api/v1/portal/subjects", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      credentials: "include",
+                      body: JSON.stringify({ action: "seed_standard" }),
+                    });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) {
+                      showCtToast(j.message || "Could not seed subjects.", "bad");
+                    } else {
+                      showCtToast(j.message || "Standard subjects seeded.", "ok");
+                      await loadSubjects();
+                    }
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+              >
+                Seed Standard 24 Subjects
+              </button>
+            </div>
+            <div className="tc-card__body" style={{ display: "grid", gap: 16 }}>
+              <form
+                style={{ display: "grid", gridTemplateColumns: "minmax(180px, 2fr) minmax(90px, 1fr) minmax(140px, 1.2fr) auto", gap: 10, alignItems: "end" }}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!newSubjName.trim()) return;
+                  setSaving(true);
+                  try {
+                    const r = await fetch("/api/v1/portal/subjects", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      credentials: "include",
+                      body: JSON.stringify({ name: newSubjName.trim(), code: newSubjCode.trim(), department: newSubjDept }),
+                    });
+                    const j = await r.json();
+                    if (!r.ok || !j.ok) {
+                      showCtToast(j.message || "Could not register subject.", "bad");
+                    } else {
+                      setNewSubjName("");
+                      setNewSubjCode("");
+                      showCtToast(j.message || "Subject registered.", "ok");
+                      await loadSubjects();
+                    }
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+              >
+                <div className="tc-field">
+                  <label className="tc-label">Subject / Course Name</label>
+                  <input className="tc-input" placeholder="e.g., Further Mathematics" value={newSubjName} onChange={(e) => setNewSubjName(e.target.value)} required />
+                </div>
+                <div className="tc-field">
+                  <label className="tc-label">Code</label>
+                  <input className="tc-input tc-mono" placeholder="FMT" maxLength={8} value={newSubjCode} onChange={(e) => setNewSubjCode(e.target.value.toUpperCase())} />
+                </div>
+                <div className="tc-field">
+                  <label className="tc-label">Department</label>
+                  <select className="tc-select" value={newSubjDept} onChange={(e) => setNewSubjDept(e.target.value)}>
+                    {["STEM", "Languages", "Humanities", "Commercial", "Vocational", "General"].map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+                <button type="submit" className="tc-btn tc-btn--primary" disabled={saving}>Register Subject</button>
+              </form>
+
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", padding: "10px 12px", borderRadius: 10, border: "1px solid var(--tc-line)", background: "var(--tc-surface-2)" }}>
+                <span style={{ fontSize: 12, fontWeight: 650, color: "var(--tc-ink-2)" }}>Merge Duplicate:</span>
+                <select className="tc-select" style={{ width: "auto", minWidth: 160, height: 34, fontSize: 12.5 }} value={mergeSrcId} onChange={(e) => setMergeSrcId(e.target.value)}>
+                  <option value="">Source (remove)...</option>
+                  {subjects.filter((s) => s.name.toLowerCase() !== "general").map((s) => (
+                    <option key={s.local_id} value={String(s.local_id)}>{s.name} ({s.code})</option>
+                  ))}
+                </select>
+                <span style={{ fontSize: 12, color: "var(--tc-ink-3)" }}>into</span>
+                <select className="tc-select" style={{ width: "auto", minWidth: 160, height: 34, fontSize: 12.5 }} value={mergeDstId} onChange={(e) => setMergeDstId(e.target.value)}>
+                  <option value="">Canonical target...</option>
+                  {subjects.map((s) => (
+                    <option key={s.local_id} value={String(s.local_id)}>{s.name} ({s.code})</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="tc-btn tc-btn--secondary tc-btn--sm"
+                  disabled={saving || !mergeSrcId || !mergeDstId || mergeSrcId === mergeDstId}
+                  onClick={async () => {
+                    setSaving(true);
+                    try {
+                      const r = await fetch("/api/v1/portal/subjects", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        credentials: "include",
+                        body: JSON.stringify({ action: "merge", source_local_id: Number(mergeSrcId), target_local_id: Number(mergeDstId) }),
+                      });
+                      const j = await r.json();
+                      if (!r.ok || !j.ok) showCtToast(j.message || "Merge failed.", "bad");
+                      else {
+                        setMergeSrcId("");
+                        setMergeDstId("");
+                        showCtToast(j.message || "Subjects merged.", "ok");
+                        await loadSubjects();
+                      }
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                >
+                  Merge &amp; Update Exams
+                </button>
+              </div>
+            </div>
+
+            <div className="tc-table-wrap">
+              <table className="tc-table ss-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: 90 }}>Code</th>
+                    <th>Subject Name</th>
+                    <th>Department</th>
+                    <th className="is-center" style={{ width: 90 }}>Exams</th>
+                    <th className="is-center" style={{ width: 100 }}>Status</th>
+                    <th style={{ width: 200, textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {subjects.map((s) => {
+                    const isGen = s.name.toLowerCase() === "general";
+                    return (
+                      <tr key={s.local_id}>
+                        <td className="tc-mono" style={{ fontWeight: 700 }}>{s.code || "GEN"}</td>
+                        <td style={{ fontWeight: 650 }}>{s.name}</td>
+                        <td><span className="tc-pill">{s.department || "General"}</span></td>
+                        <td className="tc-mono is-center">{s.exam_count || 0}</td>
+                        <td className="is-center">
+                          {s.active ? <span className="tc-pill tc-pill--ok"><i className="tc-dot" />Active</span> : <span className="tc-pill">Archived</span>}
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          <div style={{ display: "inline-flex", gap: 6 }}>
+                            <button
+                              type="button"
+                              className="tc-btn tc-btn--ghost tc-btn--sm"
+                              onClick={async () => {
+                                const nextName = window.prompt("Rename subject (linked exams update automatically):", s.name);
+                                if (!nextName || !nextName.trim()) return;
+                                const r = await fetch("/api/v1/portal/subjects", {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  credentials: "include",
+                                  body: JSON.stringify({ local_id: s.local_id, name: nextName.trim() }),
+                                });
+                                const j = await r.json();
+                                if (!r.ok || !j.ok) showCtToast(j.message || "Update failed.", "bad");
+                                else {
+                                  showCtToast(j.message || "Subject renamed.", "ok");
+                                  await loadSubjects();
+                                }
+                              }}
+                            >
+                              Rename
+                            </button>
+                            {!isGen && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="tc-btn tc-btn--ghost tc-btn--sm"
+                                  onClick={async () => {
+                                    const r = await fetch("/api/v1/portal/subjects", {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      credentials: "include",
+                                      body: JSON.stringify({ local_id: s.local_id, active: !s.active }),
+                                    });
+                                    const j = await r.json();
+                                    if (!r.ok || !j.ok) showCtToast(j.message || "Status update failed.", "bad");
+                                    else {
+                                      showCtToast(j.message || "Updated.", "ok");
+                                      await loadSubjects();
+                                    }
+                                  }}
+                                >
+                                  {s.active ? "Archive" : "Restore"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="tc-btn tc-btn--ghost tc-btn--sm"
+                                  style={{ color: "var(--tc-bad)" }}
+                                  onClick={async () => {
+                                    if (!window.confirm(`Remove or archive '${s.name}'?`)) return;
+                                    const r = await fetch(`/api/v1/portal/subjects?local_id=${s.local_id}`, {
+                                      method: "DELETE",
+                                      credentials: "include",
+                                    });
+                                    const j = await r.json();
+                                    if (!r.ok || !j.ok) showCtToast(j.message || "Delete failed.", "bad");
+                                    else {
+                                      showCtToast(j.message || "Subject updated.", "ok");
+                                      await loadSubjects();
+                                    }
+                                  }}
+                                >
+                                  Remove
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </section>
         ) : tab === "grading" ? (

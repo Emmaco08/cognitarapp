@@ -497,7 +497,13 @@ def admin_school_analytics():
     
     pass_rate_labels = [p["class"] for p in pass_rates]
     pass_rate_data = [round((p["passed"] / p["total"] * 100) if p["total"] > 0 else 0, 1) for p in pass_rates]
-    
+
+    from cognitara.services.subject_service import get_department_analytics_summary
+    try:
+        dept_summary = get_department_analytics_summary(conn)
+    except Exception:
+        dept_summary = {"departments": [], "unassessed_subjects": []}
+
     conn.close()
     
     return render_template("admin_school_analytics.html",
@@ -515,6 +521,8 @@ def admin_school_analytics():
                          subject_scores=json.dumps(subject_scores),
                          recent_exams=recent_exams,
                          pass_rate_labels=json.dumps(pass_rate_labels),
-                         pass_rate_data=json.dumps(pass_rate_data))
+                         pass_rate_data=json.dumps(pass_rate_data),
+                         department_stats=dept_summary.get("departments", []),
+                         unassessed_subjects=dept_summary.get("unassessed_subjects", []))
 
 

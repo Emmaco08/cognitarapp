@@ -534,13 +534,27 @@ def teacher_exam_settings(exam_id):
         section_dict["question_count"] = count
         sections_with_counts.append(section_dict)
     
+    from cognitara.services.subject_service import list_subjects
+    try:
+        active_subjects = list_subjects(conn, include_inactive=False)
+        current_archived_subject = None
+        exam_sid = exam["subject_id"] if "subject_id" in exam.keys() else None
+        if exam_sid and not any(s["id"] == int(exam_sid) for s in active_subjects):
+            all_subjs = list_subjects(conn, include_inactive=True)
+            current_archived_subject = next((s for s in all_subjs if s["id"] == int(exam_sid)), None)
+    except Exception:
+        active_subjects = []
+        current_archived_subject = None
+
     conn.close()
     
     return render_template("teacher_exam_settings.html",
                            exam=exam,
                            teaching_classes=teaching_classes,
                            specialisations_by_class=specialisations_by_class,
-                           sections=sections_with_counts)
+                           sections=sections_with_counts,
+                           subjects=active_subjects,
+                           current_archived_subject=current_archived_subject)
 
 
 @teacher_bp.route("/teacher/exam/<int:exam_id>/settings", methods=["POST"])
@@ -553,7 +567,7 @@ def teacher_exam_settings_update(exam_id):
     
     conn = get_db_connection()
     is_admin_viewer = False
-    exam = conn.execute("SELECT id FROM exams WHERE id=? AND teacher_id=?", (exam_id, session["teacher_id"])).fetchone()
+    exam = conn.execute("SELECT id, subject_id, subject_tag FROM exams WHERE id=? AND teacher_id=?", (exam_id, session["teacher_id"])).fetchone()
     if not exam:
         conn.close()
         return {"error": "Unauthorized"}, 403
@@ -562,7 +576,27 @@ def teacher_exam_settings_update(exam_id):
     target_class = request.form.get("target_class")
     duration = max(1, int(request.form.get("duration", 60)))
     specialisation_tag = request.form.get("specialisation_tag", "General")
-    subject_tag = request.form.get("subject_tag", "General")
+    raw_subject_tag = (request.form.get("subject_tag") or "").strip()
+    raw_subject_id = request.form.get("subject_id")
+    existing_subject_id = exam["subject_id"] if "subject_id" in exam.keys() else None
+
+    from cognitara.services.subject_service import list_subjects, resolve_registered_subject
+    registered_catalog = list_subjects(conn, include_inactive=False)
+    resolved_subject = resolve_registered_subject(
+        conn,
+        raw_subject_tag or (exam["subject_tag"] or "General"),
+        subject_id=int(raw_subject_id) if raw_subject_id and str(raw_subject_id).isdigit() else None,
+        allow_archived_id=existing_subject_id,
+    )
+    if registered_catalog and not resolved_subject:
+        conn.close()
+        return {
+            "success": False,
+            "error": "Subject must be picked from the school's registered course catalog. Ask your Admin to add it in School Settings.",
+        }, 400
+    subject_tag = resolved_subject["name"] if resolved_subject else (raw_subject_tag or "General")
+    subject_id = resolved_subject["id"] if resolved_subject else existing_subject_id
+
     try:
         school_setting_row = conn.execute("SELECT max_warnings FROM school_settings WHERE id=1").fetchone()
         max_warnings = int(school_setting_row["max_warnings"]) if school_setting_row and school_setting_row["max_warnings"] else 5
@@ -581,10 +615,10 @@ def teacher_exam_settings_update(exam_id):
     try:
         conn.execute("""
             UPDATE exams SET 
-            name=?, class=?, duration=?, specialisation_tag=?, subject_tag=?, max_warnings=?, calculator_type=?, active=?,
+            name=?, class=?, duration=?, specialisation_tag=?, subject_tag=?, subject_id=?, max_warnings=?, calculator_type=?, active=?,
             difficulty_balance_mode=?, difficulty_mix_easy=?, difficulty_mix_medium=?, difficulty_mix_hard=?
             WHERE id=?
-        """, (name, target_class, duration, specialisation_tag, subject_tag, max_warnings, calculator_type, active, diff_mode, mix_e, mix_m, mix_h, exam_id))
+        """, (name, target_class, duration, specialisation_tag, subject_tag, subject_id, max_warnings, calculator_type, active, diff_mode, mix_e, mix_m, mix_h, exam_id))
     except sqlite3.OperationalError:
         conn.execute("""
             UPDATE exams SET 
@@ -638,11 +672,18 @@ def teacher_create_exam():
             teaching_classes = [teacher["class"]]
             specialisations_by_class[teacher["class"]] = ["General"]
     
+    from cognitara.services.subject_service import list_subjects
+    try:
+        active_subjects = list_subjects(conn, include_inactive=False)
+    except Exception:
+        active_subjects = []
+
     conn.close()
     
     return render_template("teacher_create_exam.html",
                            teaching_classes=teaching_classes,
-                           specialisations_by_class=specialisations_by_class)
+                           specialisations_by_class=specialisations_by_class,
+                           subjects=active_subjects)
 
 
 @teacher_bp.route("/teacher/create_exam", methods=["POST"])
@@ -658,7 +699,25 @@ def teacher_create_exam_post():
     target_class = request.form.get("target_class")
     duration = max(1, int(request.form.get("duration", 60)))
     specialisation_tag = request.form.get("specialisation_tag", "General")
-    subject_tag = request.form.get("subject_tag", "General")
+    raw_subject_tag = (request.form.get("subject_tag") or "").strip()
+    raw_subject_id = request.form.get("subject_id")
+
+    from cognitara.services.subject_service import list_subjects, resolve_registered_subject
+    registered_catalog = list_subjects(conn, include_inactive=False)
+    resolved_subject = resolve_registered_subject(
+        conn,
+        raw_subject_tag,
+        subject_id=int(raw_subject_id) if raw_subject_id and str(raw_subject_id).isdigit() else None,
+    )
+    if registered_catalog and not resolved_subject:
+        conn.close()
+        return {
+            "success": False,
+            "error": "Subject must be picked from the school's registered course catalog. Ask your Admin to register it in School Settings.",
+        }, 400
+    subject_tag = resolved_subject["name"] if resolved_subject else (raw_subject_tag or "General")
+    subject_id = resolved_subject["id"] if resolved_subject else None
+
     try:
         school_setting_row = conn.execute("SELECT max_warnings FROM school_settings WHERE id=1").fetchone()
         max_warnings = int(school_setting_row["max_warnings"]) if school_setting_row and school_setting_row["max_warnings"] else 5
@@ -694,9 +753,9 @@ def teacher_create_exam_post():
     try:
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO exams (name, class, duration, teacher_id, subject_tag, specialisation_tag, max_warnings, calculator_type, active)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (name, target_class, duration, teacher_id, subject_tag, specialisation_tag, max_warnings, calculator_type, active))
+            INSERT INTO exams (name, class, duration, teacher_id, subject_tag, subject_id, specialisation_tag, max_warnings, calculator_type, active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (name, target_class, duration, teacher_id, subject_tag, subject_id, specialisation_tag, max_warnings, calculator_type, active))
     except sqlite3.OperationalError:
         cursor = conn.cursor()
         cursor.execute("""
@@ -3498,7 +3557,18 @@ def import_exam():
         name = (exam_data.get("name") or "Imported Exam").strip()
         target_class = (exam_data.get("class") or "").strip()
         specialisation_tag = (exam_data.get("specialisation") or "General").strip()
-        subject_tag = (exam_data.get("subject") or "General").strip()
+        raw_subject_tag = (exam_data.get("subject") or request.form.get("subject") or "General").strip()
+        from cognitara.services.subject_service import list_subjects, resolve_registered_subject
+        active_catalog = list_subjects(conn, include_inactive=False)
+        resolved_subj = resolve_registered_subject(conn, raw_subject_tag)
+        if active_catalog and not resolved_subj:
+            conn.close()
+            return Response(json.dumps({
+                "success": False,
+                "error": f"Subject '{raw_subject_tag}' is not in the school's registered course catalog. Pick a registered subject from the dropdown.",
+            }), status=400, mimetype="application/json")
+        subject_tag = resolved_subj["name"] if resolved_subj else (raw_subject_tag or "General")
+        subject_id = resolved_subj["id"] if resolved_subj else None
         duration = max(1, int(exam_data.get("duration", 60)))
         max_warnings = max(1, int(exam_data.get("maxWarnings", 5)))
         calculator_type = (exam_data.get("calculator") or "none").strip()
@@ -3545,9 +3615,9 @@ def import_exam():
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                INSERT INTO exams (name, class, duration, teacher_id, subject_tag, specialisation_tag, max_warnings, calculator_type, active)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-            """, (name, target_class, duration, teacher_id, subject_tag, specialisation_tag, max_warnings, calculator_type))
+                INSERT INTO exams (name, class, duration, teacher_id, subject_tag, subject_id, specialisation_tag, max_warnings, calculator_type, active)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            """, (name, target_class, duration, teacher_id, subject_tag, subject_id, specialisation_tag, max_warnings, calculator_type))
         except sqlite3.OperationalError:
             cursor.execute("""
                 INSERT INTO exams (name, class, duration, teacher_id, subject_tag, specialisation_tag, active)
@@ -3691,12 +3761,18 @@ def import_exam():
     for default_spec in ("Science", "Art", "Commercial"):
         if default_spec not in assigned_specs:
             assigned_specs.append(default_spec)
+    from cognitara.services.subject_service import list_subjects
+    try:
+        active_subjects = list_subjects(conn, include_inactive=False)
+    except Exception:
+        active_subjects = []
     conn.close()
 
     return render_template(
         "import_exam.html",
         assigned_classes=assigned_classes,
         assigned_specs=assigned_specs,
+        subjects=active_subjects,
     )
 
 

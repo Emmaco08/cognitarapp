@@ -330,6 +330,43 @@ export async function GET(req: NextRequest) {
       }))
       .sort((a, b) => b.average - a.average);
 
+    const { listPortalSubjects } = await import("@/lib/subject-catalog");
+    const activeSubjects = await listPortalSubjects(session.schoolId, false, true);
+    const subjDeptMap = new Map<string, string>();
+    for (const s of activeSubjects) {
+      subjDeptMap.set(s.name.toLowerCase(), s.department);
+    }
+    const deptAgg = new Map<string, { sum: number; count: number; pass: number; subjects: Set<string> }>();
+    for (const a of completed) {
+      const pct = Number(a.percentage || 0);
+      const sname = String(a.subject_tag || a.exam_name || "General").trim();
+      const dept = subjDeptMap.get(sname.toLowerCase()) || "General";
+      const cur = deptAgg.get(dept) || { sum: 0, count: 0, pass: 0, subjects: new Set<string>() };
+      cur.sum += pct;
+      cur.count += 1;
+      if (pct >= 50) cur.pass += 1;
+      cur.subjects.add(sname);
+      deptAgg.set(dept, cur);
+    }
+    const departmentStats = Array.from(deptAgg.entries())
+      .map(([department, v]) => ({
+        department,
+        average: v.count ? Math.round((v.sum / v.count) * 10) / 10 : 0,
+        pass_rate: v.count ? Math.round((v.pass / v.count) * 1000) / 10 : 0,
+        attempts: v.count,
+        subject_count: v.subjects.size,
+      }))
+      .sort((a, b) => b.average - a.average);
+
+    const assessedLower = new Set(
+      (exams as any[])
+        .filter((e) => !e.deactivated)
+        .map((e) => String(e.subject_tag || "").trim().toLowerCase())
+    );
+    const unassessedSubjects = activeSubjects
+      .filter((s) => s.name.toLowerCase() !== "general" && !assessedLower.has(s.name.toLowerCase()))
+      .map((s) => ({ local_id: s.local_id, name: s.name, code: s.code, department: s.department }));
+
     const examStats = Array.from(examAgg.values())
       .filter((e) => !classFilter || e.exam_class === classFilter)
       .map((e) => ({
@@ -359,6 +396,8 @@ export async function GET(req: NextRequest) {
       grade_buckets: gradeBuckets,
       class_stats: classStats,
       subject_stats: subjectStats,
+      department_stats: departmentStats,
+      unassessed_subjects: unassessedSubjects,
       top_students: studentRows.slice(0, 15),
       needs_attention: studentRows.filter((s) => s.avg < 70).reverse().slice(0, 15),
       all_students_perf: studentRows,

@@ -251,6 +251,15 @@ export async function GET(
     else if (!specialisationsByClass[clsKey].includes(spVal)) specialisationsByClass[clsKey].push(spVal);
   }
 
+  const { listPortalSubjects } = await import("@/lib/subject-catalog");
+  const allPortalSubjects = await listPortalSubjects(session.schoolId, true, false);
+  const activeSubjects = allPortalSubjects.filter((s) => s.active);
+  const examSubjLid = check.exam.subject_local_id != null ? Number(check.exam.subject_local_id) : null;
+  const currentArchivedSubject =
+    examSubjLid && !activeSubjects.some((s) => s.local_id === examSubjLid)
+      ? allPortalSubjects.find((s) => s.local_id === examSubjLid) || null
+      : null;
+
   return NextResponse.json({
     ok: true,
     exam: {
@@ -264,6 +273,8 @@ export async function GET(
     active_count: activeNow.length,
     classes: effectiveClasses,
     specialisations_by_class: specialisationsByClass,
+    subjects: activeSubjects,
+    current_archived_subject: currentArchivedSubject,
     school_policy: {
       anti_cheating_profile: String(settingsRows[0]?.anti_cheating_profile || "medium"),
       max_warnings: Number(settingsRows[0]?.max_warnings || 5),
@@ -554,7 +565,34 @@ export async function PATCH(
       : body.specialisation_tag !== undefined
       ? String(body.specialisation_tag || "").trim().slice(0, 60)
       : null;
-  const subjectTag = body.subject_tag !== undefined ? String(body.subject_tag || "").trim().slice(0, 80) : null;
+  let subjectTag: string | null = body.subject_tag !== undefined ? String(body.subject_tag || "").trim().slice(0, 80) : null;
+  let subjectLocalId: number | null =
+    body.subject_local_id !== undefined && body.subject_local_id !== null && Number.isInteger(Number(body.subject_local_id))
+      ? Number(body.subject_local_id)
+      : null;
+  if (subjectTag !== null || subjectLocalId !== null) {
+    const { listPortalSubjects, resolvePortalSubject } = await import("@/lib/subject-catalog");
+    const activeCatalog = await listPortalSubjects(session.schoolId, false, false);
+    const existingSubjLid = check.exam.subject_local_id != null ? Number(check.exam.subject_local_id) : null;
+    const resolved = await resolvePortalSubject(session.schoolId, subjectTag ?? check.exam.subject_tag ?? "General", {
+      subjectLocalId,
+      allowArchivedLocalId: existingSubjLid,
+    });
+    if (activeCatalog.length > 0 && !resolved) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            "Subject must be picked from the school's registered course catalog. Ask your Admin to register it in School Settings.",
+        },
+        { status: 400 }
+      );
+    }
+    if (resolved) {
+      subjectTag = resolved.name;
+      subjectLocalId = resolved.local_id;
+    }
+  }
   const duration = body.duration !== undefined ? Math.max(1, Math.min(360, Math.floor(Number(body.duration || 60)))) : null;
   const calcType = body.calculator_type !== undefined ? normalizeCalculatorType(body.calculator_type) : null;
   const active = body.active !== undefined ? Boolean(body.active) : null;
@@ -577,6 +615,7 @@ export async function PATCH(
         exam_class = CASE WHEN ${examClass !== null} THEN ${examClass || ""} ELSE exam_class END,
         specialisation = CASE WHEN ${specialisation !== null} THEN ${specialisation || ""} ELSE specialisation END,
         subject_tag = CASE WHEN ${subjectTag !== null} THEN ${subjectTag || ""} ELSE subject_tag END,
+        subject_local_id = CASE WHEN ${subjectLocalId !== null} THEN ${subjectLocalId} ELSE subject_local_id END,
         duration = CASE WHEN ${duration !== null} THEN ${duration || 60} ELSE duration END,
         calculator_type = CASE WHEN ${calcType !== null} THEN ${calcType || "none"} ELSE calculator_type END,
         active = CASE WHEN ${active !== null} THEN ${Boolean(active)} ELSE active END,

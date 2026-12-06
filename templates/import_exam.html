@@ -325,8 +325,16 @@
 
           <div class="tc-form-row2">
             <div class="tc-field">
-              <label class="tc-label" for="subjectInput">Subject</label>
-              <input type="text" id="subjectInput" name="subject" class="tc-input tc-input--lg" value="General" placeholder="e.g., Mathematics">
+              <label class="tc-label" for="subjectInput">Registered Subject</label>
+              <select id="subjectInput" name="subject" class="tc-select tc-select--lg" required>
+                {% if subjects %}
+                  {% for s in subjects %}
+                  <option value="{{ s.name }}">{{ s.name }}{% if s.code %} ({{ s.code }}){% endif %} · {{ s.department }}</option>
+                  {% endfor %}
+                {% else %}
+                  <option value="General">General</option>
+                {% endif %}
+              </select>
             </div>
             <div class="tc-field">
               <label class="tc-label" for="durationInput">Duration (minutes)</label>

@@ -69,8 +69,17 @@
 
           <div class="tc-form-row2">
             <div class="tc-field">
-              <label class="tc-label" for="subjectTagInput">Subject Tag</label>
-              <input id="subjectTagInput" type="text" name="subject_tag" class="tc-input tc-input--lg" placeholder="e.g., Mathematics, Physics, English" value="General" required>
+              <label class="tc-label" for="subjectTagInput">Registered Subject / Course</label>
+              <select id="subjectTagInput" name="subject_tag" class="tc-select tc-select--lg" required>
+                {% if subjects %}
+                  {% for s in subjects %}
+                  <option value="{{ s.name }}">{{ s.name }}{% if s.code %} ({{ s.code }}){% endif %} · {{ s.department }}</option>
+                  {% endfor %}
+                {% else %}
+                  <option value="General">General</option>
+                {% endif %}
+              </select>
+              <span class="tc-help">Standardized courses registered by your school Admin.</span>
             </div>
             <div class="tc-field">
               <label class="tc-label" for="durationInput">Duration (minutes)</label>

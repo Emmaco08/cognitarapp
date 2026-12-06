@@ -100,6 +100,11 @@ def admin_school_settings():
     """).fetchall()
 
     sessions = conn.execute("SELECT * FROM academic_sessions ORDER BY is_current DESC, id DESC").fetchall()
+    from cognitara.services.subject_service import DEPARTMENTS as SUBJECT_DEPARTMENTS, list_subjects
+    try:
+        subjects_list = list_subjects(conn, include_inactive=True, with_exam_counts=True)
+    except Exception:
+        subjects_list = []
 
     conn.close()
 
@@ -120,7 +125,9 @@ def admin_school_settings():
         classes=[dict(c) for c in classes],
         schemes=schemes_data,
         exams=[dict(e) for e in exams],
-        academic_sessions=[dict(sess) for sess in sessions]
+        academic_sessions=[dict(sess) for sess in sessions],
+        subjects=subjects_list,
+        subject_departments=list(SUBJECT_DEPARTMENTS),
     )
 
 
@@ -930,5 +937,167 @@ def admin_db_optimize():
         "after_bytes": after_bytes,
         "message": f"Database optimized and verified ({ic}). Query planner statistics refreshed.",
     }), 200
+
+
+@admin_settings_bp.route("/admin/subjects", methods=["GET"])
+def admin_list_subjects():
+    """List registered school subjects for Admin or Teachers (read-only for teachers)."""
+    if "admin_id" not in session and "teacher_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    include_inactive = bool("admin_id" in session) and str(request.args.get("include_inactive", "1")).lower() in ("1", "true", "yes")
+    from cognitara.services.subject_service import DEPARTMENTS as SUBJECT_DEPARTMENTS, list_subjects
+    conn = get_db_connection()
+    try:
+        items = list_subjects(conn, include_inactive=include_inactive, with_exam_counts=True)
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "subjects": items, "departments": list(SUBJECT_DEPARTMENTS)}), 200
+
+
+@admin_settings_bp.route("/admin/subjects/add", methods=["POST"])
+def admin_add_subject():
+    """Register a new official subject in the school catalog."""
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or request.form
+    name = str(data.get("name") or "").strip()
+    code = str(data.get("code") or "").strip()
+    department = str(data.get("department") or "General").strip()
+
+    from cognitara.services.subject_service import create_subject
+    conn = get_db_connection()
+    try:
+        subj = create_subject(conn, name=name, code=code, department=department)
+        log_action("Admin", session.get("username", "admin"), f"Registered subject '{subj['name']}' ({subj['code']})", conn=conn)
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return jsonify({"ok": True, "subject": subj, "message": f"Registered '{subj['name']}'."}), 200
+
+
+@admin_settings_bp.route("/admin/subjects/<int:subject_id>/update", methods=["POST"])
+def admin_update_subject(subject_id):
+    """Rename, re-code, change department, or archive/unarchive a registered subject."""
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or request.form
+    name = data.get("name") if "name" in data else None
+    code = data.get("code") if "code" in data else None
+    department = data.get("department") if "department" in data else None
+    active = None
+    if "active" in data:
+        active = str(data.get("active")).lower() in ("1", "true", "yes", "on")
+
+    from cognitara.services.subject_service import update_subject
+    conn = get_db_connection()
+    try:
+        subj = update_subject(conn, subject_id, name=name, code=code, department=department, active=active)
+        log_action("Admin", session.get("username", "admin"), f"Updated subject '{subj['name']}' ({subj['code']})", conn=conn)
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return jsonify({"ok": True, "subject": subj, "message": f"Updated '{subj['name']}'."}), 200
+
+
+@admin_settings_bp.route("/admin/subjects/merge", methods=["POST"])
+def admin_merge_subjects():
+    """Merge duplicate/alias subject into a canonical target subject."""
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or request.form
+    try:
+        source_id = int(data.get("source_id") or 0)
+        target_id = int(data.get("target_id") or 0)
+    except (ValueError, TypeError):
+        return jsonify({"ok": False, "error": "Valid source_id and target_id are required."}), 400
+
+    from cognitara.services.subject_service import merge_subjects
+    conn = get_db_connection()
+    try:
+        res = merge_subjects(conn, source_id=source_id, target_id=target_id)
+        log_action(
+            "Admin",
+            session.get("username", "admin"),
+            f"Merged subject '{res['source_name']}' into '{res['target_name']}' ({res['moved_exams']} exam(s))",
+            conn=conn,
+        )
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return jsonify({"ok": True, **res, "message": f"Merged '{res['source_name']}' into '{res['target_name']}' ({res['moved_exams']} exam(s) updated)."}), 200
+
+
+@admin_settings_bp.route("/admin/subjects/<int:subject_id>/delete", methods=["POST"])
+def admin_delete_subject(subject_id):
+    """Archive subject if exams reference it, or soft-delete if unused."""
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+
+    from cognitara.services.subject_service import archive_or_delete_subject
+    conn = get_db_connection()
+    try:
+        res = archive_or_delete_subject(conn, subject_id)
+        is_archived = res.get("action") == "archived"
+        verb = "Archived" if is_archived else "Removed"
+        log_action("Admin", session.get("username", "admin"), f"{verb} subject '{res['name']}'", conn=conn)
+        conn.commit()
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    msg = (
+        f"Archived '{res['name']}' ({res['exam_count']} linked exam(s) preserved)."
+        if is_archived
+        else f"Removed unused subject '{res['name']}'."
+    )
+    return jsonify({"ok": True, "archived": is_archived, **res, "message": msg}), 200
+
+
+@admin_settings_bp.route("/admin/subjects/seed_standard", methods=["POST"])
+def admin_seed_standard_subjects():
+    """One-click seed standard school subjects without duplicating existing entries."""
+    if "admin_id" not in session:
+        return jsonify({"ok": False, "error": "Unauthorized"}), 401
+
+    from cognitara.services.subject_service import seed_standard_subjects, list_subjects
+    conn = get_db_connection()
+    try:
+        res = seed_standard_subjects(conn)
+        log_action("Admin", session.get("username", "admin"), f"Seeded standard subject catalog (+{res['added']} added)", conn=conn)
+        conn.commit()
+        items = list_subjects(conn, include_inactive=True, with_exam_counts=True)
+    finally:
+        conn.close()
+    skipped_cnt = int(res.get("skipped", res.get("existing", 0)))
+    return jsonify({
+        "ok": True,
+        **res,
+        "skipped": skipped_cnt,
+        "subjects": items,
+        "message": f"Added {res['added']} standard subject(s) ({skipped_cnt} already registered).",
+    }), 200
+
 
 

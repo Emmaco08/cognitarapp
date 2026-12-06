@@ -21,6 +21,7 @@ export default function TeacherCreateExamPage() {
   const [teacherName, setTeacherName] = useState("Teacher");
   const [classes, setClasses] = useState<string[]>(["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"]);
   const [specByClass, setSpecByClass] = useState<Record<string, string[]>>({});
+  const [subjects, setSubjects] = useState<Array<{ local_id: number; name: string; code: string; department: string }>>([]);
   const [schoolPolicy, setSchoolPolicy] = useState<{ max_warnings: number; anti_cheating_profile: string }>({
     max_warnings: 5,
     anti_cheating_profile: "medium",
@@ -29,7 +30,7 @@ export default function TeacherCreateExamPage() {
   const [name, setName] = useState("");
   const [targetClass, setTargetClass] = useState("");
   const [specialisation, setSpecialisation] = useState("General");
-  const [subjectTag, setSubjectTag] = useState("GENERAL");
+  const [subjectTag, setSubjectTag] = useState("General");
   const [duration, setDuration] = useState(60);
   const [calculatorType, setCalculatorType] = useState<"none" | "simple" | "advanced">("none");
   const [active, setActive] = useState(false);
@@ -65,6 +66,10 @@ export default function TeacherCreateExamPage() {
         setTargetClass(firstCls);
         const firstSpecs = map[firstCls] && map[firstCls].length ? map[firstCls] : ["General"];
         setSpecialisation(firstSpecs[0]);
+        if (Array.isArray(json.subjects) && json.subjects.length) {
+          setSubjects(json.subjects);
+          setSubjectTag(String(json.subjects[0].name || "General"));
+        }
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,7 +96,7 @@ export default function TeacherCreateExamPage() {
     }
     setSubmitting(true);
     try {
-      const cleanSubject = formatSubjectTag(subjectTag) || "GENERAL";
+      const cleanSubject = subjectTag.trim() || "General";
       const res = await fetch("/api/v1/portal/exams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -226,17 +231,25 @@ export default function TeacherCreateExamPage() {
                       <span className="es-hint">Only specialisations assigned to this class</span>
                     </div>
                     <div className="es-field">
-                      <label className="es-label" htmlFor="createSubject">Subject</label>
-                      <input
+                      <label className="es-label" htmlFor="createSubject">Registered Subject</label>
+                      <select
                         id="createSubject"
-                        type="text"
                         className="es-input"
-                        style={{ textTransform: "uppercase" }}
-                        placeholder="e.g., MATHEMATICS"
                         value={subjectTag}
                         onChange={(e) => setSubjectTag(e.target.value)}
-                        onBlur={(e) => setSubjectTag(formatSubjectTag(e.target.value) || "GENERAL")}
-                      />
+                        required
+                      >
+                        {subjects.length > 0 ? (
+                          subjects.map((s) => (
+                            <option key={s.local_id} value={s.name}>
+                              {s.name} ({s.code}) · {s.department}
+                            </option>
+                          ))
+                        ) : (
+                          <option value="General">General</option>
+                        )}
+                      </select>
+                      <span className="es-hint">Managed in Admin School Settings &gt; Courses &amp; Subjects</span>
                     </div>
                   </div>
 

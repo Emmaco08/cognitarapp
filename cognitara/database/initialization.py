@@ -787,19 +787,19 @@ def init_v221_governance_telemetry_schema(conn):
 
         _ensure_cols("school_settings", [
             ("teacher_student_registration_mode", "TEXT NOT NULL DEFAULT 'disabled'"),
-            ("updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP"),
+            ("updated_at", "DATETIME DEFAULT NULL"),
         ])
         _ensure_cols("pending_registrations", [
             ("registered_by_role", "TEXT DEFAULT 'self'"),
             ("registered_by_teacher_id", "INTEGER DEFAULT NULL"),
             ("registered_by_name", "TEXT DEFAULT ''"),
-            ("updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP"),
+            ("updated_at", "DATETIME DEFAULT NULL"),
         ])
         _ensure_cols("students", [
             ("registered_by_role", "TEXT DEFAULT 'admin'"),
             ("registered_by_teacher_id", "INTEGER DEFAULT NULL"),
             ("registered_by_name", "TEXT DEFAULT ''"),
-            ("updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP"),
+            ("updated_at", "DATETIME DEFAULT NULL"),
         ])
         _ensure_cols("questions", [
             ("difficulty", "TEXT NOT NULL DEFAULT 'medium'"),

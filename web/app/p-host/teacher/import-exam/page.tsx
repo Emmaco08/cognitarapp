@@ -65,6 +65,7 @@ export default function TeacherImportExamPage() {
   const [school, setSchool] = useState<OfflineSchoolMeta | null>(null);
   const [teacherName, setTeacherName] = useState("Teacher");
   const [classes, setClasses] = useState<string[]>(["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"]);
+  const [subjects, setSubjects] = useState<Array<{ local_id: number; name: string; code: string; department: string }>>([]);
 
   const [examName, setExamName] = useState("");
   const [examClass, setExamClass] = useState("");
@@ -104,6 +105,10 @@ export default function TeacherImportExamPage() {
         if (Array.isArray(json.classes) && json.classes.length) {
           setClasses(json.classes);
           setExamClass(json.classes[0]);
+        }
+        if (Array.isArray(json.subjects) && json.subjects.length) {
+          setSubjects(json.subjects);
+          setSubjectTag(String(json.subjects[0].name || "General"));
         }
       })
       .catch(() => {});
@@ -566,13 +571,23 @@ export default function TeacherImportExamPage() {
 
                 <div className="tc-form-row2">
                   <div className="tc-field">
-                    <label className="tc-label">Subject Tag</label>
-                    <input
-                      type="text"
-                      className="tc-input tc-input--lg"
+                    <label className="tc-label">Registered Subject</label>
+                    <select
+                      className="tc-select tc-select--lg"
                       value={subjectTag}
                       onChange={(e) => setSubjectTag(e.target.value)}
-                    />
+                      required
+                    >
+                      {subjects.length > 0 ? (
+                        subjects.map((s) => (
+                          <option key={s.local_id} value={s.name}>
+                            {s.name} ({s.code}) · {s.department}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="General">General</option>
+                      )}
+                    </select>
                   </div>
                   <div className="tc-field">
                     <label className="tc-label">Calculator</label>

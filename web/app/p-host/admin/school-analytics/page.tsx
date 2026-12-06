@@ -201,6 +201,72 @@ export default function AdminSchoolAnalyticsPage() {
               </section>
             </div>
 
+            {((data?.department_stats && data.department_stats.length > 0) ||
+              (data?.unassessed_subjects && data.unassessed_subjects.length > 0)) && (
+              <section className="tc-card">
+                <div className="tc-card__head">
+                  <div className="tc-card__title">
+                    <h2>Department Performance &amp; Curriculum Coverage</h2>
+                    <p>Aggregated by your school&apos;s registered Subject Catalog departments</p>
+                  </div>
+                  <Link href="/admin/school-settings" className="tc-btn tc-btn--secondary tc-btn--sm">
+                    Manage Subjects
+                  </Link>
+                </div>
+                <div className="tc-card__body" style={{ display: "grid", gap: 14 }}>
+                  {Array.isArray(data?.department_stats) && data.department_stats.length > 0 && (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 12 }}>
+                      {data.department_stats.map((d: any) => (
+                        <div
+                          key={d.department}
+                          style={{
+                            padding: "14px 16px",
+                            borderRadius: 12,
+                            border: "1px solid var(--tc-line)",
+                            background: "var(--tc-surface-2)",
+                            display: "grid",
+                            gap: 5,
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <strong style={{ fontSize: 13.5 }}>{d.department}</strong>
+                            <span className="tc-pill">{d.subject_count} subj</span>
+                          </div>
+                          <div className="tc-mono" style={{ fontSize: 22, fontWeight: 750 }}>
+                            {d.average}%
+                          </div>
+                          <span style={{ fontSize: 12, color: "var(--tc-ink-3)" }}>
+                            {d.attempts} attempts · {d.pass_rate}% pass
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {Array.isArray(data?.unassessed_subjects) && data.unassessed_subjects.length > 0 && (
+                    <div
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: 10,
+                        border: "1px dashed var(--tc-line-2)",
+                        background: "var(--tc-surface-2)",
+                      }}
+                    >
+                      <strong style={{ fontSize: 12.5, display: "block", marginBottom: 8, color: "var(--tc-ink-2)" }}>
+                        Curriculum Coverage Gaps ({data.unassessed_subjects.length} registered subject(s) with no active exam yet)
+                      </strong>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {data.unassessed_subjects.slice(0, 14).map((u: any) => (
+                          <span key={u.local_id} className="tc-pill">
+                            {u.name} ({u.code}) · {u.department}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
             <div className="tc-form-row2" style={{ alignItems: "start" }}>
               <section className="tc-card">
                 <div className="tc-card__head">

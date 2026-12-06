@@ -318,6 +318,7 @@
   <nav class="ss-tabs" role="tablist" aria-label="Settings sections">
     <button type="button" class="ss-tab is-active" id="general-tab" data-ss-pane="tab-general" onclick="switchSsTab('tab-general', this)">{{ ico('i-home', 'ct-ico--sm') }}Identity &amp; Session</button>
     <button type="button" class="ss-tab" id="classes-tab" data-ss-pane="tab-classes" onclick="switchSsTab('tab-classes', this)">{{ ico('i-layers', 'ct-ico--sm') }}Class Presets</button>
+    <button type="button" class="ss-tab" id="subjects-tab" data-ss-pane="tab-subjects" onclick="switchSsTab('tab-subjects', this)">{{ ico('i-book', 'ct-ico--sm') }}Courses &amp; Subjects</button>
     <button type="button" class="ss-tab" id="grading-tab" data-ss-pane="tab-grading" onclick="switchSsTab('tab-grading', this)">{{ ico('i-trophy', 'ct-ico--sm') }}Grading Studio</button>
     <button type="button" class="ss-tab" id="results-tab" data-ss-pane="tab-results" onclick="switchSsTab('tab-results', this)">{{ ico('i-eye', 'ct-ico--sm') }}Result Release</button>
     <button type="button" class="ss-tab" id="migration-tab" data-ss-pane="tab-migration" onclick="switchSsTab('tab-migration', this)">{{ ico('i-server', 'ct-ico--sm') }}Database &amp; Import</button>
@@ -527,6 +528,99 @@
             </td>
             <td>
               <button type="button" class="tc-btn tc-btn--ghost tc-btn--icon" style="color:var(--tc-bad)" onclick="deleteClass({{ c.id }}, {{ c.name|tojson|forceescape }})" title="Remove class" aria-label="Remove {{ c.name }}">{{ ico('i-trash', 'ct-ico--sm') }}</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 2B: COURSES & SUBJECT CATALOG -->
+  <section class="tc-card ss-pane" id="tab-subjects" hidden>
+    <div class="tc-card__head">
+      <div class="tc-card__title">
+        <h2>Courses &amp; Subject Catalog</h2>
+        <p>Official subjects teachers select when creating exams. Keeps analytics, department rollups, and AI Copilot clean.</p>
+      </div>
+      <div class="tc-card__tools" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="tc-btn tc-btn--secondary tc-btn--sm" id="seedStdSubjBtn" onclick="seedStandardSubjects()">{{ ico('i-sparkle', 'ct-ico--xs') }}Seed Standard 24 Subjects</button>
+      </div>
+    </div>
+
+    <div style="padding:20px 22px;border-bottom:1px solid var(--tc-line);display:grid;gap:14px">
+      <form id="addSubjectForm" onsubmit="event.preventDefault(); addRegisteredSubject();" style="display:grid;grid-template-columns:minmax(180px,2fr) minmax(90px,1fr) minmax(140px,1.2fr) auto;gap:10px;align-items:end">
+        <div class="tc-field">
+          <label class="tc-label" for="newSubjName">Subject / Course Name</label>
+          <input id="newSubjName" type="text" class="tc-input" placeholder="e.g., Further Mathematics" required maxlength="80">
+        </div>
+        <div class="tc-field">
+          <label class="tc-label" for="newSubjCode">Code</label>
+          <input id="newSubjCode" type="text" class="tc-input tc-mono" placeholder="FMT" maxlength="8" style="text-transform:uppercase">
+        </div>
+        <div class="tc-field">
+          <label class="tc-label" for="newSubjDept">Department</label>
+          <select id="newSubjDept" class="tc-select">
+            {% for dept in subject_departments or ['STEM','Languages','Humanities','Commercial','Vocational','General'] %}
+            <option value="{{ dept }}">{{ dept }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="tc-btn tc-btn--primary" id="addSubjBtn">{{ ico('i-plus', 'ct-ico--xs') }}Register Subject</button>
+      </form>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 14px;border-radius:10px;border:1px solid var(--tc-line);background:var(--tc-surface-2)">
+        <span style="font-size:12px;font-weight:650;color:var(--tc-ink-2)">Merge Duplicate / Alias:</span>
+        <select id="mergeSourceSubj" class="tc-select" style="width:auto;min-width:160px;height:34px;font-size:12.5px">
+          <option value="">Source (remove)...</option>
+          {% for s in subjects or [] %}
+          {% if s.name|lower != 'general' %}
+          <option value="{{ s.id }}">{{ s.name }} ({{ s.code }})</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+        <span style="font-size:12px;color:var(--tc-ink-3)">into</span>
+        <select id="mergeTargetSubj" class="tc-select" style="width:auto;min-width:160px;height:34px;font-size:12.5px">
+          <option value="">Canonical target...</option>
+          {% for s in subjects or [] %}
+          <option value="{{ s.id }}">{{ s.name }} ({{ s.code }})</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="tc-btn tc-btn--secondary tc-btn--sm" onclick="mergeRegisteredSubjects()">Merge &amp; Update Exams</button>
+      </div>
+    </div>
+
+    <div class="tc-table-wrap ct-table-wrap">
+      <table class="tc-table ss-table" id="subjectsTable">
+        <thead>
+          <tr>
+            <th style="width:90px">Code</th>
+            <th>Subject Name</th>
+            <th>Department</th>
+            <th class="is-center" style="width:100px">Exams</th>
+            <th class="is-center" style="width:110px">Status</th>
+            <th style="width:180px;text-align:right">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="subjectsTableBody">
+          {% for s in subjects or [] %}
+          <tr id="subj-row-{{ s.id }}">
+            <td class="tc-mono" style="font-weight:700">{{ s.code or 'GEN' }}</td>
+            <td style="font-weight:650">{{ s.name }}</td>
+            <td><span class="tc-pill">{{ s.department or 'General' }}</span></td>
+            <td class="tc-mono is-center">{{ s.exam_count or 0 }}</td>
+            <td class="is-center">
+              {% if s.active %}<span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>Active</span>
+              {% else %}<span class="tc-pill">Archived</span>{% endif %}
+            </td>
+            <td style="text-align:right">
+              <div style="display:inline-flex;gap:6px;align-items:center">
+                <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" onclick="renameRegisteredSubject({{ s.id }}, {{ s.name|tojson|forceescape }}, {{ (s.code or '')|tojson|forceescape }}, {{ (s.department or 'General')|tojson|forceescape }})">Rename</button>
+                {% if s.name|lower != 'general' %}
+                <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" onclick="toggleRegisteredSubjectActive({{ s.id }}, {{ 'false' if s.active else 'true' }})">{{ 'Archive' if s.active else 'Restore' }}</button>
+                <button type="button" class="tc-btn tc-btn--ghost tc-btn--icon" style="color:var(--tc-bad)" onclick="deleteRegisteredSubject({{ s.id }}, {{ s.name|tojson|forceescape }})" title="Archive or remove subject" aria-label="Remove {{ s.name }}">{{ ico('i-trash', 'ct-ico--sm') }}</button>
+                {% endif %}
+              </div>
             </td>
           </tr>
           {% endfor %}
@@ -1388,6 +1482,136 @@
         }
       });
     })();
+    async function reloadSubjectsCatalog() {
+      try {
+        var r = await fetch("/admin/subjects?include_inactive=1");
+        var d = await r.json();
+        if (!r.ok || !d.ok) return;
+        var tbody = document.getElementById("subjectsTableBody");
+        var srcSel = document.getElementById("mergeSourceSubj");
+        var dstSel = document.getElementById("mergeTargetSubj");
+        var list = d.subjects || [];
+        if (tbody) {
+          tbody.innerHTML = list.map(function (s) {
+            var isGen = String(s.name || "").toLowerCase() === "general";
+            var esc = function (v) { return String(v || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); };
+            var argName = JSON.stringify(s.name || "").replace(/"/g, "&quot;");
+            var argCode = JSON.stringify(s.code || "").replace(/"/g, "&quot;");
+            var argDept = JSON.stringify(s.department || "General").replace(/"/g, "&quot;");
+            return '<tr id="subj-row-' + s.id + '">' +
+              '<td class="tc-mono" style="font-weight:700">' + esc(s.code || "GEN") + '</td>' +
+              '<td style="font-weight:650">' + esc(s.name) + '</td>' +
+              '<td><span class="tc-pill">' + esc(s.department || "General") + '</span></td>' +
+              '<td class="tc-mono is-center">' + Number(s.exam_count || 0) + '</td>' +
+              '<td class="is-center">' + (s.active ? '<span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>Active</span>' : '<span class="tc-pill">Archived</span>') + '</td>' +
+              '<td style="text-align:right"><div style="display:inline-flex;gap:6px;align-items:center">' +
+              '<button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" onclick="renameRegisteredSubject(' + s.id + ',' + argName + ',' + argCode + ',' + argDept + ')">Rename</button>' +
+              (isGen ? '' :
+                '<button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" onclick="toggleRegisteredSubjectActive(' + s.id + ',' + (!s.active) + ')">' + (s.active ? 'Archive' : 'Restore') + '</button>' +
+                '<button type="button" class="tc-btn tc-btn--ghost tc-btn--icon" style="color:var(--tc-bad)" onclick="deleteRegisteredSubject(' + s.id + ',' + argName + ')" title="Remove">' + CT.icon("i-trash", "ct-ico--sm") + '</button>'
+              ) + '</div></td></tr>';
+          }).join("");
+        }
+        if (srcSel && dstSel) {
+          var escOpt = function (v) { return String(v || "").replace(/&/g,"&amp;").replace(/</g,"&lt;"); };
+          srcSel.innerHTML = '<option value="">Source (remove)...</option>' + list.filter(function (s) { return String(s.name||"").toLowerCase() !== "general"; }).map(function (s) { return '<option value="' + s.id + '">' + escOpt(s.name) + ' (' + escOpt(s.code) + ')</option>'; }).join("");
+          dstSel.innerHTML = '<option value="">Canonical target...</option>' + list.map(function (s) { return '<option value="' + s.id + '">' + escOpt(s.name) + ' (' + escOpt(s.code) + ')</option>'; }).join("");
+        }
+      } catch (e) {}
+    }
+
+    async function addRegisteredSubject() {
+      var nameEl = document.getElementById("newSubjName");
+      var codeEl = document.getElementById("newSubjCode");
+      var deptEl = document.getElementById("newSubjDept");
+      var name = (nameEl.value || "").trim();
+      if (!name) return;
+      try {
+        var r = await fetch("/admin/subjects/add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+          body: JSON.stringify({ name: name, code: (codeEl.value || "").trim(), department: deptEl.value || "General" })
+        });
+        var d = await r.json();
+        if (!r.ok || !d.ok) { CT.toast(d.error || "Could not register subject.", "bad"); return; }
+        nameEl.value = ""; codeEl.value = "";
+        CT.toast(d.message || "Subject registered.", "ok");
+        reloadSubjectsCatalog();
+      } catch (e) { CT.toast("Network error registering subject.", "bad"); }
+    }
+
+    async function seedStandardSubjects() {
+      var btn = document.getElementById("seedStdSubjBtn");
+      if (btn) btn.disabled = true;
+      try {
+        var r = await fetch("/admin/subjects/seed_standard", { method: "POST", headers: { "X-CSRFToken": csrfToken } });
+        var d = await r.json();
+        if (!r.ok || !d.ok) { CT.toast(d.error || "Could not seed subjects.", "bad"); return; }
+        CT.toast(d.message || "Standard subjects seeded.", "ok");
+        reloadSubjectsCatalog();
+      } catch (e) { CT.toast("Network error seeding subjects.", "bad"); }
+      finally { if (btn) btn.disabled = false; }
+    }
+
+    async function renameRegisteredSubject(id, curName, curCode, curDept) {
+      var nextName = window.prompt("Rename subject (existing exams update automatically):", curName);
+      if (nextName === null || !nextName.trim()) return;
+      var nextCode = window.prompt("Short code (up to 8 characters):", curCode || "");
+      if (nextCode === null) return;
+      try {
+        var r = await fetch("/admin/subjects/" + id + "/update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+          body: JSON.stringify({ name: nextName.trim(), code: nextCode.trim(), department: curDept })
+        });
+        var d = await r.json();
+        if (!r.ok || !d.ok) { CT.toast(d.error || "Rename failed.", "bad"); return; }
+        CT.toast(d.message || "Subject updated.", "ok");
+        reloadSubjectsCatalog();
+      } catch (e) { CT.toast("Network error updating subject.", "bad"); }
+    }
+
+    async function toggleRegisteredSubjectActive(id, nextActive) {
+      try {
+        var r = await fetch("/admin/subjects/" + id + "/update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+          body: JSON.stringify({ active: Boolean(nextActive) })
+        });
+        var d = await r.json();
+        if (!r.ok || !d.ok) { CT.toast(d.error || "Status update failed.", "bad"); return; }
+        CT.toast(d.message || "Status updated.", "ok");
+        reloadSubjectsCatalog();
+      } catch (e) { CT.toast("Network error updating subject.", "bad"); }
+    }
+
+    async function mergeRegisteredSubjects() {
+      var src = Number((document.getElementById("mergeSourceSubj") || {}).value || 0);
+      var dst = Number((document.getElementById("mergeTargetSubj") || {}).value || 0);
+      if (!src || !dst || src === dst) { CT.toast("Select two different subjects to merge.", "bad"); return; }
+      try {
+        var r = await fetch("/admin/subjects/merge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+          body: JSON.stringify({ source_id: src, target_id: dst })
+        });
+        var d = await r.json();
+        if (!r.ok || !d.ok) { CT.toast(d.error || "Merge failed.", "bad"); return; }
+        CT.toast(d.message || "Subjects merged.", "ok");
+        reloadSubjectsCatalog();
+      } catch (e) { CT.toast("Network error merging subjects.", "bad"); }
+    }
+
+    async function deleteRegisteredSubject(id, name) {
+      if (!window.confirm("Remove or archive subject '" + name + "'? Linked exams will be preserved.")) return;
+      try {
+        var r = await fetch("/admin/subjects/" + id + "/delete", { method: "POST", headers: { "X-CSRFToken": csrfToken } });
+        var d = await r.json();
+        if (!r.ok || !d.ok) { CT.toast(d.error || "Could not remove subject.", "bad"); return; }
+        CT.toast(d.message || "Subject updated.", "ok");
+        reloadSubjectsCatalog();
+      } catch (e) { CT.toast("Network error removing subject.", "bad"); }
+    }
   </script>
 
 {{ shell_end(role='admin') }}

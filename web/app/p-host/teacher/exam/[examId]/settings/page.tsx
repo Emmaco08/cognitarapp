@@ -42,6 +42,8 @@ export default function TeacherExamSettingsPage() {
   const [teacherName, setTeacherName] = useState("Teacher");
   const [classes, setClasses] = useState<string[]>([]);
   const [specByClass, setSpecByClass] = useState<Record<string, string[]>>({});
+  const [subjects, setSubjects] = useState<Array<{ local_id: number; name: string; code: string; department: string }>>([]);
+  const [archivedSubject, setArchivedSubject] = useState<{ local_id: number; name: string; code: string; department: string } | null>(null);
   const [schoolPolicy, setSchoolPolicy] = useState({ max_warnings: 5, anti_cheating_profile: "medium" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -50,7 +52,7 @@ export default function TeacherExamSettingsPage() {
   const [name, setName] = useState("");
   const [examClass, setExamClass] = useState("");
   const [specialisation, setSpecialisation] = useState("General");
-  const [subjectTag, setSubjectTag] = useState("GENERAL");
+  const [subjectTag, setSubjectTag] = useState("General");
   const [duration, setDuration] = useState(60);
   const [calculatorType, setCalculatorType] = useState<"none" | "simple" | "advanced">("none");
   const [active, setActive] = useState(false);
@@ -109,7 +111,9 @@ export default function TeacherExamSettingsPage() {
         setName(ex.name || "");
         setExamClass(ex.exam_class || "");
         setSpecialisation(ex.specialisation || "General");
-        setSubjectTag(ex.subject_tag || "GENERAL");
+        setSubjectTag(ex.subject_tag || "General");
+        if (Array.isArray(detail.subjects)) setSubjects(detail.subjects);
+        setArchivedSubject(detail.current_archived_subject || null);
         setDuration(Number(ex.duration || 60));
         const calc = String(ex.calculator_type || "none").toLowerCase();
         setCalculatorType(
@@ -176,7 +180,7 @@ export default function TeacherExamSettingsPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      const cleanSubj = formatSubjectTag(subjectTag) || "GENERAL";
+      const cleanSubj = subjectTag.trim() || "General";
       setSubjectTag(cleanSubj);
       const res = await fetch(`/api/v1/portal/exams/${examId}`, {
         method: "PATCH",
@@ -459,17 +463,30 @@ export default function TeacherExamSettingsPage() {
                         <span className="es-hint">Only specialisations assigned to you</span>
                       </div>
                       <div className="es-field">
-                        <label className="es-label" htmlFor="subjectTag">Subject</label>
-                        <input
+                        <label className="es-label" htmlFor="subjectTag">Registered Subject</label>
+                        <select
                           id="subjectTag"
-                          type="text"
                           className="es-input"
-                          style={{ textTransform: "uppercase" }}
                           value={subjectTag}
                           onChange={(e) => setSubjectTag(e.target.value)}
-                          onBlur={(e) => setSubjectTag(formatSubjectTag(e.target.value) || "GENERAL")}
-                          placeholder="e.g., MATHEMATICS"
-                        />
+                          required
+                        >
+                          {archivedSubject && (
+                            <option value={archivedSubject.name}>
+                              {archivedSubject.name} (Archived)
+                            </option>
+                          )}
+                          {subjects.length > 0 ? (
+                            subjects.map((s) => (
+                              <option key={s.local_id} value={s.name}>
+                                {s.name} ({s.code}) · {s.department}
+                              </option>
+                            ))
+                          ) : (
+                            <option value={subjectTag || "General"}>{subjectTag || "General"}</option>
+                          )}
+                        </select>
+                        <span className="es-hint">Managed in Admin School Settings &gt; Courses &amp; Subjects</span>
                       </div>
                     </div>
 

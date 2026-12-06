@@ -725,8 +725,20 @@
                             <span class="es-hint">Only specialisations assigned to you</span>
                         </div>
                         <div class="es-field">
-                            <label class="es-label" for="subjectTag"><i class="fas fa-book"></i> Subject</label>
-                            <input type="text" name="subject_tag" id="subjectTag" class="es-input" value="{{ exam.subject_tag if exam else 'General' }}" placeholder="e.g., MATHEMATICS" oninput="formatSubject(this)" onblur="formatSubject(this)" style="text-transform:uppercase;">
+                            <label class="es-label" for="subjectTag"><i class="fas fa-book"></i> Registered Subject</label>
+                            <select name="subject_tag" id="subjectTag" class="es-input" required>
+                                {% if current_archived_subject %}
+                                <option value="{{ current_archived_subject.name }}" selected>{{ current_archived_subject.name }} (Archived)</option>
+                                {% endif %}
+                                {% if subjects %}
+                                    {% for s in subjects %}
+                                    <option value="{{ s.name }}" {% if exam and exam.subject_tag and exam.subject_tag|lower == s.name|lower %}selected{% endif %}>{{ s.name }}{% if s.code %} ({{ s.code }}){% endif %} · {{ s.department }}</option>
+                                    {% endfor %}
+                                {% else %}
+                                    <option value="{{ exam.subject_tag if exam else 'General' }}" selected>{{ exam.subject_tag if exam else 'General' }}</option>
+                                {% endif %}
+                            </select>
+                            <span class="es-hint">Managed in Admin School Settings &gt; Courses &amp; Subjects</span>
                         </div>
                     </div>
 
