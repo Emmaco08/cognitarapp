@@ -62,7 +62,6 @@ export async function GET(req: NextRequest) {
     const [
       schoolRows,
       psetRows,
-      classRows,
       ceSetRows,
       allCeExamRows,
       allCeStudentRows,
@@ -77,16 +76,10 @@ export async function GET(req: NextRequest) {
         LIMIT 1
       `,
       sql`
-        SELECT school_name, school_motto, academic_session, current_term, school_logo_b64
+        SELECT school_name, school_motto, academic_session, current_term, school_logo_b64, classes_json
         FROM portal_school_settings
         WHERE school_id = ${session.schoolId}::uuid
         LIMIT 1
-      `,
-      sql`
-        SELECT name
-        FROM portal_classes
-        WHERE school_id = ${session.schoolId}::uuid
-        ORDER BY display_order ASC, name ASC
       `,
       sql`
         SELECT *
@@ -223,9 +216,10 @@ export async function GET(req: NextRequest) {
 
     const sc = (schoolRows[0] || {}) as Record<string, any>;
     const pset = (psetRows[0] || {}) as Record<string, any>;
-    const classes = classRows.length
-      ? classRows.map((r: any) => String(r.name))
-      : ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"];
+    const classes =
+      Array.isArray(pset.classes_json) && pset.classes_json.length
+        ? pset.classes_json.map((c: unknown) => String(c || "").trim()).filter(Boolean)
+        : ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"];
 
     const defaultSettings = {
       portal_title: "Entrance Examination Portal",

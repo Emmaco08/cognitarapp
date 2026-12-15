@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
     let specialisations_by_class: Record<string, string[]> = {};
 
     if (session.role === "teacher") {
-      const [tRows, cRows, stuSpecRows] = await Promise.all([
+      const [tRows, setRows, stuSpecRows] = await Promise.all([
         sql`
           SELECT classes_json, specialisations_json, specialisations_by_class_json
           FROM portal_teachers
@@ -49,9 +49,10 @@ export async function GET(req: NextRequest) {
           LIMIT 1
         `,
         sql`
-          SELECT name FROM portal_classes
+          SELECT classes_json
+          FROM portal_school_settings
           WHERE school_id = ${session.schoolId}::uuid
-          ORDER BY name ASC
+          LIMIT 1
         `,
         sql`
           SELECT DISTINCT student_class, specialisation FROM portal_students
@@ -59,12 +60,14 @@ export async function GET(req: NextRequest) {
         `,
       ]);
       const tRow = (tRows[0] as Record<string, unknown> | undefined) || {};
+      const sRow = (setRows[0] as Record<string, unknown> | undefined) || {};
       const assigned = Array.isArray(tRow.classes_json)
         ? tRow.classes_json.map((c) => String(c || "").trim()).filter(Boolean)
         : [];
-      classes = assigned.length
-        ? assigned
-        : (cRows as Array<{ name: string }>).map((r) => String(r.name || "").trim()).filter(Boolean);
+      const schoolClasses = Array.isArray(sRow.classes_json)
+        ? sRow.classes_json.map((c) => String(c || "").trim()).filter(Boolean)
+        : [];
+      classes = assigned.length ? assigned : schoolClasses;
       if (!classes.length) classes = ["SS 3", "SS 2", "SS 1"];
 
       specialisations_by_class = buildSpecialisationsByClass({
