@@ -1,0 +1,6384 @@
+{
+ "Intro to School": {
+  "from": "intro",
+  "to": "school",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > span",
+    "delay": 220
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.gate.lookup > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt",
+    "delay": 175
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateTitle",
+    "delay": 219
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > label",
+    "delay": 263
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.field",
+    "delay": 307
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > button.primary[lookup]",
+    "delay": 351
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > button.link[sheet:id]",
+    "delay": 395
+   },
+   {
+    "effect": "M159",
+    "target": "div.glassBridge > canvas",
+    "delay": 0
+   }
+  ]
+ },
+ "School to Login": {
+  "from": "school",
+  "to": "login",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M013",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > span",
+    "delay": 220
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt > svg > path",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "div.glassBridge > div.gateArt > span",
+    "delay": 220
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal",
+    "delay": 175
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateTitle",
+    "delay": 219
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > label",
+    "delay": 263
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.field.loginField",
+    "delay": 307
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.loginLabels",
+    "delay": 351
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.field.loginField",
+    "delay": 395
+   },
+   {
+    "effect": "M008",
+    "target": "#caps",
+    "delay": 439
+   },
+   {
+    "effect": "M008",
+    "target": "#loginProblem",
+    "delay": 483
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > button.primary[signin]",
+    "delay": 527
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > button.link[go:register]",
+    "delay": 571
+   },
+   {
+    "effect": "M160",
+    "target": "div.glassBridge > div.gateArt",
+    "delay": 0
+   }
+  ]
+ },
+ "Login to School": {
+  "from": "login",
+  "to": "school",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > span",
+    "delay": 220
+   },
+   {
+    "effect": "M013",
+    "target": "div.glassBridge > div.gateArt.personal > svg",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "div.glassBridge > div.gateArt.personal > span",
+    "delay": 220
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen.gate.lookup > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt",
+    "delay": 175
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateTitle",
+    "delay": 219
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > label",
+    "delay": 263
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.field",
+    "delay": 307
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > button.primary[lookup]",
+    "delay": 351
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > button.link[sheet:id]",
+    "delay": 395
+   },
+   {
+    "effect": "M161",
+    "target": "div.glassBridge > div.gateArt.personal",
+    "delay": 0
+   }
+  ]
+ },
+ "Login to Home": {
+  "from": "login",
+  "to": "home",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > section.hero.appear.generic",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[brief:1]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[brief:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[score:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M013",
+    "target": "div.glassBridge > div.gateArt.personal > svg",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "div.glassBridge > div.gateArt.personal > svg > ellipse",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "div.glassBridge > div.gateArt.personal > span",
+    "delay": 220
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:exams]",
+    "delay": 100
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:results]",
+    "delay": 145
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[go:summary]",
+    "delay": 190
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[brief:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[brief:2]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[score:0]",
+    "delay": 64
+   },
+   {
+    "effect": "M162",
+    "target": "div.glassBridge > div.gateArt.personal",
+    "delay": 0
+   },
+   {
+    "effect": "M163",
+    "target": "#app > section.screen.dash > div.top > button[nav:profile] > span.avatar",
+    "delay": 310
+   },
+   {
+    "effect": "M164",
+    "target": "#app > section.screen.dash > div.scroll > section.hero.appear.generic",
+    "delay": 120
+   }
+  ]
+ },
+ "Home to Exams": {
+  "from": "home",
+  "to": "exams",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M165",
+    "target": "#app > section.screen > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:exams] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > button.examCard[brief:0]",
+    "delay": 65
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > button.examCard[brief:1]",
+    "delay": 120
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > button.examCard[brief:2]",
+    "delay": 175
+   }
+  ]
+ },
+ "Change exam filter": {
+  "from": "exams",
+  "to": "exams",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:0]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:1]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:2]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:2]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:3]",
+    "delay": 96
+   }
+  ]
+ },
+ "Exams to Brief": {
+  "from": "exams",
+  "to": "brief",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > div.planLine",
+    "delay": 65
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > div.planLine",
+    "delay": 120
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > div.planLine",
+    "delay": 175
+   }
+  ]
+ },
+ "Brief back to Exams": {
+  "from": "brief",
+  "to": "exams",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:0]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:1]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:2]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:exams] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M166",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:2]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[score:3]",
+    "delay": 96
+   }
+  ]
+ },
+ "Start sitting": {
+  "from": "brief",
+  "to": "sit",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M034",
+    "target": "#app > section.screen.sitting > div.examHead > div.watch > svg > path.needle",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.sitting > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M036",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:0]",
+    "delay": 60
+   },
+   {
+    "effect": "M036",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:1]",
+    "delay": 93
+   },
+   {
+    "effect": "M036",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:2]",
+    "delay": 126
+   },
+   {
+    "effect": "M036",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:3]",
+    "delay": 159
+   }
+  ]
+ },
+ "Choose answer": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M035",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option.on[answer:1] > span.tiny",
+    "delay": 0
+   },
+   {
+    "effect": "M167",
+    "target": "#app > section.screen.sitting > div.scroll > div.saveLine > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M168",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option.on[answer:1]",
+    "delay": 0
+   }
+  ]
+ },
+ "Flag question": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M169",
+    "target": "#app > section.screen.sitting > div.scroll > div.questionLine > button.flagIt.on[flag]",
+    "delay": 0
+   },
+   {
+    "effect": "M170",
+    "target": "#app > section.screen.sitting > div.scroll > div.questionLine > button.flagIt.on[flag]",
+    "delay": 0
+   },
+   {
+    "effect": "M171",
+    "target": "#app > section.screen.sitting > div.scroll > div.questionLine > button.flagIt.on[flag]",
+    "delay": 0
+   }
+  ]
+ },
+ "Next question": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M172",
+    "target": "#app > section.screen.sitting > div.scroll > div.refbox",
+    "delay": 0
+   },
+   {
+    "effect": "M172",
+    "target": "#app > section.screen.sitting > div.scroll > h2.stem",
+    "delay": 35
+   },
+   {
+    "effect": "M172",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:0]",
+    "delay": 70
+   },
+   {
+    "effect": "M172",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:1]",
+    "delay": 105
+   },
+   {
+    "effect": "M172",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:2]",
+    "delay": 140
+   },
+   {
+    "effect": "M172",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:3]",
+    "delay": 175
+   },
+   {
+    "effect": "M172",
+    "target": "#app > section.screen.sitting > div.scroll > div.saveLine",
+    "delay": 210
+   }
+  ]
+ },
+ "Previous question": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M035",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option.on[answer:1] > span.tiny",
+    "delay": 0
+   },
+   {
+    "effect": "M173",
+    "target": "#app > section.screen.sitting > div.scroll > h2.stem",
+    "delay": 0
+   },
+   {
+    "effect": "M173",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:0]",
+    "delay": 35
+   },
+   {
+    "effect": "M173",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option.on[answer:1]",
+    "delay": 70
+   },
+   {
+    "effect": "M173",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:2]",
+    "delay": 105
+   },
+   {
+    "effect": "M173",
+    "target": "#app > section.screen.sitting > div.scroll > div.choices > button.option[answer:3]",
+    "delay": 140
+   },
+   {
+    "effect": "M173",
+    "target": "#app > section.screen.sitting > div.scroll > div.saveLine",
+    "delay": 175
+   }
+  ]
+ },
+ "Open calculator": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "calc",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.functionKey[key:C]",
+    "delay": 0
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.functionKey[key:±]",
+    "delay": 0
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.functionKey[key:%]",
+    "delay": 0
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.operator[key:÷]",
+    "delay": 0
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:7]",
+    "delay": 40
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:8]",
+    "delay": 40
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:9]",
+    "delay": 40
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.operator[key:×]",
+    "delay": 40
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:4]",
+    "delay": 80
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:5]",
+    "delay": 80
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:6]",
+    "delay": 80
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.operator[key:−]",
+    "delay": 80
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:1]",
+    "delay": 120
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:2]",
+    "delay": 120
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:3]",
+    "delay": 120
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.operator[key:+]",
+    "delay": 120
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:0]",
+    "delay": 160
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:.]",
+    "delay": 160
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:⌫]",
+    "delay": 160
+   },
+   {
+    "effect": "M039",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button.equals[key:=]",
+    "delay": 160
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.calculatorFace",
+    "delay": 111
+   }
+  ]
+ },
+ "Calculator input": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "calc",
+  "tracks": [
+   {
+    "effect": "M174",
+    "target": "#overlay > section.sheet > div.calculatorFace > div.keyPad > button[key:7]",
+    "delay": 0
+   }
+  ]
+ },
+ "Dismiss calculator": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "calc",
+  "tracks": [
+   {
+    "effect": "M175",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M176",
+    "target": "#overlay",
+    "delay": 0
+   }
+  ]
+ },
+ "Time extension": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M177",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M178",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M179",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M180",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M181",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M182",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M183",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M184",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M185",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M186",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M187",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M188",
+    "target": "#app > section.screen.sitting > div.examHead > div.watch",
+    "delay": 0
+   }
+  ]
+ },
+ "Submission review": {
+  "from": "sit",
+  "to": "sit",
+  "popup": "submit",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.reviewPaper",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p.irreversible",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[submit]",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.flatAction[sheet:map]",
+    "delay": 219
+   }
+  ]
+ },
+ "Submit to receipt": {
+  "from": "sit",
+  "to": "finished",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 150
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 165.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 180
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 195
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 210
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 225.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 240
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 255
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 270
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 285.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 300
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 315.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 330.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 345
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 360
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 375
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 390
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 405
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 420.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 435.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 450.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 465.0
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 480
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 495
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 510
+   },
+   {
+    "effect": "M040",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > i",
+    "delay": 525
+   },
+   {
+    "effect": "M038",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > div",
+    "delay": 0
+   },
+   {
+    "effect": "M041",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox > div > svg > path",
+    "delay": 370
+   },
+   {
+    "effect": "M042",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard",
+    "delay": 110
+   },
+   {
+    "effect": "M043",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.answerStrip > i.yes",
+    "delay": 160
+   },
+   {
+    "effect": "M043",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.answerStrip > i.skip",
+    "delay": 177
+   },
+   {
+    "effect": "M043",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.answerStrip > i.skip",
+    "delay": 194
+   },
+   {
+    "effect": "M043",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.answerStrip > i.skip",
+    "delay": 211.0
+   },
+   {
+    "effect": "M043",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.answerStrip > i.skip",
+    "delay": 228
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.receipt > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.stampBox",
+    "delay": 65
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.receiptRow",
+    "delay": 120
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.receiptRow",
+    "delay": 175
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen.receipt > div.scroll > div.receiptContent > div.receiptCard > div.receiptRow",
+    "delay": 230
+   }
+  ]
+ },
+ "Receipt to results": {
+  "from": "finished",
+  "to": "results",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 12
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 24
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 36.0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 48
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 60
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 72.0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 84
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 96
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 108
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 120
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 132
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 144.0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 156
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 168
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 180
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 192
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 204.0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 216
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 228
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 240
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 252
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 264
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 276
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 288.0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 300
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 312
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 324
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 336
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 348.0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 360
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 372
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 384
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 396
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 408.0
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 420
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 432
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 444
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 456
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 468
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 480
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 492
+   },
+   {
+    "effect": "M044",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 504
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 516
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 528
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 540
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 552
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 564
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 576.0
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 588
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 600
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 612
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 624
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 636
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 648
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 660
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 672
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 684
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 696.0
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 708
+   },
+   {
+    "effect": "M045",
+    "target": "#app > section.screen > div.scroll > div.performance > div.dial > svg > path",
+    "delay": 720
+   },
+   {
+    "effect": "M046",
+    "target": "#app > section.screen > div.scroll > div.transcript > button.cell[score:0] > span.grow > div.progress > span",
+    "delay": 0
+   },
+   {
+    "effect": "M046",
+    "target": "#app > section.screen > div.scroll > div.transcript > button.cell[score:1] > span.grow > div.progress > span",
+    "delay": 0
+   },
+   {
+    "effect": "M046",
+    "target": "#app > section.screen > div.scroll > div.transcript > button.cell[score:2] > span.grow > div.progress > span",
+    "delay": 0
+   },
+   {
+    "effect": "M046",
+    "target": "#app > section.screen > div.scroll > div.transcript > button.cell[score:3] > span.grow > div.progress > span",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:results] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ]
+ },
+ "Results to Profile": {
+  "from": "results",
+  "to": "profile",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M189",
+    "target": "#app > section.screen > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": 0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -120
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -240
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -360
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -480
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -600
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -720
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -840
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -960
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1200
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1320.0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1440
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1560
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1680
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1800.0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1920
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2040
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2160
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2280
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2400
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2520
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2640.0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2760
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2880
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -3000
+   },
+   {
+    "effect": "M030",
+    "target": "#app > section.screen > div.scroll > div.profileTop > button.profilePhoto[go:editMe]",
+    "delay": 0
+   },
+   {
+    "effect": "M024",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen]",
+    "delay": 250
+   },
+   {
+    "effect": "M025",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen] > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[schoolCard]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[go:summary]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[go:password]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[go:system]",
+    "delay": 80
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:profile] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > div.miniGroup",
+    "delay": 65
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > div.miniGroup",
+    "delay": 120
+   }
+  ]
+ },
+ "Profile to edit": {
+  "from": "profile",
+  "to": "editMe",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M032",
+    "target": "#photo > span.avatar",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.cell.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.cell.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 32
+   }
+  ]
+ },
+ "Profile back": {
+  "from": "editMe",
+  "to": "profile",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": 0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -120
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -240
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -360
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -480
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -600
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -720
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -840
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -960
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1200
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1320.0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1440
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1560
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1680
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1800.0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -1920
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2040
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2160
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2280
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2400
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2520
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2640.0
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2760
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -2880
+   },
+   {
+    "effect": "M029",
+    "target": "#app > section.screen > div.scroll > div.profileTop > div.printField > i",
+    "delay": -3000
+   },
+   {
+    "effect": "M030",
+    "target": "#app > section.screen > div.scroll > div.profileTop > button.profilePhoto[go:editMe]",
+    "delay": 0
+   },
+   {
+    "effect": "M024",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen]",
+    "delay": 250
+   },
+   {
+    "effect": "M025",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen] > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[schoolCard]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[go:summary]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[go:password]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.miniGroup > button.cell.appear[go:system]",
+    "delay": 80
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:profile] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M166",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > div.miniGroup",
+    "delay": 65
+   },
+   {
+    "effect": "M031",
+    "target": "#app > section.screen > div.scroll > div.miniGroup",
+    "delay": 120
+   }
+  ]
+ },
+ "Show update": {
+  "from": "profile",
+  "to": "profile",
+  "popup": "update",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M011",
+    "target": "#overlay > section.sheet > div.medallion::before",
+    "delay": 0
+   },
+   {
+    "effect": "M011",
+    "target": "#overlay > section.sheet > div.medallion::after",
+    "delay": 600
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > div.title.appear",
+    "delay": 110
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.medallion",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > span.tile",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.title.appear",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[install]",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 255
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[close]",
+    "delay": 291
+   }
+  ]
+ },
+ "Connection lost": {
+  "from": "profile",
+  "to": "profile",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M190",
+    "target": "#connection",
+    "delay": 0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": 0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -42
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -84
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -126
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -168
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -210.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -252
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -294.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -336
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -378
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -420.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -462
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -504
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -546
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -588.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -630
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -672
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -714.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -756
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -798
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -840.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -882
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -924
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -966.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -1008
+   },
+   {
+    "effect": "M192",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > circle.echo",
+    "delay": 0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": 0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -42
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -84
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -126
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -168
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -210.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -252
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -294.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -336
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -378
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -420.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -462
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -504
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -546
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -588.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -630
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -672
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -714.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -756
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -798
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -840.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -882
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -924
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -966.0
+   },
+   {
+    "effect": "M191",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > path",
+    "delay": -1008
+   },
+   {
+    "effect": "M192",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end > circle.echo",
+    "delay": 0
+   },
+   {
+    "effect": "M193",
+    "target": "#connection > div.netBody > h1",
+    "delay": 0
+   }
+  ]
+ },
+ "Online again": {
+  "from": "profile",
+  "to": "profile",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M194",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end",
+    "delay": 0
+   },
+   {
+    "effect": "M194",
+    "target": "#connection > div.netBody > svg.signalArt > g > g.end",
+    "delay": 0
+   },
+   {
+    "effect": "M195",
+    "target": "#connection",
+    "delay": 1340
+   },
+   {
+    "effect": "M196",
+    "target": "#connection > div.netBody > svg.signalArt > g.joined",
+    "delay": 300
+   },
+   {
+    "effect": "M197",
+    "target": "#connection > div.netBody > h1",
+    "delay": 0
+   },
+   {
+    "effect": "M197",
+    "target": "#connection > div.netBody > p",
+    "delay": 0
+   }
+  ]
+ },
+ "Teacher Home to Papers": {
+  "from": "home",
+  "to": "papers",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M198",
+    "target": "#app > section.screen > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:2] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:1] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:0] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:import]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:jamb]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:entrance]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:reports]",
+    "delay": 110
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:papers] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:3]",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:2]",
+    "delay": 76
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:1]",
+    "delay": 112
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:0]",
+    "delay": 148
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.deck",
+    "delay": 184
+   }
+  ]
+ },
+ "Open creation methods": {
+  "from": "papers",
+  "to": "papers",
+  "popup": "create",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > button.cell.appear[go:entrance]",
+    "delay": 80
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.methodGrid",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.cell.appear[go:entrance]",
+    "delay": 147
+   }
+  ]
+ },
+ "Sheet to Create": {
+  "from": "papers",
+  "to": "create",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ]
+ },
+ "Return to Papers": {
+  "from": "create",
+  "to": "papers",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:2] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:1] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:0] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:import]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:jamb]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:entrance]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:reports]",
+    "delay": 110
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:papers] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M166",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:3]",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:2]",
+    "delay": 76
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:1]",
+    "delay": 112
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:0]",
+    "delay": 148
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.deck",
+    "delay": 184
+   }
+  ]
+ },
+ "Papers to Copilot": {
+  "from": "papers",
+  "to": "copilot",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M199",
+    "target": "#app > section.screen.pilot.conversation > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M020",
+    "target": "#app > section.screen.pilot.conversation > div.top.aiBar > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M067",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > canvas.dots",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[planWizard]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[skill:readiness]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:brief]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:remediate]",
+    "delay": 180
+   },
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send[send]",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.pilot.conversation > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M070",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI",
+    "delay": 0
+   }
+  ]
+ },
+ "Copilot to library": {
+  "from": "copilot",
+  "to": "library",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[newChat]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[commands]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M071",
+    "target": "#app > section.screen",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[newChat]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[commands]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 64
+   }
+  ]
+ },
+ "Library back": {
+  "from": "library",
+  "to": "copilot",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen.pilot.conversation > div.top.aiBar > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M067",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > canvas.dots",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[planWizard]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[skill:readiness]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:brief]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:remediate]",
+    "delay": 180
+   },
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send[send]",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M166",
+    "target": "#app > section.screen.pilot.conversation > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M070",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI",
+    "delay": 0
+   }
+  ]
+ },
+ "Copilot to tools": {
+  "from": "copilot",
+  "to": "toolbox",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M072",
+    "target": "#app > section.screen",
+    "delay": 0
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:web]",
+    "delay": 0
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:brief]",
+    "delay": 38
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:remediate]",
+    "delay": 76
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:brief-parent]",
+    "delay": 114
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:remarks]",
+    "delay": 152
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:doctor]",
+    "delay": 190
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:forensics]",
+    "delay": 228
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:at-risk]",
+    "delay": 266
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:invigilate]",
+    "delay": 304
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:compare]",
+    "delay": 342
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:promote]",
+    "delay": 380
+   }
+  ]
+ },
+ "Tools back": {
+  "from": "toolbox",
+  "to": "copilot",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen.pilot.conversation > div.top.aiBar > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M067",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > canvas.dots",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[planWizard]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[skill:readiness]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:brief]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:remediate]",
+    "delay": 180
+   },
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send[send]",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M166",
+    "target": "#app > section.screen.pilot.conversation > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M070",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI",
+    "delay": 0
+   }
+  ]
+ },
+ "Open attachments": {
+  "from": "copilot",
+  "to": "attachView",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:0]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:1]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:2]",
+    "delay": 96
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[contextPaper:3]",
+    "delay": 128
+   }
+  ]
+ },
+ "Refresh suggestions": {
+  "from": "copilot",
+  "to": "copilot",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[skill:generate]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:compare]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:invigilate]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:at-risk]",
+    "delay": 180
+   },
+   {
+    "effect": "M200",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.pickHead > button.circle.tiny[moreIdeas] > svg.ic",
+    "delay": 0
+   }
+  ]
+ },
+ "Ask Copilot": {
+  "from": "copilot",
+  "to": "copilot",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send.halt[cancelWork]",
+    "delay": 0
+   },
+   {
+    "effect": "M201",
+    "target": "#thinking > div.aiWorking > div.workStatus > b",
+    "delay": 0
+   },
+   {
+    "effect": "M202",
+    "target": "#thinking > div.bubble",
+    "delay": 0
+   },
+   {
+    "effect": "M203",
+    "target": "#thinking > div.aiWorking > canvas.dots.microDots",
+    "delay": 0
+   }
+  ]
+ },
+ "Admin Home to Manage access": {
+  "from": "home",
+  "to": "cloud",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 10
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 20
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 30
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 40
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 50
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 60
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 70
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 80
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 90
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 100
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 110
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 120
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 130
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 140
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 150
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 160
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 170
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 180
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 190
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 200
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 210
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 220
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 230
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 240
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 250
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 260
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 270
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 280
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 290
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 300
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 310
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 320
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 330
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 340
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 350.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 360
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 370
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 380
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 390
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 400
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 410.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 420
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 430
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 440
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 450
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 460
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 470.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 480
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 490
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 500
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 510
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 520
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 530
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 540
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 550
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 560
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 570.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 580
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > button[power:0] > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[noticeDialog]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[copyId]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:billing]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:backups]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:importStatus]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adCard",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   }
+  ]
+ },
+ "Pause access dialog": {
+  "from": "cloud",
+  "to": "cloud",
+  "popup": "adConfirm",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M065",
+    "target": "#overlay > section.sheet > span.adSeal",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > span.adSeal",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[setPower:1]",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[close]",
+    "delay": 255
+   }
+  ]
+ },
+ "Confirm access change": {
+  "from": "cloud",
+  "to": "cloud",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M182",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M187",
+    "target": "#notice",
+    "delay": 0
+   },
+   {
+    "effect": "M204",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > button[power:0]",
+    "delay": 0
+   }
+  ]
+ },
+ "Manage access back": {
+  "from": "cloud",
+  "to": "home",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.accessHero[go:cloud] > span.adSignal::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:pendingList]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:decisions]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:warnings]",
+    "delay": 80
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M166",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:entrance]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:reports]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:analytics]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adList",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0]",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1]",
+    "delay": 228
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2]",
+    "delay": 266
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adStats",
+    "delay": 304
+   }
+  ]
+ },
+ "Admin Home to People": {
+  "from": "home",
+  "to": "people",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M205",
+    "target": "#app > section.screen > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:people] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adStrip[go:pendingList]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:0]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:1]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:2]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:3]",
+    "delay": 152
+   }
+  ]
+ },
+ "Directory to teachers": {
+  "from": "people",
+  "to": "people",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:people] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:1]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:2]",
+    "delay": 76
+   }
+  ]
+ },
+ "Directory to admins": {
+  "from": "people",
+  "to": "people",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:people] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:0]",
+    "delay": 0
+   }
+  ]
+ },
+ "Directory to Papers": {
+  "from": "people",
+  "to": "papers",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M206",
+    "target": "#app > section.screen > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#paperRows > button.adPaper[paper:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#paperRows > button.adPaper[paper:1] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#paperRows > button.adPaper[paper:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:attempts]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:live]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:releases]",
+    "delay": 80
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:papers] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adStrip.inverse[go:entrance]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:0]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:1]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:2]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:3]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 190
+   }
+  ]
+ },
+ "Admin Papers to Common Entrance": {
+  "from": "papers",
+  "to": "entrance",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adBanner > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[openEntry:0]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:entryInsights]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:delegates]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:ceSettings]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[openEntry:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:decisions]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:cutoff]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:merit]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:ceLive]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 228
+   }
+  ]
+ },
+ "Sign out to Login": {
+  "from": "entrance",
+  "to": "login",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M013",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > span",
+    "delay": 220
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal",
+    "delay": 175
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateTitle",
+    "delay": 219
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > label",
+    "delay": 263
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.field.loginField",
+    "delay": 307
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.loginLabels",
+    "delay": 351
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.field.loginField",
+    "delay": 395
+   },
+   {
+    "effect": "M008",
+    "target": "#caps",
+    "delay": 439
+   },
+   {
+    "effect": "M008",
+    "target": "#loginProblem",
+    "delay": 483
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > button.primary[signin]",
+    "delay": 527
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > button.link[go:register]",
+    "delay": 571
+   }
+  ]
+ },
+ "Warm launch Student": {
+  "from": "home",
+  "to": "home",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > section.hero.appear.generic",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[brief:2]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[score:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M207",
+    "target": "div.replay",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:exams]",
+    "delay": 100
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:results]",
+    "delay": 145
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[go:summary]",
+    "delay": 190
+   },
+   {
+    "effect": "M208",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 1460
+   },
+   {
+    "effect": "M209",
+    "target": "#app > section.screen.dash > div.top > button[nav:profile] > span.avatar",
+    "delay": 1380
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[brief:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen.dash > div.scroll > button.cell.appear[score:0]",
+    "delay": 32
+   }
+  ]
+ },
+ "Warm launch Teacher": {
+  "from": "home",
+  "to": "home",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M047",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio",
+    "delay": 0
+   },
+   {
+    "effect": "M048",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M049",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M050",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.monitorLink[go:live] > span.pulseDot::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:2] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:1] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M207",
+    "target": "div.replay",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:papers]",
+    "delay": 100
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:classes]",
+    "delay": 145
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[go:reports]",
+    "delay": 190
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.monitorLink[go:live]",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:3]",
+    "delay": 76
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:2]",
+    "delay": 112
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:1]",
+    "delay": 148
+   },
+   {
+    "effect": "M208",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 1460
+   },
+   {
+    "effect": "M209",
+    "target": "#app > section.screen.dash > div.top > button[nav:profile] > span.avatar",
+    "delay": 1380
+   }
+  ]
+ },
+ "Warm launch Admin": {
+  "from": "home",
+  "to": "home",
+  "popup": "",
+  "tracks": [
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.accessHero[go:cloud] > span.adSignal::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:pendingList]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:decisions]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:warnings]",
+    "delay": 80
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M207",
+    "target": "div.replay",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M208",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 1460
+   },
+   {
+    "effect": "M209",
+    "target": "#app > section.screen.dash > div.top.adHomeHead > button[nav:profile] > span.avatar",
+    "delay": 1380
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:entrance]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:reports]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:analytics]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adList",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0]",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1]",
+    "delay": 228
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2]",
+    "delay": 266
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adStats",
+    "delay": 304
+   }
+  ]
+ }
+}

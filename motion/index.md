@@ -1,0 +1,183 @@
+# Screen motion index
+
+[Start with the playback rules](../appmotion.md) · [Interaction traces](transitions.md) · [All effects](effects.md) · [CSS declarations](styles.md) · [Additional states and JS handlers](examples.md)
+
+Each heading in a role guide corresponds to a measured screen ID. Open its light or dark reference, inspect its controls and follow the numbered effect links. The matched JSON file beside each role guide gives full layer paths and delays.
+
+## Shared · 14 states
+
+- [shared-intro](screens/shared.md#shared-intro) · Your exams, anywhere.
+- [shared-intro.1](screens/shared.md#shared-intro1) · Read at your pace.
+- [shared-intro.2](screens/shared.md#shared-intro2) · See your progress.
+- [shared-intro.3](screens/shared.md#shared-intro3) · Plan with Copilot.
+- [shared-intro.4](screens/shared.md#shared-intro4) · Keep work in sync.
+- [shared-intro.5](screens/shared.md#shared-intro5) · One school. One login.
+- [shared-school](screens/shared.md#shared-school) · Find your school.
+- [shared-school.help](screens/shared.md#shared-schoolhelp) · Your School ID
+- [shared-school.invalid](screens/shared.md#shared-schoolinvalid) · School not found
+- [shared-login](screens/shared.md#shared-login) · Welcome back.
+- [shared-login.error](screens/shared.md#shared-loginerror) · Welcome back.
+- [shared-login.help](screens/shared.md#shared-loginhelp) · Trouble signing in?
+- [shared-register](screens/shared.md#shared-register) · Student registration
+- [shared-pending](screens/shared.md#shared-pending) · Registration
+
+## Student · 30 states
+
+- [student-home](screens/student.md#student-home) · Good morning, Ada.
+- [student-profile](screens/student.md#student-profile) · Profile
+- [student-editMe](screens/student.md#student-editme) · Edit profile
+- [student-password](screens/student.md#student-password) · Password
+- [student-system](screens/student.md#student-system) · Connection & updates
+- [student-exams](screens/student.md#student-exams) · My exams
+- [student-exams.active](screens/student.md#student-examsactive) · My exams
+- [student-exams.done](screens/student.md#student-examsdone) · My exams
+- [student-brief](screens/student.md#student-brief) · Exam briefing
+- [student-sit](screens/student.md#student-sit) · Which structure controls what enters and leaves a cell?
+- [student-sit.figure](screens/student.md#student-sitfigure) · What is the shape of the molecule shown?
+- [student-sit.passage](screens/student.md#student-sitpassage) · Which factor did the class keep constant?
+- [student-sit.jamb](screens/student.md#student-sitjamb) · Choose the word closest in meaning to “concise”.
+- [student-sit.paused](screens/student.md#student-sitpaused) · Biology
+- [student-sit.map](screens/student.md#student-sitmap) · Question map
+- [student-sit.calc](screens/student.md#student-sitcalc) · Calculator
+- [student-sit.submit](screens/student.md#student-sitsubmit) · Ready to submit?
+- [student-finished](screens/student.md#student-finished) · Paper submitted.
+- [student-finished.timeout](screens/student.md#student-finishedtimeout) · Time’s up.
+- [student-results](screens/student.md#student-results) · My results
+- [student-summary](screens/student.md#student-summary) · Academic standing
+- [student-score](screens/student.md#student-score) · Result slip
+- [student-home.invite](screens/student.md#student-homeinvite) · First visit invitation
+- [student-tour.01](screens/student.md#student-tour01) · Your exam desk
+- [student-tour.02](screens/student.md#student-tour02) · Find your papers
+- [student-tour.03](screens/student.md#student-tour03) · Before you start
+- [student-tour.04](screens/student.md#student-tour04) · Watch the clock
+- [student-tour.05](screens/student.md#student-tour05) · Move between questions
+- [student-tour.06](screens/student.md#student-tour06) · See your progress
+- [student-tour.07](screens/student.md#student-tour07) · Make it yours
+
+## Teacher · 46 states
+
+- [teacher-home](screens/teacher.md#teacher-home) · Good morning, Chidi.
+- [teacher-profile](screens/teacher.md#teacher-profile) · Profile
+- [teacher-editMe](screens/teacher.md#teacher-editme) · Edit profile
+- [teacher-password](screens/teacher.md#teacher-password) · Password
+- [teacher-system](screens/teacher.md#teacher-system) · Connection & updates
+- [teacher-papers](screens/teacher.md#teacher-papers) · Papers
+- [teacher-papers.methods](screens/teacher.md#teacher-papersmethods) · Create an exam
+- [teacher-paper](screens/teacher.md#teacher-paper) · Paper details
+- [teacher-paperSettings](screens/teacher.md#teacher-papersettings) · Exam settings
+- [teacher-create](screens/teacher.md#teacher-create) · New exam
+- [teacher-organise](screens/teacher.md#teacher-organise) · Structure
+- [teacher-organise.section](screens/teacher.md#teacher-organisesection) · New section
+- [teacher-organise.group](screens/teacher.md#teacher-organisegroup) · New group
+- [teacher-compose](screens/teacher.md#teacher-compose) · New question
+- [teacher-compose.math](screens/teacher.md#teacher-composemath) · Formula builder
+- [teacher-bank](screens/teacher.md#teacher-bank) · Question bank
+- [teacher-preview](screens/teacher.md#teacher-preview) · Answer key
+- [teacher-jamb](screens/teacher.md#teacher-jamb) · JAMB CBT
+- [teacher-import](screens/teacher.md#teacher-import) · Import
+- [teacher-live](screens/teacher.md#teacher-live) · Live support
+- [teacher-live.session](screens/teacher.md#teacher-livesession) · David John
+- [teacher-classes](screens/teacher.md#teacher-classes) · Classes
+- [teacher-person](screens/teacher.md#teacher-person) · Student profile
+- [teacher-addPerson](screens/teacher.md#teacher-addperson) · Add student
+- [teacher-progression](screens/teacher.md#teacher-progression) · Progression
+- [teacher-reports](screens/teacher.md#teacher-reports) · Results & grades
+- [teacher-report](screens/teacher.md#teacher-report) · Student result
+- [teacher-analytics](screens/teacher.md#teacher-analytics) · Class analytics
+- [teacher-workspace](screens/teacher.md#teacher-workspace) · School tools
+- [teacher-entrance](screens/teacher.md#teacher-entrance) · Common Entrance
+- [teacher-entryDesk](screens/teacher.md#teacher-entrydesk) · Entrance paper
+- [teacher-copilot](screens/teacher.md#teacher-copilot) · Copilot
+- [teacher-copilot.recommended](screens/teacher.md#teacher-copilotrecommended) · Copilot
+- [teacher-library](screens/teacher.md#teacher-library) · Chats
+- [teacher-toolbox](screens/teacher.md#teacher-toolbox) · Copilot tools
+- [teacher-favorites](screens/teacher.md#teacher-favorites) · Saved prompts
+- [teacher-memory](screens/teacher.md#teacher-memory) · Copilot memory
+- [teacher-home.invite](screens/teacher.md#teacher-homeinvite) · First visit invitation
+- [teacher-tour.01](screens/teacher.md#teacher-tour01) · Create your first paper
+- [teacher-tour.02](screens/teacher.md#teacher-tour02) · Find a draft
+- [teacher-tour.03](screens/teacher.md#teacher-tour03) · Build the question set
+- [teacher-tour.04](screens/teacher.md#teacher-tour04) · Check before launch
+- [teacher-tour.05](screens/teacher.md#teacher-tour05) · Plan with Copilot
+- [teacher-tour.06](screens/teacher.md#teacher-tour06) · Know your class
+- [teacher-tour.07](screens/teacher.md#teacher-tour07) · Support live exams
+- [teacher-tour.08](screens/teacher.md#teacher-tour08) · Review results
+
+## Admin · 76 states
+
+- [admin-home](screens/admin.md#admin-home) · Good morning, Ife.
+- [admin-profile](screens/admin.md#admin-profile) · Profile
+- [admin-editMe](screens/admin.md#admin-editme) · Edit profile
+- [admin-password](screens/admin.md#admin-password) · Password
+- [admin-system](screens/admin.md#admin-system) · Connection & updates
+- [admin-people](screens/admin.md#admin-people) · People
+- [admin-people.teacher](screens/admin.md#admin-peopleteacher) · People
+- [admin-people.admin](screens/admin.md#admin-peopleadmin) · People
+- [admin-member](screens/admin.md#admin-member) · Student
+- [admin-memberForm](screens/admin.md#admin-memberform) · Add student
+- [admin-memberForm.teacher](screens/admin.md#admin-memberformteacher) · Add teacher
+- [admin-memberForm.admin](screens/admin.md#admin-memberformadmin) · Add admin
+- [admin-pendingList](screens/admin.md#admin-pendinglist) · Approvals
+- [admin-progression](screens/admin.md#admin-progression) · Progression
+- [admin-cloud](screens/admin.md#admin-cloud) · Manage access
+- [admin-cloud.pause](screens/admin.md#admin-cloudpause) · Pause teacher access?
+- [admin-importStatus](screens/admin.md#admin-importstatus) · Desktop import
+- [admin-settings](screens/admin.md#admin-settings) · School settings
+- [admin-billing](screens/admin.md#admin-billing) · Licence & payments
+- [admin-logs](screens/admin.md#admin-logs) · Activity log
+- [admin-rules](screens/admin.md#admin-rules) · School policies
+- [admin-grading](screens/admin.md#admin-grading) · Grading systems
+- [admin-scheme](screens/admin.md#admin-scheme) · Grade bands
+- [admin-subjects](screens/admin.md#admin-subjects) · Subjects
+- [admin-classSetup](screens/admin.md#admin-classsetup) · Class structure
+- [admin-storage](screens/admin.md#admin-storage) · Database tools
+- [admin-backups](screens/admin.md#admin-backups) · Cloud backups
+- [admin-provider](screens/admin.md#admin-provider) · Question import AI
+- [admin-identity](screens/admin.md#admin-identity) · School details
+- [admin-usage](screens/admin.md#admin-usage) · Usage insights
+- [admin-reports](screens/admin.md#admin-reports) · Results & grades
+- [admin-report](screens/admin.md#admin-report) · Student result
+- [admin-attempts](screens/admin.md#admin-attempts) · Exam attempts
+- [admin-classStats](screens/admin.md#admin-classstats) · SS 3 analytics
+- [admin-analytics](screens/admin.md#admin-analytics) · School analytics
+- [admin-warnings](screens/admin.md#admin-warnings) · Exam warnings
+- [admin-releases](screens/admin.md#admin-releases) · Result release
+- [admin-live](screens/admin.md#admin-live) · Live support
+- [admin-live.session](screens/admin.md#admin-livesession) · David John
+- [admin-papers](screens/admin.md#admin-papers) · Papers
+- [admin-paper](screens/admin.md#admin-paper) · Exam details
+- [admin-paper.start](screens/admin.md#admin-paperstart) · Start this exam?
+- [admin-sharing](screens/admin.md#admin-sharing) · Ownership
+- [admin-readerExam](screens/admin.md#admin-readerexam) · Preview
+- [admin-testRun](screens/admin.md#admin-testrun) · Test run
+- [admin-entrance](screens/admin.md#admin-entrance) · Common Entrance
+- [admin-entryForm](screens/admin.md#admin-entryform) · New entrance exam
+- [admin-entryDesk](screens/admin.md#admin-entrydesk) · Entrance paper
+- [admin-organise](screens/admin.md#admin-organise) · Structure
+- [admin-bank](screens/admin.md#admin-bank) · Question bank
+- [admin-compose](screens/admin.md#admin-compose) · New question
+- [admin-preview](screens/admin.md#admin-preview) · Answer key
+- [admin-entryInsights](screens/admin.md#admin-entryinsights) · Entrance analytics
+- [admin-delegates](screens/admin.md#admin-delegates) · Teacher access
+- [admin-decisions](screens/admin.md#admin-decisions) · Applicants
+- [admin-decisions.applicant](screens/admin.md#admin-decisionsapplicant) · Adaeze Eke
+- [admin-cutoff](screens/admin.md#admin-cutoff) · Cutoff simulator
+- [admin-merit](screens/admin.md#admin-merit) · Merit list
+- [admin-ceLive](screens/admin.md#admin-celive) · Entrance support
+- [admin-ceSettings](screens/admin.md#admin-cesettings) · Entrance settings
+- [admin-copilot](screens/admin.md#admin-copilot) · Copilot
+- [admin-copilot.recommended](screens/admin.md#admin-copilotrecommended) · Copilot
+- [admin-library](screens/admin.md#admin-library) · Chats
+- [admin-toolbox](screens/admin.md#admin-toolbox) · Copilot tools
+- [admin-favorites](screens/admin.md#admin-favorites) · Saved prompts
+- [admin-memory](screens/admin.md#admin-memory) · Copilot memory
+- [admin-home.invite](screens/admin.md#admin-homeinvite) · First visit invitation
+- [admin-tour.01](screens/admin.md#admin-tour01) · Your school at a glance
+- [admin-tour.02](screens/admin.md#admin-tour02) · Control access
+- [admin-tour.03](screens/admin.md#admin-tour03) · Manage papers
+- [admin-tour.04](screens/admin.md#admin-tour04) · Common Entrance
+- [admin-tour.05](screens/admin.md#admin-tour05) · Manage your directory
+- [admin-tour.06](screens/admin.md#admin-tour06) · Support active sittings
+- [admin-tour.07](screens/admin.md#admin-tour07) · Release results
+- [admin-tour.08](screens/admin.md#admin-tour08) · Ask about your school
+- [admin-tour.09](screens/admin.md#admin-tour09) · Set school policies

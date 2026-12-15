@@ -1,6 +1,8 @@
 # CogniTara Mobile · Build instructions for Antigravity
 
-**Start here.** Build the Android app using React Native, Expo development builds and strict TypeScript. Maintain one codebase ready for iOS. Implement the approved V11 experience against the existing CogniTara school services. Work through the phases below in order, verify each and continue. A plan alone does not complete this task.
+**If the app is already built**, use [appmotion.md](appmotion.md) and [the screen motion index](motion/index.md) to audit and repair it in place. Preserve working code and service integrations. Skip initialisation and completed phases.
+
+**For a new implementation.** Build the Android app using React Native, Expo development builds and strict TypeScript. Maintain one codebase ready for iOS. Implement the approved V11 experience against the existing CogniTara school services. Work through the phases below in order, verify each and continue. A plan alone does not complete this task.
 
 **Repository** [Emmaco08/cognitarapp](https://github.com/Emmaco08/cognitarapp) · **Design branch** [mobile-design](https://github.com/Emmaco08/cognitarapp/tree/mobile-design) · **Reference version** V11 · [Design decisions and clarification procedure](DESIGN_DECISIONS.md)
 

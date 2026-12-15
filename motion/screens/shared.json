@@ -1,0 +1,1083 @@
+{
+ "shared-intro": {
+  "mode": "boot",
+  "tracks": [
+   {
+    "effect": "M001",
+    "target": "#app > section.story.opening > div.storyText > div.verse > h1 > span > strong",
+    "delay": 0
+   },
+   {
+    "effect": "M001",
+    "target": "#app > section.story.opening > div.storyText > div.verse > h1 > span > em",
+    "delay": 105
+   },
+   {
+    "effect": "M002",
+    "target": "#app > section.story.opening > div.storyText > div.verse > p",
+    "delay": 240
+   }
+  ],
+  "canvases": [
+   "universe"
+  ]
+ },
+ "shared-intro.1": {
+  "mode": "chapter",
+  "tracks": [
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > strong",
+    "delay": 0
+   },
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > em",
+    "delay": 105
+   },
+   {
+    "effect": "M002",
+    "target": "#app > section.story > div.storyText > div.verse > p",
+    "delay": 240
+   },
+   {
+    "effect": "M003",
+    "target": "#app > section.story > div.storyBottom > button.forward[advance] > svg.ic",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "universe"
+  ]
+ },
+ "shared-intro.2": {
+  "mode": "chapter",
+  "tracks": [
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > strong",
+    "delay": 0
+   },
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > em",
+    "delay": 105
+   },
+   {
+    "effect": "M002",
+    "target": "#app > section.story > div.storyText > div.verse > p",
+    "delay": 240
+   },
+   {
+    "effect": "M003",
+    "target": "#app > section.story > div.storyBottom > button.forward[advance] > svg.ic",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "universe"
+  ]
+ },
+ "shared-intro.3": {
+  "mode": "chapter",
+  "tracks": [
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > strong",
+    "delay": 0
+   },
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > em",
+    "delay": 105
+   },
+   {
+    "effect": "M002",
+    "target": "#app > section.story > div.storyText > div.verse > p",
+    "delay": 240
+   },
+   {
+    "effect": "M003",
+    "target": "#app > section.story > div.storyBottom > button.forward[advance] > svg.ic",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "universe"
+  ]
+ },
+ "shared-intro.4": {
+  "mode": "chapter",
+  "tracks": [
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > strong",
+    "delay": 0
+   },
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > em",
+    "delay": 105
+   },
+   {
+    "effect": "M002",
+    "target": "#app > section.story > div.storyText > div.verse > p",
+    "delay": 240
+   },
+   {
+    "effect": "M003",
+    "target": "#app > section.story > div.storyBottom > button.forward[advance] > svg.ic",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "universe"
+  ]
+ },
+ "shared-intro.5": {
+  "mode": "chapter",
+  "tracks": [
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > strong",
+    "delay": 0
+   },
+   {
+    "effect": "M001",
+    "target": "#app > section.story > div.storyText > div.verse > h1 > span > em",
+    "delay": 105
+   },
+   {
+    "effect": "M002",
+    "target": "#app > section.story > div.storyText > div.verse > p",
+    "delay": 240
+   },
+   {
+    "effect": "M003",
+    "target": "#app > section.story > div.storyBottom > button.forward[advance] > svg.ic",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "universe"
+  ]
+ },
+ "shared-school": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > svg > path",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt > span",
+    "delay": 220
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.gate.lookup > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateArt",
+    "delay": 175
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.gateTitle",
+    "delay": 219
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > label",
+    "delay": 263
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > div.field",
+    "delay": 307
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > button.primary[lookup]",
+    "delay": 351
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.lookup > div.scroll > button.link[sheet:id]",
+    "delay": 395
+   }
+  ],
+  "canvases": []
+ },
+ "shared-school.help": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M011",
+    "target": "#overlay > section.sheet > div.medallion::before",
+    "delay": 0
+   },
+   {
+    "effect": "M011",
+    "target": "#overlay > section.sheet > div.medallion::after",
+    "delay": 600
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.medallion",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.note",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[close]",
+    "delay": 183
+   }
+  ],
+  "canvases": []
+ },
+ "shared-school.invalid": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M011",
+    "target": "#overlay > section.sheet > div.medallion::before",
+    "delay": 0
+   },
+   {
+    "effect": "M011",
+    "target": "#overlay > section.sheet > div.medallion::after",
+    "delay": 600
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.medallion",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.note",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[close]",
+    "delay": 183
+   }
+  ],
+  "canvases": []
+ },
+ "shared-login": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M013",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 18
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -140
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 36
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -280
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 54.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -420.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 72
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -560
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 90
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -700.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 108.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -840.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 126
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -980.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 144
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1120
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 162.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1260.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 180
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1400.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 198.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1540
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 216.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1680.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 234
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1820.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 252
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -1960.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 270.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2100
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 288
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2240
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 306
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2380.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 324.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2520.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 342.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2660
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 360
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2800.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 378.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -2940.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 396.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3080
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 414
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3220
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 432.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3360.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 450.0
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3500.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 468
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3640.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 486
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3780.0
+   },
+   {
+    "effect": "M004",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": 504
+   },
+   {
+    "effect": "M005",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > svg > ellipse",
+    "delay": -3920.0
+   },
+   {
+    "effect": "M006",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal > span",
+    "delay": 220
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateArt.personal",
+    "delay": 175
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.gateTitle",
+    "delay": 219
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > label",
+    "delay": 263
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.field.loginField",
+    "delay": 307
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.loginLabels",
+    "delay": 351
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > div.field.loginField",
+    "delay": 395
+   },
+   {
+    "effect": "M008",
+    "target": "#caps",
+    "delay": 439
+   },
+   {
+    "effect": "M008",
+    "target": "#loginProblem",
+    "delay": 483
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > button.primary[signin]",
+    "delay": 527
+   },
+   {
+    "effect": "M008",
+    "target": "#app > section.screen.gate.welcomeBack > div.scroll > button.link[go:register]",
+    "delay": 571
+   }
+  ],
+  "canvases": []
+ },
+ "shared-login.error": {
+  "mode": "validation",
+  "tracks": [
+   {
+    "effect": "M014",
+    "target": "#app > section.screen.gate.welcomeBack.denied > div.scroll > div.gateArt.personal",
+    "delay": 0
+   },
+   {
+    "effect": "M015",
+    "target": "#app > section.screen.gate.welcomeBack.denied > div.scroll > div.gateArt.personal",
+    "delay": 0
+   },
+   {
+    "effect": "M016",
+    "target": "#app > section.screen.gate.welcomeBack.denied > div.scroll > div.gateArt.personal",
+    "delay": 0
+   },
+   {
+    "effect": "M017",
+    "target": "#app > section.screen.gate.welcomeBack.denied > div.scroll > div.gateArt.personal > span > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M018",
+    "target": "#app > section.screen.gate.welcomeBack.denied > div.scroll > div.field.loginField",
+    "delay": 0
+   },
+   {
+    "effect": "M019",
+    "target": "#loginProblem",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "shared-login.help": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.note",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[close]",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[changeSchool]",
+    "delay": 255
+   }
+  ],
+  "canvases": []
+ },
+ "shared-register": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "shared-pending": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 80
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ }
+}

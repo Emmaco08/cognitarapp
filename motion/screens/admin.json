@@ -1,0 +1,4254 @@
+{
+ "admin-home": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.accessHero[go:cloud] > span.adSignal::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:pendingList]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:decisions]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:warnings]",
+    "delay": 80
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:entrance]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:reports]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:analytics]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adList",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0]",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1]",
+    "delay": 228
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2]",
+    "delay": 266
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adStats",
+    "delay": 304
+   }
+  ],
+  "canvases": [
+   "adOrbit"
+  ]
+ },
+ "admin-profile": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M054",
+    "target": "#app > section.screen > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > button.adIdentity[go:editMe]::after",
+    "delay": 0
+   },
+   {
+    "effect": "M024",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen]",
+    "delay": 250
+   },
+   {
+    "effect": "M025",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen] > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:settings]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:cloud]",
+    "delay": 45
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:cloud] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:entrance]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:live]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:attempts]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:reports]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:analytics]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:usage]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:warnings]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:logs]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:billing]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:backups]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:password]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:memory]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:system]",
+    "delay": 145
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:profile] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.toggle[theme]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adIdentity[go:editMe]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 114
+   }
+  ],
+  "canvases": []
+ },
+ "admin-editMe": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M032",
+    "target": "#photo > span.avatar",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > div.cell.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > div.cell.appear",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-password": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-system": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adBanner > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:cloud]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:importStatus]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:backups]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[update]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   }
+  ],
+  "canvases": []
+ },
+ "admin-people": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:people] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adStrip[go:pendingList]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:0]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:1]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:2]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:3]",
+    "delay": 152
+   }
+  ],
+  "canvases": []
+ },
+ "admin-people.teacher": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:people] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:1]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:2]",
+    "delay": 76
+   }
+  ],
+  "canvases": []
+ },
+ "admin-people.admin": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:people] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#directoryRows > button.adPerson[personOpen:0]",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-member": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adScore[viewScript:0]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adScore[viewScript:1]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adScore[viewScript:2]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adScore[viewScript:3]",
+    "delay": 152
+   }
+  ],
+  "canvases": []
+ },
+ "admin-memberForm": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-memberForm.teacher": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-memberForm.admin": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-pendingList": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adCase > button.cell.appear[pendingInfo:0]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adCase > button.cell.appear[pendingInfo:1]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adCase",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adCase",
+    "delay": 38
+   }
+  ],
+  "canvases": []
+ },
+ "admin-progression": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 80
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-cloud": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 10
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 20
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 30
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 40
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 50
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 60
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 70
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 80
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 90
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 100
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 110
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 120
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 130
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 140
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 150
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 160
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 170
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 180
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 190
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 200
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 210
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 220
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 230
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 240
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 250
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 260
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 270
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 280
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 290
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 300
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 310
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 320
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 330
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 340
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 350.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 360
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 370
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 380
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 390
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 400
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 410.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 420
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 430
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 440
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 450
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 460
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 470.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 480
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 490
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 500
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 510
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 520
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 530
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 540
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 550
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 560
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 570.0
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > svg > path",
+    "delay": 580
+   },
+   {
+    "effect": "M064",
+    "target": "#app > section.screen > div.scroll > div.powerFace.powered > button[power:0] > svg > path",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[noticeDialog]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[copyId]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:billing]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:backups]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:importStatus]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adCard",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   }
+  ],
+  "canvases": []
+ },
+ "admin-cloud.pause": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M065",
+    "target": "#overlay > section.sheet > span.adSeal",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > span.adSeal",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[setPower:1]",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[close]",
+    "delay": 255
+   }
+  ],
+  "canvases": []
+ },
+ "admin-importStatus": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > div.cell.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > div.cell.appear",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   }
+  ],
+  "canvases": []
+ },
+ "admin-settings": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > button.adIdentity[go:identity]::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:classSetup]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:subjects]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:grading]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:releases]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:rules]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:delegates]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:provider]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:backups]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:importStatus]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:storage]",
+    "delay": 80
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adIdentity[go:identity]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 114
+   }
+  ],
+  "canvases": []
+ },
+ "admin-billing": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adBanner > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[receipt]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[renew]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[redeem]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[downloadApp]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[copyId]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 190
+   }
+  ],
+  "canvases": []
+ },
+ "admin-logs": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#auditRows > div.adEvent",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#auditRows > div.adEvent",
+    "delay": 38
+   }
+  ],
+  "canvases": []
+ },
+ "admin-rules": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-grading": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#gradePreview > div.cell.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[editScheme:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[editScheme:1]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   }
+  ],
+  "canvases": []
+ },
+ "admin-scheme": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-subjects": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[courseEdit:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[courseEdit:1]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[courseEdit:2]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[courseEdit:3]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[courseEdit:4]",
+    "delay": 145
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-classSetup": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[classTools:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[classTools:1]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[classTools:2]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[classTools:3]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-storage": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adBanner > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[optimize]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[legacy]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:importStatus]",
+    "delay": 80
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   }
+  ],
+  "canvases": []
+ },
+ "admin-backups": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[snapInfo:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   }
+  ],
+  "canvases": []
+ },
+ "admin-provider": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[testProvider]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[forgetProvider]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 38
+   }
+  ],
+  "canvases": []
+ },
+ "admin-identity": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-usage": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:delegates]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[nav:papers] > div.adBar > i",
+    "delay": 0
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[go:reports] > div.adBar > i",
+    "delay": 65
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[nav:copilot] > div.adBar > i",
+    "delay": 130
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 195
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 260
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 325
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 390
+   }
+  ],
+  "canvases": []
+ },
+ "admin-reports": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:releases]",
+    "delay": 145
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:releases]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:0]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:1]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:2]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:3]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:4]",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:5]",
+    "delay": 228
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:6]",
+    "delay": 266
+   }
+  ],
+  "canvases": []
+ },
+ "admin-report": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M059",
+    "target": "#app > section.screen > div.scroll > div.adMetric > div.ring > svg > circle",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adMetric > div > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:0]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:4]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:2]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:3]",
+    "delay": 96
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[adQuestion:4]",
+    "delay": 128
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adMetric",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-attempts": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:live]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#recordList > button.cell.appear[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:0]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:1]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:2]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:3]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:4]",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:5]",
+    "delay": 228
+   },
+   {
+    "effect": "M063",
+    "target": "#recordList > button.adScore[viewScript:6]",
+    "delay": 266
+   }
+  ],
+  "canvases": []
+ },
+ "admin-classStats": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 50
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div.hot",
+    "delay": 100
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 150.0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 200
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 38
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 0
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 65
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 130
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 195
+   }
+  ],
+  "canvases": []
+ },
+ "admin-analytics": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 50
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div.hot",
+    "delay": 100
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 150.0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 200
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 250
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart > div.chart > div",
+    "delay": 300.0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:3]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:1]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[rankStudent:2]",
+    "delay": 96
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner.adChart",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 38
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[classStat:SS%203] > div.adBar > i",
+    "delay": 0
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[classStat:SS%202] > div.adBar > i",
+    "delay": 65
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[classStat:SS%203] > div.adBar > i",
+    "delay": 130
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[classStat:SS%202] > div.adBar > i",
+    "delay": 195
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 260
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 325
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 390
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button > div.adBar > i",
+    "delay": 455
+   }
+  ],
+  "canvases": []
+ },
+ "admin-warnings": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[flagGroup:0]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[flagGroup:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-releases": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-live": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner.pulseBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#sittings > button.adSection.adSitting[session:active] > div.spread > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner.pulseBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#sittings > button.adSection.adSitting[session:active]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adScore[viewScript:0]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adScore[viewScript:1]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adScore[viewScript:2]",
+    "delay": 152
+   }
+  ],
+  "canvases": []
+ },
+ "admin-live.session": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > button.cell.appear[resetWarnings]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > button.cell.appear[forceOne]",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p.hint.explainer",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[toggleAttempt]",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.subtitle",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.row",
+    "delay": 255
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 291
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 363
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.pair",
+    "delay": 399
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.cell.appear[resetWarnings]",
+    "delay": 435
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.cell.appear[forceOne]",
+    "delay": 471
+   }
+  ],
+  "canvases": []
+ },
+ "admin-papers": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M062",
+    "target": "#paperRows > button.adPaper[paper:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#paperRows > button.adPaper[paper:1] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#paperRows > button.adPaper[paper:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:attempts]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:live]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:releases]",
+    "delay": 80
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:papers] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > button.adStrip.inverse[go:entrance]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:0]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:1]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:2]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#paperRows > button.adPaper[paper:3]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 190
+   }
+  ],
+  "canvases": []
+ },
+ "admin-paper": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:sharing]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[examRules]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[paperOp:archive]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[paperOp:remove]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[paperRead]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[tryPaper]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[printPaper]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[adExport]",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 228
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 266
+   }
+  ],
+  "canvases": []
+ },
+ "admin-paper.start": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > div.cell.appear",
+    "delay": 45
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.cell.appear",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.scoreTable",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p.hint.explainer",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[doOp:start]",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 255
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[close]",
+    "delay": 291
+   }
+  ],
+  "canvases": []
+ },
+ "admin-sharing": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-readerExam": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M057",
+    "target": "#app > section.screen > div.scroll > div.option.on > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-testRun": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-entrance": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adBanner > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[openEntry:0]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:entryInsights]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:delegates]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[go:ceSettings]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[openEntry:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:decisions]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:cutoff]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:merit]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:ceLive]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 228
+   }
+  ],
+  "canvases": []
+ },
+ "admin-entryForm": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-entryDesk": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[entryCandidates]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editEntry]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[entryCandidates]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editEntry]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:0]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:1]",
+    "delay": 96
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:2]",
+    "delay": 128
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:3]",
+    "delay": 160
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:preview]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:organise]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[go:bank]",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adActions > button.adShortcut[ceAssist]",
+    "delay": 190
+   }
+  ],
+  "canvases": []
+ },
+ "admin-organise": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-bank": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-compose": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "admin-preview": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M057",
+    "target": "#app > section.screen > div.scroll > div.option.on > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-entryInsights": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[ceBatch:Approved]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[ceBatch:Rejected]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[clearCe:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[ceResetBulk]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.adList > button.cell.appear[ceDeleteBulk]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adBanner",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adStats",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen > div.scroll > div.adList",
+    "delay": 152
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[candidateFile:0] > div.adBar > i",
+    "delay": 0
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[candidateFile:1] > div.adBar > i",
+    "delay": 65
+   },
+   {
+    "effect": "M066",
+    "target": "#app > section.screen > div.scroll > div.adBars > button[candidateFile:2] > div.adBar > i",
+    "delay": 130
+   }
+  ],
+  "canvases": []
+ },
+ "admin-delegates": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[revokeEntry:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[revokeEntry:0]",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-decisions": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#applicants > div.adCase > button.cell.appear[candidateFile:0]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#applicants > div.adCase > button.cell.appear[candidateFile:1]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#applicants > div.adCase > button.cell.appear[candidateFile:2]",
+    "delay": 45
+   },
+   {
+    "effect": "M062",
+    "target": "#applicants > div.adCase > button.cell.appear[candidateFile:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#applicants > div.adCase > button.cell.appear[candidateFile:3]",
+    "delay": 45
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#applicants > div.adCase",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#applicants > div.adCase",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#applicants > div.adCase",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#applicants > div.adCase",
+    "delay": 114
+   }
+  ],
+  "canvases": []
+ },
+ "admin-decisions.applicant": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p.hint.explainer",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.note",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.scoreTable",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[appCsv:0]",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 255
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[resetApplicant:0]",
+    "delay": 291
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 327
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.secondary[deleteCandidate:0]",
+    "delay": 363
+   }
+  ],
+  "canvases": []
+ },
+ "admin-cutoff": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#meritData > button.cell.appear[candidateFile:0]",
+    "delay": 80
+   },
+   {
+    "effect": "M062",
+    "target": "#meritData > button.cell.appear[candidateFile:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#meritData > button.cell.appear[candidateFile:2]",
+    "delay": 110
+   },
+   {
+    "effect": "M062",
+    "target": "#meritData > button.cell.appear[candidateFile:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#meritData > button.cell.appear[candidateFile:1]",
+    "delay": 145
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#meritData > div.adStats",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-merit": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#meritData > button.cell.appear[candidateFile:0]",
+    "delay": 80
+   },
+   {
+    "effect": "M062",
+    "target": "#meritData > button.cell.appear[candidateFile:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#meritData > button.cell.appear[candidateFile:2]",
+    "delay": 110
+   },
+   {
+    "effect": "M062",
+    "target": "#meritData > button.cell.appear[candidateFile:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#meritData > button.cell.appear[candidateFile:1]",
+    "delay": 145
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#meritData > div.adStats",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-ceLive": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-ceSettings": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-copilot": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen.pilot.conversation > div.top.aiBar > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M067",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > canvas.dots",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:audit-school]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:approvals]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:principal]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:ce]",
+    "delay": 180
+   },
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send[send]",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.pilot.conversation > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M070",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "dots "
+  ]
+ },
+ "admin-copilot.recommended": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen.pilot.conversation > div.top.aiBar > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M067",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > canvas.dots",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:ce]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:cutoff]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:ce-staff]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:ce-questions]",
+    "delay": 180
+   },
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send[send]",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.pilot.conversation > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M070",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "dots "
+  ]
+ },
+ "admin-library": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[newChat]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[commands]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M071",
+    "target": "#app > section.screen",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[newChat]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[commands]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 64
+   }
+  ],
+  "canvases": []
+ },
+ "admin-toolbox": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M072",
+    "target": "#app > section.screen",
+    "delay": 0
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:web]",
+    "delay": 0
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:principal]",
+    "delay": 38
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:ce]",
+    "delay": 76
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:ce-questions]",
+    "delay": 114
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:cutoff]",
+    "delay": 152
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:new-term]",
+    "delay": 190
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:coverage]",
+    "delay": 228
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:broadsheet]",
+    "delay": 266
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:teachers]",
+    "delay": 304
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:students]",
+    "delay": 342
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:classes]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:admins]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:usage-insights]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:subjects]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:ce-staff]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:handover]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:settings]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:logs]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:doctor]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:forensics]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:at-risk]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:invigilate]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:compare]",
+    "delay": 380
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:promote]",
+    "delay": 380
+   }
+  ],
+  "canvases": []
+ },
+ "admin-favorites": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "admin-memory": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[clearTopics]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[delRule:0]",
+    "delay": 145
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.toggle.on[remember]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[clearTopics]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[delRule:0]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "admin-home.invite": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.accessHero[go:cloud] > span.adSignal::before",
+    "delay": 0
+   },
+   {
+    "effect": "M024",
+    "target": "#app > section.screen.dash > div.scroll > div.firstVisit",
+    "delay": 250
+   },
+   {
+    "effect": "M025",
+    "target": "#app > section.screen.dash > div.scroll > div.firstVisit > button.tourLaunch[tourOpen] > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:pendingList]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:decisions]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.adList > button.cell.appear[go:warnings]",
+    "delay": 80
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2] > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:entrance]",
+    "delay": 38
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:reports]",
+    "delay": 76
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adActions > button.adShortcut[go:analytics]",
+    "delay": 114
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adList",
+    "delay": 152
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:0]",
+    "delay": 190
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:1]",
+    "delay": 228
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > button.adPaper[paper:2]",
+    "delay": 266
+   },
+   {
+    "effect": "M063",
+    "target": "#app > section.screen.dash > div.scroll > div.adStats",
+    "delay": 304
+   }
+  ]
+ },
+ "admin-tour.01": {
+  "mode": "tourOpen",
+  "tracks": [
+   {
+    "effect": "M074",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M075",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M025",
+    "target": "article.coach > div.coachFoot > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.02": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M127",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M128",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M129",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M130",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M131",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.03": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M132",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M133",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M134",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M135",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M136",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.04": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M133",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M135",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M137",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M138",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M139",
+    "target": "article.coach.above",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach.above > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.05": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M133",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M135",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M140",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M141",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M142",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.06": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M133",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M135",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M143",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M144",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M145",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.07": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M146",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M147",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M148",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.08": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M149",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M150",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M151",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M152",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M153",
+    "target": "article.coach.above",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach.above > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "admin-tour.09": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M154",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M155",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M156",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M157",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M158",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ }
+}

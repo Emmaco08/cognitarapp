@@ -15,7 +15,7 @@ The reference branch is `mobile-design` in `Emmaco08/cognitarapp`. Later approve
 ```text
 GPT 6.3 Astra, please clarify CogniTara Mobile in https://github.com/Emmaco08/cognitarapp on branch mobile-design. Read appdesign.md and DESIGN_DECISIONS.md. Antigravity used reference commit [SHA].
 Screen [ID], role [role], viewport [size], theme [theme], state [trigger and steps], control [name or action].
-I checked [specific file paths, layers or source lines]. The unresolved issue is [precise conflict or missing detail]. It affects [observable result]. Should the app [option A] or [option B]?
+I checked [specific file paths, layers or source lines]. For motion differences, the origin, destination, event and expected vs observed timestamps are [details]. The unresolved issue is [precise conflict or missing detail]. It affects [observable result]. Should the app [option A] or [option B]?
 Please resolve this from the approved design or ask me for the missing product choice. Amend the relevant GitHub guidance and references on mobile-design, record the decision and acceptance check in DESIGN_DECISIONS.md, verify the change, then return the commit SHA and a short instruction I can give Antigravity to resume. Keep production and the implementation branch unchanged.
 ```
 
@@ -30,3 +30,7 @@ Antigravity should fetch `origin/mobile-design`, verify the supplied commit is p
 **V11 baseline** · All roles · Source snapshot `5a408bf`
 
 Follow the [V11 contract](design-reference/STRICT_DESIGN.md) and [role rules](design-reference/handoff/product.json). Verify against the role-specific reference files and the [review checklist](design-reference/handoff/review.csv). The reference prototype demonstrates visual behaviour with fictional data. The shipping client uses authenticated school services.
+
+**V11 motion reference** · All roles · [Motion guide](appmotion.md)
+
+Use the [interaction traces](motion/transitions.md) for the triggered event and the [screen guides](motion/index.md) for its destination. The timing guide clarifies the V11 design. Existing role permissions and server behaviour continue to apply.

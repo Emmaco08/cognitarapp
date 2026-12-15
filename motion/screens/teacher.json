@@ -1,0 +1,2290 @@
+{
+ "teacher-home": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M047",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio",
+    "delay": 0
+   },
+   {
+    "effect": "M048",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M049",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M050",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.monitorLink[go:live] > span.pulseDot::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:2] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:1] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:papers]",
+    "delay": 100
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:classes]",
+    "delay": 145
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[go:reports]",
+    "delay": 190
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.monitorLink[go:live]",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:3]",
+    "delay": 76
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:2]",
+    "delay": 112
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:1]",
+    "delay": 148
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-profile": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M054",
+    "target": "#app > section.screen > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M055",
+    "target": "#app > section.screen > div.scroll > div.teacherId > button[go:editMe] > span.avatar",
+    "delay": 0
+   },
+   {
+    "effect": "M024",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen]",
+    "delay": 250
+   },
+   {
+    "effect": "M025",
+    "target": "#app > section.screen > div.scroll > button.tourLaunch.replayTour[tourOpen] > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:live]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:reports]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:analytics]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:progression]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:workspace]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:memory]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:password]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:system]",
+    "delay": 110
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:profile] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.deck",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.deck",
+    "delay": 76
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-editMe": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M032",
+    "target": "#photo > span.avatar",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.cell.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.cell.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 32
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-password": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-system": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M033",
+    "target": "#app > section.screen > div.scroll > span.tile",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[update]",
+    "delay": 145
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[update]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 32
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-papers": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:2] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:1] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:0] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:import]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:jamb]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:entrance]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.deck > button.cell.appear[go:reports]",
+    "delay": 110
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:papers] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:3]",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:2]",
+    "delay": 76
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:1]",
+    "delay": 112
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.paperList > button.paperTile[paper:0]",
+    "delay": 148
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.deck",
+    "delay": 184
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-papers.methods": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > button.cell.appear[go:entrance]",
+    "delay": 80
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.methodGrid",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.cell.appear[go:entrance]",
+    "delay": 147
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-paper": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > button.questionItem[editQ:0]",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > button.questionItem[editQ:1]",
+    "delay": 76
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-paperSettings": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-create": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-organise": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > article.examPart",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > article.examPart > button.facultyRow[part:0]",
+    "delay": 76
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-organise.section": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label.check",
+    "delay": 255
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label.check",
+    "delay": 291
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 327
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 435
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[savePart:-1]",
+    "delay": 471
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-organise.group": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p.hint.explainer",
+    "delay": 255
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 291
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 363
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-compose": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.answerEntry",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-compose.math": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M056",
+    "target": "#formulaLayer",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#formulaLayer > section.sheet",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-bank": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-preview": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M057",
+    "target": "#app > section.screen > div.scroll > div.option.on > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-jamb": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-import": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-live": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M058",
+    "target": "#app > section.screen > div.scroll > div.monitorHero::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[session:active]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:0]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[session:active]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:0]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:1]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:2]",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-live.session": {
+  "mode": "overlay",
+  "tracks": [
+   {
+    "effect": "M009",
+    "target": "#overlay",
+    "delay": 0
+   },
+   {
+    "effect": "M010",
+    "target": "#overlay > section.sheet",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > button.cell.appear[resetWarnings]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#overlay > section.sheet > button.cell.appear[forceOne]",
+    "delay": 0
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.head",
+    "delay": 75
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > p.hint.explainer",
+    "delay": 111
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 147
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.primary[toggleAttempt]",
+    "delay": 183
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.subtitle",
+    "delay": 219
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.row",
+    "delay": 255
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > label",
+    "delay": 291
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.gap",
+    "delay": 363
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > div.pair",
+    "delay": 399
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.cell.appear[resetWarnings]",
+    "delay": 435
+   },
+   {
+    "effect": "M012",
+    "target": "#overlay > section.sheet > button.cell.appear[forceOne]",
+    "delay": 471
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-classes": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M021",
+    "target": "#pupilRoster > button.cell.appear[person:Ada%20Okafor]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#pupilRoster > button.cell.appear[person:David%20John]",
+    "delay": 45
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen > nav.nav > button.on[nav:classes] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.courseHeader",
+    "delay": 40
+   }
+  ],
+  "canvases": [
+   "weave"
+  ]
+ },
+ "teacher-person": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M055",
+    "target": "#app > section.screen > div.scroll > div.teacherId > span.avatar",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:0]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:1]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:2]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:2]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:3]",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-addPerson": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M055",
+    "target": "#app > section.screen > div.scroll > div.registerPhoto > button.avatar[studentPhoto]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-progression": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-reports": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:0]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:1]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:2]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[report:3]",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-report": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M059",
+    "target": "#app > section.screen > div.scroll > div.ring > svg > circle",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:0]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:4]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:0]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:1]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:2]",
+    "delay": 96
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:3]",
+    "delay": 128
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[review:4]",
+    "delay": 160
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-analytics": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.title.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.deck > div.chart > div",
+    "delay": 0
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.deck > div.chart > div",
+    "delay": 50
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.deck > div.chart > div.hot",
+    "delay": 100
+   },
+   {
+    "effect": "M060",
+    "target": "#app > section.screen > div.scroll > div.deck > div.chart > div",
+    "delay": 150.0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:0]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[person:Ada%20Okafor]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[person:David%20John]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen > div.scroll > div.deck",
+    "delay": 40
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:2]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[examStats:3]",
+    "delay": 96
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[person:Ada%20Okafor]",
+    "delay": 128
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[person:David%20John]",
+    "delay": 160
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-workspace": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:create]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:import]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:jamb]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:entrance]",
+    "delay": 110
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:live]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:reports]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:analytics]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[nav:classes]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:create]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:import]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:jamb]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:entrance]",
+    "delay": 96
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:live]",
+    "delay": 128
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:reports]",
+    "delay": 160
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:analytics]",
+    "delay": 192
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[nav:classes]",
+    "delay": 224
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-entrance": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M062",
+    "target": "#app > section.screen > div.scroll > div.adBanner > span.adState.adOn::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[openEntry:0]",
+    "delay": 80
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[openEntry:0]",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-entryDesk": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M061",
+    "target": "#app > section.screen > div.scroll > div.adBanner::after",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:0]",
+    "delay": 145
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:1]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:2]",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:3]",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:0]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:1]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:2]",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[editQ:3]",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-copilot": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen.pilot.conversation > div.top.aiBar > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M067",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > canvas.dots",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[planWizard]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[skill:readiness]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:brief]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:remediate]",
+    "delay": 180
+   },
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send[send]",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.pilot.conversation > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M070",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "dots "
+  ]
+ },
+ "teacher-copilot.recommended": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen.pilot.conversation > div.top.aiBar > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M067",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > canvas.dots",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[skill:generate]",
+    "delay": 0
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[skill:readiness]",
+    "delay": 60
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[planWizard]",
+    "delay": 120
+   },
+   {
+    "effect": "M068",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI > div.smartTasks > div.starters > button.starter[quick:doctor]",
+    "delay": 180
+   },
+   {
+    "effect": "M069",
+    "target": "#app > section.screen.pilot.conversation > div.askWrap > div.askBox > div.row > button.circle.send[send]",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.pilot.conversation > nav.nav > button.on[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.pilot.conversation > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M070",
+    "target": "#app > section.screen.pilot.conversation > div.scroll > section.aiWelcome.todayAI",
+    "delay": 0
+   }
+  ],
+  "canvases": [
+   "dots "
+  ]
+ },
+ "teacher-library": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[newChat]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[commands]",
+    "delay": 80
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 110
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M071",
+    "target": "#app > section.screen",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[newChat]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[commands]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[go:favorites]",
+    "delay": 64
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-toolbox": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M072",
+    "target": "#app > section.screen",
+    "delay": 0
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:web]",
+    "delay": 0
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:brief]",
+    "delay": 38
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:remediate]",
+    "delay": 76
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:brief-parent]",
+    "delay": 114
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:remarks]",
+    "delay": 152
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:doctor]",
+    "delay": 190
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:forensics]",
+    "delay": 228
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:at-risk]",
+    "delay": 266
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:invigilate]",
+    "delay": 304
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:compare]",
+    "delay": 342
+   },
+   {
+    "effect": "M073",
+    "target": "#toolResults > button.toolRow[skill:promote]",
+    "delay": 380
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-favorites": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 0
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-memory": {
+  "mode": "next",
+  "tracks": [
+   {
+    "effect": "M020",
+    "target": "#app > section.screen > div.top > h3",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[clearTopics]",
+    "delay": 45
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen > div.scroll > div.cell.appear",
+    "delay": 145
+   },
+   {
+    "effect": "M022",
+    "target": "#app > section.screen > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.toggle.on[remember]",
+    "delay": 0
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > button.cell.appear[clearTopics]",
+    "delay": 32
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.cell.appear",
+    "delay": 64
+   },
+   {
+    "effect": "M023",
+    "target": "#app > section.screen > div.scroll > div.note",
+    "delay": 96
+   }
+  ],
+  "canvases": []
+ },
+ "teacher-home.invite": {
+  "mode": "tab",
+  "tracks": [
+   {
+    "effect": "M099",
+    "target": "#app > section.screen.dash > nav.nav::before",
+    "delay": 0
+   },
+   {
+    "effect": "M021",
+    "target": "#app > section.screen.dash > div.scroll > div.appear",
+    "delay": 0
+   },
+   {
+    "effect": "M047",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio",
+    "delay": 0
+   },
+   {
+    "effect": "M048",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M049",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M050",
+    "target": "#app > section.screen.dash > div.scroll > div.hero.teachHero > div.folio > div.leaf",
+    "delay": 0
+   },
+   {
+    "effect": "M024",
+    "target": "#app > section.screen.dash > div.scroll > div.firstVisit",
+    "delay": 250
+   },
+   {
+    "effect": "M025",
+    "target": "#app > section.screen.dash > div.scroll > div.firstVisit > button.tourLaunch[tourOpen] > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.monitorLink[go:live] > span.pulseDot::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:2] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M051",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:1] > span.paperState.onlineState::before",
+    "delay": 0
+   },
+   {
+    "effect": "M026",
+    "target": "#app > section.screen.dash > nav.nav > button.on[nav:home] > svg.ic",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": 0
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -270
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -540
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -810
+   },
+   {
+    "effect": "M052",
+    "target": "#app > section.screen.dash > nav.nav > button[nav:copilot] > span.copNav > span.waveIcon > i",
+    "delay": -1080
+   },
+   {
+    "effect": "M007",
+    "target": "#app > section.screen.dash > div.scroll",
+    "delay": 0
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:papers]",
+    "delay": 100
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[nav:classes]",
+    "delay": 145
+   },
+   {
+    "effect": "M027",
+    "target": "#app > section.screen.dash > div.scroll > div.stats > button[go:reports]",
+    "delay": 190
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.monitorLink[go:live]",
+    "delay": 40
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:3]",
+    "delay": 76
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:2]",
+    "delay": 112
+   },
+   {
+    "effect": "M053",
+    "target": "#app > section.screen.dash > div.scroll > button.paperTile[paper:1]",
+    "delay": 148
+   }
+  ]
+ },
+ "teacher-tour.01": {
+  "mode": "tourOpen",
+  "tracks": [
+   {
+    "effect": "M074",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M075",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M025",
+    "target": "article.coach > div.coachFoot > span.compass > svg > g",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "teacher-tour.02": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M100",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M101",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M102",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "teacher-tour.03": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M103",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M104",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M105",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "teacher-tour.04": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M106",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M084",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M107",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M086",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M108",
+    "target": "article.coach.above",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach.above > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "teacher-tour.05": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M109",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M110",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M111",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M112",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M113",
+    "target": "article.coach.above",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach.above > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "teacher-tour.06": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M114",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M115",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M116",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M117",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M118",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "teacher-tour.07": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M115",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M117",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M119",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M120",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M121",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ },
+ "teacher-tour.08": {
+  "mode": "tourNext",
+  "tracks": [
+   {
+    "effect": "M122",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M123",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M124",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M125",
+    "target": "div.spot",
+    "delay": 0
+   },
+   {
+    "effect": "M126",
+    "target": "article.coach",
+    "delay": 0
+   },
+   {
+    "effect": "M076",
+    "target": "article.coach > div.coachWords",
+    "delay": 0
+   }
+  ]
+ }
+}
