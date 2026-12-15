@@ -1,0 +1,249 @@
+import React, { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import { updateMyProfile } from '../../api';
+import { useAuthStore } from '../../stores/authStore';
+import { useUiStore } from '../../stores/uiStore';
+import { useTheme } from '../../theme/ThemeContext';
+import { fonts } from '../../theme/tokens';
+import {
+  Avatar,
+  Cell,
+  Gap,
+  Note,
+  Panel,
+  PrimaryButton,
+  ScreenFrame,
+  SecondaryButton,
+  Tag,
+  TextField,
+  TitleBlock,
+  TopBar,
+} from '../ui';
+
+export const EditProfileScreenView: React.FC = () => {
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const updateLocalUser = useAuthStore((s) => s.updateLocalUser);
+  const showToast = useUiStore((s) => s.showToast);
+
+  const [fullName, setFullName] = useState(user?.full_name ?? '');
+  const [photoUri, setPhotoUri] = useState<string | null>(user?.photo_url ?? null);
+  const [saving, setSaving] = useState(false);
+
+  const pickPhoto = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.7,
+    });
+    if (!res.canceled && res.assets?.[0]?.uri) {
+      setPhotoUri(res.assets[0].uri);
+      updateLocalUser({ photo_url: res.assets[0].uri });
+      showToast('Profile photo updated');
+    }
+  };
+
+  const handleSave = async () => {
+    const trimmed = fullName.trim();
+    if (!trimmed) {
+      showToast('Enter your display name.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await updateMyProfile({ full_name: trimmed });
+      updateLocalUser({ full_name: res.user?.full_name ?? trimmed, photo_url: photoUri });
+      showToast('Profile updated');
+      router.back();
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to save profile.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScreenFrame
+      header={<TopBar title="Edit profile" />}
+      footer={
+        <PrimaryButton
+          title={saving ? 'Saving...' : 'Save changes'}
+          icon="check"
+          loading={saving}
+          onPress={handleSave}
+        />
+      }
+      keyboardAware
+    >
+      <View style={styles.identityCenter}>
+        <Avatar name={fullName || user?.full_name || 'User'} photoUrl={photoUri} size={86} />
+        <Gap size={12} />
+        <SecondaryButton title="Choose photo" icon="camera" compact onPress={pickPhoto} />
+      </View>
+
+      <TextField
+        label="Full name"
+        value={fullName}
+        onChangeText={setFullName}
+        placeholder="Your full name"
+      />
+      <Note text="Your username and role are managed by your school administrator." />
+    </ScreenFrame>
+  );
+};
+
+export const ChangePasswordScreenView: React.FC = () => {
+  const router = useRouter();
+  const showToast = useUiStore((s) => s.showToast);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (!currentPassword || newPassword.length < 8 || newPassword === currentPassword) {
+      showToast('Check your current password and choose a new one (8+ characters).');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast("The passwords don't match.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateMyProfile({
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      showToast('Password updated');
+      router.back();
+    } catch (err: any) {
+      showToast(err?.message || 'Could not update password.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScreenFrame
+      header={<TopBar title="Password" />}
+      footer={
+        <PrimaryButton
+          title={saving ? 'Updating...' : 'Save password'}
+          icon="check"
+          loading={saving}
+          onPress={handleSave}
+        />
+      }
+      keyboardAware
+    >
+      <TitleBlock
+        title="Change password"
+        subtitle="Use 8 or more characters. Your updated password also syncs with your school desktop server."
+      />
+      <TextField
+        label="Current password"
+        isPassword
+        value={currentPassword}
+        onChangeText={setCurrentPassword}
+        placeholder="Enter current password"
+        autoCapitalize="none"
+      />
+      <TextField
+        label="New password"
+        isPassword
+        value={newPassword}
+        onChangeText={setNewPassword}
+        placeholder="8 or more characters"
+        autoCapitalize="none"
+      />
+      <TextField
+        label="Confirm new password"
+        isPassword
+        value={confirmPassword}
+        onChangeText={setConfirmPassword}
+        placeholder="Re-enter new password"
+        autoCapitalize="none"
+      />
+    </ScreenFrame>
+  );
+};
+
+export const SystemStatusScreenView: React.FC = () => {
+  const { colors } = useTheme();
+  const school = useAuthStore((s) => s.school);
+  const refreshSession = useAuthStore((s) => s.refreshSession);
+  const isOffline = useUiStore((s) => s.isOffline);
+  const showToast = useUiStore((s) => s.showToast);
+  const [checking, setChecking] = useState(false);
+
+  const handleCheck = async () => {
+    setChecking(true);
+    try {
+      const me = await refreshSession();
+      showToast(me ? 'Connected and up to date' : 'Checked school connection');
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <ScreenFrame
+      header={<TopBar title="Connection & updates" />}
+      footer={
+        <PrimaryButton
+          title={checking ? 'Checking...' : 'Check connection'}
+          icon="refresh"
+          loading={checking}
+          onPress={handleCheck}
+        />
+      }
+    >
+      <TitleBlock
+        title="Portal status"
+        subtitle={school?.school_name || 'Connected school portal'}
+      />
+      <Panel>
+        <Cell
+          icon="wifi"
+          title="Portal connection"
+          subtitle={isOffline ? 'Offline · waiting for network' : 'Connected to school cloud'}
+          right={<Tag label={isOffline ? 'Offline' : 'Online'} inverted={!isOffline} />}
+        />
+        <Cell
+          icon="grad"
+          title="School ID"
+          subtitle={school?.school_code || 'Not connected'}
+          borderTop
+        />
+        <Cell
+          icon="check-circle"
+          title="App version"
+          subtitle="CogniTara Mobile 1.0.0"
+          borderTop
+          right={<Tag label="Current" />}
+        />
+      </Panel>
+      <Gap size={12} />
+      <Text style={[styles.hint, { color: colors.muted }]}>
+        Exam answers, results, and profile updates sync automatically with your school cloud and desktop portal.
+      </Text>
+    </ScreenFrame>
+  );
+};
+
+const styles = StyleSheet.create({
+  identityCenter: {
+    alignItems: 'center',
+    paddingVertical: 18,
+  },
+  hint: {
+    fontFamily: fonts.medium,
+    fontSize: 12.5,
+    lineHeight: 19,
+  },
+});

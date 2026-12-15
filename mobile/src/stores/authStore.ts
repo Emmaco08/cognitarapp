@@ -1,0 +1,214 @@
+import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  ApiError,
+  fetchMe,
+  getStoredToken,
+  loginWithAutoRole,
+  logoutSession,
+  PortalUser,
+  resolveSchool,
+  SCHOOL_KEY,
+  SchoolSummary,
+  setStoredToken,
+  setUnauthorizedHandler,
+} from '../api';
+
+const INTRO_SEEN_KEY = 'ct-mobile-v11-intro-seen';
+const USER_CACHE_KEY = 'ct-mobile-v11-user-cache';
+
+interface AuthState {
+  hydrated: boolean;
+  hasSeenIntro: boolean;
+  school: SchoolSummary | null;
+  user: PortalUser | null;
+  isLoading: boolean;
+  accessPausedMessage: string | null;
+
+  hydrate: () => Promise<void>;
+  markIntroSeen: () => Promise<void>;
+  lookupAndBindSchool: (code: string) => Promise<SchoolSummary>;
+  bindSchoolDirect: (school: SchoolSummary) => Promise<void>;
+  clearSchool: () => Promise<void>;
+  signIn: (username: string, password: string) => Promise<PortalUser>;
+  refreshSession: () => Promise<PortalUser | null>;
+  updateLocalUser: (patch: Partial<PortalUser>) => void;
+  setAccessPausedMessage: (msg: string | null) => void;
+  signOut: () => Promise<void>;
+}
+
+export const useAuthStore = create<AuthState>((set, get) => ({
+  hydrated: false,
+  hasSeenIntro: false,
+  school: null,
+  user: null,
+  isLoading: false,
+  accessPausedMessage: null,
+
+  hydrate: async () => {
+    setUnauthorizedHandler(() => {
+      set({ user: null });
+      AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
+      setStoredToken(null).catch(() => {});
+    });
+
+    try {
+      const [introFlag, rawSchool, rawUser, token] = await Promise.all([
+        AsyncStorage.getItem(INTRO_SEEN_KEY),
+        AsyncStorage.getItem(SCHOOL_KEY),
+        AsyncStorage.getItem(USER_CACHE_KEY),
+        getStoredToken(),
+      ]);
+
+      let school: SchoolSummary | null = null;
+      if (rawSchool) {
+        try {
+          school = JSON.parse(rawSchool) as SchoolSummary;
+        } catch {}
+      }
+
+      let cachedUser: PortalUser | null = null;
+      if (rawUser && token) {
+        try {
+          cachedUser = JSON.parse(rawUser) as PortalUser;
+        } catch {}
+      }
+
+      set({
+        hasSeenIntro: introFlag === 'yes',
+        school,
+        user: cachedUser,
+        hydrated: true,
+      });
+
+      if (token) {
+        try {
+          const me = await fetchMe();
+          if (me.ok && me.user) {
+            const mergedSchool = me.school ?? school ?? {
+              school_code: me.user.school_code,
+              school_name: me.user.school_name,
+            };
+            await Promise.all([
+              AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(me.user)),
+              AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(mergedSchool)),
+            ]);
+            set({ user: me.user, school: mergedSchool });
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.isUnauthorized) {
+            await setStoredToken(null);
+            await AsyncStorage.removeItem(USER_CACHE_KEY);
+            set({ user: null });
+          } else if (err instanceof ApiError && err.isPaused) {
+            set({ accessPausedMessage: err.schoolNotice || err.message });
+          }
+        }
+      }
+    } catch {
+      set({ hydrated: true });
+    }
+  },
+
+  markIntroSeen: async () => {
+    set({ hasSeenIntro: true });
+    await AsyncStorage.setItem(INTRO_SEEN_KEY, 'yes').catch(() => {});
+  },
+
+  lookupAndBindSchool: async (code: string) => {
+    set({ isLoading: true });
+    try {
+      const res = await resolveSchool(code);
+      await AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(res.school));
+      set({ school: res.school, isLoading: false });
+      return res.school;
+    } catch (err) {
+      set({ isLoading: false });
+      throw err;
+    }
+  },
+
+  bindSchoolDirect: async (school: SchoolSummary) => {
+    await AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(school)).catch(() => {});
+    set({ school });
+  },
+
+  clearSchool: async () => {
+    await AsyncStorage.removeItem(SCHOOL_KEY).catch(() => {});
+    set({ school: null });
+  },
+
+  signIn: async (username: string, password: string) => {
+    const school = get().school;
+    if (!school?.school_code) {
+      throw new ApiError('Please select your school first.', { status: 400 });
+    }
+    set({ isLoading: true, accessPausedMessage: null });
+    try {
+      const res = await loginWithAutoRole({
+        school_code: school.school_code,
+        username,
+        password,
+      });
+      if (!res.ok || !res.user) {
+        throw new ApiError(res.error || 'Invalid username or password.', { status: 401 });
+      }
+      const nextSchool = res.school ? { ...school, ...res.school } : school;
+      await Promise.all([
+        AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user)),
+        AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(nextSchool)),
+        AsyncStorage.setItem(INTRO_SEEN_KEY, 'yes'),
+      ]);
+      set({
+        user: res.user,
+        school: nextSchool,
+        hasSeenIntro: true,
+        isLoading: false,
+      });
+      return res.user;
+    } catch (err) {
+      set({ isLoading: false });
+      if (err instanceof ApiError && err.isPaused) {
+        set({ accessPausedMessage: err.schoolNotice || err.message });
+      }
+      throw err;
+    }
+  },
+
+  refreshSession: async () => {
+    try {
+      const res = await fetchMe();
+      if (res.ok && res.user) {
+        const nextSchool = res.school ? { ...(get().school ?? {}), ...res.school } : get().school;
+        await AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user)).catch(() => {});
+        if (nextSchool) {
+          await AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(nextSchool)).catch(() => {});
+        }
+        set({ user: res.user, school: nextSchool });
+        return res.user;
+      }
+      return null;
+    } catch (err) {
+      if (err instanceof ApiError && err.isPaused) {
+        set({ accessPausedMessage: err.schoolNotice || err.message });
+      }
+      return null;
+    }
+  },
+
+  updateLocalUser: (patch) => {
+    const current = get().user;
+    if (!current) return;
+    const updated = { ...current, ...patch };
+    set({ user: updated });
+    AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(updated)).catch(() => {});
+  },
+
+  setAccessPausedMessage: (msg) => set({ accessPausedMessage: msg }),
+
+  signOut: async () => {
+    await logoutSession();
+    await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
+    set({ user: null, accessPausedMessage: null });
+  },
+}));

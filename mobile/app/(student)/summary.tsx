@@ -1,0 +1,105 @@
+import React from 'react';
+import { StyleSheet, Text } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { fetchStudentDashboard } from '../../src/api';
+import { useAuthStore } from '../../src/stores/authStore';
+import { useTheme } from '../../src/theme/ThemeContext';
+import { fonts } from '../../src/theme/tokens';
+import { Cell, Note, Panel, ScreenFrame, Subtitle, TitleBlock, TopBar } from '../../src/components/ui';
+
+export default function StudentSummaryScreen() {
+  const router = useRouter();
+  const { colors } = useTheme();
+  const school = useAuthStore((s) => s.school);
+
+  const { data, isFetching, refetch } = useQuery({
+    queryKey: ['student-dashboard'],
+    queryFn: fetchStudentDashboard,
+  });
+
+  const released = (data?.results ?? [])
+    .filter((r) => r.released && r.percentage !== null)
+    .sort((a, b) => (b.percentage ?? 0) - (a.percentage ?? 0));
+
+  const avg =
+    data?.stats?.term_average !== null && data?.stats?.term_average !== undefined
+      ? `${Math.round(data.stats.term_average)}%`
+      : released.length > 0
+      ? `${Math.round(released.reduce((s, r) => s + (r.percentage ?? 0), 0) / released.length)}%`
+      : '-';
+
+  const termLabel = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'Current term';
+
+  return (
+    <ScreenFrame
+      header={<TopBar title="Academic standing" />}
+      refreshing={isFetching}
+      onRefresh={() => refetch()}
+    >
+      <TitleBlock title="Term overview" subtitle={termLabel} />
+
+      <Panel bordered style={styles.termCard}>
+        <Text style={[styles.small, { color: colors.muted }]}>Term average</Text>
+        <Text style={[styles.big, { color: colors.ink }]}>{avg}</Text>
+        <Text style={[styles.desc, { color: colors.muted }]}>
+          Based on {released.length} released paper{released.length === 1 ? '' : 's'}. Pending grades are excluded.
+        </Text>
+      </Panel>
+
+      <Subtitle title="By subject" />
+      {released.length === 0 ? (
+        <Note text="Released subject scores will appear here." />
+      ) : (
+        released.map((r, idx) => (
+          <Cell
+            key={r.attempt_id}
+            icon="doc"
+            title={r.exam_title}
+            subtitle={`${r.score ?? 0} of ${r.total_questions} correct`}
+            right={
+              <Text style={[styles.scoreVal, { color: colors.ink }]}>
+                {Math.round(r.percentage ?? 0)}%
+              </Text>
+            }
+            borderTop={idx > 0}
+            onPress={() =>
+              router.push({
+                pathname: '/(student)/score',
+                params: { attemptId: String(r.attempt_id) },
+              } as any)
+            }
+          />
+        ))
+      )}
+    </ScreenFrame>
+  );
+}
+
+const styles = StyleSheet.create({
+  termCard: {
+    borderRadius: 22,
+    padding: 20,
+  },
+  small: {
+    fontFamily: fonts.medium,
+    fontSize: 12.5,
+  },
+  big: {
+    fontFamily: fonts.bold,
+    fontSize: 42,
+    letterSpacing: -1.8,
+    marginVertical: 4,
+    fontVariant: ['tabular-nums'],
+  },
+  desc: {
+    fontFamily: fonts.medium,
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
+  scoreVal: {
+    fontFamily: fonts.bold,
+    fontSize: 19,
+    fontVariant: ['tabular-nums'],
+  },
+});

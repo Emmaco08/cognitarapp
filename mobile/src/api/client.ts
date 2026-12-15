@@ -1,0 +1,242 @@
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+
+export const TOKEN_KEY = 'ct_mobile_session_token';
+export const SCHOOL_KEY = 'ct_mobile_school_binding';
+
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  schoolNotice?: string;
+  isNetwork: boolean;
+  isUnauthorized: boolean;
+  isPaused: boolean;
+  data?: unknown;
+
+  constructor(
+    message: string,
+    options: {
+      status?: number;
+      code?: string;
+      schoolNotice?: string;
+      isNetwork?: boolean;
+      data?: unknown;
+    } = {}
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = options.status ?? 0;
+    this.code = options.code;
+    this.schoolNotice = options.schoolNotice;
+    this.isNetwork = Boolean(options.isNetwork);
+    this.isUnauthorized = this.status === 401;
+    this.isPaused = this.status === 403 && Boolean(options.schoolNotice || /paused|disabled/i.test(message));
+    this.data = options.data;
+  }
+}
+
+let inMemoryToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+let baseUrlOverride: string | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+export function setApiBaseUrlOverride(url: string | null) {
+  baseUrlOverride = url ? url.replace(/\/+$/, '') : null;
+}
+
+export function getApiBaseUrl(): string {
+  if (baseUrlOverride) return baseUrlOverride;
+  const fromEnv = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (fromEnv && fromEnv.trim()) {
+    return fromEnv.trim().replace(/\/+$/, '');
+  }
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  const fromExtra = Constants.expoConfig?.extra?.apiBaseUrl as string | undefined;
+  if (fromExtra && fromExtra.trim()) {
+    return fromExtra.trim().replace(/\/+$/, '');
+  }
+  return 'https://portal.cognitara.net';
+}
+
+export async function getStoredToken(): Promise<string | null> {
+  if (inMemoryToken) return inMemoryToken;
+  try {
+    if (Platform.OS === 'web') {
+      const val = typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) : null;
+      inMemoryToken = val;
+      return val;
+    }
+    const val = await SecureStore.getItemAsync(TOKEN_KEY);
+    inMemoryToken = val;
+    return val;
+  } catch {
+    return inMemoryToken;
+  }
+}
+
+export async function setStoredToken(token: string | null): Promise<void> {
+  inMemoryToken = token;
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined') {
+        if (token) window.localStorage.setItem(TOKEN_KEY, token);
+        else window.localStorage.removeItem(TOKEN_KEY);
+      }
+      return;
+    }
+    if (token) {
+      await SecureStore.setItemAsync(TOKEN_KEY, token);
+    } else {
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+    }
+  } catch {
+    // Keep in-memory token if storage unavailable
+  }
+}
+
+export interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown;
+  query?: Record<string, string | number | boolean | undefined | null>;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  skipAuth?: boolean;
+  retries?: number;
+  signal?: AbortSignal;
+}
+
+function buildUrl(path: string, query?: RequestOptions['query']): string {
+  const base = getApiBaseUrl();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = new URL(`${base}${normalizedPath}`);
+  if (query) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== null && v !== '') {
+        url.searchParams.set(k, String(v));
+      }
+    }
+  }
+  return url.toString();
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const {
+    method = 'GET',
+    body,
+    query,
+    headers = {},
+    timeoutMs = 20000,
+    skipAuth = false,
+    retries = 0,
+    signal,
+  } = options;
+
+  const url = buildUrl(path, query);
+  const token = skipAuth ? null : await getStoredToken();
+
+  const requestHeaders: Record<string, string> = {
+    Accept: 'application/json',
+    ...headers,
+  };
+
+  if (token) {
+    requestHeaders.Authorization = `Bearer ${token}`;
+  }
+
+  let fetchBody: string | FormData | undefined;
+  if (body !== undefined && body !== null) {
+    if (typeof FormData !== 'undefined' && body instanceof FormData) {
+      fetchBody = body;
+    } else {
+      requestHeaders['Content-Type'] = 'application/json';
+      fetchBody = JSON.stringify(body);
+    }
+  }
+
+  let attempt = 0;
+  while (true) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    signal?.addEventListener('abort', onExternalAbort);
+
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: requestHeaders,
+        body: fetchBody,
+        credentials: Platform.OS === 'web' ? 'include' : 'omit',
+        signal: controller.signal,
+      });
+
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onExternalAbort);
+
+      let parsed: any = null;
+      const text = await response.text();
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = { raw: text };
+        }
+      }
+
+      if (!response.ok) {
+        const message =
+          parsed?.error ||
+          parsed?.message ||
+          (response.status === 401
+            ? 'Invalid username or password.'
+            : response.status === 403
+            ? 'Access restricted for this account.'
+            : `Request failed (${response.status})`);
+
+        if (response.status === 401 && !skipAuth && !path.includes('/auth/login')) {
+          unauthorizedHandler?.();
+        }
+
+        const err = new ApiError(message, {
+          status: response.status,
+          code: parsed?.code,
+          schoolNotice: parsed?.school_notice,
+          data: parsed,
+        });
+
+        if (attempt < retries && response.status >= 500) {
+          attempt += 1;
+          await new Promise((r) => setTimeout(r, 400 * Math.pow(2, attempt - 1)));
+          continue;
+        }
+        throw err;
+      }
+
+      return parsed as T;
+    } catch (error: any) {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onExternalAbort);
+
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
+      const isAbort = error?.name === 'AbortError';
+      if (attempt < retries && !signal?.aborted) {
+        attempt += 1;
+        await new Promise((r) => setTimeout(r, 400 * Math.pow(2, attempt - 1)));
+        continue;
+      }
+
+      throw new ApiError(
+        isAbort ? 'Connection timed out. Please try again.' : 'Unable to reach your school portal.',
+        { status: 0, isNetwork: true }
+      );
+    }
+  }
+}

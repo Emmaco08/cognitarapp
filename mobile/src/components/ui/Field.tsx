@@ -1,0 +1,383 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Pressable,
+  ScrollView,
+  StyleProp,
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { useTheme } from '../../theme/ThemeContext';
+import { components, fonts } from '../../theme/tokens';
+import { Icon } from './Icon';
+
+export interface FieldProps extends Omit<TextInputProps, 'style'> {
+  label?: string;
+  labelRight?: React.ReactNode;
+  icon?: string;
+  isPassword?: boolean;
+  invalid?: boolean;
+  shakeNonce?: number;
+  gateStyle?: boolean;
+  mono?: boolean;
+  containerStyle?: StyleProp<ViewStyle>;
+  inputRef?: React.RefObject<TextInput>;
+}
+
+export const TextField: React.FC<FieldProps> = ({
+  label,
+  labelRight,
+  icon,
+  isPassword = false,
+  invalid = false,
+  shakeNonce = 0,
+  gateStyle = false,
+  mono = false,
+  containerStyle,
+  inputRef,
+  multiline,
+  value,
+  ...rest
+}) => {
+  const { colors, reduceMotion } = useTheme();
+  const [focused, setFocused] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const shakeX = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!shakeNonce || reduceMotion) return;
+    Animated.sequence([
+      Animated.timing(shakeX, { toValue: -4, duration: 55, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: 4, duration: 60, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: -2, duration: 60, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: 2, duration: 60, useNativeDriver: true }),
+      Animated.timing(shakeX, { toValue: 0, duration: 65, useNativeDriver: true }),
+    ]).start();
+  }, [shakeNonce, reduceMotion, shakeX]);
+
+  const radius = gateStyle ? components.field.loginRadius : components.field.radius;
+  const borderWidth = invalid ? components.field.invalidBorder : components.field.border;
+  const borderColor = invalid || focused ? colors.ink : colors.rule;
+  const bg = invalid ? colors.paper : colors.wash;
+  const iconColor = focused || invalid ? colors.ink : colors.muted;
+  const hasValue = Boolean(value && String(value).length > 0);
+
+  return (
+    <View style={[styles.wrap, containerStyle]}>
+      {label || labelRight ? (
+        <View style={styles.labelRow}>
+          {label ? <Text style={[styles.label, { color: colors.ink }]}>{label}</Text> : <View />}
+          {labelRight}
+        </View>
+      ) : null}
+      <Animated.View
+        style={[
+          styles.fieldBox,
+          {
+            backgroundColor: bg,
+            borderColor,
+            borderWidth,
+            borderRadius: radius,
+            minHeight: multiline ? 104 : components.field.minHeight,
+            alignItems: multiline ? 'flex-start' : 'center',
+            paddingVertical: multiline ? 12 : 0,
+            transform: [{ translateX: shakeX }],
+          },
+        ]}
+      >
+        {icon ? (
+          <View style={styles.leadingIcon}>
+            <Icon name={icon} size={19} color={iconColor} />
+          </View>
+        ) : null}
+        <TextInput
+          ref={inputRef}
+          value={value}
+          multiline={multiline}
+          secureTextEntry={isPassword && !revealed}
+          placeholderTextColor={colors.placeholder}
+          onFocus={(e) => {
+            setFocused(true);
+            rest.onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            rest.onBlur?.(e);
+          }}
+          style={[
+            styles.input,
+            {
+              color: colors.ink,
+              fontFamily: mono && hasValue ? fonts.monoMedium : fonts.medium,
+              letterSpacing: mono && hasValue ? 0.9 : -0.2,
+              textAlignVertical: multiline ? 'top' : 'center',
+            },
+          ]}
+          {...rest}
+        />
+        {isPassword ? (
+          <Pressable
+            onPress={() => setRevealed((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+            style={styles.eyeBtn}
+          >
+            <Icon name={revealed ? 'eye-off' : 'eye'} size={20} color={colors.ink} />
+          </Pressable>
+        ) : null}
+      </Animated.View>
+    </View>
+  );
+};
+
+export interface SelectFieldProps {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+  containerStyle?: StyleProp<ViewStyle>;
+}
+
+export const SelectField: React.FC<SelectFieldProps> = ({
+  label,
+  value,
+  options,
+  onChange,
+  containerStyle,
+}) => {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.wrap, containerStyle]}>
+      <Text style={[styles.label, { color: colors.ink, marginBottom: 7 }]}>{label}</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.selectChips}
+      >
+        {options.map((opt) => {
+          const active = opt === value;
+          return (
+            <Pressable
+              key={opt}
+              onPress={() => onChange(opt)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={[
+                styles.selectChip,
+                {
+                  backgroundColor: active ? colors.ink : colors.wash,
+                  borderColor: active ? colors.ink : colors.rule,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.selectChipText,
+                  { color: active ? colors.paper : colors.ink },
+                ]}
+              >
+                {opt}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+};
+
+export const ToggleRow: React.FC<{
+  title: string;
+  subtitle?: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  borderTop?: boolean;
+  testID?: string;
+}> = ({ title, subtitle, value, onChange, disabled = false, borderTop = false, testID }) => {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={() => !disabled && onChange(!value)}
+      disabled={disabled}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled }}
+      testID={testID}
+      style={[
+        styles.toggleRow,
+        borderTop ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+        { opacity: disabled ? 0.5 : 1 },
+      ]}
+    >
+      <View style={styles.toggleText}>
+        <Text style={[styles.toggleTitle, { color: colors.ink }]}>{title}</Text>
+        {subtitle ? <Text style={[styles.toggleSub, { color: colors.muted }]}>{subtitle}</Text> : null}
+      </View>
+      <View
+        style={[
+          styles.switchTrack,
+          { backgroundColor: value ? colors.ink : colors.shade },
+        ]}
+      >
+        <View
+          style={[
+            styles.switchThumb,
+            {
+              backgroundColor: colors.paper,
+              transform: [{ translateX: value ? 20 : 0 }],
+            },
+          ]}
+        />
+      </View>
+    </Pressable>
+  );
+};
+
+export const CheckboxRow: React.FC<{
+  label: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  testID?: string;
+}> = ({ label, checked, onChange, testID }) => {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={() => onChange(!checked)}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+      testID={testID}
+      style={styles.checkRow}
+    >
+      <View
+        style={[
+          styles.checkBox,
+          {
+            backgroundColor: checked ? colors.ink : 'transparent',
+            borderColor: checked ? colors.ink : colors.muted,
+          },
+        ]}
+      >
+        {checked ? <Icon name="check" size={14} color={colors.paper} strokeWidth={2.5} /> : null}
+      </View>
+      <Text style={[styles.checkLabel, { color: colors.ink }]}>{label}</Text>
+    </Pressable>
+  );
+};
+
+const styles = StyleSheet.create({
+  wrap: {
+    marginTop: 14,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  label: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    letterSpacing: -0.15,
+  },
+  fieldBox: {
+    flexDirection: 'row',
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  leadingIcon: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  input: {
+    flex: 1,
+    fontSize: 16,
+    minHeight: 48,
+    paddingVertical: 8,
+    ...(typeof window !== 'undefined' ? ({ outlineStyle: 'none' } as any) : {}),
+  },
+  eyeBtn: {
+    width: 40,
+    minHeight: 44,
+    marginRight: -6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectChips: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  selectChip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectChipText: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    letterSpacing: -0.15,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 65,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  toggleText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  toggleTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    letterSpacing: -0.25,
+    lineHeight: 20,
+  },
+  toggleSub: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  switchTrack: {
+    width: 48,
+    height: 28,
+    borderRadius: 14,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  switchThumb: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 11,
+    marginVertical: 12,
+  },
+  checkBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  checkLabel: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+});

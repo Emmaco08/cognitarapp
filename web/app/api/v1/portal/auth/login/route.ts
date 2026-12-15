@@ -12,6 +12,56 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
+function checkSchoolSwitchGate(role: PortalRole, school: Record<string, any>): NextResponse | null {
+  if (role === "admin") return null;
+  const notice = String(school.online_portal_notice || "");
+  if (!school.online_portal_enabled) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "portal_offline",
+        message: "This school's Online Exam Portal is currently switched OFF by the administrator.",
+        school_notice: notice,
+      },
+      { status: 403 }
+    );
+  }
+  if (role === "teacher" && !school.online_teachers_enabled) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "teachers_disabled",
+        message: "Teacher online access is currently switched OFF by your school administrator.",
+        school_notice: notice,
+      },
+      { status: 403 }
+    );
+  }
+  if (role === "student" && !school.online_students_enabled) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "students_disabled",
+        message: "Student online exam access is currently switched OFF by your school administrator.",
+        school_notice: notice,
+      },
+      { status: 403 }
+    );
+  }
+  if (!school.online_synced_at) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "not_synced",
+        message: "Your school has not synced its exam database to the online portal yet.",
+        school_notice: notice,
+      },
+      { status: 409 }
+    );
+  }
+  return null;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
@@ -29,8 +79,9 @@ export async function POST(req: NextRequest) {
     }
 
     const schoolCode = normalizeSchoolCode(String(body.school_code || ""));
-    const roleRaw = String(body.role || "student").trim().toLowerCase();
-    const role: PortalRole = roleRaw === "admin" ? "admin" : roleRaw === "teacher" ? "teacher" : "student";
+    const roleRaw = String(body.role || "").trim().toLowerCase();
+    const isAutoRole = roleRaw === "auto" || body.auto_role === true;
+    const explicitRole: PortalRole = roleRaw === "admin" ? "admin" : roleRaw === "teacher" ? "teacher" : "student";
     const username = String(body.username || "").trim();
     const password = String(body.password || "");
 
@@ -45,7 +96,7 @@ export async function POST(req: NextRequest) {
     const schoolRows = await sql`
       SELECT s.id, s.owner_user_id, s.school_code, s.school_name, s.status,
              s.online_portal_enabled, s.online_teachers_enabled, s.online_students_enabled,
-             s.online_synced_at
+             s.online_portal_notice, s.online_synced_at
       FROM schools s
       WHERE UPPER(s.school_code) = ${schoolCode}
       LIMIT 1
@@ -58,53 +109,180 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "school_suspended", message: "This school portal is currently unavailable." }, { status: 403 });
     }
 
-    // Strictly enforce Admin ON/OFF switches for students and teachers
-    if (role !== "admin") {
-      if (!school.online_portal_enabled) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "portal_offline",
-            message: "This school's Online Exam Portal is currently switched OFF by the administrator.",
-          },
-          { status: 403 }
-        );
-      }
-      if (role === "teacher" && !school.online_teachers_enabled) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "teachers_disabled",
-            message: "Teacher online access is currently switched OFF by your school administrator.",
-          },
-          { status: 403 }
-        );
-      }
-      if (role === "student" && !school.online_students_enabled) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "students_disabled",
-            message: "Student online exam access is currently switched OFF by your school administrator.",
-          },
-          { status: 403 }
-        );
-      }
-      if (!school.online_synced_at) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "not_synced",
-            message: "Your school has not synced its exam database to the online portal yet.",
-          },
-          { status: 409 }
-        );
-      }
-    }
-
     const schoolId = String(school.id);
 
-    if (role === "student") {
+    // Role-less mobile sign-in: check credentials first across all school roles, then check school switches.
+    if (isAutoRole) {
+      // 1. Check offline portal admin or Cloud school owner
+      const adminRows = await sql`
+        SELECT local_id, username, password_hash
+        FROM portal_admins
+        WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
+        LIMIT 1
+      `;
+      let authedAdmin: { localId: number; username: string; fullName: string } | null = null;
+      if (adminRows.length) {
+        const ad = adminRows[0] as Record<string, any>;
+        if (verifyWerkzeugPassword(password, String(ad.password_hash || ""))) {
+          authedAdmin = {
+            localId: Number(ad.local_id),
+            username: String(ad.username),
+            fullName: `${String(school.school_name)} Admin`,
+          };
+        }
+      }
+      if (!authedAdmin) {
+        const ownerRows = await sql`
+          SELECT id, email, password_hash, full_name, status
+          FROM users_hq
+          WHERE id = ${String(school.owner_user_id)}::uuid AND LOWER(email) = LOWER(${username})
+          LIMIT 1
+        `;
+        if (ownerRows.length) {
+          const ow = ownerRows[0] as Record<string, any>;
+          if (ow.status === "active" && verifyPassword(password, String(ow.password_hash || ""))) {
+            authedAdmin = {
+              localId: 0,
+              username: String(ow.email),
+              fullName: String(ow.full_name || "School Administrator"),
+            };
+          }
+        }
+      }
+      if (authedAdmin) {
+        const token = signPortalSession({
+          schoolId,
+          schoolCode: String(school.school_code),
+          role: "admin",
+          localId: authedAdmin.localId,
+          username: authedAdmin.username,
+          fullName: authedAdmin.fullName,
+        });
+        const res = NextResponse.json({
+          ok: true,
+          role: "admin",
+          redirect: "/admin",
+          token,
+          user: {
+            local_id: authedAdmin.localId,
+            username: authedAdmin.username,
+            full_name: authedAdmin.fullName,
+          },
+          school: {
+            school_code: String(school.school_code),
+            school_name: String(school.school_name),
+            online_portal_notice: String(school.online_portal_notice || ""),
+          },
+        });
+        attachPortalCookie(res, token, req);
+        return res;
+      }
+
+      // 2. Check teacher credentials
+      const teacherRows = await sql`
+        SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json
+        FROM portal_teachers
+        WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
+        LIMIT 1
+      `;
+      if (teacherRows.length) {
+        const tc = teacherRows[0] as Record<string, any>;
+        if (verifyWerkzeugPassword(password, String(tc.password_hash || ""))) {
+          const blocked = checkSchoolSwitchGate("teacher", school);
+          if (blocked) return blocked;
+          const token = signPortalSession({
+            schoolId,
+            schoolCode: String(school.school_code),
+            role: "teacher",
+            localId: Number(tc.local_id),
+            username: String(tc.username),
+            fullName: String(tc.full_name || tc.username),
+          });
+          const res = NextResponse.json({
+            ok: true,
+            role: "teacher",
+            redirect: "/teacher",
+            token,
+            user: {
+              local_id: Number(tc.local_id),
+              username: String(tc.username),
+              full_name: String(tc.full_name || tc.username),
+              primary_class: String(tc.primary_class || ""),
+            },
+            school: {
+              school_code: String(school.school_code),
+              school_name: String(school.school_name),
+              online_portal_notice: String(school.online_portal_notice || ""),
+            },
+          });
+          attachPortalCookie(res, token, req);
+          return res;
+        }
+      }
+
+      // 3. Check student credentials
+      const studentRows = await sql`
+        SELECT local_id, username, password_hash, full_name, student_class, specialisation, status
+        FROM portal_students
+        WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
+        LIMIT 1
+      `;
+      if (studentRows.length) {
+        const st = studentRows[0] as Record<string, any>;
+        if (verifyWerkzeugPassword(password, String(st.password_hash || ""))) {
+          if (String(st.status || "approved").toLowerCase() !== "approved") {
+            return NextResponse.json(
+              { ok: false, error: "pending_approval", message: "Your student account is still awaiting administrator approval." },
+              { status: 403 }
+            );
+          }
+          const blocked = checkSchoolSwitchGate("student", school);
+          if (blocked) return blocked;
+          const token = signPortalSession({
+            schoolId,
+            schoolCode: String(school.school_code),
+            role: "student",
+            localId: Number(st.local_id),
+            username: String(st.username),
+            fullName: String(st.full_name || st.username),
+            studentClass: String(st.student_class || ""),
+            specialisation: String(st.specialisation || ""),
+          });
+          const res = NextResponse.json({
+            ok: true,
+            role: "student",
+            redirect: "/student",
+            token,
+            user: {
+              local_id: Number(st.local_id),
+              username: String(st.username),
+              full_name: String(st.full_name || st.username),
+              student_class: String(st.student_class || ""),
+              specialisation: String(st.specialisation || ""),
+            },
+            school: {
+              school_code: String(school.school_code),
+              school_name: String(school.school_name),
+              online_portal_notice: String(school.online_portal_notice || ""),
+            },
+          });
+          attachPortalCookie(res, token, req);
+          return res;
+        }
+      }
+
+      // Uniform error message regardless of whether username or password failed
+      return NextResponse.json(
+        { ok: false, error: "invalid_credentials", message: "Invalid username or password." },
+        { status: 401 }
+      );
+    }
+
+    // Legacy explicit-role path for web portal callers
+    const gateBlocked = checkSchoolSwitchGate(explicitRole, school);
+    if (gateBlocked) return gateBlocked;
+
+    if (explicitRole === "student") {
       const rows = await sql`
         SELECT local_id, username, password_hash, full_name, student_class, specialisation, status
         FROM portal_students
@@ -139,6 +317,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         role: "student",
         redirect: "/student",
+        token,
         user: {
           local_id: Number(st.local_id),
           username: String(st.username),
@@ -151,7 +330,7 @@ export async function POST(req: NextRequest) {
       return res;
     }
 
-    if (role === "teacher") {
+    if (explicitRole === "teacher") {
       const rows = await sql`
         SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json
         FROM portal_teachers
@@ -177,6 +356,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         role: "teacher",
         redirect: "/teacher",
+        token,
         user: {
           local_id: Number(tc.local_id),
           username: String(tc.username),
@@ -244,6 +424,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       role: "admin",
       redirect: "/admin",
+      token,
       user: {
         local_id: authedAdmin.localId,
         username: authedAdmin.username,

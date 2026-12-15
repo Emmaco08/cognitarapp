@@ -155,6 +155,12 @@ export function clearPortalCookie(res: NextResponse, req?: NextRequest): void {
 }
 
 export function getPortalSessionFromRequest(req: NextRequest): PortalSessionPayload | null {
+  const authHeader = req.headers.get("authorization") || "";
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const bearerTok = authHeader.slice(7).trim();
+    const parsed = verifyPortalSessionToken(bearerTok);
+    if (parsed) return parsed;
+  }
   const tok = req.cookies.get(PORTAL_COOKIE_NAME)?.value;
   return verifyPortalSessionToken(tok);
 }
@@ -235,6 +241,7 @@ export async function requirePortalAccess(
             ok: false,
             error: "portal_offline",
             message: "Online exam portal is currently switched OFF by your school administrator.",
+            school_notice: school.online_portal_notice,
           },
           { status: 403 }
         ),
@@ -248,6 +255,7 @@ export async function requirePortalAccess(
             ok: false,
             error: "teachers_disabled",
             message: "Teacher online access is currently switched OFF by your school administrator.",
+            school_notice: school.online_portal_notice,
           },
           { status: 403 }
         ),
@@ -261,6 +269,7 @@ export async function requirePortalAccess(
             ok: false,
             error: "students_disabled",
             message: "Student online exam access is currently switched OFF by your school administrator.",
+            school_notice: school.online_portal_notice,
           },
           { status: 403 }
         ),
