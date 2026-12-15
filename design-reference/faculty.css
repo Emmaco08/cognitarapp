@@ -1,0 +1,120 @@
+/* Teacher workspaces */
+.faculty .scroll,.sheet{overflow-wrap:anywhere}
+.faculty .solid,.pill.chosen{background:var(--ink);color:var(--paper)}
+.faculty .top .tiny,.libraryBar .circle{width:38px;height:38px}
+.faculty .subtitle{margin-top:24px;margin-bottom:10px}
+.faculty .subtitle h3{font-size:18px}
+.faculty .foot{gap:9px}
+.faculty .foot :is(.secondary,.primary),.pair .secondary{padding:10px;min-height:50px;font-size:14px;gap:7px}
+.faculty .foot .circle{width:46px;height:46px}
+.pair,.methodGrid,.paperGrid,.thirds:not([hidden]),.quickTools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.thirds:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+.pair:has(>label){grid-template-rows:auto auto;grid-auto-flow:column;row-gap:0}
+.pair select,.pair input{padding:12px 10px;min-width:0;font-size:14px}
+.pair label{align-self:end}
+.explainer{margin:6px 0 11px;font-size:13px;line-height:1.55}
+.faculty .title h1{font-size:27px;letter-spacing:-.055em}
+.faculty small,.paperTile small,.methodGrid small,.working small,.facultyRow small{display:block;color:var(--muted);font-size:12px;font-weight:520;margin-top:3px;letter-spacing:-.008em}
+.faculty .hero.teachHero{background:#141414;border:1px solid #292929;padding:20px 19px}
+.teachHero .micro,.courseHeader .micro,.overline{font:520 10px/1.5 Mono,monospace;letter-spacing:.085em;text-transform:uppercase;color:#c5c5c5}
+.teachHero h2{font-size:clamp(23px,7.5cqw,32px);letter-spacing:-.055em;margin:9px 0 0}
+.teachHero i,.mentor h1 i{font:italic 1.12em/1 Georgia,serif;letter-spacing:-.052em}
+.teachHero .compact{border-radius:32px;font-size:13px;padding-inline:16px;min-height:42px}
+.folio{position:absolute;right:6%;top:16%;width:29%;aspect-ratio:.78;perspective:620px;z-index:-1;transform:rotate(-7deg);animation:driftPaper 6s ease-in-out infinite}
+.leaf{position:absolute;inset:0;border-radius:8%;background:linear-gradient(135deg,#fff 20%,#dadada);padding:17% 12%;box-shadow:inset -2px 0 2px #0001,0 6px 15px #0006;transform-origin:50% 91%;transform:rotate(calc(-16deg + var(--k)*17deg));animation:spreadPaper 6s var(--ease) infinite}
+.leaf>div{height:6%;background:#1c1c1c;width:52%;border-radius:15px;margin-bottom:16%}
+.leaf i{display:block;width:100%;height:4%;background:linear-gradient(90deg,#333 7%,transparent 7% 15%,#999 15%);margin-top:12%;border-radius:10px}
+.leaf i:last-child{width:75%}
+@keyframes spreadPaper{0%,85%,100%{transform:rotate(1deg) rotateY(-20deg)}22%,60%{transform:rotate(calc(-16deg + var(--k)*17deg)) rotateY(-13deg)}}
+@keyframes driftPaper{50%{transform:translateY(-5px) rotate(-10deg)}}
+.monitorLink,.teacherId,.facultyRow,.questionItem,.paperTile{display:flex;width:100%;align-items:center;text-align:left;gap:12px;min-width:0}
+.monitorLink,.teacherId{border:1px solid var(--rule);padding:14px;border-radius:20px}
+.monitorLink{margin-top:13px}
+.pulseDot,.slab{display:grid;place-items:center;height:43px;width:43px;flex:none;border-radius:15px;background:var(--wash);position:relative}
+.pulseDot:before,.onlineState:before{content:"";background:currentColor;display:inline-block;border-radius:50%;width:6px;height:6px;margin-right:5px;animation:liveBlink 2s ease-in-out infinite}
+.pulseDot:before{position:absolute;right:-2px;top:4px}
+@keyframes liveBlink{50%{opacity:.24}}
+.paperTile,.questionItem{padding:15px 0;border-bottom:1px solid var(--rule);gap:11px}
+.paperTile b,.questionItem b,.facultyRow b,.monitorLink b{font-size:15px;letter-spacing:-.03em;line-height:1.4;font-weight:720}
+.paperState{display:inline-flex;align-items:center;background:var(--wash);border-radius:30px;padding:5px 10px;font-size:11px;white-space:nowrap}
+.onlineState{border:1px solid var(--rule);background:transparent}
+.libraryBar{display:flex;align-items:center;gap:9px;margin:15px 0 5px}
+.libraryBar .link{margin-right:auto}
+.paperGrid .paperTile{border:1px solid var(--rule);padding:12px;border-radius:19px;display:grid;grid-template-columns:auto 1fr;gap:12px 4px;align-items:start}
+.paperGrid{margin-top:14px}
+.paperGrid .grow{grid-column:1/3}
+.paperGrid .paperState{grid-column:2;grid-row:1;justify-self:end}
+.paperGrid .slab{height:34px;width:34px;border-radius:12px}
+.methodGrid button{padding:17px 14px;display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:var(--wash);border-radius:20px;gap:2px;justify-content:flex-start}
+.methodGrid button:first-child{background:var(--ink);color:var(--paper)}
+.methodGrid button:first-child small{color:inherit;opacity:.8}
+.methodGrid button b{margin-top:17px;font-size:15px}
+.deck,.examPart,.planPanel,.reviewItem{padding:0 15px;border:1px solid var(--rule);border-radius:22px;margin:10px 0}
+.deck>.cell:last-child,.deck>.toggle:last-child{border:none}
+.deck>.cell,.deck>.toggle{padding-block:12px}
+.teacherId{background:var(--wash);border:0;gap:13px;padding:19px 15px}
+.teacherId .avatar,.registerPhoto .avatar{width:62px;height:62px;font-size:20px;object-fit:cover;animation:seal .55s var(--ease)}
+.teacherId .circle{background:var(--paper);width:39px;height:39px}
+.registerPhoto{display:grid;justify-items:center;margin:12px auto}
+.scrollPills{display:flex;gap:8px;margin:2px 0 17px;overflow:auto;scrollbar-width:none}
+.pill{font-size:13px;background:var(--wash);padding:10px 16px;white-space:nowrap;border-radius:30px;min-height:40px}
+.courseHeader,.monitorHero,.paperCover{background:#151515;color:white;position:relative;overflow:hidden;isolation:isolate;border-radius:24px;margin:4px 0 13px;padding:21px;font-size:13px;border:1px solid #333}
+.courseHeader .weave{position:absolute;width:43%;right:2%;top:50%;transform:translateY(-50%);z-index:-1}
+.courseHeader h2,.monitorHero h2,.paperCover h2{margin:7px 0 10px;font-size:28px;letter-spacing:-.05em;line-height:1.2}
+.monitorHero small{color:#ccc}
+.monitorHero .compact{background:#fff;color:#121212;margin-top:20px;border-radius:40px}
+.monitorHero:after{content:'';position:absolute;inset:-30% -23% -75% 46%;background:repeating-radial-gradient(ellipse at center,transparent 0 10px,#ffffff38 11px 12px);transform:rotate(33deg);mask-image:linear-gradient(to left,#0008,transparent);animation:radarPulse 4s ease-in-out infinite;z-index:-1}
+@keyframes radarPulse{50%{transform:rotate(37deg) scale(1.13)}}
+.quickTools{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.quickTools button{flex-direction:column;background:var(--wash);border-radius:18px;padding:15px 0;font-size:12px}
+.questionItem{align-items:baseline}
+.questionItem b{display:block}
+.qno{font:500 12px Mono,monospace;color:var(--muted)}
+.emptyPart,.dropFile{width:100%;border:1px dashed var(--muted);border-radius:18px;padding:24px 12px;margin-top:6px}
+.dropFile{flex-direction:column}
+.examPart{padding:16px;margin:0 0 14px}
+.examPart .overline,.planPanel .overline{color:var(--muted)}
+.facultyRow{padding:11px 0}
+.examPart .pair{border-top:1px solid var(--rule);padding-top:7px;margin-top:7px}
+.fold,.reviewItem{background:var(--wash);padding:14px;border-radius:17px;margin:14px 0}
+.fold summary,.reviewItem summary{font-weight:680;cursor:pointer}
+.fold[open],.reviewItem:has([open]){background:var(--paper);box-shadow:0 0 0 1px var(--rule)}
+.faculty .editorTools button:first-child{flex:1.14;font-size:12px}
+.faculty .editorTools button{min-height:41px}
+#fxInputs,.mathGrid,.scientific{display:grid;gap:8px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+#fxInputs label,.thirds label{font-size:12px}
+#fxDisplay{padding:25px 12px;margin:14px 0;text-align:center;background:var(--wash);border-radius:19px;font-size:23px;overflow:auto}
+.mathGrid{grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-flow:row;gap:6px}
+.mathGrid button,.scientific button{background:var(--wash);border-radius:13px;height:40px;font-size:17px}
+.scientific{margin:0 0 10px}
+.scientific button{font-size:13px}
+.fxEcho:not(:empty){padding:12px;font-size:16px;overflow:auto}
+.floatingFx{font-size:12px;min-height:36px;margin-left:auto;display:flex}
+.katex{display:inline-block;vertical-align:middle;max-width:100%;overflow:auto;font-size:1.18em}
+.mentor h1{font-size:clamp(34px,10cqw,42px);letter-spacing:-.06em;line-height:1.06;margin:-3px 0 17px}
+.mentor .silk{width:100%;height:clamp(115px,21dvh,175px);object-fit:contain;animation:seal .78s var(--ease)}
+.mentorTasks{width:100%;margin-bottom:9px}
+.mentorTasks .cell{padding:13px 0;animation:rise .56s var(--ease) backwards}
+.mentorTasks .cell:nth-child(2){animation-delay:.1s}
+.mentorTasks .cell:last-child{border:none;animation-delay:.2s}
+.working{display:flex;align-items:center;gap:14px;padding:20px 8px 24px}
+.working b{display:block;animation:rise .35s var(--ease)}
+.shuttle{width:44px;height:44px;position:relative;display:block;color:var(--ink)}
+.shuttle i{position:absolute;inset:0 14px;border:1.4px solid currentColor;border-radius:100%;transform:rotate(calc(var(--j) * 16deg));animation:shuttleSpin 1.6s cubic-bezier(.36,.11,.21,1) infinite;animation-delay:calc(var(--j) * -.038s)}
+@keyframes shuttleSpin{50%{transform:rotate(calc(var(--j)*16deg + 130deg)) scaleY(.65)}100%{transform:rotate(calc(var(--j)*16deg + 180deg))}}
+.planPanel{padding:17px;margin:18px 0 12px;box-shadow:0 8px 26px #00000008}
+.planPanel h3{margin:9px 0 0;font-size:21px;letter-spacing:-.045em}
+.stepList{margin:14px 0 18px}
+.stepLine{position:relative;display:flex;align-items:center;gap:12px;padding:6px 0;font-size:13px;font-weight:620}
+.stepLine:not(:last-child):after{content:'';position:absolute;left:12px;top:31px;height:12px;width:1px;background:var(--rule)}
+.stepLine span{display:grid;place-items:center;border-radius:50%;height:25px;width:25px;background:var(--wash);font-size:11px}
+.stepLine.finished span{background:var(--ink);color:var(--paper);animation:seal .4s var(--ease)}
+.stepLine.doing span{border:2px dashed;animation:shuttleSpin 1.5s linear infinite}
+.planPanel .link{display:flex;margin:8px auto -8px;color:var(--muted);font-size:13px}
+.planPanel .primary{min-height:46px}
+@media(max-height:720px){.mentor .silk{height:98px}.mentor h1{font-size:29px;margin-bottom:4px}.mentorTasks .cell{padding:9px 0}.mentorTasks small{display:none}}
+@media(max-width:355px){.faculty .foot :is(.primary,.secondary){font-size:12px;padding:8px 4px}.faculty .foot .ic{width:17px}.faculty .pair label{font-size:12px}.planPanel{padding:13px}.paperTile small{font-size:11px}.paperState{padding-inline:7px}.faculty .hero.teachHero{padding:15px}.folio{right:7%;top:21%}.teachHero .micro{font-size:9px}.faculty .subtitle h3{font-size:16px}}
+#printCopy{display:none}
+@media print{body{display:block;overflow:visible;background:#fff;color:#111}#device{display:none}#printCopy{display:block}}
+@media(prefers-reduced-motion:reduce){*,*:after,*:before{animation:none!important;transition:none!important}}
+.thirds:not([hidden]){grid-template-rows:auto auto;grid-auto-flow:column;row-gap:0}.thirds input{padding:10px}.thirds label{align-self:end}.faculty input:not([type=checkbox]):focus-visible,.sheet input:not([type=checkbox]):focus-visible,.faculty textarea:focus-visible,.sheet textarea:focus-visible{outline:1px solid var(--ink);outline-offset:0}

@@ -1,0 +1,31 @@
+{
+ "product":"CogniTara Mobile",
+ "version":"V11",
+ "purpose":"Online school sessions interoperable with CogniTara Desktop cloud backup and import",
+ "prototype":"../public/index.html",
+ "signIn":["launch","intro if first device visit","school if no school selected","login if no valid membership","home"],
+ "roles":{
+  "student":{"tabs":["home","exams","results","profile"],"actions":["own available papers","own attempts","own released results","permitted answer review","own profile"],"copilot":false,"tourSteps":7},
+  "teacher":{"tabs":["home","papers","copilot","classes","profile"],"actions":["author regular and JAMB papers within assignments","import and plan drafts","manage authorised classes","support sittings","review submissions","own profile"],"conditional":["register students","release grades","Common Entrance by explicit scope"],"copilot":true,"tourSteps":8},
+  "admin":{"tabs":["home","papers","copilot","people","profile"],"actions":["manage school access and roster","preview and test all papers","start and stop prepared papers","transfer and share","Common Entrance authoring and admissions","support live exams","manage releases, settings, records and reporting"],"forbidden":["regular paper creation or duplication","JAMB creation","regular and JAMB question writes, including through Copilot, import and deep links"],"copilot":true,"tourSteps":9}
+ },
+ "flows":{
+  "login":{"missing":"Mark first missing field and move focus","rejected":"Keep username, clear and mask password, show persistent inline alert, retry or contact school. Give the same message for an unknown account.","paused":"Show school access notice after checking credentials","success":"Restore account preferences and show home"},
+  "tour":{"entry":["home invitation","profile replay"],"navigation":["next","back","skip","finish","swipe","keyboard arrows","Escape"],"state":"Store dismissal and completion by school and account. Preserve tab, scroll and page. Block interactions with highlighted screens. Never create, publish, start or submit anything."},
+  "studentExam":["home or exams","brief and agree","start or resume","sit","review flags and blanks","confirm submit or automatic timeout","receipt","pending or released result"],
+  "teacherExam":["papers","creation method","paper details","sections and groups","question editor and inline maths","preview","start","live support","results"],
+  "adminExam":["papers","status and class filter","inspect or test","review launch settings","confirm","live support","result release"],
+  "adminEntrance":["entrance","entryForm","entryDesk","structure and questions","preview","start","applicants","cutoff or merit","decision","enrolment"],
+  "copilot":{"greetingHoursLocal":{"00-04":"Still up","05-06":"Early bird","07-11":"Good morning","12-16":"Good afternoon","17-23":"Good evening"},"recommendations":"Only permitted tasks. Rank by matching words and selected intent, recent frequency, related tools and role defaults. Rotate four choices on demand.","history":{"limit":18,"decay":0.73,"stored":"topic IDs","scope":"device, school, role and account","clearOn":["disable personalisation","reset suggestions"],"chatDeletion":"Remove the deleted thread’s linked topic events."},"task":["request","staged progress","reply or plan","review","explicit approval for changes","outcome and follow-up"]}
+ },
+ "acceptance":[
+  "Check light and dark at 320x640, 390x844 and 430x932. Respect safe areas and reduced motion.",
+  "Verify wrong and missing passwords, reveal, retry, school change, blocked role and sign out.",
+  "Walk all three tours. Test replay, Skip, Back, rotation and interrupted connection. Confirm live data is unchanged.",
+  "Switch accounts and schools. Check recommendation separation, opt-out, refresh, and role permissions.",
+  "Keep timers server authoritative. Support paused and offline states, extensions, resume approval and one final submission.",
+  "Check question figures, passages, shared groups, formula rendering, per-section counts and calculator policy.",
+  "Verify Common Entrance isolation across all admin creation and AI paths.",
+  "Confirm presence of a cloud change record and idempotent desktop import for a real production write."
+ ]
+}

@@ -1,0 +1,554 @@
+{
+  "repository": "Emmaco08/cognitarapp",
+  "reference": "5a408bf",
+  "status": "Source inventory only. Check authorisation, identifiers and request types in each handler. Table names and matching literal actions are partial, not a schema or full enum.",
+  "groups": {
+    "login": [
+      "resolve",
+      "auth/login",
+      "auth/me",
+      "auth/logout",
+      "register"
+    ],
+    "student": [
+      "student/dashboard",
+      "student/exams/[examId]/start",
+      "student/attempts/[attemptId]/sync",
+      "student/attempts/[attemptId]/submit",
+      "student/results/[attemptId]"
+    ],
+    "teacher": [
+      "teacher/students",
+      "exams",
+      "exams/[examId]",
+      "exams/[examId]/questions",
+      "exams/[examId]/questions/bulk",
+      "standardized/catalog",
+      "standardized/exams",
+      "support",
+      "results"
+    ],
+    "admin": [
+      "control",
+      "settings",
+      "subjects",
+      "roster",
+      "common-entrance",
+      "support",
+      "exams/[examId]",
+      "results",
+      "analytics",
+      "logs",
+      "usage-insights"
+    ],
+    "syncReview": [
+      "sync",
+      "sync/delta"
+    ]
+  },
+  "routes": [
+    {
+      "path": "/api/v1/portal/analytics",
+      "source": "web/app/api/v1/portal/analytics/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exams",
+        "portal_questions",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/auth/login",
+      "source": "web/app/api/v1/portal/auth/login/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [
+        "portal_admins",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/auth/logout",
+      "source": "web/app/api/v1/portal/auth/logout/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/auth/me",
+      "source": "web/app/api/v1/portal/auth/me/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "tables": [
+        "portal_school_settings"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/common-entrance",
+      "source": "web/app/api/v1/portal/common-entrance/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [
+        "portal_ce_attempts",
+        "portal_ce_exams",
+        "portal_ce_question_groups",
+        "portal_ce_questions",
+        "portal_ce_sections",
+        "portal_ce_settings",
+        "portal_ce_students",
+        "portal_ce_teacher_permissions",
+        "portal_classes",
+        "portal_school_settings",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": [
+        "add_questions",
+        "add_section",
+        "approve_candidates",
+        "create_exam",
+        "delete_candidate",
+        "delete_exam",
+        "delete_question",
+        "edit_question",
+        "grant_ce_permission",
+        "register_candidate",
+        "reject_candidates",
+        "revoke_ce_permission",
+        "toggle_exam",
+        "update_exam_settings",
+        "update_settings"
+      ]
+    },
+    {
+      "path": "/api/v1/portal/control",
+      "source": "web/app/api/v1/portal/control/route.ts",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "tables": [
+        "portal_admins",
+        "portal_attempts",
+        "portal_exams",
+        "portal_questions",
+        "portal_school_settings",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/exams/[examId]/questions/bulk",
+      "source": "web/app/api/v1/portal/exams/[examId]/questions/bulk/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [
+        "portal_exam_sections",
+        "portal_exams",
+        "portal_questions"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/exams/[examId]/questions",
+      "source": "web/app/api/v1/portal/exams/[examId]/questions/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "tables": [
+        "portal_exam_sections",
+        "portal_exams",
+        "portal_questions"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/exams/[examId]",
+      "source": "web/app/api/v1/portal/exams/[examId]/route.ts",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exam_collaborators",
+        "portal_exam_groups",
+        "portal_exam_sections",
+        "portal_exams",
+        "portal_questions",
+        "portal_school_settings",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": [
+        "add_collaborator",
+        "add_group",
+        "add_section",
+        "bulk_deactivate",
+        "bulk_delete",
+        "bulk_reactivate",
+        "bulk_start",
+        "bulk_stop",
+        "deactivate",
+        "delete_group",
+        "delete_section",
+        "handover_teacher_exams",
+        "list_collaborators",
+        "reactivate",
+        "remove_collaborator",
+        "remove_question_from_group",
+        "toggle_section_active",
+        "transfer_exam",
+        "update_group",
+        "update_section"
+      ]
+    },
+    {
+      "path": "/api/v1/portal/exams",
+      "source": "web/app/api/v1/portal/exams/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exam_collaborators",
+        "portal_exam_groups",
+        "portal_exam_sections",
+        "portal_exams",
+        "portal_questions",
+        "portal_school_settings",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/logs",
+      "source": "web/app/api/v1/portal/logs/route.ts",
+      "methods": [
+        "GET",
+        "DELETE"
+      ],
+      "tables": [
+        "portal_audit_logs",
+        "portal_warning_logs"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/recover-school-id",
+      "source": "web/app/api/v1/portal/recover-school-id/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/register",
+      "source": "web/app/api/v1/portal/register/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [
+        "portal_school_settings",
+        "portal_students"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/resolve",
+      "source": "web/app/api/v1/portal/resolve/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "tables": [
+        "portal_school_settings"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/results",
+      "source": "web/app/api/v1/portal/results/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exams",
+        "portal_students"
+      ],
+      "examples": [
+        "force_submit",
+        "toggle_release"
+      ]
+    },
+    {
+      "path": "/api/v1/portal/roster",
+      "source": "web/app/api/v1/portal/roster/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "tables": [
+        "portal_admins",
+        "portal_attempts",
+        "portal_exams",
+        "portal_school_settings",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": [
+        "approve_all_pending",
+        "promote_students",
+        "reset_attempt"
+      ]
+    },
+    {
+      "path": "/api/v1/portal/settings",
+      "source": "web/app/api/v1/portal/settings/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exams",
+        "portal_school_settings"
+      ],
+      "examples": [
+        "add_class",
+        "apply_class_preset",
+        "bulk_release_results",
+        "delete_class",
+        "save_grading",
+        "test_ai",
+        "update_ai",
+        "update_general",
+        "update_logo",
+        "update_teacher_student_reg_mode"
+      ]
+    },
+    {
+      "path": "/api/v1/portal/standardized/catalog",
+      "source": "web/app/api/v1/portal/standardized/catalog/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "tables": [
+        "portal_classes",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/standardized/exams",
+      "source": "web/app/api/v1/portal/standardized/exams/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exam_collaborators",
+        "portal_exam_sections",
+        "portal_exams",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/student/attempts/[attemptId]/submit",
+      "source": "web/app/api/v1/portal/student/attempts/[attemptId]/submit/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [
+        "portal_attempts"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/student/attempts/[attemptId]/sync",
+      "source": "web/app/api/v1/portal/student/attempts/[attemptId]/sync/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exams"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/student/dashboard",
+      "source": "web/app/api/v1/portal/student/dashboard/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exams",
+        "portal_questions",
+        "portal_school_settings",
+        "portal_students"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/student/exams/[examId]/start",
+      "source": "web/app/api/v1/portal/student/exams/[examId]/start/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exam_groups",
+        "portal_exam_sections",
+        "portal_exams",
+        "portal_questions"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/student/results/[attemptId]",
+      "source": "web/app/api/v1/portal/student/results/[attemptId]/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exams",
+        "portal_school_settings"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/subjects",
+      "source": "web/app/api/v1/portal/subjects/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH",
+        "DELETE"
+      ],
+      "tables": [
+        "portal_exams",
+        "portal_subjects"
+      ],
+      "examples": [
+        "merge",
+        "seed_standard"
+      ]
+    },
+    {
+      "path": "/api/v1/portal/support",
+      "source": "web/app/api/v1/portal/support/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_exams",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": [
+        "add_time",
+        "approve_resume",
+        "force_submit",
+        "force_submit_all",
+        "pause",
+        "pause_all",
+        "reset_warnings",
+        "resume",
+        "resume_all",
+        "subtract_time"
+      ]
+    },
+    {
+      "path": "/api/v1/portal/sync/delta",
+      "source": "web/app/api/v1/portal/sync/delta/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [
+        "portal_attempts",
+        "portal_ce_attempts",
+        "portal_ce_exams",
+        "portal_ce_question_groups",
+        "portal_ce_questions",
+        "portal_ce_sections",
+        "portal_ce_students",
+        "portal_exams",
+        "portal_questions",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/sync",
+      "source": "web/app/api/v1/portal/sync/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "tables": [],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/teacher/students",
+      "source": "web/app/api/v1/portal/teacher/students/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [
+        "portal_school_settings",
+        "portal_students",
+        "portal_teachers"
+      ],
+      "examples": []
+    },
+    {
+      "path": "/api/v1/portal/usage-insights",
+      "source": "web/app/api/v1/portal/usage-insights/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "tables": [],
+      "examples": []
+    }
+  ]
+}

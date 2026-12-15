@@ -1,0 +1,4186 @@
+{
+  "version": 11,
+  "pathsRelativeTo": "handoff/",
+  "viewports": {
+    "light-390": [
+      390,
+      844
+    ],
+    "dark-390": [
+      390,
+      844
+    ],
+    "light-320": [
+      320,
+      640
+    ],
+    "light-430": [
+      430,
+      932
+    ]
+  },
+  "capture": {
+    "clock": "2026-12-14T07:41:00Z",
+    "timezone": "Africa/Lagos",
+    "motion": "reduce",
+    "pixelRatio": 1,
+    "safeArea": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "screens": {
+    "admin-analytics": {
+      "role": "admin",
+      "state": "analytics",
+      "inspector": "inspect.html#admin-analytics",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-analytics.json",
+          "layers": 130,
+          "reference": "measured/light-390/admin-analytics.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-analytics.json",
+          "layers": 130,
+          "reference": "measured/dark-390/admin-analytics.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-analytics.json",
+          "layers": 130
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-analytics.json",
+          "layers": 130
+        }
+      }
+    },
+    "admin-attempts": {
+      "role": "admin",
+      "state": "attempts",
+      "inspector": "inspect.html#admin-attempts",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-attempts.json",
+          "layers": 98,
+          "reference": "measured/light-390/admin-attempts.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-attempts.json",
+          "layers": 98,
+          "reference": "measured/dark-390/admin-attempts.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-attempts.json",
+          "layers": 98
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-attempts.json",
+          "layers": 98
+        }
+      }
+    },
+    "admin-backups": {
+      "role": "admin",
+      "state": "backups",
+      "inspector": "inspect.html#admin-backups",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-backups.json",
+          "layers": 31,
+          "reference": "measured/light-390/admin-backups.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-backups.json",
+          "layers": 31,
+          "reference": "measured/dark-390/admin-backups.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-backups.json",
+          "layers": 31
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-backups.json",
+          "layers": 31
+        }
+      }
+    },
+    "admin-bank": {
+      "role": "admin",
+      "state": "bank",
+      "inspector": "inspect.html#admin-bank",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-bank.json",
+          "layers": 68,
+          "reference": "measured/light-390/admin-bank.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-bank.json",
+          "layers": 68,
+          "reference": "measured/dark-390/admin-bank.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-bank.json",
+          "layers": 68
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-bank.json",
+          "layers": 68
+        }
+      }
+    },
+    "admin-billing": {
+      "role": "admin",
+      "state": "billing",
+      "inspector": "inspect.html#admin-billing",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-billing.json",
+          "layers": 49,
+          "reference": "measured/light-390/admin-billing.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-billing.json",
+          "layers": 49,
+          "reference": "measured/dark-390/admin-billing.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-billing.json",
+          "layers": 49
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-billing.json",
+          "layers": 49
+        }
+      }
+    },
+    "admin-ceLive": {
+      "role": "admin",
+      "state": "ceLive",
+      "inspector": "inspect.html#admin-ceLive",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-ceLive.json",
+          "layers": 16,
+          "reference": "measured/light-390/admin-ceLive.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-ceLive.json",
+          "layers": 16,
+          "reference": "measured/dark-390/admin-ceLive.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-ceLive.json",
+          "layers": 16
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-ceLive.json",
+          "layers": 16
+        }
+      }
+    },
+    "admin-ceSettings": {
+      "role": "admin",
+      "state": "ceSettings",
+      "inspector": "inspect.html#admin-ceSettings",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-ceSettings.json",
+          "layers": 32,
+          "reference": "measured/light-390/admin-ceSettings.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-ceSettings.json",
+          "layers": 32,
+          "reference": "measured/dark-390/admin-ceSettings.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-ceSettings.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-ceSettings.json",
+          "layers": 32
+        }
+      }
+    },
+    "admin-classSetup": {
+      "role": "admin",
+      "state": "classSetup",
+      "inspector": "inspect.html#admin-classSetup",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-classSetup.json",
+          "layers": 43,
+          "reference": "measured/light-390/admin-classSetup.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-classSetup.json",
+          "layers": 43,
+          "reference": "measured/dark-390/admin-classSetup.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-classSetup.json",
+          "layers": 43
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-classSetup.json",
+          "layers": 43
+        }
+      }
+    },
+    "admin-classStats": {
+      "role": "admin",
+      "state": "classStats",
+      "inspector": "inspect.html#admin-classStats",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-classStats.json",
+          "layers": 83,
+          "reference": "measured/light-390/admin-classStats.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-classStats.json",
+          "layers": 83,
+          "reference": "measured/dark-390/admin-classStats.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-classStats.json",
+          "layers": 83
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-classStats.json",
+          "layers": 83
+        }
+      }
+    },
+    "admin-cloud": {
+      "role": "admin",
+      "state": "cloud",
+      "inspector": "inspect.html#admin-cloud",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-cloud.json",
+          "layers": 64,
+          "reference": "measured/light-390/admin-cloud.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-cloud.json",
+          "layers": 64,
+          "reference": "measured/dark-390/admin-cloud.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-cloud.json",
+          "layers": 64
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-cloud.json",
+          "layers": 64
+        }
+      }
+    },
+    "admin-cloud.pause": {
+      "role": "admin",
+      "state": "cloud.pause",
+      "inspector": "inspect.html#admin-cloud.pause",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-cloud.pause.json",
+          "layers": 77,
+          "reference": "measured/light-390/admin-cloud.pause.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-cloud.pause.json",
+          "layers": 77,
+          "reference": "measured/dark-390/admin-cloud.pause.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-cloud.pause.json",
+          "layers": 77
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-cloud.pause.json",
+          "layers": 77
+        }
+      }
+    },
+    "admin-compose": {
+      "role": "admin",
+      "state": "compose",
+      "inspector": "inspect.html#admin-compose",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-compose.json",
+          "layers": 72,
+          "reference": "measured/light-390/admin-compose.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-compose.json",
+          "layers": 72,
+          "reference": "measured/dark-390/admin-compose.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-compose.json",
+          "layers": 72
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-compose.json",
+          "layers": 72
+        }
+      }
+    },
+    "admin-copilot": {
+      "role": "admin",
+      "state": "copilot",
+      "inspector": "inspect.html#admin-copilot",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-copilot.json",
+          "layers": 64,
+          "reference": "measured/light-390/admin-copilot.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-copilot.json",
+          "layers": 64,
+          "reference": "measured/dark-390/admin-copilot.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-copilot.json",
+          "layers": 64
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-copilot.json",
+          "layers": 64
+        }
+      }
+    },
+    "admin-copilot.recommended": {
+      "role": "admin",
+      "state": "copilot.recommended",
+      "inspector": "inspect.html#admin-copilot.recommended",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-copilot.recommended.json",
+          "layers": 64,
+          "reference": "measured/light-390/admin-copilot.recommended.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-copilot.recommended.json",
+          "layers": 64,
+          "reference": "measured/dark-390/admin-copilot.recommended.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-copilot.recommended.json",
+          "layers": 64
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-copilot.recommended.json",
+          "layers": 64
+        }
+      }
+    },
+    "admin-cutoff": {
+      "role": "admin",
+      "state": "cutoff",
+      "inspector": "inspect.html#admin-cutoff",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-cutoff.json",
+          "layers": 52,
+          "reference": "measured/light-390/admin-cutoff.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-cutoff.json",
+          "layers": 52,
+          "reference": "measured/dark-390/admin-cutoff.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-cutoff.json",
+          "layers": 52
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-cutoff.json",
+          "layers": 52
+        }
+      }
+    },
+    "admin-decisions": {
+      "role": "admin",
+      "state": "decisions",
+      "inspector": "inspect.html#admin-decisions",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-decisions.json",
+          "layers": 67,
+          "reference": "measured/light-390/admin-decisions.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-decisions.json",
+          "layers": 67,
+          "reference": "measured/dark-390/admin-decisions.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-decisions.json",
+          "layers": 63
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-decisions.json",
+          "layers": 67
+        }
+      }
+    },
+    "admin-decisions.applicant": {
+      "role": "admin",
+      "state": "decisions.applicant",
+      "inspector": "inspect.html#admin-decisions.applicant",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-decisions.applicant.json",
+          "layers": 97,
+          "reference": "measured/light-390/admin-decisions.applicant.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-decisions.applicant.json",
+          "layers": 97,
+          "reference": "measured/dark-390/admin-decisions.applicant.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-decisions.applicant.json",
+          "layers": 93
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-decisions.applicant.json",
+          "layers": 97
+        }
+      }
+    },
+    "admin-delegates": {
+      "role": "admin",
+      "state": "delegates",
+      "inspector": "inspect.html#admin-delegates",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-delegates.json",
+          "layers": 29,
+          "reference": "measured/light-390/admin-delegates.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-delegates.json",
+          "layers": 29,
+          "reference": "measured/dark-390/admin-delegates.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-delegates.json",
+          "layers": 29
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-delegates.json",
+          "layers": 29
+        }
+      }
+    },
+    "admin-editMe": {
+      "role": "admin",
+      "state": "editMe",
+      "inspector": "inspect.html#admin-editMe",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-editMe.json",
+          "layers": 39,
+          "reference": "measured/light-390/admin-editMe.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-editMe.json",
+          "layers": 39,
+          "reference": "measured/dark-390/admin-editMe.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-editMe.json",
+          "layers": 39
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-editMe.json",
+          "layers": 39
+        }
+      }
+    },
+    "admin-entrance": {
+      "role": "admin",
+      "state": "entrance",
+      "inspector": "inspect.html#admin-entrance",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-entrance.json",
+          "layers": 65,
+          "reference": "measured/light-390/admin-entrance.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-entrance.json",
+          "layers": 65,
+          "reference": "measured/dark-390/admin-entrance.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-entrance.json",
+          "layers": 65
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-entrance.json",
+          "layers": 65
+        }
+      }
+    },
+    "admin-entryDesk": {
+      "role": "admin",
+      "state": "entryDesk",
+      "inspector": "inspect.html#admin-entryDesk",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-entryDesk.json",
+          "layers": 91,
+          "reference": "measured/light-390/admin-entryDesk.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-entryDesk.json",
+          "layers": 91,
+          "reference": "measured/dark-390/admin-entryDesk.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-entryDesk.json",
+          "layers": 91
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-entryDesk.json",
+          "layers": 91
+        }
+      }
+    },
+    "admin-entryForm": {
+      "role": "admin",
+      "state": "entryForm",
+      "inspector": "inspect.html#admin-entryForm",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-entryForm.json",
+          "layers": 38,
+          "reference": "measured/light-390/admin-entryForm.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-entryForm.json",
+          "layers": 38,
+          "reference": "measured/dark-390/admin-entryForm.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-entryForm.json",
+          "layers": 38
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-entryForm.json",
+          "layers": 38
+        }
+      }
+    },
+    "admin-entryInsights": {
+      "role": "admin",
+      "state": "entryInsights",
+      "inspector": "inspect.html#admin-entryInsights",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-entryInsights.json",
+          "layers": 90,
+          "reference": "measured/light-390/admin-entryInsights.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-entryInsights.json",
+          "layers": 90,
+          "reference": "measured/dark-390/admin-entryInsights.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-entryInsights.json",
+          "layers": 90
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-entryInsights.json",
+          "layers": 90
+        }
+      }
+    },
+    "admin-favorites": {
+      "role": "admin",
+      "state": "favorites",
+      "inspector": "inspect.html#admin-favorites",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-favorites.json",
+          "layers": 10,
+          "reference": "measured/light-390/admin-favorites.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-favorites.json",
+          "layers": 10,
+          "reference": "measured/dark-390/admin-favorites.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-favorites.json",
+          "layers": 10
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-favorites.json",
+          "layers": 10
+        }
+      }
+    },
+    "admin-grading": {
+      "role": "admin",
+      "state": "grading",
+      "inspector": "inspect.html#admin-grading",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-grading.json",
+          "layers": 42,
+          "reference": "measured/light-390/admin-grading.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-grading.json",
+          "layers": 42,
+          "reference": "measured/dark-390/admin-grading.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-grading.json",
+          "layers": 42
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-grading.json",
+          "layers": 42
+        }
+      }
+    },
+    "admin-home": {
+      "role": "admin",
+      "state": "home",
+      "inspector": "inspect.html#admin-home",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-home.json",
+          "layers": 115,
+          "reference": "measured/light-390/admin-home.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-home.json",
+          "layers": 115,
+          "reference": "measured/dark-390/admin-home.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-home.json",
+          "layers": 115
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-home.json",
+          "layers": 115
+        }
+      }
+    },
+    "admin-home.invite": {
+      "role": "admin",
+      "state": "home.invite",
+      "inspector": "inspect.html#admin-home.invite",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-home.invite.json",
+          "layers": 125,
+          "reference": "measured/light-390/admin-home.invite.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-home.invite.json",
+          "layers": 125,
+          "reference": "measured/dark-390/admin-home.invite.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-home.invite.json",
+          "layers": 125
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-home.invite.json",
+          "layers": 125
+        }
+      }
+    },
+    "admin-identity": {
+      "role": "admin",
+      "state": "identity",
+      "inspector": "inspect.html#admin-identity",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-identity.json",
+          "layers": 33,
+          "reference": "measured/light-390/admin-identity.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-identity.json",
+          "layers": 33,
+          "reference": "measured/dark-390/admin-identity.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-identity.json",
+          "layers": 33
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-identity.json",
+          "layers": 33
+        }
+      }
+    },
+    "admin-importStatus": {
+      "role": "admin",
+      "state": "importStatus",
+      "inspector": "inspect.html#admin-importStatus",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-importStatus.json",
+          "layers": 30,
+          "reference": "measured/light-390/admin-importStatus.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-importStatus.json",
+          "layers": 30,
+          "reference": "measured/dark-390/admin-importStatus.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-importStatus.json",
+          "layers": 30
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-importStatus.json",
+          "layers": 30
+        }
+      }
+    },
+    "admin-library": {
+      "role": "admin",
+      "state": "library",
+      "inspector": "inspect.html#admin-library",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-library.json",
+          "layers": 39,
+          "reference": "measured/light-390/admin-library.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-library.json",
+          "layers": 39,
+          "reference": "measured/dark-390/admin-library.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-library.json",
+          "layers": 39
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-library.json",
+          "layers": 39
+        }
+      }
+    },
+    "admin-live": {
+      "role": "admin",
+      "state": "live",
+      "inspector": "inspect.html#admin-live",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-live.json",
+          "layers": 65,
+          "reference": "measured/light-390/admin-live.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-live.json",
+          "layers": 65,
+          "reference": "measured/dark-390/admin-live.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-live.json",
+          "layers": 65
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-live.json",
+          "layers": 65
+        }
+      }
+    },
+    "admin-live.session": {
+      "role": "admin",
+      "state": "live.session",
+      "inspector": "inspect.html#admin-live.session",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-live.session.json",
+          "layers": 102,
+          "reference": "measured/light-390/admin-live.session.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-live.session.json",
+          "layers": 102,
+          "reference": "measured/dark-390/admin-live.session.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-live.session.json",
+          "layers": 102
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-live.session.json",
+          "layers": 102
+        }
+      }
+    },
+    "admin-logs": {
+      "role": "admin",
+      "state": "logs",
+      "inspector": "inspect.html#admin-logs",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-logs.json",
+          "layers": 28,
+          "reference": "measured/light-390/admin-logs.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-logs.json",
+          "layers": 28,
+          "reference": "measured/dark-390/admin-logs.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-logs.json",
+          "layers": 28
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-logs.json",
+          "layers": 28
+        }
+      }
+    },
+    "admin-member": {
+      "role": "admin",
+      "state": "member",
+      "inspector": "inspect.html#admin-member",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-member.json",
+          "layers": 62,
+          "reference": "measured/light-390/admin-member.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-member.json",
+          "layers": 62,
+          "reference": "measured/dark-390/admin-member.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-member.json",
+          "layers": 62
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-member.json",
+          "layers": 62
+        }
+      }
+    },
+    "admin-memberForm": {
+      "role": "admin",
+      "state": "memberForm",
+      "inspector": "inspect.html#admin-memberForm",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-memberForm.json",
+          "layers": 33,
+          "reference": "measured/light-390/admin-memberForm.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-memberForm.json",
+          "layers": 33,
+          "reference": "measured/dark-390/admin-memberForm.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-memberForm.json",
+          "layers": 33
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-memberForm.json",
+          "layers": 33
+        }
+      }
+    },
+    "admin-memberForm.admin": {
+      "role": "admin",
+      "state": "memberForm.admin",
+      "inspector": "inspect.html#admin-memberForm.admin",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-memberForm.admin.json",
+          "layers": 24,
+          "reference": "measured/light-390/admin-memberForm.admin.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-memberForm.admin.json",
+          "layers": 24,
+          "reference": "measured/dark-390/admin-memberForm.admin.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-memberForm.admin.json",
+          "layers": 24
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-memberForm.admin.json",
+          "layers": 24
+        }
+      }
+    },
+    "admin-memberForm.teacher": {
+      "role": "admin",
+      "state": "memberForm.teacher",
+      "inspector": "inspect.html#admin-memberForm.teacher",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-memberForm.teacher.json",
+          "layers": 33,
+          "reference": "measured/light-390/admin-memberForm.teacher.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-memberForm.teacher.json",
+          "layers": 33,
+          "reference": "measured/dark-390/admin-memberForm.teacher.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-memberForm.teacher.json",
+          "layers": 33
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-memberForm.teacher.json",
+          "layers": 33
+        }
+      }
+    },
+    "admin-memory": {
+      "role": "admin",
+      "state": "memory",
+      "inspector": "inspect.html#admin-memory",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-memory.json",
+          "layers": 36,
+          "reference": "measured/light-390/admin-memory.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-memory.json",
+          "layers": 36,
+          "reference": "measured/dark-390/admin-memory.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-memory.json",
+          "layers": 36
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-memory.json",
+          "layers": 36
+        }
+      }
+    },
+    "admin-merit": {
+      "role": "admin",
+      "state": "merit",
+      "inspector": "inspect.html#admin-merit",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-merit.json",
+          "layers": 49,
+          "reference": "measured/light-390/admin-merit.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-merit.json",
+          "layers": 49,
+          "reference": "measured/dark-390/admin-merit.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-merit.json",
+          "layers": 49
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-merit.json",
+          "layers": 49
+        }
+      }
+    },
+    "admin-organise": {
+      "role": "admin",
+      "state": "organise",
+      "inspector": "inspect.html#admin-organise",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-organise.json",
+          "layers": 40,
+          "reference": "measured/light-390/admin-organise.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-organise.json",
+          "layers": 40,
+          "reference": "measured/dark-390/admin-organise.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-organise.json",
+          "layers": 40
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-organise.json",
+          "layers": 40
+        }
+      }
+    },
+    "admin-paper": {
+      "role": "admin",
+      "state": "paper",
+      "inspector": "inspect.html#admin-paper",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-paper.json",
+          "layers": 79,
+          "reference": "measured/light-390/admin-paper.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-paper.json",
+          "layers": 79,
+          "reference": "measured/dark-390/admin-paper.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-paper.json",
+          "layers": 79
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-paper.json",
+          "layers": 79
+        }
+      }
+    },
+    "admin-paper.start": {
+      "role": "admin",
+      "state": "paper.start",
+      "inspector": "inspect.html#admin-paper.start",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-paper.start.json",
+          "layers": 106,
+          "reference": "measured/light-390/admin-paper.start.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-paper.start.json",
+          "layers": 106,
+          "reference": "measured/dark-390/admin-paper.start.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-paper.start.json",
+          "layers": 106
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-paper.start.json",
+          "layers": 106
+        }
+      }
+    },
+    "admin-papers": {
+      "role": "admin",
+      "state": "papers",
+      "inspector": "inspect.html#admin-papers",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-papers.json",
+          "layers": 97,
+          "reference": "measured/light-390/admin-papers.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-papers.json",
+          "layers": 97,
+          "reference": "measured/dark-390/admin-papers.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-papers.json",
+          "layers": 97
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-papers.json",
+          "layers": 97
+        }
+      }
+    },
+    "admin-password": {
+      "role": "admin",
+      "state": "password",
+      "inspector": "inspect.html#admin-password",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-password.json",
+          "layers": 25,
+          "reference": "measured/light-390/admin-password.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-password.json",
+          "layers": 25,
+          "reference": "measured/dark-390/admin-password.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-password.json",
+          "layers": 25
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-password.json",
+          "layers": 25
+        }
+      }
+    },
+    "admin-pendingList": {
+      "role": "admin",
+      "state": "pendingList",
+      "inspector": "inspect.html#admin-pendingList",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-pendingList.json",
+          "layers": 37,
+          "reference": "measured/light-390/admin-pendingList.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-pendingList.json",
+          "layers": 37,
+          "reference": "measured/dark-390/admin-pendingList.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-pendingList.json",
+          "layers": 35
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-pendingList.json",
+          "layers": 37
+        }
+      }
+    },
+    "admin-people": {
+      "role": "admin",
+      "state": "people",
+      "inspector": "inspect.html#admin-people",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-people.json",
+          "layers": 73,
+          "reference": "measured/light-390/admin-people.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-people.json",
+          "layers": 73,
+          "reference": "measured/dark-390/admin-people.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-people.json",
+          "layers": 73
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-people.json",
+          "layers": 73
+        }
+      }
+    },
+    "admin-people.admin": {
+      "role": "admin",
+      "state": "people.admin",
+      "inspector": "inspect.html#admin-people.admin",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-people.admin.json",
+          "layers": 45,
+          "reference": "measured/light-390/admin-people.admin.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-people.admin.json",
+          "layers": 45,
+          "reference": "measured/dark-390/admin-people.admin.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-people.admin.json",
+          "layers": 45
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-people.admin.json",
+          "layers": 45
+        }
+      }
+    },
+    "admin-people.teacher": {
+      "role": "admin",
+      "state": "people.teacher",
+      "inspector": "inspect.html#admin-people.teacher",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-people.teacher.json",
+          "layers": 59,
+          "reference": "measured/light-390/admin-people.teacher.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-people.teacher.json",
+          "layers": 59,
+          "reference": "measured/dark-390/admin-people.teacher.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-people.teacher.json",
+          "layers": 59
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-people.teacher.json",
+          "layers": 59
+        }
+      }
+    },
+    "admin-preview": {
+      "role": "admin",
+      "state": "preview",
+      "inspector": "inspect.html#admin-preview",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-preview.json",
+          "layers": 25,
+          "reference": "measured/light-390/admin-preview.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-preview.json",
+          "layers": 25,
+          "reference": "measured/dark-390/admin-preview.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-preview.json",
+          "layers": 25
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-preview.json",
+          "layers": 25
+        }
+      }
+    },
+    "admin-profile": {
+      "role": "admin",
+      "state": "profile",
+      "inspector": "inspect.html#admin-profile",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-profile.json",
+          "layers": 146,
+          "reference": "measured/light-390/admin-profile.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-profile.json",
+          "layers": 146,
+          "reference": "measured/dark-390/admin-profile.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-profile.json",
+          "layers": 146
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-profile.json",
+          "layers": 146
+        }
+      }
+    },
+    "admin-progression": {
+      "role": "admin",
+      "state": "progression",
+      "inspector": "inspect.html#admin-progression",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-progression.json",
+          "layers": 32,
+          "reference": "measured/light-390/admin-progression.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-progression.json",
+          "layers": 32,
+          "reference": "measured/dark-390/admin-progression.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-progression.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-progression.json",
+          "layers": 32
+        }
+      }
+    },
+    "admin-provider": {
+      "role": "admin",
+      "state": "provider",
+      "inspector": "inspect.html#admin-provider",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-provider.json",
+          "layers": 36,
+          "reference": "measured/light-390/admin-provider.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-provider.json",
+          "layers": 36,
+          "reference": "measured/dark-390/admin-provider.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-provider.json",
+          "layers": 36
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-provider.json",
+          "layers": 36
+        }
+      }
+    },
+    "admin-readerExam": {
+      "role": "admin",
+      "state": "readerExam",
+      "inspector": "inspect.html#admin-readerExam",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-readerExam.json",
+          "layers": 27,
+          "reference": "measured/light-390/admin-readerExam.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-readerExam.json",
+          "layers": 27,
+          "reference": "measured/dark-390/admin-readerExam.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-readerExam.json",
+          "layers": 27
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-readerExam.json",
+          "layers": 27
+        }
+      }
+    },
+    "admin-releases": {
+      "role": "admin",
+      "state": "releases",
+      "inspector": "inspect.html#admin-releases",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-releases.json",
+          "layers": 48,
+          "reference": "measured/light-390/admin-releases.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-releases.json",
+          "layers": 48,
+          "reference": "measured/dark-390/admin-releases.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-releases.json",
+          "layers": 48
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-releases.json",
+          "layers": 48
+        }
+      }
+    },
+    "admin-report": {
+      "role": "admin",
+      "state": "report",
+      "inspector": "inspect.html#admin-report",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-report.json",
+          "layers": 77,
+          "reference": "measured/light-390/admin-report.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-report.json",
+          "layers": 77,
+          "reference": "measured/dark-390/admin-report.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-report.json",
+          "layers": 77
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-report.json",
+          "layers": 77
+        }
+      }
+    },
+    "admin-reports": {
+      "role": "admin",
+      "state": "reports",
+      "inspector": "inspect.html#admin-reports",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-reports.json",
+          "layers": 91,
+          "reference": "measured/light-390/admin-reports.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-reports.json",
+          "layers": 91,
+          "reference": "measured/dark-390/admin-reports.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-reports.json",
+          "layers": 91
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-reports.json",
+          "layers": 91
+        }
+      }
+    },
+    "admin-rules": {
+      "role": "admin",
+      "state": "rules",
+      "inspector": "inspect.html#admin-rules",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-rules.json",
+          "layers": 34,
+          "reference": "measured/light-390/admin-rules.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-rules.json",
+          "layers": 34,
+          "reference": "measured/dark-390/admin-rules.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-rules.json",
+          "layers": 34
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-rules.json",
+          "layers": 34
+        }
+      }
+    },
+    "admin-scheme": {
+      "role": "admin",
+      "state": "scheme",
+      "inspector": "inspect.html#admin-scheme",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-scheme.json",
+          "layers": 76,
+          "reference": "measured/light-390/admin-scheme.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-scheme.json",
+          "layers": 76,
+          "reference": "measured/dark-390/admin-scheme.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-scheme.json",
+          "layers": 76
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-scheme.json",
+          "layers": 76
+        }
+      }
+    },
+    "admin-settings": {
+      "role": "admin",
+      "state": "settings",
+      "inspector": "inspect.html#admin-settings",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-settings.json",
+          "layers": 89,
+          "reference": "measured/light-390/admin-settings.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-settings.json",
+          "layers": 89,
+          "reference": "measured/dark-390/admin-settings.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-settings.json",
+          "layers": 89
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-settings.json",
+          "layers": 89
+        }
+      }
+    },
+    "admin-sharing": {
+      "role": "admin",
+      "state": "sharing",
+      "inspector": "inspect.html#admin-sharing",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-sharing.json",
+          "layers": 34,
+          "reference": "measured/light-390/admin-sharing.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-sharing.json",
+          "layers": 34,
+          "reference": "measured/dark-390/admin-sharing.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-sharing.json",
+          "layers": 34
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-sharing.json",
+          "layers": 34
+        }
+      }
+    },
+    "admin-storage": {
+      "role": "admin",
+      "state": "storage",
+      "inspector": "inspect.html#admin-storage",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-storage.json",
+          "layers": 43,
+          "reference": "measured/light-390/admin-storage.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-storage.json",
+          "layers": 43,
+          "reference": "measured/dark-390/admin-storage.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-storage.json",
+          "layers": 43
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-storage.json",
+          "layers": 43
+        }
+      }
+    },
+    "admin-subjects": {
+      "role": "admin",
+      "state": "subjects",
+      "inspector": "inspect.html#admin-subjects",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-subjects.json",
+          "layers": 50,
+          "reference": "measured/light-390/admin-subjects.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-subjects.json",
+          "layers": 50,
+          "reference": "measured/dark-390/admin-subjects.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-subjects.json",
+          "layers": 50
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-subjects.json",
+          "layers": 50
+        }
+      }
+    },
+    "admin-system": {
+      "role": "admin",
+      "state": "system",
+      "inspector": "inspect.html#admin-system",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-system.json",
+          "layers": 45,
+          "reference": "measured/light-390/admin-system.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-system.json",
+          "layers": 45,
+          "reference": "measured/dark-390/admin-system.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-system.json",
+          "layers": 45
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-system.json",
+          "layers": 45
+        }
+      }
+    },
+    "admin-testRun": {
+      "role": "admin",
+      "state": "testRun",
+      "inspector": "inspect.html#admin-testRun",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-testRun.json",
+          "layers": 26,
+          "reference": "measured/light-390/admin-testRun.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-testRun.json",
+          "layers": 26,
+          "reference": "measured/dark-390/admin-testRun.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-testRun.json",
+          "layers": 26
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-testRun.json",
+          "layers": 26
+        }
+      }
+    },
+    "admin-toolbox": {
+      "role": "admin",
+      "state": "toolbox",
+      "inspector": "inspect.html#admin-toolbox",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-toolbox.json",
+          "layers": 205,
+          "reference": "measured/light-390/admin-toolbox.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-toolbox.json",
+          "layers": 205,
+          "reference": "measured/dark-390/admin-toolbox.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-toolbox.json",
+          "layers": 205
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-toolbox.json",
+          "layers": 205
+        }
+      }
+    },
+    "admin-tour.01": {
+      "role": "admin",
+      "state": "tour.01",
+      "inspector": "inspect.html#admin-tour.01",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.01.json",
+          "layers": 139,
+          "reference": "measured/light-390/admin-tour.01.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.01.json",
+          "layers": 139,
+          "reference": "measured/dark-390/admin-tour.01.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.01.json",
+          "layers": 139
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.01.json",
+          "layers": 139
+        }
+      }
+    },
+    "admin-tour.02": {
+      "role": "admin",
+      "state": "tour.02",
+      "inspector": "inspect.html#admin-tour.02",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.02.json",
+          "layers": 88,
+          "reference": "measured/light-390/admin-tour.02.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.02.json",
+          "layers": 88,
+          "reference": "measured/dark-390/admin-tour.02.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.02.json",
+          "layers": 88
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.02.json",
+          "layers": 88
+        }
+      }
+    },
+    "admin-tour.03": {
+      "role": "admin",
+      "state": "tour.03",
+      "inspector": "inspect.html#admin-tour.03",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.03.json",
+          "layers": 121,
+          "reference": "measured/light-390/admin-tour.03.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.03.json",
+          "layers": 121,
+          "reference": "measured/dark-390/admin-tour.03.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.03.json",
+          "layers": 121
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.03.json",
+          "layers": 121
+        }
+      }
+    },
+    "admin-tour.04": {
+      "role": "admin",
+      "state": "tour.04",
+      "inspector": "inspect.html#admin-tour.04",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.04.json",
+          "layers": 89,
+          "reference": "measured/light-390/admin-tour.04.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.04.json",
+          "layers": 89,
+          "reference": "measured/dark-390/admin-tour.04.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.04.json",
+          "layers": 89
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.04.json",
+          "layers": 89
+        }
+      }
+    },
+    "admin-tour.05": {
+      "role": "admin",
+      "state": "tour.05",
+      "inspector": "inspect.html#admin-tour.05",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.05.json",
+          "layers": 97,
+          "reference": "measured/light-390/admin-tour.05.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.05.json",
+          "layers": 97,
+          "reference": "measured/dark-390/admin-tour.05.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.05.json",
+          "layers": 97
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.05.json",
+          "layers": 97
+        }
+      }
+    },
+    "admin-tour.06": {
+      "role": "admin",
+      "state": "tour.06",
+      "inspector": "inspect.html#admin-tour.06",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.06.json",
+          "layers": 89,
+          "reference": "measured/light-390/admin-tour.06.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.06.json",
+          "layers": 89,
+          "reference": "measured/dark-390/admin-tour.06.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.06.json",
+          "layers": 89
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.06.json",
+          "layers": 89
+        }
+      }
+    },
+    "admin-tour.07": {
+      "role": "admin",
+      "state": "tour.07",
+      "inspector": "inspect.html#admin-tour.07",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.07.json",
+          "layers": 115,
+          "reference": "measured/light-390/admin-tour.07.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.07.json",
+          "layers": 115,
+          "reference": "measured/dark-390/admin-tour.07.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.07.json",
+          "layers": 115
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.07.json",
+          "layers": 115
+        }
+      }
+    },
+    "admin-tour.08": {
+      "role": "admin",
+      "state": "tour.08",
+      "inspector": "inspect.html#admin-tour.08",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.08.json",
+          "layers": 88,
+          "reference": "measured/light-390/admin-tour.08.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.08.json",
+          "layers": 88,
+          "reference": "measured/dark-390/admin-tour.08.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.08.json",
+          "layers": 88
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.08.json",
+          "layers": 88
+        }
+      }
+    },
+    "admin-tour.09": {
+      "role": "admin",
+      "state": "tour.09",
+      "inspector": "inspect.html#admin-tour.09",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-tour.09.json",
+          "layers": 165,
+          "reference": "measured/light-390/admin-tour.09.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-tour.09.json",
+          "layers": 165,
+          "reference": "measured/dark-390/admin-tour.09.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-tour.09.json",
+          "layers": 165
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-tour.09.json",
+          "layers": 165
+        }
+      }
+    },
+    "admin-usage": {
+      "role": "admin",
+      "state": "usage",
+      "inspector": "inspect.html#admin-usage",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-usage.json",
+          "layers": 112,
+          "reference": "measured/light-390/admin-usage.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-usage.json",
+          "layers": 112,
+          "reference": "measured/dark-390/admin-usage.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-usage.json",
+          "layers": 112
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-usage.json",
+          "layers": 112
+        }
+      }
+    },
+    "admin-warnings": {
+      "role": "admin",
+      "state": "warnings",
+      "inspector": "inspect.html#admin-warnings",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/admin-warnings.json",
+          "layers": 36,
+          "reference": "measured/light-390/admin-warnings.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/admin-warnings.json",
+          "layers": 36,
+          "reference": "measured/dark-390/admin-warnings.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/admin-warnings.json",
+          "layers": 36
+        },
+        "light-430": {
+          "layout": "measured/light-430/admin-warnings.json",
+          "layers": 36
+        }
+      }
+    },
+    "shared-intro": {
+      "role": "shared",
+      "state": "intro",
+      "inspector": "inspect.html#shared-intro",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-intro.json",
+          "layers": 32,
+          "reference": "measured/light-390/shared-intro.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-intro.json",
+          "layers": 32,
+          "reference": "measured/dark-390/shared-intro.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-intro.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-intro.json",
+          "layers": 32
+        }
+      }
+    },
+    "shared-intro.1": {
+      "role": "shared",
+      "state": "intro.1",
+      "inspector": "inspect.html#shared-intro.1",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-intro.1.json",
+          "layers": 32,
+          "reference": "measured/light-390/shared-intro.1.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-intro.1.json",
+          "layers": 32,
+          "reference": "measured/dark-390/shared-intro.1.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-intro.1.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-intro.1.json",
+          "layers": 32
+        }
+      }
+    },
+    "shared-intro.2": {
+      "role": "shared",
+      "state": "intro.2",
+      "inspector": "inspect.html#shared-intro.2",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-intro.2.json",
+          "layers": 32,
+          "reference": "measured/light-390/shared-intro.2.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-intro.2.json",
+          "layers": 32,
+          "reference": "measured/dark-390/shared-intro.2.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-intro.2.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-intro.2.json",
+          "layers": 32
+        }
+      }
+    },
+    "shared-intro.3": {
+      "role": "shared",
+      "state": "intro.3",
+      "inspector": "inspect.html#shared-intro.3",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-intro.3.json",
+          "layers": 32,
+          "reference": "measured/light-390/shared-intro.3.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-intro.3.json",
+          "layers": 32,
+          "reference": "measured/dark-390/shared-intro.3.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-intro.3.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-intro.3.json",
+          "layers": 32
+        }
+      }
+    },
+    "shared-intro.4": {
+      "role": "shared",
+      "state": "intro.4",
+      "inspector": "inspect.html#shared-intro.4",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-intro.4.json",
+          "layers": 32,
+          "reference": "measured/light-390/shared-intro.4.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-intro.4.json",
+          "layers": 32,
+          "reference": "measured/dark-390/shared-intro.4.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-intro.4.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-intro.4.json",
+          "layers": 32
+        }
+      }
+    },
+    "shared-intro.5": {
+      "role": "shared",
+      "state": "intro.5",
+      "inspector": "inspect.html#shared-intro.5",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-intro.5.json",
+          "layers": 32,
+          "reference": "measured/light-390/shared-intro.5.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-intro.5.json",
+          "layers": 32,
+          "reference": "measured/dark-390/shared-intro.5.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-intro.5.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-intro.5.json",
+          "layers": 32
+        }
+      }
+    },
+    "shared-login": {
+      "role": "shared",
+      "state": "login",
+      "inspector": "inspect.html#shared-login",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-login.json",
+          "layers": 34,
+          "reference": "measured/light-390/shared-login.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-login.json",
+          "layers": 34,
+          "reference": "measured/dark-390/shared-login.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-login.json",
+          "layers": 34
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-login.json",
+          "layers": 34
+        }
+      }
+    },
+    "shared-login.error": {
+      "role": "shared",
+      "state": "login.error",
+      "inspector": "inspect.html#shared-login.error",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-login.error.json",
+          "layers": 39,
+          "reference": "measured/light-390/shared-login.error.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-login.error.json",
+          "layers": 39,
+          "reference": "measured/dark-390/shared-login.error.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-login.error.json",
+          "layers": 39
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-login.error.json",
+          "layers": 39
+        }
+      }
+    },
+    "shared-login.help": {
+      "role": "shared",
+      "state": "login.help",
+      "inspector": "inspect.html#shared-login.help",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-login.help.json",
+          "layers": 46,
+          "reference": "measured/light-390/shared-login.help.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-login.help.json",
+          "layers": 46,
+          "reference": "measured/dark-390/shared-login.help.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-login.help.json",
+          "layers": 46
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-login.help.json",
+          "layers": 46
+        }
+      }
+    },
+    "shared-pending": {
+      "role": "shared",
+      "state": "pending",
+      "inspector": "inspect.html#shared-pending",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-pending.json",
+          "layers": 18,
+          "reference": "measured/light-390/shared-pending.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-pending.json",
+          "layers": 18,
+          "reference": "measured/dark-390/shared-pending.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-pending.json",
+          "layers": 18
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-pending.json",
+          "layers": 18
+        }
+      }
+    },
+    "shared-register": {
+      "role": "shared",
+      "state": "register",
+      "inspector": "inspect.html#shared-register",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-register.json",
+          "layers": 26,
+          "reference": "measured/light-390/shared-register.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-register.json",
+          "layers": 26,
+          "reference": "measured/dark-390/shared-register.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-register.json",
+          "layers": 26
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-register.json",
+          "layers": 26
+        }
+      }
+    },
+    "shared-school": {
+      "role": "shared",
+      "state": "school",
+      "inspector": "inspect.html#shared-school",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-school.json",
+          "layers": 25,
+          "reference": "measured/light-390/shared-school.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-school.json",
+          "layers": 25,
+          "reference": "measured/dark-390/shared-school.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-school.json",
+          "layers": 25
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-school.json",
+          "layers": 25
+        }
+      }
+    },
+    "shared-school.help": {
+      "role": "shared",
+      "state": "school.help",
+      "inspector": "inspect.html#shared-school.help",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-school.help.json",
+          "layers": 35,
+          "reference": "measured/light-390/shared-school.help.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-school.help.json",
+          "layers": 35,
+          "reference": "measured/dark-390/shared-school.help.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-school.help.json",
+          "layers": 35
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-school.help.json",
+          "layers": 35
+        }
+      }
+    },
+    "shared-school.invalid": {
+      "role": "shared",
+      "state": "school.invalid",
+      "inspector": "inspect.html#shared-school.invalid",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/shared-school.invalid.json",
+          "layers": 36,
+          "reference": "measured/light-390/shared-school.invalid.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/shared-school.invalid.json",
+          "layers": 36,
+          "reference": "measured/dark-390/shared-school.invalid.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/shared-school.invalid.json",
+          "layers": 36
+        },
+        "light-430": {
+          "layout": "measured/light-430/shared-school.invalid.json",
+          "layers": 36
+        }
+      }
+    },
+    "student-brief": {
+      "role": "student",
+      "state": "brief",
+      "inspector": "inspect.html#student-brief",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-brief.json",
+          "layers": 46,
+          "reference": "measured/light-390/student-brief.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-brief.json",
+          "layers": 46,
+          "reference": "measured/dark-390/student-brief.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-brief.json",
+          "layers": 46
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-brief.json",
+          "layers": 46
+        }
+      }
+    },
+    "student-editMe": {
+      "role": "student",
+      "state": "editMe",
+      "inspector": "inspect.html#student-editMe",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-editMe.json",
+          "layers": 34,
+          "reference": "measured/light-390/student-editMe.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-editMe.json",
+          "layers": 34,
+          "reference": "measured/dark-390/student-editMe.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-editMe.json",
+          "layers": 34
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-editMe.json",
+          "layers": 34
+        }
+      }
+    },
+    "student-exams": {
+      "role": "student",
+      "state": "exams",
+      "inspector": "inspect.html#student-exams",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-exams.json",
+          "layers": 51,
+          "reference": "measured/light-390/student-exams.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-exams.json",
+          "layers": 51,
+          "reference": "measured/dark-390/student-exams.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-exams.json",
+          "layers": 51
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-exams.json",
+          "layers": 51
+        }
+      }
+    },
+    "student-exams.active": {
+      "role": "student",
+      "state": "exams.active",
+      "inspector": "inspect.html#student-exams.active",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-exams.active.json",
+          "layers": 36,
+          "reference": "measured/light-390/student-exams.active.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-exams.active.json",
+          "layers": 36,
+          "reference": "measured/dark-390/student-exams.active.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-exams.active.json",
+          "layers": 36
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-exams.active.json",
+          "layers": 36
+        }
+      }
+    },
+    "student-exams.done": {
+      "role": "student",
+      "state": "exams.done",
+      "inspector": "inspect.html#student-exams.done",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-exams.done.json",
+          "layers": 48,
+          "reference": "measured/light-390/student-exams.done.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-exams.done.json",
+          "layers": 48,
+          "reference": "measured/dark-390/student-exams.done.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-exams.done.json",
+          "layers": 48
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-exams.done.json",
+          "layers": 48
+        }
+      }
+    },
+    "student-finished": {
+      "role": "student",
+      "state": "finished",
+      "inspector": "inspect.html#student-finished",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-finished.json",
+          "layers": 69,
+          "reference": "measured/light-390/student-finished.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-finished.json",
+          "layers": 69,
+          "reference": "measured/dark-390/student-finished.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-finished.json",
+          "layers": 69
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-finished.json",
+          "layers": 69
+        }
+      }
+    },
+    "student-finished.timeout": {
+      "role": "student",
+      "state": "finished.timeout",
+      "inspector": "inspect.html#student-finished.timeout",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-finished.timeout.json",
+          "layers": 69,
+          "reference": "measured/light-390/student-finished.timeout.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-finished.timeout.json",
+          "layers": 69,
+          "reference": "measured/dark-390/student-finished.timeout.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-finished.timeout.json",
+          "layers": 69
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-finished.timeout.json",
+          "layers": 69
+        }
+      }
+    },
+    "student-home": {
+      "role": "student",
+      "state": "home",
+      "inspector": "inspect.html#student-home",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-home.json",
+          "layers": 75,
+          "reference": "measured/light-390/student-home.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-home.json",
+          "layers": 75,
+          "reference": "measured/dark-390/student-home.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-home.json",
+          "layers": 75
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-home.json",
+          "layers": 75
+        }
+      }
+    },
+    "student-home.invite": {
+      "role": "student",
+      "state": "home.invite",
+      "inspector": "inspect.html#student-home.invite",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-home.invite.json",
+          "layers": 85,
+          "reference": "measured/light-390/student-home.invite.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-home.invite.json",
+          "layers": 85,
+          "reference": "measured/dark-390/student-home.invite.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-home.invite.json",
+          "layers": 85
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-home.invite.json",
+          "layers": 85
+        }
+      }
+    },
+    "student-password": {
+      "role": "student",
+      "state": "password",
+      "inspector": "inspect.html#student-password",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-password.json",
+          "layers": 24,
+          "reference": "measured/light-390/student-password.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-password.json",
+          "layers": 24,
+          "reference": "measured/dark-390/student-password.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-password.json",
+          "layers": 24
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-password.json",
+          "layers": 24
+        }
+      }
+    },
+    "student-profile": {
+      "role": "student",
+      "state": "profile",
+      "inspector": "inspect.html#student-profile",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-profile.json",
+          "layers": 93,
+          "reference": "measured/light-390/student-profile.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-profile.json",
+          "layers": 93,
+          "reference": "measured/dark-390/student-profile.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-profile.json",
+          "layers": 93
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-profile.json",
+          "layers": 93
+        }
+      }
+    },
+    "student-results": {
+      "role": "student",
+      "state": "results",
+      "inspector": "inspect.html#student-results",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-results.json",
+          "layers": 76,
+          "reference": "measured/light-390/student-results.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-results.json",
+          "layers": 76,
+          "reference": "measured/dark-390/student-results.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-results.json",
+          "layers": 76
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-results.json",
+          "layers": 76
+        }
+      }
+    },
+    "student-score": {
+      "role": "student",
+      "state": "score",
+      "inspector": "inspect.html#student-score",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-score.json",
+          "layers": 65,
+          "reference": "measured/light-390/student-score.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-score.json",
+          "layers": 65,
+          "reference": "measured/dark-390/student-score.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-score.json",
+          "layers": 65
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-score.json",
+          "layers": 65
+        }
+      }
+    },
+    "student-sit": {
+      "role": "student",
+      "state": "sit",
+      "inspector": "inspect.html#student-sit",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.json",
+          "layers": 45,
+          "reference": "measured/light-390/student-sit.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.json",
+          "layers": 45,
+          "reference": "measured/dark-390/student-sit.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.json",
+          "layers": 45
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.json",
+          "layers": 45
+        }
+      }
+    },
+    "student-sit.calc": {
+      "role": "student",
+      "state": "sit.calc",
+      "inspector": "inspect.html#student-sit.calc",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.calc.json",
+          "layers": 83,
+          "reference": "measured/light-390/student-sit.calc.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.calc.json",
+          "layers": 83,
+          "reference": "measured/dark-390/student-sit.calc.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.calc.json",
+          "layers": 83
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.calc.json",
+          "layers": 83
+        }
+      }
+    },
+    "student-sit.figure": {
+      "role": "student",
+      "state": "sit.figure",
+      "inspector": "inspect.html#student-sit.figure",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.figure.json",
+          "layers": 54,
+          "reference": "measured/light-390/student-sit.figure.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.figure.json",
+          "layers": 54,
+          "reference": "measured/dark-390/student-sit.figure.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.figure.json",
+          "layers": 54
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.figure.json",
+          "layers": 54
+        }
+      }
+    },
+    "student-sit.jamb": {
+      "role": "student",
+      "state": "sit.jamb",
+      "inspector": "inspect.html#student-sit.jamb",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.jamb.json",
+          "layers": 58,
+          "reference": "measured/light-390/student-sit.jamb.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.jamb.json",
+          "layers": 58,
+          "reference": "measured/dark-390/student-sit.jamb.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.jamb.json",
+          "layers": 58
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.jamb.json",
+          "layers": 58
+        }
+      }
+    },
+    "student-sit.map": {
+      "role": "student",
+      "state": "sit.map",
+      "inspector": "inspect.html#student-sit.map",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.map.json",
+          "layers": 68,
+          "reference": "measured/light-390/student-sit.map.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.map.json",
+          "layers": 68,
+          "reference": "measured/dark-390/student-sit.map.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.map.json",
+          "layers": 68
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.map.json",
+          "layers": 68
+        }
+      }
+    },
+    "student-sit.passage": {
+      "role": "student",
+      "state": "sit.passage",
+      "inspector": "inspect.html#student-sit.passage",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.passage.json",
+          "layers": 51,
+          "reference": "measured/light-390/student-sit.passage.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.passage.json",
+          "layers": 51,
+          "reference": "measured/dark-390/student-sit.passage.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.passage.json",
+          "layers": 51
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.passage.json",
+          "layers": 51
+        }
+      }
+    },
+    "student-sit.paused": {
+      "role": "student",
+      "state": "sit.paused",
+      "inspector": "inspect.html#student-sit.paused",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.paused.json",
+          "layers": 35,
+          "reference": "measured/light-390/student-sit.paused.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.paused.json",
+          "layers": 35,
+          "reference": "measured/dark-390/student-sit.paused.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.paused.json",
+          "layers": 35
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.paused.json",
+          "layers": 35
+        }
+      }
+    },
+    "student-sit.submit": {
+      "role": "student",
+      "state": "sit.submit",
+      "inspector": "inspect.html#student-sit.submit",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-sit.submit.json",
+          "layers": 66,
+          "reference": "measured/light-390/student-sit.submit.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-sit.submit.json",
+          "layers": 66,
+          "reference": "measured/dark-390/student-sit.submit.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-sit.submit.json",
+          "layers": 66
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-sit.submit.json",
+          "layers": 66
+        }
+      }
+    },
+    "student-summary": {
+      "role": "student",
+      "state": "summary",
+      "inspector": "inspect.html#student-summary",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-summary.json",
+          "layers": 39,
+          "reference": "measured/light-390/student-summary.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-summary.json",
+          "layers": 39,
+          "reference": "measured/dark-390/student-summary.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-summary.json",
+          "layers": 39
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-summary.json",
+          "layers": 39
+        }
+      }
+    },
+    "student-system": {
+      "role": "student",
+      "state": "system",
+      "inspector": "inspect.html#student-system",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-system.json",
+          "layers": 25,
+          "reference": "measured/light-390/student-system.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-system.json",
+          "layers": 25,
+          "reference": "measured/dark-390/student-system.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-system.json",
+          "layers": 25
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-system.json",
+          "layers": 25
+        }
+      }
+    },
+    "student-tour.01": {
+      "role": "student",
+      "state": "tour.01",
+      "inspector": "inspect.html#student-tour.01",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-tour.01.json",
+          "layers": 97,
+          "reference": "measured/light-390/student-tour.01.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-tour.01.json",
+          "layers": 97,
+          "reference": "measured/dark-390/student-tour.01.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-tour.01.json",
+          "layers": 97
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-tour.01.json",
+          "layers": 97
+        }
+      }
+    },
+    "student-tour.02": {
+      "role": "student",
+      "state": "tour.02",
+      "inspector": "inspect.html#student-tour.02",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-tour.02.json",
+          "layers": 73,
+          "reference": "measured/light-390/student-tour.02.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-tour.02.json",
+          "layers": 73,
+          "reference": "measured/dark-390/student-tour.02.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-tour.02.json",
+          "layers": 73
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-tour.02.json",
+          "layers": 73
+        }
+      }
+    },
+    "student-tour.03": {
+      "role": "student",
+      "state": "tour.03",
+      "inspector": "inspect.html#student-tour.03",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-tour.03.json",
+          "layers": 69,
+          "reference": "measured/light-390/student-tour.03.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-tour.03.json",
+          "layers": 69,
+          "reference": "measured/dark-390/student-tour.03.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-tour.03.json",
+          "layers": 69
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-tour.03.json",
+          "layers": 69
+        }
+      }
+    },
+    "student-tour.04": {
+      "role": "student",
+      "state": "tour.04",
+      "inspector": "inspect.html#student-tour.04",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-tour.04.json",
+          "layers": 67,
+          "reference": "measured/light-390/student-tour.04.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-tour.04.json",
+          "layers": 67,
+          "reference": "measured/dark-390/student-tour.04.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-tour.04.json",
+          "layers": 67
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-tour.04.json",
+          "layers": 67
+        }
+      }
+    },
+    "student-tour.05": {
+      "role": "student",
+      "state": "tour.05",
+      "inspector": "inspect.html#student-tour.05",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-tour.05.json",
+          "layers": 67,
+          "reference": "measured/light-390/student-tour.05.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-tour.05.json",
+          "layers": 67,
+          "reference": "measured/dark-390/student-tour.05.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-tour.05.json",
+          "layers": 67
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-tour.05.json",
+          "layers": 67
+        }
+      }
+    },
+    "student-tour.06": {
+      "role": "student",
+      "state": "tour.06",
+      "inspector": "inspect.html#student-tour.06",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-tour.06.json",
+          "layers": 98,
+          "reference": "measured/light-390/student-tour.06.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-tour.06.json",
+          "layers": 98,
+          "reference": "measured/dark-390/student-tour.06.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-tour.06.json",
+          "layers": 98
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-tour.06.json",
+          "layers": 98
+        }
+      }
+    },
+    "student-tour.07": {
+      "role": "student",
+      "state": "tour.07",
+      "inspector": "inspect.html#student-tour.07",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/student-tour.07.json",
+          "layers": 110,
+          "reference": "measured/light-390/student-tour.07.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/student-tour.07.json",
+          "layers": 110,
+          "reference": "measured/dark-390/student-tour.07.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/student-tour.07.json",
+          "layers": 110
+        },
+        "light-430": {
+          "layout": "measured/light-430/student-tour.07.json",
+          "layers": 110
+        }
+      }
+    },
+    "teacher-addPerson": {
+      "role": "teacher",
+      "state": "addPerson",
+      "inspector": "inspect.html#teacher-addPerson",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-addPerson.json",
+          "layers": 30,
+          "reference": "measured/light-390/teacher-addPerson.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-addPerson.json",
+          "layers": 30,
+          "reference": "measured/dark-390/teacher-addPerson.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-addPerson.json",
+          "layers": 30
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-addPerson.json",
+          "layers": 30
+        }
+      }
+    },
+    "teacher-analytics": {
+      "role": "teacher",
+      "state": "analytics",
+      "inspector": "inspect.html#teacher-analytics",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-analytics.json",
+          "layers": 80,
+          "reference": "measured/light-390/teacher-analytics.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-analytics.json",
+          "layers": 80,
+          "reference": "measured/dark-390/teacher-analytics.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-analytics.json",
+          "layers": 80
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-analytics.json",
+          "layers": 80
+        }
+      }
+    },
+    "teacher-bank": {
+      "role": "teacher",
+      "state": "bank",
+      "inspector": "inspect.html#teacher-bank",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-bank.json",
+          "layers": 68,
+          "reference": "measured/light-390/teacher-bank.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-bank.json",
+          "layers": 68,
+          "reference": "measured/dark-390/teacher-bank.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-bank.json",
+          "layers": 68
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-bank.json",
+          "layers": 68
+        }
+      }
+    },
+    "teacher-classes": {
+      "role": "teacher",
+      "state": "classes",
+      "inspector": "inspect.html#teacher-classes",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-classes.json",
+          "layers": 61,
+          "reference": "measured/light-390/teacher-classes.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-classes.json",
+          "layers": 61,
+          "reference": "measured/dark-390/teacher-classes.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-classes.json",
+          "layers": 61
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-classes.json",
+          "layers": 61
+        }
+      }
+    },
+    "teacher-compose": {
+      "role": "teacher",
+      "state": "compose",
+      "inspector": "inspect.html#teacher-compose",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-compose.json",
+          "layers": 72,
+          "reference": "measured/light-390/teacher-compose.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-compose.json",
+          "layers": 72,
+          "reference": "measured/dark-390/teacher-compose.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-compose.json",
+          "layers": 72
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-compose.json",
+          "layers": 72
+        }
+      }
+    },
+    "teacher-compose.math": {
+      "role": "teacher",
+      "state": "compose.math",
+      "inspector": "inspect.html#teacher-compose.math",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-compose.math.json",
+          "layers": 143,
+          "reference": "measured/light-390/teacher-compose.math.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-compose.math.json",
+          "layers": 143,
+          "reference": "measured/dark-390/teacher-compose.math.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-compose.math.json",
+          "layers": 143
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-compose.math.json",
+          "layers": 143
+        }
+      }
+    },
+    "teacher-copilot": {
+      "role": "teacher",
+      "state": "copilot",
+      "inspector": "inspect.html#teacher-copilot",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-copilot.json",
+          "layers": 64,
+          "reference": "measured/light-390/teacher-copilot.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-copilot.json",
+          "layers": 64,
+          "reference": "measured/dark-390/teacher-copilot.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-copilot.json",
+          "layers": 64
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-copilot.json",
+          "layers": 64
+        }
+      }
+    },
+    "teacher-copilot.recommended": {
+      "role": "teacher",
+      "state": "copilot.recommended",
+      "inspector": "inspect.html#teacher-copilot.recommended",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-copilot.recommended.json",
+          "layers": 64,
+          "reference": "measured/light-390/teacher-copilot.recommended.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-copilot.recommended.json",
+          "layers": 64,
+          "reference": "measured/dark-390/teacher-copilot.recommended.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-copilot.recommended.json",
+          "layers": 64
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-copilot.recommended.json",
+          "layers": 64
+        }
+      }
+    },
+    "teacher-create": {
+      "role": "teacher",
+      "state": "create",
+      "inspector": "inspect.html#teacher-create",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-create.json",
+          "layers": 39,
+          "reference": "measured/light-390/teacher-create.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-create.json",
+          "layers": 39,
+          "reference": "measured/dark-390/teacher-create.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-create.json",
+          "layers": 39
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-create.json",
+          "layers": 39
+        }
+      }
+    },
+    "teacher-editMe": {
+      "role": "teacher",
+      "state": "editMe",
+      "inspector": "inspect.html#teacher-editMe",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-editMe.json",
+          "layers": 34,
+          "reference": "measured/light-390/teacher-editMe.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-editMe.json",
+          "layers": 34,
+          "reference": "measured/dark-390/teacher-editMe.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-editMe.json",
+          "layers": 34
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-editMe.json",
+          "layers": 34
+        }
+      }
+    },
+    "teacher-entrance": {
+      "role": "teacher",
+      "state": "entrance",
+      "inspector": "inspect.html#teacher-entrance",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-entrance.json",
+          "layers": 22,
+          "reference": "measured/light-390/teacher-entrance.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-entrance.json",
+          "layers": 22,
+          "reference": "measured/dark-390/teacher-entrance.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-entrance.json",
+          "layers": 22
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-entrance.json",
+          "layers": 22
+        }
+      }
+    },
+    "teacher-entryDesk": {
+      "role": "teacher",
+      "state": "entryDesk",
+      "inspector": "inspect.html#teacher-entryDesk",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-entryDesk.json",
+          "layers": 73,
+          "reference": "measured/light-390/teacher-entryDesk.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-entryDesk.json",
+          "layers": 73,
+          "reference": "measured/dark-390/teacher-entryDesk.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-entryDesk.json",
+          "layers": 73
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-entryDesk.json",
+          "layers": 73
+        }
+      }
+    },
+    "teacher-favorites": {
+      "role": "teacher",
+      "state": "favorites",
+      "inspector": "inspect.html#teacher-favorites",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-favorites.json",
+          "layers": 10,
+          "reference": "measured/light-390/teacher-favorites.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-favorites.json",
+          "layers": 10,
+          "reference": "measured/dark-390/teacher-favorites.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-favorites.json",
+          "layers": 10
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-favorites.json",
+          "layers": 10
+        }
+      }
+    },
+    "teacher-home": {
+      "role": "teacher",
+      "state": "home",
+      "inspector": "inspect.html#teacher-home",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-home.json",
+          "layers": 106,
+          "reference": "measured/light-390/teacher-home.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-home.json",
+          "layers": 106,
+          "reference": "measured/dark-390/teacher-home.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-home.json",
+          "layers": 106
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-home.json",
+          "layers": 106
+        }
+      }
+    },
+    "teacher-home.invite": {
+      "role": "teacher",
+      "state": "home.invite",
+      "inspector": "inspect.html#teacher-home.invite",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-home.invite.json",
+          "layers": 116,
+          "reference": "measured/light-390/teacher-home.invite.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-home.invite.json",
+          "layers": 116,
+          "reference": "measured/dark-390/teacher-home.invite.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-home.invite.json",
+          "layers": 116
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-home.invite.json",
+          "layers": 116
+        }
+      }
+    },
+    "teacher-import": {
+      "role": "teacher",
+      "state": "import",
+      "inspector": "inspect.html#teacher-import",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-import.json",
+          "layers": 32,
+          "reference": "measured/light-390/teacher-import.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-import.json",
+          "layers": 32,
+          "reference": "measured/dark-390/teacher-import.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-import.json",
+          "layers": 32
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-import.json",
+          "layers": 32
+        }
+      }
+    },
+    "teacher-jamb": {
+      "role": "teacher",
+      "state": "jamb",
+      "inspector": "inspect.html#teacher-jamb",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-jamb.json",
+          "layers": 59,
+          "reference": "measured/light-390/teacher-jamb.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-jamb.json",
+          "layers": 59,
+          "reference": "measured/dark-390/teacher-jamb.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-jamb.json",
+          "layers": 59
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-jamb.json",
+          "layers": 59
+        }
+      }
+    },
+    "teacher-library": {
+      "role": "teacher",
+      "state": "library",
+      "inspector": "inspect.html#teacher-library",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-library.json",
+          "layers": 39,
+          "reference": "measured/light-390/teacher-library.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-library.json",
+          "layers": 39,
+          "reference": "measured/dark-390/teacher-library.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-library.json",
+          "layers": 39
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-library.json",
+          "layers": 39
+        }
+      }
+    },
+    "teacher-live": {
+      "role": "teacher",
+      "state": "live",
+      "inspector": "inspect.html#teacher-live",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-live.json",
+          "layers": 54,
+          "reference": "measured/light-390/teacher-live.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-live.json",
+          "layers": 54,
+          "reference": "measured/dark-390/teacher-live.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-live.json",
+          "layers": 54
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-live.json",
+          "layers": 54
+        }
+      }
+    },
+    "teacher-live.session": {
+      "role": "teacher",
+      "state": "live.session",
+      "inspector": "inspect.html#teacher-live.session",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-live.session.json",
+          "layers": 91,
+          "reference": "measured/light-390/teacher-live.session.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-live.session.json",
+          "layers": 91,
+          "reference": "measured/dark-390/teacher-live.session.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-live.session.json",
+          "layers": 91
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-live.session.json",
+          "layers": 91
+        }
+      }
+    },
+    "teacher-memory": {
+      "role": "teacher",
+      "state": "memory",
+      "inspector": "inspect.html#teacher-memory",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-memory.json",
+          "layers": 34,
+          "reference": "measured/light-390/teacher-memory.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-memory.json",
+          "layers": 34,
+          "reference": "measured/dark-390/teacher-memory.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-memory.json",
+          "layers": 34
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-memory.json",
+          "layers": 34
+        }
+      }
+    },
+    "teacher-organise": {
+      "role": "teacher",
+      "state": "organise",
+      "inspector": "inspect.html#teacher-organise",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-organise.json",
+          "layers": 28,
+          "reference": "measured/light-390/teacher-organise.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-organise.json",
+          "layers": 28,
+          "reference": "measured/dark-390/teacher-organise.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-organise.json",
+          "layers": 28
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-organise.json",
+          "layers": 28
+        }
+      }
+    },
+    "teacher-organise.group": {
+      "role": "teacher",
+      "state": "organise.group",
+      "inspector": "inspect.html#teacher-organise.group",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-organise.group.json",
+          "layers": 51,
+          "reference": "measured/light-390/teacher-organise.group.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-organise.group.json",
+          "layers": 51,
+          "reference": "measured/dark-390/teacher-organise.group.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-organise.group.json",
+          "layers": 51
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-organise.group.json",
+          "layers": 51
+        }
+      }
+    },
+    "teacher-organise.section": {
+      "role": "teacher",
+      "state": "organise.section",
+      "inspector": "inspect.html#teacher-organise.section",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-organise.section.json",
+          "layers": 49,
+          "reference": "measured/light-390/teacher-organise.section.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-organise.section.json",
+          "layers": 49,
+          "reference": "measured/dark-390/teacher-organise.section.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-organise.section.json",
+          "layers": 49
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-organise.section.json",
+          "layers": 49
+        }
+      }
+    },
+    "teacher-paper": {
+      "role": "teacher",
+      "state": "paper",
+      "inspector": "inspect.html#teacher-paper",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-paper.json",
+          "layers": 52,
+          "reference": "measured/light-390/teacher-paper.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-paper.json",
+          "layers": 52,
+          "reference": "measured/dark-390/teacher-paper.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-paper.json",
+          "layers": 52
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-paper.json",
+          "layers": 52
+        }
+      }
+    },
+    "teacher-paperSettings": {
+      "role": "teacher",
+      "state": "paperSettings",
+      "inspector": "inspect.html#teacher-paperSettings",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-paperSettings.json",
+          "layers": 38,
+          "reference": "measured/light-390/teacher-paperSettings.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-paperSettings.json",
+          "layers": 38,
+          "reference": "measured/dark-390/teacher-paperSettings.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-paperSettings.json",
+          "layers": 38
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-paperSettings.json",
+          "layers": 38
+        }
+      }
+    },
+    "teacher-papers": {
+      "role": "teacher",
+      "state": "papers",
+      "inspector": "inspect.html#teacher-papers",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-papers.json",
+          "layers": 95,
+          "reference": "measured/light-390/teacher-papers.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-papers.json",
+          "layers": 95,
+          "reference": "measured/dark-390/teacher-papers.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-papers.json",
+          "layers": 95
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-papers.json",
+          "layers": 95
+        }
+      }
+    },
+    "teacher-papers.methods": {
+      "role": "teacher",
+      "state": "papers.methods",
+      "inspector": "inspect.html#teacher-papers.methods",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-papers.methods.json",
+          "layers": 124,
+          "reference": "measured/light-390/teacher-papers.methods.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-papers.methods.json",
+          "layers": 124,
+          "reference": "measured/dark-390/teacher-papers.methods.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-papers.methods.json",
+          "layers": 124
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-papers.methods.json",
+          "layers": 124
+        }
+      }
+    },
+    "teacher-password": {
+      "role": "teacher",
+      "state": "password",
+      "inspector": "inspect.html#teacher-password",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-password.json",
+          "layers": 24,
+          "reference": "measured/light-390/teacher-password.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-password.json",
+          "layers": 24,
+          "reference": "measured/dark-390/teacher-password.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-password.json",
+          "layers": 24
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-password.json",
+          "layers": 24
+        }
+      }
+    },
+    "teacher-person": {
+      "role": "teacher",
+      "state": "person",
+      "inspector": "inspect.html#teacher-person",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-person.json",
+          "layers": 47,
+          "reference": "measured/light-390/teacher-person.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-person.json",
+          "layers": 47,
+          "reference": "measured/dark-390/teacher-person.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-person.json",
+          "layers": 47
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-person.json",
+          "layers": 47
+        }
+      }
+    },
+    "teacher-preview": {
+      "role": "teacher",
+      "state": "preview",
+      "inspector": "inspect.html#teacher-preview",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-preview.json",
+          "layers": 27,
+          "reference": "measured/light-390/teacher-preview.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-preview.json",
+          "layers": 27,
+          "reference": "measured/dark-390/teacher-preview.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-preview.json",
+          "layers": 27
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-preview.json",
+          "layers": 27
+        }
+      }
+    },
+    "teacher-profile": {
+      "role": "teacher",
+      "state": "profile",
+      "inspector": "inspect.html#teacher-profile",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-profile.json",
+          "layers": 103,
+          "reference": "measured/light-390/teacher-profile.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-profile.json",
+          "layers": 103,
+          "reference": "measured/dark-390/teacher-profile.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-profile.json",
+          "layers": 103
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-profile.json",
+          "layers": 103
+        }
+      }
+    },
+    "teacher-progression": {
+      "role": "teacher",
+      "state": "progression",
+      "inspector": "inspect.html#teacher-progression",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-progression.json",
+          "layers": 30,
+          "reference": "measured/light-390/teacher-progression.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-progression.json",
+          "layers": 30,
+          "reference": "measured/dark-390/teacher-progression.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-progression.json",
+          "layers": 30
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-progression.json",
+          "layers": 30
+        }
+      }
+    },
+    "teacher-report": {
+      "role": "teacher",
+      "state": "report",
+      "inspector": "inspect.html#teacher-report",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-report.json",
+          "layers": 62,
+          "reference": "measured/light-390/teacher-report.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-report.json",
+          "layers": 62,
+          "reference": "measured/dark-390/teacher-report.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-report.json",
+          "layers": 62
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-report.json",
+          "layers": 62
+        }
+      }
+    },
+    "teacher-reports": {
+      "role": "teacher",
+      "state": "reports",
+      "inspector": "inspect.html#teacher-reports",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-reports.json",
+          "layers": 53,
+          "reference": "measured/light-390/teacher-reports.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-reports.json",
+          "layers": 53,
+          "reference": "measured/dark-390/teacher-reports.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-reports.json",
+          "layers": 53
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-reports.json",
+          "layers": 53
+        }
+      }
+    },
+    "teacher-system": {
+      "role": "teacher",
+      "state": "system",
+      "inspector": "inspect.html#teacher-system",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-system.json",
+          "layers": 25,
+          "reference": "measured/light-390/teacher-system.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-system.json",
+          "layers": 25,
+          "reference": "measured/dark-390/teacher-system.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-system.json",
+          "layers": 25
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-system.json",
+          "layers": 25
+        }
+      }
+    },
+    "teacher-toolbox": {
+      "role": "teacher",
+      "state": "toolbox",
+      "inspector": "inspect.html#teacher-toolbox",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-toolbox.json",
+          "layers": 114,
+          "reference": "measured/light-390/teacher-toolbox.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-toolbox.json",
+          "layers": 114,
+          "reference": "measured/dark-390/teacher-toolbox.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-toolbox.json",
+          "layers": 114
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-toolbox.json",
+          "layers": 114
+        }
+      }
+    },
+    "teacher-tour.01": {
+      "role": "teacher",
+      "state": "tour.01",
+      "inspector": "inspect.html#teacher-tour.01",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.01.json",
+          "layers": 129,
+          "reference": "measured/light-390/teacher-tour.01.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.01.json",
+          "layers": 129,
+          "reference": "measured/dark-390/teacher-tour.01.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.01.json",
+          "layers": 129
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.01.json",
+          "layers": 129
+        }
+      }
+    },
+    "teacher-tour.02": {
+      "role": "teacher",
+      "state": "tour.02",
+      "inspector": "inspect.html#teacher-tour.02",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.02.json",
+          "layers": 118,
+          "reference": "measured/light-390/teacher-tour.02.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.02.json",
+          "layers": 118,
+          "reference": "measured/dark-390/teacher-tour.02.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.02.json",
+          "layers": 118
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.02.json",
+          "layers": 118
+        }
+      }
+    },
+    "teacher-tour.03": {
+      "role": "teacher",
+      "state": "tour.03",
+      "inspector": "inspect.html#teacher-tour.03",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.03.json",
+          "layers": 81,
+          "reference": "measured/light-390/teacher-tour.03.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.03.json",
+          "layers": 81,
+          "reference": "measured/dark-390/teacher-tour.03.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.03.json",
+          "layers": 81
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.03.json",
+          "layers": 81
+        }
+      }
+    },
+    "teacher-tour.04": {
+      "role": "teacher",
+      "state": "tour.04",
+      "inspector": "inspect.html#teacher-tour.04",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.04.json",
+          "layers": 81,
+          "reference": "measured/light-390/teacher-tour.04.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.04.json",
+          "layers": 81,
+          "reference": "measured/dark-390/teacher-tour.04.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.04.json",
+          "layers": 81
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.04.json",
+          "layers": 81
+        }
+      }
+    },
+    "teacher-tour.05": {
+      "role": "teacher",
+      "state": "tour.05",
+      "inspector": "inspect.html#teacher-tour.05",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.05.json",
+          "layers": 87,
+          "reference": "measured/light-390/teacher-tour.05.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.05.json",
+          "layers": 87,
+          "reference": "measured/dark-390/teacher-tour.05.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.05.json",
+          "layers": 87
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.05.json",
+          "layers": 87
+        }
+      }
+    },
+    "teacher-tour.06": {
+      "role": "teacher",
+      "state": "tour.06",
+      "inspector": "inspect.html#teacher-tour.06",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.06.json",
+          "layers": 84,
+          "reference": "measured/light-390/teacher-tour.06.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.06.json",
+          "layers": 84,
+          "reference": "measured/dark-390/teacher-tour.06.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.06.json",
+          "layers": 84
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.06.json",
+          "layers": 84
+        }
+      }
+    },
+    "teacher-tour.07": {
+      "role": "teacher",
+      "state": "tour.07",
+      "inspector": "inspect.html#teacher-tour.07",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.07.json",
+          "layers": 77,
+          "reference": "measured/light-390/teacher-tour.07.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.07.json",
+          "layers": 77,
+          "reference": "measured/dark-390/teacher-tour.07.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.07.json",
+          "layers": 77
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.07.json",
+          "layers": 77
+        }
+      }
+    },
+    "teacher-tour.08": {
+      "role": "teacher",
+      "state": "tour.08",
+      "inspector": "inspect.html#teacher-tour.08",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-tour.08.json",
+          "layers": 121,
+          "reference": "measured/light-390/teacher-tour.08.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-tour.08.json",
+          "layers": 121,
+          "reference": "measured/dark-390/teacher-tour.08.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-tour.08.json",
+          "layers": 121
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-tour.08.json",
+          "layers": 121
+        }
+      }
+    },
+    "teacher-workspace": {
+      "role": "teacher",
+      "state": "workspace",
+      "inspector": "inspect.html#teacher-workspace",
+      "variants": {
+        "light-390": {
+          "layout": "measured/light-390/teacher-workspace.json",
+          "layers": 57,
+          "reference": "measured/light-390/teacher-workspace.png"
+        },
+        "dark-390": {
+          "layout": "measured/dark-390/teacher-workspace.json",
+          "layers": 57,
+          "reference": "measured/dark-390/teacher-workspace.png"
+        },
+        "light-320": {
+          "layout": "measured/light-320/teacher-workspace.json",
+          "layers": 57
+        },
+        "light-430": {
+          "layout": "measured/light-430/teacher-workspace.json",
+          "layers": 57
+        }
+      }
+    }
+  }
+}

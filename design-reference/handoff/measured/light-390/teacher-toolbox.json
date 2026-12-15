@@ -1,0 +1,4024 @@
+{
+ "id": "teacher-toolbox",
+ "viewport": [
+  390,
+  844
+ ],
+ "theme": "light",
+ "units": "CSS px, bounds [x,y,width,height] in viewport coordinates",
+ "nodes": [
+  {
+   "i": 0,
+   "parent": null,
+   "tag": "div",
+   "id": "glass",
+   "bounds": [
+    0,
+    0,
+    390,
+    844
+   ],
+   "styles": 0,
+   "after": 1
+  },
+  {
+   "i": 1,
+   "parent": 0,
+   "tag": "main",
+   "id": "app",
+   "classes": "faculty",
+   "bounds": [
+    0,
+    0,
+    390,
+    844
+   ],
+   "styles": 2
+  },
+  {
+   "i": 2,
+   "parent": 1,
+   "tag": "section",
+   "classes": "screen ",
+   "bounds": [
+    0,
+    0,
+    390,
+    844
+   ],
+   "styles": 3
+  },
+  {
+   "i": 3,
+   "parent": 2,
+   "tag": "div",
+   "classes": "top",
+   "bounds": [
+    0,
+    0,
+    390,
+    63
+   ],
+   "styles": 4
+  },
+  {
+   "i": 4,
+   "parent": 3,
+   "tag": "button",
+   "classes": "circle ",
+   "bounds": [
+    22,
+    10.5,
+    42,
+    42
+   ],
+   "styles": 5,
+   "action": "back",
+   "attributes": {
+    "aria-label": "Back",
+    "type": "button"
+   }
+  },
+  {
+   "i": 5,
+   "parent": 4,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    32.5,
+    21,
+    21,
+    21
+   ],
+   "styles": 6,
+   "icon": "#i-chevron-left"
+  },
+  {
+   "i": 6,
+   "parent": 3,
+   "tag": "h3",
+   "bounds": [
+    147.02,
+    21.73,
+    95.98,
+    19.52
+   ],
+   "styles": 7,
+   "text": [
+    {
+     "text": "Copilot tools",
+     "lines": [
+      [
+       147.02,
+       20.73,
+       95.98,
+       21
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 7,
+   "parent": 2,
+   "tag": "div",
+   "classes": "scroll",
+   "bounds": [
+    0,
+    63,
+    390,
+    781
+   ],
+   "styles": 8,
+   "contentSize": [
+    390,
+    1420
+   ]
+  },
+  {
+   "i": 8,
+   "parent": 7,
+   "tag": "div",
+   "classes": "libraryFind",
+   "bounds": [
+    22,
+    73,
+    346,
+    46
+   ],
+   "styles": 9
+  },
+  {
+   "i": 9,
+   "parent": 8,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    36,
+    87,
+    18,
+    18
+   ],
+   "styles": 10,
+   "icon": "#i-search"
+  },
+  {
+   "i": 10,
+   "parent": 8,
+   "tag": "input",
+   "id": "toolFind",
+   "bounds": [
+    63,
+    73,
+    291,
+    46
+   ],
+   "styles": 11,
+   "attributes": {
+    "aria-label": "Search tools",
+    "type": "search",
+    "placeholder": "Find a tool or command"
+   }
+  },
+  {
+   "i": 11,
+   "parent": 7,
+   "tag": "div",
+   "classes": "scrollPills categories",
+   "bounds": [
+    22,
+    135,
+    346,
+    40
+   ],
+   "styles": 12
+  },
+  {
+   "i": 12,
+   "parent": 11,
+   "tag": "button",
+   "classes": "pill chosen",
+   "bounds": [
+    22,
+    135,
+    81.25,
+    40
+   ],
+   "styles": 13,
+   "action": "toolTab:0",
+   "attributes": {
+    "aria-pressed": "true",
+    "type": "button"
+   },
+   "text": [
+    {
+     "text": "All",
+     "lines": [
+      [
+       55.78,
+       147,
+       13.67,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 13,
+   "parent": 11,
+   "tag": "button",
+   "classes": "pill ",
+   "bounds": [
+    110.25,
+    135,
+    81.25,
+    40
+   ],
+   "styles": 14,
+   "action": "toolTab:1",
+   "attributes": {
+    "aria-pressed": "false",
+    "type": "button"
+   },
+   "text": [
+    {
+     "text": "Exams",
+     "lines": [
+      [
+       132.59,
+       147,
+       36.55,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 14,
+   "parent": 11,
+   "tag": "button",
+   "classes": "pill ",
+   "bounds": [
+    198.5,
+    135,
+    81.25,
+    40
+   ],
+   "styles": 14,
+   "action": "toolTab:2",
+   "attributes": {
+    "aria-pressed": "false",
+    "type": "button"
+   },
+   "text": [
+    {
+     "text": "Students",
+     "lines": [
+      [
+       213.48,
+       147,
+       51.28,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 15,
+   "parent": 11,
+   "tag": "button",
+   "classes": "pill ",
+   "bounds": [
+    286.75,
+    135,
+    81.25,
+    40
+   ],
+   "styles": 14,
+   "action": "toolTab:3",
+   "attributes": {
+    "aria-pressed": "false",
+    "type": "button"
+   },
+   "text": [
+    {
+     "text": "Insights",
+     "lines": [
+      [
+       305.61,
+       147,
+       43.52,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 16,
+   "parent": 7,
+   "tag": "div",
+   "id": "toolResults",
+   "bounds": [
+    22,
+    192,
+    346,
+    1268.75
+   ],
+   "styles": 15
+  },
+  {
+   "i": 17,
+   "parent": 16,
+   "tag": "div",
+   "classes": "toolTiles",
+   "bounds": [
+    22,
+    192,
+    346,
+    228.5
+   ],
+   "styles": 16
+  },
+  {
+   "i": 18,
+   "parent": 17,
+   "tag": "button",
+   "bounds": [
+    22,
+    192,
+    168,
+    109.25
+   ],
+   "styles": 17,
+   "action": "skill:blueprint",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 19,
+   "parent": 18,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    36,
+    208,
+    22,
+    22
+   ],
+   "styles": 18,
+   "icon": "#i-layers"
+  },
+  {
+   "i": 20,
+   "parent": 18,
+   "tag": "b",
+   "bounds": [
+    36,
+    247,
+    89.64,
+    18.75
+   ],
+   "styles": 19,
+   "text": [
+    {
+     "text": "Plan an exam",
+     "lines": [
+      [
+       36,
+       246,
+       89.64,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 21,
+   "parent": 18,
+   "tag": "small",
+   "bounds": [
+    36,
+    268.75,
+    65.13,
+    16.5
+   ],
+   "styles": 20,
+   "text": [
+    {
+     "text": "/blueprint",
+     "lines": [
+      [
+       36,
+       269.75,
+       65.13,
+       14
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 22,
+   "parent": 17,
+   "tag": "button",
+   "bounds": [
+    200,
+    192,
+    168,
+    109.25
+   ],
+   "styles": 21,
+   "action": "skill:readiness",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 23,
+   "parent": 22,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    214,
+    208,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-shield"
+  },
+  {
+   "i": 24,
+   "parent": 22,
+   "tag": "b",
+   "bounds": [
+    214,
+    247,
+    100.53,
+    18.75
+   ],
+   "styles": 23,
+   "text": [
+    {
+     "text": "Check a paper",
+     "lines": [
+      [
+       214,
+       246,
+       100.53,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 25,
+   "parent": 22,
+   "tag": "small",
+   "bounds": [
+    214,
+    268.75,
+    65.13,
+    16.5
+   ],
+   "styles": 24,
+   "text": [
+    {
+     "text": "/readiness",
+     "lines": [
+      [
+       214,
+       269.75,
+       65.13,
+       14
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 26,
+   "parent": 17,
+   "tag": "button",
+   "bounds": [
+    22,
+    311.25,
+    168,
+    109.25
+   ],
+   "styles": 21,
+   "action": "skill:generate",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 27,
+   "parent": 26,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    36,
+    327.25,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-edit"
+  },
+  {
+   "i": 28,
+   "parent": 26,
+   "tag": "b",
+   "bounds": [
+    36,
+    366.25,
+    107.55,
+    18.75
+   ],
+   "styles": 25,
+   "text": [
+    {
+     "text": "Draft questions",
+     "lines": [
+      [
+       36,
+       365.25,
+       107.55,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 29,
+   "parent": 26,
+   "tag": "small",
+   "bounds": [
+    36,
+    388,
+    58.61,
+    16.5
+   ],
+   "styles": 26,
+   "text": [
+    {
+     "text": "/generate",
+     "lines": [
+      [
+       36,
+       389,
+       58.61,
+       14
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 30,
+   "parent": 17,
+   "tag": "button",
+   "bounds": [
+    200,
+    311.25,
+    168,
+    109.25
+   ],
+   "styles": 21,
+   "action": "skill:forms",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 31,
+   "parent": 30,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    214,
+    327.25,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-layers"
+  },
+  {
+   "i": 32,
+   "parent": 30,
+   "tag": "b",
+   "bounds": [
+    214,
+    366.25,
+    99.17,
+    18.75
+   ],
+   "styles": 27,
+   "text": [
+    {
+     "text": "Create Form B",
+     "lines": [
+      [
+       214,
+       365.25,
+       99.17,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 33,
+   "parent": 30,
+   "tag": "small",
+   "bounds": [
+    214,
+    388,
+    39.08,
+    16.5
+   ],
+   "styles": 28,
+   "text": [
+    {
+     "text": "/forms",
+     "lines": [
+      [
+       214,
+       389,
+       39.08,
+       14
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 34,
+   "parent": 16,
+   "tag": "div",
+   "classes": "subtitle",
+   "bounds": [
+    22,
+    444.5,
+    346,
+    41
+   ],
+   "styles": 29
+  },
+  {
+   "i": 35,
+   "parent": 34,
+   "tag": "h3",
+   "bounds": [
+    22,
+    454.02,
+    87.33,
+    21.95
+   ],
+   "styles": 30,
+   "text": [
+    {
+     "text": "More tools",
+     "lines": [
+      [
+       22,
+       453.02,
+       87.33,
+       23
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 36,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    495.5,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:web",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 37,
+   "parent": 36,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    516.38,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 38,
+   "parent": 37,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    527.88,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-search"
+  },
+  {
+   "i": 39,
+   "parent": 36,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    508.5,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 40,
+   "parent": 39,
+   "tag": "b",
+   "bounds": [
+    79,
+    508.5,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Search the web",
+     "lines": [
+      [
+       79,
+       509.5,
+       108,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 41,
+   "parent": 39,
+   "tag": "small",
+   "bounds": [
+    79,
+    533.25,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Search live internet sources, curricula, and policy references",
+     "lines": [
+      [
+       79,
+       534.25,
+       235.42,
+       15
+      ],
+      [
+       79,
+       552.25,
+       98.63,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 42,
+   "parent": 36,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    530.88,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 43,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    583.25,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:brief",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 44,
+   "parent": 43,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    604.13,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 45,
+   "parent": 44,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    615.63,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-activity"
+  },
+  {
+   "i": 46,
+   "parent": 43,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    596.25,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 47,
+   "parent": 46,
+   "tag": "b",
+   "bounds": [
+    79,
+    596.25,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Daily briefing",
+     "lines": [
+      [
+       79,
+       597.25,
+       90.69,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 48,
+   "parent": 46,
+   "tag": "small",
+   "bounds": [
+    79,
+    621,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Active exams, live attempts, alerts, and priorities",
+     "lines": [
+      [
+       79,
+       622,
+       217.92,
+       15
+      ],
+      [
+       79,
+       640,
+       50.19,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 49,
+   "parent": 43,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    618.63,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 50,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    671,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:remediate",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 51,
+   "parent": 50,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    691.88,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 52,
+   "parent": 51,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    703.38,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-chart"
+  },
+  {
+   "i": 53,
+   "parent": 50,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    684,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 54,
+   "parent": 53,
+   "tag": "b",
+   "bounds": [
+    79,
+    684,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Class remediation plan",
+     "lines": [
+      [
+       79,
+       685,
+       157.09,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 55,
+   "parent": 53,
+   "tag": "small",
+   "bounds": [
+    79,
+    708.75,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Build tiered student groups and a printable reteach sheet",
+     "lines": [
+      [
+       79,
+       709.75,
+       238.66,
+       15
+      ],
+      [
+       79,
+       727.75,
+       77.97,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 56,
+   "parent": 50,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    706.38,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 57,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    758.75,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:brief-parent",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 58,
+   "parent": 57,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    779.63,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 59,
+   "parent": 58,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    791.13,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-users"
+  },
+  {
+   "i": 60,
+   "parent": 57,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    771.75,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 61,
+   "parent": 60,
+   "tag": "b",
+   "bounds": [
+    79,
+    771.75,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Parent progress summary",
+     "lines": [
+      [
+       79,
+       772.75,
+       177.53,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 62,
+   "parent": 60,
+   "tag": "small",
+   "bounds": [
+    79,
+    796.5,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Draft a clear, constructive update for a student's parents",
+     "lines": [
+      [
+       79,
+       797.5,
+       214.69,
+       15
+      ],
+      [
+       79,
+       815.5,
+       99.16,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 63,
+   "parent": 57,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    794.13,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 64,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    846.5,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:remarks",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 65,
+   "parent": 64,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    867.38,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 66,
+   "parent": 65,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    878.88,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-edit"
+  },
+  {
+   "i": 67,
+   "parent": 64,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    859.5,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 68,
+   "parent": 67,
+   "tag": "b",
+   "bounds": [
+    79,
+    859.5,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Report card remarks",
+     "lines": [
+      [
+       79,
+       860.5,
+       141.69,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 69,
+   "parent": 67,
+   "tag": "small",
+   "bounds": [
+    79,
+    884.25,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Draft concise report card remarks for a student or class",
+     "lines": [
+      [
+       79,
+       885.25,
+       216.77,
+       15
+      ],
+      [
+       79,
+       903.25,
+       88.92,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 70,
+   "parent": 64,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    881.88,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 71,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    934.25,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:doctor",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 72,
+   "parent": 71,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    955.13,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 73,
+   "parent": 72,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    966.63,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-shield"
+  },
+  {
+   "i": 74,
+   "parent": 71,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    947.25,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 75,
+   "parent": 74,
+   "tag": "b",
+   "bounds": [
+    79,
+    947.25,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Item & distractor doctor",
+     "lines": [
+      [
+       79,
+       948.25,
+       167.69,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 76,
+   "parent": 74,
+   "tag": "small",
+   "bounds": [
+    79,
+    972,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Analyze item accuracy, discrimination, and dead distractors",
+     "lines": [
+      [
+       79,
+       973,
+       237.72,
+       15
+      ],
+      [
+       79,
+       991,
+       93.7,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 77,
+   "parent": 71,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    969.63,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 78,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    1022,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:forensics",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 79,
+   "parent": 78,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    1042.88,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 80,
+   "parent": 79,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    1054.38,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-shield"
+  },
+  {
+   "i": 81,
+   "parent": 78,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    1035,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 82,
+   "parent": 81,
+   "tag": "b",
+   "bounds": [
+    79,
+    1035,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Exam integrity forensics",
+     "lines": [
+      [
+       79,
+       1036,
+       166.02,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 83,
+   "parent": 81,
+   "tag": "small",
+   "bounds": [
+    79,
+    1059.75,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Detect rapid guessing, collusion pairs, and answer anomalies",
+     "lines": [
+      [
+       79,
+       1060.75,
+       237.52,
+       15
+      ],
+      [
+       79,
+       1078.75,
+       100.61,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 84,
+   "parent": 78,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    1057.38,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 85,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    1109.75,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:at-risk",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 86,
+   "parent": 85,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    1130.63,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 87,
+   "parent": 86,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    1142.13,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-users"
+  },
+  {
+   "i": 88,
+   "parent": 85,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    1122.75,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 89,
+   "parent": 88,
+   "tag": "b",
+   "bounds": [
+    79,
+    1122.75,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "At-risk students",
+     "lines": [
+      [
+       79,
+       1123.75,
+       112.88,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 90,
+   "parent": 88,
+   "tag": "small",
+   "bounds": [
+    79,
+    1147.5,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Find struggling students below the pass threshold",
+     "lines": [
+      [
+       79,
+       1148.5,
+       223.23,
+       15
+      ],
+      [
+       79,
+       1166.5,
+       54.27,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 91,
+   "parent": 85,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    1145.13,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 92,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    1197.5,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:invigilate",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 93,
+   "parent": 92,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    1218.38,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 94,
+   "parent": 93,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    1229.88,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-alert"
+  },
+  {
+   "i": 95,
+   "parent": 92,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    1210.5,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 96,
+   "parent": 95,
+   "tag": "b",
+   "bounds": [
+    79,
+    1210.5,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Live invigilation",
+     "lines": [
+      [
+       79,
+       1211.5,
+       105.22,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 97,
+   "parent": 95,
+   "tag": "small",
+   "bounds": [
+    79,
+    1235.25,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Check live exam sessions, resume requests, and warnings",
+     "lines": [
+      [
+       79,
+       1236.25,
+       245.28,
+       15
+      ],
+      [
+       79,
+       1254.25,
+       74.44,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 98,
+   "parent": 92,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    1232.88,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 99,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    1285.25,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:compare",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 100,
+   "parent": 99,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    1306.13,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 101,
+   "parent": 100,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    1317.63,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-chart"
+  },
+  {
+   "i": 102,
+   "parent": 99,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    1298.25,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 103,
+   "parent": 102,
+   "tag": "b",
+   "bounds": [
+    79,
+    1298.25,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Compare classes",
+     "lines": [
+      [
+       79,
+       1299.25,
+       119.7,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 104,
+   "parent": 102,
+   "tag": "small",
+   "bounds": [
+    79,
+    1323,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Side-by-side class performance and average scores",
+     "lines": [
+      [
+       79,
+       1324,
+       255.61,
+       15
+      ],
+      [
+       79,
+       1342,
+       38.36,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 105,
+   "parent": 99,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    1320.63,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 106,
+   "parent": 16,
+   "tag": "button",
+   "classes": "toolRow",
+   "bounds": [
+    22,
+    1373,
+    346,
+    87.75
+   ],
+   "styles": 31,
+   "action": "skill:promote",
+   "attributes": {
+    "type": "button"
+   }
+  },
+  {
+   "i": 107,
+   "parent": 106,
+   "tag": "span",
+   "classes": "tile ",
+   "bounds": [
+    22,
+    1393.88,
+    45,
+    45
+   ],
+   "styles": 32
+  },
+  {
+   "i": 108,
+   "parent": 107,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    33.5,
+    1405.38,
+    22,
+    22
+   ],
+   "styles": 22,
+   "icon": "#i-arrow"
+  },
+  {
+   "i": 109,
+   "parent": 106,
+   "tag": "span",
+   "classes": "grow",
+   "bounds": [
+    79,
+    1386,
+    261,
+    60.75
+   ],
+   "styles": 33
+  },
+  {
+   "i": 110,
+   "parent": 109,
+   "tag": "b",
+   "bounds": [
+    79,
+    1386,
+    261,
+    21.75
+   ],
+   "styles": 34,
+   "text": [
+    {
+     "text": "Promote class students",
+     "lines": [
+      [
+       79,
+       1387,
+       162.98,
+       19
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 111,
+   "parent": 109,
+   "tag": "small",
+   "bounds": [
+    79,
+    1410.75,
+    261,
+    36
+   ],
+   "styles": 35,
+   "text": [
+    {
+     "text": "Stage a student or Form Class promotion with Undo support",
+     "lines": [
+      [
+       79,
+       1411.75,
+       255.77,
+       15
+      ],
+      [
+       79,
+       1429.75,
+       78.3,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "i": 112,
+   "parent": 106,
+   "tag": "svg",
+   "classes": "ic",
+   "bounds": [
+    352,
+    1408.38,
+    16,
+    16
+   ],
+   "styles": 36,
+   "icon": "#i-chevron-right"
+  },
+  {
+   "i": 113,
+   "parent": 0,
+   "tag": "div",
+   "id": "notice",
+   "bounds": [
+    176,
+    738,
+    38,
+    26
+   ],
+   "styles": 37,
+   "attributes": {
+    "role": "status"
+   }
+  }
+ ],
+ "styles": [
+  {
+   "display": "flex",
+   "position": "relative",
+   "zIndex": "auto",
+   "overflowX": "hidden",
+   "overflowY": "hidden",
+   "opacity": "1",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "column",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "195px 422px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "none",
+   "position": "absolute",
+   "zIndex": "15",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(18, 18, 18)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "10px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "50% 50%",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none",
+   "content": "\"\"",
+   "width": "122px",
+   "height": "4px",
+   "inset": "auto auto 7px 50%"
+  },
+  {
+   "display": "flex",
+   "position": "relative",
+   "zIndex": "auto",
+   "overflowX": "hidden",
+   "overflowY": "hidden",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "column",
+   "flexWrap": "nowrap",
+   "flexGrow": "1",
+   "flexShrink": "1",
+   "flexBasis": "0%",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "195px 422px",
+   "minWidth": "auto",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "relative",
+   "zIndex": "auto",
+   "overflowX": "hidden",
+   "overflowY": "hidden",
+   "opacity": "1",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "column",
+   "flexWrap": "nowrap",
+   "flexGrow": "1",
+   "flexShrink": "1",
+   "flexBasis": "0%",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "195px 422px",
+   "minWidth": "auto",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "8px 22px",
+   "margin": "0px",
+   "gap": "10px",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "space-between",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "195px 31.5px",
+   "minWidth": "auto",
+   "minHeight": "63px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "relative",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(245, 245, 245)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "50%",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "8px",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "center",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "center",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "21px 21px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "auto",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "center",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "10.5px 10.5px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "center",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "16px",
+   "lineHeight": "19.52px",
+   "letterSpacing": "-0.4px",
+   "fontWeight": "745",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "47.9922px 9.75781px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "relative",
+   "zIndex": "auto",
+   "overflowX": "auto",
+   "overflowY": "auto",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px 22px 22px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "1",
+   "flexShrink": "1",
+   "flexBasis": "0%",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "195px 390.5px",
+   "minWidth": "auto",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(245, 245, 245)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "30px",
+   "boxShadow": "none",
+   "padding": "0px 14px",
+   "margin": "10px 0px 16px",
+   "gap": "9px",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "173px 23px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "9px 9px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "clip",
+   "overflowY": "clip",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "9px 0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "15px",
+   "lineHeight": "22.5px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "145.5px 23px",
+   "minWidth": "0px",
+   "minHeight": "46px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "auto",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "auto",
+   "overflowY": "auto",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "2px 0px 17px",
+   "gap": "7px",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "173px 20px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(18, 18, 18)",
+   "backgroundImage": "none",
+   "color": "rgb(255, 255, 255)",
+   "borderTop": "0px none rgb(255, 255, 255)",
+   "borderRight": "0px none rgb(255, 255, 255)",
+   "borderBottom": "0px none rgb(255, 255, 255)",
+   "borderLeft": "0px none rgb(255, 255, 255)",
+   "borderRadius": "30px",
+   "boxShadow": "none",
+   "padding": "9px 8px",
+   "margin": "0px",
+   "gap": "8px",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "center",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "1",
+   "flexShrink": "1",
+   "flexBasis": "0%",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "center",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "12px",
+   "lineHeight": "18px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "nowrap",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "40.625px 20px",
+   "minWidth": "auto",
+   "minHeight": "40px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "auto",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(245, 245, 245)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "30px",
+   "boxShadow": "none",
+   "padding": "9px 8px",
+   "margin": "0px",
+   "gap": "8px",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "center",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "1",
+   "flexShrink": "1",
+   "flexBasis": "0%",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "center",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "12px",
+   "lineHeight": "18px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "nowrap",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "40.625px 20px",
+   "minWidth": "auto",
+   "minHeight": "40px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "auto",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "173px 634.375px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "grid",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "10px",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "168px 168px",
+   "gridTemplateRows": "109.25px 109.25px",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "173px 114.25px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(18, 18, 18)",
+   "backgroundImage": "none",
+   "color": "rgb(255, 255, 255)",
+   "borderTop": "0px none rgb(255, 255, 255)",
+   "borderRight": "0px none rgb(255, 255, 255)",
+   "borderBottom": "0px none rgb(255, 255, 255)",
+   "borderLeft": "0px none rgb(255, 255, 255)",
+   "borderRadius": "21px",
+   "boxShadow": "none",
+   "padding": "16px 14px",
+   "margin": "0px",
+   "gap": "0px",
+   "alignItems": "flex-start",
+   "alignSelf": "auto",
+   "justifyContent": "flex-start",
+   "flexDirection": "column",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "84px 54.625px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "auto",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(255, 255, 255)",
+   "borderTop": "0px none rgb(255, 255, 255)",
+   "borderRight": "0px none rgb(255, 255, 255)",
+   "borderBottom": "0px none rgb(255, 255, 255)",
+   "borderLeft": "0px none rgb(255, 255, 255)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "11px 11px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(255, 255, 255)",
+   "borderTop": "0px none rgb(255, 255, 255)",
+   "borderRight": "0px none rgb(255, 255, 255)",
+   "borderBottom": "0px none rgb(255, 255, 255)",
+   "borderLeft": "0px none rgb(255, 255, 255)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "17px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "15px",
+   "lineHeight": "18.75px",
+   "letterSpacing": "-0.36px",
+   "fontWeight": "710",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "44.8203px 9.375px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "0.78",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(255, 255, 255)",
+   "borderTop": "0px none rgb(255, 255, 255)",
+   "borderRight": "0px none rgb(255, 255, 255)",
+   "borderBottom": "0px none rgb(255, 255, 255)",
+   "borderLeft": "0px none rgb(255, 255, 255)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "3px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Mono, monospace",
+   "fontSize": "11px",
+   "lineHeight": "16.5px",
+   "letterSpacing": "-0.088px",
+   "fontWeight": "510",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "32.5625px 8.25px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(245, 245, 245)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "21px",
+   "boxShadow": "none",
+   "padding": "16px 14px",
+   "margin": "0px",
+   "gap": "0px",
+   "alignItems": "flex-start",
+   "alignSelf": "auto",
+   "justifyContent": "flex-start",
+   "flexDirection": "column",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "84px 54.625px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "auto",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "11px 11px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "17px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "15px",
+   "lineHeight": "18.75px",
+   "letterSpacing": "-0.36px",
+   "fontWeight": "710",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "50.2656px 9.375px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(100, 100, 100)",
+   "borderTop": "0px none rgb(100, 100, 100)",
+   "borderRight": "0px none rgb(100, 100, 100)",
+   "borderBottom": "0px none rgb(100, 100, 100)",
+   "borderLeft": "0px none rgb(100, 100, 100)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "3px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Mono, monospace",
+   "fontSize": "11px",
+   "lineHeight": "16.5px",
+   "letterSpacing": "-0.088px",
+   "fontWeight": "510",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "32.5625px 8.25px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "17px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "15px",
+   "lineHeight": "18.75px",
+   "letterSpacing": "-0.36px",
+   "fontWeight": "710",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "53.7734px 9.375px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(100, 100, 100)",
+   "borderTop": "0px none rgb(100, 100, 100)",
+   "borderRight": "0px none rgb(100, 100, 100)",
+   "borderBottom": "0px none rgb(100, 100, 100)",
+   "borderLeft": "0px none rgb(100, 100, 100)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "3px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Mono, monospace",
+   "fontSize": "11px",
+   "lineHeight": "16.5px",
+   "letterSpacing": "-0.088px",
+   "fontWeight": "510",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "29.3047px 8.25px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "17px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "15px",
+   "lineHeight": "18.75px",
+   "letterSpacing": "-0.36px",
+   "fontWeight": "710",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "49.5859px 9.375px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(100, 100, 100)",
+   "borderTop": "0px none rgb(100, 100, 100)",
+   "borderRight": "0px none rgb(100, 100, 100)",
+   "borderBottom": "0px none rgb(100, 100, 100)",
+   "borderLeft": "0px none rgb(100, 100, 100)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "3px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Mono, monospace",
+   "fontSize": "11px",
+   "lineHeight": "16.5px",
+   "letterSpacing": "-0.088px",
+   "fontWeight": "510",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "19.5391px 8.25px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "24px 0px 10px",
+   "gap": "12px",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "space-between",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "500",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "173px 20.5px",
+   "minWidth": "0px",
+   "minHeight": "41px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "18px",
+   "lineHeight": "21.96px",
+   "letterSpacing": "-0.648px",
+   "fontWeight": "745",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "43.6641px 10.9766px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "1px solid rgb(230, 230, 230)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "13px 0px",
+   "margin": "0px",
+   "gap": "12px",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "center",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "173px 43.875px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "auto",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "flex",
+   "position": "relative",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgb(245, 245, 245)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "15px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "center",
+   "alignSelf": "auto",
+   "justifyContent": "center",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "22.5px 22.5px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "1",
+   "flexShrink": "1",
+   "flexBasis": "0%",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "130.5px 30.375px",
+   "minWidth": "0px",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "15px",
+   "lineHeight": "21.75px",
+   "letterSpacing": "-0.375px",
+   "fontWeight": "710",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "130.5px 10.875px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(100, 100, 100)",
+   "borderTop": "0px none rgb(100, 100, 100)",
+   "borderRight": "0px none rgb(100, 100, 100)",
+   "borderBottom": "0px none rgb(100, 100, 100)",
+   "borderLeft": "0px none rgb(100, 100, 100)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "3px 0px 0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "12px",
+   "lineHeight": "18px",
+   "letterSpacing": "-0.096px",
+   "fontWeight": "510",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "130.5px 18px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "static",
+   "zIndex": "auto",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "1",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "backgroundImage": "none",
+   "color": "rgb(18, 18, 18)",
+   "borderTop": "0px none rgb(18, 18, 18)",
+   "borderRight": "0px none rgb(18, 18, 18)",
+   "borderBottom": "0px none rgb(18, 18, 18)",
+   "borderLeft": "0px none rgb(18, 18, 18)",
+   "borderRadius": "0px",
+   "boxShadow": "none",
+   "padding": "0px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "0",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "left",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "14px",
+   "lineHeight": "21px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "660",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "none",
+   "transformOrigin": "8px 8px",
+   "minWidth": "auto",
+   "minHeight": "auto",
+   "maxWidth": "none",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  },
+  {
+   "display": "block",
+   "position": "absolute",
+   "zIndex": "20",
+   "overflowX": "visible",
+   "overflowY": "visible",
+   "opacity": "0",
+   "backgroundColor": "rgb(18, 18, 18)",
+   "backgroundImage": "none",
+   "color": "rgb(255, 255, 255)",
+   "borderTop": "0px none rgb(255, 255, 255)",
+   "borderRight": "0px none rgb(255, 255, 255)",
+   "borderBottom": "0px none rgb(255, 255, 255)",
+   "borderLeft": "0px none rgb(255, 255, 255)",
+   "borderRadius": "18px",
+   "boxShadow": "rgba(0, 0, 0, 0.133) 0px 6px 20px 0px",
+   "padding": "13px 19px",
+   "margin": "0px",
+   "gap": "normal",
+   "alignItems": "normal",
+   "alignSelf": "auto",
+   "justifyContent": "normal",
+   "flexDirection": "row",
+   "flexWrap": "nowrap",
+   "flexGrow": "0",
+   "flexShrink": "1",
+   "flexBasis": "auto",
+   "gridTemplateColumns": "none",
+   "gridTemplateRows": "none",
+   "textAlign": "start",
+   "fontFamily": "Jakarta, system-ui, sans-serif",
+   "fontSize": "13px",
+   "lineHeight": "19.5px",
+   "letterSpacing": "-0.252px",
+   "fontWeight": "650",
+   "fontStyle": "normal",
+   "whiteSpace": "normal",
+   "textTransform": "none",
+   "textOverflow": "clip",
+   "objectFit": "fill",
+   "transform": "matrix(1, 0, 0, 1, -19, 20)",
+   "transformOrigin": "19px 13px",
+   "minWidth": "0px",
+   "minHeight": "0px",
+   "maxWidth": "90%",
+   "maxHeight": "none",
+   "textDecorationLine": "none",
+   "appearance": "none",
+   "backdropFilter": "none"
+  }
+ ]
+}

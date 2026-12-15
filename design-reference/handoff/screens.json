@@ -1,0 +1,8465 @@
+[
+  {
+    "id": "shared-intro",
+    "role": "shared",
+    "page": "intro",
+    "title": "Your exams,\nanywhere.",
+    "controls": [
+      {
+        "label": "Online exams",
+        "action": "slide:0",
+        "type": "button"
+      },
+      {
+        "label": "Exam tools",
+        "action": "slide:1",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "slide:2",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "slide:3",
+        "type": "button"
+      },
+      {
+        "label": "School cloud",
+        "action": "slide:4",
+        "type": "button"
+      },
+      {
+        "label": "Your account",
+        "action": "slide:5",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Skip",
+        "action": "go:school",
+        "type": "button"
+      },
+      {
+        "label": "Continue",
+        "action": "advance",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-intro.png"
+  },
+  {
+    "id": "shared-intro.1",
+    "role": "shared",
+    "page": "intro",
+    "title": "Read at\nyour pace.",
+    "controls": [
+      {
+        "label": "Online exams",
+        "action": "slide:0",
+        "type": "button"
+      },
+      {
+        "label": "Exam tools",
+        "action": "slide:1",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "slide:2",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "slide:3",
+        "type": "button"
+      },
+      {
+        "label": "School cloud",
+        "action": "slide:4",
+        "type": "button"
+      },
+      {
+        "label": "Your account",
+        "action": "slide:5",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Skip",
+        "action": "go:school",
+        "type": "button"
+      },
+      {
+        "label": "Continue",
+        "action": "advance",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-intro.1.png"
+  },
+  {
+    "id": "shared-intro.2",
+    "role": "shared",
+    "page": "intro",
+    "title": "See your\nprogress.",
+    "controls": [
+      {
+        "label": "Online exams",
+        "action": "slide:0",
+        "type": "button"
+      },
+      {
+        "label": "Exam tools",
+        "action": "slide:1",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "slide:2",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "slide:3",
+        "type": "button"
+      },
+      {
+        "label": "School cloud",
+        "action": "slide:4",
+        "type": "button"
+      },
+      {
+        "label": "Your account",
+        "action": "slide:5",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Skip",
+        "action": "go:school",
+        "type": "button"
+      },
+      {
+        "label": "Continue",
+        "action": "advance",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-intro.2.png"
+  },
+  {
+    "id": "shared-intro.3",
+    "role": "shared",
+    "page": "intro",
+    "title": "Plan with\nCopilot.",
+    "controls": [
+      {
+        "label": "Online exams",
+        "action": "slide:0",
+        "type": "button"
+      },
+      {
+        "label": "Exam tools",
+        "action": "slide:1",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "slide:2",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "slide:3",
+        "type": "button"
+      },
+      {
+        "label": "School cloud",
+        "action": "slide:4",
+        "type": "button"
+      },
+      {
+        "label": "Your account",
+        "action": "slide:5",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Skip",
+        "action": "go:school",
+        "type": "button"
+      },
+      {
+        "label": "Continue",
+        "action": "advance",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-intro.3.png"
+  },
+  {
+    "id": "shared-intro.4",
+    "role": "shared",
+    "page": "intro",
+    "title": "Keep work\nin sync.",
+    "controls": [
+      {
+        "label": "Online exams",
+        "action": "slide:0",
+        "type": "button"
+      },
+      {
+        "label": "Exam tools",
+        "action": "slide:1",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "slide:2",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "slide:3",
+        "type": "button"
+      },
+      {
+        "label": "School cloud",
+        "action": "slide:4",
+        "type": "button"
+      },
+      {
+        "label": "Your account",
+        "action": "slide:5",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Skip",
+        "action": "go:school",
+        "type": "button"
+      },
+      {
+        "label": "Continue",
+        "action": "advance",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-intro.4.png"
+  },
+  {
+    "id": "shared-intro.5",
+    "role": "shared",
+    "page": "intro",
+    "title": "One school.\nOne login.",
+    "controls": [
+      {
+        "label": "Online exams",
+        "action": "slide:0",
+        "type": "button"
+      },
+      {
+        "label": "Exam tools",
+        "action": "slide:1",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "slide:2",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "slide:3",
+        "type": "button"
+      },
+      {
+        "label": "School cloud",
+        "action": "slide:4",
+        "type": "button"
+      },
+      {
+        "label": "Your account",
+        "action": "slide:5",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Skip",
+        "action": "go:school",
+        "type": "button"
+      },
+      {
+        "label": "Find my school",
+        "action": "advance",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-intro.5.png"
+  },
+  {
+    "id": "shared-school",
+    "role": "shared",
+    "page": "school",
+    "title": "Find your school.",
+    "controls": [
+      {
+        "label": "Help",
+        "action": "sheet:id",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "School ID",
+        "field": "code",
+        "type": "text"
+      },
+      {
+        "label": "Continue",
+        "action": "lookup",
+        "type": "button"
+      },
+      {
+        "label": "Where do I find my ID?",
+        "action": "sheet:id",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-school.png"
+  },
+  {
+    "id": "shared-school.help",
+    "role": "shared",
+    "page": "school",
+    "title": "Your School ID",
+    "layer": "id",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Got it",
+        "action": "close",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-school.help.png"
+  },
+  {
+    "id": "shared-school.invalid",
+    "role": "shared",
+    "page": "school",
+    "title": "School not found",
+    "layer": "invalid",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Try again",
+        "action": "close",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-school.invalid.png"
+  },
+  {
+    "id": "shared-login",
+    "role": "shared",
+    "page": "login",
+    "title": "Welcome back.",
+    "controls": [
+      {
+        "label": "Change school",
+        "action": "changeSchool",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Username",
+        "field": "username",
+        "type": "text"
+      },
+      {
+        "label": "Forgot password?",
+        "action": "loginHelp",
+        "type": "button"
+      },
+      {
+        "label": "Password",
+        "field": "pwd",
+        "type": "password"
+      },
+      {
+        "label": "Show password",
+        "action": "reveal",
+        "type": "button"
+      },
+      {
+        "label": "Sign in",
+        "action": "signin",
+        "type": "button"
+      },
+      {
+        "label": "Register as a student",
+        "action": "go:register",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-login.png"
+  },
+  {
+    "id": "shared-login.error",
+    "role": "shared",
+    "page": "login",
+    "title": "Welcome back.",
+    "controls": [
+      {
+        "label": "Change school",
+        "action": "changeSchool",
+        "type": "button"
+      },
+      {
+        "label": "Change appearance",
+        "action": "theme",
+        "type": "button"
+      },
+      {
+        "label": "Username",
+        "field": "username",
+        "type": "text"
+      },
+      {
+        "label": "Forgot password?",
+        "action": "loginHelp",
+        "type": "button"
+      },
+      {
+        "label": "Password",
+        "field": "pwd",
+        "type": "password"
+      },
+      {
+        "label": "Show password",
+        "action": "reveal",
+        "type": "button"
+      },
+      {
+        "label": "Try again",
+        "action": "signin",
+        "type": "button"
+      },
+      {
+        "label": "Register as a student",
+        "action": "go:register",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-login.error.png"
+  },
+  {
+    "id": "shared-login.help",
+    "role": "shared",
+    "page": "login",
+    "title": "Trouble signing in?",
+    "layer": "signInHelp",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Try again",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Change school",
+        "action": "changeSchool",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-login.help.png"
+  },
+  {
+    "id": "shared-register",
+    "role": "shared",
+    "page": "register",
+    "title": "Student registration",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Full name",
+        "field": "name",
+        "type": "text"
+      },
+      {
+        "label": "Username",
+        "field": "username",
+        "type": "text"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "class",
+        "type": "select-one"
+      },
+      {
+        "label": "Science\nArts\nCommercial",
+        "field": "spec",
+        "type": "select-one"
+      },
+      {
+        "label": "Password",
+        "field": "registerPw",
+        "type": "password"
+      },
+      {
+        "label": "Request approval",
+        "action": "register",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-register.png"
+  },
+  {
+    "id": "shared-pending",
+    "role": "shared",
+    "page": "pending",
+    "title": "Registration",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Back to sign in",
+        "action": "go:login",
+        "type": "button"
+      }
+    ],
+    "image": "screens/shared-pending.png"
+  },
+  {
+    "id": "student-home",
+    "role": "student",
+    "page": "home",
+    "title": "Good morning, Ada.",
+    "controls": [
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      },
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Show next exam",
+        "action": "cycle",
+        "type": "button"
+      },
+      {
+        "label": "View exam",
+        "action": "brief:0",
+        "type": "button"
+      },
+      {
+        "label": "3\nAvailable",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "3\nCompleted",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "90%\nAverage",
+        "action": "go:summary",
+        "type": "button"
+      },
+      {
+        "label": "See all",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "JAMB mock\n20 min · 12 questions",
+        "action": "brief:1",
+        "type": "button"
+      },
+      {
+        "label": "Mathematics\n10 min · 3 questions",
+        "action": "brief:2",
+        "type": "button"
+      },
+      {
+        "label": "See all",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n11 Dec · 34 of 40 correct\n85%",
+        "action": "score:0",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-home.png"
+  },
+  {
+    "id": "student-profile",
+    "role": "student",
+    "page": "profile",
+    "title": "Profile",
+    "controls": [
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Edit profile",
+        "action": "go:editMe",
+        "type": "button"
+      },
+      {
+        "label": "Edit profile",
+        "action": "go:editMe",
+        "type": "button"
+      },
+      {
+        "label": "App tour\nStudent guide · 7 steps",
+        "action": "tourOpen",
+        "type": "button"
+      },
+      {
+        "label": "Cedar Heights College\nSS 3 · Science · First term",
+        "action": "schoolCard",
+        "type": "button"
+      },
+      {
+        "label": "Academic standing\n90%",
+        "action": "go:summary",
+        "type": "button"
+      },
+      {
+        "label": "Password",
+        "action": "go:password",
+        "type": "button"
+      },
+      {
+        "label": "Dark appearance",
+        "action": "theme",
+        "type": "switch"
+      },
+      {
+        "label": "Connection & updates\nUpdate",
+        "action": "go:system",
+        "type": "button"
+      },
+      {
+        "label": "Sign out",
+        "action": "logout",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-profile.png"
+  },
+  {
+    "id": "student-editMe",
+    "role": "student",
+    "page": "editMe",
+    "title": "Edit profile",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Choose photo",
+        "action": "choosePic",
+        "type": "button"
+      },
+      {
+        "label": "Remove",
+        "action": "removePic",
+        "type": "button"
+      },
+      {
+        "label": "Display name",
+        "field": "myName",
+        "type": "text"
+      },
+      {
+        "label": "Contact email · optional",
+        "field": "contact",
+        "type": "email"
+      },
+      {
+        "label": "Show school notifications",
+        "field": "notices",
+        "type": "checkbox"
+      },
+      {
+        "label": "Save profile",
+        "action": "saveMe",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-editMe.png"
+  },
+  {
+    "id": "student-password",
+    "role": "student",
+    "page": "password",
+    "title": "Password",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Current password",
+        "field": "old",
+        "type": "password"
+      },
+      {
+        "label": "New password",
+        "field": "fresh",
+        "type": "password"
+      },
+      {
+        "label": "Confirm password",
+        "field": "repeat",
+        "type": "password"
+      },
+      {
+        "label": "Show passwords",
+        "field": "visiblePw",
+        "type": "checkbox"
+      },
+      {
+        "label": "Save changes",
+        "action": "savePW",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-password.png"
+  },
+  {
+    "id": "student-system",
+    "role": "student",
+    "page": "system",
+    "title": "Connection & updates",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Update available\nVersion 3.1 · What’s new",
+        "action": "update",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-system.png"
+  },
+  {
+    "id": "student-exams",
+    "role": "student",
+    "page": "exams",
+    "title": "My exams",
+    "controls": [
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Available",
+        "action": "tab:0",
+        "type": "button"
+      },
+      {
+        "label": "In progress",
+        "action": "tab:1",
+        "type": "button"
+      },
+      {
+        "label": "Completed",
+        "action": "tab:2",
+        "type": "button"
+      },
+      {
+        "label": "School exam\nBiology\n5 questions · 15 min",
+        "action": "brief:0",
+        "type": "button"
+      },
+      {
+        "label": "JAMB CBT\nJAMB mock\n12 questions · 20 min",
+        "action": "brief:1",
+        "type": "button"
+      },
+      {
+        "label": "School exam\nMathematics\n3 questions · 10 min",
+        "action": "brief:2",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-exams.png"
+  },
+  {
+    "id": "student-exams.active",
+    "role": "student",
+    "page": "exams",
+    "title": "My exams",
+    "controls": [
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Available",
+        "action": "tab:0",
+        "type": "button"
+      },
+      {
+        "label": "In progress",
+        "action": "tab:1",
+        "type": "button"
+      },
+      {
+        "label": "Completed",
+        "action": "tab:2",
+        "type": "button"
+      },
+      {
+        "label": "In progress\nBiology\n1/5 answered · 14:32 left",
+        "action": "brief:0",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-exams.active.png"
+  },
+  {
+    "id": "student-exams.done",
+    "role": "student",
+    "page": "exams",
+    "title": "My exams",
+    "controls": [
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Available",
+        "action": "tab:0",
+        "type": "button"
+      },
+      {
+        "label": "In progress",
+        "action": "tab:1",
+        "type": "button"
+      },
+      {
+        "label": "Completed",
+        "action": "tab:2",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n11 Dec · 34 of 40 correct\n85%",
+        "action": "score:0",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\n09 Dec · 38 of 40 correct\n95%",
+        "action": "score:1",
+        "type": "button"
+      },
+      {
+        "label": "Geography\n07 Dec · Awaiting release\nPending",
+        "action": "score:2",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-exams.done.png"
+  },
+  {
+    "id": "student-brief",
+    "role": "student",
+    "page": "brief",
+    "title": "Exam briefing",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "I’ve read the instructions.",
+        "field": "agree",
+        "type": "checkbox"
+      },
+      {
+        "label": "Start exam",
+        "action": "start",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-brief.png"
+  },
+  {
+    "id": "student-sit",
+    "role": "student",
+    "page": "sit",
+    "title": "Which structure controls what enters and leaves a cell?",
+    "controls": [
+      {
+        "label": "Leave exam",
+        "action": "sheet:leave",
+        "type": "button"
+      },
+      {
+        "label": "Submit",
+        "action": "sheet:submit",
+        "type": "button"
+      },
+      {
+        "label": "Flag",
+        "action": "flag",
+        "type": "button"
+      },
+      {
+        "label": "A\nCell wall",
+        "action": "answer:0",
+        "type": "button"
+      },
+      {
+        "label": "B\nCell membrane",
+        "action": "answer:1",
+        "type": "button"
+      },
+      {
+        "label": "C\nNucleus",
+        "action": "answer:2",
+        "type": "button"
+      },
+      {
+        "label": "D\nCytoplasm",
+        "action": "answer:3",
+        "type": "button"
+      },
+      {
+        "label": "Previous question",
+        "action": "prev",
+        "type": "button"
+      },
+      {
+        "label": "Question map",
+        "action": "sheet:map",
+        "type": "button"
+      },
+      {
+        "label": "Calculator",
+        "action": "sheet:calc",
+        "type": "button"
+      },
+      {
+        "label": "Next",
+        "action": "next",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.png"
+  },
+  {
+    "id": "student-sit.figure",
+    "role": "student",
+    "page": "sit",
+    "title": "What is the shape of the molecule shown?",
+    "controls": [
+      {
+        "label": "Leave exam",
+        "action": "sheet:leave",
+        "type": "button"
+      },
+      {
+        "label": "Submit",
+        "action": "sheet:submit",
+        "type": "button"
+      },
+      {
+        "label": "Flagged",
+        "action": "flag",
+        "type": "button"
+      },
+      {
+        "label": "Passage",
+        "action": "reader:0",
+        "type": "button"
+      },
+      {
+        "label": "Figure",
+        "action": "reader:1",
+        "type": "button"
+      },
+      {
+        "label": "Expand",
+        "action": "sheet:read",
+        "type": "button"
+      },
+      {
+        "label": "A\nSingle strand",
+        "action": "answer:0",
+        "type": "button"
+      },
+      {
+        "label": "B\nDouble helix",
+        "action": "answer:1",
+        "type": "button"
+      },
+      {
+        "label": "C\nTriple helix",
+        "action": "answer:2",
+        "type": "button"
+      },
+      {
+        "label": "D\nClosed ring",
+        "action": "answer:3",
+        "type": "button"
+      },
+      {
+        "label": "Previous question",
+        "action": "prev",
+        "type": "button"
+      },
+      {
+        "label": "Question map",
+        "action": "sheet:map",
+        "type": "button"
+      },
+      {
+        "label": "Calculator",
+        "action": "sheet:calc",
+        "type": "button"
+      },
+      {
+        "label": "Next",
+        "action": "next",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.figure.png"
+  },
+  {
+    "id": "student-sit.passage",
+    "role": "student",
+    "page": "sit",
+    "title": "Which factor did the class keep constant?",
+    "controls": [
+      {
+        "label": "Leave exam",
+        "action": "sheet:leave",
+        "type": "button"
+      },
+      {
+        "label": "Submit",
+        "action": "sheet:submit",
+        "type": "button"
+      },
+      {
+        "label": "Flag",
+        "action": "flag",
+        "type": "button"
+      },
+      {
+        "label": "Expand",
+        "action": "sheet:read",
+        "type": "button"
+      },
+      {
+        "label": "A\nLight intensity",
+        "action": "answer:0",
+        "type": "button"
+      },
+      {
+        "label": "B\nPlant height",
+        "action": "answer:1",
+        "type": "button"
+      },
+      {
+        "label": "C\nWater supply",
+        "action": "answer:2",
+        "type": "button"
+      },
+      {
+        "label": "D\nLeaf count",
+        "action": "answer:3",
+        "type": "button"
+      },
+      {
+        "label": "Previous question",
+        "action": "prev",
+        "type": "button"
+      },
+      {
+        "label": "Question map",
+        "action": "sheet:map",
+        "type": "button"
+      },
+      {
+        "label": "Calculator",
+        "action": "sheet:calc",
+        "type": "button"
+      },
+      {
+        "label": "Next",
+        "action": "next",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.passage.png"
+  },
+  {
+    "id": "student-sit.jamb",
+    "role": "student",
+    "page": "sit",
+    "title": "Choose the word closest in meaning to “concise”.",
+    "controls": [
+      {
+        "label": "Leave exam",
+        "action": "sheet:leave",
+        "type": "button"
+      },
+      {
+        "label": "Submit",
+        "action": "sheet:submit",
+        "type": "button"
+      },
+      {
+        "label": "English, 1 of 3 answered",
+        "action": "subject:0",
+        "type": "button"
+      },
+      {
+        "label": "Biology, 0 of 3 answered",
+        "action": "subject:1",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry, 0 of 3 answered",
+        "action": "subject:2",
+        "type": "button"
+      },
+      {
+        "label": "Physics, 0 of 3 answered",
+        "action": "subject:3",
+        "type": "button"
+      },
+      {
+        "label": "Flag",
+        "action": "flag",
+        "type": "button"
+      },
+      {
+        "label": "A\nBrief",
+        "action": "answer:0",
+        "type": "button"
+      },
+      {
+        "label": "B\nDifficult",
+        "action": "answer:1",
+        "type": "button"
+      },
+      {
+        "label": "C\nComplex",
+        "action": "answer:2",
+        "type": "button"
+      },
+      {
+        "label": "D\nVague",
+        "action": "answer:3",
+        "type": "button"
+      },
+      {
+        "label": "Previous question",
+        "action": "prev",
+        "type": "button"
+      },
+      {
+        "label": "Question map",
+        "action": "sheet:map",
+        "type": "button"
+      },
+      {
+        "label": "Calculator",
+        "action": "sheet:calc",
+        "type": "button"
+      },
+      {
+        "label": "Next",
+        "action": "next",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.jamb.png"
+  },
+  {
+    "id": "student-sit.paused",
+    "role": "student",
+    "page": "sit",
+    "title": "Biology",
+    "controls": [
+      {
+        "label": "Return home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Request to resume",
+        "action": "requestResume",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.paused.png"
+  },
+  {
+    "id": "student-sit.map",
+    "role": "student",
+    "page": "sit",
+    "title": "Question map",
+    "layer": "map",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "All 5",
+        "action": "mapFilter:0",
+        "type": "button"
+      },
+      {
+        "label": "Blank 4",
+        "action": "mapFilter:1",
+        "type": "button"
+      },
+      {
+        "label": "Flagged 1",
+        "action": "mapFilter:2",
+        "type": "button"
+      },
+      {
+        "label": "Question 1, answered",
+        "action": "jump:0",
+        "type": "button"
+      },
+      {
+        "label": "Question 2, blank",
+        "action": "jump:1",
+        "type": "button"
+      },
+      {
+        "label": "Question 3, blank, flagged",
+        "action": "jump:2",
+        "type": "button"
+      },
+      {
+        "label": "Question 4, blank",
+        "action": "jump:3",
+        "type": "button"
+      },
+      {
+        "label": "Question 5, blank",
+        "action": "jump:4",
+        "type": "button"
+      },
+      {
+        "label": "Review submission",
+        "action": "sheet:submit",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.map.png"
+  },
+  {
+    "id": "student-sit.calc",
+    "role": "student",
+    "page": "sit",
+    "title": "Calculator",
+    "layer": "calc",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Clear",
+        "action": "key:C",
+        "type": "button"
+      },
+      {
+        "label": "Change sign",
+        "action": "key:±",
+        "type": "button"
+      },
+      {
+        "label": "Percent",
+        "action": "key:%",
+        "type": "button"
+      },
+      {
+        "label": "Divide",
+        "action": "key:÷",
+        "type": "button"
+      },
+      {
+        "label": "7",
+        "action": "key:7",
+        "type": "button"
+      },
+      {
+        "label": "8",
+        "action": "key:8",
+        "type": "button"
+      },
+      {
+        "label": "9",
+        "action": "key:9",
+        "type": "button"
+      },
+      {
+        "label": "Multiply",
+        "action": "key:×",
+        "type": "button"
+      },
+      {
+        "label": "4",
+        "action": "key:4",
+        "type": "button"
+      },
+      {
+        "label": "5",
+        "action": "key:5",
+        "type": "button"
+      },
+      {
+        "label": "6",
+        "action": "key:6",
+        "type": "button"
+      },
+      {
+        "label": "Subtract",
+        "action": "key:−",
+        "type": "button"
+      },
+      {
+        "label": "1",
+        "action": "key:1",
+        "type": "button"
+      },
+      {
+        "label": "2",
+        "action": "key:2",
+        "type": "button"
+      },
+      {
+        "label": "3",
+        "action": "key:3",
+        "type": "button"
+      },
+      {
+        "label": "Add",
+        "action": "key:+",
+        "type": "button"
+      },
+      {
+        "label": "0",
+        "action": "key:0",
+        "type": "button"
+      },
+      {
+        "label": ".",
+        "action": "key:.",
+        "type": "button"
+      },
+      {
+        "label": "Backspace",
+        "action": "key:⌫",
+        "type": "button"
+      },
+      {
+        "label": "Equals",
+        "action": "key:=",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.calc.png"
+  },
+  {
+    "id": "student-sit.submit",
+    "role": "student",
+    "page": "sit",
+    "title": "Ready to submit?",
+    "layer": "submit",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "4 blank",
+        "action": "mapFilter:1",
+        "type": "button"
+      },
+      {
+        "label": "1 flagged",
+        "action": "mapFilter:2",
+        "type": "button"
+      },
+      {
+        "label": "Submit paper",
+        "action": "submit",
+        "type": "button"
+      },
+      {
+        "label": "Review questions",
+        "action": "sheet:map",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-sit.submit.png"
+  },
+  {
+    "id": "student-finished",
+    "role": "student",
+    "page": "finished",
+    "title": "Paper submitted.",
+    "controls": [
+      {
+        "label": "View result",
+        "action": "score:0",
+        "type": "button"
+      },
+      {
+        "label": "Back home",
+        "action": "nav:home",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-finished.png"
+  },
+  {
+    "id": "student-finished.timeout",
+    "role": "student",
+    "page": "finished",
+    "title": "Time’s up.",
+    "controls": [
+      {
+        "label": "View result",
+        "action": "score:0",
+        "type": "button"
+      },
+      {
+        "label": "Back home",
+        "action": "nav:home",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-finished.timeout.png"
+  },
+  {
+    "id": "student-results",
+    "role": "student",
+    "page": "results",
+    "title": "My results",
+    "controls": [
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Released\n3 of 4",
+        "action": "go:summary",
+        "type": "button"
+      },
+      {
+        "label": "Highest score\n95%",
+        "action": "score:2",
+        "type": "button"
+      },
+      {
+        "label": "Details",
+        "action": "go:summary",
+        "type": "button"
+      },
+      {
+        "label": "All results",
+        "action": "tab:0",
+        "type": "button"
+      },
+      {
+        "label": "Released",
+        "action": "tab:1",
+        "type": "button"
+      },
+      {
+        "label": "Pending",
+        "action": "tab:2",
+        "type": "button"
+      },
+      {
+        "label": "A1\nBiology\nToday · 4 of 5 correct\n80%",
+        "action": "score:0",
+        "type": "button"
+      },
+      {
+        "label": "A1\nEnglish Language\n11 Dec · 34 of 40 correct\n85%",
+        "action": "score:1",
+        "type": "button"
+      },
+      {
+        "label": "A1\nChemistry\n09 Dec · 38 of 40 correct\n95%",
+        "action": "score:2",
+        "type": "button"
+      },
+      {
+        "label": "Geography\n07 Dec · Awaiting release",
+        "action": "score:3",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "nav:exams",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "nav:results",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-results.png"
+  },
+  {
+    "id": "student-summary",
+    "role": "student",
+    "page": "summary",
+    "title": "Academic standing",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\n09 Dec · 38 of 40 correct\n95%",
+        "action": "score:2",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n11 Dec · 34 of 40 correct\n85%",
+        "action": "score:1",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nToday · 4 of 5 correct\n80%",
+        "action": "score:0",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-summary.png"
+  },
+  {
+    "id": "student-score",
+    "role": "student",
+    "page": "score",
+    "title": "Result slip",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Question 1\nWhich structure controls what enters and leaves a cell?",
+        "action": "review:0",
+        "type": "button"
+      },
+      {
+        "label": "Question 2\nWhich factor did the class keep constant?",
+        "action": "review:1",
+        "type": "button"
+      },
+      {
+        "label": "Question 3\nWhat is the shape of the molecule shown?",
+        "action": "review:2",
+        "type": "button"
+      },
+      {
+        "label": "Question 4\nWhich organelle releases energy during aerobic respiration?",
+        "action": "review:3",
+        "type": "button"
+      },
+      {
+        "label": "Question 5\nWhich tissue carries water from the roots of a plant?",
+        "action": "review:4",
+        "type": "button"
+      }
+    ],
+    "image": "screens/student-score.png"
+  },
+  {
+    "id": "teacher-home",
+    "role": "teacher",
+    "page": "home",
+    "title": "Good morning, Chidi.",
+    "controls": [
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      },
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Create exam",
+        "action": "sheet:create",
+        "type": "button"
+      },
+      {
+        "label": "3\nLive exams",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "4\nStudents",
+        "action": "nav:classes",
+        "type": "button"
+      },
+      {
+        "label": "4\nResults",
+        "action": "go:reports",
+        "type": "button"
+      },
+      {
+        "label": "Live support\n1 active session",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "See all",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Cell biology\nSS 3 · 2 questions · 10 min\nDraft",
+        "action": "paper:3",
+        "type": "button"
+      },
+      {
+        "label": "Mathematics\nSS 3 · 3 questions · 10 min\nLive",
+        "action": "paper:2",
+        "type": "button"
+      },
+      {
+        "label": "JAMB mock\nSS 3 · 12 questions · 20 min\nLive",
+        "action": "paper:1",
+        "type": "button"
+      },
+      {
+        "label": "Import",
+        "action": "go:import",
+        "type": "button"
+      },
+      {
+        "label": "Analytics",
+        "action": "go:analytics",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "Classes",
+        "action": "nav:classes",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-home.png"
+  },
+  {
+    "id": "teacher-profile",
+    "role": "teacher",
+    "page": "profile",
+    "title": "Profile",
+    "controls": [
+      {
+        "label": "Notifications",
+        "action": "sheet:alerts",
+        "type": "button"
+      },
+      {
+        "label": "Edit profile",
+        "action": "go:editMe",
+        "type": "button"
+      },
+      {
+        "label": "Edit profile",
+        "action": "go:editMe",
+        "type": "button"
+      },
+      {
+        "label": "App tour\nTeacher guide · 8 steps",
+        "action": "tourOpen",
+        "type": "button"
+      },
+      {
+        "label": "Live support\n1",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Results & grades",
+        "action": "go:reports",
+        "type": "button"
+      },
+      {
+        "label": "Class analytics",
+        "action": "go:analytics",
+        "type": "button"
+      },
+      {
+        "label": "Student progression",
+        "action": "go:progression",
+        "type": "button"
+      },
+      {
+        "label": "School tools",
+        "action": "go:workspace",
+        "type": "button"
+      },
+      {
+        "label": "Copilot memory",
+        "action": "go:memory",
+        "type": "button"
+      },
+      {
+        "label": "Password",
+        "action": "go:password",
+        "type": "button"
+      },
+      {
+        "label": "Dark appearance",
+        "action": "theme",
+        "type": "switch"
+      },
+      {
+        "label": "Connection & updates",
+        "action": "go:system",
+        "type": "button"
+      },
+      {
+        "label": "Sign out",
+        "action": "logout",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "Classes",
+        "action": "nav:classes",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-profile.png"
+  },
+  {
+    "id": "teacher-editMe",
+    "role": "teacher",
+    "page": "editMe",
+    "title": "Edit profile",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Choose photo",
+        "action": "choosePic",
+        "type": "button"
+      },
+      {
+        "label": "Remove",
+        "action": "removePic",
+        "type": "button"
+      },
+      {
+        "label": "Display name",
+        "field": "myName",
+        "type": "text"
+      },
+      {
+        "label": "Contact email · optional",
+        "field": "contact",
+        "type": "email"
+      },
+      {
+        "label": "Show school notifications",
+        "field": "notices",
+        "type": "checkbox"
+      },
+      {
+        "label": "Save profile",
+        "action": "saveMe",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-editMe.png"
+  },
+  {
+    "id": "teacher-password",
+    "role": "teacher",
+    "page": "password",
+    "title": "Password",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Current password",
+        "field": "old",
+        "type": "password"
+      },
+      {
+        "label": "New password",
+        "field": "fresh",
+        "type": "password"
+      },
+      {
+        "label": "Confirm password",
+        "field": "repeat",
+        "type": "password"
+      },
+      {
+        "label": "Show passwords",
+        "field": "visiblePw",
+        "type": "checkbox"
+      },
+      {
+        "label": "Save changes",
+        "action": "savePW",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-password.png"
+  },
+  {
+    "id": "teacher-system",
+    "role": "teacher",
+    "page": "system",
+    "title": "Connection & updates",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Update available\nVersion 3.1 · What’s new",
+        "action": "update",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-system.png"
+  },
+  {
+    "id": "teacher-papers",
+    "role": "teacher",
+    "page": "papers",
+    "title": "Papers",
+    "controls": [
+      {
+        "label": "Create exam",
+        "action": "sheet:create",
+        "type": "button"
+      },
+      {
+        "label": "All papers",
+        "action": "tab:0",
+        "type": "button"
+      },
+      {
+        "label": "Live",
+        "action": "tab:1",
+        "type": "button"
+      },
+      {
+        "label": "Inactive",
+        "action": "tab:2",
+        "type": "button"
+      },
+      {
+        "label": "All classes",
+        "action": "filterClasses",
+        "type": "button"
+      },
+      {
+        "label": "Change view",
+        "action": "layout",
+        "type": "button"
+      },
+      {
+        "label": "Find an exam",
+        "action": "paperSearch",
+        "type": "button"
+      },
+      {
+        "label": "Cell biology\nSS 3 · 2 questions · 10 min\nDraft",
+        "action": "paper:3",
+        "type": "button"
+      },
+      {
+        "label": "Mathematics\nSS 3 · 3 questions · 10 min\nLive",
+        "action": "paper:2",
+        "type": "button"
+      },
+      {
+        "label": "JAMB mock\nSS 3 · 12 questions · 20 min\nLive",
+        "action": "paper:1",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nSS 3 · 5 questions · 15 min\nLive",
+        "action": "paper:0",
+        "type": "button"
+      },
+      {
+        "label": "Import questions",
+        "action": "go:import",
+        "type": "button"
+      },
+      {
+        "label": "JAMB CBT builder",
+        "action": "go:jamb",
+        "type": "button"
+      },
+      {
+        "label": "Common Entrance",
+        "action": "go:entrance",
+        "type": "button"
+      },
+      {
+        "label": "Results & grades",
+        "action": "go:reports",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "Classes",
+        "action": "nav:classes",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-papers.png"
+  },
+  {
+    "id": "teacher-papers.methods",
+    "role": "teacher",
+    "page": "papers",
+    "title": "Create an exam",
+    "layer": "create",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Blank paper\nSet your own questions",
+        "action": "go:create",
+        "type": "button"
+      },
+      {
+        "label": "Copilot\nPlan a paper together",
+        "action": "planWizard",
+        "type": "button"
+      },
+      {
+        "label": "Import\nFile or pasted text",
+        "action": "go:import",
+        "type": "button"
+      },
+      {
+        "label": "JAMB CBT\nMock or practice",
+        "action": "go:jamb",
+        "type": "button"
+      },
+      {
+        "label": "Common Entrance",
+        "action": "go:entrance",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-papers.methods.png"
+  },
+  {
+    "id": "teacher-paper",
+    "role": "teacher",
+    "page": "paper",
+    "title": "Paper details",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Paper actions",
+        "action": "morePaper",
+        "type": "button"
+      },
+      {
+        "label": "Structure",
+        "action": "go:organise",
+        "type": "button"
+      },
+      {
+        "label": "Preview",
+        "action": "go:preview",
+        "type": "button"
+      },
+      {
+        "label": "Bank",
+        "action": "go:bank",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "draftAssist",
+        "type": "button"
+      },
+      {
+        "label": "Import",
+        "action": "importHere",
+        "type": "button"
+      },
+      {
+        "label": "Settings",
+        "action": "go:paperSettings",
+        "type": "button"
+      },
+      {
+        "label": "+ Add",
+        "action": "inSection:0",
+        "type": "button"
+      },
+      {
+        "label": "01\nWhich factor did the class keep constant?\nMedium · Passage",
+        "action": "editQ:0",
+        "type": "button"
+      },
+      {
+        "label": "02\nWhat is the shape of the molecule shown?\nMedium · Image · Passage",
+        "action": "editQ:1",
+        "type": "button"
+      },
+      {
+        "label": "Question",
+        "action": "addQ",
+        "type": "button"
+      },
+      {
+        "label": "Start exam",
+        "action": "startPrompt",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-paper.png"
+  },
+  {
+    "id": "teacher-paperSettings",
+    "role": "teacher",
+    "page": "paperSettings",
+    "title": "Exam settings",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Exam title",
+        "field": "name",
+        "type": "text"
+      },
+      {
+        "label": "Biology\nEnglish Language\nPhysics\nChemistry\nMathematics",
+        "field": "subject",
+        "type": "select-one"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "class",
+        "type": "select-one"
+      },
+      {
+        "label": "General\nScience\nArts\nCommercial",
+        "field": "examTrack",
+        "type": "select-one"
+      },
+      {
+        "label": "Minutes",
+        "field": "minutes",
+        "type": "number"
+      },
+      {
+        "label": "None\nSimple\nScientific",
+        "field": "calcType",
+        "type": "select-one"
+      },
+      {
+        "label": "Hold for review\nRelease after submission",
+        "field": "release",
+        "type": "select-one"
+      },
+      {
+        "label": "5",
+        "field": "warningLimit",
+        "type": "number"
+      },
+      {
+        "label": "Save changes",
+        "action": "saveExam",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-paperSettings.png"
+  },
+  {
+    "id": "teacher-create",
+    "role": "teacher",
+    "page": "create",
+    "title": "New exam",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Exam title",
+        "field": "name",
+        "type": "text"
+      },
+      {
+        "label": "Biology\nEnglish Language\nPhysics\nChemistry\nMathematics",
+        "field": "subject",
+        "type": "select-one"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "class",
+        "type": "select-one"
+      },
+      {
+        "label": "General\nScience\nArts\nCommercial",
+        "field": "examTrack",
+        "type": "select-one"
+      },
+      {
+        "label": "Minutes",
+        "field": "minutes",
+        "type": "number"
+      },
+      {
+        "label": "None\nSimple\nScientific",
+        "field": "calcType",
+        "type": "select-one"
+      },
+      {
+        "label": "Hold for review\nRelease after submission",
+        "field": "release",
+        "type": "select-one"
+      },
+      {
+        "label": "5",
+        "field": "warningLimit",
+        "type": "number"
+      },
+      {
+        "label": "Create paper",
+        "action": "saveExam",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-create.png"
+  },
+  {
+    "id": "teacher-organise",
+    "role": "teacher",
+    "page": "organise",
+    "title": "Structure",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Biology Questions\n2 questions · Show all · Shuffle",
+        "action": "part:0",
+        "type": "button"
+      },
+      {
+        "label": "Add group",
+        "action": "newGroup:0",
+        "type": "button"
+      },
+      {
+        "label": "Question",
+        "action": "inSection:0",
+        "type": "button"
+      },
+      {
+        "label": "New section",
+        "action": "part:-1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-organise.png"
+  },
+  {
+    "id": "teacher-organise.section",
+    "role": "teacher",
+    "page": "organise",
+    "title": "New section",
+    "layer": "part",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Name",
+        "field": "partName",
+        "type": "text"
+      },
+      {
+        "label": "Questions per student · 0 for all",
+        "field": "limit",
+        "type": "number"
+      },
+      {
+        "label": "Shuffle question order",
+        "field": "random",
+        "type": "checkbox"
+      },
+      {
+        "label": "Include in exam",
+        "field": "enabled",
+        "type": "checkbox"
+      },
+      {
+        "label": "Automatic\nCustom\nOff",
+        "field": "balance",
+        "type": "select-one"
+      },
+      {
+        "label": "Save section",
+        "action": "savePart:-1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-organise.section.png"
+  },
+  {
+    "id": "teacher-organise.group",
+    "role": "teacher",
+    "page": "organise",
+    "title": "New group",
+    "layer": "bundle",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Group name",
+        "field": "groupName",
+        "type": "text"
+      },
+      {
+        "label": "Normal\nComprehension\nSequential",
+        "field": "groupType",
+        "type": "select-one"
+      },
+      {
+        "label": "Instructions",
+        "field": "groupRules",
+        "type": "text"
+      },
+      {
+        "label": "Enter shared material…",
+        "field": "edit-groupBody",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Enter shared material…",
+        "action": "fxOpen:groupBody",
+        "type": "button"
+      },
+      {
+        "label": "Attach image",
+        "action": "addGroupPic",
+        "type": "button"
+      },
+      {
+        "label": "Save group",
+        "action": "saveBundle:-1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-organise.group.png"
+  },
+  {
+    "id": "teacher-compose",
+    "role": "teacher",
+    "page": "compose",
+    "title": "New question",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Biology Questions",
+        "field": "sectionPick",
+        "type": "select-one"
+      },
+      {
+        "label": "No group",
+        "field": "groupPick",
+        "type": "select-one"
+      },
+      {
+        "label": "Question",
+        "field": "edit-question",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert notation",
+        "action": "formula",
+        "type": "button"
+      },
+      {
+        "label": "Passage",
+        "action": "passageOpen",
+        "type": "button"
+      },
+      {
+        "label": "Image",
+        "action": "figurePick",
+        "type": "button"
+      },
+      {
+        "label": "Easy\nMedium\nHard",
+        "field": "level",
+        "type": "select-one"
+      },
+      {
+        "label": "Always include this question",
+        "field": "mandatory",
+        "type": "checkbox"
+      },
+      {
+        "label": "Mark A correct",
+        "action": "correct:0",
+        "type": "button"
+      },
+      {
+        "label": "Option A",
+        "field": "edit-opt0",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option A",
+        "action": "fxOpen:opt0",
+        "type": "button"
+      },
+      {
+        "label": "Mark B correct",
+        "action": "correct:1",
+        "type": "button"
+      },
+      {
+        "label": "Option B",
+        "field": "edit-opt1",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option B",
+        "action": "fxOpen:opt1",
+        "type": "button"
+      },
+      {
+        "label": "Mark C correct",
+        "action": "correct:2",
+        "type": "button"
+      },
+      {
+        "label": "Option C",
+        "field": "edit-opt2",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option C",
+        "action": "fxOpen:opt2",
+        "type": "button"
+      },
+      {
+        "label": "Mark D correct",
+        "action": "correct:3",
+        "type": "button"
+      },
+      {
+        "label": "Option D",
+        "field": "edit-opt3",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option D",
+        "action": "fxOpen:opt3",
+        "type": "button"
+      },
+      {
+        "label": "Explanation",
+        "field": "edit-why",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Explanation",
+        "action": "fxOpen:why",
+        "type": "button"
+      },
+      {
+        "label": "Save & next",
+        "action": "saveNext",
+        "type": "button"
+      },
+      {
+        "label": "Preview question",
+        "action": "inspectQ",
+        "type": "button"
+      },
+      {
+        "label": "Save",
+        "action": "saveQ",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-compose.png"
+  },
+  {
+    "id": "teacher-compose.math",
+    "role": "teacher",
+    "page": "compose",
+    "title": "Formula builder",
+    "layer": "formula",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "fxClose",
+        "type": "button"
+      },
+      {
+        "label": "Fraction",
+        "action": "fxSwitch:0",
+        "type": "button"
+      },
+      {
+        "label": "Mixed number",
+        "action": "fxSwitch:1",
+        "type": "button"
+      },
+      {
+        "label": "Root",
+        "action": "fxSwitch:2",
+        "type": "button"
+      },
+      {
+        "label": "Power",
+        "action": "fxSwitch:3",
+        "type": "button"
+      },
+      {
+        "label": "Subscript",
+        "action": "fxSwitch:4",
+        "type": "button"
+      },
+      {
+        "label": "Sum",
+        "action": "fxSwitch:5",
+        "type": "button"
+      },
+      {
+        "label": "Integral",
+        "action": "fxSwitch:6",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry",
+        "action": "fxSwitch:7",
+        "type": "button"
+      },
+      {
+        "label": "Numerator",
+        "field": "fx0",
+        "type": "text"
+      },
+      {
+        "label": "Denominator",
+        "field": "fx1",
+        "type": "text"
+      },
+      {
+        "label": "Insert formula",
+        "action": "insertFormula",
+        "type": "button"
+      },
+      {
+        "label": "B",
+        "action": "styleText:0",
+        "type": "button"
+      },
+      {
+        "label": "I",
+        "action": "styleText:1",
+        "type": "button"
+      },
+      {
+        "label": "U",
+        "action": "styleText:2",
+        "type": "button"
+      },
+      {
+        "label": "π",
+        "action": "putSymbol:0",
+        "type": "button"
+      },
+      {
+        "label": "θ",
+        "action": "putSymbol:1",
+        "type": "button"
+      },
+      {
+        "label": "Δ",
+        "action": "putSymbol:2",
+        "type": "button"
+      },
+      {
+        "label": "α",
+        "action": "putSymbol:3",
+        "type": "button"
+      },
+      {
+        "label": "β",
+        "action": "putSymbol:4",
+        "type": "button"
+      },
+      {
+        "label": "γ",
+        "action": "putSymbol:5",
+        "type": "button"
+      },
+      {
+        "label": "Ω",
+        "action": "putSymbol:6",
+        "type": "button"
+      },
+      {
+        "label": "µ",
+        "action": "putSymbol:7",
+        "type": "button"
+      },
+      {
+        "label": "≥",
+        "action": "putSymbol:8",
+        "type": "button"
+      },
+      {
+        "label": "≤",
+        "action": "putSymbol:9",
+        "type": "button"
+      },
+      {
+        "label": "≠",
+        "action": "putSymbol:10",
+        "type": "button"
+      },
+      {
+        "label": "±",
+        "action": "putSymbol:11",
+        "type": "button"
+      },
+      {
+        "label": "×",
+        "action": "putSymbol:12",
+        "type": "button"
+      },
+      {
+        "label": "÷",
+        "action": "putSymbol:13",
+        "type": "button"
+      },
+      {
+        "label": "∞",
+        "action": "putSymbol:14",
+        "type": "button"
+      },
+      {
+        "label": "°",
+        "action": "putSymbol:15",
+        "type": "button"
+      },
+      {
+        "label": "→",
+        "action": "putSymbol:16",
+        "type": "button"
+      },
+      {
+        "label": "∴",
+        "action": "putSymbol:17",
+        "type": "button"
+      },
+      {
+        "label": "∠",
+        "action": "putSymbol:18",
+        "type": "button"
+      },
+      {
+        "label": "≈",
+        "action": "putSymbol:19",
+        "type": "button"
+      },
+      {
+        "label": "∈",
+        "action": "putSymbol:20",
+        "type": "button"
+      },
+      {
+        "label": "∩",
+        "action": "putSymbol:21",
+        "type": "button"
+      },
+      {
+        "label": "∪",
+        "action": "putSymbol:22",
+        "type": "button"
+      },
+      {
+        "label": "∑",
+        "action": "putSymbol:23",
+        "type": "button"
+      },
+      {
+        "label": "√",
+        "action": "putSymbol:24",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-compose.math.png"
+  },
+  {
+    "id": "teacher-bank",
+    "role": "teacher",
+    "page": "bank",
+    "title": "Question bank",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Biology Questions",
+        "field": "bankPart",
+        "type": "select-one"
+      },
+      {
+        "label": "Which structure controls what enters and leaves a cell?",
+        "field": "bankQ0",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which factor did the class keep constant?",
+        "field": "bankQ1",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the shape of the molecule shown?",
+        "field": "bankQ2",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which organelle releases energy during aerobic respiration?",
+        "field": "bankQ3",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which tissue carries water from the roots of a plant?",
+        "field": "bankQ4",
+        "type": "checkbox"
+      },
+      {
+        "label": "If 3x + 2 = 17, find x.",
+        "field": "bankQ5",
+        "type": "checkbox"
+      },
+      {
+        "label": "Find the mean of 6, 7, 8 and 11.",
+        "field": "bankQ6",
+        "type": "checkbox"
+      },
+      {
+        "label": "Evaluate 5² − 3².",
+        "field": "bankQ7",
+        "type": "checkbox"
+      },
+      {
+        "label": "Choose the word closest in meaning to “concise”.",
+        "field": "bankQ8",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which word is the opposite of “scarce”?",
+        "field": "bankQ9",
+        "type": "checkbox"
+      },
+      {
+        "label": "Choose the correct word. The books ___ on the shelf.",
+        "field": "bankQ10",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the chemical symbol for sodium?",
+        "field": "bankQ11",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which element has atomic number 6?",
+        "field": "bankQ12",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the pH of pure water at 25 °C?",
+        "field": "bankQ13",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the SI unit of force?",
+        "field": "bankQ14",
+        "type": "checkbox"
+      },
+      {
+        "label": "A cyclist travels 100 m in 20 s. What is the average speed?",
+        "field": "bankQ15",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which quantity is measured in joules?",
+        "field": "bankQ16",
+        "type": "checkbox"
+      },
+      {
+        "label": "Add selected",
+        "action": "copyQuestions",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-bank.png"
+  },
+  {
+    "id": "teacher-preview",
+    "role": "teacher",
+    "page": "preview",
+    "title": "Answer key",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Next",
+        "action": "nextPreview",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-preview.png"
+  },
+  {
+    "id": "teacher-jamb",
+    "role": "teacher",
+    "page": "jamb",
+    "title": "JAMB CBT",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Paper title",
+        "field": "jambName",
+        "type": "text"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "class",
+        "type": "select-one"
+      },
+      {
+        "label": "Minutes",
+        "field": "jambDur",
+        "type": "number"
+      },
+      {
+        "label": "Custom practice\nFull mock · 180 questions\nSubject practice\nTopic drill",
+        "field": "jambMode",
+        "type": "select-one"
+      },
+      {
+        "label": "Load bank",
+        "action": "jambFilePick",
+        "type": "button"
+      },
+      {
+        "label": "English · 3 questions",
+        "field": "examSub0",
+        "type": "checkbox"
+      },
+      {
+        "label": "Biology · 3 questions",
+        "field": "examSub1",
+        "type": "checkbox"
+      },
+      {
+        "label": "Chemistry · 3 questions",
+        "field": "examSub2",
+        "type": "checkbox"
+      },
+      {
+        "label": "Physics · 3 questions",
+        "field": "examSub3",
+        "type": "checkbox"
+      },
+      {
+        "label": "All topics\nVocabulary\nGrammar\nPlant growth\nGenetics\nPlants\nElements\nAcids and bases\nForces\nMoti",
+        "field": "topicSelect",
+        "type": "select-one"
+      },
+      {
+        "label": "All years",
+        "field": "yearSelect",
+        "type": "select-one"
+      },
+      {
+        "label": "Any novel",
+        "field": "novelSelect",
+        "type": "select-one"
+      },
+      {
+        "label": "Limit per subject · 0 for all",
+        "field": "jLimit",
+        "type": "number"
+      },
+      {
+        "label": "Shuffle for each student\nSame paper for class",
+        "field": "jRandom",
+        "type": "select-one"
+      },
+      {
+        "label": "Balance difficulty · 30 / 50 / 20",
+        "field": "jBalance",
+        "type": "checkbox"
+      },
+      {
+        "label": "Show results immediately",
+        "field": "jRelease",
+        "type": "checkbox"
+      },
+      {
+        "label": "Create draft",
+        "action": "buildJamb",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-jamb.png"
+  },
+  {
+    "id": "teacher-import",
+    "role": "teacher",
+    "page": "import",
+    "title": "Import",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Paper title",
+        "field": "importTitle",
+        "type": "text"
+      },
+      {
+        "label": "Biology\nEnglish Language\nPhysics\nChemistry\nMathematics",
+        "field": "subject",
+        "type": "select-one"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "class",
+        "type": "select-one"
+      },
+      {
+        "label": "Choose a file\nCSV, JSON, TXT, DOCX or PDF · 8 MB",
+        "action": "browseFile",
+        "type": "button"
+      },
+      {
+        "label": "CSV template",
+        "action": "template",
+        "type": "button"
+      },
+      {
+        "label": "1. Question\nA. First choice\nB. Second choice…\nAnswer: B",
+        "field": "paste",
+        "type": "textarea"
+      },
+      {
+        "label": "Review import",
+        "action": "readImport",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-import.png"
+  },
+  {
+    "id": "teacher-live",
+    "role": "teacher",
+    "page": "live",
+    "title": "Live support",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Refresh",
+        "action": "refreshLive",
+        "type": "button"
+      },
+      {
+        "label": "Pause all",
+        "action": "pauseAll",
+        "type": "button"
+      },
+      {
+        "label": "All",
+        "action": "monitor:0",
+        "type": "button"
+      },
+      {
+        "label": "Paused",
+        "action": "monitor:1",
+        "type": "button"
+      },
+      {
+        "label": "Requests",
+        "action": "monitor:2",
+        "type": "button"
+      },
+      {
+        "label": "Offline",
+        "action": "monitor:3",
+        "type": "button"
+      },
+      {
+        "label": "DJ\nDavid John\nBiology · 3 answered\nLive",
+        "action": "session:active",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nToday · 4 of 5 correct\n80%",
+        "action": "report:0",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n11 Dec · 34 of 40 correct\n85%",
+        "action": "report:1",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\n09 Dec · 38 of 40 correct\n95%",
+        "action": "report:2",
+        "type": "button"
+      },
+      {
+        "label": "Force submit all",
+        "action": "forceAll",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-live.png"
+  },
+  {
+    "id": "teacher-live.session",
+    "role": "teacher",
+    "page": "live",
+    "title": "David John",
+    "layer": "controls",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Pause student",
+        "action": "toggleAttempt",
+        "type": "button"
+      },
+      {
+        "label": "-5 min",
+        "action": "minutes:-5",
+        "type": "button"
+      },
+      {
+        "label": "+5 min",
+        "action": "minutes:5",
+        "type": "button"
+      },
+      {
+        "label": "+10 min",
+        "action": "minutes:10",
+        "type": "button"
+      },
+      {
+        "label": "Custom minutes",
+        "field": "minsChange",
+        "type": "number"
+      },
+      {
+        "label": "Subtract",
+        "action": "adjust:-1",
+        "type": "button"
+      },
+      {
+        "label": "Add",
+        "action": "adjust:1",
+        "type": "button"
+      },
+      {
+        "label": "Reset warnings\n0 warnings",
+        "action": "resetWarnings",
+        "type": "button"
+      },
+      {
+        "label": "Force submit",
+        "action": "forceOne",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-live.session.png"
+  },
+  {
+    "id": "teacher-classes",
+    "role": "teacher",
+    "page": "classes",
+    "title": "Classes",
+    "controls": [
+      {
+        "label": "Add student",
+        "action": "addPerson",
+        "type": "button"
+      },
+      {
+        "label": "SS 3",
+        "action": "classroom:0",
+        "type": "button"
+      },
+      {
+        "label": "SS 2",
+        "action": "classroom:1",
+        "type": "button"
+      },
+      {
+        "label": "SS 1",
+        "action": "classroom:2",
+        "type": "button"
+      },
+      {
+        "label": "JSS 3",
+        "action": "classroom:3",
+        "type": "button"
+      },
+      {
+        "label": "Analytics",
+        "action": "go:analytics",
+        "type": "button"
+      },
+      {
+        "label": "Progression",
+        "action": "go:progression",
+        "type": "button"
+      },
+      {
+        "label": "All ⌄",
+        "action": "pupilTrack",
+        "type": "button"
+      },
+      {
+        "label": "Search students",
+        "field": "pupilFind",
+        "type": "search"
+      },
+      {
+        "label": "AO\nAda Okafor\nScience",
+        "action": "person:Ada%20Okafor",
+        "type": "button"
+      },
+      {
+        "label": "DJ\nDavid John\nGeneral",
+        "action": "person:David%20John",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "Classes",
+        "action": "nav:classes",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-classes.png"
+  },
+  {
+    "id": "teacher-person",
+    "role": "teacher",
+    "page": "person",
+    "title": "Student profile",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nToday · 4 of 5 correct\n80%",
+        "action": "report:0",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n11 Dec · 34 of 40 correct\n85%",
+        "action": "report:1",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\n09 Dec · 38 of 40 correct\n95%",
+        "action": "report:2",
+        "type": "button"
+      },
+      {
+        "label": "Geography\n07 Dec · Awaiting release\nPending",
+        "action": "report:3",
+        "type": "button"
+      },
+      {
+        "label": "Class progression",
+        "action": "progressOne",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-person.png"
+  },
+  {
+    "id": "teacher-addPerson",
+    "role": "teacher",
+    "page": "addPerson",
+    "title": "Add student",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Add portrait",
+        "action": "studentPhoto",
+        "type": "button"
+      },
+      {
+        "label": "Full name",
+        "field": "name",
+        "type": "text"
+      },
+      {
+        "label": "Username",
+        "field": "username",
+        "type": "text"
+      },
+      {
+        "label": "Temporary password",
+        "field": "tempPw",
+        "type": "password"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "class",
+        "type": "select-one"
+      },
+      {
+        "label": "General\nScience\nArts\nCommercial",
+        "field": "track",
+        "type": "select-one"
+      },
+      {
+        "label": "Email · Optional",
+        "field": "studentMail",
+        "type": "email"
+      },
+      {
+        "label": "Register student",
+        "action": "savePerson",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-addPerson.png"
+  },
+  {
+    "id": "teacher-progression",
+    "role": "teacher",
+    "page": "progression",
+    "title": "Progression",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Promote\nRetain\nGraduate",
+        "field": "progressType",
+        "type": "select-one"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "dest",
+        "type": "select-one"
+      },
+      {
+        "label": "Next session",
+        "field": "sessionYear",
+        "type": "text"
+      },
+      {
+        "label": "Select all",
+        "action": "allStudents",
+        "type": "button"
+      },
+      {
+        "label": "Ada Okafor",
+        "field": "move0",
+        "type": "checkbox"
+      },
+      {
+        "label": "David John",
+        "field": "move1",
+        "type": "checkbox"
+      },
+      {
+        "label": "Review changes",
+        "action": "reviewMoves",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-progression.png"
+  },
+  {
+    "id": "teacher-reports",
+    "role": "teacher",
+    "page": "reports",
+    "title": "Results & grades",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "All",
+        "action": "tab:0",
+        "type": "button"
+      },
+      {
+        "label": "Released",
+        "action": "tab:1",
+        "type": "button"
+      },
+      {
+        "label": "Pending",
+        "action": "tab:2",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nToday · 4 of 5 correct\n80%",
+        "action": "report:0",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n11 Dec · 34 of 40 correct\n85%",
+        "action": "report:1",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\n09 Dec · 38 of 40 correct\n95%",
+        "action": "report:2",
+        "type": "button"
+      },
+      {
+        "label": "Geography\n07 Dec · Awaiting release\nPending",
+        "action": "report:3",
+        "type": "button"
+      },
+      {
+        "label": "Export CSV",
+        "action": "csvLedger",
+        "type": "button"
+      },
+      {
+        "label": "Print",
+        "action": "printLedger",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-reports.png"
+  },
+  {
+    "id": "teacher-report",
+    "role": "teacher",
+    "page": "report",
+    "title": "Student result",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Question 1\nWhich structure controls what enters and leaves a cell?",
+        "action": "review:0",
+        "type": "button"
+      },
+      {
+        "label": "Question 2\nWhich factor did the class keep constant?",
+        "action": "review:1",
+        "type": "button"
+      },
+      {
+        "label": "Question 3\nWhat is the shape of the molecule shown?",
+        "action": "review:2",
+        "type": "button"
+      },
+      {
+        "label": "Question 4\nWhich organelle releases energy during aerobic respiration?",
+        "action": "review:3",
+        "type": "button"
+      },
+      {
+        "label": "Question 5\nWhich tissue carries water from the roots of a plant?",
+        "action": "review:4",
+        "type": "button"
+      },
+      {
+        "label": "Hide result",
+        "action": "sheet:release",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-report.png"
+  },
+  {
+    "id": "teacher-analytics",
+    "role": "teacher",
+    "page": "analytics",
+    "title": "Class analytics",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Biology\n5 questions",
+        "action": "examStats:0",
+        "type": "button"
+      },
+      {
+        "label": "JAMB mock\n12 questions",
+        "action": "examStats:1",
+        "type": "button"
+      },
+      {
+        "label": "Mathematics\n3 questions",
+        "action": "examStats:2",
+        "type": "button"
+      },
+      {
+        "label": "Cell biology\n2 questions",
+        "action": "examStats:3",
+        "type": "button"
+      },
+      {
+        "label": "AO\nAda Okafor\nScience",
+        "action": "person:Ada%20Okafor",
+        "type": "button"
+      },
+      {
+        "label": "DJ\nDavid John\nGeneral",
+        "action": "person:David%20John",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-analytics.png"
+  },
+  {
+    "id": "teacher-workspace",
+    "role": "teacher",
+    "page": "workspace",
+    "title": "School tools",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Create a paper",
+        "action": "go:create",
+        "type": "button"
+      },
+      {
+        "label": "Import questions",
+        "action": "go:import",
+        "type": "button"
+      },
+      {
+        "label": "JAMB builder",
+        "action": "go:jamb",
+        "type": "button"
+      },
+      {
+        "label": "Common Entrance",
+        "action": "go:entrance",
+        "type": "button"
+      },
+      {
+        "label": "Monitor attempts",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Grade release",
+        "action": "go:reports",
+        "type": "button"
+      },
+      {
+        "label": "Performance & usage",
+        "action": "go:analytics",
+        "type": "button"
+      },
+      {
+        "label": "School directory",
+        "action": "nav:classes",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-workspace.png"
+  },
+  {
+    "id": "teacher-entrance",
+    "role": "teacher",
+    "page": "entrance",
+    "title": "Common Entrance",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Junior entrance\nJSS 1 · 4 questions · 45 min\nDraft",
+        "action": "openEntry:0",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-entrance.png"
+  },
+  {
+    "id": "teacher-entryDesk",
+    "role": "teacher",
+    "page": "entryDesk",
+    "title": "Entrance paper",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "2\nSections",
+        "action": "go:organise",
+        "type": "button"
+      },
+      {
+        "label": "4\nQuestions",
+        "action": "go:preview",
+        "type": "button"
+      },
+      {
+        "label": "4\nPer student",
+        "type": "button"
+      },
+      {
+        "label": "Preview",
+        "action": "go:preview",
+        "type": "button"
+      },
+      {
+        "label": "Structure",
+        "action": "go:organise",
+        "type": "button"
+      },
+      {
+        "label": "Bank",
+        "action": "go:bank",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "ceAssist",
+        "type": "button"
+      },
+      {
+        "label": "+ Add",
+        "action": "inSection:0",
+        "type": "button"
+      },
+      {
+        "label": "If 3x + 2 = 17, find x.\nMedium",
+        "action": "editQ:0",
+        "type": "button"
+      },
+      {
+        "label": "Find the mean of 6, 7, 8 and 11.\nMedium",
+        "action": "editQ:1",
+        "type": "button"
+      },
+      {
+        "label": "Evaluate 5² − 3².\nMedium",
+        "action": "editQ:2",
+        "type": "button"
+      },
+      {
+        "label": "+ Add",
+        "action": "inSection:1",
+        "type": "button"
+      },
+      {
+        "label": "Choose the word closest in meaning to “concise”.\nMedium",
+        "action": "editQ:3",
+        "type": "button"
+      },
+      {
+        "label": "Question",
+        "action": "addQ",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-entryDesk.png"
+  },
+  {
+    "id": "admin-home",
+    "role": "admin",
+    "page": "home",
+    "title": "Good morning, Ife.",
+    "controls": [
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      },
+      {
+        "label": "Notifications",
+        "action": "activityFeed",
+        "type": "button"
+      },
+      {
+        "label": "Server online\n3 live exams\n1 active sitting\nManage access",
+        "action": "go:cloud",
+        "type": "button"
+      },
+      {
+        "label": "Live support",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Entrance",
+        "action": "go:entrance",
+        "type": "button"
+      },
+      {
+        "label": "Results",
+        "action": "go:reports",
+        "type": "button"
+      },
+      {
+        "label": "Analytics",
+        "action": "go:analytics",
+        "type": "button"
+      },
+      {
+        "label": "Activity",
+        "action": "go:logs",
+        "type": "button"
+      },
+      {
+        "label": "Student approvals\nWaiting for admission\n2",
+        "action": "go:pendingList",
+        "type": "button"
+      },
+      {
+        "label": "Entrance decisions\nCommon Entrance\n3",
+        "action": "go:decisions",
+        "type": "button"
+      },
+      {
+        "label": "Exam warnings\nReview by student or paper\n2",
+        "action": "go:warnings",
+        "type": "button"
+      },
+      {
+        "label": "See all",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nSS 3 · Chidi Eze\n5 questions · 15 min\nLive",
+        "action": "paper:0",
+        "type": "button"
+      },
+      {
+        "label": "JAMB mock\nSS 3 · Chidi Eze\n12 questions · 20 min\nLive",
+        "action": "paper:1",
+        "type": "button"
+      },
+      {
+        "label": "Mathematics\nSS 3 · Bola Sani\n3 questions · 10 min\nLive",
+        "action": "paper:2",
+        "type": "button"
+      },
+      {
+        "label": "4\nStudents",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "3\nTeachers",
+        "action": "staffList",
+        "type": "button"
+      },
+      {
+        "label": "4\nClasses",
+        "action": "go:classSetup",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-home.png"
+  },
+  {
+    "id": "admin-profile",
+    "role": "admin",
+    "page": "profile",
+    "title": "Profile",
+    "controls": [
+      {
+        "label": "Notifications",
+        "action": "activityFeed",
+        "type": "button"
+      },
+      {
+        "label": "IB\nIfe Bello\n@ife.bello · Administrator",
+        "action": "go:editMe",
+        "type": "button"
+      },
+      {
+        "label": "App tour\nAdmin guide · 9 steps",
+        "action": "tourOpen",
+        "type": "button"
+      },
+      {
+        "label": "School settings\nCedar Heights College",
+        "action": "go:settings",
+        "type": "button"
+      },
+      {
+        "label": "Manage access\nOnline",
+        "action": "go:cloud",
+        "type": "button"
+      },
+      {
+        "label": "Common Entrance",
+        "action": "go:entrance",
+        "type": "button"
+      },
+      {
+        "label": "Live support",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Exam attempts",
+        "action": "go:attempts",
+        "type": "button"
+      },
+      {
+        "label": "Results & grades",
+        "action": "go:reports",
+        "type": "button"
+      },
+      {
+        "label": "School analytics",
+        "action": "go:analytics",
+        "type": "button"
+      },
+      {
+        "label": "Usage insights",
+        "action": "go:usage",
+        "type": "button"
+      },
+      {
+        "label": "Warning logs",
+        "action": "go:warnings",
+        "type": "button"
+      },
+      {
+        "label": "Audit log",
+        "action": "go:logs",
+        "type": "button"
+      },
+      {
+        "label": "Licence & payments",
+        "action": "go:billing",
+        "type": "button"
+      },
+      {
+        "label": "Cloud backups",
+        "action": "go:backups",
+        "type": "button"
+      },
+      {
+        "label": "Password",
+        "action": "go:password",
+        "type": "button"
+      },
+      {
+        "label": "Copilot preferences",
+        "action": "go:memory",
+        "type": "button"
+      },
+      {
+        "label": "Connection & updates",
+        "action": "go:system",
+        "type": "button"
+      },
+      {
+        "label": "Dark appearance",
+        "action": "theme",
+        "type": "switch"
+      },
+      {
+        "label": "Sign out",
+        "action": "logout",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-profile.png"
+  },
+  {
+    "id": "admin-editMe",
+    "role": "admin",
+    "page": "editMe",
+    "title": "Edit profile",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Choose photo",
+        "action": "choosePic",
+        "type": "button"
+      },
+      {
+        "label": "Remove",
+        "action": "removePic",
+        "type": "button"
+      },
+      {
+        "label": "Display name",
+        "field": "myName",
+        "type": "text"
+      },
+      {
+        "label": "Contact email",
+        "field": "contact",
+        "type": "email"
+      },
+      {
+        "label": "Show school notifications",
+        "field": "notices",
+        "type": "checkbox"
+      },
+      {
+        "label": "Save profile",
+        "action": "saveMe",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-editMe.png"
+  },
+  {
+    "id": "admin-password",
+    "role": "admin",
+    "page": "password",
+    "title": "Password",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Current password",
+        "field": "old",
+        "type": "password"
+      },
+      {
+        "label": "New password",
+        "field": "fresh",
+        "type": "password"
+      },
+      {
+        "label": "Repeat new password",
+        "field": "repeat",
+        "type": "password"
+      },
+      {
+        "label": "Show passwords",
+        "field": "visiblePw",
+        "type": "checkbox"
+      },
+      {
+        "label": "Update password",
+        "action": "savePW",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-password.png"
+  },
+  {
+    "id": "admin-system",
+    "role": "admin",
+    "page": "system",
+    "title": "Connection & updates",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Server access\nOnline",
+        "action": "go:cloud",
+        "type": "button"
+      },
+      {
+        "label": "Desktop import\n2 changes waiting",
+        "action": "go:importStatus",
+        "type": "button"
+      },
+      {
+        "label": "Backups\nYesterday",
+        "action": "go:backups",
+        "type": "button"
+      },
+      {
+        "label": "Update available\nVersion 3.1",
+        "action": "update",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-system.png"
+  },
+  {
+    "id": "admin-people",
+    "role": "admin",
+    "page": "people",
+    "title": "People",
+    "controls": [
+      {
+        "label": "Add student",
+        "action": "newPerson",
+        "type": "button"
+      },
+      {
+        "label": "Students",
+        "action": "peopleMode:0",
+        "type": "button"
+      },
+      {
+        "label": "Teachers",
+        "action": "peopleMode:1",
+        "type": "button"
+      },
+      {
+        "label": "Admins",
+        "action": "peopleMode:2",
+        "type": "button"
+      },
+      {
+        "label": "Pending approvals\n2",
+        "action": "go:pendingList",
+        "type": "button"
+      },
+      {
+        "label": "Search students",
+        "field": "peopleFind",
+        "type": "search"
+      },
+      {
+        "label": "Filter",
+        "action": "peopleFilters",
+        "type": "button"
+      },
+      {
+        "label": "AO\nAda Okafor\nSS 3 · Science",
+        "action": "personOpen:0",
+        "type": "button"
+      },
+      {
+        "label": "DJ\nDavid John\nSS 3 · General",
+        "action": "personOpen:1",
+        "type": "button"
+      },
+      {
+        "label": "MM\nMaryam Musa\nSS 2 · General",
+        "action": "personOpen:2",
+        "type": "button"
+      },
+      {
+        "label": "IO\nIfeoma Obi\nSS 2 · General",
+        "action": "personOpen:3",
+        "type": "button"
+      },
+      {
+        "label": "Student progression",
+        "action": "go:progression",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-people.png"
+  },
+  {
+    "id": "admin-people.teacher",
+    "role": "admin",
+    "page": "people",
+    "title": "People",
+    "controls": [
+      {
+        "label": "Add teacher",
+        "action": "newPerson",
+        "type": "button"
+      },
+      {
+        "label": "Students",
+        "action": "peopleMode:0",
+        "type": "button"
+      },
+      {
+        "label": "Teachers",
+        "action": "peopleMode:1",
+        "type": "button"
+      },
+      {
+        "label": "Admins",
+        "action": "peopleMode:2",
+        "type": "button"
+      },
+      {
+        "label": "Search teachers",
+        "field": "peopleFind",
+        "type": "search"
+      },
+      {
+        "label": "Filter",
+        "action": "peopleFilters",
+        "type": "button"
+      },
+      {
+        "label": "CE\nChidi Eze\nForm teacher · SS 3",
+        "action": "personOpen:0",
+        "type": "button"
+      },
+      {
+        "label": "BS\nBola Sani\nSS 2",
+        "action": "personOpen:1",
+        "type": "button"
+      },
+      {
+        "label": "EU\nEmeka Ude\nSS 1",
+        "action": "personOpen:2",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-people.teacher.png"
+  },
+  {
+    "id": "admin-people.admin",
+    "role": "admin",
+    "page": "people",
+    "title": "People",
+    "controls": [
+      {
+        "label": "Add administrator",
+        "action": "newPerson",
+        "type": "button"
+      },
+      {
+        "label": "Students",
+        "action": "peopleMode:0",
+        "type": "button"
+      },
+      {
+        "label": "Teachers",
+        "action": "peopleMode:1",
+        "type": "button"
+      },
+      {
+        "label": "Admins",
+        "action": "peopleMode:2",
+        "type": "button"
+      },
+      {
+        "label": "Search administrators",
+        "field": "peopleFind",
+        "type": "search"
+      },
+      {
+        "label": "IB\nIfe Bello\n@ife.bello",
+        "action": "personOpen:0",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-people.admin.png"
+  },
+  {
+    "id": "admin-member",
+    "role": "admin",
+    "page": "member",
+    "title": "Student",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "SS 3\nClass",
+        "type": "button"
+      },
+      {
+        "label": "4\nScripts",
+        "type": "button"
+      },
+      {
+        "label": "84%\nAverage",
+        "type": "button"
+      },
+      {
+        "label": "A1\nBiology\nAda Okafor · SS 3\n80%\nReleased",
+        "action": "viewScript:0",
+        "type": "button"
+      },
+      {
+        "label": "A1\nEnglish Language\nAda Okafor · SS 3\n85%\nReleased",
+        "action": "viewScript:1",
+        "type": "button"
+      },
+      {
+        "label": "A1\nChemistry\nAda Okafor · SS 3\n95%\nReleased",
+        "action": "viewScript:2",
+        "type": "button"
+      },
+      {
+        "label": "A1\nGeography\nAda Okafor · SS 3\n75%\nHeld",
+        "action": "viewScript:3",
+        "type": "button"
+      },
+      {
+        "label": "Progression",
+        "action": "moveMember",
+        "type": "button"
+      },
+      {
+        "label": "Edit profile",
+        "action": "editMember",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-member.png"
+  },
+  {
+    "id": "admin-memberForm",
+    "role": "admin",
+    "page": "memberForm",
+    "title": "Add student",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Choose photo",
+        "action": "photoPerson",
+        "type": "button"
+      },
+      {
+        "label": "Full name",
+        "field": "memberName",
+        "type": "text"
+      },
+      {
+        "label": "Admission number / username",
+        "field": "memberLogin",
+        "type": "text"
+      },
+      {
+        "label": "Temporary password",
+        "field": "memberPw",
+        "type": "password"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "memberClass",
+        "type": "select-one"
+      },
+      {
+        "label": "General\nScience\nArts\nCommercial",
+        "field": "memberTrack",
+        "type": "select-one"
+      },
+      {
+        "label": "Contact email · Optional",
+        "field": "memberEmail",
+        "type": "email"
+      },
+      {
+        "label": "Approved\nPending",
+        "field": "memberStatus",
+        "type": "select-one"
+      },
+      {
+        "label": "Add student",
+        "action": "storeMember",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-memberForm.png"
+  },
+  {
+    "id": "admin-memberForm.teacher",
+    "role": "admin",
+    "page": "memberForm",
+    "title": "Add teacher",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Choose photo",
+        "action": "photoPerson",
+        "type": "button"
+      },
+      {
+        "label": "Full name",
+        "field": "memberName",
+        "type": "text"
+      },
+      {
+        "label": "Username",
+        "field": "memberLogin",
+        "type": "text"
+      },
+      {
+        "label": "Temporary password",
+        "field": "memberPw",
+        "type": "password"
+      },
+      {
+        "label": "Add class",
+        "action": "addCourse",
+        "type": "button"
+      },
+      {
+        "label": "Class",
+        "type": "select-one"
+      },
+      {
+        "label": "Track",
+        "type": "select-one"
+      },
+      {
+        "label": "Remove assignment",
+        "action": "dropCourse",
+        "type": "button"
+      },
+      {
+        "label": "None\nSS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "formClass",
+        "type": "select-one"
+      },
+      {
+        "label": "Add teacher",
+        "action": "storeMember",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-memberForm.teacher.png"
+  },
+  {
+    "id": "admin-memberForm.admin",
+    "role": "admin",
+    "page": "memberForm",
+    "title": "Add admin",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Choose photo",
+        "action": "photoPerson",
+        "type": "button"
+      },
+      {
+        "label": "Full name",
+        "field": "memberName",
+        "type": "text"
+      },
+      {
+        "label": "Username",
+        "field": "memberLogin",
+        "type": "text"
+      },
+      {
+        "label": "Temporary password",
+        "field": "memberPw",
+        "type": "password"
+      },
+      {
+        "label": "Confirm password",
+        "field": "repeatMember",
+        "type": "password"
+      },
+      {
+        "label": "Add admin",
+        "action": "storeMember",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-memberForm.admin.png"
+  },
+  {
+    "id": "admin-pendingList",
+    "role": "admin",
+    "page": "pendingList",
+    "title": "Approvals",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Select all",
+        "action": "pendingAll",
+        "type": "button"
+      },
+      {
+        "label": "pend0",
+        "field": "pend0",
+        "type": "checkbox"
+      },
+      {
+        "label": "AO\nAmaka Obi\nSS 3 · General",
+        "action": "pendingInfo:0",
+        "type": "button"
+      },
+      {
+        "label": "pend1",
+        "field": "pend1",
+        "type": "checkbox"
+      },
+      {
+        "label": "TL\nTunde Lawal\nSS 3 · General",
+        "action": "pendingInfo:1",
+        "type": "button"
+      },
+      {
+        "label": "Reject",
+        "action": "pendingAction:reject",
+        "type": "button"
+      },
+      {
+        "label": "Approve",
+        "action": "pendingAction:approve",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-pendingList.png"
+  },
+  {
+    "id": "admin-progression",
+    "role": "admin",
+    "page": "progression",
+    "title": "Progression",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "originClass",
+        "type": "select-one"
+      },
+      {
+        "label": "Promote\nRetain\nGraduate",
+        "field": "progressType",
+        "type": "select-one"
+      },
+      {
+        "label": "SS 3\nSS 2\nSS 1\nJSS 3",
+        "field": "dest",
+        "type": "select-one"
+      },
+      {
+        "label": "Next session",
+        "field": "sessionYear",
+        "type": "text"
+      },
+      {
+        "label": "Select all",
+        "action": "allStudents",
+        "type": "button"
+      },
+      {
+        "label": "Ada Okafor",
+        "field": "move0",
+        "type": "checkbox"
+      },
+      {
+        "label": "David John",
+        "field": "move1",
+        "type": "checkbox"
+      },
+      {
+        "label": "Review changes",
+        "action": "reviewMoves",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-progression.png"
+  },
+  {
+    "id": "admin-cloud",
+    "role": "admin",
+    "page": "cloud",
+    "title": "Manage access",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Toggle online exam server",
+        "action": "power:0",
+        "type": "switch"
+      },
+      {
+        "label": "Teachers\nSign-in enabled",
+        "action": "power:1",
+        "type": "switch"
+      },
+      {
+        "label": "Students\nSign-in enabled",
+        "action": "power:2",
+        "type": "switch"
+      },
+      {
+        "label": "Sign-in notice\nAdd a message for paused accounts",
+        "action": "noticeDialog",
+        "type": "button"
+      },
+      {
+        "label": "School ID\nCT-4829A",
+        "action": "copyId",
+        "type": "button"
+      },
+      {
+        "label": "Licence & payments",
+        "action": "go:billing",
+        "type": "button"
+      },
+      {
+        "label": "Cloud backups",
+        "action": "go:backups",
+        "type": "button"
+      },
+      {
+        "label": "Desktop import\n2 changes waiting",
+        "action": "go:importStatus",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-cloud.png"
+  },
+  {
+    "id": "admin-cloud.pause",
+    "role": "admin",
+    "page": "cloud",
+    "title": "Pause teacher access?",
+    "layer": "adConfirm",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Pause access",
+        "action": "setPower:1",
+        "type": "button"
+      },
+      {
+        "label": "Cancel",
+        "action": "close",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-cloud.pause.png"
+  },
+  {
+    "id": "admin-importStatus",
+    "role": "admin",
+    "page": "importStatus",
+    "title": "Desktop import",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Confirm desktop import",
+        "action": "sheet:sync",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-importStatus.png"
+  },
+  {
+    "id": "admin-settings",
+    "role": "admin",
+    "page": "settings",
+    "title": "School settings",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Cedar Heights College\nFirst term · 2026/27",
+        "action": "go:identity",
+        "type": "button"
+      },
+      {
+        "label": "Class structure\n4 classes",
+        "action": "go:classSetup",
+        "type": "button"
+      },
+      {
+        "label": "Subjects\n5 active",
+        "action": "go:subjects",
+        "type": "button"
+      },
+      {
+        "label": "Grading\nWAEC 9-point",
+        "action": "go:grading",
+        "type": "button"
+      },
+      {
+        "label": "Result visibility",
+        "action": "go:releases",
+        "type": "button"
+      },
+      {
+        "label": "Exam & registration rules\nBalanced monitoring",
+        "action": "go:rules",
+        "type": "button"
+      },
+      {
+        "label": "Entrance permissions",
+        "action": "go:delegates",
+        "type": "button"
+      },
+      {
+        "label": "Question import AI\nShared pool",
+        "action": "go:provider",
+        "type": "button"
+      },
+      {
+        "label": "Cloud backups",
+        "action": "go:backups",
+        "type": "button"
+      },
+      {
+        "label": "Desktop import",
+        "action": "go:importStatus",
+        "type": "button"
+      },
+      {
+        "label": "Database tools",
+        "action": "go:storage",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-settings.png"
+  },
+  {
+    "id": "admin-billing",
+    "role": "admin",
+    "page": "billing",
+    "title": "Licence & payments",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Renew",
+        "action": "renew",
+        "type": "button"
+      },
+      {
+        "label": "Activate",
+        "action": "redeem",
+        "type": "button"
+      },
+      {
+        "label": "Desktop",
+        "action": "downloadApp",
+        "type": "button"
+      },
+      {
+        "label": "Copy ID",
+        "action": "copyId",
+        "type": "button"
+      },
+      {
+        "label": "Annual licence\n1 Sep 2026 · Paid",
+        "action": "receipt",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-billing.png"
+  },
+  {
+    "id": "admin-logs",
+    "role": "admin",
+    "page": "logs",
+    "title": "Activity log",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Search people or actions",
+        "field": "logFind",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "logRole:0",
+        "type": "button"
+      },
+      {
+        "label": "Student",
+        "action": "logRole:1",
+        "type": "button"
+      },
+      {
+        "label": "Teacher",
+        "action": "logRole:2",
+        "type": "button"
+      },
+      {
+        "label": "Admin",
+        "action": "logRole:3",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-logs.png"
+  },
+  {
+    "id": "admin-rules",
+    "role": "admin",
+    "page": "rules",
+    "title": "School policies",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Low\nBalanced\nHigh",
+        "field": "strict",
+        "type": "select-one"
+      },
+      {
+        "label": "Warnings before pause",
+        "field": "maxWarn",
+        "type": "number"
+      },
+      {
+        "label": "Release scores on submission",
+        "field": "immediate",
+        "type": "checkbox"
+      },
+      {
+        "label": "Direct\nApproval required\nDisabled",
+        "field": "enrol",
+        "type": "select-one"
+      },
+      {
+        "label": "Teachers can release results",
+        "field": "permit0",
+        "type": "checkbox"
+      },
+      {
+        "label": "Students can review answers",
+        "field": "permit1",
+        "type": "checkbox"
+      },
+      {
+        "label": "Teachers can use delegated entrance tools",
+        "field": "permit2",
+        "type": "checkbox"
+      },
+      {
+        "label": "Save changes",
+        "action": "setRules",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-rules.png"
+  },
+  {
+    "id": "admin-grading",
+    "role": "admin",
+    "page": "grading",
+    "title": "Grading systems",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Score out of 100",
+        "field": "testGrade",
+        "type": "number"
+      },
+      {
+        "label": "Create",
+        "action": "createScheme",
+        "type": "button"
+      },
+      {
+        "label": "WAEC 9-point\nWest African examinations\nActive",
+        "action": "editScheme:0",
+        "type": "button"
+      },
+      {
+        "label": "Standard letter\nFive grade bands",
+        "action": "editScheme:1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-grading.png"
+  },
+  {
+    "id": "admin-scheme",
+    "role": "admin",
+    "page": "scheme",
+    "title": "Grade bands",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Scheme name",
+        "field": "schemeName",
+        "type": "text"
+      },
+      {
+        "label": "Description",
+        "field": "schemeDesc",
+        "type": "text"
+      },
+      {
+        "label": "Add band",
+        "action": "addTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Grade",
+        "type": "text"
+      },
+      {
+        "label": "Minimum",
+        "type": "number"
+      },
+      {
+        "label": "Remark",
+        "type": "text"
+      },
+      {
+        "label": "Remove band",
+        "action": "removeTier",
+        "type": "button"
+      },
+      {
+        "label": "Save",
+        "action": "saveScheme",
+        "type": "button"
+      },
+      {
+        "label": "Save & apply",
+        "action": "saveScheme:apply",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-scheme.png"
+  },
+  {
+    "id": "admin-subjects",
+    "role": "admin",
+    "page": "subjects",
+    "title": "Subjects",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Load standard subjects",
+        "action": "seedSubjects",
+        "type": "button"
+      },
+      {
+        "label": "Add subject",
+        "action": "courseEdit",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nBIO · General",
+        "action": "courseEdit:0",
+        "type": "button"
+      },
+      {
+        "label": "English Language\nENG · General",
+        "action": "courseEdit:1",
+        "type": "button"
+      },
+      {
+        "label": "Physics\nPHY · General",
+        "action": "courseEdit:2",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\nCHE · General",
+        "action": "courseEdit:3",
+        "type": "button"
+      },
+      {
+        "label": "Mathematics\nMAT · General",
+        "action": "courseEdit:4",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-subjects.png"
+  },
+  {
+    "id": "admin-classSetup",
+    "role": "admin",
+    "page": "classSetup",
+    "title": "Class structure",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Add from curriculum",
+        "action": "presets",
+        "type": "button"
+      },
+      {
+        "label": "Add class",
+        "action": "newClass",
+        "type": "button"
+      },
+      {
+        "label": "SS 3\n2 students",
+        "action": "classTools:0",
+        "type": "button"
+      },
+      {
+        "label": "SS 2\n2 students",
+        "action": "classTools:1",
+        "type": "button"
+      },
+      {
+        "label": "SS 1\n0 students",
+        "action": "classTools:2",
+        "type": "button"
+      },
+      {
+        "label": "JSS 3\n0 students",
+        "action": "classTools:3",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-classSetup.png"
+  },
+  {
+    "id": "admin-storage",
+    "role": "admin",
+    "page": "storage",
+    "title": "Database tools",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "4\nStudents",
+        "type": "button"
+      },
+      {
+        "label": "4\nExams",
+        "type": "button"
+      },
+      {
+        "label": "7\nScripts",
+        "type": "button"
+      },
+      {
+        "label": "Optimise database",
+        "action": "optimize",
+        "type": "button"
+      },
+      {
+        "label": "Inspect legacy backup\nReview records before importing",
+        "action": "legacy",
+        "type": "button"
+      },
+      {
+        "label": "Import cloud changes",
+        "action": "go:importStatus",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-storage.png"
+  },
+  {
+    "id": "admin-backups",
+    "role": "admin",
+    "page": "backups",
+    "title": "Cloud backups",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Off\nDaily\nWeekly\nMonthly",
+        "field": "backupRate",
+        "type": "select-one"
+      },
+      {
+        "label": "Yesterday\n1 KB · 4 exams",
+        "action": "snapInfo:0",
+        "type": "button"
+      },
+      {
+        "label": "Database tools",
+        "action": "go:storage",
+        "type": "button"
+      },
+      {
+        "label": "Create backup",
+        "action": "makeSnap",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-backups.png"
+  },
+  {
+    "id": "admin-provider",
+    "role": "admin",
+    "page": "provider",
+    "title": "Question import AI",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Shared pool\nGemini\nGroq\nNVIDIA NIM\nOpenRouter",
+        "field": "providerName",
+        "type": "select-one"
+      },
+      {
+        "label": "Preferred model",
+        "field": "modelName",
+        "type": "text"
+      },
+      {
+        "label": "Test connection",
+        "action": "testProvider",
+        "type": "button"
+      },
+      {
+        "label": "Clear custom connection",
+        "action": "forgetProvider",
+        "type": "button"
+      },
+      {
+        "label": "Save changes",
+        "action": "saveProvider",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-provider.png"
+  },
+  {
+    "id": "admin-identity",
+    "role": "admin",
+    "page": "identity",
+    "title": "School details",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Upload crest",
+        "action": "schoolPic",
+        "type": "button"
+      },
+      {
+        "label": "Remove crest",
+        "action": "noCrest",
+        "type": "button"
+      },
+      {
+        "label": "School name",
+        "field": "identityName",
+        "type": "text"
+      },
+      {
+        "label": "Motto",
+        "field": "motto",
+        "type": "text"
+      },
+      {
+        "label": "Session",
+        "field": "year",
+        "type": "text"
+      },
+      {
+        "label": "First term\nSecond term\nThird term",
+        "field": "term",
+        "type": "select-one"
+      },
+      {
+        "label": "Address",
+        "field": "address",
+        "type": "text"
+      },
+      {
+        "label": "Contact email",
+        "field": "mail",
+        "type": "email"
+      },
+      {
+        "label": "Phone",
+        "field": "phone",
+        "type": "tel"
+      },
+      {
+        "label": "Save changes",
+        "action": "setIdentity",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-identity.png"
+  },
+  {
+    "id": "admin-usage",
+    "role": "admin",
+    "page": "usage",
+    "title": "Usage insights",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "7 days",
+        "action": "usageRange:0",
+        "type": "button"
+      },
+      {
+        "label": "30 days",
+        "action": "usageRange:1",
+        "type": "button"
+      },
+      {
+        "label": "90 days",
+        "action": "usageRange:2",
+        "type": "button"
+      },
+      {
+        "label": "13\nSessions",
+        "type": "button"
+      },
+      {
+        "label": "3\nUnused tools",
+        "type": "button"
+      },
+      {
+        "label": "1\nAlert",
+        "type": "button"
+      },
+      {
+        "label": "Exam room\n43%",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Results\n30%",
+        "action": "go:reports",
+        "type": "button"
+      },
+      {
+        "label": "Copilot\n18%",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "Other\n9%",
+        "type": "button"
+      },
+      {
+        "label": "Students\n63%",
+        "type": "button"
+      },
+      {
+        "label": "Teachers\n25%",
+        "type": "button"
+      },
+      {
+        "label": "Admins\n12%",
+        "type": "button"
+      },
+      {
+        "label": "Check connections\nOne session lost its heartbeat",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Delegate entrance work",
+        "action": "go:delegates",
+        "type": "button"
+      },
+      {
+        "label": "Print executive report",
+        "action": "recordsPrint",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-usage.png"
+  },
+  {
+    "id": "admin-reports",
+    "role": "admin",
+    "page": "reports",
+    "title": "Results & grades",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Class filter",
+        "action": "chooseResultClass",
+        "type": "button"
+      },
+      {
+        "label": "7\nCompleted",
+        "type": "button"
+      },
+      {
+        "label": "5\nReleased",
+        "type": "button"
+      },
+      {
+        "label": "76%\nAverage",
+        "type": "button"
+      },
+      {
+        "label": "Student, class or exam",
+        "field": "recordFind",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "scoreFilter:0",
+        "type": "button"
+      },
+      {
+        "label": "Released",
+        "action": "scoreFilter:1",
+        "type": "button"
+      },
+      {
+        "label": "Held",
+        "action": "scoreFilter:2",
+        "type": "button"
+      },
+      {
+        "label": "Bulk release",
+        "action": "go:releases",
+        "type": "button"
+      },
+      {
+        "label": "A1\nBiology\nAda Okafor · SS 3\n80%\nReleased",
+        "action": "viewScript:0",
+        "type": "button"
+      },
+      {
+        "label": "A1\nEnglish Language\nAda Okafor · SS 3\n85%\nReleased",
+        "action": "viewScript:1",
+        "type": "button"
+      },
+      {
+        "label": "A1\nChemistry\nAda Okafor · SS 3\n95%\nReleased",
+        "action": "viewScript:2",
+        "type": "button"
+      },
+      {
+        "label": "A1\nGeography\nAda Okafor · SS 3\n75%\nHeld",
+        "action": "viewScript:3",
+        "type": "button"
+      },
+      {
+        "label": "B3\nEnglish Language\nDavid John · SS 3\n68%\nReleased",
+        "action": "viewScript:4",
+        "type": "button"
+      },
+      {
+        "label": "D7\nChemistry\nMaryam Musa · SS 2\n48%\nHeld",
+        "action": "viewScript:5",
+        "type": "button"
+      },
+      {
+        "label": "A1\nGeography\nIfeoma Obi · SS 2\n80%\nReleased",
+        "action": "viewScript:6",
+        "type": "button"
+      },
+      {
+        "label": "Export CSV",
+        "action": "reportCSV",
+        "type": "button"
+      },
+      {
+        "label": "Print",
+        "action": "recordsPrint",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-reports.png"
+  },
+  {
+    "id": "admin-report",
+    "role": "admin",
+    "page": "report",
+    "title": "Student result",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Print result",
+        "action": "printResult",
+        "type": "button"
+      },
+      {
+        "label": "Question 1\nWhich structure controls what enters and leaves a cell?",
+        "action": "adQuestion:0",
+        "type": "button"
+      },
+      {
+        "label": "Question 2\nWhich factor did the class keep constant?",
+        "action": "adQuestion:1",
+        "type": "button"
+      },
+      {
+        "label": "Question 3\nWhat is the shape of the molecule shown?",
+        "action": "adQuestion:2",
+        "type": "button"
+      },
+      {
+        "label": "Question 4\nWhich organelle releases energy during aerobic respiration?",
+        "action": "adQuestion:3",
+        "type": "button"
+      },
+      {
+        "label": "Question 5\nWhich tissue carries water from the roots of a plant?",
+        "action": "adQuestion:4",
+        "type": "button"
+      },
+      {
+        "label": "Reset attempt",
+        "action": "attemptReset",
+        "type": "button"
+      },
+      {
+        "label": "Withhold result",
+        "action": "releaseOne",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-report.png"
+  },
+  {
+    "id": "admin-attempts",
+    "role": "admin",
+    "page": "attempts",
+    "title": "Exam attempts",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Class filter",
+        "action": "chooseResultClass",
+        "type": "button"
+      },
+      {
+        "label": "7\nCompleted",
+        "type": "button"
+      },
+      {
+        "label": "1\nWriting",
+        "type": "button"
+      },
+      {
+        "label": "76%\nAverage",
+        "type": "button"
+      },
+      {
+        "label": "Student, class or exam",
+        "field": "recordFind",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "scoreFilter:0",
+        "type": "button"
+      },
+      {
+        "label": "Completed",
+        "action": "scoreFilter:1",
+        "type": "button"
+      },
+      {
+        "label": "In progress",
+        "action": "scoreFilter:2",
+        "type": "button"
+      },
+      {
+        "label": "Manage live sessions",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nDavid John · In progress",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "A1\nBiology\nAda Okafor · SS 3\n80%\nReleased",
+        "action": "viewScript:0",
+        "type": "button"
+      },
+      {
+        "label": "A1\nEnglish Language\nAda Okafor · SS 3\n85%\nReleased",
+        "action": "viewScript:1",
+        "type": "button"
+      },
+      {
+        "label": "A1\nChemistry\nAda Okafor · SS 3\n95%\nReleased",
+        "action": "viewScript:2",
+        "type": "button"
+      },
+      {
+        "label": "A1\nGeography\nAda Okafor · SS 3\n75%\nHeld",
+        "action": "viewScript:3",
+        "type": "button"
+      },
+      {
+        "label": "B3\nEnglish Language\nDavid John · SS 3\n68%\nReleased",
+        "action": "viewScript:4",
+        "type": "button"
+      },
+      {
+        "label": "D7\nChemistry\nMaryam Musa · SS 2\n48%\nHeld",
+        "action": "viewScript:5",
+        "type": "button"
+      },
+      {
+        "label": "A1\nGeography\nIfeoma Obi · SS 2\n80%\nReleased",
+        "action": "viewScript:6",
+        "type": "button"
+      },
+      {
+        "label": "Export CSV",
+        "action": "reportCSV",
+        "type": "button"
+      },
+      {
+        "label": "Print",
+        "action": "recordsPrint",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-attempts.png"
+  },
+  {
+    "id": "admin-classStats",
+    "role": "admin",
+    "page": "classStats",
+    "title": "SS 3 analytics",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "2\nStudents",
+        "type": "button"
+      },
+      {
+        "label": "4\nDistinctions",
+        "type": "button"
+      },
+      {
+        "label": "100%\nPass rate",
+        "type": "button"
+      },
+      {
+        "label": "Manage",
+        "action": "go:subjects",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\n95%",
+        "type": "button"
+      },
+      {
+        "label": "Biology\n80%",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n77%",
+        "type": "button"
+      },
+      {
+        "label": "Geography\n75%",
+        "type": "button"
+      },
+      {
+        "label": "AO\nAda Okafor\nRank 1\n84%",
+        "action": "rankStudent:0",
+        "type": "button"
+      },
+      {
+        "label": "DJ\nDavid John\nRank 2\n68%",
+        "action": "rankStudent:1",
+        "type": "button"
+      },
+      {
+        "label": "Print report",
+        "action": "recordsPrint",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-classStats.png"
+  },
+  {
+    "id": "admin-analytics",
+    "role": "admin",
+    "page": "analytics",
+    "title": "School analytics",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "4\nStudents",
+        "type": "button"
+      },
+      {
+        "label": "5\nDistinctions",
+        "type": "button"
+      },
+      {
+        "label": "86%\nPass rate",
+        "type": "button"
+      },
+      {
+        "label": "SS 3\n81%",
+        "action": "classStat:SS%203",
+        "type": "button"
+      },
+      {
+        "label": "SS 2\n64%",
+        "action": "classStat:SS%202",
+        "type": "button"
+      },
+      {
+        "label": "SS 3\n100%",
+        "action": "classStat:SS%203",
+        "type": "button"
+      },
+      {
+        "label": "SS 2\n50%",
+        "action": "classStat:SS%202",
+        "type": "button"
+      },
+      {
+        "label": "Manage",
+        "action": "go:subjects",
+        "type": "button"
+      },
+      {
+        "label": "Biology\n80%",
+        "type": "button"
+      },
+      {
+        "label": "Geography\n78%",
+        "type": "button"
+      },
+      {
+        "label": "English Language\n77%",
+        "type": "button"
+      },
+      {
+        "label": "Chemistry\n72%",
+        "type": "button"
+      },
+      {
+        "label": "AO\nAda Okafor\nRank 1\n84%",
+        "action": "rankStudent:0",
+        "type": "button"
+      },
+      {
+        "label": "IO\nIfeoma Obi\nRank 2\n80%",
+        "action": "rankStudent:3",
+        "type": "button"
+      },
+      {
+        "label": "DJ\nDavid John\nRank 3\n68%",
+        "action": "rankStudent:1",
+        "type": "button"
+      },
+      {
+        "label": "MM\nMaryam Musa\nNeeds support\n48%",
+        "action": "rankStudent:2",
+        "type": "button"
+      },
+      {
+        "label": "Print report",
+        "action": "recordsPrint",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-analytics.png"
+  },
+  {
+    "id": "admin-warnings",
+    "role": "admin",
+    "page": "warnings",
+    "title": "Exam warnings",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "2\nEvents",
+        "type": "button"
+      },
+      {
+        "label": "1\nStudents",
+        "type": "button"
+      },
+      {
+        "label": "1\nPapers",
+        "type": "button"
+      },
+      {
+        "label": "Students",
+        "action": "warningMode:0",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "warningMode:1",
+        "type": "button"
+      },
+      {
+        "label": "All events",
+        "action": "warningMode:2",
+        "type": "button"
+      },
+      {
+        "label": "David John\n2 warnings",
+        "action": "flagGroup:0",
+        "type": "button"
+      },
+      {
+        "label": "Export CSV",
+        "action": "warnCsv",
+        "type": "button"
+      },
+      {
+        "label": "Clear all",
+        "action": "clearAllFlags",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-warnings.png"
+  },
+  {
+    "id": "admin-releases",
+    "role": "admin",
+    "page": "releases",
+    "title": "Result release",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Select all",
+        "action": "pickScores",
+        "type": "button"
+      },
+      {
+        "label": "Biology\n1 of 1 released",
+        "field": "releaseItem0",
+        "type": "checkbox"
+      },
+      {
+        "label": "English Language\n2 of 2 released",
+        "field": "releaseItem1",
+        "type": "checkbox"
+      },
+      {
+        "label": "Chemistry\n1 of 2 released",
+        "field": "releaseItem2",
+        "type": "checkbox"
+      },
+      {
+        "label": "Geography\n1 of 2 released",
+        "field": "releaseItem3",
+        "type": "checkbox"
+      },
+      {
+        "label": "JAMB mock\n0 of 0 released",
+        "field": "releaseItem4",
+        "type": "checkbox"
+      },
+      {
+        "label": "Mathematics\n0 of 0 released",
+        "field": "releaseItem5",
+        "type": "checkbox"
+      },
+      {
+        "label": "Cell biology\n0 of 0 released",
+        "field": "releaseItem6",
+        "type": "checkbox"
+      },
+      {
+        "label": "Withhold",
+        "action": "setGrades:0",
+        "type": "button"
+      },
+      {
+        "label": "Release",
+        "action": "setGrades:1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-releases.png"
+  },
+  {
+    "id": "admin-live",
+    "role": "admin",
+    "page": "live",
+    "title": "Live support",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Refresh",
+        "action": "refreshLive",
+        "type": "button"
+      },
+      {
+        "label": "Pause all",
+        "action": "allConfirm",
+        "type": "button"
+      },
+      {
+        "label": "Student, class or exam",
+        "field": "supportFind",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "monitor:0",
+        "type": "button"
+      },
+      {
+        "label": "Paused",
+        "action": "monitor:1",
+        "type": "button"
+      },
+      {
+        "label": "Requests",
+        "action": "monitor:2",
+        "type": "button"
+      },
+      {
+        "label": "Offline",
+        "action": "monitor:3",
+        "type": "button"
+      },
+      {
+        "label": "DJ\nDavid John\nBiology · SS 3\nWriting\n09:49\n3 answered\n0 warnings",
+        "action": "session:active",
+        "type": "button"
+      },
+      {
+        "label": "A1\nBiology\nAda Okafor · SS 3\n80%\nReleased",
+        "action": "viewScript:0",
+        "type": "button"
+      },
+      {
+        "label": "A1\nEnglish Language\nAda Okafor · SS 3\n85%\nReleased",
+        "action": "viewScript:1",
+        "type": "button"
+      },
+      {
+        "label": "A1\nChemistry\nAda Okafor · SS 3\n95%\nReleased",
+        "action": "viewScript:2",
+        "type": "button"
+      },
+      {
+        "label": "Force submit all",
+        "action": "forceAll",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-live.png"
+  },
+  {
+    "id": "admin-live.session",
+    "role": "admin",
+    "page": "live",
+    "title": "David John",
+    "layer": "controls",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Pause student",
+        "action": "toggleAttempt",
+        "type": "button"
+      },
+      {
+        "label": "-5 min",
+        "action": "minutes:-5",
+        "type": "button"
+      },
+      {
+        "label": "+5 min",
+        "action": "minutes:5",
+        "type": "button"
+      },
+      {
+        "label": "+10 min",
+        "action": "minutes:10",
+        "type": "button"
+      },
+      {
+        "label": "Custom minutes",
+        "field": "minsChange",
+        "type": "number"
+      },
+      {
+        "label": "Subtract",
+        "action": "adjust:-1",
+        "type": "button"
+      },
+      {
+        "label": "Add",
+        "action": "adjust:1",
+        "type": "button"
+      },
+      {
+        "label": "Reset warnings\n0 warnings",
+        "action": "resetWarnings",
+        "type": "button"
+      },
+      {
+        "label": "Force submit",
+        "action": "forceOne",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-live.session.png"
+  },
+  {
+    "id": "admin-papers",
+    "role": "admin",
+    "page": "papers",
+    "title": "Papers",
+    "controls": [
+      {
+        "label": "Select",
+        "action": "bulk",
+        "type": "button"
+      },
+      {
+        "label": "Filter by class",
+        "action": "paperFilter",
+        "type": "button"
+      },
+      {
+        "label": "Exam, subject, teacher or class",
+        "field": "deskQuery",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "deskStatus:0",
+        "type": "button"
+      },
+      {
+        "label": "Live",
+        "action": "deskStatus:1",
+        "type": "button"
+      },
+      {
+        "label": "Inactive",
+        "action": "deskStatus:2",
+        "type": "button"
+      },
+      {
+        "label": "Deactivated",
+        "action": "deskStatus:3",
+        "type": "button"
+      },
+      {
+        "label": "Common Entrance\nExams & admissions",
+        "action": "go:entrance",
+        "type": "button"
+      },
+      {
+        "label": "Biology\nSS 3 · Chidi Eze\n5 questions · 15 min\nLive",
+        "action": "paper:0",
+        "type": "button"
+      },
+      {
+        "label": "JAMB mock\nSS 3 · Chidi Eze\n12 questions · 20 min\nLive",
+        "action": "paper:1",
+        "type": "button"
+      },
+      {
+        "label": "Mathematics\nSS 3 · Bola Sani\n3 questions · 10 min\nLive",
+        "action": "paper:2",
+        "type": "button"
+      },
+      {
+        "label": "Cell biology\nSS 3 · Chidi Eze\n2 questions · 10 min\nInactive",
+        "action": "paper:3",
+        "type": "button"
+      },
+      {
+        "label": "All attempts",
+        "action": "go:attempts",
+        "type": "button"
+      },
+      {
+        "label": "Live support",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Release results",
+        "action": "go:releases",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-papers.png"
+  },
+  {
+    "id": "admin-paper",
+    "role": "admin",
+    "page": "paper",
+    "title": "Exam details",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "2\nQuestions",
+        "type": "button"
+      },
+      {
+        "label": "10\nMinutes",
+        "type": "button"
+      },
+      {
+        "label": "0\nCompleted",
+        "action": "go:attempts",
+        "type": "button"
+      },
+      {
+        "label": "Preview",
+        "action": "paperRead",
+        "type": "button"
+      },
+      {
+        "label": "Test run",
+        "action": "tryPaper",
+        "type": "button"
+      },
+      {
+        "label": "Print",
+        "action": "printPaper",
+        "type": "button"
+      },
+      {
+        "label": "JSON",
+        "action": "adExport",
+        "type": "button"
+      },
+      {
+        "label": "CE\nChidi Eze\nOwner · 0 collaborators",
+        "action": "go:sharing",
+        "type": "button"
+      },
+      {
+        "label": "Live support",
+        "action": "go:live",
+        "type": "button"
+      },
+      {
+        "label": "Exam rules\nImmediate results",
+        "action": "examRules",
+        "type": "button"
+      },
+      {
+        "label": "Deactivate exam",
+        "action": "paperOp:archive",
+        "type": "button"
+      },
+      {
+        "label": "Delete exam",
+        "action": "paperOp:remove",
+        "type": "button"
+      },
+      {
+        "label": "Start exam",
+        "action": "paperOp:start",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-paper.png"
+  },
+  {
+    "id": "admin-paper.start",
+    "role": "admin",
+    "page": "paper",
+    "title": "Start this exam?",
+    "layer": "adConfirm",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Start exam",
+        "action": "doOp:start",
+        "type": "button"
+      },
+      {
+        "label": "Cancel",
+        "action": "close",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-paper.start.png"
+  },
+  {
+    "id": "admin-sharing",
+    "role": "admin",
+    "page": "sharing",
+    "title": "Ownership",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Bola Sani\nEmeka Ude",
+        "field": "takeOwner",
+        "type": "select-one"
+      },
+      {
+        "label": "Keep current owner as co-teacher",
+        "field": "keepOwner",
+        "type": "checkbox"
+      },
+      {
+        "label": "Transfer ownership",
+        "action": "transfer",
+        "type": "button"
+      },
+      {
+        "label": "Bola Sani\nEmeka Ude",
+        "field": "teamPick",
+        "type": "select-one"
+      },
+      {
+        "label": "Co-teacher\nEditor\nViewer",
+        "field": "teamRight",
+        "type": "select-one"
+      },
+      {
+        "label": "Save access",
+        "action": "share",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-sharing.png"
+  },
+  {
+    "id": "admin-readerExam",
+    "role": "admin",
+    "page": "readerExam",
+    "title": "Preview",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Next question",
+        "action": "turnPage:1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-readerExam.png"
+  },
+  {
+    "id": "admin-testRun",
+    "role": "admin",
+    "page": "testRun",
+    "title": "Test run",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "A\nLight intensity",
+        "action": "tryAnswer:0",
+        "type": "button"
+      },
+      {
+        "label": "B\nPlant height",
+        "action": "tryAnswer:1",
+        "type": "button"
+      },
+      {
+        "label": "C\nWater supply",
+        "action": "tryAnswer:2",
+        "type": "button"
+      },
+      {
+        "label": "D\nLeaf count",
+        "action": "tryAnswer:3",
+        "type": "button"
+      },
+      {
+        "label": "Next question",
+        "action": "turnPage:1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-testRun.png"
+  },
+  {
+    "id": "admin-entrance",
+    "role": "admin",
+    "page": "entrance",
+    "title": "Common Entrance",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Applicants",
+        "action": "go:decisions",
+        "type": "button"
+      },
+      {
+        "label": "Cutoff",
+        "action": "go:cutoff",
+        "type": "button"
+      },
+      {
+        "label": "Merit list",
+        "action": "go:merit",
+        "type": "button"
+      },
+      {
+        "label": "Live",
+        "action": "go:ceLive",
+        "type": "button"
+      },
+      {
+        "label": "Junior entrance\nJSS 1 · 4 questions · 45 min\nDraft",
+        "action": "openEntry:0",
+        "type": "button"
+      },
+      {
+        "label": "Entrance analytics\nScores, warnings & decisions",
+        "action": "go:entryInsights",
+        "type": "button"
+      },
+      {
+        "label": "Teacher access\n1 permission",
+        "action": "go:delegates",
+        "type": "button"
+      },
+      {
+        "label": "Entrance settings\nRegistration, batch & score visibility",
+        "action": "go:ceSettings",
+        "type": "button"
+      },
+      {
+        "label": "New entrance exam",
+        "action": "newEntry",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-entrance.png"
+  },
+  {
+    "id": "admin-entryForm",
+    "role": "admin",
+    "page": "entryForm",
+    "title": "New entrance exam",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Title",
+        "field": "ceTitle",
+        "type": "text"
+      },
+      {
+        "label": "Description",
+        "field": "ceDescription",
+        "type": "text"
+      },
+      {
+        "label": "Admission class",
+        "field": "ceTarget",
+        "type": "text"
+      },
+      {
+        "label": "Minutes",
+        "field": "ceDuration",
+        "type": "number"
+      },
+      {
+        "label": "Pass mark (%)",
+        "field": "ceCut",
+        "type": "number"
+      },
+      {
+        "label": "None\nSimple\nScientific",
+        "field": "ceCalc",
+        "type": "select-one"
+      },
+      {
+        "label": "Warning limit",
+        "field": "ceWarn",
+        "type": "number"
+      },
+      {
+        "label": "Question limit",
+        "field": "ceTotal",
+        "type": "number"
+      },
+      {
+        "label": "Create entrance exam",
+        "action": "saveEntry",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-entryForm.png"
+  },
+  {
+    "id": "admin-entryDesk",
+    "role": "admin",
+    "page": "entryDesk",
+    "title": "Entrance paper",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "2\nSections",
+        "action": "go:organise",
+        "type": "button"
+      },
+      {
+        "label": "4\nQuestions",
+        "action": "go:preview",
+        "type": "button"
+      },
+      {
+        "label": "4\nPer student",
+        "type": "button"
+      },
+      {
+        "label": "Preview",
+        "action": "go:preview",
+        "type": "button"
+      },
+      {
+        "label": "Structure",
+        "action": "go:organise",
+        "type": "button"
+      },
+      {
+        "label": "Bank",
+        "action": "go:bank",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "ceAssist",
+        "type": "button"
+      },
+      {
+        "label": "Applicants\n4 candidates",
+        "action": "entryCandidates",
+        "type": "button"
+      },
+      {
+        "label": "Exam settings",
+        "action": "editEntry",
+        "type": "button"
+      },
+      {
+        "label": "+ Add",
+        "action": "inSection:0",
+        "type": "button"
+      },
+      {
+        "label": "If 3x + 2 = 17, find x.\nMedium",
+        "action": "editQ:0",
+        "type": "button"
+      },
+      {
+        "label": "Find the mean of 6, 7, 8 and 11.\nMedium",
+        "action": "editQ:1",
+        "type": "button"
+      },
+      {
+        "label": "Evaluate 5² − 3².\nMedium",
+        "action": "editQ:2",
+        "type": "button"
+      },
+      {
+        "label": "+ Add",
+        "action": "inSection:1",
+        "type": "button"
+      },
+      {
+        "label": "Choose the word closest in meaning to “concise”.\nMedium",
+        "action": "editQ:3",
+        "type": "button"
+      },
+      {
+        "label": "Delete exam",
+        "action": "deleteEntry",
+        "type": "button"
+      },
+      {
+        "label": "Question",
+        "action": "addQ",
+        "type": "button"
+      },
+      {
+        "label": "Start exam",
+        "action": "toggleEntry",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-entryDesk.png"
+  },
+  {
+    "id": "admin-organise",
+    "role": "admin",
+    "page": "organise",
+    "title": "Structure",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Quantitative\n3 questions · Show all · Shuffle",
+        "action": "part:0",
+        "type": "button"
+      },
+      {
+        "label": "Add group",
+        "action": "newGroup:0",
+        "type": "button"
+      },
+      {
+        "label": "Question",
+        "action": "inSection:0",
+        "type": "button"
+      },
+      {
+        "label": "English\n1 question · Show all · Shuffle",
+        "action": "part:1",
+        "type": "button"
+      },
+      {
+        "label": "Add group",
+        "action": "newGroup:1",
+        "type": "button"
+      },
+      {
+        "label": "Question",
+        "action": "inSection:1",
+        "type": "button"
+      },
+      {
+        "label": "New section",
+        "action": "part:-1",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-organise.png"
+  },
+  {
+    "id": "admin-bank",
+    "role": "admin",
+    "page": "bank",
+    "title": "Question bank",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Quantitative\nEnglish",
+        "field": "bankPart",
+        "type": "select-one"
+      },
+      {
+        "label": "Which structure controls what enters and leaves a cell?",
+        "field": "bankQ0",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which factor did the class keep constant?",
+        "field": "bankQ1",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the shape of the molecule shown?",
+        "field": "bankQ2",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which organelle releases energy during aerobic respiration?",
+        "field": "bankQ3",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which tissue carries water from the roots of a plant?",
+        "field": "bankQ4",
+        "type": "checkbox"
+      },
+      {
+        "label": "If 3x + 2 = 17, find x.",
+        "field": "bankQ5",
+        "type": "checkbox"
+      },
+      {
+        "label": "Find the mean of 6, 7, 8 and 11.",
+        "field": "bankQ6",
+        "type": "checkbox"
+      },
+      {
+        "label": "Evaluate 5² − 3².",
+        "field": "bankQ7",
+        "type": "checkbox"
+      },
+      {
+        "label": "Choose the word closest in meaning to “concise”.",
+        "field": "bankQ8",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which word is the opposite of “scarce”?",
+        "field": "bankQ9",
+        "type": "checkbox"
+      },
+      {
+        "label": "Choose the correct word. The books ___ on the shelf.",
+        "field": "bankQ10",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the chemical symbol for sodium?",
+        "field": "bankQ11",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which element has atomic number 6?",
+        "field": "bankQ12",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the pH of pure water at 25 °C?",
+        "field": "bankQ13",
+        "type": "checkbox"
+      },
+      {
+        "label": "What is the SI unit of force?",
+        "field": "bankQ14",
+        "type": "checkbox"
+      },
+      {
+        "label": "A cyclist travels 100 m in 20 s. What is the average speed?",
+        "field": "bankQ15",
+        "type": "checkbox"
+      },
+      {
+        "label": "Which quantity is measured in joules?",
+        "field": "bankQ16",
+        "type": "checkbox"
+      },
+      {
+        "label": "Add selected",
+        "action": "copyQuestions",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-bank.png"
+  },
+  {
+    "id": "admin-compose",
+    "role": "admin",
+    "page": "compose",
+    "title": "New question",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Quantitative\nEnglish",
+        "field": "sectionPick",
+        "type": "select-one"
+      },
+      {
+        "label": "No group",
+        "field": "groupPick",
+        "type": "select-one"
+      },
+      {
+        "label": "Question",
+        "field": "edit-question",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert notation",
+        "action": "formula",
+        "type": "button"
+      },
+      {
+        "label": "Passage",
+        "action": "passageOpen",
+        "type": "button"
+      },
+      {
+        "label": "Image",
+        "action": "figurePick",
+        "type": "button"
+      },
+      {
+        "label": "Easy\nMedium\nHard",
+        "field": "level",
+        "type": "select-one"
+      },
+      {
+        "label": "Always include this question",
+        "field": "mandatory",
+        "type": "checkbox"
+      },
+      {
+        "label": "Mark A correct",
+        "action": "correct:0",
+        "type": "button"
+      },
+      {
+        "label": "Option A",
+        "field": "edit-opt0",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option A",
+        "action": "fxOpen:opt0",
+        "type": "button"
+      },
+      {
+        "label": "Mark B correct",
+        "action": "correct:1",
+        "type": "button"
+      },
+      {
+        "label": "Option B",
+        "field": "edit-opt1",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option B",
+        "action": "fxOpen:opt1",
+        "type": "button"
+      },
+      {
+        "label": "Mark C correct",
+        "action": "correct:2",
+        "type": "button"
+      },
+      {
+        "label": "Option C",
+        "field": "edit-opt2",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option C",
+        "action": "fxOpen:opt2",
+        "type": "button"
+      },
+      {
+        "label": "Mark D correct",
+        "action": "correct:3",
+        "type": "button"
+      },
+      {
+        "label": "Option D",
+        "field": "edit-opt3",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Option D",
+        "action": "fxOpen:opt3",
+        "type": "button"
+      },
+      {
+        "label": "Explanation",
+        "field": "edit-why",
+        "type": "textbox"
+      },
+      {
+        "label": "Insert formula in Explanation",
+        "action": "fxOpen:why",
+        "type": "button"
+      },
+      {
+        "label": "Save & next",
+        "action": "saveNext",
+        "type": "button"
+      },
+      {
+        "label": "Preview question",
+        "action": "inspectQ",
+        "type": "button"
+      },
+      {
+        "label": "Save",
+        "action": "saveQ",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-compose.png"
+  },
+  {
+    "id": "admin-preview",
+    "role": "admin",
+    "page": "preview",
+    "title": "Answer key",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Next",
+        "action": "nextPreview",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-preview.png"
+  },
+  {
+    "id": "admin-entryInsights",
+    "role": "admin",
+    "page": "entryInsights",
+    "title": "Entrance analytics",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "3\nPending",
+        "type": "button"
+      },
+      {
+        "label": "1\nApproved",
+        "type": "button"
+      },
+      {
+        "label": "0\nRejected",
+        "type": "button"
+      },
+      {
+        "label": "Adaeze Eke\n82%",
+        "action": "candidateFile:0",
+        "type": "button"
+      },
+      {
+        "label": "Daniel Ali\n58%",
+        "action": "candidateFile:1",
+        "type": "button"
+      },
+      {
+        "label": "Grace Musa\n75%",
+        "action": "candidateFile:2",
+        "type": "button"
+      },
+      {
+        "label": "Approve passing scores\nPending applicants at or above their cutoff",
+        "action": "ceBatch:Approved",
+        "type": "button"
+      },
+      {
+        "label": "Reject below cutoff\nPending applicants below their cutoff",
+        "action": "ceBatch:Rejected",
+        "type": "button"
+      },
+      {
+        "label": "Clear all",
+        "action": "clearCe:all",
+        "type": "button"
+      },
+      {
+        "label": "Daniel Ali\nJunior entrance · 1 warning",
+        "action": "clearCe:1",
+        "type": "button"
+      },
+      {
+        "label": "Reset all attempts",
+        "action": "ceResetBulk",
+        "type": "button"
+      },
+      {
+        "label": "Remove all applicants",
+        "action": "ceDeleteBulk",
+        "type": "button"
+      },
+      {
+        "label": "Export applicants",
+        "action": "ceRoster",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-entryInsights.png"
+  },
+  {
+    "id": "admin-delegates",
+    "role": "admin",
+    "page": "delegates",
+    "title": "Teacher access",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Chidi Eze\nBola Sani\nEmeka Ude",
+        "field": "delegate",
+        "type": "select-one"
+      },
+      {
+        "label": "All entrance exams\nJunior entrance",
+        "field": "grantPaper",
+        "type": "select-one"
+      },
+      {
+        "label": "Questions only\nExam manager\nFull access",
+        "field": "grantTier",
+        "type": "select-one"
+      },
+      {
+        "label": "Grant access",
+        "action": "grantEntry",
+        "type": "button"
+      },
+      {
+        "label": "CE\nChidi Eze\nJunior entrance · Questions only",
+        "action": "revokeEntry:0",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-delegates.png"
+  },
+  {
+    "id": "admin-decisions",
+    "role": "admin",
+    "page": "decisions",
+    "title": "Applicants",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Register applicant",
+        "action": "newCandidate",
+        "type": "button"
+      },
+      {
+        "label": "All papers\nJunior entrance",
+        "field": "ceFilter",
+        "type": "select-one"
+      },
+      {
+        "label": "Applicant or ID",
+        "field": "adFind",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "decisionTab:0",
+        "type": "button"
+      },
+      {
+        "label": "Pending",
+        "action": "decisionTab:1",
+        "type": "button"
+      },
+      {
+        "label": "Approved",
+        "action": "decisionTab:2",
+        "type": "button"
+      },
+      {
+        "label": "Rejected",
+        "action": "decisionTab:3",
+        "type": "button"
+      },
+      {
+        "label": "Select scored",
+        "action": "cePickAll",
+        "type": "button"
+      },
+      {
+        "label": "adPick0",
+        "field": "adPick0",
+        "type": "checkbox"
+      },
+      {
+        "label": "AE\nAdaeze Eke\nCE-101 · Junior entrance\n82%",
+        "action": "candidateFile:0",
+        "type": "button"
+      },
+      {
+        "label": "adPick1",
+        "field": "adPick1",
+        "type": "checkbox"
+      },
+      {
+        "label": "DA\nDaniel Ali\nCE-102 · Junior entrance\n58%",
+        "action": "candidateFile:1",
+        "type": "button"
+      },
+      {
+        "label": "adPick2",
+        "field": "adPick2",
+        "type": "checkbox"
+      },
+      {
+        "label": "GM\nGrace Musa\nCE-103 · Junior entrance\n75%",
+        "action": "candidateFile:2",
+        "type": "button"
+      },
+      {
+        "label": "adPick3",
+        "field": "adPick3",
+        "type": "checkbox"
+      },
+      {
+        "label": "SA\nSade Ayo\nCE-104 · Junior entrance\nWaiting",
+        "action": "candidateFile:3",
+        "type": "button"
+      },
+      {
+        "label": "Reject",
+        "action": "decision:Rejected",
+        "type": "button"
+      },
+      {
+        "label": "Approve",
+        "action": "decision:Approved",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-decisions.png"
+  },
+  {
+    "id": "admin-decisions.applicant",
+    "role": "admin",
+    "page": "decisions",
+    "title": "Adaeze Eke",
+    "layer": "applicant",
+    "controls": [
+      {
+        "label": "Close",
+        "action": "close",
+        "type": "button"
+      },
+      {
+        "label": "Export record",
+        "action": "appCsv:0",
+        "type": "button"
+      },
+      {
+        "label": "Reset attempt",
+        "action": "resetApplicant:0",
+        "type": "button"
+      },
+      {
+        "label": "Delete applicant",
+        "action": "deleteCandidate:0",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-decisions.applicant.png"
+  },
+  {
+    "id": "admin-cutoff",
+    "role": "admin",
+    "page": "cutoff",
+    "title": "Cutoff simulator",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Junior entrance",
+        "field": "appPaper",
+        "type": "select-one"
+      },
+      {
+        "label": "Seat capacity",
+        "field": "seatCount",
+        "type": "number"
+      },
+      {
+        "label": "simCut",
+        "field": "simCut",
+        "type": "range"
+      },
+      {
+        "label": "67%\nPass rate",
+        "type": "button"
+      },
+      {
+        "label": "1\nBorderline",
+        "type": "button"
+      },
+      {
+        "label": "2\nSeats filled",
+        "type": "button"
+      },
+      {
+        "label": "1\nAdaeze Eke\nWithin capacity\n82%",
+        "action": "candidateFile:0",
+        "type": "button"
+      },
+      {
+        "label": "2\nGrace Musa\nWithin capacity\n75%",
+        "action": "candidateFile:2",
+        "type": "button"
+      },
+      {
+        "label": "3\nDaniel Ali\nBelow cutoff\n58%",
+        "action": "candidateFile:1",
+        "type": "button"
+      },
+      {
+        "label": "Save cutoff",
+        "action": "applyCut",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-cutoff.png"
+  },
+  {
+    "id": "admin-merit",
+    "role": "admin",
+    "page": "merit",
+    "title": "Merit list",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Junior entrance",
+        "field": "appPaper",
+        "type": "select-one"
+      },
+      {
+        "label": "67%\nPass rate",
+        "type": "button"
+      },
+      {
+        "label": "1\nBorderline",
+        "type": "button"
+      },
+      {
+        "label": "3\nScored",
+        "type": "button"
+      },
+      {
+        "label": "1\nAdaeze Eke\nPending\n82%",
+        "action": "candidateFile:0",
+        "type": "button"
+      },
+      {
+        "label": "2\nGrace Musa\nApproved\n75%",
+        "action": "candidateFile:2",
+        "type": "button"
+      },
+      {
+        "label": "3\nDaniel Ali\nPending\n58%",
+        "action": "candidateFile:1",
+        "type": "button"
+      },
+      {
+        "label": "CSV",
+        "action": "entryCsv",
+        "type": "button"
+      },
+      {
+        "label": "Excel",
+        "action": "entryExcel",
+        "type": "button"
+      },
+      {
+        "label": "Print merit list",
+        "action": "printMerit",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-merit.png"
+  },
+  {
+    "id": "admin-ceLive",
+    "role": "admin",
+    "page": "ceLive",
+    "title": "Entrance support",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-ceLive.png"
+  },
+  {
+    "id": "admin-ceSettings",
+    "role": "admin",
+    "page": "ceSettings",
+    "title": "Entrance settings",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Portal title",
+        "field": "ePortal",
+        "type": "text"
+      },
+      {
+        "label": "Institution",
+        "field": "institution",
+        "type": "text"
+      },
+      {
+        "label": "None\nLow\nMedium\nStrict",
+        "field": "eProfile",
+        "type": "select-one"
+      },
+      {
+        "label": "Session",
+        "field": "eSession",
+        "type": "text"
+      },
+      {
+        "label": "Batch",
+        "field": "eBatch",
+        "type": "text"
+      },
+      {
+        "label": "Default cutoff (%)",
+        "field": "eDefault",
+        "type": "number"
+      },
+      {
+        "label": "Hidden\nAfter decision\nImmediate",
+        "field": "eVis",
+        "type": "select-one"
+      },
+      {
+        "label": "Allow public applicant registration",
+        "field": "ePublic",
+        "type": "checkbox"
+      },
+      {
+        "label": "Save settings",
+        "action": "savePortal",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-ceSettings.png"
+  },
+  {
+    "id": "teacher-copilot",
+    "role": "teacher",
+    "page": "copilot",
+    "title": "Copilot",
+    "controls": [
+      {
+        "label": "Chat menu",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "New chat",
+        "action": "newChat",
+        "type": "button"
+      },
+      {
+        "label": "Show more suggestions",
+        "action": "moreIdeas",
+        "type": "button"
+      },
+      {
+        "label": "Plan an exam",
+        "action": "planWizard",
+        "type": "button"
+      },
+      {
+        "label": "Check a paper",
+        "action": "skill:readiness",
+        "type": "button"
+      },
+      {
+        "label": "Daily briefing",
+        "action": "quick:brief",
+        "type": "button"
+      },
+      {
+        "label": "Class review",
+        "action": "quick:remediate",
+        "type": "button"
+      },
+      {
+        "label": "Ask Copilot",
+        "field": "ask",
+        "type": "textarea"
+      },
+      {
+        "label": "Attach a question file",
+        "action": "attachment",
+        "type": "button"
+      },
+      {
+        "label": "Tools",
+        "action": "commands",
+        "type": "button"
+      },
+      {
+        "label": "Chat history",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "Send message",
+        "action": "send",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "Classes",
+        "action": "nav:classes",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-copilot.png"
+  },
+  {
+    "id": "teacher-copilot.recommended",
+    "role": "teacher",
+    "page": "copilot",
+    "title": "Copilot",
+    "controls": [
+      {
+        "label": "Chat menu",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "New chat",
+        "action": "newChat",
+        "type": "button"
+      },
+      {
+        "label": "Show more suggestions",
+        "action": "moreIdeas",
+        "type": "button"
+      },
+      {
+        "label": "Draft questions",
+        "action": "skill:generate",
+        "type": "button"
+      },
+      {
+        "label": "Check a paper",
+        "action": "skill:readiness",
+        "type": "button"
+      },
+      {
+        "label": "Plan an exam",
+        "action": "planWizard",
+        "type": "button"
+      },
+      {
+        "label": "Review options",
+        "action": "quick:doctor",
+        "type": "button"
+      },
+      {
+        "label": "Ask Copilot",
+        "field": "ask",
+        "type": "textarea"
+      },
+      {
+        "label": "Attach a question file",
+        "action": "attachment",
+        "type": "button"
+      },
+      {
+        "label": "Tools",
+        "action": "commands",
+        "type": "button"
+      },
+      {
+        "label": "Chat history",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "Send message",
+        "action": "send",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "Classes",
+        "action": "nav:classes",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-copilot.recommended.png"
+  },
+  {
+    "id": "teacher-library",
+    "role": "teacher",
+    "page": "library",
+    "title": "Chats",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Search chats",
+        "field": "threadSearch",
+        "type": "search"
+      },
+      {
+        "label": "New chat",
+        "action": "newChat",
+        "type": "button"
+      },
+      {
+        "label": "Tools",
+        "action": "commands",
+        "type": "button"
+      },
+      {
+        "label": "Saved prompts\n0",
+        "action": "go:favorites",
+        "type": "button"
+      },
+      {
+        "label": "CE\nChidi Eze\nMemory & preferences",
+        "action": "go:memory",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-library.png"
+  },
+  {
+    "id": "teacher-toolbox",
+    "role": "teacher",
+    "page": "toolbox",
+    "title": "Copilot tools",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Search tools",
+        "field": "toolFind",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "toolTab:0",
+        "type": "button"
+      },
+      {
+        "label": "Exams",
+        "action": "toolTab:1",
+        "type": "button"
+      },
+      {
+        "label": "Students",
+        "action": "toolTab:2",
+        "type": "button"
+      },
+      {
+        "label": "Insights",
+        "action": "toolTab:3",
+        "type": "button"
+      },
+      {
+        "label": "Plan an exam\n/blueprint",
+        "action": "skill:blueprint",
+        "type": "button"
+      },
+      {
+        "label": "Check a paper\n/readiness",
+        "action": "skill:readiness",
+        "type": "button"
+      },
+      {
+        "label": "Draft questions\n/generate",
+        "action": "skill:generate",
+        "type": "button"
+      },
+      {
+        "label": "Create Form B\n/forms",
+        "action": "skill:forms",
+        "type": "button"
+      },
+      {
+        "label": "Search the web\nSearch live internet sources, curricula, and policy references",
+        "action": "skill:web",
+        "type": "button"
+      },
+      {
+        "label": "Daily briefing\nActive exams, live attempts, alerts, and priorities",
+        "action": "skill:brief",
+        "type": "button"
+      },
+      {
+        "label": "Class remediation plan\nBuild tiered student groups and a printable reteach sheet",
+        "action": "skill:remediate",
+        "type": "button"
+      },
+      {
+        "label": "Parent progress summary\nDraft a clear, constructive update for a student's parents",
+        "action": "skill:brief-parent",
+        "type": "button"
+      },
+      {
+        "label": "Report card remarks\nDraft concise report card remarks for a student or class",
+        "action": "skill:remarks",
+        "type": "button"
+      },
+      {
+        "label": "Item & distractor doctor\nAnalyze item accuracy, discrimination, and dead distractors",
+        "action": "skill:doctor",
+        "type": "button"
+      },
+      {
+        "label": "Exam integrity forensics\nDetect rapid guessing, collusion pairs, and answer anomalies",
+        "action": "skill:forensics",
+        "type": "button"
+      },
+      {
+        "label": "At-risk students\nFind struggling students below the pass threshold",
+        "action": "skill:at-risk",
+        "type": "button"
+      },
+      {
+        "label": "Live invigilation\nCheck live exam sessions, resume requests, and warnings",
+        "action": "skill:invigilate",
+        "type": "button"
+      },
+      {
+        "label": "Compare classes\nSide-by-side class performance and average scores",
+        "action": "skill:compare",
+        "type": "button"
+      },
+      {
+        "label": "Promote class students\nStage a student or Form Class promotion with Undo support",
+        "action": "skill:promote",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-toolbox.png"
+  },
+  {
+    "id": "teacher-favorites",
+    "role": "teacher",
+    "page": "favorites",
+    "title": "Saved prompts",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-favorites.png"
+  },
+  {
+    "id": "teacher-memory",
+    "role": "teacher",
+    "page": "memory",
+    "title": "Copilot memory",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Personal preferences\nUse my preferences and recent tasks for suggestions",
+        "action": "remember",
+        "type": "switch"
+      },
+      {
+        "label": "Reset suggestions\nForget recent tasks on this device",
+        "action": "clearTopics",
+        "type": "button"
+      },
+      {
+        "label": "Add",
+        "action": "addMemo",
+        "type": "button"
+      }
+    ],
+    "image": "screens/teacher-memory.png"
+  },
+  {
+    "id": "admin-copilot",
+    "role": "admin",
+    "page": "copilot",
+    "title": "Copilot",
+    "controls": [
+      {
+        "label": "Chat menu",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "New chat",
+        "action": "newChat",
+        "type": "button"
+      },
+      {
+        "label": "Show more suggestions",
+        "action": "moreIdeas",
+        "type": "button"
+      },
+      {
+        "label": "School overview",
+        "action": "quick:audit-school",
+        "type": "button"
+      },
+      {
+        "label": "Student approvals",
+        "action": "quick:approvals",
+        "type": "button"
+      },
+      {
+        "label": "Board report",
+        "action": "quick:principal",
+        "type": "button"
+      },
+      {
+        "label": "Entrance exams",
+        "action": "quick:ce",
+        "type": "button"
+      },
+      {
+        "label": "Ask Copilot",
+        "field": "ask",
+        "type": "textarea"
+      },
+      {
+        "label": "School overview",
+        "action": "quick:audit-school",
+        "type": "button"
+      },
+      {
+        "label": "Tools",
+        "action": "commands",
+        "type": "button"
+      },
+      {
+        "label": "Chat history",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "Send message",
+        "action": "send",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-copilot.png"
+  },
+  {
+    "id": "admin-copilot.recommended",
+    "role": "admin",
+    "page": "copilot",
+    "title": "Copilot",
+    "controls": [
+      {
+        "label": "Chat menu",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "New chat",
+        "action": "newChat",
+        "type": "button"
+      },
+      {
+        "label": "Show more suggestions",
+        "action": "moreIdeas",
+        "type": "button"
+      },
+      {
+        "label": "Entrance exams",
+        "action": "quick:ce",
+        "type": "button"
+      },
+      {
+        "label": "Try a cutoff",
+        "action": "quick:cutoff",
+        "type": "button"
+      },
+      {
+        "label": "Entrance access",
+        "action": "quick:ce-staff",
+        "type": "button"
+      },
+      {
+        "label": "Entrance items",
+        "action": "quick:ce-questions",
+        "type": "button"
+      },
+      {
+        "label": "Ask Copilot",
+        "field": "ask",
+        "type": "textarea"
+      },
+      {
+        "label": "School overview",
+        "action": "quick:audit-school",
+        "type": "button"
+      },
+      {
+        "label": "Tools",
+        "action": "commands",
+        "type": "button"
+      },
+      {
+        "label": "Chat history",
+        "action": "chatMenu",
+        "type": "button"
+      },
+      {
+        "label": "Send message",
+        "action": "send",
+        "type": "button"
+      },
+      {
+        "label": "Home",
+        "action": "nav:home",
+        "type": "button"
+      },
+      {
+        "label": "Papers",
+        "action": "nav:papers",
+        "type": "button"
+      },
+      {
+        "label": "Copilot",
+        "action": "nav:copilot",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "nav:people",
+        "type": "button"
+      },
+      {
+        "label": "Profile",
+        "action": "nav:profile",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-copilot.recommended.png"
+  },
+  {
+    "id": "admin-library",
+    "role": "admin",
+    "page": "library",
+    "title": "Chats",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Search chats",
+        "field": "threadSearch",
+        "type": "search"
+      },
+      {
+        "label": "New chat",
+        "action": "newChat",
+        "type": "button"
+      },
+      {
+        "label": "Tools",
+        "action": "commands",
+        "type": "button"
+      },
+      {
+        "label": "Saved prompts\n0",
+        "action": "go:favorites",
+        "type": "button"
+      },
+      {
+        "label": "IB\nIfe Bello\nMemory & preferences",
+        "action": "go:memory",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-library.png"
+  },
+  {
+    "id": "admin-toolbox",
+    "role": "admin",
+    "page": "toolbox",
+    "title": "Copilot tools",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Search tools",
+        "field": "toolFind",
+        "type": "search"
+      },
+      {
+        "label": "All",
+        "action": "toolTab:0",
+        "type": "button"
+      },
+      {
+        "label": "School",
+        "action": "toolTab:1",
+        "type": "button"
+      },
+      {
+        "label": "People",
+        "action": "toolTab:2",
+        "type": "button"
+      },
+      {
+        "label": "Insights",
+        "action": "toolTab:3",
+        "type": "button"
+      },
+      {
+        "label": "Check a paper\n/readiness",
+        "action": "skill:readiness",
+        "type": "button"
+      },
+      {
+        "label": "Daily briefing\n/brief",
+        "action": "skill:brief",
+        "type": "button"
+      },
+      {
+        "label": "360 school operations audit\n/audit-school",
+        "action": "skill:audit-school",
+        "type": "button"
+      },
+      {
+        "label": "Pending student approvals\n/approvals",
+        "action": "skill:approvals",
+        "type": "button"
+      },
+      {
+        "label": "Search the web\nSearch live internet sources, curricula, and policy references",
+        "action": "skill:web",
+        "type": "button"
+      },
+      {
+        "label": "Principal board report\nExport printable Principal & Board Executive Operations Report",
+        "action": "skill:principal",
+        "type": "button"
+      },
+      {
+        "label": "Create Common Entrance\nCreate a new Common Entrance admissions exam",
+        "action": "skill:ce",
+        "type": "button"
+      },
+      {
+        "label": "Generate Entrance questions\nDraft Common Entrance multiple-choice questions",
+        "action": "skill:ce-questions",
+        "type": "button"
+      },
+      {
+        "label": "Admissions cutoff simulator\nSimulate Common Entrance pass rates and merit cutoffs",
+        "action": "skill:cutoff",
+        "type": "button"
+      },
+      {
+        "label": "New term rollover plan\nStage a safe end-of-term rollover plan with Undo support",
+        "action": "skill:new-term",
+        "type": "button"
+      },
+      {
+        "label": "Curriculum & teacher matrix\nAudit class form teachers, subjects covered, and exam gaps",
+        "action": "skill:coverage",
+        "type": "button"
+      },
+      {
+        "label": "Class master broadsheet\nExport printable A4 Class Master Broadsheet for any class",
+        "action": "skill:broadsheet",
+        "type": "button"
+      },
+      {
+        "label": "Teacher workload & staffing\nInspect teacher assignments, form classes, and exam counts",
+        "action": "skill:teachers",
+        "type": "button"
+      },
+      {
+        "label": "Bulk student onboarding\nRegister or manage students across classes",
+        "action": "skill:students",
+        "type": "button"
+      },
+      {
+        "label": "Academic class presets\nManage school classes or apply JSS/SS/Primary presets",
+        "action": "skill:classes",
+        "type": "button"
+      },
+      {
+        "label": "Co-administrator accounts\nView or manage school administrator accounts",
+        "action": "skill:admins",
+        "type": "button"
+      },
+      {
+        "label": "Feature usage insights\nAutomatic report on adoption score, most used, and unused features",
+        "action": "skill:usage-insights",
+        "type": "button"
+      },
+      {
+        "label": "Subject catalog registry\nInspect, add, rename, merge, or seed official school subjects",
+        "action": "skill:subjects",
+        "type": "button"
+      },
+      {
+        "label": "Common Entrance staff delegation\nGrant or revoke tiered Common Entrance access for teachers",
+        "action": "skill:ce-staff",
+        "type": "button"
+      },
+      {
+        "label": "Exam handover & co-teachers\nTransfer exam ownership or assign co-teachers and editors",
+        "action": "skill:handover",
+        "type": "button"
+      },
+      {
+        "label": "School & portal settings\nInspect or update school calendar, anti-cheating, and portal config",
+        "action": "skill:settings",
+        "type": "button"
+      },
+      {
+        "label": "Security & audit logs\nReview live proctoring warnings and administrative audit trail",
+        "action": "skill:logs",
+        "type": "button"
+      },
+      {
+        "label": "Item & distractor doctor\nAnalyze item accuracy, discrimination, and dead distractors",
+        "action": "skill:doctor",
+        "type": "button"
+      },
+      {
+        "label": "Exam integrity forensics\nDetect rapid guessing, collusion pairs, and answer anomalies",
+        "action": "skill:forensics",
+        "type": "button"
+      },
+      {
+        "label": "At-risk students\nFind struggling students below the pass threshold",
+        "action": "skill:at-risk",
+        "type": "button"
+      },
+      {
+        "label": "Live invigilation\nCheck live exam sessions, resume requests, and warnings",
+        "action": "skill:invigilate",
+        "type": "button"
+      },
+      {
+        "label": "Compare classes\nSide-by-side class performance and average scores",
+        "action": "skill:compare",
+        "type": "button"
+      },
+      {
+        "label": "Promote class students\nStage a student or Form Class promotion with Undo support",
+        "action": "skill:promote",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-toolbox.png"
+  },
+  {
+    "id": "admin-favorites",
+    "role": "admin",
+    "page": "favorites",
+    "title": "Saved prompts",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-favorites.png"
+  },
+  {
+    "id": "admin-memory",
+    "role": "admin",
+    "page": "memory",
+    "title": "Copilot memory",
+    "controls": [
+      {
+        "label": "Back",
+        "action": "back",
+        "type": "button"
+      },
+      {
+        "label": "Personal preferences\nUse my preferences and recent tasks for suggestions",
+        "action": "remember",
+        "type": "switch"
+      },
+      {
+        "label": "Reset suggestions\nForget recent tasks on this device",
+        "action": "clearTopics",
+        "type": "button"
+      },
+      {
+        "label": "Add",
+        "action": "addMemo",
+        "type": "button"
+      },
+      {
+        "label": "Add",
+        "action": "addRule",
+        "type": "button"
+      },
+      {
+        "label": "Use the school grading policy.",
+        "action": "delRule:0",
+        "type": "button"
+      }
+    ],
+    "image": "screens/admin-memory.png"
+  }
+]

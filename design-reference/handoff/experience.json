@@ -1,0 +1,724 @@
+{
+  "nav": [
+    [
+      [
+        "home",
+        "home",
+        "Home"
+      ],
+      [
+        "exams",
+        "doc",
+        "Exams"
+      ],
+      [
+        "results",
+        "chart",
+        "Results"
+      ],
+      [
+        "profile",
+        "user",
+        "Profile"
+      ]
+    ],
+    [
+      [
+        "home",
+        "home",
+        "Home"
+      ],
+      [
+        "papers",
+        "doc",
+        "Papers"
+      ],
+      [
+        "copilot",
+        "activity",
+        "Copilot"
+      ],
+      [
+        "classes",
+        "users",
+        "Classes"
+      ],
+      [
+        "profile",
+        "user",
+        "Profile"
+      ]
+    ],
+    [
+      [
+        "home",
+        "home",
+        "Home"
+      ],
+      [
+        "papers",
+        "doc",
+        "Papers"
+      ],
+      [
+        "copilot",
+        "activity",
+        "Copilot"
+      ],
+      [
+        "people",
+        "users",
+        "People"
+      ],
+      [
+        "profile",
+        "user",
+        "Profile"
+      ]
+    ]
+  ],
+  "tours": [
+    [
+      [
+        "home",
+        ".generic,.clearSky",
+        "Your exam desk",
+        "Home shows the next paper you can take. If you’ve finished everything, you’ll see your latest results instead."
+      ],
+      [
+        "exams",
+        ".tabs",
+        "Find your papers",
+        "Switch between available, in progress and completed exams. Open an unfinished paper to continue where you left off."
+      ],
+      [
+        "brief",
+        ".briefHero",
+        "Before you start",
+        "Check the time limit, question count and calculator rules. The timer starts when you accept the instructions and start the exam."
+      ],
+      [
+        "sit",
+        ".examHead",
+        "Watch the clock",
+        "This is a practice view. During a real exam the timer counts down, and the paper submits automatically at zero."
+      ],
+      [
+        "sit",
+        ".examDock",
+        "Move between questions",
+        "Use the grid to jump to a question. The calculator appears here when allowed. Flag tricky questions and review them before submitting."
+      ],
+      [
+        "results",
+        ".performance",
+        "See your progress",
+        "Results shows your term average. Only released scores count. Open a paper to review answers when your school allows it."
+      ],
+      [
+        "profile",
+        ".profileTop",
+        "Make it yours",
+        "Edit your name and photo here. Scroll down to change your password, choose dark mode or take this tour again."
+      ]
+    ],
+    [
+      [
+        "home",
+        ".teachHero",
+        "Create your first paper",
+        "Start with a blank paper, import questions, build a JAMB mock or work with Copilot. New papers stay in drafts until you start them."
+      ],
+      [
+        "papers",
+        ".libraryBar",
+        "Find a draft",
+        "Filter by class or search for the paper. Open an inactive paper to edit it. Stop a live exam before changing its content."
+      ],
+      [
+        "paper",
+        ".quickTools",
+        "Build the question set",
+        "Use the question bank or import a file. In Structure, group questions around a shared passage and set the order for each section."
+      ],
+      [
+        "paper",
+        ".foot",
+        "Check before launch",
+        "Add a question, mark the correct choice and preview the answer key. Start exam makes the paper available to eligible students."
+      ],
+      [
+        "copilot",
+        ".askBox",
+        "Plan with Copilot",
+        "Describe the subject, class and number of questions. Use Tools for a guided request. Review the draft and answers before approving."
+      ],
+      [
+        "classes",
+        ".courseHeader",
+        "Know your class",
+        "Switch classes along the top. Check the roster, track progress and add students when your school allows it."
+      ],
+      [
+        "live",
+        ".monitorHero",
+        "Support live exams",
+        "Open Live support from Home. Select a student to adjust time or resume a paused attempt. Pause all affects every active sitting."
+      ],
+      [
+        "profile",
+        "[data-a=\"go:reports\"]",
+        "Review results",
+        "Open Results & grades to inspect submissions. Your school decides who can release scores. Replay the tour from Profile."
+      ]
+    ],
+    [
+      [
+        "home",
+        ".accessHero",
+        "Your school at a glance",
+        "See how many exams are live and how many students are writing. Manage access controls who can sign in."
+      ],
+      [
+        "cloud",
+        ".powerFace",
+        "Control access",
+        "The power button pauses or restores school access. Use the separate switches below for teachers and students. Admins retain access."
+      ],
+      [
+        "papers",
+        ".adPills",
+        "Manage papers",
+        "Teachers write regular and JAMB papers. Filter by status, open an inactive paper to preview and start it, or use Select for bulk actions."
+      ],
+      [
+        "entrance",
+        "[data-a=\"newEntry\"]",
+        "Common Entrance",
+        "This is where admins can create exams and add questions. Set the cutoff, manage applicants and grant teachers access."
+      ],
+      [
+        "people",
+        ".tabs",
+        "Manage your directory",
+        "Choose Students, Teachers or Admins before tapping +. Open a teacher to manage assignments and hand over papers."
+      ],
+      [
+        "live",
+        ".pulseBanner",
+        "Support active sittings",
+        "Open Live support from Home to review requests, pause a sitting or adjust time. Check the scope before using a school-wide control."
+      ],
+      [
+        "reports",
+        "[data-a=\"go:releases\"]",
+        "Release results",
+        "Check individual scripts and choose which scores to share. Bulk release changes visibility for everyone on the selected papers."
+      ],
+      [
+        "copilot",
+        ".askBox",
+        "Ask about your school",
+        "Try a daily briefing, review admissions or check pending approvals. Tools and recommendations follow your admin permissions."
+      ],
+      [
+        "profile",
+        "[data-a=\"go:settings\"]",
+        "Set school policies",
+        "Manage classes, subjects, grading and registration in School settings. Return to Profile for backups, audit logs or another tour."
+      ]
+    ]
+  ],
+  "tools": [
+    {
+      "id": "web",
+      "label": "Search the web",
+      "description": "Search live internet sources, curricula, and policy references",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "brief",
+      "label": "Daily briefing",
+      "description": "Active exams, live attempts, alerts, and priorities",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "audit-school",
+      "label": "360 school operations audit",
+      "description": "Whole-school readiness score, coverage gaps, and pending queues",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "principal",
+      "label": "Principal board report",
+      "description": "Export printable Principal & Board Executive Operations Report",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "ce",
+      "label": "Create Common Entrance",
+      "description": "Create a new Common Entrance admissions exam",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "ce-questions",
+      "label": "Generate Entrance questions",
+      "description": "Draft Common Entrance multiple-choice questions",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "cutoff",
+      "label": "Admissions cutoff simulator",
+      "description": "Simulate Common Entrance pass rates and merit cutoffs",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "new-term",
+      "label": "New term rollover plan",
+      "description": "Stage a safe end-of-term rollover plan with Undo support",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "coverage",
+      "label": "Curriculum & teacher matrix",
+      "description": "Audit class form teachers, subjects covered, and exam gaps",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "broadsheet",
+      "label": "Class master broadsheet",
+      "description": "Export printable A4 Class Master Broadsheet for any class",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "approvals",
+      "label": "Pending student approvals",
+      "description": "Review students waiting for registration approval",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "teachers",
+      "label": "Teacher workload & staffing",
+      "description": "Inspect teacher assignments, form classes, and exam counts",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "students",
+      "label": "Bulk student onboarding",
+      "description": "Register or manage students across classes",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "classes",
+      "label": "Academic class presets",
+      "description": "Manage school classes or apply JSS/SS/Primary presets",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "admins",
+      "label": "Co-administrator accounts",
+      "description": "View or manage school administrator accounts",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "usage-insights",
+      "label": "Feature usage insights",
+      "description": "Automatic report on adoption score, most used, and unused features",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "subjects",
+      "label": "Subject catalog registry",
+      "description": "Inspect, add, rename, merge, or seed official school subjects",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "ce-staff",
+      "label": "Common Entrance staff delegation",
+      "description": "Grant or revoke tiered Common Entrance access for teachers",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "handover",
+      "label": "Exam handover & co-teachers",
+      "description": "Transfer exam ownership or assign co-teachers and editors",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "settings",
+      "label": "School & portal settings",
+      "description": "Inspect or update school calendar, anti-cheating, and portal config",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "logs",
+      "label": "Security & audit logs",
+      "description": "Review live proctoring warnings and administrative audit trail",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "blueprint",
+      "label": "Exam blueprint builder",
+      "description": "Generate a Bloom's-balanced multi-section MCQ exam",
+      "roles": [
+        "teacher"
+      ]
+    },
+    {
+      "id": "forms",
+      "label": "Generate Form B",
+      "description": "Create an isomorphic parallel version of an exam",
+      "roles": [
+        "teacher"
+      ]
+    },
+    {
+      "id": "remediate",
+      "label": "Class remediation plan",
+      "description": "Build tiered student groups and a printable reteach sheet",
+      "roles": [
+        "teacher"
+      ]
+    },
+    {
+      "id": "brief-parent",
+      "label": "Parent progress summary",
+      "description": "Draft a clear, constructive update for a student's parents",
+      "roles": [
+        "teacher"
+      ]
+    },
+    {
+      "id": "remarks",
+      "label": "Report card remarks",
+      "description": "Draft concise report card remarks for a student or class",
+      "roles": [
+        "teacher"
+      ]
+    },
+    {
+      "id": "generate",
+      "label": "Generate MCQ questions",
+      "description": "Draft exam-ready multiple-choice questions on any topic",
+      "roles": [
+        "teacher"
+      ]
+    },
+    {
+      "id": "doctor",
+      "label": "Item & distractor doctor",
+      "description": "Analyze item accuracy, discrimination, and dead distractors",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "forensics",
+      "label": "Exam integrity forensics",
+      "description": "Detect rapid guessing, collusion pairs, and answer anomalies",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "readiness",
+      "label": "Exam readiness check",
+      "description": "Audit question quality, answer keys, duplicates, and pacing",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "at-risk",
+      "label": "At-risk students",
+      "description": "Find struggling students below the pass threshold",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "invigilate",
+      "label": "Live invigilation",
+      "description": "Check live exam sessions, resume requests, and warnings",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "compare",
+      "label": "Compare classes",
+      "description": "Side-by-side class performance and average scores",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    },
+    {
+      "id": "promote",
+      "label": "Promote class students",
+      "description": "Stage a student or Form Class promotion with Undo support",
+      "roles": [
+        "admin",
+        "teacher"
+      ]
+    }
+  ],
+  "topics": {
+    "blueprint": [
+      "Plan an exam",
+      "file-plus",
+      "generate readiness forms",
+      "plan design test exam assessment create"
+    ],
+    "generate": [
+      "Draft questions",
+      "edit",
+      "readiness blueprint doctor",
+      "quiz set questions draft biology chemistry algebra maths"
+    ],
+    "readiness": [
+      "Check a paper",
+      "check-circle",
+      "doctor forms generate",
+      "check key verify ready audit quality"
+    ],
+    "forms": [
+      "Create Form B",
+      "copy",
+      "readiness generate",
+      "parallel alternate variant copy version"
+    ],
+    "remediate": [
+      "Class review",
+      "book",
+      "at-risk compare brief-parent",
+      "remedial remediation review lesson practice teach"
+    ],
+    "brief-parent": [
+      "Parent update",
+      "mail",
+      "remarks at-risk",
+      "parent home letter message family"
+    ],
+    "remarks": [
+      "Write remarks",
+      "edit",
+      "brief-parent compare",
+      "comment reports remarks feedback"
+    ],
+    "brief": [
+      "Daily briefing",
+      "activity",
+      "invigilate compare",
+      "daily today briefing morning"
+    ],
+    "invigilate": [
+      "Live support",
+      "activity",
+      "forensics brief",
+      "live pause resume timer sitting support monitoring invigilate"
+    ],
+    "forensics": [
+      "Exam warnings",
+      "shield",
+      "invigilate",
+      "integrity warnings events focus"
+    ],
+    "at-risk": [
+      "Find learning gaps",
+      "target",
+      "remediate compare remarks",
+      "struggling weak risk improve failing pupils"
+    ],
+    "compare": [
+      "Compare scores",
+      "chart",
+      "at-risk remediate broadsheet",
+      "result results scores grades comparison analytics performance marks"
+    ],
+    "doctor": [
+      "Review options",
+      "search",
+      "readiness",
+      "options answers distractors questions"
+    ],
+    "audit-school": [
+      "School overview",
+      "shield",
+      "approvals principal",
+      "school overview dashboard status access"
+    ],
+    "principal": [
+      "Board report",
+      "chart",
+      "usage-insights coverage",
+      "board summary report leadership"
+    ],
+    "approvals": [
+      "Student approvals",
+      "users",
+      "students classes",
+      "approval approve pending admission registration enroll enrol"
+    ],
+    "students": [
+      "Student records",
+      "users",
+      "approvals promote",
+      "pupil students roster add"
+    ],
+    "teachers": [
+      "Teacher list",
+      "teacher",
+      "handover classes",
+      "teachers teaching staff"
+    ],
+    "handover": [
+      "Hand over exams",
+      "arrow-right",
+      "teachers coverage",
+      "handover reassign transfer"
+    ],
+    "classes": [
+      "Class structure",
+      "layers",
+      "students subjects",
+      "classes classroom"
+    ],
+    "subjects": [
+      "Subjects",
+      "book",
+      "classes coverage",
+      "curriculum subjects"
+    ],
+    "coverage": [
+      "Exam coverage",
+      "doc",
+      "principal teachers",
+      "papers coverage exams scheduled"
+    ],
+    "usage-insights": [
+      "Usage insights",
+      "trend",
+      "principal logs",
+      "usage activity adoption"
+    ],
+    "logs": [
+      "Activity log",
+      "clock",
+      "usage-insights",
+      "logs activity audit"
+    ],
+    "ce": [
+      "Entrance exams",
+      "grad",
+      "cutoff ce-staff ce-questions",
+      "entrance admissions applicants common"
+    ],
+    "cutoff": [
+      "Try a cutoff",
+      "target",
+      "ce ce-staff",
+      "cutoff threshold seats merit eligible"
+    ],
+    "ce-staff": [
+      "Entrance access",
+      "key",
+      "ce cutoff",
+      "delegation permissions entrance"
+    ],
+    "ce-questions": [
+      "Entrance items",
+      "edit",
+      "ce cutoff",
+      "entrance questions"
+    ],
+    "new-term": [
+      "New term",
+      "calendar",
+      "promote classes",
+      "term rollover new session"
+    ],
+    "promote": [
+      "Progression",
+      "trend",
+      "classes students",
+      "promote promotion graduate progression"
+    ],
+    "admins": [
+      "Administrators",
+      "shield",
+      "settings teachers",
+      "administrator admins principal"
+    ],
+    "broadsheet": [
+      "Broadsheet",
+      "doc",
+      "compare principal",
+      "broadsheet grades results"
+    ],
+    "settings": [
+      "School policies",
+      "settings",
+      "classes subjects",
+      "settings policies grading"
+    ]
+  },
+  "viewport": [
+    390,
+    844
+  ],
+  "roles": [
+    "Student",
+    "Teacher",
+    "Admin"
+  ]
+}

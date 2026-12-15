@@ -1,0 +1,7 @@
+# Build CogniTara Mobile from the V11 reference
+
+Implement the V11 design faithfully in the target application. Preserve the provided reference folder unchanged. Read STRICT_DESIGN.md and START_HERE.md, then handoff/product.json. Load the relevant screen IDs from handoff/replication.json one flow at a time. Inspect the matching PNG, layout JSON, interactions and source before coding. Use the existing project’s platform and patterns. Preserve typography, art, icons, spacing, labels, gestures, transitions, error states, both themes and role restrictions. Do not redesign, add branding inside the app, flatten screens into images or ship the prototype as the connected product.
+
+Start with shared styles and sign-in, then build vertical flows for each requested role. Use the actual portal contracts in the authorised repository. Keep secrets, permissions, timing and final writes on the server. Students have no Copilot. Administrators can author Common Entrance papers only. Preserve cloud-to-desktop import compatibility. Keep fixture data in tests. If a service is unavailable, document the exact dependency and continue with independent work.
+
+For each flow, return a table of implemented state IDs, source paths, connections, tests, comparison results, intentional differences and unresolved dependencies. Use compare.py and the responsive layer measurements in the package. Check the motion with reduced motion both on and off. Correct visual differences before marking a state complete. Never overwrite the baseline to make a test pass.

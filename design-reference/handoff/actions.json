@@ -1,0 +1,750 @@
+{
+  "dispatcher": "actions.js:62",
+  "instructions": "Split action at the first colon. Match the first part to candidate lines below. Follow the dispatcher in source order and check role guards. Some handlers use computed values. Empty lists need source tracing.",
+  "candidates": {
+    "activityFeed": [
+      "principal.js:110"
+    ],
+    "adExport": [
+      "admission.js:115",
+      "oversight.js:116"
+    ],
+    "adQuestion": [
+      "records.js:120"
+    ],
+    "addCourse": [
+      "directory.js:87"
+    ],
+    "addGroupPic": [
+      "builder.js:156"
+    ],
+    "addMemo": [
+      "studio.js:70"
+    ],
+    "addPerson": [
+      "actions.js:144",
+      "faculty.js:51",
+      "faculty.js:166",
+      "staff.js:34"
+    ],
+    "addQ": [
+      "actions.js:117",
+      "builder.js:166"
+    ],
+    "addRule": [
+      "studio.js:70"
+    ],
+    "addTier": [
+      "school.js:95"
+    ],
+    "adjust": [
+      "faculty.js:194",
+      "faculty.js:196",
+      "records.js:113"
+    ],
+    "advance": [
+      "actions.js:81"
+    ],
+    "allConfirm": [
+      "records.js:114"
+    ],
+    "allStudents": [
+      "directory.js:110",
+      "faculty.js:177"
+    ],
+    "answer": [
+      "actions.js:87"
+    ],
+    "appCsv": [
+      "admission.js:171"
+    ],
+    "applyCut": [
+      "admission.js:183"
+    ],
+    "attachment": [
+      "assistant.js:77",
+      "conversation.js:261"
+    ],
+    "attemptReset": [
+      "records.js:123"
+    ],
+    "back": [
+      "actions.js:74"
+    ],
+    "brief": [
+      "actions.js:85",
+      "room.js:29",
+      "tour.js:90"
+    ],
+    "browseFile": [
+      "imports.js:83"
+    ],
+    "buildJamb": [
+      "imports.js:118"
+    ],
+    "bulk": [
+      "oversight.js:105"
+    ],
+    "candidateFile": [
+      "admission.js:155"
+    ],
+    "ceAssist": [
+      "admission.js:137"
+    ],
+    "ceBatch": [
+      "admission.js:173"
+    ],
+    "ceDeleteBulk": [
+      "admission.js:179"
+    ],
+    "cePickAll": [
+      "admission.js:154"
+    ],
+    "ceResetBulk": [
+      "admission.js:179",
+      "admission.js:181"
+    ],
+    "ceRoster": [
+      "admission.js:172"
+    ],
+    "changeSchool": [
+      "experience.js:58"
+    ],
+    "chatMenu": [
+      "conversation.js:267"
+    ],
+    "choosePic": [
+      "studio.js:54"
+    ],
+    "chooseResultClass": [
+      "records.js:117"
+    ],
+    "classStat": [
+      "records.js:127"
+    ],
+    "classTools": [
+      "school.js:66"
+    ],
+    "classroom": [
+      "faculty.js:163"
+    ],
+    "clearAllFlags": [
+      "records.js:133"
+    ],
+    "clearCe": [
+      "admission.js:177"
+    ],
+    "clearTopics": [
+      "personal.js:196"
+    ],
+    "close": [
+      "actions.js:78"
+    ],
+    "commands": [
+      "conversation.js:287"
+    ],
+    "copyId": [
+      "principal.js:121"
+    ],
+    "copyQuestions": [
+      "builder.js:179"
+    ],
+    "correct": [
+      "actions.js:124",
+      "admission.js:109"
+    ],
+    "courseEdit": [
+      "school.js:73"
+    ],
+    "createScheme": [
+      "school.js:94"
+    ],
+    "csvLedger": [
+      "faculty.js:187"
+    ],
+    "cycle": [
+      "actions.js:73"
+    ],
+    "decision": [
+      "admission.js:163"
+    ],
+    "decisionTab": [
+      "admission.js:153"
+    ],
+    "delRule": [
+      "studio.js:72"
+    ],
+    "deleteCandidate": [
+      "admission.js:160"
+    ],
+    "deleteEntry": [
+      "admission.js:130"
+    ],
+    "deskStatus": [
+      "oversight.js:102"
+    ],
+    "doOp": [
+      "oversight.js:111"
+    ],
+    "downloadApp": [
+      "school.js:101"
+    ],
+    "draftAssist": [
+      "assistant.js:76",
+      "mentor.js:111"
+    ],
+    "dropCourse": [
+      "directory.js:88"
+    ],
+    "editEntry": [
+      "admission.js:120"
+    ],
+    "editMember": [
+      "directory.js:84"
+    ],
+    "editQ": [
+      "actions.js:117",
+      "builder.js:166",
+      "builder.js:170"
+    ],
+    "editScheme": [
+      "school.js:94"
+    ],
+    "entryCandidates": [
+      "admission.js:143"
+    ],
+    "entryCsv": [
+      "admission.js:184"
+    ],
+    "entryExcel": [
+      "admission.js:184",
+      "admission.js:187"
+    ],
+    "examRules": [
+      "oversight.js:117"
+    ],
+    "examStats": [
+      "faculty.js:186"
+    ],
+    "figurePick": [
+      "work.js:70"
+    ],
+    "filterClasses": [
+      "faculty.js:159"
+    ],
+    "flag": [
+      "actions.js:91"
+    ],
+    "flagGroup": [
+      "records.js:132"
+    ],
+    "forceAll": [
+      "faculty.js:201",
+      "records.js:113"
+    ],
+    "forceOne": [
+      "faculty.js:201",
+      "records.js:113"
+    ],
+    "forgetProvider": [
+      "school.js:99"
+    ],
+    "formula": [
+      "visual.js:174"
+    ],
+    "fxClose": [
+      "visual.js:177"
+    ],
+    "fxOpen": [
+      "visual.js:174"
+    ],
+    "fxSwitch": [
+      "visual.js:176"
+    ],
+    "go": [
+      "actions.js:75",
+      "admission.js:100",
+      "admission.js:101",
+      "admission.js:102",
+      "directory.js:77",
+      "faculty.js:153",
+      "imports.js:80",
+      "records.js:111",
+      "studio.js:43"
+    ],
+    "grantEntry": [
+      "admission.js:168"
+    ],
+    "importHere": [
+      "imports.js:81"
+    ],
+    "inSection": [
+      "builder.js:166",
+      "builder.js:169"
+    ],
+    "insertFormula": [
+      "visual.js:189"
+    ],
+    "inspectQ": [
+      "builder.js:171",
+      "work.js:74"
+    ],
+    "jambFilePick": [
+      "imports.js:117"
+    ],
+    "jump": [
+      "actions.js:93"
+    ],
+    "key": [
+      "actions.js:90"
+    ],
+    "layout": [
+      "faculty.js:161"
+    ],
+    "legacy": [
+      "school.js:112"
+    ],
+    "logRole": [
+      "records.js:130"
+    ],
+    "loginHelp": [
+      "experience.js:63"
+    ],
+    "logout": [
+      "experience.js:65"
+    ],
+    "lookup": [
+      "experience.js:59"
+    ],
+    "makeSnap": [
+      "school.js:105"
+    ],
+    "mapFilter": [
+      "room.js:149"
+    ],
+    "minutes": [
+      "faculty.js:194",
+      "faculty.js:195",
+      "records.js:113"
+    ],
+    "monitor": [
+      "faculty.js:191",
+      "records.js:113"
+    ],
+    "moreIdeas": [
+      "personal.js:189"
+    ],
+    "morePaper": [
+      "builder.js:128"
+    ],
+    "moveMember": [
+      "directory.js:109"
+    ],
+    "nav": [
+      "actions.js:76",
+      "directory.js:76",
+      "faculty.js:152",
+      "principal.js:108",
+      "room.js:143"
+    ],
+    "newCandidate": [
+      "admission.js:144"
+    ],
+    "newChat": [
+      "conversation.js:268"
+    ],
+    "newClass": [
+      "school.js:61"
+    ],
+    "newEntry": [
+      "admission.js:119"
+    ],
+    "newGroup": [
+      "builder.js:154"
+    ],
+    "newPerson": [
+      "directory.js:82"
+    ],
+    "next": [
+      "actions.js:95"
+    ],
+    "nextPreview": [
+      "actions.js:102",
+      "admission.js:112"
+    ],
+    "noCrest": [
+      "school.js:52"
+    ],
+    "noticeDialog": [
+      "principal.js:119"
+    ],
+    "openEntry": [
+      "admission.js:118"
+    ],
+    "optimize": [
+      "school.js:111"
+    ],
+    "paper": [
+      "actions.js:100",
+      "builder.js:127",
+      "faculty.js:43",
+      "oversight.js:92",
+      "oversight.js:101",
+      "staff.js:18",
+      "tour.js:96"
+    ],
+    "paperFilter": [
+      "oversight.js:103"
+    ],
+    "paperOp": [
+      "oversight.js:110"
+    ],
+    "paperRead": [
+      "oversight.js:112"
+    ],
+    "paperSearch": [
+      "faculty.js:162"
+    ],
+    "part": [
+      "builder.js:139"
+    ],
+    "passageOpen": [
+      "work.js:69"
+    ],
+    "pauseAll": [
+      "actions.js:132",
+      "records.js:115"
+    ],
+    "pendingAction": [
+      "directory.js:106"
+    ],
+    "pendingAll": [
+      "directory.js:104"
+    ],
+    "pendingInfo": [
+      "directory.js:103"
+    ],
+    "peopleFilters": [
+      "directory.js:80"
+    ],
+    "peopleMode": [
+      "directory.js:79"
+    ],
+    "person": [
+      "actions.js:136",
+      "faculty.js:52",
+      "staff.js:33"
+    ],
+    "personOpen": [
+      "directory.js:83"
+    ],
+    "photoPerson": [
+      "directory.js:85"
+    ],
+    "pickScores": [
+      "records.js:140"
+    ],
+    "planWizard": [
+      "conversation.js:298"
+    ],
+    "power": [
+      "principal.js:111"
+    ],
+    "presets": [
+      "school.js:60"
+    ],
+    "prev": [
+      "actions.js:94"
+    ],
+    "printLedger": [
+      "faculty.js:188"
+    ],
+    "printMerit": [
+      "admission.js:184",
+      "admission.js:186"
+    ],
+    "printPaper": [
+      "oversight.js:115"
+    ],
+    "printResult": [
+      "records.js:125"
+    ],
+    "progressOne": [
+      "faculty.js:176"
+    ],
+    "pupilTrack": [
+      "faculty.js:164"
+    ],
+    "putSymbol": [
+      "visual.js:178",
+      "visual.js:188"
+    ],
+    "quick": [
+      "assistant.js:75",
+      "conversation.js:301"
+    ],
+    "rankStudent": [
+      "records.js:128"
+    ],
+    "readImport": [
+      "imports.js:84"
+    ],
+    "reader": [
+      "actions.js:88"
+    ],
+    "receipt": [
+      "school.js:104"
+    ],
+    "recordsPrint": [
+      "records.js:125"
+    ],
+    "redeem": [
+      "school.js:102"
+    ],
+    "refreshLive": [
+      "faculty.js:192",
+      "records.js:113"
+    ],
+    "register": [
+      "actions.js:83"
+    ],
+    "releaseOne": [
+      "records.js:121"
+    ],
+    "remember": [
+      "studio.js:69"
+    ],
+    "removePic": [
+      "studio.js:55"
+    ],
+    "removeTier": [
+      "school.js:96"
+    ],
+    "renew": [
+      "school.js:101"
+    ],
+    "report": [
+      "actions.js:133",
+      "records.js:100",
+      "records.js:119",
+      "staff.js:38"
+    ],
+    "reportCSV": [
+      "records.js:126"
+    ],
+    "requestResume": [
+      "room.js:142"
+    ],
+    "resetApplicant": [
+      "admission.js:160"
+    ],
+    "resetWarnings": [
+      "faculty.js:200",
+      "records.js:113"
+    ],
+    "reveal": [
+      "actions.js:82"
+    ],
+    "review": [
+      "actions.js:98",
+      "faculty.js:189",
+      "room.js:151"
+    ],
+    "reviewMoves": [
+      "directory.js:110",
+      "faculty.js:178"
+    ],
+    "revokeEntry": [
+      "admission.js:170"
+    ],
+    "saveBundle": [
+      "builder.js:158"
+    ],
+    "saveEntry": [
+      "admission.js:121"
+    ],
+    "saveExam": [
+      "builder.js:121"
+    ],
+    "saveMe": [
+      "studio.js:56"
+    ],
+    "saveNext": [
+      "builder.js:172",
+      "builder.js:177"
+    ],
+    "savePW": [
+      "experience.js:64"
+    ],
+    "savePart": [
+      "builder.js:146"
+    ],
+    "savePerson": [
+      "actions.js:145",
+      "faculty.js:168"
+    ],
+    "savePortal": [
+      "admission.js:166"
+    ],
+    "saveProvider": [
+      "school.js:100"
+    ],
+    "saveQ": [
+      "builder.js:172",
+      "work.js:75"
+    ],
+    "saveScheme": [
+      "school.js:97"
+    ],
+    "schoolCard": [
+      "room.js:150"
+    ],
+    "schoolPic": [
+      "school.js:51"
+    ],
+    "score": [
+      "actions.js:97",
+      "room.js:32"
+    ],
+    "scoreFilter": [
+      "records.js:116"
+    ],
+    "seedSubjects": [
+      "school.js:71"
+    ],
+    "send": [
+      "assistant.js:74",
+      "conversation.js:302"
+    ],
+    "session": [
+      "actions.js:129",
+      "faculty.js:190",
+      "records.js:113"
+    ],
+    "setGrades": [
+      "records.js:141"
+    ],
+    "setIdentity": [
+      "school.js:53"
+    ],
+    "setPower": [
+      "principal.js:115"
+    ],
+    "setRules": [
+      "school.js:57"
+    ],
+    "share": [
+      "oversight.js:122"
+    ],
+    "sheet": [
+      "actions.js:77",
+      "admission.js:114",
+      "faculty.js:158",
+      "principal.js:105"
+    ],
+    "signin": [
+      "experience.js:62"
+    ],
+    "skill": [
+      "conversation.js:291"
+    ],
+    "slide": [
+      "actions.js:80"
+    ],
+    "snapInfo": [
+      "school.js:107"
+    ],
+    "staffList": [
+      "directory.js:78"
+    ],
+    "start": [
+      "actions.js:86"
+    ],
+    "startPrompt": [
+      "builder.js:132"
+    ],
+    "storeMember": [
+      "directory.js:86"
+    ],
+    "studentPhoto": [
+      "faculty.js:167"
+    ],
+    "styleText": [
+      "visual.js:182"
+    ],
+    "subject": [
+      "room.js:146"
+    ],
+    "submit": [
+      "actions.js:96",
+      "room.js:117"
+    ],
+    "tab": [
+      "actions.js:84"
+    ],
+    "template": [
+      "imports.js:82"
+    ],
+    "testProvider": [
+      "school.js:98"
+    ],
+    "theme": [
+      "actions.js:79"
+    ],
+    "toggleAttempt": [
+      "faculty.js:193",
+      "records.js:113"
+    ],
+    "toggleEntry": [
+      "admission.js:133"
+    ],
+    "toolTab": [
+      "conversation.js:288"
+    ],
+    "tourBack": [
+      "tour.js:76"
+    ],
+    "tourDismiss": [
+      "tour.js:51"
+    ],
+    "tourEnd": [
+      "tour.js:77"
+    ],
+    "tourNext": [
+      "tour.js:76"
+    ],
+    "tourOpen": [
+      "tour.js:55"
+    ],
+    "tourSkip": [
+      "tour.js:77"
+    ],
+    "transfer": [
+      "oversight.js:120"
+    ],
+    "tryAnswer": [
+      "oversight.js:113"
+    ],
+    "tryPaper": [
+      "oversight.js:112"
+    ],
+    "turnPage": [
+      "oversight.js:114"
+    ],
+    "update": [
+      "studio.js:64"
+    ],
+    "usageRange": [
+      "records.js:129"
+    ],
+    "viewScript": [
+      "records.js:119"
+    ],
+    "warnCsv": [
+      "records.js:139"
+    ],
+    "warningMode": [
+      "records.js:131"
+    ]
+  }
+}
