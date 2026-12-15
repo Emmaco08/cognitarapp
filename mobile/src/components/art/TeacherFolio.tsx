@@ -8,6 +8,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
+import { useMotionNavStore } from '../../motion/navigationIntent';
 import { EASE_CSS, EASE_IN_OUT } from '../../motion/v11Motion';
 
 export interface TeacherFolioProps {
@@ -122,12 +124,14 @@ export function TeacherFolio({
   style,
 }: TeacherFolioProps) {
   const { reduceMotion, isAppActive } = useTheme();
+  const isFocused = useSafeIsFocused();
+  const bootComplete = useMotionNavStore((s) => s.bootComplete);
   const height = Math.round(width / 0.78);
   const spread = useSharedValue(reduceMotion ? 1 : 0);
   const drift = useSharedValue(0);
 
   useEffect(() => {
-    if (reduceMotion || paused || !isAppActive) {
+    if (reduceMotion || paused || !isAppActive || !isFocused || !bootComplete) {
       spread.value = 1;
       drift.value = 0;
       return;
@@ -154,7 +158,7 @@ export function TeacherFolio({
       -1,
       false
     );
-  }, [reduceMotion, paused, isAppActive, spread, drift]);
+  }, [reduceMotion, paused, isAppActive, isFocused, bootComplete, spread, drift]);
 
   const containerAnim = useAnimatedStyle(() => ({
     transform: [

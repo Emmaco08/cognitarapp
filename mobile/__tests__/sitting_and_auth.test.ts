@@ -9,9 +9,10 @@ describe('Sitting Store Offline Queue & Auth Store Flows', () => {
 
   test('sittingStore saves answers locally when offline and flushes cleanly on reconnect', async () => {
     const store = useSittingStore.getState();
+    const attemptUuid = '550e8400-e29b-41d4-a716-446655440077';
     await store.initFromStart({
       ok: true,
-      attempt_id: 77,
+      attempt_id: attemptUuid,
       exam: {
         id: 5,
         title: 'JAMB Mock',
@@ -70,7 +71,7 @@ describe('Sitting Store Offline Queue & Auth Store Flows', () => {
       text: async () =>
         JSON.stringify({
           ok: true,
-          attempt_id: 77,
+          attempt_id: attemptUuid,
           remaining_seconds: 3520,
           server_time: new Date().toISOString(),
           status: 'in_progress',
@@ -95,11 +96,12 @@ describe('Sitting Store Offline Queue & Auth Store Flows', () => {
       text: async () =>
         JSON.stringify({
           ok: true,
-          attempt_id: 77,
-          status: 'submitted',
-          submitted_at: new Date().toISOString(),
-          released: false,
-          total_questions: 2,
+          result: {
+            attempt_id: attemptUuid,
+            status: 'submitted',
+            results_released: false,
+            total: 2,
+          },
         }),
     }) as any;
 

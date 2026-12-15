@@ -10,7 +10,7 @@ export default function IndexGate() {
   if (user) {
     if (user.role === 'student') return <Redirect href="/(student)/(tabs)/home" />;
     if (user.role === 'teacher') return <Redirect href="/(teacher)/(tabs)/home" />;
-    return <Redirect href="/(admin)/(tabs)/home" />;
+    if (user.role === 'admin') return <Redirect href="/(admin)/(tabs)/home" />;
   }
 
   if (school?.school_code) {

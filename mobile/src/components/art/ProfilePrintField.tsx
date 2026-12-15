@@ -9,6 +9,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 
 const GROUP_COUNT = 9;
 
@@ -50,7 +51,11 @@ function PrintRingGroup({
   const fadeId = `pfFade_${groupIdx}`;
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, animStyle]} pointerEvents="none">
+    <Animated.View
+      style={[StyleSheet.absoluteFill, animStyle]}
+      pointerEvents="none"
+      renderToHardwareTextureAndroid
+    >
       <Svg
         width="100%"
         height="100%"
@@ -96,10 +101,11 @@ function PrintRingGroup({
  */
 export function ProfilePrintField({ height = 105 }: { height?: number }) {
   const { colors, reduceMotion, isAppActive } = useTheme();
+  const isFocused = useSafeIsFocused();
   const clock = useSharedValue(0);
 
   useEffect(() => {
-    if (reduceMotion || !isAppActive) {
+    if (reduceMotion || !isAppActive || !isFocused) {
       clock.value = 0;
       return;
     }
@@ -109,7 +115,7 @@ export function ProfilePrintField({ height = 105 }: { height?: number }) {
       -1,
       false
     );
-  }, [reduceMotion, isAppActive, clock]);
+  }, [reduceMotion, isAppActive, isFocused, clock]);
 
   const groups = useMemo(() => {
     const out: RingDef[][] = Array.from({ length: GROUP_COUNT }, () => []);

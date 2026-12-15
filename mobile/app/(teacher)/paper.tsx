@@ -337,7 +337,7 @@ export default function TeacherPaperDeskScreen() {
                   iconSize={15}
                   transparent
                   accessibilityLabel="Delete question"
-                  onPress={() => handleDeleteQuestion(q.id)}
+                  onPress={() => handleDeleteQuestion(Number(q.id))}
                 />
               ) : (
                 <Icon name="chevron-right" size={16} color={colors.muted} />

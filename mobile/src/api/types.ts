@@ -69,7 +69,8 @@ export interface ExamOption {
 }
 
 export interface ExamQuestion {
-  id: number;
+  id: number | string;
+  question_key?: string;
   exam_id?: number;
   section_id?: number | null;
   section_title?: string | null;
@@ -84,6 +85,7 @@ export interface ExamQuestion {
   option_c: string;
   option_d: string;
   option_e?: string | null;
+  option_values?: Record<string, string>;
   correct_option?: string;
   explanation?: string | null;
   passage_text?: string | null;
@@ -112,10 +114,12 @@ export interface ExamItem {
   duration_minutes: number;
   question_count: number;
   is_active: boolean;
+  deactivated?: boolean;
   is_standardized?: boolean;
   is_jamb?: boolean;
   is_common_entrance?: boolean;
   exam_type?: 'regular' | 'jamb' | 'common_entrance';
+  calculator_type?: string;
   allow_calculator?: boolean;
   shuffle_questions?: boolean;
   shuffle_options?: boolean;
@@ -127,7 +131,7 @@ export interface ExamItem {
   instructions?: string;
   created_by_name?: string;
   created_by_id?: number;
-  attempt_id?: number | null;
+  attempt_id?: string | null;
   attempt_status?: 'not_started' | 'in_progress' | 'paused' | 'submitted' | 'timed_out' | 'force_submitted';
   answered_count?: number;
   remaining_seconds?: number | null;
@@ -157,7 +161,7 @@ export interface StudentDashboardData {
 }
 
 export interface StudentResultSummary {
-  attempt_id: number;
+  attempt_id: string;
   exam_id: number;
   exam_title: string;
   subject: string;
@@ -165,6 +169,7 @@ export interface StudentResultSummary {
   total_questions: number;
   percentage: number | null;
   grade?: string | null;
+  remark?: string | null;
   released: boolean;
   allow_review?: boolean;
   submitted_at?: string;
@@ -175,11 +180,14 @@ export interface StudentResultSummary {
 
 export interface StartExamResponse {
   ok: boolean;
-  attempt_id: number;
+  already_submitted?: boolean;
+  time_expired?: boolean;
+  result?: SubmitAttemptResponse | null;
+  attempt_id: string;
   exam: ExamItem;
   questions: ExamQuestion[];
   answers: Record<string, string>;
-  flagged: number[];
+  flagged: Array<number | string>;
   remaining_seconds: number;
   server_time: string;
   deadline_iso?: string;
@@ -193,7 +201,7 @@ export interface StartExamResponse {
 
 export interface SyncAttemptResponse {
   ok: boolean;
-  attempt_id: number;
+  attempt_id: string;
   remaining_seconds: number;
   server_time: string;
   status: string;
@@ -203,11 +211,12 @@ export interface SyncAttemptResponse {
   warnings_count: number;
   force_submitted?: boolean;
   saved_count?: number;
+  result?: SubmitAttemptResponse | null;
 }
 
 export interface SubmitAttemptResponse {
   ok: boolean;
-  attempt_id: number;
+  attempt_id: string;
   status: string;
   submitted_at: string;
   released: boolean;
@@ -215,12 +224,13 @@ export interface SubmitAttemptResponse {
   total_questions?: number;
   percentage?: number | null;
   grade?: string | null;
+  remark?: string | null;
   timed_out?: boolean;
   message?: string;
 }
 
 export interface StudentResultDetail {
-  attempt_id: number;
+  attempt_id: string;
   exam_id: number;
   exam_title: string;
   subject: string;
@@ -236,7 +246,7 @@ export interface StudentResultDetail {
   jamb_score?: number | null;
   subject_breakdown?: Array<{ subject: string; score: number; total: number; percentage?: number }>;
   review_items?: Array<{
-    question_id: number;
+    question_id: number | string;
     question_text: string;
     selected_option: string | null;
     correct_option: string;
@@ -247,7 +257,7 @@ export interface StudentResultDetail {
 }
 
 export interface LiveSessionItem {
-  attempt_id: number;
+  attempt_id: string;
   student_id: number;
   student_name: string;
   username?: string;
@@ -297,7 +307,7 @@ export interface CommonEntranceExam {
 }
 
 export interface CommonEntranceApplicant {
-  id: number;
+  id: string | number;
   application_number: string;
   full_name: string;
   target_class?: string;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
@@ -29,35 +29,18 @@ export function PowerDial({
   const { colors, reduceMotion } = useTheme();
   const prevPoweredRef = useRef<boolean>(powered);
   const toggleProg = useSharedValue(1);
+  const dialReveal = useSharedValue(reduceMotion ? 1 : 0);
   const { animStyle: pressAnim, onPressIn, onPressOut } = useV11PressScale(false);
 
-  const [revealElapsed, setRevealElapsed] = useState(reduceMotion ? 1200 : 0);
-
-  // M064 `adDial`: 59 ticks * 10ms stagger + 580ms = 1160ms total sweep
+  // Smooth UI-thread dial reveal (zero JS setState re-renders of 59 SVG paths)
   useEffect(() => {
     if (reduceMotion) {
-      setRevealElapsed(1200);
+      dialReveal.value = 1;
       return;
     }
-    const start = Date.now();
-    let rafId = 0;
-    let alive = true;
-    const step = () => {
-      if (!alive) return;
-      const elapsed = Date.now() - start;
-      setRevealElapsed(elapsed);
-      if (elapsed < 1180) {
-        rafId = requestAnimationFrame(step);
-      } else {
-        setRevealElapsed(1200);
-      }
-    };
-    rafId = requestAnimationFrame(step);
-    return () => {
-      alive = false;
-      cancelAnimationFrame(rafId);
-    };
-  }, [reduceMotion]);
+    dialReveal.value = 0;
+    dialReveal.value = withTiming(1, { duration: 780, easing: EASE_JS });
+  }, [reduceMotion, dialReveal]);
 
   // Power button bounce ONLY on state change (`0.78 -> 1.09 @ 0.62 -> 1`, 480ms JS)
   useEffect(() => {
@@ -70,6 +53,14 @@ export function PowerDial({
     toggleProg.value = 0;
     toggleProg.value = withTiming(1, { duration: 480, easing: EASE_JS });
   }, [powered, reduceMotion, toggleProg]);
+
+  const dialAnimStyle = useAnimatedStyle(() => ({
+    opacity: 0.18 + 0.82 * dialReveal.value,
+    transform: [
+      { scale: 0.92 + 0.08 * dialReveal.value },
+      { rotate: `${(1 - dialReveal.value) * -14}deg` },
+    ],
+  }));
 
   const btnAnimStyle = useAnimatedStyle(() => {
     const p = toggleProg.value;
@@ -91,15 +82,9 @@ export function PowerDial({
 
   return (
     <View style={styles.face}>
-      <Svg width={218} height={186} viewBox="0 0 180 154">
-        {ticks.map((t) => {
-          const local = Math.max(0, Math.min(1, (revealElapsed - t.key * 10) / 580));
-          // Approximate cubic-bezier(0.2, 0.85, 0.23, 1) ease-out for each tick's dash & opacity
-          const eased = 1 - Math.pow(1 - local, 3);
-          const dashOn = 1 + 17 * eased;
-          const dashOff = 18 * (1 - eased);
-          const op = 0.06 + 0.94 * eased;
-          return (
+      <Animated.View style={dialAnimStyle} renderToHardwareTextureAndroid>
+        <Svg width={218} height={186} viewBox="0 0 180 154">
+          {ticks.map((t) => (
             <Path
               key={t.key}
               d={`M90 12v${t.len}`}
@@ -107,14 +92,12 @@ export function PowerDial({
               origin="90, 90"
               fill="none"
               stroke={tickColor}
-              strokeOpacity={op}
               strokeWidth={2.4}
               strokeLinecap="round"
-              strokeDasharray={local >= 1 ? undefined : `${dashOn.toFixed(1)} ${dashOff.toFixed(1)}`}
             />
-          );
-        })}
-      </Svg>
+          ))}
+        </Svg>
+      </Animated.View>
 
       <Animated.View
         style={[

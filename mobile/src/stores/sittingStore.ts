@@ -12,12 +12,12 @@ import {
 const SITTING_STORAGE_KEY = 'ct-mobile-v11-active-sitting';
 
 export interface PersistedSittingSnapshot {
-  attemptId: number;
+  attemptId: string;
   exam: ExamItem;
   questions: ExamQuestion[];
   answers: Record<string, string>;
   pendingAnswers: Record<string, string>;
-  flagged: number[];
+  flagged: Array<number | string>;
   currentIndex: number;
   selectedSubject: string;
   remainingSeconds: number;
@@ -31,12 +31,12 @@ export interface PersistedSittingSnapshot {
 }
 
 interface SittingState {
-  attemptId: number | null;
+  attemptId: string | null;
   exam: ExamItem | null;
   questions: ExamQuestion[];
   answers: Record<string, string>;
   pendingAnswers: Record<string, string>;
-  flagged: number[];
+  flagged: Array<number | string>;
   currentIndex: number;
   selectedSubject: string;
   remainingSeconds: number;
@@ -54,8 +54,8 @@ interface SittingState {
 
   hydrateSitting: () => Promise<boolean>;
   initFromStart: (res: StartExamResponse) => Promise<void>;
-  selectAnswer: (questionId: number, optionKey: string) => void;
-  toggleFlag: (questionId: number) => void;
+  selectAnswer: (questionId: number | string, optionValue: string) => void;
+  toggleFlag: (questionId: number | string) => void;
   setCurrentIndex: (index: number) => void;
   setSelectedSubject: (subject: string) => void;
   tickSecond: () => number;
@@ -102,7 +102,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
   pauseReason: null,
   resumeRequested: false,
   warningsCount: 0,
-  maxWarnings: 3,
+  maxWarnings: 5,
   isSyncing: false,
   syncPending: false,
   isSubmitting: false,
@@ -119,21 +119,21 @@ export const useSittingStore = create<SittingState>((set, get) => ({
         ? snap.remainingSeconds
         : Math.max(0, Math.round((snap.deadlineMs - Date.now()) / 1000));
       set({
-        attemptId: snap.attemptId,
+        attemptId: String(snap.attemptId),
         exam: snap.exam,
-        questions: snap.questions,
+        questions: Array.isArray(snap.questions) ? snap.questions : [],
         answers: snap.answers ?? {},
         pendingAnswers: snap.pendingAnswers ?? {},
         flagged: Array.isArray(snap.flagged) ? snap.flagged : [],
         currentIndex: snap.currentIndex ?? 0,
         selectedSubject: snap.selectedSubject ?? '',
-        remainingSeconds: recomputedRemaining,
+        remainingSeconds: Number.isFinite(recomputedRemaining) ? recomputedRemaining : 0,
         deadlineMs: snap.deadlineMs,
-        isPaused: snap.isPaused,
-        pauseReason: snap.pauseReason,
-        resumeRequested: snap.resumeRequested,
+        isPaused: Boolean(snap.isPaused),
+        pauseReason: snap.pauseReason ?? null,
+        resumeRequested: Boolean(snap.resumeRequested),
         warningsCount: snap.warningsCount ?? 0,
-        maxWarnings: snap.maxWarnings ?? 3,
+        maxWarnings: snap.maxWarnings ?? 5,
         syncPending: Object.keys(snap.pendingAnswers ?? {}).length > 0,
         idempotencyKey: snap.idempotencyKey,
       });
@@ -144,18 +144,43 @@ export const useSittingStore = create<SittingState>((set, get) => ({
   },
 
   initFromStart: async (res: StartExamResponse) => {
+    if (res.already_submitted) {
+      await AsyncStorage.removeItem(SITTING_STORAGE_KEY).catch(() => {});
+      set({
+        attemptId: res.attempt_id,
+        exam: res.exam,
+        questions: [],
+        answers: {},
+        pendingAnswers: {},
+        flagged: [],
+        currentIndex: 0,
+        remainingSeconds: 0,
+        deadlineMs: null,
+        isPaused: false,
+        receipt: res.result ?? null,
+      });
+      return;
+    }
+
     const firstSubject =
       res.questions[0]?.subject_name ||
       res.questions[0]?.section_title ||
       res.exam.subjects?.[0] ||
       res.exam.subject ||
       '';
-    const remaining = Math.max(0, Math.round(res.remaining_seconds ?? res.exam.duration_minutes * 60));
+    const remaining = Math.max(
+      0,
+      Math.round(
+        Number.isFinite(res.remaining_seconds)
+          ? res.remaining_seconds
+          : (res.exam.duration_minutes || 30) * 60
+      )
+    );
     const deadlineMs = Date.now() + remaining * 1000;
     const idempotencyKey = `ct-submit-${res.attempt_id}-${Date.now()}`;
 
     set({
-      attemptId: res.attempt_id,
+      attemptId: String(res.attempt_id),
       exam: res.exam,
       questions: res.questions,
       answers: res.answers ?? {},
@@ -169,7 +194,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
       pauseReason: res.pause_reason ?? null,
       resumeRequested: Boolean(res.resume_requested),
       warningsCount: res.warnings_count ?? 0,
-      maxWarnings: res.max_warnings ?? res.exam.max_warnings ?? 3,
+      maxWarnings: res.max_warnings ?? res.exam.max_warnings ?? 5,
       isSyncing: false,
       syncPending: false,
       isSubmitting: false,
@@ -179,11 +204,11 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     persistSnapshot(get());
   },
 
-  selectAnswer: (questionId, optionKey) => {
+  selectAnswer: (questionId, optionValue) => {
     set((s) => {
       const qKey = String(questionId);
-      const nextAnswers = { ...s.answers, [qKey]: optionKey };
-      const nextPending = { ...s.pendingAnswers, [qKey]: optionKey };
+      const nextAnswers = { ...s.answers, [qKey]: optionValue };
+      const nextPending = { ...s.pendingAnswers, [qKey]: optionValue };
       return {
         answers: nextAnswers,
         pendingAnswers: nextPending,
@@ -195,8 +220,11 @@ export const useSittingStore = create<SittingState>((set, get) => ({
 
   toggleFlag: (questionId) => {
     set((s) => {
-      const exists = s.flagged.includes(questionId);
-      const nextFlagged = exists ? s.flagged.filter((id) => id !== questionId) : [...s.flagged, questionId];
+      const target = String(questionId);
+      const exists = s.flagged.some((id) => String(id) === target);
+      const nextFlagged = exists
+        ? s.flagged.filter((id) => String(id) !== target)
+        : [...s.flagged, questionId];
       return { flagged: nextFlagged, syncPending: true };
     });
     persistSnapshot(get());
@@ -204,6 +232,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
 
   setCurrentIndex: (index) => {
     set((s) => {
+      if (s.questions.length === 0) return s;
       const clamped = Math.max(0, Math.min(s.questions.length - 1, index));
       const q = s.questions[clamped];
       const nextSubj = q?.subject_name || q?.section_title || s.selectedSubject;
@@ -242,6 +271,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     }
     set({ isSyncing: true });
     const snapshotPending = { ...s.pendingAnswers };
+    const nextWarningsToSend = extra?.warning_event ? s.warningsCount + 1 : s.warningsCount;
     try {
       const res = await syncStudentAttempt(s.attemptId, {
         answers: Object.keys(snapshotPending).length > 0 ? snapshotPending : undefined,
@@ -249,6 +279,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
         current_question_index: s.currentIndex,
         request_resume: extra?.request_resume,
         warning_event: extra?.warning_event,
+        warnings_count: nextWarningsToSend,
         heartbeat: true,
       });
 
@@ -259,24 +290,35 @@ export const useSittingStore = create<SittingState>((set, get) => ({
         }
       }
 
-      const nextRemaining = Math.max(0, Math.round(res.remaining_seconds));
+      const validRemaining =
+        typeof res.remaining_seconds === 'number' &&
+        Number.isFinite(res.remaining_seconds) &&
+        res.remaining_seconds >= 0
+          ? Math.round(res.remaining_seconds)
+          : get().remainingSeconds;
+
+      const isForced = Boolean(
+        res.force_submitted || res.status === 'submitted' || res.status === 'force_submitted'
+      );
+
       set({
         pendingAnswers: currentPending,
         syncPending: Object.keys(currentPending).length > 0,
-        remainingSeconds: nextRemaining,
-        deadlineMs: Date.now() + nextRemaining * 1000,
+        remainingSeconds: validRemaining,
+        deadlineMs: Date.now() + validRemaining * 1000,
         isPaused: Boolean(res.is_paused),
         pauseReason: res.pause_reason ?? null,
         resumeRequested: Boolean(res.resume_requested ?? extra?.request_resume),
-        warningsCount: res.warnings_count ?? get().warningsCount,
+        warningsCount: Math.max(get().warningsCount, res.warnings_count ?? nextWarningsToSend),
+        receipt: res.result ?? get().receipt,
         isSyncing: false,
       });
-      persistSnapshot(get());
 
-      if (res.force_submitted || res.status === 'submitted' || res.status === 'force_submitted') {
+      if (isForced) {
         await AsyncStorage.removeItem(SITTING_STORAGE_KEY).catch(() => {});
         return { forceSubmitted: true };
       }
+      persistSnapshot(get());
       return { forceSubmitted: false };
     } catch {
       set({ isSyncing: false, syncPending: true });
@@ -298,6 +340,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
       const receipt = await submitStudentAttempt(s.attemptId, {
         answers: s.answers,
         timed_out: timedOut,
+        warnings_count: s.warningsCount,
         idempotency_key: s.idempotencyKey || `ct-submit-${s.attemptId}`,
       });
       await AsyncStorage.removeItem(SITTING_STORAGE_KEY).catch(() => {});

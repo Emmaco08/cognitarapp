@@ -70,8 +70,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       let cachedUser: PortalUser | null = null;
       if (rawUser && token) {
         try {
-          cachedUser = JSON.parse(rawUser) as PortalUser;
-        } catch {}
+          const parsed = JSON.parse(rawUser) as Partial<PortalUser>;
+          if (
+            parsed &&
+            (parsed.role === 'student' || parsed.role === 'teacher' || parsed.role === 'admin') &&
+            typeof parsed.username === 'string' &&
+            parsed.username.length > 0
+          ) {
+            cachedUser = parsed as PortalUser;
+          } else {
+            // Purge corrupt/legacy cache that lacked role (prevents redirect loop)
+            await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
+          }
+        } catch {
+          await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
+        }
+      } else if (rawUser && !token) {
+        await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
       }
 
       set({
@@ -85,10 +100,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         try {
           const me = await fetchMe();
           if (me.ok && me.user) {
-            const mergedSchool = me.school ?? school ?? {
-              school_code: me.user.school_code,
-              school_name: me.user.school_name,
-            };
+            const mergedSchool = me.school
+              ? { ...(school ?? {}), ...me.school }
+              : school ?? {
+                  school_code: me.user.school_code,
+                  school_name: me.user.school_name,
+                };
             await Promise.all([
               AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(me.user)),
               AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(mergedSchool)),
@@ -98,7 +115,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         } catch (err) {
           if (err instanceof ApiError && err.isUnauthorized) {
             await setStoredToken(null);
-            await AsyncStorage.removeItem(USER_CACHE_KEY);
+            await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
             set({ user: null });
           } else if (err instanceof ApiError && err.isPaused) {
             set({ accessPausedMessage: err.schoolNotice || err.message });

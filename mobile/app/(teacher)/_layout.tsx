@@ -9,7 +9,9 @@ export default function TeacherRootLayout() {
 
   if (!user) return <Redirect href="/(auth)/login" />;
   if (user.role !== 'teacher') {
-    return <Redirect href={user.role === 'student' ? '/(student)/(tabs)/home' : '/(admin)/(tabs)/home'} />;
+    if (user.role === 'student') return <Redirect href="/(student)/(tabs)/home" />;
+    if (user.role === 'admin') return <Redirect href="/(admin)/(tabs)/home" />;
+    return <Redirect href="/(auth)/login" />;
   }
 
   return (

@@ -163,7 +163,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
 
   const runAction = async (
     action: Parameters<typeof sendSupportAction>[0]['action'],
-    attemptId?: number,
+    attemptId?: string,
     minutes?: number
   ) => {
     setBusyAction(true);
@@ -1036,10 +1036,15 @@ export const QuestionComposeView: React.FC<{
   const pickDiagram = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.75,
+      quality: 0.72,
+      base64: true,
     });
-    if (!res.canceled && res.assets?.[0]?.uri) {
-      setImageUrl(res.assets[0].uri);
+    const asset = !res.canceled ? res.assets?.[0] : null;
+    if (asset?.base64) {
+      const mime = asset.mimeType || 'image/jpeg';
+      setImageUrl(`data:${mime};base64,${asset.base64}`);
+    } else if (asset?.uri) {
+      setImageUrl(asset.uri);
     }
   };
 

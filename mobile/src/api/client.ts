@@ -31,7 +31,21 @@ export class ApiError extends Error {
     this.schoolNotice = options.schoolNotice;
     this.isNetwork = Boolean(options.isNetwork);
     this.isUnauthorized = this.status === 401;
-    this.isPaused = this.status === 403 && Boolean(options.schoolNotice || /paused|disabled/i.test(message));
+    const pausedCodes = new Set([
+      'portal_offline',
+      'teachers_disabled',
+      'students_disabled',
+      'student_portal_paused',
+      'teacher_portal_paused',
+      'not_synced',
+    ]);
+    this.isPaused =
+      (this.status === 403 || this.status === 409) &&
+      Boolean(
+        options.schoolNotice ||
+          (options.code && pausedCodes.has(options.code)) ||
+          /paused|disabled|switched off|offline/i.test(message)
+      );
     this.data = options.data;
   }
 }
@@ -189,22 +203,28 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       }
 
       if (!response.ok) {
+        const machineCode =
+          parsed?.code ||
+          (typeof parsed?.error === 'string' && /^[a-z0-9_]+$/i.test(parsed.error)
+            ? parsed.error
+            : undefined);
         const message =
-          parsed?.error ||
           parsed?.message ||
+          (typeof parsed?.error === 'string' ? parsed.error : undefined) ||
           (response.status === 401
             ? 'Invalid username or password.'
             : response.status === 403
             ? 'Access restricted for this account.'
             : `Request failed (${response.status})`);
 
-        if (response.status === 401 && !skipAuth && !path.includes('/auth/login')) {
+        const isPasswordCheck = path.includes('/auth/me') && method === 'PATCH';
+        if (response.status === 401 && !skipAuth && !path.includes('/auth/login') && !isPasswordCheck) {
           unauthorizedHandler?.();
         }
 
         const err = new ApiError(message, {
           status: response.status,
-          code: parsed?.code,
+          code: machineCode,
           schoolNotice: parsed?.school_notice,
           data: parsed,
         });

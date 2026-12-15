@@ -765,9 +765,12 @@ export default function ExamSittingScreen() {
     transform: [{ scale: flagScale.value }],
   }));
 
-  const handleChooseOption = (optionKey: string) => {
+  const handleChooseOption = (optionKey: string, optionText: string) => {
     if (isTourSample || !currentQ) return;
-    selectAnswer(currentQ.id, optionKey);
+    // Regular exams grade by canonical option text; JAMB standardized exams grade by option letter ('A'..'E').
+    const answerValue =
+      currentQ.option_values?.[optionKey] ?? (exam?.is_jamb ? optionKey : optionText);
+    selectAnswer(currentQ.id, answerValue);
     if (!reduceMotion) {
       saveProg.value = 0;
       saveProg.value = withTiming(1, { duration: 400, easing: EASE_JS });
@@ -900,8 +903,14 @@ export default function ExamSittingScreen() {
     ...(currentQ.option_e ? [{ key: 'E', text: currentQ.option_e }] : []),
   ].filter((o) => Boolean(o.text));
 
-  const selectedOpt = isTourSample ? 'B' : answers[String(currentQ.id)];
-  const isFlagged = flagged.includes(currentQ.id);
+  const selectedRaw = isTourSample ? 'B' : answers[String(currentQ.id)];
+  const isOptionSelected = (opt: { key: string; text: string }) => {
+    if (!selectedRaw) return false;
+    if (isTourSample) return opt.key === 'B';
+    const expectedVal = currentQ.option_values?.[opt.key];
+    return selectedRaw === expectedVal || selectedRaw === opt.key || selectedRaw === opt.text;
+  };
+  const isFlagged = flagged.some((id) => String(id) === String(currentQ.id));
   const figureUrl = currentQ.diagram_url || currentQ.image_url;
   const hasPassage = Boolean(currentQ.passage_text?.trim());
   const hasFigure = Boolean(figureUrl);
@@ -1097,8 +1106,8 @@ export default function ExamSittingScreen() {
                   <SitOptionTile
                     optKey={opt.key}
                     text={opt.text}
-                    selected={selectedOpt === opt.key}
-                    onPress={() => handleChooseOption(opt.key)}
+                    selected={isOptionSelected(opt)}
+                    onPress={() => handleChooseOption(opt.key, opt.text)}
                   />
                 </ShiftItem>
               </StaggerItem>
@@ -1219,7 +1228,7 @@ export default function ExamSittingScreen() {
           const visible = g.indices.filter((idx) => {
             const q = questions[idx];
             if (mapFilter === 1) return !answers[String(q.id)];
-            if (mapFilter === 2) return flagged.includes(q.id);
+            if (mapFilter === 2) return flagged.some((fid) => String(fid) === String(q.id));
             return true;
           });
           if (!visible.length) return null;
@@ -1237,11 +1246,11 @@ export default function ExamSittingScreen() {
                 {visible.map((idx) => {
                   const q = questions[idx];
                   const answered = Boolean(answers[String(q.id)]);
-                  const marked = flagged.includes(q.id);
+                  const marked = flagged.some((fid) => String(fid) === String(q.id));
                   const isCurrent = idx === currentIndex;
                   return (
                     <Pressable
-                      key={q.id}
+                      key={String(q.id)}
                       onPress={() => {
                         setCurrentIndex(idx);
                         setMapOpen(false);
@@ -1285,7 +1294,11 @@ export default function ExamSittingScreen() {
       {/* Calculator Sheet */}
       <CalculatorSheet
         visible={calcOpen}
-        scientific={Boolean(exam?.is_jamb === false)}
+        scientific={
+          exam?.calculator_type === 'scientific' ||
+          exam?.calculator_type === 'advanced' ||
+          (!exam?.is_jamb && exam?.calculator_type !== 'basic' && exam?.calculator_type !== 'simple')
+        }
         onClose={() => setCalcOpen(false)}
       />
 

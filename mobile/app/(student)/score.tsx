@@ -30,7 +30,7 @@ import { EASE_CSS, RiseView, StaggerItem } from '../../src/motion/v11Motion';
 
 export default function StudentScoreSlipScreen() {
   const params = useLocalSearchParams<{ attemptId?: string }>();
-  const attemptId = Number(params.attemptId || 0);
+  const attemptId = String(params.attemptId || '').trim();
   const { colors, reduceMotion } = useTheme();
   const [selectedReviewIdx, setSelectedReviewIdx] = useState<number | null>(null);
 
@@ -62,7 +62,7 @@ export default function StudentScoreSlipScreen() {
   const { data, isFetching, refetch } = useQuery({
     queryKey: ['student-result', attemptId],
     queryFn: () => fetchStudentResult(attemptId),
-    enabled: attemptId > 0,
+    enabled: attemptId.length > 0,
   });
 
   const released = Boolean(data?.released);

@@ -659,7 +659,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
           attachment_name: currentAttachment?.name ?? null,
           attachment_text: currentAttachment?.text ?? null,
           quoted_text: currentQuote ?? null,
-          use_agent: Boolean(toolId),
+          use_agent: true,
         },
         roleScope
       );

@@ -12,6 +12,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 import { EASE_CSS, EASE_OUT } from '../../motion/v11Motion';
 import { SignatureWeave } from './SignatureWeave';
 import { AdminOrbitCanvas } from './AdminOrbitCanvas';
@@ -102,7 +103,10 @@ const WaveBandLayer: React.FC<{
   }
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, bandStyle]}>
+    <Animated.View
+      style={[StyleSheet.absoluteFill, bandStyle]}
+      renderToHardwareTextureAndroid
+    >
       <Svg width="100%" height="100%" viewBox="0 0 346 160">
         <G>{paths}</G>
       </Svg>
@@ -119,17 +123,18 @@ const WaveBandLayer: React.FC<{
  */
 export function SignalWave({ restored = false }: { restored?: boolean }) {
   const { colors, reduceMotion, isAppActive } = useTheme();
+  const isFocused = useSafeIsFocused();
   const clockSec = useSharedValue(0);
   const pulseVal = useSharedValue(0);
   const joinSlide = useSharedValue(restored ? 1 : 0);
   const joinPop = useSharedValue(restored ? 1 : 0);
 
-  const shouldAnimate = !reduceMotion && isAppActive;
+  const shouldAnimate = !reduceMotion && isAppActive && isFocused;
 
   useFrameCallback((fi) => {
     'worklet';
     const dt = fi.timeSincePreviousFrame ?? 16.67;
-    clockSec.value += (dt > 64 ? 16.67 : dt) * 0.001;
+    clockSec.value += (dt > 50 ? 16.67 : dt) * 0.001;
   }, shouldAnimate);
 
   useEffect(() => {

@@ -98,7 +98,26 @@ export interface SceneTables {
   lock: Float32Array; // 3 floats per particle: x, y, z
 }
 
-// Exact port of motion.js lines 42-72
+// Lightweight noise-only table for LaunchOverlay #ct-mark replay (avoids building unused globe/book/lock)
+export function buildReplayNoise(N: number): Float32Array {
+  'worklet';
+  let seed = 115;
+  const noise = new Float32Array(N * 4);
+  for (let j = 0; j < N; j++) {
+    const n4 = j * 4;
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    noise[n4] = seed / 4294967296;
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    noise[n4 + 1] = seed / 4294967296;
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    noise[n4 + 2] = seed / 4294967296;
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    noise[n4 + 3] = seed / 4294967296;
+  }
+  return noise;
+}
+
+// Exact port of motion.js lines 42-72 with isotropic density scaling for native counts
 export function buildSceneTables(N: number): SceneTables {
   'worklet';
   let seed = 115;
@@ -112,13 +131,18 @@ export function buildSceneTables(N: number): SceneTables {
   const book = new Float32Array(N * 3);
   const lock = new Float32Array(N * 3);
 
+  const densityScale = Math.sqrt(N / 5100);
   const globeBody = Math.round((4200 / 5100) * N);
   const bookBase = Math.round((3200 / 5100) * N);
   const bookSpan = Math.max(1, Math.round((380 / 5100) * N));
   const lockShackle = Math.round((1550 / 5100) * N);
   const lockEdge = Math.round((2080 / 5100) * N);
-  const globeCols = 100;
+  const globeCols = Math.max(32, Math.round(100 * densityScale));
   const globeRows = Math.max(1, Math.floor(globeBody / globeCols) - 1);
+  const globeStep = TAU / globeCols;
+  const bookCols = Math.max(16, Math.round(40 * densityScale));
+  const bookRowSpan = bookCols * 2;
+  const bookMaxRow = Math.max(1, Math.floor(bookBase / bookRowSpan) - 1);
 
   for (let j = 0; j < N; j++) {
     const u = rnd();
@@ -136,7 +160,7 @@ export function buildSceneTables(N: number): SceneTables {
     // Globe curved parallels
     const k = j % globeCols;
     const lat = (Math.floor(j / globeCols) / globeRows - 0.5) * Math.PI;
-    const theta = k * 0.06283185 + Math.sin(lat * 3) * 0.26;
+    const theta = k * globeStep + Math.sin(lat * 3) * 0.26;
     const cl = Math.cos(lat);
     globe[n3] = cl * Math.cos(theta);
     globe[n3 + 1] = Math.sin(lat);
@@ -145,8 +169,8 @@ export function buildSceneTables(N: number): SceneTables {
     // Open book with central binding + independently flexing upper leaves
     const leaf = j % 2 ? 1 : -1;
     const level = j < bookBase ? 0 : 1 + Math.floor((j - bookBase) / bookSpan);
-    const f = j < bookBase ? (Math.floor(j / 2) % 40) / 39 : u;
-    const g = j < bookBase ? Math.floor(j / 80) / Math.max(1, Math.floor(bookBase / 80) - 1) : v;
+    const f = j < bookBase ? (Math.floor(j / 2) % bookCols) / (bookCols - 1) : u;
+    const g = j < bookBase ? Math.floor(j / bookRowSpan) / bookMaxRow : v;
     book[n3] = leaf * (0.012 + f);
     book[n3 + 1] = g - 0.5;
     book[n3 + 2] = level;

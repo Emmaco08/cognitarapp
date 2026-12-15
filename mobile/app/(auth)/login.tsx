@@ -120,12 +120,17 @@ export default function LoginScreen() {
           ? '/(student)/(tabs)/home'
           : user.role === 'teacher'
           ? '/(teacher)/(tabs)/home'
-          : '/(admin)/(tabs)/home';
+          : user.role === 'admin'
+          ? '/(admin)/(tabs)/home'
+          : '/(auth)/login';
       launchLoginBridge('home', 'login', () => router.replace(dest));
     } catch (err) {
-      if (err instanceof ApiError && err.isPaused) {
+      if (err instanceof ApiError && err.code === 'pending_approval') {
+        setNextNavIntent('tab');
+        router.replace('/(auth)/pending');
+      } else if (err instanceof ApiError && err.isPaused) {
         setPausedNotice(
-          err.schoolNotice || `${schoolName} has paused online access. Contact your administrator to continue.`
+          err.schoolNotice || err.message || `${schoolName} has paused online access. Contact your administrator to continue.`
         );
       } else {
         setPassword('');

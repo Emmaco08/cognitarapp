@@ -58,9 +58,9 @@ export default function AdminPapersScreen() {
   const exams = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allExams.filter((e) => {
-      if (statusIdx === 1 && !e.is_active) return false;
-      if (statusIdx === 2 && e.is_active) return false;
-      if (statusIdx === 3) return false; // Deactivated filter
+      if (statusIdx === 1 && (!e.is_active || e.deactivated)) return false;
+      if (statusIdx === 2 && (e.is_active || e.deactivated)) return false;
+      if (statusIdx === 3 && !e.deactivated) return false;
       if (classFilter !== 'All classes' && e.target_class !== classFilter) return false;
       if (!q) return true;
       return `${e.title} ${e.subject} ${e.target_class} ${e.created_by_name || ''}`

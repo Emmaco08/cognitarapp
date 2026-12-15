@@ -72,6 +72,17 @@ export default function ExamBriefingScreen() {
       const res = await startStudentExam(exam.id);
       await initFromStart(res);
       setNextNavIntent('tab');
+      if (res.already_submitted) {
+        if (res.result?.released && res.result?.attempt_id) {
+          router.replace({
+            pathname: '/(student)/score',
+            params: { attemptId: String(res.result.attempt_id) },
+          } as any);
+        } else {
+          router.replace('/(student)/finished' as any);
+        }
+        return;
+      }
       router.replace('/(student)/sit' as any);
     } catch (err: any) {
       showToast(err?.message || 'Unable to start exam.');

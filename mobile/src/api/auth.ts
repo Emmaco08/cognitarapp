@@ -1,5 +1,168 @@
-import { apiRequest, setStoredToken } from './client';
-import { AuthSessionResponse, PortalUser, SchoolSummary } from './types';
+import { ApiError, apiRequest, setStoredToken } from './client';
+import { AuthSessionResponse, CeGrant, PortalUser, SchoolSummary, UserRole } from './types';
+
+export function isValidRole(value: unknown): value is UserRole {
+  return value === 'student' || value === 'teacher' || value === 'admin';
+}
+
+export function normalizeTeacherRegMode(raw: unknown): 'disabled' | 'approval' | 'direct' {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'disabled') return 'disabled';
+  if (s === 'direct' || s === 'direct_approve') return 'direct';
+  if (s === 'approval' || s === 'pending_approval') return 'approval';
+  return 'disabled';
+}
+
+export function normalizeCeGrant(raw: any): CeGrant {
+  const perm = String(raw?.permission_level ?? raw?.access_level ?? 'viewer').toLowerCase();
+  let access_level: CeGrant['access_level'] = 'viewer';
+  if (perm === 'full_access' || perm === 'exam_manager' || perm === 'manager') {
+    access_level = 'manager';
+  } else if (perm === 'questions_only' || perm === 'editor') {
+    access_level = 'editor';
+  } else if (perm === 'proctor') {
+    access_level = 'proctor';
+  }
+  const canManageQuestions =
+    raw?.can_manage_questions !== undefined
+      ? Boolean(raw.can_manage_questions)
+      : access_level === 'editor' || access_level === 'manager';
+  const canManageApplicants =
+    raw?.can_manage_applicants !== undefined
+      ? Boolean(raw.can_manage_applicants)
+      : access_level === 'manager';
+  return {
+    exam_id: Number(raw?.ce_exam_local_id ?? raw?.exam_id ?? 0),
+    exam_title: raw?.exam_title ?? raw?.exam_name ?? undefined,
+    access_level,
+    can_view_results: raw?.can_view_results !== undefined ? Boolean(raw.can_view_results) : true,
+    can_manage_questions: canManageQuestions,
+    can_manage_applicants: canManageApplicants,
+    can_invigilate: raw?.can_invigilate !== undefined ? Boolean(raw.can_invigilate) : access_level === 'manager' || access_level === 'proctor',
+  };
+}
+
+export function normalizeSchool(raw: any, fallbackCode = ''): SchoolSummary {
+  const s = raw?.school ?? raw ?? {};
+  const portalEnabled =
+    typeof s.portal_enabled === 'boolean'
+      ? s.portal_enabled
+      : typeof s.online_portal_enabled === 'boolean'
+      ? s.online_portal_enabled
+      : true;
+  const allowStudent =
+    typeof s.allow_student_login === 'boolean'
+      ? s.allow_student_login
+      : typeof s.online_students_enabled === 'boolean'
+      ? s.online_students_enabled
+      : true;
+  const allowTeacher =
+    typeof s.allow_teacher_login === 'boolean'
+      ? s.allow_teacher_login
+      : typeof s.online_teachers_enabled === 'boolean'
+      ? s.online_teachers_enabled
+      : true;
+  const teacherRelease =
+    typeof s.teachers_can_release_results === 'boolean'
+      ? s.teachers_can_release_results
+      : typeof s.allow_teacher_release === 'boolean'
+      ? s.allow_teacher_release
+      : undefined;
+
+  return {
+    school_code: String(s.school_code ?? fallbackCode ?? '').trim().toUpperCase(),
+    school_name: String(s.school_name ?? s.name ?? 'School Portal'),
+    school_logo_url: s.school_logo_url ?? (s.school_logo_b64 || null),
+    school_motto: s.school_motto ?? null,
+    portal_enabled: portalEnabled,
+    allow_student_login: allowStudent,
+    allow_teacher_login: allowTeacher,
+    allow_student_self_registration: s.allow_student_self_registration ?? true,
+    teacher_student_registration_mode:
+      s.teacher_student_registration_mode !== undefined
+        ? normalizeTeacherRegMode(s.teacher_student_registration_mode)
+        : undefined,
+    teachers_can_release_results: teacherRelease,
+    academic_session: s.academic_session ?? '2026/2027',
+    current_term: s.current_term ?? 'First Term',
+    school_notice: String(s.school_notice ?? s.online_portal_notice ?? ''),
+    classes: Array.isArray(s.classes) ? s.classes.map(String) : undefined,
+    specialisations: Array.isArray(s.specialisations) ? s.specialisations.map(String) : undefined,
+  };
+}
+
+export function normalizeUser(
+  rawUser: any,
+  extras: {
+    topLevelRole?: unknown;
+    school?: Partial<SchoolSummary> | null;
+    ce_grants?: unknown;
+    teachers_can_release_results?: unknown;
+    teacher_student_registration_mode?: unknown;
+  } = {}
+): PortalUser | null {
+  if (!rawUser || typeof rawUser !== 'object') return null;
+  const roleCandidate = String(rawUser.role ?? extras.topLevelRole ?? '').trim().toLowerCase();
+  if (!isValidRole(roleCandidate)) return null;
+
+  const school = extras.school ?? {};
+  const className =
+    rawUser.class_name ?? rawUser.student_class ?? rawUser.studentClass ?? null;
+  const rawGrants = Array.isArray(rawUser.ce_grants)
+    ? rawUser.ce_grants
+    : Array.isArray(extras.ce_grants)
+    ? extras.ce_grants
+    : undefined;
+  const teacherRelease =
+    typeof rawUser.teachers_can_release_results === 'boolean'
+      ? rawUser.teachers_can_release_results
+      : typeof extras.teachers_can_release_results === 'boolean'
+      ? extras.teachers_can_release_results
+      : school.teachers_can_release_results;
+  const rawRegMode =
+    rawUser.teacher_student_registration_mode ??
+    extras.teacher_student_registration_mode ??
+    school.teacher_student_registration_mode;
+
+  const username = String(rawUser.username ?? '').trim();
+  const fullName = String(rawUser.full_name ?? rawUser.fullName ?? username ?? 'User').trim();
+
+  return {
+    id: Number(rawUser.local_id ?? rawUser.localId ?? rawUser.id ?? 0),
+    username,
+    full_name: fullName,
+    role: roleCandidate,
+    school_code: String(
+      rawUser.school_code ?? rawUser.schoolCode ?? school.school_code ?? ''
+    ).trim().toUpperCase(),
+    school_name: String(
+      rawUser.school_name ?? rawUser.schoolName ?? school.school_name ?? 'School Portal'
+    ),
+    class_name: className ? String(className) : null,
+    student_class: className ? String(className) : null,
+    specialisation: rawUser.specialisation ? String(rawUser.specialisation) : null,
+    subject_specialty: rawUser.subject_specialty ? String(rawUser.subject_specialty) : null,
+    assigned_classes: Array.isArray(rawUser.assigned_classes)
+      ? rawUser.assigned_classes.map(String)
+      : Array.isArray(rawUser.classes_json)
+      ? rawUser.classes_json.map(String)
+      : undefined,
+    assigned_subjects: Array.isArray(rawUser.assigned_subjects)
+      ? rawUser.assigned_subjects.map(String)
+      : undefined,
+    form_class: rawUser.form_class ?? rawUser.class_teacher_of ?? null,
+    photo_url: rawUser.photo_url ?? null,
+    is_super_admin: Boolean(rawUser.is_super_admin),
+    ce_grants: rawGrants ? rawGrants.map(normalizeCeGrant) : undefined,
+    teachers_can_release_results: teacherRelease,
+    teacher_student_registration_mode:
+      rawRegMode !== undefined ? normalizeTeacherRegMode(rawRegMode) : undefined,
+    academic_session: rawUser.academic_session ?? school.academic_session ?? undefined,
+    current_term: rawUser.current_term ?? school.current_term ?? undefined,
+    school_motto: rawUser.school_motto ?? school.school_motto ?? undefined,
+    school_logo_url: rawUser.school_logo_url ?? school.school_logo_url ?? null,
+  };
+}
 
 export async function resolveSchool(code: string): Promise<{ ok: boolean; school: SchoolSummary }> {
   const cleaned = code.trim().toUpperCase();
@@ -8,26 +171,9 @@ export async function resolveSchool(code: string): Promise<{ ok: boolean; school
     query: { code: cleaned },
     skipAuth: true,
   });
-  const s = data.school ?? data;
   return {
     ok: true,
-    school: {
-      school_code: s.school_code ?? cleaned,
-      school_name: s.school_name ?? s.name ?? 'School Portal',
-      school_logo_url: s.school_logo_url ?? null,
-      school_motto: s.school_motto ?? null,
-      portal_enabled: s.portal_enabled ?? true,
-      allow_student_login: s.allow_student_login ?? true,
-      allow_teacher_login: s.allow_teacher_login ?? true,
-      allow_student_self_registration: s.allow_student_self_registration ?? true,
-      teacher_student_registration_mode: s.teacher_student_registration_mode ?? 'approval',
-      teachers_can_release_results: s.teachers_can_release_results ?? false,
-      academic_session: s.academic_session ?? '2026/2027',
-      current_term: s.current_term ?? 'First Term',
-      school_notice: s.school_notice ?? '',
-      classes: Array.isArray(s.classes) ? s.classes : undefined,
-      specialisations: Array.isArray(s.specialisations) ? s.specialisations : undefined,
-    },
+    school: normalizeSchool(data, cleaned),
   };
 }
 
@@ -44,10 +190,11 @@ export async function loginWithAutoRole(params: {
   username: string;
   password: string;
 }): Promise<AuthSessionResponse> {
-  const res = await apiRequest<AuthSessionResponse>('/api/v1/portal/auth/login', {
+  const cleanedCode = params.school_code.trim().toUpperCase();
+  const raw = await apiRequest<any>('/api/v1/portal/auth/login', {
     method: 'POST',
     body: {
-      school_code: params.school_code.trim().toUpperCase(),
+      school_code: cleanedCode,
       username: params.username.trim(),
       password: params.password,
       role: 'auto',
@@ -55,20 +202,68 @@ export async function loginWithAutoRole(params: {
     },
     skipAuth: true,
   });
-  if (res.token) {
-    await setStoredToken(res.token);
+
+  const normalizedSchool = raw.school ? normalizeSchool(raw.school, cleanedCode) : undefined;
+  const normalizedUser = normalizeUser(raw.user ?? raw.session, {
+    topLevelRole: raw.role,
+    school: normalizedSchool ?? { school_code: cleanedCode },
+    ce_grants: raw.ce_grants,
+    teachers_can_release_results: raw.teachers_can_release_results,
+    teacher_student_registration_mode: raw.teacher_student_registration_mode,
+  });
+
+  if (!normalizedUser) {
+    throw new ApiError(raw?.message || 'Unable to verify account role. Please try again.', {
+      status: 401,
+      code: 'invalid_session_payload',
+      data: raw,
+    });
   }
-  return res;
+
+  if (raw.token) {
+    await setStoredToken(raw.token);
+  }
+
+  return {
+    ok: Boolean(raw.ok ?? true),
+    token: raw.token,
+    user: normalizedUser,
+    school: normalizedSchool,
+    error: raw.error,
+    school_notice: raw.school_notice ?? normalizedSchool?.school_notice,
+  };
 }
 
 export async function fetchMe(): Promise<{ ok: boolean; user: PortalUser; school?: SchoolSummary }> {
   const data = await apiRequest<any>('/api/v1/portal/auth/me', {
     method: 'GET',
   });
+  if (data?.ok === false || data?.authenticated === false) {
+    throw new ApiError('Your session has expired. Please sign in again.', {
+      status: 401,
+      code: 'session_expired',
+      data,
+    });
+  }
+  const normalizedSchool = data.school ? normalizeSchool(data.school) : undefined;
+  const normalizedUser = normalizeUser(data.user ?? data.session, {
+    topLevelRole: data.role ?? data.session?.role,
+    school: normalizedSchool,
+    ce_grants: data.ce_grants,
+    teachers_can_release_results: data.teachers_can_release_results,
+    teacher_student_registration_mode: data.teacher_student_registration_mode,
+  });
+  if (!normalizedUser) {
+    throw new ApiError('Your session is invalid. Please sign in again.', {
+      status: 401,
+      code: 'invalid_session',
+      data,
+    });
+  }
   return {
-    ok: Boolean(data.ok ?? true),
-    user: data.user ?? data.session ?? data,
-    school: data.school,
+    ok: true,
+    user: normalizedUser,
+    school: normalizedSchool,
   };
 }
 
@@ -77,14 +272,24 @@ export async function updateMyProfile(payload: {
   current_password?: string;
   new_password?: string;
 }): Promise<{ ok: boolean; user?: PortalUser; token?: string; message?: string }> {
+  const isPasswordUpdate = Boolean(payload.new_password || payload.current_password);
   const res = await apiRequest<any>('/api/v1/portal/auth/me', {
     method: 'PATCH',
-    body: payload,
+    body: {
+      action: isPasswordUpdate ? 'password' : 'profile',
+      ...payload,
+    },
   });
   if (res.token) {
     await setStoredToken(res.token);
   }
-  return res;
+  const normalizedUser = normalizeUser(res.user ?? res.session);
+  return {
+    ok: Boolean(res.ok ?? true),
+    user: normalizedUser ?? undefined,
+    token: res.token,
+    message: res.message,
+  };
 }
 
 export async function logoutSession(): Promise<void> {
@@ -108,10 +313,20 @@ export async function fetchRegistrationMeta(schoolCode: string): Promise<{
     query: { school_code: schoolCode },
     skipAuth: true,
   });
+  const rawClasses = Array.isArray(data?.school?.classes)
+    ? data.school.classes
+    : Array.isArray(data?.classes)
+    ? data.classes
+    : [];
+  const rawSpecs = Array.isArray(data?.school?.specialisations)
+    ? data.school.specialisations
+    : Array.isArray(data?.specialisations)
+    ? data.specialisations
+    : [];
   return {
-    classes: Array.isArray(data.classes) && data.classes.length ? data.classes : ['SS 3', 'SS 2', 'SS 1', 'JSS 3', 'JSS 2', 'JSS 1'],
-    specialisations: Array.isArray(data.specialisations) && data.specialisations.length ? data.specialisations : ['Science', 'Arts', 'Commercial'],
-    allow_self_registration: data.allow_self_registration ?? true,
+    classes: rawClasses.length ? rawClasses.map(String) : ['SS 3', 'SS 2', 'SS 1', 'JSS 3', 'JSS 2', 'JSS 1'],
+    specialisations: rawSpecs.length ? rawSpecs.map(String) : ['Science', 'Arts', 'Commercial'],
+    allow_self_registration: data.available ?? data.allow_self_registration ?? true,
     username_available: data.username_available,
   };
 }

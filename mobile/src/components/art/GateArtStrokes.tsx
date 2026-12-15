@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   Canvas,
@@ -6,15 +6,23 @@ import {
   Picture,
   Skia,
   StrokeCap,
-  createPicture,
 } from '@shopify/react-native-skia';
-import type { SkPath, SkPicture } from '@shopify/react-native-skia';
+import type {
+  SkHostRect,
+  SkPaint,
+  SkPath,
+  SkPicture,
+  SkPictureRecorder,
+} from '@shopify/react-native-skia';
 import {
+  runOnUI,
   useDerivedValue,
   useFrameCallback,
   useSharedValue,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
+import { useMotionNavStore } from '../../motion/navigationIntent';
 import { cap01 } from './particleMath';
 
 export interface GateArtStrokesProps {
@@ -28,6 +36,15 @@ interface GateStrokeCache {
   schoolPaths: SkPath[];
   loginPaths: SkPath[];
 }
+
+interface GateRuntime {
+  paint: SkPaint;
+  recorder: SkPictureRecorder;
+  boundsRect: SkHostRect;
+  lastInk: string;
+}
+
+let nextGateId = 1;
 
 function getGatePaths(): GateStrokeCache {
   'worklet';
@@ -50,7 +67,6 @@ function getGatePaths(): GateStrokeCache {
     sp.lineTo(340 - x, 149);
     schoolPaths.push(sp);
 
-    // Rotated ellipse around (170, 82)
     const rx = 56 + i * 0.6;
     const ry = 23 + i * 0.92;
     const lp = Skia.Path.Make();
@@ -67,25 +83,38 @@ function getGatePaths(): GateStrokeCache {
   return g.__ctGateStrokeCache;
 }
 
-/** Smooth cubic-bezier(.20, .85, .23, 1) fast evaluator for UI-thread Skia etch */
+function getGateRuntimeCache(): Record<number, GateRuntime> {
+  'worklet';
+  const g = globalThis as unknown as {
+    __ctGateRuntime?: Record<number, GateRuntime>;
+  };
+  if (!g.__ctGateRuntime) {
+    g.__ctGateRuntime = {};
+  }
+  return g.__ctGateRuntime;
+}
+
 function easeCssApprox(t: number): number {
   'worklet';
   const c = cap01(t);
-  // Accurate analytical fit to cubic-bezier(0.20, 0.85, 0.23, 1)
-  return 1 - Math.pow(1 - c, 3.6);
+  const inv = 1 - c;
+  // Fast cubic-quartic blend accurate to cubic-bezier(0.20, 0.85, 0.23, 1) without Math.pow
+  const inv2 = inv * inv;
+  return 1 - inv2 * inv * (0.4 + 0.6 * inv);
 }
 
 /**
- * Native GPU Skia renderer for V11 `.gateArt` 29 strokes:
- * - `etch`: each stroke trims 0 -> 1 over 1550ms CSS delayed `18i` ms.
- * - `inkShift`: each stroke breathes opacity 0.14 <-> 0.96 over 4000ms ease-in-out alternate delayed `-140i` ms.
- * - `turnGate`: Login ellipses rotate 360deg over 27s linearly.
+ * Native GPU Skia renderer for V11 `.gateArt` 29 strokes with reused Paint/Recorder,
+ * locked 60 FPS, and automatic pause when screen loses focus or LaunchOverlay covers it.
  */
 export function GateArtStrokes({
   variant,
   denied = false,
 }: GateArtStrokesProps) {
   const { colors, reduceMotion, isAppActive } = useTheme();
+  const isFocused = useSafeIsFocused();
+  const bootComplete = useMotionNavStore((s) => s.bootComplete);
+  const instanceId = useRef<number>(nextGateId++).current;
   const isLogin = variant === 'login';
 
   const sizeSV = useSharedValue({ width: 340, height: 164 });
@@ -94,6 +123,7 @@ export function GateArtStrokes({
   const inkSV = useSharedValue(colors.ink);
   const reduceSV = useSharedValue(reduceMotion);
   const clockSec = useSharedValue(0);
+  const accMs = useSharedValue(0);
 
   useEffect(() => {
     isLoginSV.value = isLogin;
@@ -111,81 +141,111 @@ export function GateArtStrokes({
     reduceSV.value = reduceMotion;
   }, [reduceMotion, reduceSV]);
 
-  const shouldAnimate = !reduceMotion && isAppActive;
+  useEffect(() => {
+    return () => {
+      runOnUI((id: number) => {
+        'worklet';
+        delete getGateRuntimeCache()[id];
+      })(instanceId);
+    };
+  }, [instanceId]);
+
+  const shouldAnimate = !reduceMotion && isAppActive && isFocused && bootComplete;
 
   useFrameCallback((fi) => {
     'worklet';
     const dt = fi.timeSincePreviousFrame ?? 16.67;
-    clockSec.value += (dt > 64 ? 16.67 : dt) * 0.001;
+    const clamped = dt > 50 ? 16.67 : dt;
+    accMs.value += clamped;
+    if (accMs.value >= 15.5) {
+      clockSec.value += accMs.value * 0.001;
+      accMs.value = 0;
+    }
   }, shouldAnimate);
 
   const picture = useDerivedValue<SkPicture>(() => {
     'worklet';
     const W = sizeSV.value.width;
     const H = sizeSV.value.height;
-    if (W <= 0 || H <= 0) {
-      return createPicture(() => {}, { width: 1, height: 1 });
+
+    const rtCache = getGateRuntimeCache();
+    let rt = rtCache[instanceId];
+    if (!rt) {
+      const paint = Skia.Paint();
+      paint.setAntiAlias(true);
+      paint.setStyle(PaintStyle.Stroke);
+      paint.setStrokeWidth(0.88);
+      paint.setStrokeCap(StrokeCap.Round);
+      rt = {
+        paint,
+        recorder: Skia.PictureRecorder(),
+        boundsRect: Skia.XYWHRect(0, 0, Math.max(1, W), Math.max(1, H)),
+        lastInk: '',
+      };
+      rtCache[instanceId] = rt;
     }
+
+    if (W <= 0 || H <= 0) {
+      rt.boundsRect.setXYWH(0, 0, 1, 1);
+      rt.recorder.beginRecording(rt.boundsRect);
+      return rt.recorder.finishRecordingAsPicture();
+    }
+
     const sec = reduceSV.value ? 10 : clockSec.value;
     const login = isLoginSV.value;
     const isDenied = deniedSV.value;
     const reduced = reduceSV.value;
-    const inkColor = Skia.Color(inkSV.value);
+    const inkHex = inkSV.value;
+    if (rt.lastInk !== inkHex) {
+      rt.paint.setColor(Skia.Color(inkHex));
+      rt.lastInk = inkHex;
+    }
+
     const cache = getGatePaths();
     const list = login ? cache.loginPaths : cache.schoolPaths;
 
     const scale = Math.min(W / 340, H / 164);
     const ox = (W - 340 * scale) * 0.5;
     const oy = (H - 164 * scale) * 0.5;
+    const globalMul = isDenied ? 0.65 : 1;
+    const paint = rt.paint;
 
-    return createPicture(
-      (canvas) => {
-        canvas.save();
-        canvas.translate(ox, oy);
-        canvas.scale(scale, scale);
+    rt.boundsRect.setXYWH(0, 0, W, H);
+    const canvas = rt.recorder.beginRecording(rt.boundsRect);
+    canvas.save();
+    canvas.translate(ox, oy);
+    canvas.scale(scale, scale);
 
-        if (login && !reduced) {
-          const deg = ((sec / 27) * 360) % 360;
-          canvas.rotate(deg, 170, 82);
-        }
+    if (login && !reduced) {
+      const deg = ((sec / 27) * 360) % 360;
+      canvas.rotate(deg, 170, 82);
+    }
 
-        const paint = Skia.Paint();
-        paint.setAntiAlias(true);
-        paint.setStyle(PaintStyle.Stroke);
-        paint.setStrokeWidth(0.88);
-        paint.setStrokeCap(StrokeCap.Round);
-        paint.setColor(inkColor);
+    for (let i = 0; i < 29; i++) {
+      const etchRaw = reduced ? 1 : (sec - i * 0.018) / 1.55;
+      if (etchRaw <= 0) continue;
+      const trimEnd = etchRaw >= 1 ? 1 : easeCssApprox(etchRaw);
 
-        const globalMul = isDenied ? 0.65 : 1;
+      let op = 0.28 + 0.64 * (0.5 + 0.5 * Math.sin(i * 0.27));
+      if (!reduced) {
+        const phaseT = (sec + i * 0.14) % 8;
+        const u = phaseT <= 4 ? phaseT / 4 : (8 - phaseT) / 4;
+        const eased = 0.5 - 0.5 * Math.cos(u * Math.PI);
+        op = 0.14 + (0.96 - 0.14) * eased;
+      }
+      paint.setAlphaf(cap01(op * globalMul));
 
-        for (let i = 0; i < 29; i++) {
-          const etchRaw = reduced ? 1 : (sec - i * 0.018) / 1.55;
-          if (etchRaw <= 0) continue;
-          const trimEnd = etchRaw >= 1 ? 1 : easeCssApprox(etchRaw);
+      if (trimEnd >= 0.999) {
+        canvas.drawPath(list[i], paint);
+      } else {
+        const trimmed = list[i].copy();
+        trimmed.trim(0, trimEnd, false);
+        canvas.drawPath(trimmed, paint);
+      }
+    }
 
-          // inkShift: 4s ease-in-out infinite alternate (8s round-trip), delay -0.14s * i
-          let op = 0.28 + 0.64 * (0.5 + 0.5 * Math.sin(i * 0.27));
-          if (!reduced) {
-            const phaseT = (sec + i * 0.14) % 8;
-            const u = phaseT <= 4 ? phaseT / 4 : (8 - phaseT) / 4;
-            const eased = 0.5 - 0.5 * Math.cos(u * Math.PI);
-            op = 0.14 + (0.96 - 0.14) * eased;
-          }
-          paint.setAlphaf(cap01(op * globalMul));
-
-          if (trimEnd >= 0.999) {
-            canvas.drawPath(list[i], paint);
-          } else {
-            const trimmed = list[i].copy();
-            trimmed.trim(0, trimEnd, false);
-            canvas.drawPath(trimmed, paint);
-          }
-        }
-
-        canvas.restore();
-      },
-      { width: W, height: H }
-    );
+    canvas.restore();
+    return rt.recorder.finishRecordingAsPicture();
   });
 
   return (

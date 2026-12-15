@@ -50,8 +50,8 @@ export default function RegisterScreen() {
       showToast('Enter your full name and username.');
       return;
     }
-    if (password.length < 8) {
-      showToast('Password must be 8 or more characters.');
+    if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
+      showToast('Use 8+ characters with an uppercase letter, lowercase letter, and a number.');
       return;
     }
     if (!school?.school_code) {
