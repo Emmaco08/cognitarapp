@@ -392,6 +392,26 @@ export async function PATCH(req: NextRequest) {
     }
     const sql = getSql();
 
+    if (kind === "admin") {
+      const newPassword = String(body.password || "");
+      if (newPassword.length < 4) {
+        return NextResponse.json({ ok: false, message: "Enter a password of at least 4 characters." }, { status: 400 });
+      }
+      const nextHash = hashWerkzeugPassword(newPassword);
+      await sql`
+        UPDATE portal_admins
+        SET password_hash = ${nextHash}, updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
+      `;
+      await logPortalAudit({
+        schoolId: session.schoolId,
+        actorRole: "admin",
+        actorUsername: session.username,
+        action: `Reset administrator #${localId} password`,
+      });
+      return NextResponse.json({ ok: true, message: "Administrator password updated." });
+    }
+
     if (kind === "teacher") {
       const fullName = String(body.full_name || "").trim().slice(0, 140);
       const assignments = Array.isArray(body.assignments) ? (body.assignments as Array<{ class_name?: string; specialisation?: string }>) : [];

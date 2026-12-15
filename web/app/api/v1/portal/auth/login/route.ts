@@ -158,21 +158,33 @@ export async function POST(req: NextRequest) {
           username: authedAdmin.username,
           fullName: authedAdmin.fullName,
         });
+        const schoolPayload = {
+          school_code: String(school.school_code),
+          school_name: String(school.school_name),
+          online_portal_enabled: Boolean(school.online_portal_enabled),
+          online_students_enabled: Boolean(school.online_students_enabled),
+          online_teachers_enabled: Boolean(school.online_teachers_enabled),
+          online_portal_notice: String(school.online_portal_notice || ""),
+          portal_enabled: Boolean(school.online_portal_enabled),
+          allow_student_login: Boolean(school.online_students_enabled),
+          allow_teacher_login: Boolean(school.online_teachers_enabled),
+          school_notice: String(school.online_portal_notice || ""),
+        };
         const res = NextResponse.json({
           ok: true,
           role: "admin",
           redirect: "/admin",
           token,
           user: {
+            id: authedAdmin.localId,
             local_id: authedAdmin.localId,
+            role: "admin",
             username: authedAdmin.username,
             full_name: authedAdmin.fullName,
-          },
-          school: {
             school_code: String(school.school_code),
             school_name: String(school.school_name),
-            online_portal_notice: String(school.online_portal_notice || ""),
           },
+          school: schoolPayload,
         });
         attachPortalCookie(res, token, req);
         return res;
@@ -204,15 +216,27 @@ export async function POST(req: NextRequest) {
             redirect: "/teacher",
             token,
             user: {
+              id: Number(tc.local_id),
               local_id: Number(tc.local_id),
+              role: "teacher",
               username: String(tc.username),
               full_name: String(tc.full_name || tc.username),
               primary_class: String(tc.primary_class || ""),
+              assigned_classes: Array.isArray(tc.classes_json) ? tc.classes_json : [],
+              school_code: String(school.school_code),
+              school_name: String(school.school_name),
             },
             school: {
               school_code: String(school.school_code),
               school_name: String(school.school_name),
+              online_portal_enabled: Boolean(school.online_portal_enabled),
+              online_students_enabled: Boolean(school.online_students_enabled),
+              online_teachers_enabled: Boolean(school.online_teachers_enabled),
               online_portal_notice: String(school.online_portal_notice || ""),
+              portal_enabled: Boolean(school.online_portal_enabled),
+              allow_student_login: Boolean(school.online_students_enabled),
+              allow_teacher_login: Boolean(school.online_teachers_enabled),
+              school_notice: String(school.online_portal_notice || ""),
             },
           });
           attachPortalCookie(res, token, req);
@@ -254,16 +278,28 @@ export async function POST(req: NextRequest) {
             redirect: "/student",
             token,
             user: {
+              id: Number(st.local_id),
               local_id: Number(st.local_id),
+              role: "student",
               username: String(st.username),
               full_name: String(st.full_name || st.username),
+              class_name: String(st.student_class || ""),
               student_class: String(st.student_class || ""),
               specialisation: String(st.specialisation || ""),
+              school_code: String(school.school_code),
+              school_name: String(school.school_name),
             },
             school: {
               school_code: String(school.school_code),
               school_name: String(school.school_name),
+              online_portal_enabled: Boolean(school.online_portal_enabled),
+              online_students_enabled: Boolean(school.online_students_enabled),
+              online_teachers_enabled: Boolean(school.online_teachers_enabled),
               online_portal_notice: String(school.online_portal_notice || ""),
+              portal_enabled: Boolean(school.online_portal_enabled),
+              allow_student_login: Boolean(school.online_students_enabled),
+              allow_teacher_login: Boolean(school.online_teachers_enabled),
+              school_notice: String(school.online_portal_notice || ""),
             },
           });
           attachPortalCookie(res, token, req);
@@ -281,6 +317,19 @@ export async function POST(req: NextRequest) {
     // Legacy explicit-role path for web portal callers
     const gateBlocked = checkSchoolSwitchGate(explicitRole, school);
     if (gateBlocked) return gateBlocked;
+
+    const legacySchoolPayload = {
+      school_code: String(school.school_code),
+      school_name: String(school.school_name),
+      online_portal_enabled: Boolean(school.online_portal_enabled),
+      online_students_enabled: Boolean(school.online_students_enabled),
+      online_teachers_enabled: Boolean(school.online_teachers_enabled),
+      online_portal_notice: String(school.online_portal_notice || ""),
+      portal_enabled: Boolean(school.online_portal_enabled),
+      allow_student_login: Boolean(school.online_students_enabled),
+      allow_teacher_login: Boolean(school.online_teachers_enabled),
+      school_notice: String(school.online_portal_notice || ""),
+    };
 
     if (explicitRole === "student") {
       const rows = await sql`
@@ -319,12 +368,18 @@ export async function POST(req: NextRequest) {
         redirect: "/student",
         token,
         user: {
+          id: Number(st.local_id),
           local_id: Number(st.local_id),
+          role: "student",
           username: String(st.username),
           full_name: String(st.full_name || st.username),
+          class_name: String(st.student_class || ""),
           student_class: String(st.student_class || ""),
           specialisation: String(st.specialisation || ""),
+          school_code: String(school.school_code),
+          school_name: String(school.school_name),
         },
+        school: legacySchoolPayload,
       });
       attachPortalCookie(res, token, req);
       return res;
@@ -358,10 +413,17 @@ export async function POST(req: NextRequest) {
         redirect: "/teacher",
         token,
         user: {
+          id: Number(tc.local_id),
           local_id: Number(tc.local_id),
+          role: "teacher",
           username: String(tc.username),
           full_name: String(tc.full_name || tc.username),
+          primary_class: String(tc.primary_class || ""),
+          assigned_classes: Array.isArray(tc.classes_json) ? tc.classes_json : [],
+          school_code: String(school.school_code),
+          school_name: String(school.school_name),
         },
+        school: legacySchoolPayload,
       });
       attachPortalCookie(res, token, req);
       return res;
@@ -426,10 +488,15 @@ export async function POST(req: NextRequest) {
       redirect: "/admin",
       token,
       user: {
+        id: authedAdmin.localId,
         local_id: authedAdmin.localId,
+        role: "admin",
         username: authedAdmin.username,
         full_name: authedAdmin.fullName,
+        school_code: String(school.school_code),
+        school_name: String(school.school_name),
       },
+      school: legacySchoolPayload,
     });
     attachPortalCookie(res, token, req);
     return res;

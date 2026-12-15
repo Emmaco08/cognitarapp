@@ -11,6 +11,7 @@ import { NextRequest } from "next/server";
 import { getSql } from "./db";
 import { ensurePortalCopilotSchema } from "./portal-schema";
 import { PortalActor } from "./copilot-tools";
+import { verifyPortalSessionToken } from "./portal-auth";
 import {
   ALLOWED_FEEDBACK_REASONS,
   FollowupItem,
@@ -26,6 +27,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ALLOWED_REASONS_SET = new Set<string>(ALLOWED_FEEDBACK_REASONS);
 
 export function isSameOriginRequest(req: NextRequest): boolean {
+  // Explicit Authorization: Bearer <signed-portal-token> is never auto-attached by browsers (CSRF-safe).
+  const authHeader = req.headers.get("authorization") || "";
+  if (authHeader.toLowerCase().startsWith("bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token && verifyPortalSessionToken(token)) return true;
+  }
   const reqHost = String(req.headers.get("x-forwarded-host") || req.headers.get("host") || req.nextUrl.host || "")
     .split(",")[0]
     .trim()

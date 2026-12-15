@@ -25,18 +25,20 @@ export async function GET(req: NextRequest) {
   }
   let teacherHasCeAccess = false;
   let teacherStudentRegMode = "disabled";
-  let teachersCanReleaseResults = false;
+  let teachersCanReleaseResults = true;
   let ceGrantsCount = 0;
   let ceGrants: Awaited<ReturnType<typeof getTeacherCeGrants>> = [];
   let academicSession = "2026/2027";
   let currentTerm = "First Term";
   let schoolMotto = "";
+  let teacherAssignedClasses: string[] = [];
+  let teacherFormClass = "";
   try {
     const sql = getSql();
-    const [setRows, grants] = await Promise.all([
+    const [setRows, grants, teacherRows] = await Promise.all([
       sql`
         SELECT COALESCE(teacher_student_registration_mode, 'disabled') AS mode,
-               COALESCE(teachers_can_release_results, FALSE) AS teachers_can_release,
+               COALESCE(allow_teacher_release, TRUE) AS teachers_can_release,
                COALESCE(academic_session, '2026/2027') AS academic_session,
                COALESCE(current_term, 'First Term') AS current_term,
                COALESCE(school_motto, '') AS school_motto
@@ -47,27 +49,67 @@ export async function GET(req: NextRequest) {
       session.role === "teacher"
         ? getTeacherCeGrants(sql, session.schoolId, session.localId)
         : Promise.resolve([]),
+      session.role === "teacher"
+        ? sql`
+            SELECT classes_json, class_teacher_of
+            FROM portal_teachers
+            WHERE school_id = ${session.schoolId}::uuid AND local_id = ${session.localId}
+            LIMIT 1
+          `
+        : Promise.resolve([]),
     ]);
     teacherStudentRegMode = String(setRows[0]?.mode || "disabled");
-    teachersCanReleaseResults = Boolean(setRows[0]?.teachers_can_release);
+    teachersCanReleaseResults = setRows[0] ? Boolean(setRows[0].teachers_can_release) : true;
     academicSession = String(setRows[0]?.academic_session || "2026/2027");
     currentTerm = String(setRows[0]?.current_term || "First Term");
     schoolMotto = String(setRows[0]?.school_motto || "");
     ceGrants = grants;
     ceGrantsCount = grants.length;
     teacherHasCeAccess = grants.length > 0;
+    if (teacherRows[0]) {
+      const tr = teacherRows[0] as Record<string, any>;
+      teacherAssignedClasses = Array.isArray(tr.classes_json) ? tr.classes_json.map(String) : [];
+      teacherFormClass = String(tr.class_teacher_of || "");
+    }
   } catch {
     // non-fatal fallback if schema not yet initialized
   }
+  const normalizedUser = {
+    id: session.localId,
+    local_id: session.localId,
+    role: session.role,
+    username: session.username,
+    full_name: session.fullName,
+    school_code: school.school_code,
+    school_name: school.school_name,
+    class_name: session.studentClass || undefined,
+    student_class: session.studentClass || undefined,
+    specialisation: session.specialisation || undefined,
+    assigned_classes: session.role === "teacher" ? teacherAssignedClasses : undefined,
+    form_class: session.role === "teacher" ? teacherFormClass || undefined : undefined,
+    ce_grants: ceGrants,
+    teachers_can_release_results: teachersCanReleaseResults,
+    teacher_student_registration_mode: teacherStudentRegMode,
+    academic_session: academicSession,
+    current_term: currentTerm,
+    school_motto: schoolMotto,
+  };
   return NextResponse.json({
     ok: true,
     authenticated: true,
     session,
+    user: normalizedUser,
     school: {
       ...school,
+      portal_enabled: school.online_portal_enabled,
+      allow_student_login: school.online_students_enabled,
+      allow_teacher_login: school.online_teachers_enabled,
+      school_notice: school.online_portal_notice,
       academic_session: academicSession,
       current_term: currentTerm,
       school_motto: schoolMotto,
+      teachers_can_release_results: teachersCanReleaseResults,
+      teacher_student_registration_mode: teacherStudentRegMode,
     },
     teacher_has_ce_access: teacherHasCeAccess,
     ce_grants_count: ceGrantsCount,
@@ -89,9 +131,12 @@ export async function PATCH(req: NextRequest) {
     }
 
     const sql = getSql();
-    const action = String(body.action || "profile").trim().toLowerCase();
+    const rawAction = String(body.action || "").trim().toLowerCase();
+    const isPasswordAction =
+      rawAction === "password" ||
+      (!rawAction && typeof body.new_password === "string" && body.new_password.length > 0);
 
-    if (action === "password") {
+    if (isPasswordAction) {
       const currentPassword = String(body.current_password || "");
       const newPassword = String(body.new_password || "");
       if (!currentPassword || !newPassword) {
@@ -108,7 +153,7 @@ export async function PATCH(req: NextRequest) {
           LIMIT 1
         `;
         if (!rows.length || !verifyWerkzeugPassword(currentPassword, String(rows[0].password_hash || ""))) {
-          return NextResponse.json({ ok: false, message: "Current password is incorrect." }, { status: 401 });
+          return NextResponse.json({ ok: false, error: "wrong_current_password", message: "Current password is incorrect." }, { status: 400 });
         }
         const nextHash = hashWerkzeugPassword(newPassword);
         await sql`
@@ -123,7 +168,7 @@ export async function PATCH(req: NextRequest) {
           LIMIT 1
         `;
         if (!rows.length || !verifyWerkzeugPassword(currentPassword, String(rows[0].password_hash || ""))) {
-          return NextResponse.json({ ok: false, message: "Current password is incorrect." }, { status: 401 });
+          return NextResponse.json({ ok: false, error: "wrong_current_password", message: "Current password is incorrect." }, { status: 400 });
         }
         const nextHash = hashWerkzeugPassword(newPassword);
         await sql`
@@ -138,7 +183,7 @@ export async function PATCH(req: NextRequest) {
           LIMIT 1
         `;
         if (!rows.length || !verifyWerkzeugPassword(currentPassword, String(rows[0].password_hash || ""))) {
-          return NextResponse.json({ ok: false, message: "Current password is incorrect." }, { status: 401 });
+          return NextResponse.json({ ok: false, error: "wrong_current_password", message: "Current password is incorrect." }, { status: 400 });
         }
         const nextHash = hashWerkzeugPassword(newPassword);
         await sql`
@@ -153,7 +198,7 @@ export async function PATCH(req: NextRequest) {
           LIMIT 1
         `;
         if (!rows.length || !verifyPassword(currentPassword, String(rows[0].password_hash || ""))) {
-          return NextResponse.json({ ok: false, message: "Current password is incorrect." }, { status: 401 });
+          return NextResponse.json({ ok: false, error: "wrong_current_password", message: "Current password is incorrect." }, { status: 400 });
         }
         const nextHash = hashPassword(newPassword);
         await sql`
@@ -213,6 +258,17 @@ export async function PATCH(req: NextRequest) {
       ok: true,
       token,
       session: updatedPayload,
+      user: {
+        id: updatedPayload.localId,
+        local_id: updatedPayload.localId,
+        role: updatedPayload.role,
+        username: updatedPayload.username,
+        full_name: updatedPayload.fullName,
+        school_code: updatedPayload.schoolCode,
+        class_name: updatedPayload.studentClass || undefined,
+        student_class: updatedPayload.studentClass || undefined,
+        specialisation: updatedPayload.specialisation || undefined,
+      },
       message: "Profile updated.",
     });
     attachPortalCookie(res, token, req);

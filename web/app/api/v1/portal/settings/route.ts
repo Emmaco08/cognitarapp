@@ -86,6 +86,7 @@ export async function GET(req: NextRequest) {
         default_result_visibility: String(sRow.default_result_visibility || "immediate"),
         teacher_student_registration_mode: String(sRow.teacher_student_registration_mode || "disabled"),
         allow_teacher_release: sRow.allow_teacher_release !== false,
+        teachers_can_release_results: sRow.allow_teacher_release !== false,
         allow_student_review: Boolean(sRow.allow_student_review),
         grading_scheme_name: String(sRow.grading_scheme_name || "WAEC 9-Point"),
         grading_scheme_desc: String(sRow.grading_scheme_desc || "Standard institutional grading scale"),
@@ -123,9 +124,17 @@ export async function POST(req: NextRequest) {
       ON CONFLICT (school_id) DO NOTHING
     `;
 
+    const normalizeTeacherRegMode = (raw: unknown): string | null => {
+      const s = String(raw || "").trim().toLowerCase();
+      if (s === "approval") return "pending_approval";
+      if (s === "direct") return "direct_approve";
+      if (["disabled", "pending_approval", "direct_approve"].includes(s)) return s;
+      return null;
+    };
+
     if (action === "update_teacher_student_reg_mode") {
-      const regMode = String(body.teacher_student_registration_mode || "").trim().toLowerCase();
-      if (!["disabled", "pending_approval", "direct_approve"].includes(regMode)) {
+      const regMode = normalizeTeacherRegMode(body.teacher_student_registration_mode);
+      if (!regMode) {
         return NextResponse.json(
           { ok: false, message: "Mode must be disabled, pending_approval, or direct_approve." },
           { status: 400 }
@@ -150,25 +159,71 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "update_general") {
-      const schoolName = String(body.school_name || "").trim().slice(0, 140);
+      const existingRows = await sql`
+        SELECT school_name, school_motto, academic_session, current_term,
+               school_email, school_phone, school_address,
+               anti_cheating_profile, max_warnings, default_result_visibility,
+               allow_teacher_release
+        FROM portal_school_settings
+        WHERE school_id = ${session.schoolId}::uuid
+        LIMIT 1
+      `;
+      const cur = (existingRows[0] || {}) as Record<string, any>;
+
+      const schoolName =
+        body.school_name !== undefined
+          ? String(body.school_name || "").trim().slice(0, 140)
+          : String(cur.school_name || "").trim().slice(0, 140);
       if (!schoolName) {
         return NextResponse.json({ ok: false, message: "School name is required." }, { status: 400 });
       }
-      const motto = String(body.school_motto || "").trim().slice(0, 200);
-      const academicSession = String(body.academic_session || "2026/2027").trim().slice(0, 40);
-      const currentTerm = String(body.current_term || "First Term").trim().slice(0, 40);
-      const schoolEmail = String(body.school_email || "").trim().slice(0, 120);
-      const schoolPhone = String(body.school_phone || "").trim().slice(0, 50);
-      const schoolAddress = String(body.school_address || "").trim().slice(0, 240);
-      const antiCheat = ["low", "medium", "high"].includes(String(body.anti_cheating_profile))
-        ? String(body.anti_cheating_profile)
-        : "medium";
-      const maxWarnings = Math.max(1, Math.min(20, Math.floor(Number(body.max_warnings || 5))));
-      const defaultVis = String(body.default_result_visibility) === "withheld" ? "withheld" : "immediate";
-      const rawRegMode = String(body.teacher_student_registration_mode || "").trim().toLowerCase();
-      const teacherRegMode = ["disabled", "pending_approval", "direct_approve"].includes(rawRegMode)
-        ? rawRegMode
-        : null;
+      const motto =
+        body.school_motto !== undefined
+          ? String(body.school_motto || "").trim().slice(0, 200)
+          : String(cur.school_motto || "");
+      const academicSession =
+        body.academic_session !== undefined
+          ? String(body.academic_session || "2026/2027").trim().slice(0, 40)
+          : String(cur.academic_session || "2026/2027");
+      const currentTerm =
+        body.current_term !== undefined
+          ? String(body.current_term || "First Term").trim().slice(0, 40)
+          : String(cur.current_term || "First Term");
+      const schoolEmail =
+        body.school_email !== undefined
+          ? String(body.school_email || "").trim().slice(0, 120)
+          : String(cur.school_email || "");
+      const schoolPhone =
+        body.school_phone !== undefined
+          ? String(body.school_phone || "").trim().slice(0, 50)
+          : String(cur.school_phone || "");
+      const schoolAddress =
+        body.school_address !== undefined
+          ? String(body.school_address || "").trim().slice(0, 240)
+          : String(cur.school_address || "");
+      const antiCheat =
+        body.anti_cheating_profile !== undefined
+          ? ["low", "medium", "high"].includes(String(body.anti_cheating_profile))
+            ? String(body.anti_cheating_profile)
+            : "medium"
+          : String(cur.anti_cheating_profile || "medium");
+      const maxWarnings =
+        body.max_warnings !== undefined
+          ? Math.max(1, Math.min(20, Math.floor(Number(body.max_warnings || 5))))
+          : Number(cur.max_warnings || 5);
+      const defaultVis =
+        body.default_result_visibility !== undefined
+          ? String(body.default_result_visibility) === "withheld"
+            ? "withheld"
+            : "immediate"
+          : String(cur.default_result_visibility || "immediate");
+      const teacherRegMode = normalizeTeacherRegMode(body.teacher_student_registration_mode);
+      const allowTeacherRelease =
+        typeof body.allow_teacher_release === "boolean"
+          ? body.allow_teacher_release
+          : typeof body.teachers_can_release_results === "boolean"
+          ? body.teachers_can_release_results
+          : cur.allow_teacher_release !== false;
 
       await sql`
         UPDATE portal_school_settings
@@ -182,6 +237,7 @@ export async function POST(req: NextRequest) {
             anti_cheating_profile = ${antiCheat},
             max_warnings = ${maxWarnings},
             default_result_visibility = ${defaultVis},
+            allow_teacher_release = ${allowTeacherRelease},
             teacher_student_registration_mode = COALESCE(${teacherRegMode}, teacher_student_registration_mode),
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid
