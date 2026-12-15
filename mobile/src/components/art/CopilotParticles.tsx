@@ -1,190 +1,325 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import React, { useEffect, useRef } from 'react';
+import { StyleProp, ViewStyle } from 'react-native';
+import { Canvas, Picture, Skia, createPicture } from '@shopify/react-native-skia';
+import type { SkPaint, SkPicture } from '@shopify/react-native-skia';
+import Animated, {
+  Easing,
+  runOnUI,
+  useAnimatedStyle,
+  useDerivedValue,
+  useFrameCallback,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import {
+  buildCopilotPointField,
+  cap01,
+  COPILOT_SERIES,
+  smoothstep,
+  type CopilotShape,
+} from './particleMath';
 
-const TAU = Math.PI * 2;
-const SERIES: ParticleShape[] = ['robot', 'knot', 'atom', 'book', 'robot', 'chart', 'knot'];
-
-export type ParticleShape = 'robot' | 'knot' | 'atom' | 'book' | 'chart' | 'page' | 'tick' | 'lens';
-
-function sp(x: number, p: number): number {
-  return Math.sign(x) * Math.pow(Math.abs(x), p);
-}
-
-function buildField(name: ParticleShape, count: number): Array<[number, number, number, number]> {
-  const cloud: Array<[number, number, number, number]> = [];
-  let seed = 62717;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-
-  for (let j = 0; j < count; j++) {
-    const u = rnd();
-    const v = rnd();
-    const w = rnd();
-    const a = TAU * u;
-    const d = j / count;
-    const L = d < 0.5 ? -1 : 1;
-    const box = (x: number, y: number, h: number, k: number, z = 0, r = 0.46): [number, number, number] => [
-      x + h * sp(Math.cos(a), r),
-      y + k * sp(Math.sin(a), r),
-      z,
-    ];
-
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    let b = 1;
-
-    if (name === 'robot') {
-      const f = (d * 2) % 1;
-      if (f < 0.64) {
-        const h = 0.78 + 0.22 * v;
-        [x, y, z] = box(0, 0.06, 0.8 * h, 0.6 * h, 0.32 * Math.cos(v * 2.8), 0.57);
-        b = 1.15 - v * 0.26;
-      } else if (f < 0.77) {
-        [x, y, z] = box(L * 0.865, 0.07, 0.072 * Math.sqrt(v), 0.22 * Math.sqrt(v), 0.1 * w, 0.65);
-      } else if (f < 0.86) {
-        [x, y, z] = box(L * 0.252, -0.005, 0.057 * Math.sqrt(v), 0.124 * Math.sqrt(v), 0.375, 0.8);
-      } else if (f < 0.92) {
-        x = (u - 0.5) * 0.38;
-        y = 0.255 - x * x * 1.55 + 0.04 * v;
-        z = 0.387;
-      } else if (f < 0.955) {
-        x = 0.036 * (u - 0.5);
-        y = -0.5 - v * 0.25;
-        z = 0;
-      } else {
-        [x, y, z] = box(0, -0.78, Math.sqrt(v) * 0.085, Math.sqrt(v) * 0.085, 0.03 * w, 1);
-      }
-    } else if (name === 'atom') {
-      const k = ((j % 3) * TAU) / 3;
-      if (d < 0.15) {
-        const r = 0.18 * Math.sqrt(v);
-        x = r * Math.cos(a);
-        y = r * Math.sin(a);
-        z = w * 0.15;
-      } else {
-        const c = Math.cos(a) * 0.96;
-        const s = 0.31 * Math.sin(a) + 0.061 * (v - 0.5);
-        x = c * Math.cos(k) - s * Math.sin(k);
-        y = c * Math.sin(k) + s * Math.cos(k);
-        z = 0.4 * Math.sin(a);
-      }
-    } else if (name === 'book') {
-      x = L * u * 0.86;
-      y = ((j % 9) / 8) * 0.94 - 0.49 + 0.13 * Math.cos(u * 4.1) - v * 0.055;
-      z = (0.5 - u) * 0.26;
-      if ((d * 2) % 1 < 0.18) {
-        x = j % 2 === 0 ? 0 : L * 0.86;
-        y = w * 0.98 - 0.49 + (x === 0 ? 0.11 : -0.09);
-        z = (0.5 - Math.abs(x)) * 0.26;
-      }
-    } else if (name === 'chart') {
-      const k = j % 4;
-      const h = [0.32, 0.61, 0.49, 0.85][k];
-      x = (k - 1.5) * 0.44 + (u - 0.5) * 0.3;
-      y = 0.7 - v * h * 1.7;
-      z = 0.23 * w;
-      if (d < 0.16) {
-        x = (v - 0.5) * 1.8;
-        y = 0.74 + w * 0.03;
-      }
-    } else if (name === 'page') {
-      if (d < 0.52) [x, y, z] = box(0, 0, 0.61, 0.8, 0.08 * v, 0.26);
-      else {
-        x = -0.39 + u * (j % 5 === 0 ? 0.42 : 0.79);
-        y = ((j % 5) - 2) * 0.24 + v * 0.062;
-        z = 0.15;
-      }
-    } else if (name === 'tick') {
-      x = -0.78 + u * 1.56;
-      y = 0.56 - Math.abs(x + 0.24) * 1.14 + (v - 0.5) * 0.16;
-      z = w * 0.12;
-    } else if (name === 'lens') {
-      if (d < 0.74) {
-        const r = 0.55 + v * 0.1;
-        x = -0.18 + Math.cos(a) * r;
-        y = -0.18 + Math.sin(a) * r;
-        z = w * 0.14;
-      } else {
-        x = 0.26 + u * 0.55;
-        y = x + (v - 0.5) * 0.2;
-        z = 0.15;
-      }
-    } else {
-      const r = 0.62 + 0.25 * Math.cos(3 * a);
-      const t = v * TAU;
-      x = (r + 0.13 * Math.cos(t)) * Math.cos(a * 2);
-      y = (r + 0.13 * Math.cos(t)) * Math.sin(a * 2);
-      z = 0.45 * Math.sin(3 * a) + 0.135 * Math.sin(t);
-    }
-
-    cloud.push([x, y, z, b]);
-  }
-  return cloud;
-}
-
-export const CopilotParticles: React.FC<{
-  shape?: ParticleShape;
+export interface CopilotParticlesProps {
+  shape?: CopilotShape;
   small?: boolean;
-  cycle?: boolean;
+  width?: number;
   height?: number;
-}> = ({ shape, small = false, cycle = true, height }) => {
-  const { colors, reduceMotion, isAppActive } = useTheme();
-  const count = small ? 140 : 280;
-  const [tick, setTick] = useState(0);
-  const birthRef = useRef(Date.now());
+  paused?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+interface NativeCopilotState {
+  N: number;
+  fields: Record<string, Float32Array>;
+  from: Float32Array;
+  target: Float32Array;
+  out: Float32Array;
+  currentName: CopilotShape;
+  stampMs: number;
+  paints: SkPaint[];
+  paintDark: boolean;
+}
+
+const SHAPE_NAMES: readonly CopilotShape[] = [
+  'robot',
+  'knot',
+  'atom',
+  'book',
+  'chart',
+  'page',
+  'tick',
+  'lens',
+];
+
+let nextCopilotId = 1;
+
+function getCopilotCache(): Record<number, NativeCopilotState> {
+  'worklet';
+  const g = globalThis as unknown as {
+    __ctCopilotCache?: Record<number, NativeCopilotState>;
+  };
+  if (!g.__ctCopilotCache) {
+    g.__ctCopilotCache = {};
+  }
+  return g.__ctCopilotCache;
+}
+
+function buildCopilotPaints(isDark: boolean): SkPaint[] {
+  'worklet';
+  const paints: SkPaint[] = [];
+  const c = Skia.Color(isDark ? '#f8f8f8' : '#121212');
+  for (let i = 0; i < 10; i++) {
+    const p = Skia.Paint();
+    p.setAntiAlias(true);
+    p.setColor(c);
+    p.setAlphaf((i + 1) / 10);
+    paints.push(p);
+  }
+  return paints;
+}
+
+function getField(st: NativeCopilotState, name: CopilotShape): Float32Array {
+  'worklet';
+  let f = st.fields[name];
+  if (!f) {
+    f = buildCopilotPointField(name, st.N);
+    st.fields[name] = f;
+  }
+  return f;
+}
+
+export function CopilotParticles({
+  shape,
+  small = false,
+  width,
+  height,
+  paused = false,
+  style,
+}: CopilotParticlesProps) {
+  const { isDark, reduceMotion, isAppActive } = useTheme();
+  const instanceId = useRef<number>(nextCopilotId++).current;
+
+  const defaultW = width ?? (small ? 77 : 310);
+  const defaultH = height ?? (small ? 77 : 196);
+
+  const sizeSV = useSharedValue({ width: defaultW, height: defaultH });
+  const darkSV = useSharedValue(isDark);
+  const reduceSV = useSharedValue(reduceMotion);
+  const smallSV = useSharedValue(small);
+  const shapeIdxSV = useSharedValue(
+    shape ? Math.max(0, SHAPE_NAMES.indexOf(shape)) : -1
+  );
+  const clockMs = useSharedValue(0);
+
+  // cloudIn entrance (v9.css line 11-12)
+  const enterProgress = useSharedValue(small || reduceMotion ? 1 : 0);
 
   useEffect(() => {
-    if (reduceMotion || !isAppActive) return;
-    const id = setInterval(() => setTick((t) => t + 1), 65);
-    return () => clearInterval(id);
-  }, [reduceMotion, isAppActive]);
+    sizeSV.value = { width: defaultW, height: defaultH };
+  }, [defaultW, defaultH, sizeSV]);
 
-  const secs = reduceMotion ? 0 : (Date.now() - birthRef.current) / 1000;
-  const activeShape: ParticleShape = shape ?? (cycle && !small ? SERIES[Math.floor(secs / 3.45) % SERIES.length] : 'robot');
+  useEffect(() => {
+    darkSV.value = isDark;
+  }, [isDark, darkSV]);
 
-  const cloud = useMemo(() => buildField(activeShape, count), [activeShape, count]);
+  useEffect(() => {
+    reduceSV.value = reduceMotion;
+  }, [reduceMotion, reduceSV]);
 
-  const W = small ? 64 : 260;
-  const H = small ? 64 : height ?? 168;
-  const spin = activeShape === 'knot' ? secs * 0.68 : activeShape === 'atom' ? Math.sin(secs) * 0.72 : 0.33 * Math.sin(secs * 1.4);
-  const tilt = 0.17 * Math.cos(secs * 1.8);
-  const sy = Math.sin(spin);
-  const cy = Math.cos(spin);
-  const sx = Math.sin(tilt);
-  const cx = Math.cos(tilt);
+  useEffect(() => {
+    smallSV.value = small;
+    shapeIdxSV.value = shape ? Math.max(0, SHAPE_NAMES.indexOf(shape)) : -1;
+  }, [shape, small, smallSV, shapeIdxSV]);
 
-  return (
-    <View style={[styles.wrap, { width: small ? W : '100%', height: H }]} accessible={false}>
-      <Svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
-        {cloud.map((pt, i) => {
-          const [x, y, z, b] = pt;
+  useEffect(() => {
+    if (!small && !reduceMotion) {
+      enterProgress.value = 0;
+      enterProgress.value = withTiming(1, {
+        duration: 950,
+        easing: Easing.bezier(0.2, 0.85, 0.23, 1),
+      });
+    } else {
+      enterProgress.value = 1;
+    }
+  }, [small, reduceMotion, enterProgress]);
+
+  useEffect(() => {
+    return () => {
+      runOnUI((id: number) => {
+        'worklet';
+        delete getCopilotCache()[id];
+      })(instanceId);
+    };
+  }, [instanceId]);
+
+  const shouldAnimate = isAppActive && !paused && !reduceMotion;
+
+  useFrameCallback((fi) => {
+    'worklet';
+    const dt = fi.timeSincePreviousFrame ?? 16.67;
+    clockMs.value += dt > 64 ? 16.67 : dt;
+  }, shouldAnimate);
+
+  const picture = useDerivedValue<SkPicture>(() => {
+    'worklet';
+    const now = clockMs.value;
+    const W = sizeSV.value.width;
+    const H = sizeSV.value.height;
+    const isDarkMode = darkSV.value;
+    const reduced = reduceSV.value;
+    const mini = smallSV.value;
+    const forcedIdx = shapeIdxSV.value;
+    const N = mini ? 420 : 2000;
+
+    const cache = getCopilotCache();
+    let st = cache[instanceId];
+    const initialShape: CopilotShape =
+      forcedIdx >= 0 ? SHAPE_NAMES[forcedIdx] : 'robot';
+
+    if (!st || st.N !== N) {
+      const first = buildCopilotPointField(initialShape, N);
+      const from = new Float32Array(first);
+      const out = new Float32Array(first);
+      st = {
+        N,
+        fields: { [initialShape]: first },
+        from,
+        target: first,
+        out,
+        currentName: initialShape,
+        stampMs: now,
+        paints: buildCopilotPaints(isDarkMode),
+        paintDark: isDarkMode,
+      };
+      cache[instanceId] = st;
+    }
+
+    if (st.paintDark !== isDarkMode) {
+      st.paints = buildCopilotPaints(isDarkMode);
+      st.paintDark = isDarkMode;
+    }
+
+    if (W <= 0 || H <= 0) {
+      return createPicture(() => {}, { width: 1, height: 1 });
+    }
+
+    const s = reduced ? 0 : now * 0.001;
+    const desiredName: CopilotShape =
+      forcedIdx >= 0
+        ? SHAPE_NAMES[forcedIdx]
+        : mini
+        ? 'knot'
+        : COPILOT_SERIES[Math.floor(s / 3.45) % COPILOT_SERIES.length];
+
+    if (desiredName !== st.currentName) {
+      st.from.set(st.out);
+      st.currentName = desiredName;
+      st.target = getField(st, desiredName);
+      st.stampMs = now;
+    }
+
+    const phase = reduced ? 1 : (now - st.stampMs) / (mini ? 435 : 1180);
+    const name = st.currentName;
+    const spin =
+      name === 'knot'
+        ? s * 0.68
+        : name === 'atom'
+        ? Math.sin(s) * 0.72
+        : 0.33 * Math.sin(s * 1.4);
+    const tilt = 0.17 * Math.cos(s * 1.8);
+    const sy = Math.sin(spin);
+    const cy = Math.cos(spin);
+    const sx = Math.sin(tilt);
+    const cx = Math.cos(tilt);
+
+    const from = st.from;
+    const target = st.target;
+    const out = st.out;
+    const paints = st.paints;
+    // Match particles.js logical canvas aspect (620x480 hero, 180x180 mini)
+    const logicalH = mini ? 180 : 480;
+    const logicalW = mini ? 180 : 620;
+    const fitScale = Math.min(W / logicalW, H / logicalH);
+    const drawH = logicalH * fitScale;
+    const radiusBoost = (mini ? 2.48 : 2.15) * fitScale;
+    const centerX = W * 0.5;
+    const centerY = H * (0.51 + 0.024 * Math.sin(s * 2.2));
+    const isRobotBlinkWindow =
+      name === 'robot' && s % 3.45 > 1.8 && s % 3.45 < 1.96;
+
+    return createPicture(
+      (canvas) => {
+        for (let i = 0; i < N; i++) {
+          const idx = i * 4;
+          const u = smoothstep(phase * 1.29 - (0.29 * (i % 71)) / 71);
+          const m = 4 * u * (1 - u);
+
+          const px = from[idx] + (target[idx] - from[idx]) * u;
+          const py = from[idx + 1] + (target[idx + 1] - from[idx + 1]) * u;
+          const pz = from[idx + 2] + (target[idx + 2] - from[idx + 2]) * u;
+          const b = target[idx + 3];
+
+          out[idx] = px;
+          out[idx + 1] = py;
+          out[idx + 2] = pz;
+          out[idx + 3] = b;
+
+          const x = px + 0.21 * m * Math.cos(i);
+          const y = py + 0.21 * m * Math.sin(i);
+          const z = pz + 0.5 * m * Math.sin(i * 3);
+
           const X = x * cy - z * sy;
           const Z = x * sy + z * cy;
           const Y = y * cx + Z * sx;
-          const scale = (small ? 0.42 : 0.41) * H * (1 + 0.16 * Z);
-          const radius = (small ? 1.15 : 1.5) * (0.85 + 0.22 * Math.sin(i * 53.27) + Z * 0.22) * b;
-          const alpha = Math.min(1, Math.max(0.18, 0.75 + Z * 0.4 + 0.12 * Math.sin(i * 16 + secs * 2)));
-          return (
-            <Circle
-              key={i}
-              cx={W / 2 + scale * X}
-              cy={H * (0.51 + 0.02 * Math.sin(secs * 2.2)) + scale * Y}
-              r={Math.max(0.65, radius)}
-              fill={colors.ink}
-              fillOpacity={alpha}
-            />
-          );
-        })}
-      </Svg>
-    </View>
-  );
-};
 
-const styles = StyleSheet.create({
-  wrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+          const scale = (mini ? 0.43 : 0.412) * drawH * (1 + 0.16 * Z);
+          const radius =
+            radiusBoost * (0.85 + 0.28 * Math.sin(i * 53.27) + Z * 0.24) * b;
+
+          const fEye = ((i / N) * 2) % 1;
+          const blink =
+            isRobotBlinkWindow && u === 1 && fEye >= 0.77 && fEye < 0.86;
+          const alpha = cap01(0.75 + Z * 0.41 + 0.14 * Math.sin(i * 16 + s * 2));
+          if (alpha <= 0.03) continue;
+          const bucket = Math.min(9, Math.max(0, Math.floor(alpha * 9.99)));
+
+          canvas.drawCircle(
+            centerX + scale * X,
+            centerY + scale * (blink ? Y - y * 0.87 : Y),
+            Math.max(0.5, radius),
+            paints[bucket]
+          );
+        }
+      },
+      { width: W, height: H }
+    );
+  });
+
+  const enterStyle = useAnimatedStyle(() => {
+    const p = enterProgress.value;
+    return {
+      opacity: p,
+      transform: [
+        { translateY: (1 - p) * 15 },
+        { scale: 0.72 + 0.28 * p },
+        { rotate: `${(1 - p) * -14}deg` },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        { width: defaultW, height: defaultH, alignSelf: 'center' },
+        enterStyle,
+        style,
+      ]}
+    >
+      <Canvas style={{ width: '100%', height: '100%' }} onSize={sizeSV}>
+        <Picture picture={picture} />
+      </Canvas>
+    </Animated.View>
+  );
+}

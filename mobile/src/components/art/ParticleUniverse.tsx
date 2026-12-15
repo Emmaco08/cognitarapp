@@ -1,214 +1,642 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import { Canvas, Picture, Skia, createPicture } from '@shopify/react-native-skia';
+import type { SkPaint, SkPicture } from '@shopify/react-native-skia';
+import {
+  runOnJS,
+  runOnUI,
+  useDerivedValue,
+  useFrameCallback,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useTheme } from '../../theme/ThemeContext';
+import { CT_MARK_COUNT, CT_MARK_POINTS } from './logoPoints';
+import {
+  buildSceneTables,
+  cap01,
+  smoothstep,
+  TAU,
+  type SceneTables,
+} from './particleMath';
 
-const TAU = Math.PI * 2;
-const COUNT = 960;
-
-interface Point3D {
-  x: number;
-  y: number;
-  z: number;
-  a: number;
-  r: number;
+export interface ParticleUniverseProps {
+  chapter: number;
+  opening?: boolean;
+  replay?: boolean;
+  targetX?: number;
+  targetY?: number;
+  fieldTop?: number;
+  fieldHeight?: number;
+  width?: number;
+  height?: number;
+  paused?: boolean;
+  restartNonce?: number;
+  onOpeningReveal?: () => void;
+  onReplayDone?: () => void;
+  onSwipeChapter?: (delta: -1 | 1) => void;
 }
 
-function generateChapterPoints(chapter: number, secs: number): Point3D[] {
-  let seed = 115;
-  const rnd = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
-  const pts: Point3D[] = [];
-  const spin = secs * 0.24;
-  const c = Math.cos(spin);
-  const s = Math.sin(spin);
-  const rx = Math.sin(secs * 0.73) * 0.14;
-  const ry = Math.sin(secs * 0.65) * 0.26;
+interface NativeSceneState {
+  tables: SceneTables;
+  pos: Float32Array;
+  from: Float32Array;
+  paints: SkPaint[];
+  paintDark: boolean;
+  lastPhase: number;
+  lastRestart: number;
+  px: number;
+  py: number;
+  lastFrameMs: number;
+  revealed: boolean;
+  replayEnded: boolean;
+}
 
-  for (let j = 0; j < COUNT; j++) {
-    const u = rnd();
-    const v = rnd();
-    const w = rnd();
-    const rr = rnd();
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    let alpha = 0.85;
-    let size = 1.15;
+const NATIVE_PARTICLE_COUNT = 2800;
+let nextInstanceId = 1;
 
-    if (chapter === 0) {
-      // Globe with crisp curved parallels + 3 orbital rings
-      if (j < 780) {
-        const ringCount = 26;
-        const perRing = 30;
-        const ringIdx = Math.floor(j / perRing);
-        const colIdx = j % perRing;
-        const lat = ((ringIdx + 0.5) / ringCount - 0.5) * Math.PI;
-        const theta = (colIdx / perRing) * TAU + Math.sin(lat * 3) * 0.26;
-        const gx = Math.cos(lat) * Math.cos(theta);
-        const gy = Math.sin(lat);
-        const gz = Math.cos(lat) * Math.sin(theta);
-        x = gx * c - gz * s;
-        z = gz * c + gx * s;
-        y = gy;
-        alpha = z < 0 ? 0.18 : 0.62 + 0.34 * w;
-        size = z < 0 ? 0.85 : 1.2 + v * 0.35;
-      } else {
-        const h = Math.floor((j - 780) / 60);
-        const q = (((j - 780) % 60) / 60) * TAU + secs * (0.28 + h * 0.12);
-        x = (1.24 + h * 0.055) * Math.cos(q);
-        y = Math.sin(q) * (0.22 + h * 0.11);
-        z = Math.sin(q) * 1.24;
-        const rot = h * 0.22 - 0.28 + rx;
-        const xx = x * Math.cos(rot) - y * Math.sin(rot);
-        y = y * Math.cos(rot) + x * Math.sin(rot);
-        x = xx;
-        alpha = z < 0 && x * x + y * y < 1 ? 0.08 : 0.72;
-        size = (j - 780) % 60 === 0 ? 2.6 : 1.0 + 0.35 * rr;
-      }
-      const tilt = -0.32 + rx;
-      const xx = x * Math.cos(tilt) - y * Math.sin(tilt);
-      y = x * Math.sin(tilt) + y * Math.cos(tilt);
-      x = xx;
-    } else if (chapter === 1) {
-      // Open book with central binding and flexing pages
-      const leaf = j % 2 ? 1 : -1;
-      const level = j < 220 ? 0 : 1 + Math.floor((j - 220) / 60);
-      const f = j < 220 ? (Math.floor(j / 2) % 11) / 10 : u;
-      const g = j < 220 ? Math.floor(j / 22) / 9 - 0.5 : v - 0.5;
-      const xx = leaf * (0.04 + f * 0.96);
-      const af = Math.abs(xx);
-      x = xx * 1.12;
-      y = 0.06 + g * 0.96 - 0.34 * Math.sin(af * 2.8) - 0.1 * af + level * 0.07 * af;
-      z = g * 1.1;
-      if (level >= 1) {
-        const theta = (0.5 + 0.5 * Math.sin(secs * 1.32 + level * 0.74)) * 0.9;
-        x *= Math.cos(theta);
-        y -= Math.sin(theta) * af * 0.78;
-      }
-      y += x * 0.11;
-      alpha = level ? 0.65 : 0.92;
-      size = level ? 1.55 : 1.85;
-    } else if (chapter === 2) {
-      // 5 rising progress bars
-      const bar = j % 5;
-      const row = Math.floor(j / 5);
-      const heights = [0.64, 1.13, 0.89, 1.55, 1.94];
-      const h = heights[bar] * (0.93 + 0.07 * Math.sin(secs * 2.4 - bar));
-      x = (bar - 2) * 0.45 + (((row % 6) / 5) - 0.5) * 0.28;
-      y = 0.86 - h * (Math.floor(row / 6) / 11);
-      z = 0.24 * (rr - 0.5);
-      alpha = 0.42 + bar * 0.14;
-      size = 2.05;
-    } else if (chapter === 3) {
-      // Copilot knotted torus
-      const t = ((j % 34) / 34) * TAU + secs * 0.32;
-      const b = Math.floor(j / 34) * (TAU / 10);
-      const d = 0.8 + 0.28 * Math.cos(b + 3 * t + secs);
-      x = d * Math.cos(t);
-      y = d * Math.sin(t) + 0.12 * Math.cos(3 * t - secs);
-      z = 0.5 * Math.sin(b + 3 * t + secs);
-      alpha = Math.min(1, Math.max(0.25, 0.58 + z * 0.65));
-      size = 1.8 + z * 0.5;
-    } else if (chapter === 4) {
-      // School cloud infinity figure-8 wave
-      const dir = j % 2 ? 1 : -1;
-      const t = ((j % 68) / 68) * TAU + secs * 0.82 * dir;
-      const a = Math.floor(j / 68) * 0.26;
-      x = Math.cos(t) * 1.12;
-      y = 0.56 * Math.sin(2 * t + a * 0.31);
-      z = 0.48 * Math.sin(t) + 0.18 * Math.cos(a * 2);
-      alpha = 0.55 + 0.4 * Math.sin(t * 2 + secs);
-      size = 1.85 + 0.55 * Math.cos(t + secs);
-    } else {
-      // Padlock body + shackle
-      if (j < 105) {
-        const h = (j / 105) * 2.35 - 0.39;
-        const d = 0.49 + 0.08 * Math.cos(v * TAU);
-        const a = Math.min(1.57, Math.max(0, h));
-        x = h < 0 ? -d : h > 1.57 ? d : -d * Math.cos(2 * a);
-        y = -0.58 - d * Math.sin(2 * a) + Math.max(-h, h - 1.57, 0);
-        y -= 0.1 * (0.5 + 0.5 * Math.sin(secs * 1.9));
-        z = 0.08 * Math.sin(v * TAU);
-      } else {
-        const col = ((j - 105) % 16) / 15;
-        const row = Math.floor((j - 105) / 16) / 14;
-        x = (col - 0.5) * 1.48;
-        y = -0.18 + row * 1.06;
-        // Clear keyhole center
-        const distHole = Math.hypot(x, y - 0.24);
-        if (distHole < 0.18 || (Math.abs(x) < 0.08 && y > 0.24 && y < 0.62)) {
-          x += x >= 0 ? 0.28 : -0.28;
-        }
-        z = (j % 5 === 0 ? -1 : 1) * 0.16;
-      }
-      y += 0.09;
-      alpha = z < -0.1 ? 0.28 : 0.88;
-      size = 1.8;
-    }
-
-    if (chapter !== 0) {
-      const turn = ry + 0.17;
-      const xx = x * Math.cos(turn) + z * Math.sin(turn);
-      z = z * Math.cos(turn) - x * Math.sin(turn);
-      x = xx;
-      y -= z * (rx + 0.13);
-    }
-
-    pts.push({ x, y, z, a: Math.min(1, Math.max(0.08, alpha)), r: Math.max(0.9, size) });
+function getCache(): Record<number, NativeSceneState> {
+  'worklet';
+  const g = globalThis as unknown as {
+    __ctUniverseCache?: Record<number, NativeSceneState>;
+  };
+  if (!g.__ctUniverseCache) {
+    g.__ctUniverseCache = {};
   }
-  return pts;
+  return g.__ctUniverseCache;
 }
 
-export const ParticleUniverse: React.FC<{ chapter: number; height?: number }> = ({
+function buildPaints(isDark: boolean): SkPaint[] {
+  'worklet';
+  const paints: SkPaint[] = [];
+  const baseColor = Skia.Color(isDark ? '#ffffff' : '#0b0b0b');
+  for (let b = 0; b < 10; b++) {
+    const p = Skia.Paint();
+    p.setAntiAlias(true);
+    p.setColor(baseColor);
+    p.setAlphaf((b + 1) / 10);
+    paints.push(p);
+  }
+  return paints;
+}
+
+export function ParticleUniverse({
   chapter,
-  height = 290,
-}) => {
-  const { colors, reduceMotion, isAppActive } = useTheme();
-  const [tick, setTick] = useState(0);
-  const startRef = useRef(Date.now());
+  opening = false,
+  replay = false,
+  targetX,
+  targetY,
+  fieldTop,
+  fieldHeight,
+  width: propWidth,
+  height: propHeight,
+  paused = false,
+  restartNonce = 0,
+  onOpeningReveal,
+  onReplayDone,
+  onSwipeChapter,
+}: ParticleUniverseProps) {
+  const { isDark, reduceMotion, isAppActive } = useTheme();
+  const instanceId = useRef<number>(nextInstanceId++).current;
+
+  const sizeSV = useSharedValue({
+    width: propWidth ?? 390,
+    height: propHeight ?? 844,
+  });
+  const chapterSV = useSharedValue(chapter);
+  const darkSV = useSharedValue(isDark);
+  const reduceSV = useSharedValue(reduceMotion);
+  const openingSV = useSharedValue(opening || replay);
+  const replaySV = useSharedValue(replay);
+  const fieldTopSV = useSharedValue(fieldTop ?? -1);
+  const fieldHeightSV = useSharedValue(fieldHeight ?? -1);
+  const targetXSV = useSharedValue(targetX ?? -1);
+  const targetYSV = useSharedValue(targetY ?? -1);
+  const restartSV = useSharedValue(restartNonce);
+
+  const clockMs = useSharedValue(0);
+  const beginMs = useSharedValue(0);
+  const changeMs = useSharedValue(-5000);
+  // 0 = idle, 1 = start/opening, 2 = morph
+  const modeSV = useSharedValue(opening || replay ? 1 : 0);
+  const dirSV = useSharedValue(1);
+  const txSV = useSharedValue(0);
+  const tySV = useSharedValue(0);
+  const tappedMs = useSharedValue(-10000);
 
   useEffect(() => {
-    if (reduceMotion || !isAppActive) return;
-    const id = setInterval(() => {
-      setTick((t) => t + 1);
-    }, 55);
-    return () => clearInterval(id);
-  }, [reduceMotion, isAppActive]);
+    if (propWidth && propHeight) {
+      sizeSV.value = { width: propWidth, height: propHeight };
+    }
+  }, [propWidth, propHeight, sizeSV]);
 
-  const secs = reduceMotion ? 0.45 : (Date.now() - startRef.current) / 1000;
-  const points = useMemo(() => generateChapterPoints(chapter, secs), [chapter, tick, reduceMotion]);
+  useEffect(() => {
+    chapterSV.value = chapter;
+  }, [chapter, chapterSV]);
 
-  const vw = 340;
-  const vh = 280;
-  const cx = vw / 2;
-  const cy = vh / 2;
-  const unit = 96;
+  useEffect(() => {
+    darkSV.value = isDark;
+  }, [isDark, darkSV]);
+
+  useEffect(() => {
+    reduceSV.value = reduceMotion;
+  }, [reduceMotion, reduceSV]);
+
+  useEffect(() => {
+    openingSV.value = opening || replay;
+    replaySV.value = replay;
+  }, [opening, replay, openingSV, replaySV]);
+
+  useEffect(() => {
+    fieldTopSV.value = fieldTop ?? -1;
+    fieldHeightSV.value = fieldHeight ?? -1;
+  }, [fieldTop, fieldHeight, fieldTopSV, fieldHeightSV]);
+
+  useEffect(() => {
+    targetXSV.value = targetX ?? -1;
+    targetYSV.value = targetY ?? -1;
+  }, [targetX, targetY, targetXSV, targetYSV]);
+
+  useEffect(() => {
+    restartSV.value = restartNonce;
+  }, [restartNonce, restartSV]);
+
+  // If reduced motion is active, fire reveal/done immediately so UI is never hidden
+  useEffect(() => {
+    if (reduceMotion) {
+      if (opening && onOpeningReveal) onOpeningReveal();
+      if (replay && onReplayDone) onReplayDone();
+    }
+  }, [reduceMotion, opening, replay, onOpeningReveal, onReplayDone]);
+
+  // Cleanup UI-thread cache on unmount
+  useEffect(() => {
+    return () => {
+      runOnUI((id: number) => {
+        'worklet';
+        const cache = getCache();
+        delete cache[id];
+      })(instanceId);
+    };
+  }, [instanceId]);
+
+  const revealRef = useRef(onOpeningReveal);
+  const replayDoneRef = useRef(onReplayDone);
+  const swipeRef = useRef(onSwipeChapter);
+  revealRef.current = onOpeningReveal;
+  replayDoneRef.current = onReplayDone;
+  swipeRef.current = onSwipeChapter;
+
+  const notifyReveal = React.useCallback(() => {
+    revealRef.current?.();
+  }, []);
+
+  const notifyReplayDone = React.useCallback(() => {
+    replayDoneRef.current?.();
+  }, []);
+
+  const notifySwipe = React.useCallback((delta: -1 | 1) => {
+    swipeRef.current?.(delta);
+  }, []);
+
+  const shouldAnimate = isAppActive && !paused && !reduceMotion;
+
+  useFrameCallback((frameInfo) => {
+    'worklet';
+    const dt = frameInfo.timeSincePreviousFrame ?? 16.67;
+    clockMs.value += dt > 64 ? 16.67 : dt;
+  }, shouldAnimate);
+
+  const picture = useDerivedValue<SkPicture>(() => {
+    'worklet';
+    const now = clockMs.value;
+    const width = sizeSV.value.width;
+    const height = sizeSV.value.height;
+    const isDarkMode = darkSV.value;
+    const reduced = reduceSV.value;
+    const isReplay = replaySV.value;
+    const phase = chapterSV.value;
+    const restartVal = restartSV.value;
+
+    const cache = getCache();
+    let st = cache[instanceId];
+    if (!st) {
+      const tables = buildSceneTables(NATIVE_PARTICLE_COUNT);
+      st = {
+        tables,
+        pos: new Float32Array(NATIVE_PARTICLE_COUNT * 3),
+        from: new Float32Array(NATIVE_PARTICLE_COUNT * 3),
+        paints: buildPaints(isDarkMode),
+        paintDark: isDarkMode,
+        lastPhase: phase,
+        lastRestart: restartVal,
+        px: 0,
+        py: 0,
+        lastFrameMs: -100,
+        revealed: false,
+        replayEnded: false,
+      };
+      cache[instanceId] = st;
+    }
+
+    if (st.paintDark !== isDarkMode) {
+      st.paints = buildPaints(isDarkMode);
+      st.paintDark = isDarkMode;
+    }
+
+    if (restartVal !== st.lastRestart) {
+      st.lastRestart = restartVal;
+      beginMs.value = now;
+      modeSV.value = 1;
+      st.revealed = false;
+      st.replayEnded = false;
+    }
+
+    if (phase !== st.lastPhase) {
+      if (modeSV.value === 1 && !st.revealed) {
+        st.revealed = true;
+        runOnJS(notifyReveal)();
+      }
+      dirSV.value = phase > st.lastPhase ? 1 : -1;
+      st.lastPhase = phase;
+      changeMs.value = now;
+      st.from.set(st.pos);
+      modeSV.value = 2;
+    }
+
+    if (width <= 0 || height <= 0) {
+      return createPicture(() => {}, { width: 1, height: 1 });
+    }
+
+    const mode = modeSV.value;
+    const isOpening = mode === 1 && !reduced;
+    const age = (now - beginMs.value) / 1000;
+    const secs = reduced ? 0.001 : now / 1000;
+
+    if (isReplay && isOpening && age > 2.02) {
+      if (!st.replayEnded) {
+        st.replayEnded = true;
+        runOnJS(notifyReplayDone)();
+      }
+      return createPicture(() => {}, { width, height });
+    }
+
+    if (isOpening && !isReplay && age > 1.19 && !st.revealed) {
+      st.revealed = true;
+      runOnJS(notifyReveal)();
+    }
+    if (isOpening && !isReplay && age > 2.43) {
+      modeSV.value = 0;
+    }
+    if (mode === 2 && (now - changeMs.value > 1260 || reduced)) {
+      modeSV.value = 0;
+    }
+
+    const activeMode = modeSV.value;
+    const a = activeMode === 1 ? smoothstep((age - 1.15) / 1.06) : 1;
+    const fTop = fieldTopSV.value >= 0 ? fieldTopSV.value : 70;
+    const fHeight =
+      fieldHeightSV.value > 0 ? fieldHeightSV.value : Math.max(200, height * 0.44);
+    const cx = width * 0.5;
+    const cy = isReplay ? height * 0.5 : fTop + fHeight * 0.5;
+    const unit = Math.min(width * 0.332, fHeight * 0.405);
+    const center = cy + (activeMode === 1 && !isReplay ? (height * 0.5 - cy) * (1 - a) : 0);
+
+    const tgtX = targetXSV.value >= 0 ? targetXSV.value : width * 0.5;
+    const tgtY = targetYSV.value >= 0 ? targetYSV.value : height * 0.25;
+
+    st.px += (txSV.value - st.px) * 0.085;
+    st.py += (tySV.value - st.py) * 0.085;
+
+    const px = st.px;
+    const py = st.py;
+    const rx = Math.sin(secs * 0.73) * 0.14 + py * 0.76;
+    const ry = Math.sin(secs * 0.65) * 0.26 + px * 1.18;
+    const spin = secs * 0.24 + px * 1.55;
+    const c = Math.cos(spin);
+    const s = Math.sin(spin);
+    const wave = (now - tappedMs.value) / 1000;
+    const dir = dirSV.value;
+    const tilt = -0.32 + rx;
+    const cosTilt = Math.cos(tilt);
+    const sinTilt = Math.sin(tilt);
+    const turn = ry + 0.17;
+    const cosTurn = Math.cos(turn);
+    const sinTurn = Math.sin(turn);
+    const rxShift = rx + 0.13;
+
+    const { N, noise, globe, book, lock } = st.tables;
+    const pos = st.pos;
+    const from = st.from;
+    const paints = st.paints;
+
+    const globeBody = Math.round((4200 / 5100) * N);
+    const ringPerOrbit = Math.max(1, Math.floor((N - globeBody) / 3));
+    const lockShackle = Math.round((1550 / 5100) * N);
+    const rowsPerBar = Math.floor(N / 5);
+    const barCols = 20;
+    const barMaxRow = Math.max(1, Math.floor(rowsPerBar / barCols) - 1);
+    const torusSegs = 170;
+    const torusRings = Math.max(1, Math.floor(N / torusSegs));
+    const infSegs = 255;
+    const infBands = Math.max(1, Math.floor(N / infSegs));
+
+    // Precompute bar heights once per frame
+    const bH0 = 0.64 * (0.93 + 0.07 * Math.sin(secs * 2.4));
+    const bH1 = 1.13 * (0.93 + 0.07 * Math.sin(secs * 2.4 - 1));
+    const bH2 = 0.89 * (0.93 + 0.07 * Math.sin(secs * 2.4 - 2));
+    const bH3 = 1.55 * (0.93 + 0.07 * Math.sin(secs * 2.4 - 3));
+    const bH4 = 1.94 * (0.93 + 0.07 * Math.sin(secs * 2.4 - 4));
+    const lockBob = 0.12 * (0.5 + 0.5 * Math.sin(secs * 1.9));
+    const bookTheta1 = (0.5 + 0.5 * Math.sin(secs * 1.32 + 0.74)) * 0.96;
+    const bookCos1 = Math.cos(bookTheta1);
+    const bookSin1 = Math.sin(bookTheta1);
+    const bookTheta2 = (0.5 + 0.5 * Math.sin(secs * 1.32 + 1.48)) * 0.96;
+    const bookCos2 = Math.cos(bookTheta2);
+    const bookSin2 = Math.sin(bookTheta2);
+
+    const replayFactor = isReplay ? smoothstep((age - 0.9) / 0.88) : 0;
+    const sizeBoost = 1.16;
+
+    return createPicture(
+      (canvas) => {
+        for (let j = 0; j < N; j++) {
+          const n4 = j * 4;
+          const u = noise[n4];
+          const v = noise[n4 + 1];
+          const w = noise[n4 + 2];
+          const r = noise[n4 + 3];
+          const m = j * 3;
+
+          let x = 0;
+          let y = 0;
+          let z = 0;
+          let alpha = 0.9;
+          let sz = 0.92;
+          let isNode = false;
+
+          if (isReplay) {
+            x = Math.cos(u * TAU) * 0.5;
+            y = Math.sin(u * TAU) * 0.5;
+            alpha = 0;
+          } else if (phase === 0) {
+            if (j < globeBody) {
+              const gx = globe[m];
+              const gy = globe[m + 1];
+              const gz = globe[m + 2];
+              x = gx * c - gz * s;
+              z = gz * c + gx * s;
+              y = gy;
+              const lift = 0.034 * Math.sin(gy * 8 + secs * 2.5 + 3 * x);
+              y += lift;
+              x *= 1 + lift;
+              alpha = z < 0 ? 0.16 : 0.56 + 0.4 * w;
+              const waveGlow = Math.max(0, Math.sin(gy * 3 + secs * 2.1));
+              sz = z < 0 ? 0.74 : 1.1 + v * 0.53 + Math.pow(waveGlow, 22) * 0.62;
+            } else {
+              const idx = j - globeBody;
+              const h = Math.min(2, Math.floor(idx / ringPerOrbit));
+              const local = idx % ringPerOrbit;
+              const q = (local / ringPerOrbit) * TAU + secs * (0.28 + h * 0.12);
+              x = (1.25 + h * 0.052) * Math.cos(q);
+              y = Math.sin(q) * (0.22 + h * 0.11);
+              z = Math.sin(q) * 1.26;
+              const rot = h * 0.21 - 0.28 + rx;
+              const cr = Math.cos(rot);
+              const sr = Math.sin(rot);
+              const xx = x * cr - y * sr;
+              y = y * cr + x * sr;
+              x = xx;
+              alpha = z < 0 && x * x + y * y < 1 ? 0.05 : 0.68;
+              if (local === 0) {
+                sz = 5;
+                isNode = true;
+              } else {
+                sz = 1 + 0.6 * r;
+              }
+            }
+            const xx = x * cosTilt - y * sinTilt;
+            y = x * sinTilt + y * cosTilt;
+            x = xx;
+          } else if (phase === 1) {
+            const bxx = book[m];
+            const g = book[m + 1];
+            const l = book[m + 2];
+            const f = Math.abs(bxx);
+            const h = Math.sin(f * 2.85);
+            x = bxx * 1.12;
+            y =
+              0.07 +
+              g * 0.99 -
+              0.38 * h -
+              0.11 * f +
+              l * 0.067 * f +
+              0.04 * Math.cos(secs * 2 + f * 4 + g) * f;
+            z = g * 1.32;
+            if (l === 1) {
+              x *= bookCos1;
+              y -= bookSin1 * f * 0.82;
+            } else if (l === 2) {
+              x *= bookCos2;
+              y -= bookSin2 * f * 0.82;
+            }
+            y += x * 0.115;
+            alpha = l ? 0.68 : 0.98;
+            sz = l ? 1.22 : 1.52;
+          } else if (phase === 2) {
+            const bar = j % 5;
+            const row = Math.floor(j / 5);
+            const h = bar === 0 ? bH0 : bar === 1 ? bH1 : bar === 2 ? bH2 : bar === 3 ? bH3 : bH4;
+            x = (bar - 2) * 0.45 + ((row % barCols) / (barCols - 1) - 0.5) * 0.31;
+            y = 0.88 - h * (Math.floor(row / barCols) / barMaxRow);
+            z = 0.26 * (r - 0.5);
+            alpha = 0.4 + bar * 0.14;
+            sz = 1.75;
+          } else if (phase === 3) {
+            const t = ((j % torusSegs) * TAU) / torusSegs + secs * 0.32;
+            const b = (Math.floor(j / torusSegs) * TAU) / torusRings;
+            const arg = b + 3 * t + secs;
+            const d = 0.805 + 0.286 * Math.cos(arg);
+            x = d * Math.cos(t);
+            y = d * Math.sin(t) + 0.12 * Math.cos(3 * t - secs);
+            z = 0.52 * Math.sin(arg);
+            alpha = 0.58 + z * 0.72;
+            sz = 1.57 + z * 0.58;
+          } else if (phase === 4) {
+            const streamDir = j % 2 ? 1 : -1;
+            const t = (j % infSegs) * (TAU / infSegs) + secs * 0.87 * streamDir;
+            const aBand = Math.floor(j / infSegs) * (2.6 / infBands);
+            x = Math.cos(t) * 1.13;
+            y = 0.56 * Math.sin(2 * t + aBand * 0.31);
+            z = 0.5 * Math.sin(t) + 0.2 * Math.cos(aBand * 2);
+            alpha = 0.6 + 0.4 * Math.sin(t * 2 + secs);
+            sz = 1.5 + 0.75 * Math.cos(t + secs);
+          } else {
+            x = lock[m];
+            y = lock[m + 1];
+            z = lock[m + 2];
+            if (j < lockShackle) {
+              y -= lockBob;
+            }
+            y += 0.09;
+            alpha = z < -0.1 ? 0.22 : 0.88;
+            sz = 1.35;
+          }
+
+          if (phase !== 0 && !isReplay) {
+            const xx = x * cosTurn + z * sinTurn;
+            z = z * cosTurn - x * sinTurn;
+            x = xx;
+            y -= z * rxShift;
+          }
+
+          if (wave > 0 && wave < 1.42 && !reduced && !isReplay) {
+            const dx = x - px * 3;
+            const dy = y - py * 3;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const dw = dist - wave * 2;
+            const force = 0.17 * Math.exp(-36 * dw * dw) * (1 - wave / 1.42);
+            x += force * dx;
+            y += force * dy;
+            sz += force * 5;
+          }
+
+          if (!reduced && !isReplay && j % 11 === 0) {
+            const sp = Math.max(0, Math.cos(secs * 2 + u * TAU));
+            const sparkle = Math.pow(sp, 38);
+            sz += sparkle * 1.55;
+            alpha += sparkle * 0.36;
+          }
+
+          if (activeMode === 2 || activeMode === 1) {
+            const b =
+              activeMode === 1
+                ? isReplay
+                  ? smoothstep((age - 0.91 - u * 0.18) / 0.82)
+                  : smoothstep((age - 1.12 - u * 0.27) / 0.93)
+                : smoothstep(((now - changeMs.value) / 1000 - u * 0.32) / 0.86);
+            let ax = from[m];
+            let ay = from[m + 1];
+            let az = from[m + 2];
+            if (activeMode === 1) {
+              const ptIdx = Math.floor(r * CT_MARK_COUNT) * 2;
+              const ptX = CT_MARK_POINTS[ptIdx];
+              const ptY = CT_MARK_POINTS[ptIdx + 1];
+              const t = smoothstep((age - 0.19 * u) / 0.72);
+              const th = w * TAU + (1 - t) * 1.6;
+              const dist = (1 - t) * (2.9 * v + 0.75);
+              ax = ptX * 1.04 + dist * Math.cos(th);
+              ay = ptY * 1.04 + dist * Math.sin(th);
+              az = 0;
+              alpha = (0.26 + 0.72 * t) * (1 - b) + alpha * b;
+              sz = 1.35 * (1 - b) + sz * b;
+            }
+            const spread = Math.sin(b * Math.PI);
+            x = ax * (1 - b) + x * b + dir * (w - 0.5) * 1.36 * spread;
+            y = ay * (1 - b) + y * b + (v - 0.5) * 1.95 * spread;
+            z = az * (1 - b) + z * b;
+          }
+
+          pos[m] = x;
+          pos[m + 1] = y;
+          pos[m + 2] = z;
+
+          const clampedAlpha = cap01(alpha);
+          if (clampedAlpha <= 0.02) continue;
+
+          const depth = 1 + z * 0.085;
+          const size = sz * depth * (isNode ? 1 : sizeBoost);
+          const bucket = Math.min(9, Math.max(0, Math.floor(clampedAlpha * 9.99)));
+
+          let drawX: number;
+          let drawY: number;
+          if (isReplay) {
+            const scaleShrink = 1 - replayFactor * 0.84;
+            drawX = cx + (tgtX - cx) * replayFactor + x * unit * depth * scaleShrink;
+            drawY = center + (tgtY - center) * replayFactor + y * unit * depth * scaleShrink;
+          } else {
+            drawX = cx + x * unit * depth;
+            drawY = center + y * unit * depth;
+          }
+
+          if (isNode) {
+            canvas.drawRect(
+              Skia.XYWHRect(drawX - size * 0.5, drawY - size * 0.5, size, size),
+              paints[bucket]
+            );
+          } else {
+            canvas.drawCircle(drawX, drawY, size * 0.55, paints[bucket]);
+          }
+        }
+      },
+      { width, height }
+    );
+  });
+
+  const gesture = useMemo(() => {
+    const tap = Gesture.Tap().onEnd((e) => {
+      'worklet';
+      const w = sizeSV.value.width || 390;
+      const h = sizeSV.value.height || 844;
+      txSV.value = e.x / w - 0.5;
+      tySV.value = e.y / h - 0.5;
+      tappedMs.value = clockMs.value;
+    });
+
+    const pan = Gesture.Pan()
+      .minDistance(4)
+      .onBegin((e) => {
+        'worklet';
+        const w = sizeSV.value.width || 390;
+        const h = sizeSV.value.height || 844;
+        txSV.value = e.x / w - 0.5;
+        tySV.value = e.y / h - 0.5;
+        tappedMs.value = clockMs.value;
+      })
+      .onUpdate((e) => {
+        'worklet';
+        const w = sizeSV.value.width || 390;
+        const h = sizeSV.value.height || 844;
+        txSV.value = e.x / w - 0.5;
+        tySV.value = e.y / h - 0.5;
+      })
+      .onEnd((e) => {
+        'worklet';
+        txSV.value = 0;
+        tySV.value = 0;
+        if (
+          Math.abs(e.translationX) > 44 &&
+          Math.abs(e.translationY) < Math.abs(e.translationX) * 0.72
+        ) {
+          runOnJS(notifySwipe)(e.translationX < 0 ? 1 : -1);
+        }
+      })
+      .onFinalize(() => {
+        'worklet';
+        txSV.value = 0;
+        tySV.value = 0;
+      });
+
+    return Gesture.Simultaneous(tap, pan);
+  }, [clockMs, notifySwipe, sizeSV, tappedMs, txSV, tySV]);
+
+  const canvasNode = (
+    <Canvas style={StyleSheet.absoluteFill} onSize={sizeSV}>
+      <Picture picture={picture} />
+    </Canvas>
+  );
+
+  if (replay) {
+    return (
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        {canvasNode}
+      </View>
+    );
+  }
 
   return (
-    <View style={[styles.wrap, { height }]} accessible={false}>
-      <Svg width="100%" height="100%" viewBox={`0 0 ${vw} ${vh}`}>
-        {points.map((pt, idx) => {
-          const depth = 1 + pt.z * 0.085;
-          return (
-            <Circle
-              key={idx}
-              cx={cx + pt.x * unit * depth}
-              cy={cy + pt.y * unit * depth}
-              r={pt.r * depth * 0.72}
-              fill={colors.ink}
-              fillOpacity={pt.a}
-            />
-          );
-        })}
-      </Svg>
-    </View>
+    <GestureDetector gesture={gesture}>
+      <View style={StyleSheet.absoluteFill}>{canvasNode}</View>
+    </GestureDetector>
   );
-};
-
-const styles = StyleSheet.create({
-  wrap: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+}

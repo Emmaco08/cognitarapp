@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { fetchPortalControl, updatePortalControl } from '../../src/api';
 import { useAuthStore } from '../../src/stores/authStore';
@@ -10,20 +9,19 @@ import { fonts } from '../../src/theme/tokens';
 import {
   BottomSheet,
   Cell,
+  Deck,
   Gap,
   Icon,
-  Note,
-  Panel,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
   Subtitle,
-  Tag,
   TextField,
   ToggleRow,
   TopBar,
   TourTarget,
 } from '../../src/components/ui';
+import { PowerDial } from '../../src/components/art/PowerDial';
 
 export default function AdminCloudScreen() {
   const { colors } = useTheme();
@@ -43,6 +41,7 @@ export default function AdminCloudScreen() {
   const serverOn = data?.portal_enabled !== false;
   const teachersOn = data?.allow_teacher_login !== false;
   const studentsOn = data?.allow_student_login !== false;
+  const schoolCode = school?.school_code || 'CT-4829A';
 
   const applyControl = async (patch: Parameters<typeof updatePortalControl>[0], message: string) => {
     setBusy(true);
@@ -60,35 +59,64 @@ export default function AdminCloudScreen() {
   };
 
   const handleToggleMaster = () => {
-    if (serverOn) setPauseTarget(0);
-    else applyControl({ portal_enabled: true }, 'School server online');
+    setPauseTarget(0);
   };
 
   const handleToggleTeachers = (next: boolean) => {
-    if (!serverOn) return;
+    if (!serverOn) {
+      showToast('Turn on the server to change role access.');
+      return;
+    }
     if (!next) setPauseTarget(1);
-    else applyControl({ allow_teacher_login: true }, 'Teacher access restored');
+    else applyControl({ allow_teacher_login: true }, 'Teacher access enabled');
   };
 
   const handleToggleStudents = (next: boolean) => {
-    if (!serverOn) return;
+    if (!serverOn) {
+      showToast('Turn on the server to change role access.');
+      return;
+    }
     if (!next) setPauseTarget(2);
-    else applyControl({ allow_student_login: true }, 'Student access restored');
+    else applyControl({ allow_student_login: true }, 'Student access enabled');
   };
 
-  const confirmPause = () => {
-    if (pauseTarget === 0) applyControl({ portal_enabled: false }, 'School server paused');
-    else if (pauseTarget === 1) applyControl({ allow_teacher_login: false }, 'Teacher access paused');
-    else if (pauseTarget === 2) applyControl({ allow_student_login: false }, 'Student access paused');
+  const confirmAction = () => {
+    if (pauseTarget === 0) {
+      applyControl(
+        { portal_enabled: !serverOn },
+        serverOn ? 'Exam server paused' : 'Exam server enabled'
+      );
+    } else if (pauseTarget === 1) {
+      applyControl({ allow_teacher_login: false }, 'Teacher access paused');
+    } else if (pauseTarget === 2) {
+      applyControl({ allow_student_login: false }, 'Student access paused');
+    }
   };
 
-  const ticks = Array.from({ length: 48 }, (_, j) => ({
-    angle: j * 5.7 - 134,
-    major: j % 4 === 0,
-  }));
+  const handleCopyId = async () => {
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(schoolCode);
+      } else {
+        await Share.share({ message: schoolCode });
+      }
+    } catch {
+      // ignore clipboard errors
+    }
+    showToast('Copied');
+  };
 
-  const impactWho =
-    pauseTarget === 0 ? 'Everyone except admins' : pauseTarget === 1 ? 'Teachers' : 'Students';
+  const adIcon = (name: string) => (
+    <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+      <Icon name={name} size={17} color={colors.ink} />
+    </View>
+  );
+
+  const isPausing = pauseTarget === 0 ? serverOn : true;
+  const confirmNoun =
+    pauseTarget === 0 ? 'the exam server' : pauseTarget === 1 ? 'teacher access' : 'student access';
+  const confirmWho =
+    pauseTarget === 0 ? 'Teachers and students' : pauseTarget === 1 ? 'Teachers' : 'Students';
 
   return (
     <ScreenFrame
@@ -96,56 +124,23 @@ export default function AdminCloudScreen() {
       refreshing={isFetching}
       onRefresh={() => refetch()}
     >
+      {/* Exact 218dp 59-tick PowerDial + 107dp circular button */}
       <TourTarget id="admin.cloud.power">
-        <View style={styles.powerFace}>
-          <Svg width={190} height={162} viewBox="0 0 180 154" fill="none">
-            {ticks.map((t, idx) => (
-              <Path
-                key={idx}
-                d={`M90 12v${t.major ? 12 : 7}`}
-                transform={`rotate(${t.angle} 90 90)`}
-                stroke={serverOn ? colors.ink : colors.rule}
-                strokeWidth={2.4}
-                strokeLinecap="round"
-                strokeOpacity={serverOn ? 0.85 : 0.45}
-              />
-            ))}
-          </Svg>
-          <Pressable
-            onPress={handleToggleMaster}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: serverOn }}
-            accessibilityLabel="Toggle online exam server"
-            style={[
-              styles.powerBtn,
-              {
-                backgroundColor: serverOn ? colors.ink : colors.wash,
-                borderColor: colors.paper,
-              },
-            ]}
-          >
-            <Svg width={36} height={36} viewBox="0 0 40 40" fill="none">
-              <Path
-                d="M20 4v15M12 9a14 14 0 1 0 16 0"
-                stroke={serverOn ? colors.paper : colors.ink}
-                strokeWidth={3}
-                strokeLinecap="round"
-              />
-            </Svg>
-          </Pressable>
+        <View style={styles.dialWrap}>
+          <PowerDial powered={serverOn} onPress={handleToggleMaster} />
         </View>
       </TourTarget>
 
       <View style={styles.serverTitle}>
         <Text style={[styles.serverH2, { color: colors.ink }]}>
-          Server {serverOn ? 'online' : 'paused'}
+          {`Server ${serverOn ? 'online' : 'paused'}`}
         </Text>
         <Text style={[styles.serverSub, { color: colors.muted }]}>
           {serverOn ? 'Manage who can sign in to your school.' : 'Only administrators can sign in.'}
         </Text>
       </View>
 
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
+      <Deck style={styles.adCard}>
         <ToggleRow
           title="Teachers"
           subtitle={serverOn ? (teachersOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
@@ -161,97 +156,89 @@ export default function AdminCloudScreen() {
           onChange={handleToggleStudents}
           borderTop
         />
-      </Panel>
+      </Deck>
 
-      <Gap size={12} />
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
+      <Deck style={styles.adList}>
         <Cell
-          icon="mail"
+          left={adIcon('mail')}
           title="Sign-in notice"
           subtitle={data?.school_notice || 'Add a message for paused accounts'}
+          compact
           onPress={() => {
             setNoticeDraft(data?.school_notice || '');
             setNoticeOpen(true);
           }}
         />
-      </Panel>
+      </Deck>
 
-      <Subtitle title="School account & sync" />
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
+      <Subtitle title="School account" style={styles.sectionHead} />
+      <Deck style={styles.adList}>
         <Cell
-          icon="grad"
+          left={adIcon('copy')}
           title="School ID"
-          subtitle={school?.school_code || 'CT-XXXXX'}
-          right={<Tag label="Active" />}
+          subtitle={schoolCode}
+          compact
+          right={<Icon name="copy" size={16} color={colors.muted} />}
+          onPress={handleCopyId}
         />
         <Cell
-          icon="download"
-          title="Desktop import"
-          subtitle={`${data?.pending_desktop_imports ?? 0} change${
-            (data?.pending_desktop_imports ?? 0) === 1 ? '' : 's'
-          } waiting for desktop sync`}
+          left={adIcon('key')}
+          title="Licence & payments"
+          compact
           borderTop
+          onPress={() => showToast('School licence is active.')}
         />
         <Cell
-          icon="server"
-          title="Create cloud backup"
-          subtitle={data?.last_sync_at ? `Last sync: ${data.last_sync_at}` : 'Snapshot school records now'}
+          left={adIcon('server')}
+          title="Cloud backups"
+          compact
           borderTop
           onPress={() => applyControl({ action: 'create_backup' }, 'Cloud backup created')}
         />
-      </Panel>
+        <Cell
+          left={adIcon('download')}
+          title="Desktop import"
+          subtitle={`${data?.pending_desktop_imports ?? 0} change${
+            (data?.pending_desktop_imports ?? 0) === 1 ? '' : 's'
+          } waiting`}
+          compact
+          borderTop
+          onPress={() => showToast('Desktop sync status is up to date.')}
+        />
+      </Deck>
 
-      {/* Impact Pause Confirmation Sheet */}
+      {/* Confirmation Sheet with adSeal medallion (principal.js line 114) */}
       <BottomSheet
         visible={pauseTarget !== null}
-        title="Pause access?"
-        medallionIcon="pause"
+        title={`${isPausing ? 'Pause' : 'Restore'} ${confirmNoun}?`}
+        medallionIcon={isPausing ? 'pause' : 'play'}
         onClose={() => setPauseTarget(null)}
       >
         <Text style={[styles.reason, { color: colors.muted }]}>
-          {impactWho} will be unable to sign in until you restore access. Administrators can still sign in.
+          {`${confirmWho} ${
+            isPausing
+              ? 'will be unable to sign in.'
+              : 'will follow the enabled access settings.'
+          } Admin access stays available.`}
         </Text>
 
-        <View style={[styles.impactBox, { backgroundColor: colors.wash }]}>
-          {[
-            { name: 'Students', icon: 'grad', paused: pauseTarget === 0 || pauseTarget === 2 || !studentsOn },
-            { name: 'Teachers', icon: 'teacher', paused: pauseTarget === 0 || pauseTarget === 1 || !teachersOn },
-            { name: 'Admins', icon: 'shield', paused: false },
-          ].map((row, idx) => (
-            <View
-              key={row.name}
-              style={[
-                styles.impactRow,
-                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-              ]}
-            >
-              <View style={styles.impactLeft}>
-                <Icon name={row.icon} size={18} color={colors.ink} />
-                <Text style={[styles.impactName, { color: colors.ink }]}>{row.name}</Text>
-              </View>
-              <Text style={[styles.impactState, { color: row.paused ? colors.muted : colors.ink }]}>
-                {row.paused ? 'Paused' : 'Active'}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.decisionRow}>
-          <SecondaryButton title="Cancel" onPress={() => setPauseTarget(null)} style={{ flex: 1 }} />
-          <PrimaryButton
-            title={busy ? 'Pausing...' : 'Pause access'}
-            icon="pause"
-            loading={busy}
-            onPress={confirmPause}
-            style={{ flex: 1.45 }}
-          />
-        </View>
+        <Gap size={18} />
+        <PrimaryButton
+          title={busy ? 'Updating...' : isPausing ? 'Pause access' : 'Restore access'}
+          icon={isPausing ? 'pause' : 'play'}
+          loading={busy}
+          onPress={confirmAction}
+        />
+        <Gap size={10} />
+        <SecondaryButton title="Cancel" onPress={() => setPauseTarget(null)} />
       </BottomSheet>
 
       {/* Sign-in Notice Sheet */}
       <BottomSheet visible={noticeOpen} title="Sign-in notice" onClose={() => setNoticeOpen(false)}>
+        <Text style={[styles.reason, { color: colors.muted, marginBottom: 12 }]}>
+          Shown when a teacher or student tries to sign in during a pause.
+        </Text>
         <TextField
-          label="Notice shown when access is paused"
           multiline
           value={noticeDraft}
           onChangeText={setNoticeDraft}
@@ -262,7 +249,7 @@ export default function AdminCloudScreen() {
           title={busy ? 'Saving...' : 'Save notice'}
           icon="check"
           loading={busy}
-          onPress={() => applyControl({ school_notice: noticeDraft.trim() }, 'Sign-in notice updated')}
+          onPress={() => applyControl({ school_notice: noticeDraft.trim() }, 'Sign-in notice saved')}
         />
       </BottomSheet>
     </ScreenFrame>
@@ -270,70 +257,51 @@ export default function AdminCloudScreen() {
 }
 
 const styles = StyleSheet.create({
-  powerFace: {
+  dialWrap: {
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-    position: 'relative',
-  },
-  powerBtn: {
-    position: 'absolute',
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    borderWidth: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    top: 46,
+    marginTop: 10,
+    marginBottom: 0,
   },
   serverTitle: {
     alignItems: 'center',
-    marginTop: 8,
-    marginBottom: 18,
+    marginTop: 4,
+    marginBottom: 22,
   },
   serverH2: {
     fontFamily: fonts.bold,
-    fontSize: 24,
+    fontSize: 23,
     letterSpacing: -0.9,
   },
   serverSub: {
     fontFamily: fonts.medium,
-    fontSize: 13.5,
-    marginTop: 4,
+    fontSize: 13,
+    marginTop: 5,
     textAlign: 'center',
+  },
+  adCard: {
+    borderRadius: 21,
+    paddingVertical: 1,
+    marginBottom: 14,
+  },
+  adList: {
+    borderRadius: 21,
+    paddingVertical: 1,
+    marginVertical: 6,
+  },
+  adTile: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionHead: {
+    marginTop: 18,
+    marginBottom: 4,
   },
   reason: {
     fontFamily: fonts.medium,
     fontSize: 14,
-    lineHeight: 21,
-  },
-  impactBox: {
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    marginVertical: 18,
-  },
-  impactRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-  },
-  impactLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  impactName: {
-    fontFamily: fonts.bold,
-    fontSize: 14,
-  },
-  impactState: {
-    fontFamily: fonts.bold,
-    fontSize: 12.5,
-  },
-  decisionRow: {
-    flexDirection: 'row',
-    gap: 10,
+    lineHeight: 22,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Platform,
@@ -6,12 +6,22 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import Svg, { Ellipse } from 'react-native-svg';
 import {
   ExamQuestion,
   fetchAnalytics,
@@ -35,6 +45,7 @@ import {
   Cell,
   CheckboxRow,
   CircleButton,
+  Deck,
   Gap,
   Icon,
   Note,
@@ -56,11 +67,63 @@ import {
 import { InlineMathText } from '../exam/InlineMathText';
 import { formatExamClock } from '../../../app/(student)/sit';
 
+/** Animated concentric radar field matching faculty.css `.monitorHero:after` */
+function MonitorRadarField() {
+  const { reduceMotion, isAppActive } = useTheme();
+  const pulse = useSharedValue(0);
+
+  useEffect(() => {
+    if (reduceMotion || !isAppActive) {
+      pulse.value = 0;
+      return;
+    }
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 2000, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      false
+    );
+  }, [reduceMotion, isAppActive, pulse]);
+
+  const anim = useAnimatedStyle(() => ({
+    transform: [
+      { rotate: `${33 + pulse.value * 4}deg` },
+      { scale: 1 + pulse.value * 0.13 },
+    ],
+  }));
+
+  return (
+    <Animated.View pointerEvents="none" style={[styles.radarWrap, anim]}>
+      <Svg width={210} height={210} viewBox="0 0 210 210">
+        {Array.from({ length: 10 }, (_, idx) => {
+          const r = 14 + idx * 10;
+          const opacity = Math.max(0.06, 0.28 - idx * 0.022);
+          return (
+            <Ellipse
+              key={idx}
+              cx={118}
+              cy={105}
+              rx={r * 1.1}
+              ry={r * 0.85}
+              fill="none"
+              stroke={`rgba(255,255,255,${opacity.toFixed(3)})`}
+              strokeWidth={1.1}
+            />
+          );
+        })}
+      </Svg>
+    </Animated.View>
+  );
+}
+
 export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
   const [filterIdx, setFilterIdx] = useState(0);
   const [selected, setSelected] = useState<LiveSessionItem | null>(null);
+  const [forceAllOpen, setForceAllOpen] = useState(false);
   const [customMinutes, setCustomMinutes] = useState('5');
   const [busyAction, setBusyAction] = useState(false);
 
@@ -70,7 +133,13 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
     refetchInterval: 10000,
   });
 
+  const recentResultsQ = useQuery({
+    queryKey: ['live-recent-submissions', roleScope],
+    queryFn: () => fetchResults(),
+  });
+
   const sessions = data?.sessions ?? [];
+  const recentSubmissions = (recentResultsQ.data?.results ?? []).slice(0, 3);
   const filtered = useMemo(() => {
     return sessions.filter((s) => {
       if (filterIdx === 1) return s.is_paused;
@@ -92,6 +161,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       await sendSupportAction({ action, attempt_id: attemptId, minutes });
       showToast('Session updated');
       setSelected(null);
+      setForceAllOpen(false);
       refetch();
     } catch (err: any) {
       showToast(err?.message || 'Unable to update session.');
@@ -108,6 +178,8 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           right={
             <CircleButton
               icon="refresh"
+              size={38}
+              iconSize={18}
               accessibilityLabel="Refresh"
               onPress={() => refetch()}
             />
@@ -118,17 +190,9 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       onRefresh={() => refetch()}
     >
       <TourTarget id={roleScope === 'admin' ? 'admin.live.banner' : 'teacher.live.hero'}>
-        <View
-          style={[
-            styles.liveHero,
-            {
-              backgroundColor: colors.heroBg,
-              borderColor: colors.heroBorder,
-              borderWidth: isDark ? 1 : 0,
-            },
-          ]}
-        >
-          <StatusBadge onDark label={allPaused ? 'Sessions paused' : 'Monitoring'} />
+        <View style={styles.liveHero}>
+          <MonitorRadarField />
+          <StatusBadge onDark pulse={!allPaused} label={allPaused ? 'Sessions paused' : 'Monitoring'} />
           <Text style={styles.liveHeroNum}>
             {sessions.length} active session{sessions.length === 1 ? '' : 's'}
           </Text>
@@ -137,30 +201,50 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           </Text>
           <PrimaryButton
             variant="inverted"
+            pill
+            compact
             title={allPaused ? 'Resume all' : 'Pause all'}
             icon={allPaused ? 'play' : 'pause'}
             loading={busyAction}
             onPress={() => runAction(allPaused ? 'resume_all' : 'pause_all')}
-            style={{ marginTop: 16 }}
+            style={styles.liveHeroCta}
           />
         </View>
       </TourTarget>
 
-      <Gap size={14} />
-      <SegmentedTabs
-        options={['All', 'Paused', 'Requests', 'Warnings']}
-        selectedIndex={filterIdx}
-        onChange={setFilterIdx}
-      />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterPills}
+      >
+        {['All', 'Paused', 'Requests', 'Warnings'].map((lbl, idx) => {
+          const active = idx === filterIdx;
+          return (
+            <Pressable
+              key={lbl}
+              onPress={() => setFilterIdx(idx)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={[
+                styles.filterPill,
+                { backgroundColor: active ? colors.ink : colors.wash },
+              ]}
+            >
+              <Text style={[styles.filterPillText, { color: active ? colors.paper : colors.ink }]}>
+                {lbl}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
-      <Gap size={12} />
       {filtered.length === 0 ? (
         <Note text="No matching active exam sessions right now." />
       ) : (
         filtered.map((s, idx) => (
           <Cell
             key={s.attempt_id}
-            left={<Avatar name={s.student_name} size={42} />}
+            left={<Avatar name={s.student_name} size={42} invertedOnDark />}
             title={s.student_name}
             subtitle={`${s.exam_title} · ${s.answered_count}/${s.total_questions} answered`}
             right={
@@ -174,6 +258,33 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           />
         ))
       )}
+
+      {recentSubmissions.length > 0 ? (
+        <>
+          <Subtitle title="Recent submissions" style={{ marginTop: 22, marginBottom: 4 }} />
+          {recentSubmissions.map((r, idx) => (
+            <Cell
+              key={r.attempt_id}
+              icon="doc"
+              title={r.exam_title}
+              subtitle={`${r.submitted_at ? r.submitted_at.slice(0, 10) : 'Today'} · ${r.score} of ${r.total_questions} correct`}
+              right={<Text style={[styles.scoreNum, { color: colors.ink }]}>{Math.round(r.percentage)}%</Text>}
+              borderTop={idx > 0}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {sessions.length > 0 ? (
+        <>
+          <Gap size={18} />
+          <SecondaryButton
+            title="Force submit all"
+            icon="stop"
+            onPress={() => setForceAllOpen(true)}
+          />
+        </>
+      ) : null}
 
       <BottomSheet
         visible={Boolean(selected)}
@@ -212,14 +323,17 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
             <Subtitle title="Adjust time" />
             <View style={styles.chipRow}>
               {[-5, 5, 10].map((m) => (
-                <SecondaryButton
+                <Pressable
                   key={m}
-                  title={`${m > 0 ? '+' : ''}${m} min`}
-                  compact
                   onPress={() =>
                     runAction(m > 0 ? 'add_time' : 'subtract_time', selected.attempt_id, Math.abs(m))
                   }
-                />
+                  style={[styles.filterPill, { backgroundColor: colors.wash }]}
+                >
+                  <Text style={[styles.filterPillText, { color: colors.ink }]}>
+                    {`${m > 0 ? '+' : ''}${m} min`}
+                  </Text>
+                </Pressable>
               ))}
             </View>
             <TextField
@@ -264,6 +378,40 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
             />
           </>
         ) : null}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={forceAllOpen}
+        title="Submit all papers?"
+        medallionIcon="stop"
+        onClose={() => setForceAllOpen(false)}
+      >
+        <Note
+          plain
+          text="Students will stop writing. Current answers will be graded. This cannot be undone."
+        />
+        <PrimaryButton
+          title="Force submit"
+          icon="stop"
+          loading={busyAction}
+          onPress={async () => {
+            setBusyAction(true);
+            try {
+              for (const s of sessions) {
+                await sendSupportAction({ action: 'force_submit', attempt_id: s.attempt_id });
+              }
+              setForceAllOpen(false);
+              showToast('All papers submitted');
+              refetch();
+            } catch (err: any) {
+              showToast(err?.message || 'Unable to submit all sessions.');
+            } finally {
+              setBusyAction(false);
+            }
+          }}
+        />
+        <Gap size={10} />
+        <SecondaryButton title="Cancel" onPress={() => setForceAllOpen(false)} />
       </BottomSheet>
     </ScreenFrame>
   );
@@ -381,7 +529,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
         rows.map((r, idx) => (
           <Cell
             key={r.attempt_id}
-            left={<Avatar name={r.student_name} size={42} />}
+            left={<Avatar name={r.student_name} size={42} invertedOnDark />}
             title={r.student_name}
             subtitle={`${r.exam_title} · ${r.class_name}`}
             right={
@@ -448,9 +596,7 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
       ? data.classes
       : Array.isArray(data?.class_averages)
       ? data.class_averages
-      : [
-          { name: 'SS 3', average: summary.average_score ?? 0 },
-        ];
+      : [{ name: 'SS 3', average: summary.average_score ?? 0 }];
 
   const chartData = classBreakdown.slice(0, 6).map((c) => Math.round(c.average || 0));
   const chartLabels = classBreakdown.slice(0, 6).map((c) => String(c.name || '').slice(0, 6));
@@ -481,10 +627,10 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
       />
 
       {chartData.length > 0 ? (
-        <Panel bordered style={{ marginTop: 12 }}>
+        <Deck style={{ paddingVertical: 14, marginTop: 14 }}>
           <Subtitle title="Score distribution" style={{ marginTop: 0 }} />
           <BarChart data={chartData} labels={chartLabels} />
-        </Panel>
+        </Deck>
       ) : null}
 
       <Subtitle title="Breakdown" />
@@ -593,16 +739,81 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
   );
 };
 
-const MATH_PALETTE = [
-  { label: 'x²', snippet: '$x^{2}$' },
-  { label: 'a/b', snippet: '$\\frac{a}{b}$' },
-  { label: '√', snippet: '$\\sqrt{x}$' },
-  { label: 'π', snippet: '$\\pi$' },
-  { label: '°', snippet: '$^{\\circ}$' },
-  { label: '±', snippet: '$\\pm$' },
-  { label: 'H₂O', snippet: '$\\ce{H2O}$' },
-  { label: '→', snippet: '$\\ce{->}$' },
+// Exact 8 templates from visual.js lines 3-4 & v9.css lines 139-146
+interface FormulaTemplate {
+  symbol: string;
+  name: string;
+  fields: string[];
+  examples: string[];
+  build: (vals: string[]) => string;
+}
+
+const FORMULA_TEMPLATES: FormulaTemplate[] = [
+  {
+    symbol: '½',
+    name: 'Fraction',
+    fields: ['Top', 'Bottom'],
+    examples: ['a', 'b'],
+    build: ([a, b]) => `\\frac{${a}}{${b}}`,
+  },
+  {
+    symbol: '2½',
+    name: 'Mixed number',
+    fields: ['Whole', 'Top', 'Bottom'],
+    examples: ['2', '1', '3'],
+    build: ([w, a, b]) => `${w}\\frac{${a}}{${b}}`,
+  },
+  {
+    symbol: '√',
+    name: 'Root',
+    fields: ['Index', 'Value'],
+    examples: ['2', 'x'],
+    build: ([n, x]) => (n === '2' ? `\\sqrt{${x}}` : `\\sqrt[${n}]{${x}}`),
+  },
+  {
+    symbol: 'x²',
+    name: 'Power',
+    fields: ['Base', 'Power'],
+    examples: ['x', '2'],
+    build: ([a, b]) => `{${a}}^{${b}}`,
+  },
+  {
+    symbol: 'x₂',
+    name: 'Subscript',
+    fields: ['Base', 'Subscript'],
+    examples: ['x', '1'],
+    build: ([a, b]) => `{${a}}_{${b}}`,
+  },
+  {
+    symbol: '∑',
+    name: 'Summation',
+    fields: ['From', 'To', 'Term'],
+    examples: ['i=1', 'n', 'x_i'],
+    build: ([a, b, c]) => `\\sum_{${a}}^{${b}}${c}`,
+  },
+  {
+    symbol: '∫',
+    name: 'Integral',
+    fields: ['From', 'To', 'Expression'],
+    examples: ['0', '1', 'x^2'],
+    build: ([a, b, c]) => `\\int_{${a}}^{${b}}${c}\\,dx`,
+  },
+  {
+    symbol: 'H₂O',
+    name: 'Chemistry',
+    fields: ['Formula'],
+    examples: ['H2O'],
+    build: ([c]) => `\\ce{${c}}`,
+  },
 ];
+
+const QUICK_SYMBOLS = [
+  '×', '÷', '±', '≠', '≤', '≥',
+  'π', 'θ', '°', '√', '∞', '→',
+  'α', 'β', 'Δ', '∑', '∫', '≈',
+];
+
+type ComposeTarget = 'stem' | 'A' | 'B' | 'C' | 'D' | 'passage' | 'explanation';
 
 export const QuestionComposeView: React.FC<{
   title: string;
@@ -624,8 +835,45 @@ export const QuestionComposeView: React.FC<{
   const [showPassage, setShowPassage] = useState(Boolean(initial?.passage_text));
   const [saving, setSaving] = useState(false);
 
-  const insertSymbol = (snippet: string) => {
-    setStem((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${snippet} `);
+  // Formula builder modal state (exact V11 visual.js 8-template sheet)
+  const [fxOpen, setFxOpen] = useState(false);
+  const [fxTarget, setFxTarget] = useState<ComposeTarget>('stem');
+  const [fxIdx, setFxIdx] = useState(0);
+  const [fxValues, setFxValues] = useState<string[]>(FORMULA_TEMPLATES[0].examples);
+
+  const openFormulaFor = (target: ComposeTarget) => {
+    setFxTarget(target);
+    setFxIdx(0);
+    setFxValues(FORMULA_TEMPLATES[0].examples.slice());
+    setFxOpen(true);
+  };
+
+  const selectTemplate = (idx: number) => {
+    setFxIdx(idx);
+    setFxValues(FORMULA_TEMPLATES[idx].examples.slice());
+  };
+
+  const appendToTarget = (snippet: string) => {
+    const append = (prev: string) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${snippet}`;
+    if (fxTarget === 'stem') setStem(append);
+    else if (fxTarget === 'A') setOptA(append);
+    else if (fxTarget === 'B') setOptB(append);
+    else if (fxTarget === 'C') setOptC(append);
+    else if (fxTarget === 'D') setOptD(append);
+    else if (fxTarget === 'passage') setPassage(append);
+    else if (fxTarget === 'explanation') setExplanation(append);
+  };
+
+  const activeTemplate = FORMULA_TEMPLATES[fxIdx];
+  const formulaExpression = useMemo(() => {
+    if (fxValues.some((v) => !v.trim())) return '';
+    return activeTemplate.build(fxValues.map((v) => v.trim()));
+  }, [activeTemplate, fxValues]);
+
+  const handleInsertFormula = () => {
+    if (!formulaExpression) return;
+    appendToTarget(`$${formulaExpression}$`);
+    setFxOpen(false);
   };
 
   const pickDiagram = async () => {
@@ -664,7 +912,7 @@ export const QuestionComposeView: React.FC<{
     }
   };
 
-  const optionRows = [
+  const optionRows: Array<{ key: 'A' | 'B' | 'C' | 'D'; val: string; set: (v: string) => void }> = [
     { key: 'A', val: optA, set: setOptA },
     { key: 'B', val: optB, set: setOptB },
     { key: 'C', val: optC, set: setOptC },
@@ -676,7 +924,7 @@ export const QuestionComposeView: React.FC<{
       header={<TopBar title={title} bordered />}
       footer={
         <PrimaryButton
-          title={saving ? 'Saving...' : 'Save question'}
+          title={saving ? 'Saving...' : 'Save'}
           icon="check"
           loading={saving}
           onPress={handleSave}
@@ -684,37 +932,34 @@ export const QuestionComposeView: React.FC<{
       }
       keyboardAware
     >
-      <TextField
-        label="Question stem"
-        multiline
-        value={stem}
-        onChangeText={setStem}
-        placeholder="Write the question..."
-      />
-
-      {/* Visual Math & Chemistry Insert Bar */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.mathBar}
-      >
-        {MATH_PALETTE.map((item) => (
+      {/* White bordered .writer card */}
+      <View style={[styles.writerCard, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+        <TextInput
+          multiline
+          value={stem}
+          onChangeText={setStem}
+          placeholder="Write the question..."
+          placeholderTextColor={colors.muted}
+          style={[styles.writerInput, { color: colors.ink }]}
+        />
+        <View style={styles.editorTools}>
           <Pressable
-            key={item.label}
-            onPress={() => insertSymbol(item.snippet)}
-            style={[styles.mathKey, { backgroundColor: colors.wash, borderColor: colors.rule }]}
+            onPress={() => openFormulaFor('stem')}
+            accessibilityRole="button"
+            style={[styles.editorToolBtn, { backgroundColor: colors.wash }]}
           >
-            <Text style={[styles.mathKeyText, { color: colors.ink }]}>{item.label}</Text>
+            <Text style={[styles.fxLabel, { color: colors.ink }]}>ƒx Formula</Text>
           </Pressable>
-        ))}
-        <Pressable
-          onPress={pickDiagram}
-          style={[styles.mathKey, { backgroundColor: colors.wash, borderColor: colors.rule }]}
-        >
-          <Icon name="camera" size={14} color={colors.ink} />
-          <Text style={[styles.mathKeyText, { color: colors.ink }]}>Diagram</Text>
-        </Pressable>
-      </ScrollView>
+          <Pressable
+            onPress={pickDiagram}
+            accessibilityRole="button"
+            style={[styles.editorToolBtn, { backgroundColor: colors.wash }]}
+          >
+            <Icon name="camera" size={16} color={colors.ink} />
+            <Text style={[styles.editorToolText, { color: colors.ink }]}>Image</Text>
+          </Pressable>
+        </View>
+      </View>
 
       {stem.includes('$') || stem.includes('\\') ? (
         <Panel style={{ marginTop: 10 }}>
@@ -737,7 +982,7 @@ export const QuestionComposeView: React.FC<{
         </View>
       ) : null}
 
-      <Subtitle title="Answer choices (tap letter to set key)" />
+      <Subtitle title="Answer choices" style={{ marginTop: 22 }} />
       {optionRows.map((row) => {
         const isKey = correct === row.key;
         return (
@@ -746,39 +991,55 @@ export const QuestionComposeView: React.FC<{
             style={[
               styles.answerEntry,
               {
-                backgroundColor: isKey ? colors.paper : colors.wash,
+                backgroundColor: isKey ? colors.wash : colors.paper,
                 borderColor: isKey ? colors.ink : colors.rule,
+                borderWidth: isKey ? 1.5 : 1,
               },
             ]}
           >
+            {/* Floating "Correct" pill badge on top-right of selected option (v9.css line 162) */}
+            {isKey ? (
+              <View style={[styles.correctPill, { backgroundColor: colors.ink }]}>
+                <Text style={[styles.correctPillText, { color: colors.paper }]}>Correct</Text>
+              </View>
+            ) : null}
+
             <Pressable
               onPress={() => setCorrect(row.key)}
               accessibilityRole="radio"
               accessibilityState={{ selected: isKey }}
               style={[
                 styles.keyLetterBtn,
-                { backgroundColor: isKey ? colors.ink : colors.paper },
+                { backgroundColor: isKey ? colors.ink : colors.wash },
               ]}
             >
               <Text style={[styles.keyLetterText, { color: isKey ? colors.paper : colors.ink }]}>
                 {row.key}
               </Text>
             </Pressable>
-            <View style={{ flex: 1 }}>
-              <TextField
-                value={row.val}
-                onChangeText={row.set}
-                placeholder={`Option ${row.key}`}
-                containerStyle={{ marginTop: 0 }}
-              />
-            </View>
+            <TextInput
+              value={row.val}
+              onChangeText={row.set}
+              placeholder={`Option ${row.key}`}
+              placeholderTextColor={colors.muted}
+              multiline
+              style={[styles.optionInput, { color: colors.ink }]}
+            />
+            <Pressable
+              onPress={() => openFormulaFor(row.key)}
+              accessibilityRole="button"
+              accessibilityLabel={`Insert formula in option ${row.key}`}
+              style={styles.inlineFxBtn}
+            >
+              <Text style={[styles.inlineFxText, { color: colors.muted }]}>ƒx</Text>
+            </Pressable>
           </View>
         );
       })}
 
-      <Gap size={12} />
+      <Gap size={14} />
       <SecondaryButton
-        title={showPassage ? 'Hide passage & explanation' : 'Add passage or explanation'}
+        title={showPassage ? 'Hide passage & explanation' : 'Passage & answer explanation'}
         icon="book"
         onPress={() => setShowPassage((v) => !v)}
       />
@@ -793,7 +1054,7 @@ export const QuestionComposeView: React.FC<{
             placeholder="Paste reading passage..."
           />
           <TextField
-            label="Explanation · Optional"
+            label="Answer explanation · Optional"
             multiline
             value={explanation}
             onChangeText={setExplanation}
@@ -801,28 +1062,149 @@ export const QuestionComposeView: React.FC<{
           />
         </>
       ) : null}
+
+      {/* Visual 8-Template Formula Builder Sheet (visual.js lines 140-147 & v9.css lines 137-149) */}
+      <BottomSheet
+        visible={fxOpen}
+        title="Formula builder"
+        onClose={() => setFxOpen(false)}
+      >
+        <View style={styles.fxTypes}>
+          {FORMULA_TEMPLATES.map((tpl, j) => {
+            const active = j === fxIdx;
+            return (
+              <Pressable
+                key={tpl.name}
+                onPress={() => selectTemplate(j)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.fxTypeBtn,
+                  { backgroundColor: active ? colors.ink : colors.wash },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.fxTypeText,
+                    j === 7 ? { fontSize: 12 } : null,
+                    { color: active ? colors.paper : colors.ink },
+                  ]}
+                >
+                  {tpl.symbol}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.fxTitle, { color: colors.muted }]}>{activeTemplate.name}</Text>
+
+        <View style={styles.fxDisplay}>
+          {formulaExpression ? (
+            <InlineMathText
+              text={`$${formulaExpression}$`}
+              style={[styles.fxPreviewText, { color: colors.ink }]}
+            />
+          ) : (
+            <Text style={{ color: colors.muted, fontFamily: fonts.medium, fontSize: 13 }}>
+              Check your expression
+            </Text>
+          )}
+        </View>
+
+        <View style={styles.fxInputsRow}>
+          {activeTemplate.fields.map((label, k) => (
+            <View key={label} style={{ flex: 1 }}>
+              <TextField
+                label={label}
+                value={fxValues[k] ?? ''}
+                onChangeText={(val) =>
+                  setFxValues((prev) => prev.map((item, idx) => (idx === k ? val : item)))
+                }
+                containerStyle={{ marginTop: 4 }}
+              />
+            </View>
+          ))}
+        </View>
+
+        <Gap size={14} />
+        <PrimaryButton
+          title="Insert formula"
+          icon="plus"
+          disabled={!formulaExpression}
+          onPress={handleInsertFormula}
+        />
+
+        <Subtitle title="Symbols & formatting" style={{ marginTop: 18, marginBottom: 10 }} />
+        <View style={styles.mathGrid}>
+          {QUICK_SYMBOLS.map((sym) => (
+            <Pressable
+              key={sym}
+              onPress={() => {
+                appendToTarget(sym);
+                setFxOpen(false);
+              }}
+              style={[styles.mathGridBtn, { backgroundColor: colors.wash }]}
+            >
+              <Text style={[styles.mathGridText, { color: colors.ink }]}>{sym}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </BottomSheet>
     </ScreenFrame>
   );
 };
 
 const styles = StyleSheet.create({
   liveHero: {
-    borderRadius: 26,
-    padding: 20,
-    marginTop: 8,
+    backgroundColor: '#151515',
+    borderWidth: 1,
+    borderColor: '#333333',
+    borderRadius: 24,
+    padding: 21,
+    marginTop: 4,
+    marginBottom: 13,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  radarWrap: {
+    position: 'absolute',
+    right: -36,
+    top: -32,
   },
   liveHeroNum: {
     color: '#ffffff',
     fontFamily: fonts.bold,
-    fontSize: 27,
-    letterSpacing: -1.1,
-    marginTop: 12,
+    fontSize: 28,
+    lineHeight: 33,
+    letterSpacing: -1.3,
+    marginTop: 10,
   },
   liveHeroSub: {
-    color: '#d1d1d1',
+    color: '#cccccc',
     fontFamily: fonts.medium,
     fontSize: 13,
-    marginTop: 4,
+    marginTop: 6,
+  },
+  liveHeroCta: {
+    marginTop: 20,
+    alignSelf: 'flex-start',
+  },
+  filterPills: {
+    gap: 8,
+    paddingTop: 2,
+    paddingBottom: 16,
+  },
+  filterPill: {
+    paddingHorizontal: 16,
+    minHeight: 40,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterPillText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
   },
   chipRow: {
     flexDirection: 'row',
@@ -839,21 +1221,42 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontVariant: ['tabular-nums'],
   },
-  mathBar: {
-    gap: 7,
-    paddingTop: 10,
+  writerCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 12,
+    marginTop: 4,
   },
-  mathKey: {
+  writerInput: {
+    minHeight: 104,
+    fontFamily: fonts.medium,
+    fontSize: 16,
+    lineHeight: 25,
+    textAlignVertical: 'top',
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+  },
+  editorTools: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+  },
+  editorToolBtn: {
+    flex: 1,
+    minHeight: 41,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    minHeight: 37,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: 1,
+    justifyContent: 'center',
+    gap: 6,
   },
-  mathKeyText: {
-    fontFamily: fonts.monoMedium,
+  fxLabel: {
+    fontFamily: fonts.serif,
+    fontStyle: 'italic',
+    fontSize: 15,
+  },
+  editorToolText: {
+    fontFamily: fonts.semibold,
     fontSize: 13,
   },
   previewLabel: {
@@ -885,15 +1288,30 @@ const styles = StyleSheet.create({
   answerEntry: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    padding: 7,
+    gap: 9,
+    paddingVertical: 9,
+    paddingHorizontal: 9,
+    minHeight: 63,
     borderRadius: 18,
-    borderWidth: 1,
-    marginBottom: 10,
+    marginTop: 15,
+    position: 'relative',
+  },
+  correctPill: {
+    position: 'absolute',
+    top: -10,
+    right: 14,
+    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  correctPillText: {
+    fontFamily: fonts.bold,
+    fontSize: 10,
+    lineHeight: 11,
   },
   keyLetterBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
@@ -901,5 +1319,78 @@ const styles = StyleSheet.create({
   keyLetterText: {
     fontFamily: fonts.bold,
     fontSize: 14,
+  },
+  optionInput: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 15.5,
+    lineHeight: 22,
+    paddingVertical: 6,
+  },
+  inlineFxBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineFxText: {
+    fontFamily: fonts.serif,
+    fontStyle: 'italic',
+    fontSize: 18,
+  },
+  fxTypes: {
+    flexDirection: 'row',
+    gap: 4,
+    paddingTop: 6,
+  },
+  fxTypeBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fxTypeText: {
+    fontFamily: fonts.serif,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  fxTitle: {
+    textAlign: 'center',
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    marginTop: 16,
+  },
+  fxDisplay: {
+    minHeight: 74,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  fxPreviewText: {
+    fontFamily: fonts.semibold,
+    fontSize: 24,
+  },
+  fxInputsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  mathGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  mathGridBtn: {
+    width: '15%',
+    flexGrow: 1,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mathGridText: {
+    fontFamily: fonts.semibold,
+    fontSize: 17,
   },
 });

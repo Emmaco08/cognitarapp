@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import {
   fetchCommonEntrance,
@@ -14,24 +15,23 @@ import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
 import { getTimeGreeting } from '../../../src/utils/rbac';
 import {
+  AdminStatePill,
   Cell,
   DashHead,
+  Deck,
   Icon,
-  Note,
-  Panel,
   ScreenFrame,
-  StatRow,
   StatusBadge,
   Subtitle,
-  Tag,
   TourTarget,
 } from '../../../src/components/ui';
-import { AdminOrbit } from '../../../src/components/art/SignatureMotif';
+import { AdminOrbitCanvas } from '../../../src/components/art/AdminOrbitCanvas';
 import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
 
 export default function AdminHomeScreen() {
   const router = useRouter();
-  const { colors, isDark } = useTheme();
+  const isFocused = useIsFocused();
+  const { colors, isDark, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
 
@@ -50,7 +50,7 @@ export default function AdminHomeScreen() {
   const warningsCount = logsQ.data?.warning_logs?.length ?? 0;
 
   const firstName = (user?.full_name || 'Admin').trim().split(/\s+/)[0];
-  const term = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'Current term';
+  const term = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'First term · 2026/27';
 
   const refreshAll = () => {
     controlQ.refetch();
@@ -83,35 +83,40 @@ export default function AdminHomeScreen() {
         <Pressable
           onPress={() => router.push('/(admin)/cloud' as any)}
           accessibilityRole="button"
-          style={[
+          style={({ pressed }) => [
             styles.accessHero,
             {
-              backgroundColor: colors.heroBg,
-              borderColor: colors.heroBorder,
+              backgroundColor: isDark ? '#232323' : '#141414',
+              borderColor: isDark ? 'rgba(255,255,255,0.07)' : 'transparent',
               borderWidth: isDark ? 1 : 0,
+              opacity: pressed ? 0.94 : 1,
             },
           ]}
         >
           <View style={styles.orbitPos} pointerEvents="none">
-            <AdminOrbit size={166} />
+            <AdminOrbitCanvas size={isCompactWidth ? 176 : 204} paused={!isFocused} />
           </View>
-          <StatusBadge onDark label={serverOnline ? 'Server online' : 'Server paused'} />
+          <StatusBadge
+            onDark
+            pulse={serverOnline}
+            label={serverOnline ? 'Server online' : 'Server paused'}
+          />
           <Text style={styles.heroDisplay}>
-            {liveExams.length} live exam{liveExams.length === 1 ? '' : 's'}
+            {`${liveExams.length} live exam${liveExams.length === 1 ? '' : 's'}`}
           </Text>
           <Text style={styles.heroSmall}>
-            {liveSittings} active sitting{liveSittings === 1 ? '' : 's'}
+            {`${liveSittings} active sitting${liveSittings === 1 ? '' : 's'}`}
           </Text>
           <View style={styles.accessPill}>
             <Text style={styles.accessLinkText}>Manage access</Text>
-            <Icon name="arrow-up-right" size={16} color="#141414" />
+            <Icon name="arrow-up-right" size={16} color="#111111" />
           </View>
         </Pressable>
       </TourTarget>
 
       <TourInviteCard role="admin" originRoute="/(admin)/(tabs)/home" />
 
-      {/* 4 Action Shortcuts */}
+      {/* 4 Action Shortcuts (.adActions — 47x47 wash tiles, compact 11px labels) */}
       <View style={styles.actionGrid}>
         {[
           { path: '/(admin)/live', icon: 'activity', label: 'Live support' },
@@ -123,12 +128,28 @@ export default function AdminHomeScreen() {
             key={item.label}
             onPress={() => router.push(item.path as any)}
             accessibilityRole="button"
-            style={styles.shortcutWrap}
+            style={({ pressed }) => [
+              styles.shortcutWrap,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
           >
-            <View style={[styles.shortcutTile, { backgroundColor: colors.wash }]}>
+            <View
+              style={[
+                styles.shortcutTile,
+                isCompactWidth ? { width: 43, height: 43 } : null,
+                { backgroundColor: colors.wash },
+              ]}
+            >
               <Icon name={item.icon} size={21} color={colors.ink} />
             </View>
-            <Text numberOfLines={2} style={[styles.shortcutLabel, { color: colors.ink }]}>
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.shortcutLabel,
+                isCompactWidth ? { fontSize: 10 } : null,
+                { color: colors.ink },
+              ]}
+            >
               {item.label}
             </Text>
           </Pressable>
@@ -139,84 +160,140 @@ export default function AdminHomeScreen() {
         title="Needs review"
         actionLabel="Activity"
         onAction={() => router.push('/(admin)/logs' as any)}
+        style={styles.sectionHead}
       />
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
+      <Deck style={styles.adList}>
         <Cell
-          icon="users"
+          left={
+            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+              <Icon name="users" size={17} color={colors.ink} />
+            </View>
+          }
           title="Student approvals"
           subtitle={pendingCount > 0 ? 'Waiting for admission' : 'All registrations reviewed'}
+          compact
           right={
-            <View style={[styles.countCircle, { backgroundColor: colors.wash }]}>
-              <Text style={[styles.countCircleText, { color: colors.ink }]}>{pendingCount}</Text>
+            <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
+              <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingCount}</Text>
             </View>
           }
           onPress={() => router.push('/(admin)/pending-list' as any)}
         />
         <Cell
-          icon="grad"
+          left={
+            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+              <Icon name="grad" size={17} color={colors.ink} />
+            </View>
+          }
           title="Entrance decisions"
           subtitle="Common Entrance"
+          compact
           right={
-            <View style={[styles.countCircle, { backgroundColor: colors.wash }]}>
-              <Text style={[styles.countCircleText, { color: colors.ink }]}>{pendingApplicants}</Text>
+            <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
+              <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingApplicants}</Text>
             </View>
           }
           borderTop
           onPress={() => router.push('/(admin)/decisions' as any)}
         />
         <Cell
-          icon="shield"
+          left={
+            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+              <Icon name="shield" size={17} color={colors.ink} />
+            </View>
+          }
           title="Exam warnings"
           subtitle="Review by student or paper"
+          compact
           right={
-            <View style={[styles.countCircle, { backgroundColor: colors.wash }]}>
-              <Text style={[styles.countCircleText, { color: colors.ink }]}>{warningsCount}</Text>
+            <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
+              <Text style={[styles.adCountText, { color: colors.ink }]}>{warningsCount}</Text>
             </View>
           }
           borderTop
           onPress={() => router.push('/(admin)/warnings' as any)}
         />
-      </Panel>
+      </Deck>
 
-      <Subtitle title="Live exams" onAction={() => router.push('/(admin)/(tabs)/papers')} />
+      <Subtitle
+        title="Live exams"
+        onAction={() => router.push('/(admin)/(tabs)/papers')}
+        style={styles.sectionHead}
+      />
       {liveExams.length === 0 ? (
-        <Note title="No exams running" text="Start a prepared paper in Papers." />
+        <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
+          <Icon name="pause" size={25} color={colors.ink} />
+          <Text style={[styles.zeroTitle, { color: colors.ink }]}>No exams running</Text>
+          <Text style={[styles.zeroSub, { color: colors.muted }]}>
+            Start a prepared paper in Papers.
+          </Text>
+        </View>
       ) : (
         liveExams.slice(0, 3).map((e, idx) => (
-          <Cell
+          <Pressable
             key={e.id}
-            icon={e.is_jamb ? 'layers' : 'doc'}
-            title={e.title}
-            subtitle={`${e.target_class} · ${e.question_count} questions · ${e.duration_minutes} min`}
-            right={<Tag label="Live" inverted />}
-            borderTop={idx > 0}
             onPress={() =>
               router.push({ pathname: '/(admin)/paper', params: { examId: String(e.id) } } as any)
             }
-          />
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.adPaper,
+              idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <View style={[styles.adSheetIcon, { backgroundColor: colors.wash }]}>
+              <Icon name={e.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
+            </View>
+            <View style={styles.grow}>
+              <Text style={[styles.adPaperTitle, { color: colors.ink }]} numberOfLines={1}>
+                {e.title}
+              </Text>
+              <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
+                {`${e.target_class} · ${e.created_by_name || 'Chidi Eze'}`}
+              </Text>
+              <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
+                {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
+              </Text>
+            </View>
+            <AdminStatePill active label="Live" />
+          </Pressable>
         ))
       )}
 
-      <Subtitle title="School" />
-      <StatRow
-        items={[
+      <Subtitle title="School" style={styles.sectionHead} />
+      <View style={styles.adStats}>
+        {[
           {
-            value: rosterQ.data?.students?.length ?? 0,
+            val: rosterQ.data?.students?.length ?? 0,
             label: 'Students',
             onPress: () => router.push('/(admin)/(tabs)/people'),
           },
           {
-            value: rosterQ.data?.teachers?.length ?? 0,
+            val: rosterQ.data?.teachers?.length ?? 0,
             label: 'Teachers',
             onPress: () => router.push('/(admin)/(tabs)/people'),
           },
           {
-            value: rosterQ.data?.classes?.length ?? 0,
+            val: rosterQ.data?.classes?.length ?? 0,
             label: 'Classes',
             onPress: () => router.push('/(admin)/settings' as any),
           },
-        ]}
-      />
+        ].map((st) => (
+          <Pressable
+            key={st.label}
+            onPress={st.onPress}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.adStatBox,
+              { backgroundColor: colors.wash, opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Text style={[styles.adStatVal, { color: colors.ink }]}>{st.val}</Text>
+            <Text style={[styles.adStatLbl, { color: colors.muted }]}>{st.label}</Text>
+          </Pressable>
+        ))}
+      </View>
     </ScreenFrame>
   );
 }
@@ -224,68 +301,78 @@ export default function AdminHomeScreen() {
 const styles = StyleSheet.create({
   greeting: {
     fontFamily: fonts.bold,
-    fontSize: 29,
+    fontSize: 30,
     lineHeight: 35,
-    letterSpacing: -1.35,
-    marginTop: 4,
+    letterSpacing: -1.8,
+    marginTop: 10,
+    marginBottom: 18,
   },
   accessHero: {
-    marginTop: 16,
-    borderRadius: 26,
-    padding: 21,
+    borderRadius: 25,
+    paddingTop: 21,
+    paddingHorizontal: 19,
+    paddingBottom: 19,
     overflow: 'hidden',
     position: 'relative',
-    minHeight: 178,
+    minHeight: 174,
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 4,
   },
   orbitPos: {
     position: 'absolute',
-    right: -18,
-    top: 4,
-    opacity: 0.9,
+    right: -12,
+    top: -12,
   },
   heroDisplay: {
     color: '#ffffff',
     fontFamily: fonts.bold,
     fontSize: 28,
-    letterSpacing: -1.2,
-    marginTop: 14,
+    lineHeight: 34,
+    letterSpacing: -1.5,
+    marginTop: 13,
   },
   heroSmall: {
-    color: '#d1d1d1',
+    color: '#c5c5c5',
     fontFamily: fonts.medium,
-    fontSize: 13.5,
-    marginTop: 4,
+    fontSize: 13,
+    marginTop: 1,
   },
   accessPill: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     backgroundColor: '#ffffff',
-    paddingHorizontal: 16,
+    paddingHorizontal: 15,
     paddingVertical: 11,
-    borderRadius: 24,
-    gap: 7,
-    marginTop: 18,
+    borderRadius: 50,
+    gap: 10,
+    marginTop: 20,
   },
   accessLinkText: {
-    color: '#141414',
+    color: '#111111',
     fontFamily: fonts.bold,
-    fontSize: 13,
+    fontSize: 12,
+    letterSpacing: -0.18,
   },
   actionGrid: {
     flexDirection: 'row',
     gap: 6,
-    marginTop: 16,
+    marginTop: 21,
+    marginBottom: 15,
+    marginHorizontal: -4,
   },
   shortcutWrap: {
     flex: 1,
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
   },
   shortcutTile: {
-    width: 54,
-    height: 54,
+    width: 47,
+    height: 47,
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
@@ -293,18 +380,112 @@ const styles = StyleSheet.create({
   shortcutLabel: {
     fontFamily: fonts.semibold,
     fontSize: 11,
-    letterSpacing: -0.25,
+    lineHeight: 14,
+    letterSpacing: -0.22,
     textAlign: 'center',
   },
-  countCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  sectionHead: {
+    marginTop: 18,
+    marginBottom: 4,
+  },
+  adList: {
+    borderRadius: 21,
+    paddingVertical: 1,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  adTile: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  countCircleText: {
-    fontFamily: fonts.monoSemiBold,
+  adCount: {
+    minWidth: 27,
+    borderRadius: 30,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adCountText: {
+    fontFamily: fonts.semibold,
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  adPaper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    paddingVertical: 16,
+  },
+  adSheetIcon: {
+    width: 43,
+    height: 49,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grow: {
+    flex: 1,
+    minWidth: 0,
+  },
+  adPaperTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    letterSpacing: -0.4,
+    lineHeight: 20,
+  },
+  adPaperSub: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  adPaperMeta: {
+    fontFamily: fonts.medium,
+    fontSize: 11,
+    marginTop: 1,
+  },
+  zeroBlock: {
+    alignItems: 'center',
+    paddingVertical: 30,
+    paddingHorizontal: 15,
+    borderRadius: 21,
+    marginVertical: 8,
+  },
+  zeroTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    marginTop: 10,
+  },
+  zeroSub: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    marginTop: 4,
+  },
+  adStats: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 16,
+  },
+  adStatBox: {
+    flex: 1,
+    borderRadius: 18,
+    paddingVertical: 15,
+    paddingHorizontal: 12,
+    gap: 4,
+  },
+  adStatVal: {
+    fontFamily: fonts.bold,
+    fontSize: 24,
+    lineHeight: 28,
+    letterSpacing: -1.4,
+    fontVariant: ['tabular-nums'],
+  },
+  adStatLbl: {
+    fontFamily: fonts.medium,
+    fontSize: 11,
   },
 });

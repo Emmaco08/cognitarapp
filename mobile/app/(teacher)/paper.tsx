@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { deleteExamQuestion, fetchExamDetail, updateExam } from '../../src/api';
@@ -12,16 +12,17 @@ import {
   Cell,
   CircleButton,
   Gap,
+  Icon,
   Note,
-  Panel,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
+  StatRow,
   Subtitle,
-  Tag,
   TopBar,
   TourTarget,
 } from '../../src/components/ui';
+import { InlineMathText } from '../../src/components/exam/InlineMathText';
 
 export default function TeacherPaperDeskScreen() {
   const router = useRouter();
@@ -34,6 +35,8 @@ export default function TeacherPaperDeskScreen() {
 
   const [toggling, setToggling] = useState(false);
   const [confirmStartOpen, setConfirmStartOpen] = useState(false);
+  const [confirmStopOpen, setConfirmStopOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
 
   const { data, isFetching, refetch } = useQuery({
     queryKey: ['exam-detail', examId],
@@ -75,6 +78,7 @@ export default function TeacherPaperDeskScreen() {
     try {
       await updateExam(exam.id, { is_active: !isLive });
       setConfirmStartOpen(false);
+      setConfirmStopOpen(false);
       showToast(isLive ? 'Exam stopped' : 'Exam is now live for students');
       refetch();
     } catch (err: any) {
@@ -99,15 +103,14 @@ export default function TeacherPaperDeskScreen() {
     <ScreenFrame
       header={
         <TopBar
-          title={exam?.title || 'Paper'}
+          title="Paper details"
           right={
             <CircleButton
-              icon="eye"
-              accessibilityLabel="Preview paper"
-              onPress={() =>
-                !isTourSample &&
-                router.push({ pathname: '/(teacher)/preview', params: { examId: String(examId) } } as any)
-              }
+              icon="more"
+              size={38}
+              iconSize={18}
+              accessibilityLabel="Paper actions"
+              onPress={() => setActionsOpen(true)}
             />
           }
         />
@@ -117,91 +120,174 @@ export default function TeacherPaperDeskScreen() {
       footer={
         <TourTarget id="teacher.paper.foot" style={{ flex: 1 }}>
           <View style={styles.footRow}>
-            {!isLive ? (
+            {isLive ? (
               <SecondaryButton
-                title="Add question"
-                icon="plus"
-                onPress={() =>
-                  !isTourSample &&
-                  router.push({ pathname: '/(teacher)/compose', params: { examId: String(examId) } } as any)
-                }
+                title="Stop exam"
+                icon="stop"
+                onPress={() => setConfirmStopOpen(true)}
                 style={{ flex: 1 }}
               />
-            ) : null}
-            <PrimaryButton
-              title={isLive ? 'Stop exam' : 'Start exam'}
-              icon={isLive ? 'stop' : 'play'}
-              loading={toggling}
-              onPress={() => (isLive ? handleToggleActive() : setConfirmStartOpen(true))}
-              style={{ flex: 1 }}
-            />
+            ) : (
+              <>
+                <SecondaryButton
+                  title="Question"
+                  icon="plus"
+                  onPress={() =>
+                    !isTourSample &&
+                    router.push({ pathname: '/(teacher)/compose', params: { examId: String(examId) } } as any)
+                  }
+                  style={{ flex: 1 }}
+                />
+                <PrimaryButton
+                  title="Start exam"
+                  icon="play"
+                  loading={toggling}
+                  onPress={() => {
+                    if (questions.length === 0) {
+                      showToast('Include questions in an active section first.');
+                      return;
+                    }
+                    setConfirmStartOpen(true);
+                  }}
+                  style={{ flex: 1 }}
+                />
+              </>
+            )}
           </View>
         </TourTarget>
       }
     >
-      <Panel bordered style={styles.headerCard}>
-        <View style={styles.topMeta}>
-          <Tag label={isLive ? 'Live' : 'Draft'} inverted={isLive} />
-          <Text style={[styles.metaMono, { color: colors.muted }]}>
-            {exam?.target_class} · {exam?.duration_minutes ?? 30} MIN
-          </Text>
-        </View>
-        <Text style={[styles.title, { color: colors.ink }]}>{exam?.title || 'Exam paper'}</Text>
-        <Text style={[styles.sub, { color: colors.muted }]}>
-          {questions.length} question{questions.length === 1 ? '' : 's'}
-          {isLive ? ' · Stop exam before editing questions.' : ' · Ready to edit or publish.'}
+      {/* Dark .paperCover matching faculty.css line 61 & builder.js line 64 */}
+      <View style={styles.paperCover}>
+        <Text style={styles.coverOverline}>
+          {`${isLive ? 'LIVE' : 'DRAFT'} · ${(exam?.target_class || 'SS 3').toUpperCase()} · GENERAL`}
         </Text>
-      </Panel>
+        <Text style={styles.coverTitle}>{exam?.title || 'Exam paper'}</Text>
+        <Text style={styles.coverMeta}>
+          {`${questions.length} of ${questions.length} questions · ${exam?.duration_minutes ?? 30} min`}
+        </Text>
+      </View>
 
-      <Gap size={12} />
-      <TourTarget id="teacher.paper.tools">
-        <View style={styles.quickTools}>
-          <SecondaryButton
-            title="Import"
-            icon="upload"
-            compact
-            disabled={isLive}
-            onPress={() =>
-              !isTourSample &&
-              router.push({ pathname: '/(teacher)/import', params: { examId: String(examId) } } as any)
-            }
-            style={{ flex: 1 }}
-          />
-          <SecondaryButton
-            title="Structure"
-            icon="layers"
-            compact
-            disabled={isLive}
-            onPress={() =>
-              !isTourSample &&
-              router.push({ pathname: '/(teacher)/organise', params: { examId: String(examId) } } as any)
-            }
-            style={{ flex: 1 }}
-          />
-          <SecondaryButton
-            title="Preview"
-            icon="eye"
-            compact
-            onPress={() =>
-              !isTourSample &&
-              router.push({ pathname: '/(teacher)/preview', params: { examId: String(examId) } } as any)
-            }
-            style={{ flex: 1 }}
-          />
-        </View>
-      </TourTarget>
+      {/* Primary pair: Structure & Preview */}
+      <View style={styles.pair}>
+        <SecondaryButton
+          title="Structure"
+          icon="layers"
+          onPress={() =>
+            !isTourSample &&
+            router.push({ pathname: '/(teacher)/organise', params: { examId: String(examId) } } as any)
+          }
+          style={styles.pairBtn}
+        />
+        <SecondaryButton
+          title="Preview"
+          icon="eye"
+          onPress={() =>
+            !isTourSample &&
+            router.push({ pathname: '/(teacher)/preview', params: { examId: String(examId) } } as any)
+          }
+          style={styles.pairBtn}
+        />
+      </View>
 
-      <Subtitle title={`Questions (${questions.length})`} />
+      {isLive ? (
+        <>
+          <Gap size={12} />
+          <Cell
+            icon="activity"
+            title="Live support"
+            subtitle="Manage active sittings"
+            onPress={() => router.push('/(teacher)/live' as any)}
+          />
+        </>
+      ) : (
+        <>
+          <Subtitle title="Question tools" style={styles.sectionHead} />
+          <TourTarget id="teacher.paper.tools">
+            <View style={styles.quickTools}>
+              {[
+                {
+                  icon: 'book',
+                  label: 'Bank',
+                  onPress: () =>
+                    !isTourSample &&
+                    router.push({ pathname: '/(teacher)/jamb', params: { examId: String(examId) } } as any),
+                },
+                {
+                  icon: 'activity',
+                  label: 'Copilot',
+                  onPress: () => router.push('/(teacher)/(tabs)/copilot'),
+                },
+                {
+                  icon: 'upload',
+                  label: 'Import',
+                  onPress: () =>
+                    !isTourSample &&
+                    router.push({ pathname: '/(teacher)/import', params: { examId: String(examId) } } as any),
+                },
+                {
+                  icon: 'sliders',
+                  label: 'Settings',
+                  onPress: () =>
+                    !isTourSample &&
+                    router.push({ pathname: '/(teacher)/create', params: { examId: String(examId) } } as any),
+                },
+              ].map((t) => (
+                <Pressable
+                  key={t.label}
+                  onPress={t.onPress}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.quickToolBtn,
+                    { backgroundColor: colors.wash, opacity: pressed ? 0.72 : 1 },
+                  ]}
+                >
+                  <Icon name={t.icon} size={20} color={colors.ink} />
+                  <Text style={[styles.quickToolLabel, { color: colors.ink }]} numberOfLines={1}>
+                    {t.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </TourTarget>
+        </>
+      )}
+
+      <Subtitle
+        title={`${exam?.subject || 'Paper'} Questions`}
+        actionLabel={isLive ? undefined : '+ Add'}
+        onAction={
+          isLive
+            ? undefined
+            : () =>
+                !isTourSample &&
+                router.push({ pathname: '/(teacher)/compose', params: { examId: String(examId) } } as any)
+        }
+        style={styles.sectionHead}
+      />
+      <Text style={[styles.explainer, { color: colors.muted }]}>
+        {isLive
+          ? 'Live paper · Stop the exam before making changes'
+          : 'Show all · In order'}
+      </Text>
+
       {questions.length === 0 ? (
-        <Note text="Tap Add question or Import to build this question set." />
+        <Pressable
+          onPress={() =>
+            !isLive &&
+            !isTourSample &&
+            router.push({ pathname: '/(teacher)/compose', params: { examId: String(examId) } } as any)
+          }
+          accessibilityRole="button"
+          style={[styles.emptyPart, { borderColor: colors.muted }]}
+        >
+          <Text style={[styles.emptyPartText, { color: colors.ink }]}>Add your first question</Text>
+          <Icon name="plus" size={18} color={colors.ink} />
+        </Pressable>
       ) : (
         questions.map((q, idx) => (
-          <Cell
+          <Pressable
             key={q.id}
-            icon="doc"
-            title={`Q${idx + 1}. ${q.question_text}`}
-            subtitle={`Key: ${q.correct_option || 'A'}`}
-            borderTop={idx > 0}
             onPress={() =>
               !isLive &&
               !isTourSample &&
@@ -210,78 +296,258 @@ export default function TeacherPaperDeskScreen() {
                 params: { examId: String(examId), questionId: String(q.id) },
               } as any)
             }
-            right={
-              !isLive && !isTourSample ? (
-                <CircleButton
-                  icon="trash"
-                  size={34}
-                  iconSize={16}
-                  transparent
-                  accessibilityLabel="Delete question"
-                  onPress={() => handleDeleteQuestion(q.id)}
-                />
-              ) : undefined
-            }
-          />
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.questionItem,
+              { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Text style={[styles.qno, { color: colors.muted }]}>
+              {String(idx + 1).padStart(2, '0')}
+            </Text>
+            <View style={styles.grow}>
+              <InlineMathText
+                text={q.question_text}
+                style={[styles.qText, { color: colors.ink }]}
+              />
+              <Text style={[styles.qMeta, { color: colors.muted }]}>
+                {[
+                  `Key ${q.correct_option || 'A'}`,
+                  q.image_url ? 'Image' : '',
+                  q.passage_text ? 'Passage' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+            {!isLive && !isTourSample ? (
+              <CircleButton
+                icon="trash"
+                size={32}
+                iconSize={15}
+                transparent
+                accessibilityLabel="Delete question"
+                onPress={() => handleDeleteQuestion(q.id)}
+              />
+            ) : (
+              <Icon name="chevron-right" size={16} color={colors.muted} />
+            )}
+          </Pressable>
         ))
       )}
 
+      {/* Paper Actions Sheet */}
+      <BottomSheet
+        visible={actionsOpen}
+        title="Paper actions"
+        onClose={() => setActionsOpen(false)}
+      >
+        <Cell
+          icon="eye"
+          title="Preview answer key"
+          onPress={() => {
+            setActionsOpen(false);
+            if (!isTourSample) {
+              router.push({ pathname: '/(teacher)/preview', params: { examId: String(examId) } } as any);
+            }
+          }}
+        />
+        <Cell
+          icon="chart"
+          title="Exam analytics"
+          borderTop
+          onPress={() => {
+            setActionsOpen(false);
+            router.push('/(teacher)/analytics' as any);
+          }}
+        />
+        <Cell
+          icon="sliders"
+          title="Exam settings"
+          borderTop
+          onPress={() => {
+            setActionsOpen(false);
+            if (!isTourSample) {
+              router.push({ pathname: '/(teacher)/create', params: { examId: String(examId) } } as any);
+            }
+          }}
+        />
+      </BottomSheet>
+
+      {/* Start Exam Sheet matching builder.js line 135 */}
       <BottomSheet
         visible={confirmStartOpen}
         title="Start this exam?"
-        medallionIcon="play"
         onClose={() => setConfirmStartOpen(false)}
       >
-        <Note
-          plain
-          text={`Eligible students in ${exam?.target_class || 'this class'} will immediately see ${exam?.title || 'this paper'} in Available exams.`}
+        <Text style={[styles.sheetExamName, { color: colors.ink }]}>
+          {exam?.title || 'Exam paper'}
+        </Text>
+        <Text style={[styles.sheetExamSub, { color: colors.muted }]}>
+          {`${exam?.target_class || 'SS 3'} · General`}
+        </Text>
+        <StatRow
+          items={[
+            { value: questions.length, label: 'Questions' },
+            { value: exam?.duration_minutes ?? 30, label: 'Minutes' },
+            { value: 1, label: 'Sections' },
+          ]}
         />
+        <Note text="Students in this class will see the paper immediately. Stop the exam before making changes." />
         <PrimaryButton
           title={toggling ? 'Starting...' : 'Start exam'}
           icon="play"
           loading={toggling}
           onPress={handleToggleActive}
         />
+      </BottomSheet>
+
+      {/* Stop Exam Sheet */}
+      <BottomSheet
+        visible={confirmStopOpen}
+        title="Stop this exam?"
+        medallionIcon="stop"
+        onClose={() => setConfirmStopOpen(false)}
+      >
+        <Note
+          plain
+          text="New students will no longer be able to start this exam. You can edit questions once stopped."
+        />
+        <PrimaryButton
+          title={toggling ? 'Stopping...' : 'Stop exam'}
+          icon="stop"
+          loading={toggling}
+          onPress={handleToggleActive}
+        />
         <Gap size={10} />
-        <SecondaryButton title="Cancel" onPress={() => setConfirmStartOpen(false)} />
+        <SecondaryButton title="Cancel" onPress={() => setConfirmStopOpen(false)} />
       </BottomSheet>
     </ScreenFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  headerCard: {
-    borderRadius: 22,
-    padding: 18,
+  paperCover: {
+    backgroundColor: '#151515',
+    borderWidth: 1,
+    borderColor: '#333333',
+    borderRadius: 24,
+    padding: 21,
+    marginTop: 4,
+    marginBottom: 13,
   },
-  topMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  metaMono: {
+  coverOverline: {
+    color: '#c5c5c5',
     fontFamily: fonts.monoMedium,
-    fontSize: 11,
+    fontSize: 10,
     letterSpacing: 0.9,
   },
-  title: {
+  coverTitle: {
+    color: '#ffffff',
+    fontFamily: fonts.bold,
+    fontSize: 28,
+    lineHeight: 33,
+    letterSpacing: -1.35,
+    marginTop: 7,
+    marginBottom: 10,
+  },
+  coverMeta: {
+    color: '#dcdcdc',
+    fontFamily: fonts.medium,
+    fontSize: 13,
+  },
+  pair: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  pairBtn: {
+    flex: 1,
+    minHeight: 50,
+  },
+  sectionHead: {
+    marginTop: 22,
+    marginBottom: 6,
+  },
+  quickTools: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  quickToolBtn: {
+    flex: 1,
+    borderRadius: 18,
+    paddingVertical: 15,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  quickToolLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+  },
+  explainer: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    marginBottom: 10,
+  },
+  emptyPart: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 18,
+    paddingVertical: 24,
+    paddingHorizontal: 12,
+    marginTop: 6,
+  },
+  emptyPartText: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+  },
+  questionItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 11,
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+  },
+  qno: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 12,
+    marginTop: 3,
+    minWidth: 22,
+  },
+  grow: {
+    flex: 1,
+    minWidth: 0,
+  },
+  qText: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    lineHeight: 21,
+    letterSpacing: -0.35,
+  },
+  qMeta: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginTop: 3,
+  },
+  footRow: {
+    flexDirection: 'row',
+    gap: 9,
+    flex: 1,
+  },
+  sheetExamName: {
     fontFamily: fonts.bold,
     fontSize: 22,
     letterSpacing: -0.7,
   },
-  sub: {
+  sheetExamSub: {
     fontFamily: fonts.medium,
-    fontSize: 13,
-    marginTop: 5,
-  },
-  quickTools: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  footRow: {
-    flexDirection: 'row',
-    gap: 10,
-    flex: 1,
+    fontSize: 13.5,
+    marginTop: 3,
+    marginBottom: 14,
   },
 });

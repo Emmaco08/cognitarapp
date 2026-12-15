@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -21,10 +21,10 @@ import {
   Avatar,
   Cell,
   CircleButton,
+  Deck,
   Gap,
   Icon,
   Note,
-  Panel,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
@@ -35,6 +35,36 @@ import {
   TopBar,
 } from '../ui';
 
+/** Borderless pill search bar (.libraryFind from v9.css lines 81-82) */
+function LibrarySearchBar({
+  value,
+  onChangeText,
+  placeholder,
+}: {
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.libraryFind, { backgroundColor: colors.wash }]}>
+      <Icon name="search" size={18} color={colors.muted} />
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.placeholder}
+        style={[styles.libraryFindInput, { color: colors.ink }]}
+      />
+      {value.length > 0 ? (
+        <Pressable onPress={() => onChangeText('')} accessibilityLabel="Clear search">
+          <Icon name="x" size={16} color={colors.muted} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const router = useRouter();
   const { colors } = useTheme();
@@ -43,7 +73,10 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
   const [search, setSearch] = useState('');
   const [catIdx, setCatIdx] = useState(0);
 
-  const categories = roleScope === 'teacher' ? ['All', 'Exams', 'Students', 'Insights'] : ['All', 'School', 'People', 'Insights'];
+  const categories =
+    roleScope === 'teacher'
+      ? ['All', 'Exams', 'Students', 'Insights']
+      : ['All', 'School', 'People', 'Insights'];
 
   const categoryOf = (id: string): number => {
     if (roleScope === 'teacher') {
@@ -61,19 +94,32 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
     [roleScope]
   );
 
+  const featured = useMemo(() => {
+    const ids =
+      roleScope === 'teacher'
+        ? ['blueprint', 'readiness', 'generate', 'forms']
+        : ['brief', 'audit-school', 'approvals', 'principal'];
+    return ids
+      .map((id) => roleTools.find((t) => t.id === id))
+      .filter((t): t is NonNullable<typeof t> => Boolean(t))
+      .slice(0, 4);
+  }, [roleScope, roleTools]);
+
+  const featuredIds = useMemo(() => new Set(featured.map((t) => t.id)), [featured]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return roleTools.filter((t) => {
       if (catIdx > 0 && categoryOf(t.id) !== catIdx) return false;
       if (!q) return true;
-      return `${t.id} ${t.label} ${t.description}`.toLowerCase().includes(q);
+      return `/${t.id} ${t.label} ${t.description}`.toLowerCase().includes(q);
     });
   }, [roleTools, catIdx, search]);
 
-  const featured = useMemo(() => {
-    const ids = roleScope === 'teacher' ? ['blueprint', 'generate', 'forms', 'readiness'] : ['audit-school', 'approvals', 'principal', 'ce'];
-    return ids.map((id) => roleTools.find((t) => t.id === id)).filter(Boolean);
-  }, [roleScope, roleTools]);
+  const showFeaturedGrid = !search.trim() && catIdx === 0;
+  const listTools = showFeaturedGrid
+    ? filtered.filter((t) => !featuredIds.has(t.id))
+    : filtered;
 
   const chooseTool = (toolId: string, label: string) => {
     setSelectedToolId(toolId);
@@ -83,12 +129,10 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
 
   return (
     <ScreenFrame header={<TopBar title="Copilot tools" />}>
-      <TextField
-        icon="search"
+      <LibrarySearchBar
         value={search}
         onChangeText={setSearch}
         placeholder="Find a tool or command"
-        containerStyle={{ marginTop: 4 }}
       />
 
       <ScrollView
@@ -102,6 +146,8 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
             <Pressable
               key={cat}
               onPress={() => setCatIdx(idx)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               style={[
                 styles.pill,
                 { backgroundColor: active ? colors.ink : colors.wash },
@@ -115,31 +161,53 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
         })}
       </ScrollView>
 
-      {!search && catIdx === 0 ? (
+      {showFeaturedGrid ? (
         <>
-          <View style={styles.featuredGrid}>
-            {featured.map((t) =>
-              t ? (
+          <View style={styles.toolTiles}>
+            {featured.map((t, idx) => {
+              const first = idx === 0;
+              return (
                 <Pressable
                   key={t.id}
                   onPress={() => chooseTool(t.id, t.label)}
-                  style={[styles.featuredTile, { backgroundColor: colors.wash }]}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.toolTile,
+                    {
+                      backgroundColor: first ? colors.ink : colors.wash,
+                      opacity: pressed ? 0.82 : 1,
+                    },
+                  ]}
                 >
-                  <Icon name={t.icon} size={22} color={colors.ink} />
-                  <Text style={[styles.featuredTitle, { color: colors.ink }]}>{t.label}</Text>
-                  <Text style={[styles.featuredCmd, { color: colors.muted }]}>/{t.id}</Text>
+                  <Icon name={t.icon} size={22} color={first ? colors.paper : colors.ink} />
+                  <Text
+                    style={[
+                      styles.toolTileTitle,
+                      { color: first ? colors.paper : colors.ink },
+                    ]}
+                  >
+                    {t.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.toolTileCmd,
+                      { color: first ? colors.paper : colors.muted, opacity: first ? 0.78 : 1 },
+                    ]}
+                  >
+                    /{t.id}
+                  </Text>
                 </Pressable>
-              ) : null
-            )}
+              );
+            })}
           </View>
           <Subtitle title="More tools" />
         </>
       ) : null}
 
-      {filtered.length === 0 ? (
+      {listTools.length === 0 ? (
         <Note text="No matching tools." />
       ) : (
-        filtered.map((tool, idx) => (
+        listTools.map((tool, idx) => (
           <Cell
             key={tool.id}
             icon={tool.icon}
@@ -159,6 +227,7 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const showToast = useUiStore((s) => s.showToast);
+  const activeThreadId = useCopilotStore((s) => s.activeThreadId);
   const startNewChat = useCopilotStore((s) => s.startNewChat);
   const setActiveThread = useCopilotStore((s) => s.setActiveThread);
   const forgetThreadTopics = useCopilotStore((s) => s.forgetThreadTopics);
@@ -170,10 +239,15 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
     queryKey: ['copilot-threads', roleScope],
     queryFn: () => fetchCopilotThreads(roleScope),
   });
+  const savedQ = useQuery({
+    queryKey: ['copilot-saved-prompts', roleScope],
+    queryFn: () => fetchCopilotSavedPrompts(roleScope),
+  });
 
   const threads = (data?.threads ?? []).filter((t) =>
     t.title.toLowerCase().includes(search.trim().toLowerCase())
   );
+  const savedCount = savedQ.data?.prompts?.length ?? 0;
 
   const openThread = async (threadId: string) => {
     try {
@@ -206,7 +280,12 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
           onPress={() => router.push(`${basePath}/copilot-memory` as any)}
           style={styles.accountFoot}
         >
-          <Avatar name={user?.full_name || 'Staff'} photoUrl={user?.photo_url} size={40} />
+          <Avatar
+            name={user?.full_name || 'Staff'}
+            photoUrl={user?.photo_url}
+            size={42}
+            invertedOnDark
+          />
           <View style={{ flex: 1 }}>
             <Text style={[styles.accName, { color: colors.ink }]}>{user?.full_name || 'Account'}</Text>
             <Text style={[styles.accSub, { color: colors.muted }]}>Memory & preferences</Text>
@@ -215,14 +294,11 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
         </Pressable>
       }
     >
-      <TextField
-        icon="search"
+      <LibrarySearchBar
         value={search}
         onChangeText={setSearch}
         placeholder="Search chats and messages"
-        containerStyle={{ marginTop: 4 }}
       />
-      <Gap size={8} />
       <Cell
         icon="edit"
         title="New chat"
@@ -240,23 +316,38 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
       <Cell
         icon="star"
         title="Saved prompts"
+        right={<Tag label={String(savedCount)} />}
         borderTop
         onPress={() => router.push(`${basePath}/copilot-favorites` as any)}
       />
 
       <Subtitle title="Recent" />
       {threads.length === 0 ? (
-        <Note text="Your conversations will appear here." />
+        <Note text={search ? 'No chats found.' : 'Your conversations will appear here.'} />
       ) : (
-        threads.map((t, idx) => (
-          <Cell
-            key={t.id}
-            icon="doc"
-            title={t.title}
-            subtitle={t.updated_at ? new Date(t.updated_at).toLocaleDateString() : 'Conversation'}
-            borderTop={idx > 0}
-            onPress={() => openThread(t.id)}
-            right={
+        threads.map((t) => {
+          const isCurrent = t.id === activeThreadId;
+          return (
+            <View
+              key={t.id}
+              style={[
+                styles.chatRow,
+                isCurrent ? { backgroundColor: colors.wash } : null,
+              ]}
+            >
+              <Pressable
+                onPress={() => openThread(t.id)}
+                style={styles.chatRowGrow}
+                accessibilityRole="button"
+              >
+                <Text numberOfLines={1} style={[styles.chatRowTitle, { color: colors.ink }]}>
+                  {t.title}
+                </Text>
+                <Text numberOfLines={1} style={[styles.chatRowSub, { color: colors.muted }]}>
+                  {isCurrent ? 'Current · ' : ''}
+                  {t.updated_at ? new Date(t.updated_at).toLocaleDateString() : 'Conversation'}
+                </Text>
+              </Pressable>
               <CircleButton
                 icon="trash"
                 size={34}
@@ -265,9 +356,9 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
                 accessibilityLabel="Delete conversation"
                 onPress={() => handleDelete(t.id)}
               />
-            }
-          />
-        ))
+            </View>
+          );
+        })
       )}
     </ScreenFrame>
   );
@@ -317,15 +408,15 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       refreshing={isFetching}
       onRefresh={() => refetch()}
     >
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
+      <Deck>
         <ToggleRow
           title="Personalise suggestions"
           subtitle="Use recent topics on this device to rank starter prompts"
           value={rememberTopics}
           onChange={(v) => setRememberTopics(v)}
         />
-      </Panel>
-      <Gap size={10} />
+      </Deck>
+      <Gap size={6} />
       <SecondaryButton
         title="Clear recent suggestions"
         icon="refresh"
@@ -397,7 +488,7 @@ export const CopilotFavoritesView: React.FC<{ roleScope: 'teacher' | 'admin' }> 
       onRefresh={() => refetch()}
     >
       {prompts.length === 0 ? (
-        <Note text="Press and hold a message you sent, or tap the star on a reply, to save a prompt here." />
+        <Note text="Press and hold a message you sent, then choose Save prompt." />
       ) : (
         prompts.map((p, idx) => (
           <Cell
@@ -432,40 +523,85 @@ export const CopilotFavoritesView: React.FC<{ roleScope: 'teacher' | 'admin' }> 
 };
 
 const styles = StyleSheet.create({
+  libraryFind: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 14,
+    borderRadius: 30,
+    minHeight: 46,
+    marginTop: 8,
+    marginBottom: 14,
+  },
+  libraryFindInput: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 15,
+    paddingVertical: 9,
+  },
   pillsRow: {
-    gap: 8,
-    paddingVertical: 14,
+    gap: 7,
+    paddingBottom: 16,
   },
   pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 13,
+    paddingHorizontal: 16,
+    minHeight: 38,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pillText: {
     fontFamily: fonts.bold,
     fontSize: 12.5,
   },
-  featuredGrid: {
+  toolTiles: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
     marginBottom: 8,
   },
-  featuredTile: {
+  toolTile: {
     width: '48%',
     flexGrow: 1,
-    borderRadius: 18,
-    padding: 15,
-    gap: 6,
+    borderRadius: 21,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
   },
-  featuredTitle: {
+  toolTileTitle: {
     fontFamily: fonts.bold,
-    fontSize: 14,
-    marginTop: 4,
+    fontSize: 15,
+    lineHeight: 19,
+    marginTop: 17,
+    letterSpacing: -0.3,
   },
-  featuredCmd: {
+  toolTileCmd: {
     fontFamily: fonts.monoRegular,
-    fontSize: 11.5,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  chatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 17,
+    paddingVertical: 6,
+    paddingLeft: 14,
+    paddingRight: 8,
+    marginVertical: 3,
+  },
+  chatRowGrow: {
+    flex: 1,
+    paddingVertical: 7,
+  },
+  chatRowTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 14.5,
+    letterSpacing: -0.3,
+  },
+  chatRowSub: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginTop: 3,
   },
   accountFoot: {
     flex: 1,
@@ -475,10 +611,11 @@ const styles = StyleSheet.create({
   },
   accName: {
     fontFamily: fonts.bold,
-    fontSize: 14,
+    fontSize: 14.5,
   },
   accSub: {
     fontFamily: fonts.medium,
     fontSize: 12,
+    marginTop: 2,
   },
 });

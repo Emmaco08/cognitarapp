@@ -113,8 +113,8 @@ export default function LoginScreen() {
       <GateArt variant="login" denied={isDenied} />
 
       <View style={styles.gateTitle}>
-        <Text style={[styles.h1, { color: colors.ink, fontSize: isCompactWidth ? 33 : 40 }]}>
-          Welcome <Text style={styles.accent}>back.</Text>
+        <Text style={[styles.h1, { color: colors.ink, fontSize: isCompactWidth ? 33 : 41 }]}>
+          Welcome <Text style={[styles.accent, { fontSize: isCompactWidth ? 37 : 46 }]}>back.</Text>
         </Text>
         <Text style={[styles.schoolSub, { color: colors.muted }]}>{schoolName}</Text>
       </View>

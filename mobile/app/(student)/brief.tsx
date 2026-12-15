@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { ExamItem, fetchStudentDashboard, startStudentExam } from '../../src/api';
 import { useSittingStore } from '../../src/stores/sittingStore';
@@ -16,21 +18,22 @@ import {
   TopBar,
   TourTarget,
 } from '../../src/components/ui';
-import { SignatureMotif } from '../../src/components/art/SignatureMotif';
+import { SignatureWeave } from '../../src/components/art/SignatureWeave';
 
 const TOUR_SAMPLE_EXAM: ExamItem = {
   id: -1,
-  title: 'Biology Term Assessment',
+  title: 'Biology',
   subject: 'Biology',
   target_class: 'SS 3',
-  duration_minutes: 30,
-  question_count: 20,
+  duration_minutes: 15,
+  question_count: 5,
   is_active: true,
   allow_calculator: true,
 };
 
 export default function ExamBriefingScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const params = useLocalSearchParams<{ examId?: string; tourSample?: string }>();
   const { colors, isDark } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
@@ -83,7 +86,7 @@ export default function ExamBriefingScreen() {
     {
       icon: 'clock',
       title: 'Watch the time',
-      body: 'Your paper submits automatically when time runs out.',
+      body: 'Your paper submits when time runs out.',
     },
     {
       icon: exam.allow_calculator ? 'calculator' : 'shield',
@@ -100,12 +103,13 @@ export default function ExamBriefingScreen() {
       footer={
         <View style={{ flex: 1 }}>
           <CheckboxRow
-            label="I've read the instructions."
+            label="I’ve read the instructions."
             checked={agreed}
             onChange={setAgreed}
             testID="brief-agree-checkbox"
           />
           <PrimaryButton
+            pill
             title={
               starting
                 ? 'Preparing exam...'
@@ -124,19 +128,28 @@ export default function ExamBriefingScreen() {
       }
     >
       <TourTarget id="student.brief.hero">
-        <View
-          style={[
-            styles.hero,
-            {
-              backgroundColor: colors.heroBg,
-              borderColor: colors.heroBorder,
-              borderWidth: isDark ? 1 : 0,
-            },
-          ]}
-        >
+        <View style={styles.hero}>
+          <Svg
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+            width="100%"
+            height="100%"
+            preserveAspectRatio="none"
+            viewBox="0 0 100 100"
+          >
+            <Defs>
+              <LinearGradient id="briefGrad" x1="0" y1="0" x2="1" y2="0.85">
+                <Stop offset="0" stopColor={isDark ? '#202020' : '#111111'} />
+                <Stop offset="1" stopColor={isDark ? '#333333' : '#282828'} />
+              </LinearGradient>
+            </Defs>
+            <Rect x={0} y={0} width={100} height={100} fill="url(#briefGrad)" />
+          </Svg>
+
           <View style={styles.motifPos} pointerEvents="none">
-            <SignatureMotif seedName={exam.title} size={126} color="#ffffff" />
+            <SignatureWeave seedKey={exam.title} size={117} paused={!isFocused} />
           </View>
+
           <View style={styles.heroTop}>
             <Text style={styles.micro}>
               {(exam.is_jamb ? 'JAMB CBT' : `${exam.target_class} · School exam`).toUpperCase()}
@@ -144,7 +157,12 @@ export default function ExamBriefingScreen() {
             <Text style={styles.title}>{exam.title}</Text>
           </View>
 
-          <View style={styles.ticketLine} />
+          {/* Dashed ticket tear line with exact left/right semicircular paper notches */}
+          <View style={styles.ticketRow}>
+            <View style={[styles.notch, styles.notchLeft, { backgroundColor: colors.paper }]} />
+            <View style={styles.ticketLine} />
+            <View style={[styles.notch, styles.notchRight, { backgroundColor: colors.paper }]} />
+          </View>
 
           <View style={styles.ticketStats}>
             <View style={styles.ticketStat}>
@@ -165,13 +183,10 @@ export default function ExamBriefingScreen() {
 
       {exam.subjects && exam.subjects.length > 1 ? (
         <>
-          <Subtitle title="Subjects" />
-          <View style={styles.sectionsWrap}>
+          <Subtitle title="Sections" style={{ marginTop: 14 }} />
+          <View style={styles.sectionsGrid}>
             {exam.subjects.map((sub) => (
-              <View
-                key={sub}
-                style={[styles.sectionPill, { backgroundColor: colors.wash, borderColor: colors.rule }]}
-              >
+              <View key={sub} style={[styles.sectionTile, { backgroundColor: colors.wash }]}>
                 <Text style={[styles.sectionName, { color: colors.ink }]}>{sub}</Text>
               </View>
             ))}
@@ -179,7 +194,10 @@ export default function ExamBriefingScreen() {
         </>
       ) : null}
 
-      <Subtitle title={isResuming ? 'Before you resume' : 'Before you start'} />
+      <Subtitle
+        title={isResuming ? 'Before you resume' : 'Before you start'}
+        style={{ marginTop: 14, minHeight: 38 }}
+      />
       {instructions.map((item, idx) => (
         <View
           key={item.title}
@@ -188,7 +206,7 @@ export default function ExamBriefingScreen() {
             idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
           ]}
         >
-          <View style={[styles.planIcon, { backgroundColor: colors.wash }]}>
+          <View style={styles.planIconBare}>
             <Icon name={item.icon} size={20} color={colors.ink} />
           </View>
           <View style={{ flex: 1 }}>
@@ -203,86 +221,102 @@ export default function ExamBriefingScreen() {
 
 const styles = StyleSheet.create({
   hero: {
-    borderRadius: 28,
-    padding: 22,
-    marginTop: 10,
+    borderRadius: 25,
+    paddingTop: 21,
+    paddingHorizontal: 19,
+    paddingBottom: 18,
+    marginTop: 9,
     overflow: 'hidden',
     position: 'relative',
   },
   motifPos: {
     position: 'absolute',
-    right: -10,
-    top: 8,
-    opacity: 0.9,
+    right: 6,
+    top: 4,
   },
   heroTop: {
-    maxWidth: '72%',
-    minHeight: 92,
+    maxWidth: '70%',
+    minHeight: 75,
+    justifyContent: 'center',
   },
   micro: {
     color: '#cccccc',
     fontFamily: fonts.monoMedium,
-    fontSize: 11,
-    letterSpacing: 1.1,
+    fontSize: 10,
+    letterSpacing: 1.05,
   },
   title: {
     color: '#ffffff',
     fontFamily: fonts.bold,
-    fontSize: 27,
-    lineHeight: 32,
-    letterSpacing: -1.2,
-    marginTop: 12,
+    fontSize: 28,
+    lineHeight: 33,
+    letterSpacing: -1.4,
+    marginTop: 6,
+  },
+  ticketRow: {
+    position: 'relative',
+    marginHorizontal: -19,
+    marginTop: 19,
+    marginBottom: 17,
+    justifyContent: 'center',
   },
   ticketLine: {
-    height: 1,
     borderTopWidth: 1,
     borderStyle: 'dashed',
-    borderColor: 'rgba(255,255,255,0.28)',
-    marginVertical: 18,
+    borderColor: 'rgba(255,255,255,0.34)',
+  },
+  notch: {
+    position: 'absolute',
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    top: -10,
+  },
+  notchLeft: {
+    left: -10,
+  },
+  notchRight: {
+    right: -10,
   },
   ticketStats: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 22,
+    justifyContent: 'space-between',
   },
   ticketStat: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 9,
   },
   ticketVal: {
     color: '#ffffff',
-    fontFamily: fonts.bold,
-    fontSize: 14,
+    fontFamily: fonts.semibold,
+    fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  sectionsWrap: {
+  sectionsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
-  sectionPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    borderWidth: 1,
+  sectionTile: {
+    width: '48.5%',
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+    borderRadius: 16,
   },
   sectionName: {
     fontFamily: fonts.bold,
-    fontSize: 13,
+    fontSize: 13.5,
   },
   planLine: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    paddingVertical: 14,
+    alignItems: 'flex-start',
+    gap: 14,
+    paddingVertical: 11,
   },
-  planIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
+  planIconBare: {
+    marginTop: 2,
   },
   planTitle: {
     fontFamily: fonts.bold,
@@ -291,7 +325,7 @@ const styles = StyleSheet.create({
   planBody: {
     fontFamily: fonts.medium,
     fontSize: 12.5,
-    marginTop: 2,
+    marginTop: 3,
     lineHeight: 18,
   },
 });

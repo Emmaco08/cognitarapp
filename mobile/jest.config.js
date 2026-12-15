@@ -11,6 +11,8 @@ module.exports = {
     '^expo-router$': '<rootDir>/__mocks__/expo-stub.js',
     '^react-native-safe-area-context$': '<rootDir>/__mocks__/expo-stub.js',
     '^react-native-svg$': '<rootDir>/__mocks__/expo-stub.js',
+    '^@shopify/react-native-skia$': '<rootDir>/__mocks__/expo-stub.js',
+    '^react-native-reanimated$': '<rootDir>/__mocks__/expo-stub.js',
     '^@react-native-async-storage/async-storage$': '<rootDir>/__mocks__/expo-stub.js',
   },
   transform: {

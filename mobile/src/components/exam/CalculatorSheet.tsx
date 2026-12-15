@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
+import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { BottomSheet } from '../ui/BottomSheet';
@@ -132,7 +140,11 @@ export function applyCalcKey(prev: CalcState, key: string): CalcState {
     if (c.fresh && c.terms.length) {
       c.terms.pop();
       c.val = c.terms.pop() ?? '0';
-    } else if (c.val.includes('e') || c.val.length === 1 || (c.val.length === 2 && c.val[0] === '-')) {
+    } else if (
+      c.val.includes('e') ||
+      c.val.length === 1 ||
+      (c.val.length === 2 && c.val[0] === '-')
+    ) {
       c.val = '0';
     } else {
       c.val = c.val.slice(0, -1);
@@ -155,20 +167,53 @@ export function applyCalcKey(prev: CalcState, key: string): CalcState {
   return c;
 }
 
-const STANDARD_KEYS = ['C', '±', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '⌫', '='];
+const STANDARD_KEYS = [
+  'C', '±', '%', '÷',
+  '7', '8', '9', '×',
+  '4', '5', '6', '−',
+  '1', '2', '3', '+',
+  '0', '.', '⌫', '=',
+];
 const SCI_KEYS = ['√', 'x²', 'sin', 'cos', 'tan', 'log', 'π'];
+
+// Exact SVG paths from pocket.js lines 81-91
+const KEY_SVG_PATHS: Record<string, { d: string; strokeWidth: number; size: number }> = {
+  '⌫': { d: 'M8.5 5H21.5V19H8.5L2 12Z M11 9L17 15M17 9L11 15', strokeWidth: 1.6, size: 24 },
+  '÷': { d: 'M4 12H20M12 5.5h.01M12 18.5h.01', strokeWidth: 2.1, size: 25 },
+  '×': { d: 'M6 6L18 18M18 6L6 18', strokeWidth: 2.1, size: 25 },
+  '−': { d: 'M4.5 12H19.5', strokeWidth: 2.1, size: 25 },
+  '+': { d: 'M4.5 12H19.5M12 4.5V19.5', strokeWidth: 2.1, size: 25 },
+  '=': { d: 'M4 8.5H20M4 15.5H20', strokeWidth: 2.2, size: 29 },
+  '±': { d: 'M6 9H18M12 3V15M6 20H18', strokeWidth: 2.0, size: 23 },
+};
 
 export const CalculatorSheet: React.FC<{
   visible: boolean;
   scientific?: boolean;
   onClose: () => void;
 }> = ({ visible, scientific = false, onClose }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion, isShortHeight } = useTheme();
   const [state, setState] = useState<CalcState>(() => createInitialCalcState());
+  const valY = useSharedValue(0);
+  const valOp = useSharedValue(1);
 
   const press = (k: string) => {
+    Haptics.selectionAsync().catch(() => {});
     setState((prev) => applyCalcKey(prev, k));
+    if (k === '=' && !reduceMotion) {
+      valY.value = 12;
+      valOp.value = 0.15;
+      valY.value = withTiming(0, { duration: 340, easing: Easing.bezier(0.2, 0.85, 0.23, 1) });
+      valOp.value = withTiming(1, { duration: 340 });
+    }
   };
+
+  const displayAnim = useAnimatedStyle(() => ({
+    opacity: valOp.value,
+    transform: [{ translateY: valY.value }],
+  }));
+
+  const keyHeight = isShortHeight ? 48 : 60;
 
   return (
     <BottomSheet
@@ -176,18 +221,27 @@ export const CalculatorSheet: React.FC<{
       title={scientific ? 'Calculator · DEG' : 'Calculator'}
       onClose={onClose}
     >
-      <View style={[styles.displayBox, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+      {/* Clean borderless screenNum display matching student.css lines 234-237 */}
+      <View style={styles.screenNum}>
         <Text numberOfLines={1} style={[styles.expression, { color: colors.muted }]}>
           {state.error ? 'Cannot divide by zero' : state.eq || state.terms.join(' ') || ' '}
         </Text>
-        <Text
+        <Animated.Text
           numberOfLines={1}
           adjustsFontSizeToFit
-          style={[styles.value, { color: colors.ink }]}
+          style={[
+            styles.value,
+            {
+              color: colors.ink,
+              fontSize: isShortHeight ? 46 : 54,
+              lineHeight: isShortHeight ? 54 : 64,
+            },
+            displayAnim,
+          ]}
           testID="calc-display"
         >
           {state.error ? 'Error' : state.val}
-        </Text>
+        </Animated.Text>
       </View>
 
       {scientific ? (
@@ -198,7 +252,10 @@ export const CalculatorSheet: React.FC<{
               onPress={() => press(k)}
               style={({ pressed }) => [
                 styles.sciKey,
-                { backgroundColor: colors.wash, opacity: pressed ? 0.7 : 1 },
+                {
+                  backgroundColor: colors.wash,
+                  transform: [{ scale: pressed ? 0.92 : 1 }],
+                },
               ]}
             >
               <Text style={[styles.sciText, { color: colors.ink }]}>{k}</Text>
@@ -207,6 +264,7 @@ export const CalculatorSheet: React.FC<{
         </View>
       ) : null}
 
+      {/* Exact 4-column pill keypad matching student.css lines 238-249 */}
       <View style={styles.keypad}>
         {STANDARD_KEYS.map((k, idx) => {
           const isEquals = k === '=';
@@ -214,8 +272,16 @@ export const CalculatorSheet: React.FC<{
           const isFn = idx < 4 && !isOp;
           const engaged = isOp && state.fresh && state.terms[state.terms.length - 1] === k;
 
-          const bg = isEquals || engaged ? colors.ink : isFn || isOp ? colors.shade : colors.wash;
+          const bg =
+            isEquals || engaged
+              ? colors.ink
+              : isOp
+              ? 'transparent'
+              : isFn
+              ? colors.shade
+              : colors.wash;
           const fg = isEquals || engaged ? colors.paper : colors.ink;
+          const glyph = KEY_SVG_PATHS[k];
 
           return (
             <Pressable
@@ -226,12 +292,48 @@ export const CalculatorSheet: React.FC<{
               style={({ pressed }) => [
                 styles.keyBtn,
                 {
-                  backgroundColor: bg,
-                  transform: [{ scale: pressed ? 0.93 : 1 }],
+                  height: keyHeight,
+                  backgroundColor: pressed ? colors.ink : bg,
+                  borderWidth: isOp && !engaged ? 1 : 0,
+                  borderColor: colors.rule,
+                  transform: [{ scale: pressed ? 0.9 : 1 }],
                 },
               ]}
             >
-              <Text style={[styles.keyText, { color: fg }]}>{k}</Text>
+              {({ pressed }) => {
+                const activeFg = pressed ? colors.paper : fg;
+                if (glyph) {
+                  return (
+                    <Svg
+                      width={glyph.size}
+                      height={glyph.size}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                    >
+                      <Path
+                        d={glyph.d}
+                        stroke={activeFg}
+                        strokeWidth={glyph.strokeWidth}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </Svg>
+                  );
+                }
+                return (
+                  <Text
+                    style={[
+                      styles.keyText,
+                      {
+                        color: activeFg,
+                        fontSize: isFn ? 20 : 25,
+                      },
+                    ]}
+                  >
+                    {k}
+                  </Text>
+                );
+              }}
             </Pressable>
           );
         })}
@@ -241,57 +343,55 @@ export const CalculatorSheet: React.FC<{
 };
 
 const styles = StyleSheet.create({
-  displayBox: {
-    borderRadius: 20,
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    marginBottom: 12,
+  screenNum: {
+    paddingTop: 12,
+    paddingBottom: 16,
+    paddingHorizontal: 7,
     alignItems: 'flex-end',
   },
   expression: {
-    fontFamily: fonts.monoRegular,
-    fontSize: 13,
-    minHeight: 19,
+    fontFamily: fonts.monoMedium,
+    fontSize: 17,
+    lineHeight: 24,
+    letterSpacing: -0.6,
+    minHeight: 24,
   },
   value: {
-    fontFamily: fonts.monoBold,
-    fontSize: 38,
-    letterSpacing: -1.5,
+    fontFamily: fonts.semibold,
+    letterSpacing: -3.0,
     fontVariant: ['tabular-nums'],
-    marginTop: 4,
+    paddingRight: 2,
   },
   sciRow: {
     flexDirection: 'row',
-    gap: 6,
-    marginBottom: 8,
+    gap: 7,
+    marginBottom: 10,
   },
   sciKey: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: 12,
+    height: 40,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sciText: {
-    fontFamily: fonts.monoMedium,
-    fontSize: 12.5,
+    fontFamily: fonts.semibold,
+    fontSize: 13,
   },
   keypad: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 9,
   },
   keyBtn: {
-    width: '23%',
+    width: '22.8%',
     flexGrow: 1,
-    minHeight: 54,
-    borderRadius: 16,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
   keyText: {
-    fontFamily: fonts.bold,
-    fontSize: 20,
+    fontFamily: fonts.semibold,
+    letterSpacing: -0.8,
   },
 });

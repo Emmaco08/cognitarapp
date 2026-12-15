@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  Animated,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -11,6 +10,14 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts, motionMs } from '../../theme/tokens';
@@ -35,34 +42,32 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 }) => {
   const { colors, edge, height, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const translateY = useRef(new Animated.Value(300)).current;
-  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const translateY = useSharedValue(280);
+  const scale = useSharedValue(0.92);
+  const backdropOpacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
       if (reduceMotion) {
-        translateY.setValue(0);
-        backdropOpacity.setValue(1);
+        translateY.value = 0;
+        scale.value = 1;
+        backdropOpacity.value = 1;
       } else {
-        translateY.setValue(240);
-        backdropOpacity.setValue(0);
-        Animated.parallel([
-          Animated.timing(backdropOpacity, {
-            toValue: 1,
-            duration: 210,
-            useNativeDriver: true,
-          }),
-          Animated.spring(translateY, {
-            toValue: 0,
-            damping: 22,
-            stiffness: 240,
-            mass: 0.9,
-            useNativeDriver: true,
-          }),
-        ]).start();
+        translateY.value = 220;
+        scale.value = 0.92;
+        backdropOpacity.value = 0;
+        backdropOpacity.value = withTiming(1, { duration: 210 });
+        translateY.value = withTiming(0, {
+          duration: 460,
+          easing: Easing.bezier(0.2, 0.85, 0.23, 1),
+        });
+        scale.value = withTiming(1, {
+          duration: 460,
+          easing: Easing.bezier(0.2, 0.85, 0.23, 1),
+        });
       }
     }
-  }, [visible, reduceMotion, translateY, backdropOpacity]);
+  }, [visible, reduceMotion, translateY, scale, backdropOpacity]);
 
   const animateClose = () => {
     if (!dismissible) return;
@@ -70,39 +75,41 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       onClose();
       return;
     }
-    Animated.parallel([
-      Animated.timing(translateY, {
-        toValue: 360,
-        duration: motionMs.sheetDismiss,
-        useNativeDriver: true,
-      }),
-      Animated.timing(backdropOpacity, {
-        toValue: 0,
-        duration: motionMs.sheetDismiss,
-        useNativeDriver: true,
-      }),
-    ]).start(() => onClose());
+    backdropOpacity.value = withTiming(0, { duration: motionMs.sheetDismiss });
+    translateY.value = withTiming(
+      340,
+      { duration: motionMs.sheetDismiss, easing: Easing.in(Easing.cubic) },
+      (finished) => {
+        if (finished) runOnJS(onClose)();
+      }
+    );
   };
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => dismissible,
-      onMoveShouldSetPanResponder: (_, g) => dismissible && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+      onMoveShouldSetPanResponder: (_, g) =>
+        dismissible && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderMove: (_, g) => {
-        if (g.dy > 0) translateY.setValue(g.dy);
+        if (g.dy > 0) translateY.value = g.dy;
       },
       onPanResponderRelease: (_, g) => {
         if (g.dy > 90 || g.vy > 0.8) {
           animateClose();
         } else {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
+          translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
         }
       },
     })
   ).current;
+
+  const backdropAnim = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.value,
+  }));
+
+  const sheetAnim = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }, { scale: scale.value }],
+  }));
 
   if (!visible) return null;
 
@@ -118,7 +125,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         style={styles.modalRoot}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Animated.View style={[styles.backdrop, { backgroundColor: colors.scrim, opacity: backdropOpacity }]}>
+        <Animated.View
+          style={[styles.backdrop, { backgroundColor: colors.scrim }, backdropAnim]}
+        >
           <Pressable style={StyleSheet.absoluteFill} onPress={animateClose} />
         </Animated.View>
 
@@ -130,16 +139,30 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               maxHeight: height * 0.9,
               paddingHorizontal: Math.max(16, edge - 2),
               paddingBottom: Math.max(22, insets.bottom + 14),
-              transform: [{ translateY }],
             },
+            sheetAnim,
           ]}
         >
           <View {...panResponder.panHandlers} style={styles.dragArea}>
             <View style={[styles.grabber, { backgroundColor: colors.shade }]} />
-            {medallionIcon ? <Medallion icon={medallionIcon} /> : null}
+            {medallionIcon ? (
+              <View style={styles.medallionRow}>
+                <Medallion icon={medallionIcon} />
+                {dismissible ? (
+                  <CircleButton
+                    icon="x"
+                    size={36}
+                    iconSize={18}
+                    accessibilityLabel="Close"
+                    onPress={animateClose}
+                    style={styles.medallionClose}
+                  />
+                ) : null}
+              </View>
+            ) : null}
             <View style={styles.headRow}>
               <Text style={[styles.sheetTitle, { color: colors.ink }]}>{title}</Text>
-              {dismissible ? (
+              {dismissible && !medallionIcon ? (
                 <CircleButton
                   icon="x"
                   size={36}
@@ -169,7 +192,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     paddingHorizontal: 8,
-    paddingBottom: 8,
+    paddingBottom: 9,
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
@@ -191,7 +214,15 @@ const styles = StyleSheet.create({
     height: components.sheet.handleHeight,
     borderRadius: 4,
     alignSelf: 'center',
-    marginBottom: 10,
+    marginBottom: 9,
+  },
+  medallionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  medallionClose: {
+    marginTop: 4,
   },
   headRow: {
     flexDirection: 'row',
@@ -202,8 +233,8 @@ const styles = StyleSheet.create({
   sheetTitle: {
     flex: 1,
     fontFamily: fonts.bold,
-    fontSize: 23,
-    letterSpacing: -0.9,
-    lineHeight: 28,
+    fontSize: 24,
+    letterSpacing: -0.95,
+    lineHeight: 29,
   },
 });

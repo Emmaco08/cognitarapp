@@ -12,21 +12,21 @@ import {
   Cell,
   Gap,
   Icon,
+  MiniGroup,
   Note,
   PageHead,
-  Panel,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
   Tag,
-  ToggleRow,
   TourTarget,
 } from '../../../src/components/ui';
+import { ProfilePrintField } from '../../../src/components/art/ProfilePrintField';
 import { TourReplayCard } from '../../../src/components/tour/AppTourOverlay';
 
 export default function StudentProfileScreen() {
   const router = useRouter();
-  const { colors, isDark, toggleTheme } = useTheme();
+  const { colors, isDark, toggleTheme, isShortHeight } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
   const signOut = useAuthStore((s) => s.signOut);
@@ -41,10 +41,13 @@ export default function StudentProfileScreen() {
 
   const avg = data?.stats?.term_average;
   const schoolName = school?.school_name || user?.school_name || 'School Portal';
-  const classDesc = [user?.class_name || user?.student_class, user?.specialisation]
-    .filter(Boolean)
-    .join(' · ') || 'Student';
-  const term = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'Current term';
+  const classDesc =
+    [user?.class_name || user?.student_class, user?.specialisation]
+      .filter(Boolean)
+      .join(' · ') || 'Student';
+  const term =
+    [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') ||
+    'Current term';
 
   const confirmLogout = async () => {
     setLogoutSheetOpen(false);
@@ -52,79 +55,149 @@ export default function StudentProfileScreen() {
     router.replace('/(auth)/login');
   };
 
+  const avatarSize = isShortHeight ? 75 : 90;
+
   return (
-    <ScreenFrame hasBottomNav header={<PageHead title="Profile" />}>
+    <ScreenFrame
+      hasBottomNav
+      header={
+        <PageHead title="Profile" />
+      }
+    >
       <TourTarget id="student.profile.top">
-        <View style={[styles.profileTop, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+        <View style={styles.profileTop}>
+          <ProfilePrintField height={isShortHeight ? 92 : 105} />
           <Pressable
             onPress={() => router.push('/(student)/edit-me' as any)}
             accessibilityRole="button"
             accessibilityLabel="Edit profile"
-            style={styles.avatarWrap}
+            style={[
+              styles.profilePhotoRing,
+              {
+                borderColor: colors.rule,
+                backgroundColor: colors.paper,
+              },
+            ]}
           >
-            <Avatar name={user?.full_name || 'Student'} photoUrl={user?.photo_url} size={82} />
-            <View style={[styles.pencilBadge, { backgroundColor: colors.ink, borderColor: colors.wash }]}>
+            <Avatar
+              name={user?.full_name || 'Student'}
+              photoUrl={user?.photo_url}
+              size={avatarSize}
+            />
+            <View
+              style={[
+                styles.pencilBadge,
+                { backgroundColor: colors.ink, borderColor: colors.paper },
+              ]}
+            >
               <Icon name="edit" size={14} color={colors.paper} />
             </View>
           </Pressable>
-          <Text style={[styles.userName, { color: colors.ink }]}>{user?.full_name || 'Student'}</Text>
-          <Text style={[styles.username, { color: colors.muted }]}>@{user?.username || 'student'}</Text>
-          <SecondaryButton
-            title="Edit profile"
-            compact
+          <Text style={[styles.userName, { color: colors.ink }]}>
+            {user?.full_name || 'Student'}
+          </Text>
+          <Text style={[styles.username, { color: colors.muted }]}>
+            @{user?.username || 'student'}
+          </Text>
+          <Pressable
             onPress={() => router.push('/(student)/edit-me' as any)}
-            style={{ marginTop: 14, alignSelf: 'center' }}
-          />
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.editBtn,
+              {
+                borderColor: colors.rule,
+                backgroundColor: colors.paper,
+                opacity: pressed ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.editBtnText, { color: colors.ink }]}>Edit profile</Text>
+          </Pressable>
         </View>
       </TourTarget>
 
       <TourReplayCard role="student" originRoute="/(student)/(tabs)/profile" />
 
-      <Panel bordered style={styles.group}>
+      <MiniGroup>
         <Cell
+          compact
+          paperIcon
           icon="grad"
           title={schoolName}
-          subtitle={`${classDesc} · ${school?.current_term || 'Term'}`}
+          subtitle={`${classDesc} · ${school?.current_term || 'First term'}`}
           onPress={() => setSchoolSheetOpen(true)}
         />
         <Cell
+          compact
+          paperIcon
           icon="trend"
           title="Academic standing"
-          right={<Tag label={avg !== null && avg !== undefined ? `${Math.round(avg)}%` : 'Pending'} />}
+          right={
+            <Tag
+              paperBg
+              label={avg !== null && avg !== undefined ? `${Math.round(avg)}%` : 'Pending'}
+            />
+          }
           borderTop
           onPress={() => router.push('/(student)/summary' as any)}
         />
-      </Panel>
+      </MiniGroup>
 
-      <Gap size={12} />
-
-      <Panel bordered style={styles.group}>
+      <MiniGroup>
         <Cell
+          compact
+          paperIcon
           icon="lock"
           title="Password"
           onPress={() => router.push('/(student)/password' as any)}
         />
-        <ToggleRow
-          title="Dark appearance"
-          subtitle="Monochrome theme"
-          value={isDark}
-          onChange={() => toggleTheme()}
-          borderTop
-        />
+        <Pressable
+          onPress={toggleTheme}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: isDark }}
+          style={[styles.darkRow, { borderColor: colors.rule }]}
+        >
+          <View style={[styles.moonTile, { backgroundColor: colors.paper }]}>
+            <Text style={[styles.moonGlyph, { color: colors.ink }]}>◐</Text>
+          </View>
+          <Text style={[styles.darkTitle, { color: colors.ink }]}>Dark appearance</Text>
+          <View
+            style={[
+              styles.switchTrack,
+              {
+                backgroundColor: isDark ? colors.ink : colors.shade,
+                borderColor: colors.shade,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.switchThumb,
+                {
+                  backgroundColor: colors.paper,
+                  transform: [{ translateX: isDark ? 20 : 0 }],
+                },
+              ]}
+            />
+          </View>
+        </Pressable>
         <Cell
+          compact
+          paperIcon
           icon="wifi"
           title="Connection & updates"
-          borderTop
+          right={<Tag paperBg label="Update" />}
           onPress={() => router.push('/(student)/system' as any)}
         />
-      </Panel>
-
-      <Gap size={16} />
+      </MiniGroup>
 
       <Pressable
         onPress={() => setLogoutSheetOpen(true)}
         accessibilityRole="button"
-        style={styles.signOutBtn}
+        style={({ pressed }) => [
+          styles.signOutBtn,
+          { backgroundColor: colors.wash, opacity: pressed ? 0.72 : 1 },
+        ]}
       >
         <Icon name="logout" size={18} color={colors.ink} />
         <Text style={[styles.signOutText, { color: colors.ink }]}>Sign out</Text>
@@ -136,11 +209,17 @@ export default function StudentProfileScreen() {
         title="My school"
         onClose={() => setSchoolSheetOpen(false)}
       >
-        <Panel bordered style={styles.group}>
-          <Cell icon="grad" title={schoolName} subtitle={`School ID · ${school?.school_code || user?.school_code}`} />
-          <Cell icon="book" title={classDesc} subtitle={term} borderTop />
-        </Panel>
-        <Gap size={16} />
+        <MiniGroup>
+          <Cell
+            compact
+            paperIcon
+            icon="grad"
+            title={schoolName}
+            subtitle={`School ID · ${school?.school_code || user?.school_code}`}
+          />
+          <Cell compact paperIcon icon="book" title={classDesc} subtitle={term} borderTop />
+        </MiniGroup>
+        <Gap size={12} />
         <PrimaryButton title="Done" icon="check" onPress={() => setSchoolSheetOpen(false)} />
       </BottomSheet>
 
@@ -162,47 +241,96 @@ export default function StudentProfileScreen() {
 
 const styles = StyleSheet.create({
   profileTop: {
-    borderRadius: 24,
-    borderWidth: 1,
-    paddingVertical: 24,
-    paddingHorizontal: 18,
     alignItems: 'center',
-  },
-  avatarWrap: {
+    paddingTop: 8,
+    paddingBottom: 12,
     position: 'relative',
-    marginBottom: 12,
+    overflow: 'hidden',
+  },
+  profilePhotoRing: {
+    padding: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    position: 'relative',
   },
   pencilBadge: {
     position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    right: 0,
+    bottom: 1,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
   userName: {
     fontFamily: fonts.bold,
-    fontSize: 22,
-    letterSpacing: -0.8,
+    fontSize: 25,
+    letterSpacing: -1.1,
+    marginTop: 13,
   },
   username: {
-    fontFamily: fonts.monoRegular,
+    fontFamily: fonts.medium,
     fontSize: 13,
-    marginTop: 4,
+    marginTop: 3,
   },
-  group: {
-    paddingVertical: 2,
-    paddingHorizontal: 14,
+  editBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 21,
+    borderRadius: 28,
+    borderWidth: 1,
+    marginTop: 12,
+  },
+  editBtnText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    letterSpacing: -0.2,
+  },
+  darkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 60,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+  },
+  moonTile: {
+    width: 36,
+    height: 36,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moonGlyph: {
+    fontSize: 19,
+  },
+  darkTitle: {
+    flex: 1,
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    letterSpacing: -0.3,
+  },
+  switchTrack: {
+    width: 48,
+    height: 28,
+    borderRadius: 25,
+    padding: 3,
+    borderWidth: 1,
+  },
+  switchThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
   },
   signOutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    minHeight: 50,
+    gap: 7,
+    minHeight: 54,
+    borderRadius: 20,
+    marginTop: 2,
   },
   signOutText: {
     fontFamily: fonts.bold,

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -15,6 +15,7 @@ import { ToastNotice } from '../src/components/ui/ToastNotice';
 import { OfflineGate } from '../src/components/system/OfflineGate';
 import { NotificationSheet } from '../src/components/system/NotificationSheet';
 import { AppTourOverlay } from '../src/components/tour/AppTourOverlay';
+import { LaunchOverlay } from '../src/components/art/LaunchOverlay';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -32,9 +33,13 @@ function AppShell() {
   const hydrate = useAuthStore((s) => s.hydrate);
   const hydrated = useAuthStore((s) => s.hydrated);
   const user = useAuthStore((s) => s.user);
+  const school = useAuthStore((s) => s.school);
+  const hasSeenIntro = useAuthStore((s) => s.hasSeenIntro);
   const hydrateCopilot = useCopilotStore((s) => s.hydrateForAccount);
   const hydrateTour = useTourStore((s) => s.hydrateForAccount);
   const [fontsLoaded, setFontsLoaded] = useState(false);
+  const [launchMode, setLaunchMode] = useState<'none' | 'gate' | 'home'>('none');
+  const bootLaunchedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -67,8 +72,20 @@ function AppShell() {
   useEffect(() => {
     if (fontsLoaded && hydrated) {
       SplashScreen.hideAsync().catch(() => {});
+      if (!bootLaunchedRef.current) {
+        bootLaunchedRef.current = true;
+        // Intro screen runs its own seamless #ct-mark -> Globe particle opening;
+        // returning visits (school/login/home) play the #ct-mark replay fly-in overlay.
+        if (user) {
+          setLaunchMode('home');
+        } else if (school?.school_code || hasSeenIntro) {
+          setLaunchMode('gate');
+        } else {
+          setLaunchMode('none');
+        }
+      }
     }
-  }, [fontsLoaded, hydrated]);
+  }, [fontsLoaded, hydrated, user, school, hasSeenIntro]);
 
   useEffect(() => {
     if (user) {
@@ -93,6 +110,7 @@ function AppShell() {
           animation: Platform.OS === 'web' ? 'none' : 'slide_from_right',
         }}
       />
+      <LaunchOverlay mode={launchMode} onComplete={() => setLaunchMode('none')} />
       <NotificationSheet />
       <AppTourOverlay />
       <OfflineGate />

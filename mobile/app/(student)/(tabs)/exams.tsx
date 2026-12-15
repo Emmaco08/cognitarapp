@@ -16,12 +16,12 @@ import {
   Tag,
   TourTarget,
 } from '../../../src/components/ui';
-import { SignatureMotif } from '../../../src/components/art/SignatureMotif';
+import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { ClearSkyCard } from '../../../src/components/exam/ClearSkyCard';
 
 export default function StudentExamsScreen() {
   const router = useRouter();
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, isCompactWidth } = useTheme();
   const school = useAuthStore((s) => s.school);
   const [tab, setTab] = useState(0);
 
@@ -33,7 +33,9 @@ export default function StudentExamsScreen() {
   const available = data?.available_exams ?? [];
   const active = data?.active_exams ?? [];
   const results = data?.results ?? [];
-  const termLabel = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'Current term';
+  const termLabel =
+    [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') ||
+    'Current term';
 
   const openBrief = (exam: ExamItem) => {
     router.push({ pathname: '/(student)/brief', params: { examId: String(exam.id) } } as any);
@@ -48,24 +50,40 @@ export default function StudentExamsScreen() {
         styles.examCard,
         {
           backgroundColor: colors.wash,
-          borderColor: colors.rule,
-          opacity: pressed ? 0.78 : 1,
+          gap: isCompactWidth ? 11 : 15,
+          transform: [{ scale: pressed ? 0.985 : 1 }],
         },
       ]}
     >
       <View
         style={[
           styles.cover,
-          { backgroundColor: isDark ? '#282828' : '#141414' },
+          {
+            width: isCompactWidth ? 57 : 68,
+            height: isCompactWidth ? 70 : 78,
+            backgroundColor: isDark ? '#101010' : '#151515',
+            borderColor: isDark ? '#333333' : 'transparent',
+            borderWidth: isDark ? 1 : 0,
+          },
         ]}
       >
-        <SignatureMotif seedName={exam.title} size={52} color="#ffffff" />
+        <SignatureWeave
+          seedKey={exam.title}
+          size={isCompactWidth ? 56 : 66}
+          fixed
+        />
       </View>
       <View style={styles.grow}>
         <Text style={[styles.kind, { color: colors.muted }]}>
           {isInProgress ? 'In progress' : exam.is_jamb ? 'JAMB CBT' : 'School exam'}
         </Text>
-        <Text numberOfLines={2} style={[styles.cardTitle, { color: colors.ink }]}>
+        <Text
+          numberOfLines={2}
+          style={[
+            styles.cardTitle,
+            { color: colors.ink, fontSize: isCompactWidth ? 16 : 18 },
+          ]}
+        >
           {exam.title}
         </Text>
         <Text style={[styles.meta, { color: colors.muted }]}>
@@ -76,7 +94,9 @@ export default function StudentExamsScreen() {
             : `${exam.question_count} question${exam.question_count === 1 ? '' : 's'} · ${exam.duration_minutes} min`}
         </Text>
       </View>
-      <Icon name={isInProgress ? 'play' : 'arrow-up-right'} size={19} color={colors.ink} />
+      <View style={styles.trailingIcon}>
+        <Icon name={isInProgress ? 'play' : 'arrow-up-right'} size={19} color={colors.ink} />
+      </View>
     </Pressable>
   );
 
@@ -101,7 +121,7 @@ export default function StudentExamsScreen() {
       {tab === 0 && available.length === 0 ? (
         active.length > 0 ? (
           <View style={styles.emptyBox}>
-            <Icon name="clock" size={34} color={colors.muted} />
+            <Icon name="clock" size={35} color={colors.muted} />
             <Text style={[styles.emptyTitle, { color: colors.ink }]}>Nothing new to start</Text>
             <Text style={[styles.emptySub, { color: colors.muted }]}>
               {active.length} exam{active.length === 1 ? '' : 's'} in progress.
@@ -130,7 +150,7 @@ export default function StudentExamsScreen() {
               active.map((e) => renderExamCard(e, true))
             ) : (
               <View style={styles.emptyBox}>
-                <Icon name="check-circle" size={34} color={colors.muted} />
+                <Icon name="check-circle" size={35} color={colors.muted} />
                 <Text style={[styles.emptyTitle, { color: colors.ink }]}>No active exams</Text>
                 <Text style={[styles.emptySub, { color: colors.muted }]}>
                   Start a paper to resume it here.
@@ -172,7 +192,7 @@ export default function StudentExamsScreen() {
               ))
             ) : (
               <View style={styles.emptyBox}>
-                <Icon name="check-circle" size={34} color={colors.muted} />
+                <Icon name="check-circle" size={35} color={colors.muted} />
                 <Text style={[styles.emptyTitle, { color: colors.ink }]}>No submissions</Text>
                 <Text style={[styles.emptySub, { color: colors.muted }]}>
                   Submitted exams will appear here.
@@ -191,31 +211,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 20,
-    marginBottom: 10,
+    marginTop: 26,
+    marginBottom: 13,
   },
   listTitle: {
     fontFamily: fonts.bold,
-    fontSize: 15,
-    letterSpacing: -0.3,
+    fontSize: 17,
+    letterSpacing: -0.65,
   },
   listCount: {
     fontFamily: fonts.monoMedium,
     fontSize: 13,
+    letterSpacing: -0.3,
   },
   examCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 13,
-    padding: 13,
-    borderRadius: 20,
-    borderWidth: 1,
-    marginBottom: 10,
+    paddingTop: 13,
+    paddingBottom: 13,
+    paddingLeft: 13,
+    paddingRight: 16,
+    borderRadius: 23,
+    marginBottom: 12,
   },
   cover: {
-    width: 60,
-    height: 60,
-    borderRadius: 16,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -225,30 +245,33 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   kind: {
-    fontFamily: fonts.medium,
+    fontFamily: fonts.semibold,
     fontSize: 11,
-    marginBottom: 2,
   },
   cardTitle: {
     fontFamily: fonts.bold,
-    fontSize: 15,
-    lineHeight: 20,
-    letterSpacing: -0.3,
+    lineHeight: 22,
+    letterSpacing: -0.7,
+    marginVertical: 2,
   },
   meta: {
     fontFamily: fonts.medium,
     fontSize: 12,
-    marginTop: 3,
+    marginTop: 2,
+  },
+  trailingIcon: {
+    alignSelf: 'flex-start',
+    marginTop: 5,
   },
   emptyBox: {
     alignItems: 'center',
-    paddingVertical: 44,
+    paddingVertical: 48,
     gap: 8,
   },
   emptyTitle: {
     fontFamily: fonts.bold,
     fontSize: 18,
-    marginTop: 4,
+    marginTop: 6,
   },
   emptySub: {
     fontFamily: fonts.medium,

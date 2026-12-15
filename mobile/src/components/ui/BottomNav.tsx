@@ -1,48 +1,77 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import { Icon } from './Icon';
 
-export const WaveIcon: React.FC<{ color: string; animate?: boolean }> = ({ color, animate = true }) => {
-  const { reduceMotion, isAppActive } = useTheme();
-  const heights = [8, 15, 20, 13, 9];
-  const anims = useRef(heights.map(() => new Animated.Value(1))).current;
+const WAVE_HEIGHTS = [8, 16, 22, 17, 10] as const;
+
+const WaveBar: React.FC<{ height: number; color: string; index: number; active: boolean }> = ({
+  height,
+  color,
+  index,
+  active,
+}) => {
+  const scaleY = useSharedValue(1);
 
   useEffect(() => {
-    if (!animate || reduceMotion || !isAppActive) {
-      anims.forEach((a) => a.setValue(1));
+    if (!active) {
+      scaleY.value = 1;
       return;
     }
-    const loops = anims.map((anim, idx) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(idx * 140),
-          Animated.timing(anim, { toValue: 0.52, duration: 700, useNativeDriver: true }),
-          Animated.timing(anim, { toValue: 1, duration: 700, useNativeDriver: true }),
-        ])
+    scaleY.value = withDelay(
+      index * 160,
+      withRepeat(
+        withSequence(
+          withTiming(0.52, { duration: 700, easing: Easing.inOut(Easing.sin) }),
+          withTiming(1, { duration: 700, easing: Easing.inOut(Easing.sin) })
+        ),
+        -1,
+        false
       )
     );
-    loops.forEach((l) => l.start());
-    return () => loops.forEach((l) => l.stop());
-  }, [animate, reduceMotion, isAppActive, anims]);
+  }, [active, index, scaleY]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scaleY: scaleY.value }],
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        styles.waveBar,
+        {
+          height,
+          backgroundColor: color,
+        },
+        animStyle,
+      ]}
+    />
+  );
+};
+
+export const WaveIcon: React.FC<{ color: string; animate?: boolean }> = ({
+  color,
+  animate = true,
+}) => {
+  const { reduceMotion, isAppActive } = useTheme();
+  const shouldAnimate = animate && !reduceMotion && isAppActive;
 
   return (
     <View style={styles.waveRow} accessible={false}>
-      {heights.map((h, idx) => (
-        <Animated.View
-          key={idx}
-          style={[
-            styles.waveBar,
-            {
-              height: h,
-              backgroundColor: color,
-              transform: [{ scaleY: anims[idx] }],
-            },
-          ]}
-        />
+      {WAVE_HEIGHTS.map((h, idx) => (
+        <WaveBar key={idx} height={h} color={color} index={idx} active={shouldAnimate} />
       ))}
     </View>
   );
@@ -71,21 +100,29 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
 
   const innerWidth = Math.max(240, width - 20);
   const slotWidth = innerWidth / Math.max(items.length, 1);
-  const targetLeft = 10 + (activePos + 0.5) * slotWidth - components.bottomNav.indicatorWidth / 2;
+  const targetLeft =
+    10 + (activePos + 0.5) * slotWidth - components.bottomNav.indicatorWidth / 2;
 
-  const indicatorX = useRef(new Animated.Value(targetLeft)).current;
+  const indicatorX = useSharedValue(targetLeft);
+  const indicatorOpacity = useSharedValue(isCopilotActive ? 0 : 1);
 
   useEffect(() => {
     if (reduceMotion) {
-      indicatorX.setValue(targetLeft);
+      indicatorX.value = targetLeft;
+      indicatorOpacity.value = isCopilotActive ? 0 : 1;
       return;
     }
-    Animated.timing(indicatorX, {
-      toValue: targetLeft,
-      duration: 340,
-      useNativeDriver: true,
-    }).start();
-  }, [targetLeft, reduceMotion, indicatorX]);
+    indicatorX.value = withTiming(targetLeft, {
+      duration: 420,
+      easing: Easing.bezier(0.2, 0.85, 0.23, 1),
+    });
+    indicatorOpacity.value = withTiming(isCopilotActive ? 0 : 1, { duration: 180 });
+  }, [targetLeft, isCopilotActive, reduceMotion, indicatorX, indicatorOpacity]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    opacity: indicatorOpacity.value,
+    transform: [{ translateX: indicatorX.value }],
+  }));
 
   return (
     <View
@@ -94,22 +131,20 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
         {
           backgroundColor: colors.paper,
           borderTopColor: colors.rule,
-          paddingBottom: Math.max(14, insets.bottom + 8),
+          paddingBottom: Math.max(16, insets.bottom + 10),
         },
       ]}
     >
-      {!isCopilotActive ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.indicator,
-            {
-              backgroundColor: colors.ink,
-              transform: [{ translateX: indicatorX }],
-            },
-          ]}
-        />
-      ) : null}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.indicator,
+          {
+            backgroundColor: colors.ink,
+          },
+          indicatorStyle,
+        ]}
+      />
 
       {items.map((item) => {
         const route = state.routes.find((r) => r.name === item.name);
@@ -139,25 +174,34 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             {item.isCopilot ? (
               <View
                 style={[
-                  styles.copMedallion,
+                  styles.copRing,
                   {
-                    backgroundColor: colors.ink,
-                    borderColor: colors.paper,
-                    borderRadius: focused
-                      ? components.bottomNav.copilotMedallionActiveRadius
-                      : components.bottomNav.copilotMedallionRadius,
+                    backgroundColor: colors.paper,
+                    borderRadius: focused ? 28 : 21,
                     transform: [{ translateY: focused ? -2 : 0 }],
                   },
                 ]}
               >
-                <WaveIcon color={colors.paper} />
+                <View
+                  style={[
+                    styles.copMedallion,
+                    {
+                      backgroundColor: colors.ink,
+                      borderRadius: focused
+                        ? components.bottomNav.copilotMedallionActiveRadius
+                        : components.bottomNav.copilotMedallionRadius,
+                    },
+                  ]}
+                >
+                  <WaveIcon color={colors.paper} />
+                </View>
               </View>
             ) : (
               <Icon
                 name={item.icon}
                 size={22}
                 color={focused ? colors.ink : colors.muted}
-                strokeWidth={focused ? 2.2 : 1.75}
+                strokeWidth={focused ? 2.25 : 1.75}
               />
             )}
             <Text
@@ -186,6 +230,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderTopWidth: 1,
     position: 'relative',
+    overflow: 'visible',
+    zIndex: 20,
   },
   indicator: {
     position: 'absolute',
@@ -200,27 +246,34 @@ const styles = StyleSheet.create({
     minHeight: components.bottomNav.itemMinHeight,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
+    overflow: 'visible',
   },
   tabLabel: {
     fontSize: 10.5,
     lineHeight: 14,
     letterSpacing: -0.1,
   },
+  // Exact 5px outer paper ring matching v5.css `.nav .copNav { width:45px;height:38px;margin-top:-15px;box-shadow:0 0 0 5px var(--paper) }`
+  copRing: {
+    padding: 5,
+    marginTop: -21,
+    marginBottom: -3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   copMedallion: {
     width: components.bottomNav.copilotMedallionWidth,
     height: components.bottomNav.copilotMedallionHeight,
-    marginTop: -15,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 4,
   },
   waveRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2.5,
-    height: 22,
+    height: 24,
     width: 24,
   },
   waveBar: {

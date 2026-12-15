@@ -8,6 +8,14 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -41,6 +49,42 @@ const SAMPLE_TOUR_QUESTIONS: ExamQuestion[] = [
     option_d: 'Cytoplasm',
     subject_name: 'Biology',
   },
+  {
+    id: -102,
+    question_text: 'Which factor did the class keep constant?',
+    option_a: 'Light intensity',
+    option_b: 'Plant height',
+    option_c: 'Water supply',
+    option_d: 'Leaf count',
+    subject_name: 'Biology',
+  },
+  {
+    id: -103,
+    question_text: 'What is the shape of the DNA molecule?',
+    option_a: 'Single strand',
+    option_b: 'Double helix',
+    option_c: 'Triple helix',
+    option_d: 'Closed ring',
+    subject_name: 'Biology',
+  },
+  {
+    id: -104,
+    question_text: 'Which organelle releases energy during aerobic respiration?',
+    option_a: 'Ribosome',
+    option_b: 'Chloroplast',
+    option_c: 'Vacuole',
+    option_d: 'Mitochondrion',
+    subject_name: 'Biology',
+  },
+  {
+    id: -105,
+    question_text: 'Which tissue carries water from the roots of a plant?',
+    option_a: 'Xylem',
+    option_b: 'Phloem',
+    option_c: 'Cambium',
+    option_d: 'Epidermis',
+    subject_name: 'Biology',
+  },
 ];
 
 export function formatExamClock(totalSeconds: number): string {
@@ -54,12 +98,112 @@ export function formatExamClock(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+/** Exact V11 stopwatch SVG with animated ticking needle (student.css lines 44-49) */
+function TickingWatch({
+  seconds,
+  urgent,
+  ink,
+  paper,
+  reduceMotion,
+}: {
+  seconds: number;
+  urgent: boolean;
+  ink: string;
+  paper: string;
+  reduceMotion: boolean;
+}) {
+  const angle = reduceMotion ? 0 : ((60 - (seconds % 60)) % 60) * 6;
+  const fg = urgent ? paper : ink;
+  return (
+    <View
+      style={[
+        styles.watchWrap,
+        urgent ? { backgroundColor: ink, borderRadius: 15, paddingVertical: 8, paddingHorizontal: 11 } : null,
+      ]}
+      accessibilityLabel="Time remaining"
+    >
+      <Svg width={20} height={22} viewBox="0 0 24 26" fill="none">
+        <Circle cx={12} cy={15} r={9} stroke={fg} strokeWidth={1.8} />
+        <Path
+          d="M9 2h6M12 2v3M19 8l2-2"
+          stroke={fg}
+          strokeWidth={1.8}
+          strokeLinecap="round"
+        />
+        <Path
+          d="M12 15V9"
+          stroke={fg}
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          rotation={angle}
+          origin="12, 15"
+        />
+      </Svg>
+      <Text style={[styles.watchText, { color: fg }]}>{formatExamClock(seconds)}</Text>
+    </View>
+  );
+}
+
+/** Exact V11 concentric breathing pause artwork (student.css lines 133-135) */
+function BreathingPauseArt({
+  ink,
+  paper,
+  reduceMotion,
+}: {
+  ink: string;
+  paper: string;
+  reduceMotion: boolean;
+}) {
+  const pulse = useSharedValue(0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      pulse.value = 0.5;
+      return;
+    }
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 2800, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      false
+    );
+  }, [reduceMotion, pulse]);
+
+  const ringAnim = useAnimatedStyle(() => ({
+    transform: [{ scale: 0.72 + pulse.value * 0.28 }],
+    opacity: 0.16 + pulse.value * 0.36,
+  }));
+
+  return (
+    <View style={styles.pauseArtBox}>
+      {[0, 1, 2, 3, 4, 5].map((j) => (
+        <Animated.View
+          key={j}
+          style={[
+            styles.pauseRing,
+            {
+              borderColor: ink,
+              transform: [{ rotate: `${j * 23}deg` }],
+            },
+            ringAnim,
+          ]}
+        />
+      ))}
+      <View style={[styles.pauseSeal, { backgroundColor: ink }]}>
+        <Icon name="pause" size={34} color={paper} />
+      </View>
+    </View>
+  );
+}
+
 export default function ExamSittingScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tourSample?: string }>();
   const isTourSample = params.tourSample === '1';
   const insets = useSafeAreaInsets();
-  const { colors, edge } = useTheme();
+  const { colors, edge, reduceMotion, isCompactWidth } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
 
   const exam = useSittingStore((s) => s.exam);
@@ -94,13 +238,15 @@ export default function ExamSittingScreen() {
   const autoSubmittedRef = useRef(false);
   const warnedFinalMinRef = useRef(false);
 
+  // Checkmark pop on answer save (room.js line 88)
+  const saveIconScale = useSharedValue(1);
+
   useEffect(() => {
     if (!isTourSample && !exam) {
       hydrateSitting().catch(() => {});
     }
   }, [isTourSample, exam, hydrateSitting]);
 
-  // 1-second timer tick & automatic zero submission
   useEffect(() => {
     if (isTourSample || !exam) return;
     const id = setInterval(() => {
@@ -121,7 +267,6 @@ export default function ExamSittingScreen() {
     return () => clearInterval(id);
   }, [isTourSample, exam, isPaused, tickSecond, submitExam, router, showToast]);
 
-  // Periodic server heartbeat & answer sync every 12s
   useEffect(() => {
     if (isTourSample || !exam) return;
     const id = setInterval(() => {
@@ -134,7 +279,6 @@ export default function ExamSittingScreen() {
     return () => clearInterval(id);
   }, [isTourSample, exam, syncNow, router]);
 
-  // Anti-cheat background warning event when app leaves foreground during active exam
   useEffect(() => {
     if (isTourSample || !exam || !exam.anti_cheat_enabled) return;
     const sub = AppState.addEventListener('change', (state) => {
@@ -146,9 +290,9 @@ export default function ExamSittingScreen() {
   }, [isTourSample, exam, isPaused, syncNow]);
 
   const questions = isTourSample ? SAMPLE_TOUR_QUESTIONS : storeQuestions;
-  const activeExamName = isTourSample ? 'Biology Term Assessment' : exam?.title || 'Exam';
+  const activeExamName = isTourSample ? 'Biology' : exam?.title || 'Exam';
   const allowCalculator = isTourSample ? true : exam?.allow_calculator !== false;
-  const clockSeconds = isTourSample ? 892 : remainingSeconds;
+  const clockSeconds = isTourSample ? 872 : remainingSeconds;
   const currentQ = questions[currentIndex] ?? questions[0];
 
   const subjectGroups = useMemo(() => {
@@ -165,16 +309,29 @@ export default function ExamSittingScreen() {
 
   const showSubjectStrip = subjectGroups.length > 1 || Boolean(exam?.is_jamb);
   const answeredCount = useMemo(
-    () => questions.filter((q) => Boolean(answers[String(q.id)])).length,
-    [questions, answers]
+    () =>
+      isTourSample
+        ? 1
+        : questions.filter((q) => Boolean(answers[String(q.id)])).length,
+    [isTourSample, questions, answers]
   );
   const blankCount = Math.max(0, questions.length - answeredCount);
   const flaggedCount = flagged.length;
 
+  const saveIconAnim = useAnimatedStyle(() => ({
+    transform: [{ scale: saveIconScale.value }],
+  }));
+
   const handleChooseOption = (optionKey: string) => {
     if (isTourSample || !currentQ) return;
     selectAnswer(currentQ.id, optionKey);
-    // Opportunistic immediate sync
+    if (!reduceMotion) {
+      saveIconScale.value = withSequence(
+        withTiming(0.35, { duration: 90 }),
+        withTiming(1.25, { duration: 150 }),
+        withTiming(1, { duration: 150 })
+      );
+    }
     setTimeout(() => {
       syncNow().catch(() => {});
     }, 450);
@@ -196,10 +353,19 @@ export default function ExamSittingScreen() {
     showToast('Resume request sent to your invigilator');
   };
 
-  // Paused View (exact V11 holdCenter screen)
+  // Paused View (exact V11 holdCenter screen with breathing pauseArt rings)
   if (!isTourSample && isPaused) {
     return (
-      <View style={[styles.root, { backgroundColor: colors.paper, paddingTop: insets.top, paddingBottom: Math.max(22, insets.bottom) }]}>
+      <View
+        style={[
+          styles.root,
+          {
+            backgroundColor: colors.paper,
+            paddingTop: insets.top,
+            paddingBottom: Math.max(22, insets.bottom),
+          },
+        ]}
+      >
         <View style={[styles.pauseTop, { paddingHorizontal: edge }]}>
           <CircleButton
             icon="chevron-left"
@@ -213,25 +379,28 @@ export default function ExamSittingScreen() {
         </View>
 
         <View style={styles.pauseCenter}>
-          <View style={[styles.pauseBadge, { backgroundColor: colors.ink }]}>
-            <Icon name="pause" size={34} color={colors.paper} />
-          </View>
+          <BreathingPauseArt
+            ink={colors.ink}
+            paper={colors.paper}
+            reduceMotion={reduceMotion}
+          />
           <Text style={[styles.pauseTitle, { color: colors.ink }]}>
             Exam <Text style={styles.serifAccent}>paused.</Text>
           </Text>
           <Text style={[styles.pauseDesc, { color: colors.muted }]}>
-            {pauseReason || 'Your invigilator paused this exam. Your answers are saved and your timer has stopped.'}
+            {pauseReason ||
+              'Your invigilator paused this exam. Your answers are saved and your timer has stopped.'}
           </Text>
-          <View style={[styles.freezeCard, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+          <View style={[styles.freezeCard, { backgroundColor: colors.wash }]}>
             <Text style={[styles.freezeClock, { color: colors.ink }]}>
               {formatExamClock(clockSeconds)}
             </Text>
             <Text style={[styles.freezeLabel, { color: colors.muted }]}>Time remaining</Text>
           </View>
           {resumeRequested ? (
-            <View style={[styles.waitingPill, { backgroundColor: colors.wash }]}>
+            <View style={styles.waitingRow}>
               <View style={[styles.waitingDot, { backgroundColor: colors.ink }]} />
-              <Text style={[styles.waitingText, { color: colors.ink }]}>
+              <Text style={[styles.waitingText, { color: colors.muted }]}>
                 Waiting for your invigilator
               </Text>
             </View>
@@ -240,7 +409,7 @@ export default function ExamSittingScreen() {
               title="Request to resume"
               icon="play"
               onPress={handleRequestResume}
-              style={{ marginTop: 18, maxWidth: 260 }}
+              style={{ marginTop: 22, maxWidth: 260 }}
             />
           )}
         </View>
@@ -250,9 +419,17 @@ export default function ExamSittingScreen() {
 
   if (!currentQ) {
     return (
-      <View style={[styles.root, { backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center', padding: 24 }]}>
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center', padding: 24 },
+        ]}
+      >
         <Note text="No active exam session found." />
-        <PrimaryButton title="Back to exams" onPress={() => router.replace('/(student)/(tabs)/exams')} />
+        <PrimaryButton
+          title="Back to exams"
+          onPress={() => router.replace('/(student)/(tabs)/exams')}
+        />
       </View>
     );
   }
@@ -272,59 +449,63 @@ export default function ExamSittingScreen() {
   const hasFigure = Boolean(figureUrl);
   const isLast = currentIndex >= questions.length - 1;
   const isUrgent = clockSeconds <= 60;
+  const dockSqSize = isCompactWidth ? 44 : 50;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.paper, paddingTop: insets.top }]}>
-      {/* Exam Header */}
+      {/* Exam Header (student.css lines 42-49): bare ticking watch + solid black pill Submit */}
       <TourTarget id="student.sit.head">
-        <View style={[styles.examHead, { paddingHorizontal: edge, borderBottomColor: colors.rule }]}>
-          <CircleButton
-            icon="chevron-left"
-            accessibilityLabel="Leave exam"
-            onPress={() => (isTourSample ? null : setLeaveOpen(true))}
-          />
-          <View
-            style={[
-              styles.watchPill,
-              {
-                backgroundColor: isUrgent ? colors.ink : colors.wash,
-              },
-            ]}
-          >
-            <Svg width={18} height={20} viewBox="0 0 24 26" fill="none">
-              <Circle cx={12} cy={15} r={9} stroke={isUrgent ? colors.paper : colors.ink} strokeWidth={1.8} />
-              <Path d="M9 2h6M12 2v3M19 8l2-2M12 15V9" stroke={isUrgent ? colors.paper : colors.ink} strokeWidth={1.8} strokeLinecap="round" />
-            </Svg>
-            <Text style={[styles.watchText, { color: isUrgent ? colors.paper : colors.ink }]}>
-              {formatExamClock(clockSeconds)}
-            </Text>
+        <View style={[styles.examHead, { paddingHorizontal: edge }]}>
+          <View style={styles.headLeft}>
+            <CircleButton
+              icon="chevron-left"
+              accessibilityLabel="Leave exam"
+              onPress={() => (isTourSample ? null : setLeaveOpen(true))}
+            />
           </View>
-          <Pressable
-            onPress={() => (isTourSample ? null : setSubmitOpen(true))}
-            accessibilityRole="button"
-            style={[styles.submitHeadBtn, { borderColor: colors.rule }]}
-          >
-            <Text style={[styles.submitHeadText, { color: colors.ink }]}>Submit</Text>
-          </Pressable>
+
+          <TickingWatch
+            seconds={clockSeconds}
+            urgent={isUrgent}
+            ink={colors.ink}
+            paper={colors.paper}
+            reduceMotion={reduceMotion}
+          />
+
+          <View style={styles.headRight}>
+            <Pressable
+              onPress={() => (isTourSample ? null : setSubmitOpen(true))}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.doneBtn,
+                {
+                  backgroundColor: colors.ink,
+                  transform: [{ scale: pressed ? 0.954 : 1 }],
+                },
+              ]}
+            >
+              <Text style={[styles.doneBtnText, { color: colors.paper }]}>Submit</Text>
+            </Pressable>
+          </View>
         </View>
       </TourTarget>
 
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: 24, paddingTop: 12 }}
+        contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: 24 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Paper Bar */}
+        {/* Paper Bar (student.css line 51) */}
         <View style={styles.paperBar}>
           <Text numberOfLines={1} style={[styles.paperTitle, { color: colors.ink }]}>
             {activeExamName}
           </Text>
           <Text style={[styles.answeredLabel, { color: colors.muted }]}>
-            {isTourSample ? '1/1' : `${answeredCount}/${questions.length}`} answered
+            {`${answeredCount}/${questions.length} answered`}
           </Text>
         </View>
 
-        {/* JAMB / Multi-Section Subject Tabs */}
+        {/* JAMB / Multi-Section Subject Tabs (student.css lines 53-58) */}
         {showSubjectStrip ? (
           <ScrollView
             horizontal
@@ -346,10 +527,15 @@ export default function ExamSittingScreen() {
                     },
                   ]}
                 >
-                  <Text style={[styles.subjectChipTitle, { color: active ? colors.paper : colors.ink }]}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.subjectChipTitle, { color: active ? colors.paper : colors.ink }]}
+                  >
                     {g.name}
                   </Text>
-                  <Text style={[styles.subjectChipCount, { color: active ? colors.paper : colors.muted }]}>
+                  <Text
+                    style={[styles.subjectChipCount, { color: active ? colors.paper : colors.muted }]}
+                  >
                     {g.answered}/{g.indices.length}
                   </Text>
                 </Pressable>
@@ -358,11 +544,17 @@ export default function ExamSittingScreen() {
           </ScrollView>
         ) : null}
 
-        {/* Question Counter + Flag */}
-        <View style={styles.questionLine}>
+        {/* Question Counter + Outlined Pill Flag (student.css lines 59-62) */}
+        <View
+          style={[
+            styles.questionLine,
+            !showSubjectStrip ? { borderTopWidth: 1, borderTopColor: colors.rule } : { paddingTop: 4 },
+          ]}
+        >
           <Text style={[styles.qCounter, { color: colors.muted }]}>
-            Question <Text style={{ color: colors.ink, fontFamily: fonts.bold }}>{currentIndex + 1}</Text> of{' '}
-            {questions.length}
+            Question{' '}
+            <Text style={{ color: colors.ink, fontFamily: fonts.bold }}>{currentIndex + 1}</Text>{' '}
+            of {questions.length}
           </Text>
           <Pressable
             onPress={() => (!isTourSample ? toggleFlag(currentQ.id) : null)}
@@ -371,7 +563,8 @@ export default function ExamSittingScreen() {
             style={[
               styles.flagBtn,
               {
-                backgroundColor: isFlagged ? colors.ink : colors.wash,
+                backgroundColor: isFlagged ? colors.ink : 'transparent',
+                borderColor: isFlagged ? colors.ink : colors.rule,
               },
             ]}
           >
@@ -384,14 +577,14 @@ export default function ExamSittingScreen() {
 
         {/* Passage / Figure Reference Box */}
         {hasPassage || hasFigure ? (
-          <View style={[styles.refBox, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+          <View style={[styles.refBox, { backgroundColor: colors.wash }]}>
             <View style={styles.refHead}>
               {hasPassage && hasFigure ? (
                 <SegmentedTabs
                   options={['Passage', 'Figure']}
                   selectedIndex={readerTab}
                   onChange={setReaderTab}
-                  style={{ width: 170 }}
+                  style={{ width: 160 }}
                 />
               ) : (
                 <Text style={[styles.refLabel, { color: colors.ink }]}>
@@ -409,7 +602,7 @@ export default function ExamSittingScreen() {
               />
             </View>
 
-            {(hasFigure && (!hasPassage || readerTab === 1)) && figureUrl ? (
+            {hasFigure && (!hasPassage || readerTab === 1) && figureUrl ? (
               <Image source={{ uri: figureUrl }} style={styles.figureThumb} resizeMode="contain" />
             ) : (
               <Text numberOfLines={5} style={[styles.passageText, { color: colors.ink }]}>
@@ -419,13 +612,13 @@ export default function ExamSittingScreen() {
           </View>
         ) : null}
 
-        {/* Question Stem */}
+        {/* Question Stem (student.css line 63) */}
         <InlineMathText
           text={currentQ.question_text}
           style={[styles.stem, { color: colors.ink }]}
         />
 
-        {/* Answer Options */}
+        {/* Answer Options (student.css lines 64-68: crisp inverted tile, NO trailing check) */}
         <View style={styles.choices}>
           {optionsList.map((opt) => {
             const selected = selectedOpt === opt.key;
@@ -436,11 +629,12 @@ export default function ExamSittingScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 testID={`option-${opt.key}`}
-                style={[
+                style={({ pressed }) => [
                   styles.optionTile,
                   {
                     backgroundColor: selected ? colors.ink : colors.paper,
                     borderColor: selected ? colors.ink : colors.rule,
+                    transform: [{ scale: pressed ? 0.985 : 1 }],
                   },
                 ]}
               >
@@ -450,33 +644,30 @@ export default function ExamSittingScreen() {
                     { backgroundColor: selected ? colors.paper : colors.wash },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.optionLetter,
-                      { color: colors.ink },
-                    ]}
-                  >
-                    {opt.key}
-                  </Text>
+                  <Text style={[styles.optionLetter, { color: colors.ink }]}>{opt.key}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <InlineMathText
                     text={opt.text}
                     style={[
                       styles.optionText,
-                      { color: selected ? colors.paper : colors.ink },
+                      {
+                        color: selected ? colors.paper : colors.ink,
+                        fontFamily: selected ? fonts.semibold : fonts.medium,
+                      },
                     ]}
                   />
                 </View>
-                {selected ? <Icon name="check" size={18} color={colors.paper} /> : null}
               </Pressable>
             );
           })}
         </View>
 
-        {/* Save status */}
+        {/* Save status (student.css line 69) */}
         <View style={styles.saveLine}>
-          <Icon name={syncPending ? 'clock' : 'check-circle'} size={14} color={colors.muted} />
+          <Animated.View style={saveIconAnim}>
+            <Icon name={syncPending ? 'clock' : 'check-circle'} size={14} color={colors.muted} />
+          </Animated.View>
           <Text style={[styles.saveText, { color: colors.muted }]}>
             {syncPending
               ? 'Pending sync · saved on device'
@@ -487,7 +678,7 @@ export default function ExamSittingScreen() {
         </View>
       </ScrollView>
 
-      {/* Bottom 4-Control Exam Dock */}
+      {/* Bottom 4-Control Exam Dock (student.css lines 75-78: 50x50 rounded-17 squares + rounded-18 primary) */}
       <TourTarget id="student.sit.dock">
         <View
           style={[
@@ -496,31 +687,64 @@ export default function ExamSittingScreen() {
               backgroundColor: colors.paper,
               borderTopColor: colors.rule,
               paddingHorizontal: edge,
-              paddingBottom: Math.max(18, insets.bottom + 10),
+              paddingBottom: Math.max(18, insets.bottom + 12),
             },
           ]}
         >
-          <CircleButton
-            icon="chevron-left"
-            size={50}
-            accessibilityLabel="Previous question"
+          <Pressable
             disabled={currentIndex === 0}
             onPress={() => setCurrentIndex(currentIndex - 1)}
-          />
-          <CircleButton
-            icon="grid"
-            size={50}
-            accessibilityLabel="Question map"
+            accessibilityRole="button"
+            accessibilityLabel="Previous question"
+            style={({ pressed }) => [
+              styles.dockIconBtn,
+              {
+                width: dockSqSize,
+                height: dockSqSize,
+                backgroundColor: colors.wash,
+                opacity: currentIndex === 0 ? 0.42 : pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Icon name="chevron-left" size={22} color={colors.ink} />
+          </Pressable>
+
+          <Pressable
             onPress={() => !isTourSample && setMapOpen(true)}
-          />
+            accessibilityRole="button"
+            accessibilityLabel="Question map"
+            style={({ pressed }) => [
+              styles.dockIconBtn,
+              {
+                width: dockSqSize,
+                height: dockSqSize,
+                backgroundColor: colors.wash,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <Icon name="grid" size={22} color={colors.ink} />
+          </Pressable>
+
           {allowCalculator ? (
-            <CircleButton
-              icon="calculator"
-              size={50}
-              accessibilityLabel="Calculator"
+            <Pressable
               onPress={() => !isTourSample && setCalcOpen(true)}
-            />
+              accessibilityRole="button"
+              accessibilityLabel="Calculator"
+              style={({ pressed }) => [
+                styles.dockIconBtn,
+                {
+                  width: dockSqSize,
+                  height: dockSqSize,
+                  backgroundColor: colors.wash,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Icon name="calculator" size={22} color={colors.ink} />
+            </Pressable>
           ) : null}
+
           <PrimaryButton
             title={isLast ? 'Review' : 'Next'}
             icon={isLast ? 'check' : 'arrow'}
@@ -529,7 +753,7 @@ export default function ExamSittingScreen() {
               if (isLast) setSubmitOpen(true);
               else setCurrentIndex(currentIndex + 1);
             }}
-            style={{ flex: 1 }}
+            style={{ flex: 1, marginLeft: 4 }}
           />
         </View>
       </TourTarget>
@@ -541,7 +765,7 @@ export default function ExamSittingScreen() {
           selectedIndex={mapFilter}
           onChange={setMapFilter}
         />
-        <Gap size={14} />
+        <Gap size={12} />
         {subjectGroups.map((g) => {
           const visible = g.indices.filter((idx) => {
             const q = questions[idx];
@@ -582,7 +806,9 @@ export default function ExamSittingScreen() {
                         },
                       ]}
                     >
-                      <Text style={[styles.squareNum, { color: answered ? colors.paper : colors.ink }]}>
+                      <Text
+                        style={[styles.squareNum, { color: answered ? colors.paper : colors.ink }]}
+                      >
                         {idx + 1}
                       </Text>
                       {marked ? (
@@ -598,6 +824,7 @@ export default function ExamSittingScreen() {
           );
         })}
         <PrimaryButton
+          pill
           title="Review submission"
           onPress={() => {
             setMapOpen(false);
@@ -613,14 +840,16 @@ export default function ExamSittingScreen() {
         onClose={() => setCalcOpen(false)}
       />
 
-      {/* Submit Review Sheet */}
+      {/* Submit Review Sheet (room.js lines 102-111 & student.css lines 84-98) */}
       <BottomSheet
         visible={submitOpen}
         title={blankCount > 0 ? 'Ready to submit?' : 'Submit this paper?'}
         onClose={() => setSubmitOpen(false)}
       >
         <View style={[styles.reviewBox, { backgroundColor: colors.wash }]}>
-          <Text style={[styles.reviewMicro, { color: colors.muted }]}>{activeExamName.toUpperCase()}</Text>
+          <Text style={[styles.reviewMicro, { color: colors.muted }]}>
+            {activeExamName.toUpperCase()}
+          </Text>
           <Text style={[styles.reviewBig, { color: colors.ink }]}>
             {answeredCount} <Text style={styles.serifAccent}>of {questions.length}</Text>
           </Text>
@@ -629,40 +858,112 @@ export default function ExamSittingScreen() {
               ? `${blankCount} question${blankCount === 1 ? '' : 's'} unanswered`
               : 'All questions answered'}
           </Text>
+          <View style={[styles.checkActions, { borderTopColor: colors.rule }]}>
+            <Pressable
+              onPress={() => {
+                setSubmitOpen(false);
+                setMapFilter(1);
+                setMapOpen(true);
+              }}
+              style={styles.checkActBtn}
+            >
+              <Icon name="doc" size={16} color={colors.ink} />
+              <Text style={[styles.checkActText, { color: colors.ink }]}>{blankCount} blank</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setSubmitOpen(false);
+                setMapFilter(2);
+                setMapOpen(true);
+              }}
+              style={[styles.checkActBtn, { borderLeftWidth: 1, borderLeftColor: colors.rule }]}
+            >
+              <Icon name="flag" size={16} color={colors.ink} />
+              <Text style={[styles.checkActText, { color: colors.ink }]}>
+                {flaggedCount} flagged
+              </Text>
+            </Pressable>
+          </View>
         </View>
+
+        {subjectGroups.length > 1 ? (
+          <View style={{ marginBottom: 6 }}>
+            {subjectGroups.map((g, i) => (
+              <Pressable
+                key={g.name}
+                onPress={() => {
+                  const firstBlank =
+                    g.indices.find((idx) => !answers[String(questions[idx].id)]) ?? g.indices[0];
+                  setCurrentIndex(firstBlank);
+                  setSubmitOpen(false);
+                }}
+                style={[
+                  styles.checkRow,
+                  i > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                ]}
+              >
+                <Icon
+                  name={g.answered === g.indices.length ? 'check-circle' : 'doc'}
+                  size={17}
+                  color={colors.ink}
+                />
+                <Text style={[styles.checkRowName, { color: colors.ink }]}>{g.name}</Text>
+                <Text style={[styles.checkRowNum, { color: colors.muted }]}>
+                  {g.answered}/{g.indices.length}
+                </Text>
+                <Icon name="chevron-right" size={15} color={colors.muted} />
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         <Text style={[styles.irreversible, { color: colors.muted }]}>
-          You cannot change your answers after submission.
+          You can’t change your answers after submission.
         </Text>
         <PrimaryButton
+          pill
           title={isSubmitting ? 'Submitting...' : 'Submit paper'}
           icon="check"
           loading={isSubmitting}
           onPress={handleSubmit}
           testID="confirm-submit-btn"
         />
-        <Gap size={10} />
-        <SecondaryButton
-          title="Review questions"
-          icon="grid"
+        <Pressable
           onPress={() => {
             setSubmitOpen(false);
             setMapOpen(true);
           }}
-        />
+          style={styles.flatAction}
+        >
+          <Icon name="grid" size={17} color={colors.ink} />
+          <Text style={[styles.flatActionText, { color: colors.ink }]}>Review questions</Text>
+        </Pressable>
       </BottomSheet>
 
       {/* Leave Exam Sheet */}
       <BottomSheet visible={leaveOpen} title="Leave exam?" onClose={() => setLeaveOpen(false)}>
-        <Note text="Time will keep running. Your answers are saved. Resume from My exams before time runs out." />
-        <PrimaryButton title="Keep working" onPress={() => setLeaveOpen(false)} />
-        <Gap size={10} />
-        <SecondaryButton
-          title="Return home"
+        <View style={[styles.leaveClockCard, { backgroundColor: colors.wash }]}>
+          <TickingWatch
+            seconds={clockSeconds}
+            urgent={false}
+            ink={colors.ink}
+            paper={colors.paper}
+            reduceMotion={reduceMotion}
+          />
+        </View>
+        <Text style={[styles.leaveCopy, { color: colors.muted }]}>
+          Time will keep running. Your answers are saved. Resume from My exams before time runs out.
+        </Text>
+        <PrimaryButton pill title="Keep working" onPress={() => setLeaveOpen(false)} />
+        <Pressable
           onPress={() => {
             setLeaveOpen(false);
             router.replace('/(student)/(tabs)/home');
           }}
-        />
+          style={styles.flatAction}
+        >
+          <Text style={[styles.flatActionText, { color: colors.muted }]}>Return home</Text>
+        </Pressable>
       </BottomSheet>
 
       {/* Expanded Passage / Figure Reader Sheet */}
@@ -683,7 +984,11 @@ export default function ExamSittingScreen() {
           <Text
             style={[
               styles.passageExpanded,
-              { color: colors.ink, fontSize: Math.round(17 * zoomScale), lineHeight: Math.round(26 * zoomScale) },
+              {
+                color: colors.ink,
+                fontSize: Math.round(17 * zoomScale),
+                lineHeight: Math.round(26 * zoomScale),
+              },
             ]}
           >
             {currentQ.passage_text}
@@ -702,7 +1007,12 @@ export default function ExamSittingScreen() {
             accessibilityLabel="Zoom in"
             onPress={() => setZoomScale((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
           />
-          <SecondaryButton title="Done" compact onPress={() => setReaderOpen(false)} style={{ marginLeft: 'auto' }} />
+          <SecondaryButton
+            title="Done"
+            compact
+            onPress={() => setReaderOpen(false)}
+            style={{ marginLeft: 'auto' }}
+          />
         </View>
       </BottomSheet>
     </View>
@@ -714,34 +1024,41 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   examHead: {
-    minHeight: 62,
+    minHeight: 68,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
+    paddingVertical: 11,
   },
-  watchPill: {
+  headLeft: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  headRight: {
+    flex: 1,
+    alignItems: 'flex-end',
+  },
+  watchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 50,
   },
   watchText: {
-    fontFamily: fonts.monoBold,
-    fontSize: 15,
+    fontFamily: fonts.monoSemiBold,
+    fontSize: 23,
+    letterSpacing: -1.2,
     fontVariant: ['tabular-nums'],
   },
-  submitHeadBtn: {
-    borderWidth: 1,
-    borderRadius: 24,
-    paddingHorizontal: 14,
-    minHeight: 38,
+  doneBtn: {
+    paddingVertical: 11,
+    paddingHorizontal: 15,
+    borderRadius: 32,
+    minHeight: 42,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  submitHeadText: {
+  doneBtnText: {
     fontFamily: fonts.bold,
     fontSize: 13,
   },
@@ -749,94 +1066,102 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    marginBottom: 10,
+    gap: 9,
+    paddingTop: 11,
+    paddingBottom: 15,
   },
   paperTitle: {
     flex: 1,
     fontFamily: fonts.bold,
-    fontSize: 14,
+    fontSize: 18,
+    letterSpacing: -0.7,
   },
   answeredLabel: {
-    fontFamily: fonts.monoMedium,
+    fontFamily: fonts.semibold,
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   subjectStrip: {
-    gap: 8,
+    gap: 6,
     paddingBottom: 12,
   },
   subjectChip: {
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 13,
+    gap: 3,
     paddingVertical: 9,
-    borderRadius: 13,
+    paddingHorizontal: 10,
+    borderRadius: 15,
+    minWidth: 68,
   },
   subjectChipTitle: {
     fontFamily: fonts.bold,
-    fontSize: 12.5,
+    fontSize: 12,
   },
   subjectChipCount: {
     fontFamily: fonts.monoMedium,
-    fontSize: 11.5,
+    fontSize: 11,
   },
   questionLine: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    paddingVertical: 12,
   },
   qCounter: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    letterSpacing: -0.35,
   },
   flagBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 36,
+    minHeight: 37,
     paddingHorizontal: 12,
-    borderRadius: 20,
+    borderRadius: 22,
+    borderWidth: 1,
   },
   flagText: {
     fontFamily: fonts.bold,
-    fontSize: 12.5,
+    fontSize: 12,
   },
   refBox: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 14,
-    marginBottom: 14,
+    borderRadius: 18,
+    paddingTop: 10,
+    paddingHorizontal: 15,
+    paddingBottom: 14,
+    marginTop: 2,
+    marginBottom: 15,
   },
   refHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    gap: 8,
   },
   refLabel: {
     fontFamily: fonts.bold,
-    fontSize: 13.5,
-  },
-  passageText: {
-    fontFamily: fonts.serif,
-    fontSize: 16,
-    lineHeight: 24,
-  },
-  passageExpanded: {
-    fontFamily: fonts.serif,
+    fontSize: 14,
   },
   figureThumb: {
     width: '100%',
     height: 150,
+    marginTop: 8,
+  },
+  passageText: {
+    fontFamily: fonts.serif,
+    fontSize: 17,
+    lineHeight: 26,
+    marginTop: 8,
   },
   stem: {
     fontFamily: fonts.bold,
-    fontSize: 21,
-    lineHeight: 30,
-    letterSpacing: -0.65,
-    marginBottom: 14,
+    fontSize: 23,
+    lineHeight: 32,
+    letterSpacing: -0.9,
+    marginTop: 6,
+    marginBottom: 20,
   },
   choices: {
     gap: 10,
@@ -845,25 +1170,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
-    minHeight: 60,
+    minHeight: 61,
+    padding: 12,
     borderRadius: 19,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
   },
   optionBadge: {
-    width: 33,
-    height: 33,
-    borderRadius: 11,
+    width: 35,
+    height: 35,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   optionLetter: {
     fontFamily: fonts.bold,
-    fontSize: 13,
+    fontSize: 14,
   },
   optionText: {
-    fontFamily: fonts.semibold,
     fontSize: 15,
     lineHeight: 22,
   },
@@ -882,8 +1205,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingTop: 12,
+    paddingTop: 13,
     borderTopWidth: 1,
+  },
+  dockIconBtn: {
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   mapGroupHead: {
     flexDirection: 'row',
@@ -896,7 +1224,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   mapGroupCount: {
-    fontFamily: fonts.monoRegular,
+    fontFamily: fonts.medium,
     fontSize: 12,
   },
   matrix: {
@@ -905,7 +1233,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   square: {
-    width: '18%',
+    width: '17.6%',
     minHeight: 46,
     borderRadius: 14,
     alignItems: 'center',
@@ -913,29 +1241,31 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   squareNum: {
-    fontFamily: fonts.monoBold,
-    fontSize: 13.5,
+    fontFamily: fonts.bold,
+    fontSize: 14,
   },
   squareFlag: {
     position: 'absolute',
     top: 4,
-    right: 5,
+    right: 4,
   },
   reviewBox: {
-    borderRadius: 20,
-    padding: 18,
-    marginBottom: 12,
+    borderRadius: 22,
+    paddingTop: 17,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+    marginVertical: 14,
   },
   reviewMicro: {
     fontFamily: fonts.monoMedium,
     fontSize: 11,
-    letterSpacing: 1,
+    letterSpacing: 1.0,
   },
   reviewBig: {
     fontFamily: fonts.bold,
-    fontSize: 32,
-    letterSpacing: -1.4,
-    marginTop: 6,
+    fontSize: 38,
+    letterSpacing: -2.2,
+    marginTop: 7,
   },
   serifAccent: {
     fontFamily: fonts.serif,
@@ -944,25 +1274,87 @@ const styles = StyleSheet.create({
   },
   reviewSub: {
     fontFamily: fonts.medium,
-    fontSize: 13.5,
-    marginTop: 4,
+    fontSize: 13,
+    marginTop: 2,
+    marginBottom: 12,
+  },
+  checkActions: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    paddingTop: 7,
+  },
+  checkActBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 39,
+  },
+  checkActText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    gap: 10,
+  },
+  checkRowName: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+  },
+  checkRowNum: {
+    marginLeft: 'auto',
+    fontFamily: fonts.monoMedium,
+    fontSize: 13,
   },
   irreversible: {
     fontFamily: fonts.medium,
-    fontSize: 12.5,
+    fontSize: 12,
     textAlign: 'center',
-    marginVertical: 12,
+    marginVertical: 14,
+  },
+  flatAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 45,
+    marginTop: 7,
+  },
+  flatActionText: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+  },
+  leaveClockCard: {
+    paddingVertical: 24,
+    paddingHorizontal: 17,
+    borderRadius: 18,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  leaveCopy: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    lineHeight: 22,
+    marginVertical: 16,
+  },
+  passageExpanded: {
+    fontFamily: fonts.serif,
   },
   zoomBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   pauseTop: {
-    minHeight: 62,
+    minHeight: 63,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
   pauseTopTitle: {
     flex: 1,
@@ -974,63 +1366,76 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 28,
+    paddingHorizontal: 26,
   },
-  pauseBadge: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
+  pauseArtBox: {
+    width: 182,
+    height: 182,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 28,
+    position: 'relative',
+  },
+  pauseRing: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderWidth: 1,
+    borderRadius: 84,
+  },
+  pauseSeal: {
+    width: 83,
+    height: 83,
+    borderRadius: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pauseTitle: {
     fontFamily: fonts.bold,
-    fontSize: 36,
-    letterSpacing: -1.6,
+    fontSize: 38,
+    letterSpacing: -2.2,
   },
   pauseDesc: {
     fontFamily: fonts.medium,
-    fontSize: 14.5,
+    fontSize: 15,
+    lineHeight: 23,
     textAlign: 'center',
-    lineHeight: 22,
-    marginTop: 10,
+    maxWidth: 310,
+    marginTop: 12,
+    marginBottom: 22,
   },
   freezeCard: {
-    marginTop: 24,
-    borderRadius: 22,
-    borderWidth: 1,
-    paddingHorizontal: 32,
-    paddingVertical: 18,
+    paddingVertical: 17,
+    paddingHorizontal: 38,
+    borderRadius: 24,
     alignItems: 'center',
   },
   freezeClock: {
-    fontFamily: fonts.monoBold,
-    fontSize: 36,
-    letterSpacing: -1.2,
+    fontFamily: fonts.monoSemiBold,
+    fontSize: 34,
+    letterSpacing: -1.8,
     fontVariant: ['tabular-nums'],
   },
   freezeLabel: {
     fontFamily: fonts.medium,
     fontSize: 12,
-    marginTop: 4,
+    marginTop: 2,
   },
-  waitingPill: {
+  waitingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 22,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 16,
+    gap: 10,
+    marginTop: 24,
   },
   waitingDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
   },
   waitingText: {
-    fontFamily: fonts.semibold,
-    fontSize: 13.5,
+    fontFamily: fonts.medium,
+    fontSize: 13,
   },
 });

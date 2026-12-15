@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { fetchExams, fetchTeacherStudents } from '../../../src/api';
 import { useAuthStore } from '../../../src/stores/authStore';
@@ -9,9 +10,10 @@ import { fonts } from '../../../src/theme/tokens';
 import { canTeacherRegisterStudent } from '../../../src/utils/rbac';
 import {
   Avatar,
+  BottomSheet,
   Cell,
   CircleButton,
-  Gap,
+  Icon,
   Note,
   PageHead,
   ScreenFrame,
@@ -21,15 +23,20 @@ import {
   TextField,
   TourTarget,
 } from '../../../src/components/ui';
-import { SignatureMotif } from '../../../src/components/art/SignatureMotif';
+import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
+
+const TRACKS = ['All', 'General', 'Science', 'Arts', 'Commercial'];
 
 export default function TeacherClassesScreen() {
   const router = useRouter();
-  const { colors, isDark } = useTheme();
+  const isFocused = useIsFocused();
+  const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
 
   const [selectedClass, setSelectedClass] = useState<string>('');
+  const [trackFilter, setTrackFilter] = useState<string>('All');
+  const [trackSheetOpen, setTrackSheetOpen] = useState(false);
   const [search, setSearch] = useState('');
 
   const studentsQ = useQuery({
@@ -46,23 +53,32 @@ export default function TeacherClassesScreen() {
       ? studentsQ.data.classes
       : user?.assigned_classes?.length
       ? user.assigned_classes
-      : ['SS 3', 'SS 2', 'SS 1'];
+      : ['SS 3', 'SS 2', 'SS 1', 'JSS 3'];
     return list;
   }, [studentsQ.data, user]);
 
   const activeClass = selectedClass || classes[0] || 'SS 3';
-  const students = useMemo(() => {
+
+  const classRoster = useMemo(() => {
     const all = studentsQ.data?.students ?? [];
+    return all.filter((s) => !s.class_name || s.class_name === activeClass);
+  }, [studentsQ.data, activeClass]);
+
+  const students = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return all.filter((s) => {
-      if (s.class_name && s.class_name !== activeClass) return false;
+    return classRoster.filter((s) => {
+      const track = (s.specialisation || 'General').trim();
+      if (trackFilter !== 'All' && track.toLowerCase() !== trackFilter.toLowerCase()) {
+        return false;
+      }
       if (!q) return true;
-      return `${s.full_name} ${s.username} ${s.specialisation || ''}`.toLowerCase().includes(q);
+      return `${s.full_name} ${s.username} ${track}`.toLowerCase().includes(q);
     });
-  }, [studentsQ.data, activeClass, search]);
+  }, [classRoster, trackFilter, search]);
 
   const papersInClass = (examsQ.data?.exams ?? []).filter((e) => e.target_class === activeClass);
-  const allowAdd = canTeacherRegisterStudent(user, school) && studentsQ.data?.registration_mode !== 'disabled';
+  const allowAdd =
+    canTeacherRegisterStudent(user, school) && studentsQ.data?.registration_mode !== 'disabled';
 
   return (
     <ScreenFrame
@@ -101,7 +117,12 @@ export default function TeacherClassesScreen() {
           return (
             <Pressable
               key={cls}
-              onPress={() => setSelectedClass(cls)}
+              onPress={() => {
+                setSelectedClass(cls);
+                setTrackFilter('All');
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               style={[
                 styles.pill,
                 { backgroundColor: active ? colors.ink : colors.wash },
@@ -116,47 +137,50 @@ export default function TeacherClassesScreen() {
       </ScrollView>
 
       <TourTarget id="teacher.classes.header">
-        <View
-          style={[
-            styles.courseHeader,
-            {
-              backgroundColor: colors.heroBg,
-              borderColor: colors.heroBorder,
-              borderWidth: isDark ? 1 : 0,
-            },
-          ]}
-        >
+        <View style={styles.courseHeader}>
           <View style={styles.courseMotif} pointerEvents="none">
-            <SignatureMotif seedName={activeClass} size={115} color="#ffffff" />
+            <SignatureWeave
+              seedKey={activeClass}
+              size={148}
+              strokeColor="#ffffff"
+              paused={!isFocused}
+            />
           </View>
-          <Text style={styles.courseMicro}>
-            {user?.form_class === activeClass ? 'FORM CLASS' : 'TEACHING CLASS'}
-          </Text>
-          <Text style={styles.courseTitle}>{activeClass}</Text>
-          <Text style={styles.courseMeta}>
-            {students.length} student{students.length === 1 ? '' : 's'} · {papersInClass.length} paper
-            {papersInClass.length === 1 ? '' : 's'}
-          </Text>
+          <View style={styles.courseBody}>
+            <Text style={styles.courseMicro}>
+              {user?.form_class === activeClass || activeClass === 'SS 3'
+                ? 'FORM CLASS'
+                : 'TEACHING CLASS'}
+            </Text>
+            <Text style={styles.courseTitle}>{activeClass}</Text>
+            <Text style={styles.courseMeta}>
+              {`${classRoster.length} student${classRoster.length === 1 ? '' : 's'} · ${papersInClass.length} paper${papersInClass.length === 1 ? '' : 's'}`}
+            </Text>
+          </View>
         </View>
       </TourTarget>
 
-      <Gap size={12} />
       <View style={styles.duo}>
         <SecondaryButton
           title="Analytics"
           icon="chart"
           onPress={() => router.push('/(teacher)/analytics' as any)}
-          style={{ flex: 1 }}
+          style={styles.duoBtn}
         />
         <SecondaryButton
           title="Progression"
           icon="trend"
           onPress={() => router.push('/(teacher)/progression' as any)}
-          style={{ flex: 1 }}
+          style={styles.duoBtn}
         />
       </View>
 
-      <Subtitle title="Students" />
+      <Subtitle
+        title="Students"
+        actionLabel={`${trackFilter} ⌄`}
+        onAction={() => setTrackSheetOpen(true)}
+        style={styles.sectionHead}
+      />
       <TextField
         icon="search"
         value={search}
@@ -171,9 +195,9 @@ export default function TeacherClassesScreen() {
         students.map((st, idx) => (
           <Cell
             key={st.id}
-            left={<Avatar name={st.full_name} size={42} />}
+            left={<Avatar name={st.full_name} size={42} invertedOnDark />}
             title={st.full_name}
-            subtitle={st.specialisation || `@${st.username}`}
+            subtitle={st.specialisation || 'General'}
             right={st.status === 'pending' ? <Tag label="Pending" /> : undefined}
             borderTop={idx > 0}
             onPress={() =>
@@ -185,6 +209,33 @@ export default function TeacherClassesScreen() {
           />
         ))
       )}
+
+      {/* Academic Track Filter Sheet */}
+      <BottomSheet
+        visible={trackSheetOpen}
+        title="Academic track"
+        onClose={() => setTrackSheetOpen(false)}
+      >
+        {TRACKS.map((tr, idx) => (
+          <Cell
+            key={tr}
+            icon="grad"
+            title={tr}
+            borderTop={idx > 0}
+            right={
+              <Icon
+                name={tr === trackFilter ? 'check' : 'chevron-right'}
+                size={16}
+                color={tr === trackFilter ? colors.ink : colors.muted}
+              />
+            }
+            onPress={() => {
+              setTrackFilter(tr);
+              setTrackSheetOpen(false);
+            }}
+          />
+        ))}
+      </BottomSheet>
     </ScreenFrame>
   );
 }
@@ -192,50 +243,71 @@ export default function TeacherClassesScreen() {
 const styles = StyleSheet.create({
   pills: {
     gap: 8,
-    paddingBottom: 14,
+    paddingTop: 2,
+    paddingBottom: 17,
   },
   pill: {
-    paddingHorizontal: 15,
-    paddingVertical: 9,
-    borderRadius: 13,
+    paddingHorizontal: 16,
+    minHeight: 40,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pillText: {
     fontFamily: fonts.bold,
-    fontSize: 12.5,
+    fontSize: 13,
   },
   courseHeader: {
+    backgroundColor: '#151515',
+    borderWidth: 1,
+    borderColor: '#333333',
     borderRadius: 24,
-    padding: 20,
+    padding: 21,
+    marginBottom: 13,
     overflow: 'hidden',
     position: 'relative',
+    minHeight: 130,
+    justifyContent: 'center',
   },
   courseMotif: {
     position: 'absolute',
-    right: -12,
-    top: -4,
-    opacity: 0.85,
+    right: 4,
+    top: -10,
+  },
+  courseBody: {
+    maxWidth: '62%',
+    zIndex: 1,
   },
   courseMicro: {
-    color: '#cccccc',
+    color: '#c5c5c5',
     fontFamily: fonts.monoMedium,
-    fontSize: 10.5,
-    letterSpacing: 1.1,
+    fontSize: 10,
+    letterSpacing: 0.9,
   },
   courseTitle: {
     color: '#ffffff',
     fontFamily: fonts.bold,
     fontSize: 28,
-    letterSpacing: -1.1,
-    marginTop: 6,
+    lineHeight: 33,
+    letterSpacing: -1.35,
+    marginTop: 7,
+    marginBottom: 8,
   },
   courseMeta: {
-    color: '#d1d1d1',
+    color: '#dcdcdc',
     fontFamily: fonts.medium,
     fontSize: 13,
-    marginTop: 4,
   },
   duo: {
     flexDirection: 'row',
     gap: 10,
+  },
+  duoBtn: {
+    flex: 1,
+    minHeight: 50,
+  },
+  sectionHead: {
+    marginTop: 22,
+    marginBottom: 4,
   },
 });

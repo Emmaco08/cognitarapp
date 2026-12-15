@@ -1,34 +1,37 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import Svg, { Ellipse } from 'react-native-svg';
 import { fetchCommonEntrance, mutateCommonEntrance } from '../../src/api';
+import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
+import { useTheme } from '../../src/theme/ThemeContext';
+import { fonts } from '../../src/theme/tokens';
 import {
+  AdminStatePill,
   BottomSheet,
   Cell,
+  Deck,
   Gap,
-  Note,
-  Panel,
+  Icon,
   PrimaryButton,
   ScreenFrame,
-  SecondaryButton,
-  StatRow,
   Subtitle,
-  Tag,
   TextField,
-  TitleBlock,
   TopBar,
   TourTarget,
 } from '../../src/components/ui';
 
 export default function AdminCommonEntranceScreen() {
   const router = useRouter();
+  const { colors, isDark, isCompactWidth } = useTheme();
+  const school = useAuthStore((s) => s.school);
   const showToast = useUiStore((s) => s.showToast);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState('');
-  const [duration, setDuration] = useState('60');
+  const [duration, setDuration] = useState('45');
   const [cutoff, setCutoff] = useState('50');
   const [saving, setSaving] = useState(false);
 
@@ -38,8 +41,8 @@ export default function AdminCommonEntranceScreen() {
   });
 
   const exams = data?.exams ?? [];
-  const applicants = data?.applicants ?? [];
   const delegates = data?.delegates ?? [];
+  const session = school?.academic_session || '2026/27';
 
   const handleCreate = async () => {
     if (!title.trim()) {
@@ -51,7 +54,7 @@ export default function AdminCommonEntranceScreen() {
       await mutateCommonEntrance({
         action: 'create_exam',
         title: title.trim(),
-        duration_minutes: Math.max(10, Number(duration) || 60),
+        duration_minutes: Math.max(10, Number(duration) || 45),
         cutoff_score: Math.max(0, Math.min(100, Number(cutoff) || 50)),
       });
       setTitle('');
@@ -64,6 +67,12 @@ export default function AdminCommonEntranceScreen() {
       setSaving(false);
     }
   };
+
+  const adIcon = (name: string) => (
+    <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+      <Icon name={name} size={17} color={colors.ink} />
+    </View>
+  );
 
   return (
     <ScreenFrame
@@ -80,57 +89,146 @@ export default function AdminCommonEntranceScreen() {
         </TourTarget>
       }
     >
-      <TitleBlock
-        title="Admissions studio"
-        subtitle="Create Common Entrance exams, author questions, simulate cutoffs, and admit applicants."
-      />
-
-      <StatRow
-        items={[
-          { value: exams.length, label: 'Exams' },
-          { value: applicants.length, label: 'Applicants', onPress: () => router.push('/(admin)/decisions' as any) },
-          { value: delegates.length, label: 'Delegates' },
+      {/* Dark .adBanner matching V11 admin-entrance */}
+      <View
+        style={[
+          styles.adBanner,
+          {
+            backgroundColor: isDark ? '#232323' : '#141414',
+            borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
+            borderWidth: isDark ? 1 : 0,
+          },
         ]}
-      />
+      >
+        <View style={styles.bannerRipple} pointerEvents="none">
+          <Svg width={220} height={180} viewBox="0 0 220 180">
+            {Array.from({ length: 10 }, (_, idx) => (
+              <Ellipse
+                key={idx}
+                cx={170}
+                cy={40}
+                rx={24 + idx * 14}
+                ry={18 + idx * 11}
+                fill="none"
+                stroke="rgba(255,255,255,0.11)"
+                strokeWidth={1}
+              />
+            ))}
+          </Svg>
+        </View>
 
-      <View style={styles.duo}>
-        <SecondaryButton
-          title="Decisions & cutoff"
-          icon="target"
-          onPress={() => router.push('/(admin)/decisions' as any)}
-          style={{ flex: 1 }}
-        />
-        <SecondaryButton
-          title="Live sittings"
-          icon="activity"
-          onPress={() => router.push('/(admin)/live' as any)}
-          style={{ flex: 1 }}
-        />
+        <View style={styles.regPill}>
+          <View style={styles.regDot} />
+          <Text style={styles.regText}>Registration open</Text>
+        </View>
+        <Text style={styles.bannerTitle}>Common Entrance</Text>
+        <Text style={styles.bannerSub}>{`${session} · First batch`}</Text>
       </View>
 
-      <Subtitle title="Entrance exams" />
+      {/* 4-col .adActions shortcut row */}
+      <View style={styles.actionGrid}>
+        {[
+          { path: '/(admin)/decisions', icon: 'users', label: 'Applicants' },
+          { path: '/(admin)/decisions', icon: 'target', label: 'Cutoff' },
+          { path: '/(admin)/decisions', icon: 'trophy', label: 'Merit list' },
+          { path: '/(admin)/live', icon: 'activity', label: 'Live' },
+        ].map((item) => (
+          <Pressable
+            key={item.label}
+            onPress={() => router.push(item.path as any)}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.shortcutWrap,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <View
+              style={[
+                styles.shortcutTile,
+                isCompactWidth ? { width: 43, height: 43 } : null,
+                { backgroundColor: colors.wash },
+              ]}
+            >
+              <Icon name={item.icon} size={21} color={colors.ink} />
+            </View>
+            <Text style={[styles.shortcutLabel, { color: colors.ink }]} numberOfLines={1}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <Subtitle title="Entrance papers" style={styles.sectionHead} />
       {exams.length === 0 ? (
-        <Note text="Create your first Common Entrance exam below." />
+        <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
+          <Icon name="grad" size={25} color={colors.ink} />
+          <Text style={[styles.zeroTitle, { color: colors.ink }]}>No entrance papers</Text>
+          <Text style={[styles.zeroSub, { color: colors.muted }]}>
+            Create your first Common Entrance exam below.
+          </Text>
+        </View>
       ) : (
-        <Panel bordered style={{ paddingHorizontal: 14 }}>
-          {exams.map((ce, idx) => (
-            <Cell
-              key={ce.id}
-              icon="grad"
-              title={ce.title}
-              subtitle={`${ce.question_count} questions · ${ce.duration_minutes} min · Cutoff ${ce.cutoff_score ?? 50}%`}
-              right={<Tag label={ce.is_active ? 'Live' : 'Draft'} inverted={ce.is_active} />}
-              borderTop={idx > 0}
-              onPress={() =>
-                router.push({
-                  pathname: '/(admin)/entry-desk',
-                  params: { examId: String(ce.id), title: ce.title },
-                } as any)
-              }
-            />
-          ))}
-        </Panel>
+        exams.map((ce, idx) => (
+          <Pressable
+            key={ce.id}
+            onPress={() =>
+              router.push({
+                pathname: '/(admin)/entry-desk',
+                params: { examId: String(ce.id), title: ce.title },
+              } as any)
+            }
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.paperRow,
+              idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <View style={[styles.paperTileIcon, { backgroundColor: colors.wash }]}>
+              <Icon name="grad" size={20} color={colors.ink} />
+            </View>
+            <View style={styles.grow}>
+              <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
+                {ce.title}
+              </Text>
+              <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
+                {`JSS 1 · ${ce.question_count} question${ce.question_count === 1 ? '' : 's'} · ${ce.duration_minutes} min`}
+              </Text>
+            </View>
+            <AdminStatePill active={Boolean(ce.is_active)} label={ce.is_active ? 'Live' : 'Draft'} />
+          </Pressable>
+        ))
       )}
+
+      <Subtitle title="Reports" style={styles.sectionHead} />
+      <Deck style={styles.adList}>
+        <Cell
+          left={adIcon('chart')}
+          title="Entrance analytics"
+          subtitle="Scores, warnings & decisions"
+          compact
+          onPress={() => router.push('/(admin)/analytics' as any)}
+        />
+      </Deck>
+
+      <Subtitle title="Administration" style={styles.sectionHead} />
+      <Deck style={styles.adList}>
+        <Cell
+          left={adIcon('shield')}
+          title="Teacher access"
+          subtitle={`${delegates.length} permission${delegates.length === 1 ? '' : 's'}`}
+          compact
+          onPress={() => router.push('/(admin)/decisions' as any)}
+        />
+        <Cell
+          left={adIcon('sliders')}
+          title="Entrance settings"
+          subtitle="Registration, batch & score visibility"
+          compact
+          borderTop
+          onPress={() => router.push('/(admin)/settings' as any)}
+        />
+      </Deck>
 
       <BottomSheet
         visible={createOpen}
@@ -142,7 +240,7 @@ export default function AdminCommonEntranceScreen() {
           label="Exam title"
           value={title}
           onChangeText={setTitle}
-          placeholder="e.g. 2026/27 JSS 1 Common Entrance"
+          placeholder="e.g. Junior entrance"
         />
         <TextField
           label="Duration (minutes)"
@@ -169,9 +267,135 @@ export default function AdminCommonEntranceScreen() {
 }
 
 const styles = StyleSheet.create({
-  duo: {
+  adBanner: {
+    borderRadius: 25,
+    padding: 21,
+    marginTop: 8,
+    marginBottom: 4,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  bannerRipple: {
+    position: 'absolute',
+    right: -32,
+    top: -20,
+  },
+  regPill: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 7,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 30,
+  },
+  regDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#ffffff',
+  },
+  regText: {
+    color: '#ffffff',
+    fontFamily: fonts.semibold,
+    fontSize: 11,
+  },
+  bannerTitle: {
+    color: '#ffffff',
+    fontFamily: fonts.bold,
+    fontSize: 27,
+    letterSpacing: -1.4,
+    marginTop: 13,
+    marginBottom: 3,
+  },
+  bannerSub: {
+    color: '#cfcfcf',
+    fontFamily: fonts.medium,
+    fontSize: 13,
+  },
+  actionGrid: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 19,
+    marginBottom: 14,
+    marginHorizontal: -4,
+  },
+  shortcutWrap: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 8,
+  },
+  shortcutTile: {
+    width: 47,
+    height: 47,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shortcutLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 11,
+    letterSpacing: -0.2,
+    textAlign: 'center',
+  },
+  sectionHead: {
+    marginTop: 18,
+    marginBottom: 4,
+  },
+  paperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+  },
+  paperTileIcon: {
+    width: 43,
+    height: 43,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grow: {
+    flex: 1,
+    minWidth: 0,
+  },
+  paperTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    letterSpacing: -0.35,
+  },
+  paperSub: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginTop: 3,
+  },
+  adList: {
+    borderRadius: 21,
+    paddingVertical: 1,
+  },
+  adTile: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zeroBlock: {
+    alignItems: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 15,
+    borderRadius: 21,
+    marginVertical: 8,
+  },
+  zeroTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    marginTop: 10,
+  },
+  zeroSub: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    marginTop: 4,
   },
 });

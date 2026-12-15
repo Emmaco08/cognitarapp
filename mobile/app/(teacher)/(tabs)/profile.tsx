@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { fetchLiveSupport } from '../../../src/api';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
@@ -9,14 +11,15 @@ import {
   BottomSheet,
   Cell,
   CircleButton,
+  Deck,
   Gap,
   Note,
   PageHead,
-  Panel,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
   Subtitle,
+  Tag,
   ToggleRow,
   TourTarget,
 } from '../../../src/components/ui';
@@ -30,21 +33,43 @@ export default function TeacherProfileScreen() {
   const signOut = useAuthStore((s) => s.signOut);
   const [logoutOpen, setLogoutOpen] = useState(false);
 
+  const liveQ = useQuery({
+    queryKey: ['live-support', 'teacher'],
+    queryFn: () => fetchLiveSupport(),
+  });
+  const liveCount = liveQ.data?.sessions?.length ?? 0;
+
   const schoolName = school?.school_name || user?.school_name || 'School Portal';
 
   return (
     <ScreenFrame hasBottomNav header={<PageHead title="Profile" />}>
-      <View style={[styles.teacherId, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
-        <Avatar name={user?.full_name || 'Teacher'} photoUrl={user?.photo_url} size={52} />
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.name, { color: colors.ink }]}>{user?.full_name || 'Teacher'}</Text>
+      <View style={[styles.teacherId, { backgroundColor: colors.wash }]}>
+        <Pressable
+          onPress={() => router.push('/(teacher)/edit-me' as any)}
+          accessibilityRole="button"
+          accessibilityLabel="Edit profile"
+        >
+          <Avatar
+            name={user?.full_name || 'Teacher'}
+            photoUrl={user?.photo_url}
+            size={62}
+            invertedOnDark
+          />
+        </Pressable>
+        <View style={styles.grow}>
+          <Text style={[styles.name, { color: colors.ink }]} numberOfLines={1}>
+            {user?.full_name || 'Teacher'}
+          </Text>
           <Text style={[styles.sub, { color: colors.muted }]}>@{user?.username}</Text>
-          <Text style={[styles.sub, { color: colors.muted }]}>
+          <Text style={[styles.sub, { color: colors.muted }]} numberOfLines={1}>
             {[user?.subject_specialty, user?.form_class].filter(Boolean).join(' · ') || 'Teacher'}
           </Text>
         </View>
         <CircleButton
           icon="edit"
+          size={39}
+          iconSize={18}
+          paperBg
           accessibilityLabel="Edit profile"
           onPress={() => router.push('/(teacher)/edit-me' as any)}
         />
@@ -52,13 +77,20 @@ export default function TeacherProfileScreen() {
 
       <TourReplayCard role="teacher" originRoute="/(teacher)/(tabs)/profile" />
 
-      <Subtitle title="Teaching" />
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
-        <Cell icon="activity" title="Live support" onPress={() => router.push('/(teacher)/live' as any)} />
+      <Subtitle title="Teaching" style={styles.sectionHead} />
+      <Deck>
+        <Cell
+          icon="activity"
+          title="Live support"
+          compact
+          right={<Tag label={String(liveCount)} />}
+          onPress={() => router.push('/(teacher)/live' as any)}
+        />
         <TourTarget id="teacher.profile.reports">
           <Cell
             icon="trophy"
             title="Results & grades"
+            compact
             borderTop
             onPress={() => router.push('/(teacher)/reports' as any)}
           />
@@ -66,33 +98,43 @@ export default function TeacherProfileScreen() {
         <Cell
           icon="chart"
           title="Class analytics"
+          compact
           borderTop
           onPress={() => router.push('/(teacher)/analytics' as any)}
         />
         <Cell
           icon="trend"
           title="Student progression"
+          compact
           borderTop
           onPress={() => router.push('/(teacher)/progression' as any)}
         />
-      </Panel>
+        <Cell
+          icon="layers"
+          title="School tools"
+          compact
+          borderTop
+          onPress={() => router.push('/(teacher)/workspace' as any)}
+        />
+      </Deck>
 
-      <Subtitle title="Account" />
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
+      <Subtitle title="Account" style={styles.sectionHead} />
+      <Deck>
         <Cell
           icon="book"
           title="Copilot memory"
+          compact
           onPress={() => router.push('/(teacher)/copilot-memory' as any)}
         />
         <Cell
           icon="lock"
           title="Password"
+          compact
           borderTop
           onPress={() => router.push('/(teacher)/password' as any)}
         />
         <ToggleRow
           title="Dark appearance"
-          subtitle="Monochrome theme"
           value={isDark}
           onChange={() => toggleTheme()}
           borderTop
@@ -100,10 +142,11 @@ export default function TeacherProfileScreen() {
         <Cell
           icon="wifi"
           title="Connection & updates"
+          compact
           borderTop
           onPress={() => router.push('/(teacher)/system' as any)}
         />
-      </Panel>
+      </Deck>
 
       <Gap size={18} />
       <SecondaryButton title="Sign out" icon="logout" onPress={() => setLogoutOpen(true)} />
@@ -136,17 +179,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
-    borderRadius: 22,
-    borderWidth: 1,
-    padding: 16,
+    borderRadius: 20,
+    paddingVertical: 19,
+    paddingHorizontal: 15,
+  },
+  grow: {
+    flex: 1,
+    minWidth: 0,
   },
   name: {
     fontFamily: fonts.bold,
-    fontSize: 17,
+    fontSize: 18,
+    letterSpacing: -0.45,
   },
   sub: {
     fontFamily: fonts.medium,
-    fontSize: 12.5,
-    marginTop: 1,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  sectionHead: {
+    marginTop: 22,
+    marginBottom: 4,
   },
 });

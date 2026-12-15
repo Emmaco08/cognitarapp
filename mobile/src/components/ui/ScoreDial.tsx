@@ -8,26 +8,38 @@ import { Icon } from './Icon';
 export interface ScoreDialProps {
   average: number | null;
   releasedCount: number;
+  totalCount?: number;
   highestScore: number | null;
   onSummaryPress?: () => void;
+  onHighestPress?: () => void;
 }
 
+/**
+ * Exact 1-to-1 port of V11 `.performance` & `.dial` (v5.css lines 69-83):
+ * Left 59%: 48-tick monochrome radial arc with centered large percentage + `Term average`.
+ * Right 41%: Two stacked facts separated by `#ffffff24` border:
+ *   1. `Released` / `3 of 4`
+ *   2. `Highest score` / `95% ↗`
+ */
 export const ScoreDial: React.FC<ScoreDialProps> = ({
   average,
   releasedCount,
+  totalCount,
   highestScore,
   onSummaryPress,
+  onHighestPress,
 }) => {
   const { isDark } = useTheme();
   const pct = average !== null ? Math.max(0, Math.min(100, Math.round(average))) : 0;
-  const ticks = 36;
+  const ticks = 48;
   const filledTicks = Math.round((pct / 100) * ticks);
+  const total = totalCount ?? releasedCount;
 
   // Segmented arc from 135 deg to 405 deg (270 degree sweep)
   const cx = 100;
-  const cy = 100;
+  const cy = 98;
   const rInner = 68;
-  const rOuter = 82;
+  const rOuter = 84;
 
   const segments = Array.from({ length: ticks }, (_, idx) => {
     const angleDeg = 135 + (idx / (ticks - 1)) * 270;
@@ -42,6 +54,8 @@ export const ScoreDial: React.FC<ScoreDialProps> = ({
     };
   });
 
+  const handleHighest = onHighestPress ?? onSummaryPress;
+
   return (
     <View
       style={[
@@ -54,13 +68,13 @@ export const ScoreDial: React.FC<ScoreDialProps> = ({
       ]}
     >
       <View style={styles.dialBox}>
-        <Svg width="100%" height={164} viewBox="0 0 200 180">
+        <Svg width="100%" height={172} viewBox="0 0 200 180">
           {segments.map((seg, i) => (
             <Path
               key={i}
               d={seg.d}
               stroke={seg.active ? '#ffffff' : 'rgba(255,255,255,0.22)'}
-              strokeWidth={3.2}
+              strokeWidth={2.5}
               strokeLinecap="round"
             />
           ))}
@@ -73,26 +87,28 @@ export const ScoreDial: React.FC<ScoreDialProps> = ({
 
       <View style={styles.facts}>
         <View style={styles.fact}>
-          <Text style={styles.factVal}>{releasedCount}</Text>
           <Text style={styles.factSub}>Released</Text>
+          <Text style={styles.factVal}>
+            {releasedCount} of {total}
+          </Text>
         </View>
-        <View style={[styles.fact, styles.factBorder]}>
-          <Text style={styles.factVal}>{highestScore !== null ? `${Math.round(highestScore)}%` : 'N/A'}</Text>
-          <Text style={styles.factSub}>Best score</Text>
-        </View>
-        {onSummaryPress ? (
-          <Pressable
-            onPress={onSummaryPress}
-            accessibilityRole="button"
-            style={[styles.fact, styles.factBorder]}
-          >
-            <View style={styles.factLinkRow}>
-              <Text style={[styles.factVal, { fontSize: 15 }]}>Standing</Text>
-              <Icon name="chevron-right" size={16} color="#ffffff" />
-            </View>
-            <Text style={styles.factSub}>View summary</Text>
-          </Pressable>
-        ) : null}
+
+        <Pressable
+          onPress={handleHighest}
+          disabled={!handleHighest}
+          accessibilityRole={handleHighest ? 'button' : 'none'}
+          style={[styles.fact, styles.factBorder]}
+        >
+          <Text style={styles.factSub}>Highest score</Text>
+          <View style={styles.factLinkRow}>
+            <Text style={styles.factVal}>
+              {highestScore !== null ? `${Math.round(highestScore)}%` : 'N/A'}
+            </Text>
+            {highestScore !== null ? (
+              <Icon name="arrow-up-right" size={16} color="#ffffff" />
+            ) : null}
+          </View>
+        </Pressable>
       </View>
     </View>
   );
@@ -101,22 +117,23 @@ export const ScoreDial: React.FC<ScoreDialProps> = ({
 const styles = StyleSheet.create({
   card: {
     borderRadius: 28,
-    paddingVertical: 14,
-    paddingLeft: 8,
+    paddingTop: 15,
+    paddingBottom: 10,
+    paddingLeft: 6,
     paddingRight: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   dialBox: {
-    width: '58%',
+    width: '59%',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   dialCenter: {
     position: 'absolute',
-    top: '22%',
+    top: '18%',
     left: 0,
     right: 0,
     bottom: 0,
@@ -126,41 +143,44 @@ const styles = StyleSheet.create({
   dialNum: {
     color: '#ffffff',
     fontFamily: fonts.bold,
-    fontSize: 36,
-    letterSpacing: -2.0,
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -2.2,
     fontVariant: ['tabular-nums'],
   },
   dialLabel: {
-    color: '#cccccc',
+    color: '#dddddd',
     fontFamily: fonts.medium,
     fontSize: 11,
     marginTop: 2,
   },
   facts: {
     flex: 1,
+    marginRight: 2,
   },
   fact: {
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   factBorder: {
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.14)',
   },
+  factSub: {
+    color: '#cccccc',
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginBottom: 4,
+  },
   factLinkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
   },
   factVal: {
     color: '#ffffff',
     fontFamily: fonts.bold,
     fontSize: 18,
+    letterSpacing: -0.4,
     fontVariant: ['tabular-nums'],
-  },
-  factSub: {
-    color: '#cccccc',
-    fontFamily: fonts.medium,
-    fontSize: 11,
-    marginTop: 2,
   },
 });

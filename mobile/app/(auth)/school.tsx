@@ -87,8 +87,8 @@ export default function SchoolLookupScreen() {
       <GateArt variant="school" />
 
       <View style={styles.gateTitle}>
-        <Text style={[styles.h1, { color: colors.ink, fontSize: isCompactWidth ? 33 : 40 }]}>
-          Find your <Text style={styles.accent}>school.</Text>
+        <Text style={[styles.h1, { color: colors.ink, fontSize: isCompactWidth ? 33 : 41 }]}>
+          Find your <Text style={[styles.accent, { fontSize: isCompactWidth ? 37 : 46 }]}>school.</Text>
         </Text>
         <Text style={[styles.desc, { color: colors.muted }]}>
           Enter the School ID from your administrator to connect to your school.
@@ -116,14 +116,14 @@ export default function SchoolLookupScreen() {
         variant="gate"
         loading={submitting}
         onPress={handleLookup}
-        style={{ marginTop: 22 }}
+        style={{ marginTop: 23 }}
         testID="school-continue-btn"
       />
 
       <LinkButton
         title="Where do I find my ID?"
         onPress={() => setHelpOpen(true)}
-        style={{ marginTop: 12, alignSelf: 'center' }}
+        style={{ marginTop: 13, alignSelf: 'center' }}
       />
 
       {/* Help Sheet */}
@@ -205,20 +205,20 @@ const styles = StyleSheet.create({
   },
   h1: {
     fontFamily: fonts.bold,
-    letterSpacing: -2.2,
-    lineHeight: 46,
+    letterSpacing: -2.6,
+    lineHeight: 49,
   },
   accent: {
     fontFamily: fonts.serif,
     fontStyle: 'italic',
     fontWeight: '400',
-    letterSpacing: -1.8,
+    letterSpacing: -2.2,
   },
   desc: {
     fontFamily: fonts.medium,
     fontSize: 15,
-    lineHeight: 22,
-    marginTop: 8,
-    marginBottom: 14,
+    lineHeight: 23,
+    marginTop: 9,
+    marginBottom: 16,
   },
 });

@@ -1,7 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { fetchExams, fetchLiveSupport, fetchResults, fetchTeacherStudents } from '../../../src/api';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
@@ -13,20 +22,28 @@ import {
   DashHead,
   Icon,
   Note,
+  PaperStatePill,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
   StatRow,
   Subtitle,
-  Tag,
   TourTarget,
 } from '../../../src/components/ui';
-import { SignatureMotif } from '../../../src/components/art/SignatureMotif';
+import { TeacherFolio } from '../../../src/components/art/TeacherFolio';
 import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
+
+const CREATE_METHODS = [
+  { path: '/(teacher)/create', icon: 'edit', title: 'Blank paper', sub: 'Set your own questions' },
+  { path: '/(teacher)/(tabs)/copilot', icon: 'activity', title: 'Copilot', sub: 'Plan a paper together' },
+  { path: '/(teacher)/import', icon: 'upload', title: 'Import', sub: 'File or pasted text' },
+  { path: '/(teacher)/jamb', icon: 'layers', title: 'JAMB CBT', sub: 'Mock or practice' },
+];
 
 export default function TeacherHomeScreen() {
   const router = useRouter();
-  const { colors, isDark } = useTheme();
+  const isFocused = useIsFocused();
+  const { colors, reduceMotion, isAppActive, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
   const [createOpen, setCreateOpen] = useState(false);
@@ -39,13 +56,33 @@ export default function TeacherHomeScreen() {
   const exams = examsQ.data?.exams ?? [];
   const activeCount = exams.filter((e) => e.is_active).length;
   const liveSessions = liveQ.data?.sessions ?? [];
+  const allPaused = liveSessions.length > 0 && liveSessions.every((s) => s.is_paused);
   const studentCount = studentsQ.data?.students?.length ?? 0;
   const resultsCount = resultsQ.data?.results?.length ?? 0;
 
   const firstName = (user?.full_name || 'Teacher').trim().split(/\s+/)[0];
   const subtitle = [user?.subject_specialty, user?.form_class].filter(Boolean).join(' · ') || 'Teacher';
-  const term = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'Current term';
+  const term = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'First term · 2026/27';
   const hasCe = hasTeacherCommonEntranceAccess(user);
+
+  // Pulsing live dot on Live support icon box (.pulseDot:before)
+  const dotOp = useSharedValue(1);
+  useEffect(() => {
+    if (reduceMotion || !isFocused || !isAppActive) {
+      dotOp.value = 1;
+      return;
+    }
+    dotOp.value = withRepeat(
+      withSequence(
+        withTiming(0.24, { duration: 1000, easing: Easing.inOut(Easing.sin) }),
+        withTiming(1, { duration: 1000, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      false
+    );
+  }, [reduceMotion, isFocused, isAppActive, dotOp]);
+
+  const pulseDotStyle = useAnimatedStyle(() => ({ opacity: dotOp.value }));
 
   const refreshAll = () => {
     examsQ.refetch();
@@ -58,6 +95,9 @@ export default function TeacherHomeScreen() {
     setCreateOpen(false);
     router.push(path as any);
   };
+
+  // V11 shows recent papers in reverse order (most recently created/updated first)
+  const recentExams = exams.slice().reverse().slice(0, 3);
 
   return (
     <ScreenFrame
@@ -85,27 +125,25 @@ export default function TeacherHomeScreen() {
         <View
           style={[
             styles.teachHero,
-            {
-              backgroundColor: colors.heroBg,
-              borderColor: colors.heroBorder,
-              borderWidth: isDark ? 1 : 0,
-            },
+            isCompactWidth ? styles.teachHeroCompact : null,
           ]}
         >
-          <View style={styles.heroMotif} pointerEvents="none">
-            <SignatureMotif seedName={school?.school_name || 'Faculty'} size={136} color="#ffffff" />
+          <View style={styles.folioWrap} pointerEvents="none">
+            <TeacherFolio width={isCompactWidth ? 88 : 102} paused={!isFocused} />
           </View>
-          <View style={{ maxWidth: '66%' }}>
+          <View style={styles.heroBody}>
             <Text style={styles.heroMicro}>{term.toUpperCase()}</Text>
             <Text style={styles.heroTitle}>
               Set an <Text style={styles.accent}>exam.</Text>
             </Text>
             <PrimaryButton
               variant="inverted"
+              pill
+              compact
               title="Create exam"
               icon="plus"
               onPress={() => setCreateOpen(true)}
-              style={{ marginTop: 18 }}
+              style={styles.heroCta}
             />
           </View>
         </View>
@@ -124,84 +162,130 @@ export default function TeacherHomeScreen() {
       <Pressable
         onPress={() => router.push('/(teacher)/live' as any)}
         accessibilityRole="button"
-        style={[styles.monitorLink, { backgroundColor: colors.wash, borderColor: colors.rule }]}
+        style={({ pressed }) => [
+          styles.monitorLink,
+          {
+            backgroundColor: colors.paper,
+            borderColor: colors.rule,
+            opacity: pressed ? 0.78 : 1,
+          },
+        ]}
       >
-        <View style={[styles.monitorIcon, { backgroundColor: colors.ink }]}>
-          <Icon name="activity" size={20} color={colors.paper} />
+        <View style={[styles.pulseBox, { backgroundColor: colors.wash }]}>
+          <Icon name="activity" size={22} color={colors.ink} />
+          <Animated.View
+            style={[
+              styles.pulseDotIndicator,
+              { backgroundColor: colors.ink },
+              pulseDotStyle,
+            ]}
+          />
         </View>
-        <View style={{ flex: 1 }}>
+        <View style={styles.grow}>
           <Text style={[styles.monitorTitle, { color: colors.ink }]}>Live support</Text>
           <Text style={[styles.monitorSub, { color: colors.muted }]}>
-            {liveSessions.length} active session{liveSessions.length === 1 ? '' : 's'}
+            {allPaused
+              ? 'All sessions paused'
+              : `${liveSessions.length} active session${liveSessions.length === 1 ? '' : 's'}`}
           </Text>
         </View>
         <Icon name="arrow-up-right" size={18} color={colors.ink} />
       </Pressable>
 
-      <Subtitle title="Recent papers" onAction={() => router.push('/(teacher)/(tabs)/papers')} />
-      {exams.length === 0 ? (
+      <Subtitle
+        title="Recent papers"
+        onAction={() => router.push('/(teacher)/(tabs)/papers')}
+        style={styles.sectionHead}
+      />
+      {recentExams.length === 0 ? (
         <Note text="Create a blank paper, import questions, or build a JAMB mock to get started." />
       ) : (
-        exams.slice(0, 3).map((p, idx) => (
-          <Cell
+        recentExams.map((p) => (
+          <Pressable
             key={p.id}
-            icon={p.is_jamb ? 'layers' : 'doc'}
-            title={p.title}
-            subtitle={`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
-            right={<Tag label={p.is_active ? 'Live' : 'Draft'} inverted={p.is_active} />}
-            borderTop={idx > 0}
             onPress={() =>
               router.push({ pathname: '/(teacher)/paper', params: { examId: String(p.id) } } as any)
             }
-          />
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.paperTile,
+              { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <View style={[styles.slab, { backgroundColor: colors.wash }]}>
+              <Icon name={p.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
+            </View>
+            <View style={styles.grow}>
+              <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
+                {p.title}
+              </Text>
+              <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
+                {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
+              </Text>
+            </View>
+            <PaperStatePill live={Boolean(p.is_active)} />
+          </Pressable>
         ))
       )}
 
-      <Subtitle title="Shortcuts" />
+      <Subtitle title="Shortcuts" style={styles.sectionHead} />
       <View style={styles.duo}>
         <SecondaryButton
           title="Import"
           icon="upload"
           onPress={() => router.push('/(teacher)/import' as any)}
-          style={{ flex: 1 }}
+          style={styles.shortcutBtn}
         />
         <SecondaryButton
           title="Analytics"
           icon="chart"
           onPress={() => router.push('/(teacher)/analytics' as any)}
-          style={{ flex: 1 }}
+          style={styles.shortcutBtn}
         />
       </View>
 
-      {/* Creation Methods Sheet */}
+      {/* Creation Methods Sheet (.methodGrid — first tile inverted ink) */}
       <BottomSheet
         visible={createOpen}
         title="Create an exam"
         onClose={() => setCreateOpen(false)}
       >
         <View style={styles.methodGrid}>
-          {[
-            { path: '/(teacher)/create', icon: 'edit', title: 'Blank paper', sub: 'Set your own questions' },
-            { path: '/(teacher)/(tabs)/copilot', icon: 'activity', title: 'Copilot', sub: 'Plan a paper together' },
-            { path: '/(teacher)/import', icon: 'upload', title: 'Import', sub: 'File or pasted text' },
-            { path: '/(teacher)/jamb', icon: 'layers', title: 'JAMB CBT', sub: 'Mock or practice' },
-          ].map((m) => (
-            <Pressable
-              key={m.title}
-              onPress={() => openMethod(m.path)}
-              style={[styles.methodTile, { backgroundColor: colors.wash }]}
-            >
-              <Icon name={m.icon} size={22} color={colors.ink} />
-              <Text style={[styles.methodTitle, { color: colors.ink }]}>{m.title}</Text>
-              <Text style={[styles.methodSub, { color: colors.muted }]}>{m.sub}</Text>
-            </Pressable>
-          ))}
+          {CREATE_METHODS.map((m, idx) => {
+            const first = idx === 0;
+            return (
+              <Pressable
+                key={m.title}
+                onPress={() => openMethod(m.path)}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.methodTile,
+                  {
+                    backgroundColor: first ? colors.ink : colors.wash,
+                    opacity: pressed ? 0.82 : 1,
+                  },
+                ]}
+              >
+                <Icon name={m.icon} size={23} color={first ? colors.paper : colors.ink} />
+                <Text style={[styles.methodTitle, { color: first ? colors.paper : colors.ink }]}>
+                  {m.title}
+                </Text>
+                <Text
+                  style={[
+                    styles.methodSub,
+                    { color: first ? colors.paper : colors.muted, opacity: first ? 0.8 : 1 },
+                  ]}
+                >
+                  {m.sub}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
         {hasCe ? (
           <Cell
             icon="grad"
             title="Common Entrance"
-            subtitle="Delegated admissions desk"
             onPress={() => openMethod('/(teacher)/entrance')}
           />
         ) : null}
@@ -213,50 +297,66 @@ export default function TeacherHomeScreen() {
 const styles = StyleSheet.create({
   microDate: {
     fontFamily: fonts.monoMedium,
-    fontSize: 11,
-    letterSpacing: 1.15,
+    fontSize: 10.5,
+    letterSpacing: 1.05,
     marginTop: 6,
-    marginBottom: 6,
+    marginBottom: 4,
   },
   greeting: {
     fontFamily: fonts.bold,
-    fontSize: 29,
-    lineHeight: 35,
+    fontSize: 28,
+    lineHeight: 33,
     letterSpacing: -1.35,
   },
   teachHero: {
-    marginTop: 18,
-    borderRadius: 26,
-    padding: 21,
+    marginTop: 15,
+    marginBottom: 14,
+    borderRadius: 24,
+    paddingVertical: 20,
+    paddingHorizontal: 19,
+    backgroundColor: '#141414',
+    borderWidth: 1,
+    borderColor: '#292929',
     overflow: 'hidden',
     position: 'relative',
-    minHeight: 174,
+    minHeight: 172,
     justifyContent: 'center',
   },
-  heroMotif: {
+  teachHeroCompact: {
+    padding: 15,
+  },
+  folioWrap: {
     position: 'absolute',
-    right: -12,
-    top: 12,
-    opacity: 0.9,
+    right: 18,
+    top: 24,
+  },
+  heroBody: {
+    maxWidth: '64%',
+    zIndex: 1,
   },
   heroMicro: {
-    color: '#cccccc',
+    color: '#c5c5c5',
     fontFamily: fonts.monoMedium,
-    fontSize: 11,
-    letterSpacing: 1.1,
+    fontSize: 10,
+    letterSpacing: 0.9,
   },
   heroTitle: {
     color: '#ffffff',
     fontFamily: fonts.bold,
-    fontSize: 30,
-    letterSpacing: -1.4,
-    marginTop: 10,
+    fontSize: 29,
+    lineHeight: 34,
+    letterSpacing: -1.5,
+    marginTop: 9,
   },
   accent: {
     fontFamily: fonts.serif,
     fontStyle: 'italic',
     fontWeight: '400',
-    fontSize: 33,
+    fontSize: 32,
+  },
+  heroCta: {
+    marginTop: 19,
+    alignSelf: 'flex-start',
   },
   monitorLink: {
     flexDirection: 'row',
@@ -265,27 +365,75 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 20,
     borderWidth: 1,
-    marginTop: 4,
+    marginTop: 13,
   },
-  monitorIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+  pulseBox: {
+    width: 43,
+    height: 43,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  pulseDotIndicator: {
+    position: 'absolute',
+    right: -2,
+    top: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  grow: {
+    flex: 1,
+    minWidth: 0,
   },
   monitorTitle: {
     fontFamily: fonts.bold,
-    fontSize: 14.5,
+    fontSize: 15,
+    letterSpacing: -0.4,
   },
   monitorSub: {
     fontFamily: fonts.medium,
     fontSize: 12,
     marginTop: 2,
   },
+  sectionHead: {
+    marginTop: 22,
+    marginBottom: 4,
+  },
+  paperTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+  },
+  slab: {
+    width: 43,
+    height: 43,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paperTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    letterSpacing: -0.4,
+    lineHeight: 21,
+  },
+  paperSub: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginTop: 3,
+    letterSpacing: -0.1,
+  },
   duo: {
     flexDirection: 'row',
     gap: 10,
+  },
+  shortcutBtn: {
+    flex: 1,
+    minHeight: 50,
   },
   methodGrid: {
     flexDirection: 'row',
@@ -296,17 +444,20 @@ const styles = StyleSheet.create({
   methodTile: {
     width: '48%',
     flexGrow: 1,
-    borderRadius: 18,
-    padding: 15,
-    gap: 4,
+    borderRadius: 20,
+    paddingVertical: 17,
+    paddingHorizontal: 14,
+    gap: 2,
   },
   methodTitle: {
     fontFamily: fonts.bold,
-    fontSize: 14.5,
-    marginTop: 6,
+    fontSize: 15,
+    marginTop: 17,
+    letterSpacing: -0.3,
   },
   methodSub: {
     fontFamily: fonts.medium,
     fontSize: 12,
+    marginTop: 2,
   },
 });
