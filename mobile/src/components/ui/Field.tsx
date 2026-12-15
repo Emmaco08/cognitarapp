@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Animated,
   Pressable,
   ScrollView,
   StyleProp,
@@ -11,8 +10,19 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
+import {
+  EASE_CSS,
+  EASE_JS,
+  sampleOffsets,
+  V11_DURATIONS,
+} from '../../motion/v11Motion';
 import { Icon } from './Icon';
 
 export interface FieldProps extends Omit<TextInputProps, 'style'> {
@@ -27,6 +37,9 @@ export interface FieldProps extends Omit<TextInputProps, 'style'> {
   containerStyle?: StyleProp<ViewStyle>;
   inputRef?: React.RefObject<TextInput>;
 }
+
+const SHAKE_OFFSETS = [0, 0.2, 0.4, 0.6, 0.8, 1] as const;
+const SHAKE_VALUES = [0, -4, 4, -2, 2, 0] as const;
 
 export const TextField: React.FC<FieldProps> = ({
   label,
@@ -46,18 +59,24 @@ export const TextField: React.FC<FieldProps> = ({
   const { colors, reduceMotion } = useTheme();
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
-  const shakeX = useRef(new Animated.Value(0)).current;
+  const shakeProgress = useSharedValue(1);
 
   useEffect(() => {
     if (!shakeNonce || reduceMotion) return;
-    Animated.sequence([
-      Animated.timing(shakeX, { toValue: -4, duration: 55, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: 4, duration: 60, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: -2, duration: 60, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: 2, duration: 60, useNativeDriver: true }),
-      Animated.timing(shakeX, { toValue: 0, duration: 65, useNativeDriver: true }),
-    ]).start();
-  }, [shakeNonce, reduceMotion, shakeX]);
+    shakeProgress.value = 0;
+    shakeProgress.value = withTiming(1, {
+      duration: V11_DURATIONS.fieldShake,
+      easing: EASE_JS,
+    });
+  }, [shakeNonce, reduceMotion, shakeProgress]);
+
+  const shakeAnimStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: sampleOffsets(shakeProgress.value, SHAKE_OFFSETS, SHAKE_VALUES),
+      },
+    ],
+  }));
 
   const radius = gateStyle ? components.field.loginRadius : components.field.radius;
   const borderWidth = invalid ? components.field.invalidBorder : components.field.border;
@@ -85,8 +104,8 @@ export const TextField: React.FC<FieldProps> = ({
             minHeight: multiline ? 104 : components.field.minHeight,
             alignItems: multiline ? 'flex-start' : 'center',
             paddingVertical: multiline ? 12 : 0,
-            transform: [{ translateX: shakeX }],
           },
+          shakeAnimStyle,
         ]}
       >
         {icon ? (
@@ -199,7 +218,24 @@ export const ToggleRow: React.FC<{
   borderTop?: boolean;
   testID?: string;
 }> = ({ title, subtitle, value, onChange, disabled = false, borderTop = false, testID }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const thumbX = useSharedValue(value ? 20 : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      thumbX.value = value ? 20 : 0;
+    } else {
+      thumbX.value = withTiming(value ? 20 : 0, {
+        duration: 300,
+        easing: EASE_CSS,
+      });
+    }
+  }, [value, reduceMotion, thumbX]);
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: thumbX.value }],
+  }));
+
   return (
     <Pressable
       onPress={() => !disabled && onChange(!value)}
@@ -223,13 +259,11 @@ export const ToggleRow: React.FC<{
           { backgroundColor: value ? colors.ink : colors.shade },
         ]}
       >
-        <View
+        <Animated.View
           style={[
             styles.switchThumb,
-            {
-              backgroundColor: colors.paper,
-              transform: [{ translateX: value ? 20 : 0 }],
-            },
+            { backgroundColor: colors.paper },
+            thumbStyle,
           ]}
         />
       </View>
@@ -243,7 +277,24 @@ export const CheckboxRow: React.FC<{
   onChange: (next: boolean) => void;
   testID?: string;
 }> = ({ label, checked, onChange, testID }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
+  const popVal = useSharedValue(1);
+
+  useEffect(() => {
+    if (checked && !reduceMotion) {
+      // Exact V11 `.briefFoot input:checked { animation: pop .32s var(--ease) }`
+      popVal.value = 0;
+      popVal.value = withTiming(1, { duration: 320, easing: EASE_CSS });
+    } else {
+      popVal.value = 1;
+    }
+  }, [checked, reduceMotion, popVal]);
+
+  const boxAnim = useAnimatedStyle(() => ({
+    opacity: 0.2 + 0.8 * popVal.value,
+    transform: [{ scale: 0.84 + 0.16 * popVal.value }],
+  }));
+
   return (
     <Pressable
       onPress={() => onChange(!checked)}
@@ -252,17 +303,18 @@ export const CheckboxRow: React.FC<{
       testID={testID}
       style={styles.checkRow}
     >
-      <View
+      <Animated.View
         style={[
           styles.checkBox,
           {
             backgroundColor: checked ? colors.ink : 'transparent',
             borderColor: checked ? colors.ink : colors.muted,
           },
+          boxAnim,
         ]}
       >
         {checked ? <Icon name="check" size={14} color={colors.paper} strokeWidth={2.5} /> : null}
-      </View>
+      </Animated.View>
       <Text style={[styles.checkLabel, { color: colors.ink }]}>{label}</Text>
     </Pressable>
   );

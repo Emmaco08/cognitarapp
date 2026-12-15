@@ -17,6 +17,7 @@ export default function TeacherRootLayout() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: colors.paper },
+        animation: 'none',
       }}
     />
   );

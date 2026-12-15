@@ -136,7 +136,7 @@ export function CopilotParticles({
     if (!small && !reduceMotion) {
       enterProgress.value = 0;
       enterProgress.value = withTiming(1, {
-        duration: 950,
+        duration: 1000,
         easing: Easing.bezier(0.2, 0.85, 0.23, 1),
       });
     } else {
@@ -154,11 +154,19 @@ export function CopilotParticles({
   }, [instanceId]);
 
   const shouldAnimate = isAppActive && !paused && !reduceMotion;
+  const frameAccumMs = useSharedValue(0);
 
   useFrameCallback((fi) => {
     'worklet';
-    const dt = fi.timeSincePreviousFrame ?? 16.67;
-    clockMs.value += dt > 64 ? 16.67 : dt;
+    const rawDt = fi.timeSincePreviousFrame ?? 16.67;
+    const dt = rawDt > 64 ? 16.67 : rawDt;
+    const nextAccum = frameAccumMs.value + dt;
+    if (nextAccum >= 28) {
+      clockMs.value += nextAccum;
+      frameAccumMs.value = 0;
+    } else {
+      frameAccumMs.value = nextAccum;
+    }
   }, shouldAnimate);
 
   const picture = useDerivedValue<SkPicture>(() => {

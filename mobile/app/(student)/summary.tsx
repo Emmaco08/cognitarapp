@@ -7,6 +7,8 @@ import { useAuthStore } from '../../src/stores/authStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import { Cell, Note, Panel, ScreenFrame, Subtitle, TitleBlock, TopBar } from '../../src/components/ui';
+import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
 export default function StudentSummaryScreen() {
   const router = useRouter();
@@ -37,39 +39,45 @@ export default function StudentSummaryScreen() {
       refreshing={isFetching}
       onRefresh={() => refetch()}
     >
-      <TitleBlock title="Term overview" subtitle={termLabel} />
+      <RiseView y={15} duration={450} curve="css">
+        <TitleBlock title="Term overview" subtitle={termLabel} />
+      </RiseView>
 
-      <Panel bordered style={styles.termCard}>
-        <Text style={[styles.small, { color: colors.muted }]}>Term average</Text>
-        <Text style={[styles.big, { color: colors.ink }]}>{avg}</Text>
-        <Text style={[styles.desc, { color: colors.muted }]}>
-          Based on {released.length} released paper{released.length === 1 ? '' : 's'}. Pending grades are excluded.
-        </Text>
-      </Panel>
+      <StaggerItem family="student" index={0}>
+        <Panel bordered style={styles.termCard}>
+          <Text style={[styles.small, { color: colors.muted }]}>Term average</Text>
+          <Text style={[styles.big, { color: colors.ink }]}>{avg}</Text>
+          <Text style={[styles.desc, { color: colors.muted }]}>
+            Based on {released.length} released paper{released.length === 1 ? '' : 's'}. Pending grades are excluded.
+          </Text>
+        </Panel>
+      </StaggerItem>
 
       <Subtitle title="By subject" />
       {released.length === 0 ? (
         <Note text="Released subject scores will appear here." />
       ) : (
         released.map((r, idx) => (
-          <Cell
-            key={r.attempt_id}
-            icon="doc"
-            title={r.exam_title}
-            subtitle={`${r.score ?? 0} of ${r.total_questions} correct`}
-            right={
-              <Text style={[styles.scoreVal, { color: colors.ink }]}>
-                {Math.round(r.percentage ?? 0)}%
-              </Text>
-            }
-            borderTop={idx > 0}
-            onPress={() =>
-              router.push({
-                pathname: '/(student)/score',
-                params: { attemptId: String(r.attempt_id) },
-              } as any)
-            }
-          />
+          <StaggerItem key={r.attempt_id} family="scroll" index={idx}>
+            <Cell
+              icon="doc"
+              title={r.exam_title}
+              subtitle={`${r.score ?? 0} of ${r.total_questions} correct`}
+              right={
+                <Text style={[styles.scoreVal, { color: colors.ink }]}>
+                  {Math.round(r.percentage ?? 0)}%
+                </Text>
+              }
+              borderTop={idx > 0}
+              onPress={() => {
+                setNextNavIntent('push');
+                router.push({
+                  pathname: '/(student)/score',
+                  params: { attemptId: String(r.attempt_id) },
+                } as any);
+              }}
+            />
+          </StaggerItem>
         ))
       )}
     </ScreenFrame>

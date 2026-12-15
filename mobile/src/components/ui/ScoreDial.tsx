@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../../theme/ThemeContext';
@@ -15,11 +15,10 @@ export interface ScoreDialProps {
 }
 
 /**
- * Exact 1-to-1 port of V11 `.performance` & `.dial` (v5.css lines 69-83):
- * Left 59%: 48-tick monochrome radial arc with centered large percentage + `Term average`.
- * Right 41%: Two stacked facts separated by `#ffffff24` border:
- *   1. `Released` / `3 of 4`
- *   2. `Highest score` / `95% ↗`
+ * Exact 1-to-1 port of V11 `.performance`, `.dial`, `@keyframes meter`, and `work.js` score count:
+ * - 61 ticks (`0..60`, `meter` 370ms delayed `12i` ms) on 270deg radial sweep.
+ * - Released average counts up from 0 over 950ms cubic ease-out: `round(target * (1 - (1 - t)^3))`.
+ * - Right 41%: Released (`X of Y`) and Highest score (`N% ↗`).
  */
 export const ScoreDial: React.FC<ScoreDialProps> = ({
   average,
@@ -29,30 +28,76 @@ export const ScoreDial: React.FC<ScoreDialProps> = ({
   onSummaryPress,
   onHighestPress,
 }) => {
-  const { isDark } = useTheme();
-  const pct = average !== null ? Math.max(0, Math.min(100, Math.round(average))) : 0;
-  const ticks = 48;
-  const filledTicks = Math.round((pct / 100) * ticks);
+  const { isDark, reduceMotion } = useTheme();
+  const targetPct = average !== null ? Math.max(0, Math.min(100, Math.round(average))) : 0;
+  const ticks = 61;
+  const filledTicks = Math.round((targetPct / 100) * ticks);
   const total = totalCount ?? releasedCount;
 
-  // Segmented arc from 135 deg to 405 deg (270 degree sweep)
-  const cx = 100;
-  const cy = 98;
-  const rInner = 68;
-  const rOuter = 84;
+  const [displayPct, setDisplayPct] = useState(reduceMotion ? targetPct : 0);
+  // Single sweep progress driving staggered 61-tick reveal (`0..1`, total span = 60*12 + 370 = 1090ms)
+  const [revealTickCount, setRevealTickCount] = useState(reduceMotion ? ticks : 0);
 
-  const segments = Array.from({ length: ticks }, (_, idx) => {
-    const angleDeg = 135 + (idx / (ticks - 1)) * 270;
-    const rad = (angleDeg * Math.PI) / 180;
-    const x1 = cx + rInner * Math.cos(rad);
-    const y1 = cy + rInner * Math.sin(rad);
-    const x2 = cx + rOuter * Math.cos(rad);
-    const y2 = cy + rOuter * Math.sin(rad);
-    return {
-      d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-      active: idx < filledTicks,
+  useEffect(() => {
+    if (average === null) {
+      setDisplayPct(0);
+      setRevealTickCount(ticks);
+      return;
+    }
+    if (reduceMotion) {
+      setDisplayPct(targetPct);
+      setRevealTickCount(ticks);
+      return;
+    }
+
+    // Exact work.js `animateScores()` cubic ease-out over 950ms + 12ms-staggered 61-tick sweep
+    const start = Date.now();
+    let rafId = 0;
+    let alive = true;
+    const step = () => {
+      if (!alive) return;
+      const elapsed = Date.now() - start;
+      const t = Math.min(1, elapsed / 950);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayPct(Math.round(targetPct * eased));
+
+      // Each tick i starts at 12*i ms and completes at 12*i + 370 ms
+      const lit = Math.min(ticks, Math.floor(elapsed / 12) + 1);
+      setRevealTickCount(lit);
+
+      if (elapsed < 1100) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        setDisplayPct(targetPct);
+        setRevealTickCount(ticks);
+      }
     };
-  });
+    rafId = requestAnimationFrame(step);
+    return () => {
+      alive = false;
+      cancelAnimationFrame(rafId);
+    };
+  }, [average, targetPct, reduceMotion, ticks]);
+
+  // 61-tick radial arc from 135 deg to 405 deg (270 degree sweep)
+  const segments = useMemo(() => {
+    const cx = 100;
+    const cy = 98;
+    const rInner = 68;
+    const rOuter = 84;
+    return Array.from({ length: ticks }, (_, idx) => {
+      const angleDeg = 135 + (idx / (ticks - 1)) * 270;
+      const rad = (angleDeg * Math.PI) / 180;
+      const x1 = cx + rInner * Math.cos(rad);
+      const y1 = cy + rInner * Math.sin(rad);
+      const x2 = cx + rOuter * Math.cos(rad);
+      const y2 = cy + rOuter * Math.sin(rad);
+      return {
+        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        active: idx < filledTicks,
+      };
+    });
+  }, [ticks, filledTicks]);
 
   const handleHighest = onHighestPress ?? onSummaryPress;
 
@@ -69,18 +114,29 @@ export const ScoreDial: React.FC<ScoreDialProps> = ({
     >
       <View style={styles.dialBox}>
         <Svg width="100%" height={172} viewBox="0 0 200 180">
-          {segments.map((seg, i) => (
-            <Path
-              key={i}
-              d={seg.d}
-              stroke={seg.active ? '#ffffff' : 'rgba(255,255,255,0.22)'}
-              strokeWidth={2.5}
-              strokeLinecap="round"
-            />
-          ))}
+          {segments.map((seg, i) => {
+            const revealed = i < revealTickCount;
+            const strokeColor = seg.active
+              ? revealed
+                ? '#ffffff'
+                : 'rgba(255,255,255,0.09)'
+              : revealed
+              ? 'rgba(255,255,255,0.22)'
+              : 'rgba(255,255,255,0.06)';
+            return (
+              <Path
+                key={i}
+                d={seg.d}
+                stroke={strokeColor}
+                strokeWidth={2.2}
+                strokeLinecap="round"
+                strokeDasharray={revealed ? undefined : '2 18'}
+              />
+            );
+          })}
         </Svg>
         <View style={styles.dialCenter}>
-          <Text style={styles.dialNum}>{average !== null ? `${pct}%` : 'N/A'}</Text>
+          <Text style={styles.dialNum}>{average !== null ? `${displayPct}%` : 'N/A'}</Text>
           <Text style={styles.dialLabel}>Term average</Text>
         </View>
       </View>

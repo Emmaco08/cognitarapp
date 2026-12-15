@@ -32,7 +32,12 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [override, setOverride] = useState<ThemeMode | null>(null);
-  const [reduceMotion, setReduceMotion] = useState<boolean>(false);
+  const [reduceMotion, setReduceMotion] = useState<boolean>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+    return false;
+  });
   const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState);
   const { width, height } = useWindowDimensions();
 

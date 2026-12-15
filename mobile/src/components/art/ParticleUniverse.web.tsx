@@ -20,6 +20,7 @@ export function ParticleUniverse({
   onOpeningReveal,
   onReplayDone,
   onSwipeChapter,
+  onCanvasReady,
 }: ParticleUniverseProps) {
   const { isDark, reduceMotion } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -78,6 +79,13 @@ export function ParticleUniverse({
       stateRef.current.restart();
     }
   }, [restartNonce]);
+
+  useEffect(() => {
+    onCanvasReady?.(canvasRef.current);
+    return () => {
+      onCanvasReady?.(null);
+    };
+  }, [onCanvasReady]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -178,7 +186,7 @@ export function ParticleUniverse({
       if (swipeStart && api.onSwipeChapter) {
         const dx = e.clientX - swipeStart.x;
         const dy = e.clientY - swipeStart.y;
-        if (Math.abs(dx) > 44 && Math.abs(dy) < Math.abs(dx) * 0.72) {
+        if (Math.abs(dx) > 44 && Math.abs(dy) < 70) {
           api.onSwipeChapter(dx < 0 ? 1 : -1);
         }
       }

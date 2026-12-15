@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import Svg, { Ellipse } from 'react-native-svg';
 import { fetchPortalControl } from '../../../src/api';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
 import {
+  AdminRippleOverlay,
   AdminStatePill,
   BottomSheet,
   Cell,
@@ -24,6 +24,8 @@ import {
   TourTarget,
 } from '../../../src/components/ui';
 import { TourReplayCard } from '../../../src/components/tour/AppTourOverlay';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
+import { StaggerItem } from '../../../src/motion/v11Motion';
 
 function getInitials(name: string): string {
   const parts = (name || 'A').trim().split(/\s+/).filter(Boolean);
@@ -47,6 +49,11 @@ export default function AdminProfileScreen() {
   const serverOnline = control?.portal_enabled !== false;
   const schoolName = school?.school_name || user?.school_name || 'School Portal';
 
+  const pushRoute = (path: string) => {
+    setNextNavIntent('push');
+    router.push(path as any);
+  };
+
   const adIcon = (name: string) => (
     <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
       <Icon name={name} size={17} color={colors.ink} />
@@ -58,177 +65,172 @@ export default function AdminProfileScreen() {
       hasBottomNav
       header={<PageHead title="Profile" />}
     >
-      {/* Dark .adIdentity banner with white 54dp avatar (admin.css lines 51-53) */}
-      <Pressable
-        onPress={() => router.push('/(admin)/edit-me' as any)}
-        accessibilityRole="button"
-        style={({ pressed }) => [
-          styles.adIdentity,
-          {
-            backgroundColor: isDark ? '#232323' : '#141414',
-            borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
-            borderWidth: isDark ? 1 : 0,
-            opacity: pressed ? 0.92 : 1,
-          },
-        ]}
-      >
-        <View style={styles.rippleDecor} pointerEvents="none">
-          <Svg width={200} height={160} viewBox="0 0 200 160">
-            {Array.from({ length: 8 }, (_, idx) => (
-              <Ellipse
-                key={idx}
-                cx={145}
-                cy={40}
-                rx={24 + idx * 14}
-                ry={18 + idx * 11}
-                fill="none"
-                stroke="rgba(255,255,255,0.11)"
-                strokeWidth={1}
-              />
-            ))}
-          </Svg>
-        </View>
-        <View style={styles.whiteAvatar}>
-          <Text style={styles.whiteAvatarText}>
-            {getInitials(user?.full_name || 'Admin')}
-          </Text>
-        </View>
-        <View style={styles.grow}>
-          <Text style={styles.idName} numberOfLines={1}>
-            {user?.full_name || 'Administrator'}
-          </Text>
-          <Text style={styles.idSub} numberOfLines={1}>
-            {`@${user?.username || 'admin'} · Administrator`}
-          </Text>
-        </View>
-        <Icon name="edit" size={18} color="#ffffff" />
-      </Pressable>
+      {/* Dark .adIdentity banner with white 54dp avatar + M061 adRipple + M063 index 0 */}
+      <StaggerItem family="admin" index={0}>
+        <Pressable
+          onPress={() => pushRoute('/(admin)/edit-me')}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.adIdentity,
+            {
+              backgroundColor: isDark ? '#232323' : '#141414',
+              borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
+              borderWidth: isDark ? 1 : 0,
+              opacity: pressed ? 0.92 : 1,
+            },
+          ]}
+        >
+          <AdminRippleOverlay />
+          <View style={styles.whiteAvatar}>
+            <Text style={styles.whiteAvatarText}>
+              {getInitials(user?.full_name || 'Admin')}
+            </Text>
+          </View>
+          <View style={styles.grow}>
+            <Text style={styles.idName} numberOfLines={1}>
+              {user?.full_name || 'Administrator'}
+            </Text>
+            <Text style={styles.idSub} numberOfLines={1}>
+              {`@${user?.username || 'admin'} · Administrator`}
+            </Text>
+          </View>
+          <Icon name="edit" size={18} color="#ffffff" />
+        </Pressable>
+      </StaggerItem>
 
       <TourReplayCard role="admin" originRoute="/(admin)/(tabs)/profile" />
 
       <Subtitle title="School management" style={styles.sectionHead} />
-      <Deck style={styles.adList}>
-        <TourTarget id="admin.profile.settings">
+      <StaggerItem family="admin" index={1}>
+        <Deck style={styles.adList}>
+          <TourTarget id="admin.profile.settings">
+            <Cell
+              left={adIcon('settings')}
+              title="School settings"
+              subtitle={schoolName}
+              compact
+              onPress={() => pushRoute('/(admin)/settings')}
+            />
+          </TourTarget>
           <Cell
-            left={adIcon('settings')}
-            title="School settings"
-            subtitle={schoolName}
+            left={adIcon('server')}
+            title="Manage access"
             compact
-            onPress={() => router.push('/(admin)/settings' as any)}
+            right={<AdminStatePill active={serverOnline} label={serverOnline ? 'Online' : 'Paused'} />}
+            borderTop
+            onPress={() => pushRoute('/(admin)/cloud')}
           />
-        </TourTarget>
-        <Cell
-          left={adIcon('server')}
-          title="Manage access"
-          compact
-          right={<AdminStatePill active={serverOnline} label={serverOnline ? 'Online' : 'Paused'} />}
-          borderTop
-          onPress={() => router.push('/(admin)/cloud' as any)}
-        />
-        <Cell
-          left={adIcon('grad')}
-          title="Common Entrance"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/entrance' as any)}
-        />
-        <Cell
-          left={adIcon('activity')}
-          title="Live support"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/live' as any)}
-        />
-        <Cell
-          left={adIcon('clock')}
-          title="Exam attempts"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/reports' as any)}
-        />
-      </Deck>
+          <Cell
+            left={adIcon('grad')}
+            title="Common Entrance"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/entrance')}
+          />
+          <Cell
+            left={adIcon('activity')}
+            title="Live support"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/live')}
+          />
+          <Cell
+            left={adIcon('clock')}
+            title="Exam attempts"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/reports')}
+          />
+        </Deck>
+      </StaggerItem>
 
       <Subtitle title="Insights" style={styles.sectionHead} />
-      <Deck style={styles.adList}>
-        <Cell
-          left={adIcon('trophy')}
-          title="Results & grades"
-          compact
-          onPress={() => router.push('/(admin)/reports' as any)}
-        />
-        <Cell
-          left={adIcon('chart')}
-          title="School analytics"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/analytics' as any)}
-        />
-        <Cell
-          left={adIcon('trend')}
-          title="Usage insights"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/usage' as any)}
-        />
-        <Cell
-          left={adIcon('shield')}
-          title="Warning logs"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/warnings' as any)}
-        />
-        <Cell
-          left={adIcon('book')}
-          title="Audit log"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/logs' as any)}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={2}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={adIcon('trophy')}
+            title="Results & grades"
+            compact
+            onPress={() => pushRoute('/(admin)/reports')}
+          />
+          <Cell
+            left={adIcon('chart')}
+            title="School analytics"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/analytics')}
+          />
+          <Cell
+            left={adIcon('trend')}
+            title="Usage insights"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/usage')}
+          />
+          <Cell
+            left={adIcon('shield')}
+            title="Warning logs"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/warnings')}
+          />
+          <Cell
+            left={adIcon('book')}
+            title="Audit log"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/logs')}
+          />
+        </Deck>
+      </StaggerItem>
 
       <Subtitle title="Account" style={styles.sectionHead} />
-      <Deck style={styles.adList}>
-        <Cell
-          left={adIcon('key')}
-          title="Licence & payments"
-          compact
-          onPress={() => router.push('/(admin)/cloud' as any)}
-        />
-        <Cell
-          left={adIcon('server')}
-          title="Cloud backups"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/cloud' as any)}
-        />
-        <Cell
-          left={adIcon('lock')}
-          title="Password"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/password' as any)}
-        />
-        <Cell
-          left={adIcon('sparkle')}
-          title="Copilot preferences"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/copilot-memory' as any)}
-        />
-        <Cell
-          left={adIcon('wifi')}
-          title="Connection & updates"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/system' as any)}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={3}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={adIcon('key')}
+            title="Licence & payments"
+            compact
+            onPress={() => pushRoute('/(admin)/cloud')}
+          />
+          <Cell
+            left={adIcon('server')}
+            title="Cloud backups"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/cloud')}
+          />
+          <Cell
+            left={adIcon('lock')}
+            title="Password"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/password')}
+          />
+          <Cell
+            left={adIcon('sparkle')}
+            title="Copilot preferences"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/copilot-memory')}
+          />
+          <Cell
+            left={adIcon('wifi')}
+            title="Connection & updates"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/system')}
+          />
+        </Deck>
+      </StaggerItem>
 
-      <ToggleRow
-        title="Dark appearance"
-        value={isDark}
-        onChange={() => toggleTheme()}
-      />
+      <StaggerItem family="scroll" index={0}>
+        <ToggleRow
+          title="Dark appearance"
+          value={isDark}
+          onChange={() => toggleTheme()}
+        />
+      </StaggerItem>
 
       <Gap size={16} />
       <SecondaryButton title="Sign out" icon="logout" onPress={() => setLogoutOpen(true)} />
@@ -237,6 +239,7 @@ export default function AdminProfileScreen() {
         visible={logoutOpen}
         title="Sign out?"
         medallionIcon="logout"
+        adminSeal
         onClose={() => setLogoutOpen(false)}
       >
         <Note plain text={`You can sign back in to ${schoolName} with your school account.`} />
@@ -246,6 +249,7 @@ export default function AdminProfileScreen() {
           onPress={async () => {
             setLogoutOpen(false);
             await signOut();
+            setNextNavIntent('tab');
             router.replace('/(auth)/login');
           }}
         />

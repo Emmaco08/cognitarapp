@@ -9,6 +9,7 @@ export default function AuthLayout() {
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: colors.paper },
+        animation: 'none',
       }}
     />
   );

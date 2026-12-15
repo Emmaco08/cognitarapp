@@ -18,6 +18,7 @@ import {
   ToggleRow,
   TopBar,
 } from '../../src/components/ui';
+import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
 
 export default function AdminSchoolSettingsScreen() {
   const school = useAuthStore((s) => s.school);
@@ -103,10 +104,12 @@ export default function AdminSchoolSettingsScreen() {
       }
       keyboardAware
     >
-      <TitleBlock
-        title="School identity & policies"
-        subtitle="Changes sync automatically with your school cloud and desktop portal."
-      />
+      <RiseView>
+        <TitleBlock
+          title="School identity & policies"
+          subtitle="Changes sync automatically with your school cloud and desktop portal."
+        />
+      </RiseView>
 
       <TextField label="School name" value={schoolName} onChangeText={setSchoolName} />
       <TextField label="School motto" value={motto} onChangeText={setMotto} placeholder="Optional motto" />
@@ -119,21 +122,23 @@ export default function AdminSchoolSettingsScreen() {
       />
 
       <Subtitle title="Registration & grading policies" />
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
-        <ToggleRow
-          title="Student self-registration"
-          subtitle="Allow students to request accounts from the sign-in screen"
-          value={selfReg}
-          onChange={setSelfReg}
-        />
-        <ToggleRow
-          title="Teachers can release results"
-          subtitle="Allow teachers to release scores for their own papers"
-          value={teachersRelease}
-          onChange={setTeachersRelease}
-          borderTop
-        />
-      </Panel>
+      <StaggerItem family="admin" index={0}>
+        <Panel bordered style={{ paddingHorizontal: 14 }}>
+          <ToggleRow
+            title="Student self-registration"
+            subtitle="Allow students to request accounts from the sign-in screen"
+            value={selfReg}
+            onChange={setSelfReg}
+          />
+          <ToggleRow
+            title="Teachers can release results"
+            subtitle="Allow teachers to release scores for their own papers"
+            value={teachersRelease}
+            onChange={setTeachersRelease}
+            borderTop
+          />
+        </Panel>
+      </StaggerItem>
 
       <SelectField
         label="Teacher student registration policy"
@@ -156,7 +161,9 @@ export default function AdminSchoolSettingsScreen() {
         <Note text="Seed or add subjects for your school curriculum." />
       ) : (
         subjects.slice(0, 12).map((sub, idx) => (
-          <Cell key={sub.id} icon="book" title={sub.name} borderTop={idx > 0} />
+          <StaggerItem key={sub.id} family="scroll" index={idx}>
+            <Cell icon="book" title={sub.name} borderTop={idx > 0} />
+          </StaggerItem>
         ))
       )}
     </ScreenFrame>

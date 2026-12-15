@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
   PanResponder,
   Platform,
@@ -11,16 +12,25 @@ import {
   View,
 } from 'react-native';
 import Animated, {
-  Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
-import { components, fonts, motionMs } from '../../theme/tokens';
+import { components, fonts } from '../../theme/tokens';
+import {
+  EASE_BROWSER,
+  EASE_CSS,
+  EASE_IN,
+  EASE_JS,
+  EASE_SHEET_EXIT,
+  SealView,
+  StaggerItem,
+  V11_DURATIONS,
+} from '../../motion/v11Motion';
 import { CircleButton, Medallion } from './Button';
 
 export interface BottomSheetProps {
@@ -28,90 +38,168 @@ export interface BottomSheetProps {
   title: string;
   onClose: () => void;
   medallionIcon?: string;
+  /** Admin confirmation sheets use `.adSeal` (`adPop` 560ms CSS) instead of generic medallion */
+  adminSeal?: boolean;
   dismissible?: boolean;
+  /** Optional custom dimmer fade duration (210ms for Formula layer, 200ms default) */
+  dimmerInMs?: number;
   children: React.ReactNode;
 }
 
+/**
+ * Exact V11 Bottom Sheet (appmotion.md lines 78-84, v5.css @keyframes present):
+ * - Dimmer: 200ms ease fade to rgba(0,0,0,0.40) (+ 7px blur on web); 215ms ease-in on close.
+ * - Panel: 550ms CSS `present`: 0% y=75% of panelHeight, scale=.84, op=.4 -> 70% y=-5, scale=1.003, op=1 -> 100% identity.
+ * - Direct sheet children (up to 12, incl. medallion/header): y 18 -> 0, op 0 -> 1 over 450ms JS, delay 75 + 36i.
+ * - Non-button header drag only: downward only, dismiss past 75px in 210ms Sheet exit to y 105%; else snap back in 220ms JS.
+ */
 export const BottomSheet: React.FC<BottomSheetProps> = ({
   visible,
   title,
   onClose,
   medallionIcon,
+  adminSeal = false,
   dismissible = true,
+  dimmerInMs = V11_DURATIONS.sheetDimmerIn,
   children,
 }) => {
   const { colors, edge, height, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const translateY = useSharedValue(280);
-  const scale = useSharedValue(0.92);
+  const [panelHeight, setPanelHeight] = useState(420);
+  const panelHeightRef = useRef(420);
+  const closingRef = useRef(false);
+  const openNonceRef = useRef(0);
+  const [openNonce, setOpenNonce] = useState(0);
+
+  const translateY = useSharedValue(315);
+  const scale = useSharedValue(0.84);
+  const panelOpacity = useSharedValue(0.4);
   const backdropOpacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
+      closingRef.current = false;
+      openNonceRef.current += 1;
+      setOpenNonce(openNonceRef.current);
+
       if (reduceMotion) {
         translateY.value = 0;
         scale.value = 1;
+        panelOpacity.value = 1;
         backdropOpacity.value = 1;
       } else {
-        translateY.value = 220;
-        scale.value = 0.92;
+        const startY = Math.round(panelHeightRef.current * 0.75);
+        // 550ms CSS `present`: 0% -> 70% (385ms) -> 100% (165ms), CSS eases each segment with EASE_CSS
+        const d1 = Math.round(V11_DURATIONS.sheetPresent * 0.7);
+        const d2 = V11_DURATIONS.sheetPresent - d1;
+
+        translateY.value = startY;
+        scale.value = 0.84;
+        panelOpacity.value = 0.4;
         backdropOpacity.value = 0;
-        backdropOpacity.value = withTiming(1, { duration: 210 });
-        translateY.value = withTiming(0, {
-          duration: 460,
-          easing: Easing.bezier(0.2, 0.85, 0.23, 1),
+
+        backdropOpacity.value = withTiming(1, {
+          duration: dimmerInMs,
+          easing: EASE_BROWSER,
         });
-        scale.value = withTiming(1, {
-          duration: 460,
-          easing: Easing.bezier(0.2, 0.85, 0.23, 1),
-        });
+        translateY.value = withSequence(
+          withTiming(-5, { duration: d1, easing: EASE_CSS }),
+          withTiming(0, { duration: d2, easing: EASE_CSS })
+        );
+        scale.value = withSequence(
+          withTiming(1.003, { duration: d1, easing: EASE_CSS }),
+          withTiming(1, { duration: d2, easing: EASE_CSS })
+        );
+        panelOpacity.value = withTiming(1, { duration: d1, easing: EASE_CSS });
       }
     }
-  }, [visible, reduceMotion, translateY, scale, backdropOpacity]);
+  }, [
+    visible,
+    reduceMotion,
+    dimmerInMs,
+    translateY,
+    scale,
+    panelOpacity,
+    backdropOpacity,
+  ]);
 
   const animateClose = () => {
-    if (!dismissible) return;
+    if (!dismissible || closingRef.current) return;
+    closingRef.current = true;
     if (reduceMotion) {
       onClose();
       return;
     }
-    backdropOpacity.value = withTiming(0, { duration: motionMs.sheetDismiss });
+    const targetY = Math.round(Math.max(panelHeightRef.current, 260) * 1.05);
+    backdropOpacity.value = withTiming(0, {
+      duration: V11_DURATIONS.sheetDimmerOut,
+      easing: EASE_IN,
+    });
     translateY.value = withTiming(
-      340,
-      { duration: motionMs.sheetDismiss, easing: Easing.in(Easing.cubic) },
+      targetY,
+      { duration: V11_DURATIONS.sheetDismiss, easing: EASE_SHEET_EXIT },
       (finished) => {
         if (finished) runOnJS(onClose)();
       }
     );
   };
 
+  const animateCloseRef = useRef(animateClose);
+  animateCloseRef.current = animateClose;
+
+  // Non-button header drag only: no negative motion, release > 75px dismisses, else 220ms JS snap back
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => dismissible,
+      onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, g) =>
         dismissible && g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderMove: (_, g) => {
-        if (g.dy > 0) translateY.value = g.dy;
+        if (g.dy >= 0) {
+          translateY.value = g.dy;
+        } else {
+          translateY.value = 0;
+        }
       },
       onPanResponderRelease: (_, g) => {
-        if (g.dy > 90 || g.vy > 0.8) {
-          animateClose();
+        if (g.dy > V11_DURATIONS.sheetDragThreshold) {
+          animateCloseRef.current();
         } else {
-          translateY.value = withSpring(0, { damping: 20, stiffness: 260 });
+          translateY.value = withTiming(0, {
+            duration: V11_DURATIONS.sheetSnapBack,
+            easing: EASE_JS,
+          });
         }
+      },
+      onPanResponderTerminate: () => {
+        translateY.value = withTiming(0, {
+          duration: V11_DURATIONS.sheetSnapBack,
+          easing: EASE_JS,
+        });
       },
     })
   ).current;
+
+  const handlePanelLayout = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    if (h > 40) {
+      panelHeightRef.current = h;
+      setPanelHeight(h);
+    }
+  };
 
   const backdropAnim = useAnimatedStyle(() => ({
     opacity: backdropOpacity.value,
   }));
 
   const sheetAnim = useAnimatedStyle(() => ({
+    opacity: panelOpacity.value,
     transform: [{ translateY: translateY.value }, { scale: scale.value }],
   }));
 
   if (!visible) return null;
+
+  const childArray = React.Children.toArray(children);
+  const headOffset = medallionIcon ? 2 : 1;
 
   return (
     <Modal
@@ -126,12 +214,22 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <Animated.View
-          style={[styles.backdrop, { backgroundColor: colors.scrim }, backdropAnim]}
+          style={[
+            styles.backdrop,
+            {
+              backgroundColor: 'rgba(0, 0, 0, 0.40)',
+              ...(Platform.OS === 'web'
+                ? ({ backdropFilter: 'blur(7px)', WebkitBackdropFilter: 'blur(7px)' } as any)
+                : {}),
+            },
+            backdropAnim,
+          ]}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={animateClose} />
         </Animated.View>
 
         <Animated.View
+          onLayout={handlePanelLayout}
           style={[
             styles.sheet,
             {
@@ -146,32 +244,46 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           <View {...panResponder.panHandlers} style={styles.dragArea}>
             <View style={[styles.grabber, { backgroundColor: colors.shade }]} />
             {medallionIcon ? (
-              <View style={styles.medallionRow}>
-                <Medallion icon={medallionIcon} />
-                {dismissible ? (
+              <StaggerItem family="sheet" index={0} triggerKey={openNonce}>
+                <View style={styles.medallionRow}>
+                  {adminSeal ? (
+                    <SealView variant="adPop" duration={560} triggerKey={openNonce}>
+                      <Medallion icon={medallionIcon} />
+                    </SealView>
+                  ) : (
+                    <Medallion icon={medallionIcon} />
+                  )}
+                  {dismissible ? (
+                    <CircleButton
+                      icon="x"
+                      size={36}
+                      iconSize={18}
+                      accessibilityLabel="Close"
+                      onPress={animateClose}
+                      style={styles.medallionClose}
+                    />
+                  ) : null}
+                </View>
+              </StaggerItem>
+            ) : null}
+            <StaggerItem
+              family="sheet"
+              index={medallionIcon ? 1 : 0}
+              triggerKey={openNonce}
+            >
+              <View style={styles.headRow}>
+                <Text style={[styles.sheetTitle, { color: colors.ink }]}>{title}</Text>
+                {dismissible && !medallionIcon ? (
                   <CircleButton
                     icon="x"
                     size={36}
                     iconSize={18}
                     accessibilityLabel="Close"
                     onPress={animateClose}
-                    style={styles.medallionClose}
                   />
                 ) : null}
               </View>
-            ) : null}
-            <View style={styles.headRow}>
-              <Text style={[styles.sheetTitle, { color: colors.ink }]}>{title}</Text>
-              {dismissible && !medallionIcon ? (
-                <CircleButton
-                  icon="x"
-                  size={36}
-                  iconSize={18}
-                  accessibilityLabel="Close"
-                  onPress={animateClose}
-                />
-              ) : null}
-            </View>
+            </StaggerItem>
           </View>
 
           <ScrollView
@@ -179,7 +291,16 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {children}
+            {childArray.map((child, idx) => (
+              <StaggerItem
+                key={idx}
+                family="sheet"
+                index={headOffset + idx}
+                triggerKey={openNonce}
+              >
+                {child}
+              </StaggerItem>
+            ))}
           </ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>

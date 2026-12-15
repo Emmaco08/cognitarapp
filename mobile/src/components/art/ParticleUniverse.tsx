@@ -35,6 +35,7 @@ export interface ParticleUniverseProps {
   onOpeningReveal?: () => void;
   onReplayDone?: () => void;
   onSwipeChapter?: (delta: -1 | 1) => void;
+  onCanvasReady?: (canvas: unknown) => void;
 }
 
 interface NativeSceneState {
@@ -52,7 +53,7 @@ interface NativeSceneState {
   replayEnded: boolean;
 }
 
-const NATIVE_PARTICLE_COUNT = 2800;
+const NATIVE_PARTICLE_COUNT = 4200;
 let nextInstanceId = 1;
 
 function getCache(): Record<number, NativeSceneState> {
@@ -200,11 +201,21 @@ export function ParticleUniverse({
   }, []);
 
   const shouldAnimate = isAppActive && !paused && !reduceMotion;
+  const frameAccumMs = useSharedValue(0);
 
   useFrameCallback((frameInfo) => {
     'worklet';
-    const dt = frameInfo.timeSincePreviousFrame ?? 16.67;
-    clockMs.value += dt > 64 ? 16.67 : dt;
+    const rawDt = frameInfo.timeSincePreviousFrame ?? 16.67;
+    const dt = rawDt > 64 ? 16.67 : rawDt;
+    const nextAccum = frameAccumMs.value + dt;
+    const idleInterval =
+      modeSV.value === 0 && clockMs.value - tappedMs.value > 1600 ? 30 : 15;
+    if (nextAccum >= idleInterval) {
+      clockMs.value += nextAccum;
+      frameAccumMs.value = 0;
+    } else {
+      frameAccumMs.value = nextAccum;
+    }
   }, shouldAnimate);
 
   const picture = useDerivedValue<SkPicture>(() => {
@@ -559,14 +570,10 @@ export function ParticleUniverse({
             drawY = center + y * unit * depth;
           }
 
-          if (isNode) {
-            canvas.drawRect(
-              Skia.XYWHRect(drawX - size * 0.5, drawY - size * 0.5, size, size),
-              paints[bucket]
-            );
-          } else {
-            canvas.drawCircle(drawX, drawY, size * 0.55, paints[bucket]);
-          }
+          canvas.drawRect(
+            Skia.XYWHRect(drawX - size * 0.5, drawY - size * 0.5, size, size),
+            paints[bucket]
+          );
         }
       },
       { width, height }
@@ -604,10 +611,7 @@ export function ParticleUniverse({
         'worklet';
         txSV.value = 0;
         tySV.value = 0;
-        if (
-          Math.abs(e.translationX) > 44 &&
-          Math.abs(e.translationY) < Math.abs(e.translationX) * 0.72
-        ) {
+        if (Math.abs(e.translationX) > 44 && Math.abs(e.translationY) < 70) {
           runOnJS(notifySwipe)(e.translationX < 0 ? 1 : -1);
         }
       })

@@ -12,8 +12,8 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withRepeat,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -38,6 +38,17 @@ import {
 } from '../../src/components/ui';
 import { InlineMathText } from '../../src/components/exam/InlineMathText';
 import { CalculatorSheet } from '../../src/components/exam/CalculatorSheet';
+import {
+  EASE_BROWSER,
+  EASE_CSS,
+  EASE_JS,
+  RiseView,
+  sampleOffsets,
+  SealView,
+  StaggerItem,
+  V11_DURATIONS,
+} from '../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
 const SAMPLE_TOUR_QUESTIONS: ExamQuestion[] = [
   {
@@ -98,7 +109,10 @@ export function formatExamClock(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-/** Exact V11 stopwatch SVG with animated ticking needle (student.css lines 44-49) */
+/**
+ * Exact V11 stopwatch SVG with M034 sweepTime (`60s steps(60)` normal, `6s` urgent sweep)
+ * and extra-time scale bump (`1.14 -> 1`, `540ms JS`).
+ */
 function TickingWatch({
   seconds,
   urgent,
@@ -112,39 +126,149 @@ function TickingWatch({
   paper: string;
   reduceMotion: boolean;
 }) {
-  const angle = reduceMotion ? 0 : ((60 - (seconds % 60)) % 60) * 6;
+  const prevSecondsRef = useRef(seconds);
+  const bumpScale = useSharedValue(1);
+  const fastSweep = useSharedValue(0);
+
+  useEffect(() => {
+    if (seconds > prevSecondsRef.current + 2 && !reduceMotion) {
+      bumpScale.value = 1.14;
+      bumpScale.value = withTiming(1, { duration: 540, easing: EASE_JS });
+    }
+    prevSecondsRef.current = seconds;
+  }, [seconds, reduceMotion, bumpScale]);
+
+  useEffect(() => {
+    if (reduceMotion || !urgent) {
+      fastSweep.value = 0;
+      return;
+    }
+    fastSweep.value = 0;
+    fastSweep.value = withRepeat(
+      withTiming(360, { duration: 6000, easing: Easing.linear }),
+      -1,
+      false
+    );
+  }, [urgent, reduceMotion, fastSweep]);
+
+  const bumpAnim = useAnimatedStyle(() => ({
+    transform: [{ scale: bumpScale.value }],
+  }));
+
+  const urgentNeedleStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${fastSweep.value}deg` }],
+  }));
+
+  const stepAngle = reduceMotion ? 0 : ((60 - (seconds % 60)) % 60) * 6;
   const fg = urgent ? paper : ink;
+
   return (
-    <View
+    <Animated.View
       style={[
         styles.watchWrap,
-        urgent ? { backgroundColor: ink, borderRadius: 15, paddingVertical: 8, paddingHorizontal: 11 } : null,
+        urgent
+          ? { backgroundColor: ink, borderRadius: 15, paddingVertical: 8, paddingHorizontal: 11 }
+          : null,
+        bumpAnim,
       ]}
       accessibilityLabel="Time remaining"
     >
-      <Svg width={20} height={22} viewBox="0 0 24 26" fill="none">
-        <Circle cx={12} cy={15} r={9} stroke={fg} strokeWidth={1.8} />
-        <Path
-          d="M9 2h6M12 2v3M19 8l2-2"
-          stroke={fg}
-          strokeWidth={1.8}
-          strokeLinecap="round"
-        />
-        <Path
-          d="M12 15V9"
-          stroke={fg}
-          strokeWidth={1.8}
-          strokeLinecap="round"
-          rotation={angle}
-          origin="12, 15"
-        />
-      </Svg>
+      <View style={{ width: 20, height: 22, position: 'relative' }}>
+        <Svg width={20} height={22} viewBox="0 0 24 26" fill="none">
+          <Circle cx={12} cy={15} r={9} stroke={fg} strokeWidth={1.8} />
+          <Path
+            d="M9 2h6M12 2v3M19 8l2-2"
+            stroke={fg}
+            strokeWidth={1.8}
+            strokeLinecap="round"
+          />
+          {!urgent ? (
+            <Path
+              d="M12 15V9"
+              stroke={fg}
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              rotation={stepAngle}
+              origin="12, 15"
+            />
+          ) : null}
+        </Svg>
+        {urgent ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              {
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: 20,
+                height: 22,
+                alignItems: 'center',
+                justifyContent: 'center',
+              },
+              urgentNeedleStyle,
+            ]}
+          >
+            <Svg width={20} height={22} viewBox="0 0 24 26" fill="none">
+              <Path d="M12 15V9" stroke={fg} strokeWidth={1.8} strokeLinecap="round" />
+            </Svg>
+          </Animated.View>
+        ) : null}
+      </View>
       <Text style={[styles.watchText, { color: fg }]}>{formatExamClock(seconds)}</Text>
-    </View>
+    </Animated.View>
   );
 }
 
-/** Exact V11 concentric breathing pause artwork (student.css lines 133-135) */
+/** Single ring for exact V11 M037 14-ring `breatheHold` (`3000ms` alternate, `-150i ms`, op `.11->.6`, sc `.64->1`) */
+function PauseRing({
+  index,
+  ink,
+  clock,
+  reduced,
+}: {
+  index: number;
+  ink: string;
+  clock: Animated.SharedValue<number>;
+  reduced: boolean;
+}) {
+  // 14 rings, 3000ms alternate (6000ms full cycle), negative delay -150i ms
+  const offsetCycles = (index * 150) / 6000;
+  const rotDeg = index * 12.8;
+  const ringAnim = useAnimatedStyle(() => {
+    if (reduced) {
+      return {
+        opacity: 0.35,
+        transform: [{ rotate: `${rotDeg}deg` }, { scale: 0.82 }],
+      };
+    }
+    const phase = (clock.value + offsetCycles) % 1;
+    const wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+    return {
+      opacity: 0.11 + 0.49 * wave,
+      transform: [{ rotate: `${rotDeg}deg` }, { scale: 0.64 + 0.36 * wave }],
+    };
+  });
+
+  const inset = index * 4.2;
+  return (
+    <Animated.View
+      style={[
+        styles.pauseRing,
+        {
+          top: inset,
+          left: inset,
+          right: inset,
+          bottom: inset,
+          borderColor: ink,
+        },
+        ringAnim,
+      ]}
+    />
+  );
+}
+
+/** Exact V11 14-ring concentric breathing pause artwork + M038 860ms CSS SealView */
 function BreathingPauseArt({
   ink,
   paper,
@@ -154,47 +278,283 @@ function BreathingPauseArt({
   paper: string;
   reduceMotion: boolean;
 }) {
-  const pulse = useSharedValue(0);
+  const clock = useSharedValue(0);
 
   useEffect(() => {
     if (reduceMotion) {
-      pulse.value = 0.5;
+      clock.value = 0;
       return;
     }
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 2800, easing: Easing.inOut(Easing.sin) })
-      ),
+    clock.value = 0;
+    clock.value = withRepeat(
+      withTiming(1, { duration: 6000, easing: Easing.linear }),
       -1,
       false
     );
-  }, [reduceMotion, pulse]);
-
-  const ringAnim = useAnimatedStyle(() => ({
-    transform: [{ scale: 0.72 + pulse.value * 0.28 }],
-    opacity: 0.16 + pulse.value * 0.36,
-  }));
+  }, [reduceMotion, clock]);
 
   return (
     <View style={styles.pauseArtBox}>
-      {[0, 1, 2, 3, 4, 5].map((j) => (
-        <Animated.View
-          key={j}
-          style={[
-            styles.pauseRing,
-            {
-              borderColor: ink,
-              transform: [{ rotate: `${j * 23}deg` }],
-            },
-            ringAnim,
-          ]}
-        />
+      {Array.from({ length: 14 }, (_, j) => (
+        <PauseRing key={j} index={j} ink={ink} clock={clock} reduced={reduceMotion} />
       ))}
-      <View style={[styles.pauseSeal, { backgroundColor: ink }]}>
-        <Icon name="pause" size={34} color={paper} />
-      </View>
+      <SealView variant="seal" duration={860}>
+        <View style={[styles.pauseSeal, { backgroundColor: ink }]}>
+          <Icon name="pause" size={34} color={paper} />
+        </View>
+      </SealView>
     </View>
+  );
+}
+
+/** Waiting dot pulse (`beat` 1500ms ease) */
+function WaitingPulseDot({ ink, reduced }: { ink: string; reduced: boolean }) {
+  const prog = useSharedValue(0);
+
+  useEffect(() => {
+    if (reduced) {
+      prog.value = 0;
+      return;
+    }
+    prog.value = 0;
+    prog.value = withRepeat(
+      withTiming(1, { duration: 1500, easing: EASE_BROWSER }),
+      -1,
+      false
+    );
+  }, [reduced, prog]);
+
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: reduced ? 0 : 1 - prog.value,
+    transform: [{ scale: reduced ? 1 : 0.82 + 1.18 * prog.value }],
+  }));
+
+  return (
+    <View style={{ width: 14, height: 14, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            width: 14,
+            height: 14,
+            borderRadius: 7,
+            borderWidth: 1.5,
+            borderColor: ink,
+          },
+          haloStyle,
+        ]}
+      />
+      <View style={[styles.waitingDot, { backgroundColor: ink }]} />
+    </View>
+  );
+}
+
+/**
+ * Directional horizontal question shift (`±20px, op 0 -> rest`, `340ms EASE_JS`, staggered `35i ms`).
+ * Inactive on initial mount (`shiftNonce === 0`).
+ */
+function ShiftItem({
+  index,
+  shiftNonce,
+  dir,
+  children,
+}: {
+  index: number;
+  shiftNonce: number;
+  dir: 1 | -1;
+  children: React.ReactNode;
+}) {
+  const { reduceMotion } = useTheme();
+  const prog = useSharedValue(1);
+  const startX = useSharedValue(0);
+
+  useEffect(() => {
+    if (shiftNonce === 0 || reduceMotion) {
+      prog.value = 1;
+      startX.value = 0;
+      return;
+    }
+    startX.value = dir * 20;
+    prog.value = 0;
+    const delay = index * V11_DURATIONS.questionShiftStep;
+    const anim = withTiming(1, {
+      duration: V11_DURATIONS.questionShift,
+      easing: EASE_JS,
+    });
+    prog.value = delay > 0 ? withDelay(delay, anim) : anim;
+  }, [shiftNonce, dir, index, reduceMotion, prog, startX]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: prog.value,
+    transform: [{ translateX: (1 - prog.value) * startX.value }],
+  }));
+
+  return <Animated.View style={animStyle}>{children}</Animated.View>;
+}
+
+/** Answer option tile with V11 tile bump (`0.97 -> 1`, 240ms JS) & M035 badge pop (`0.84 -> 1, op 0.2 -> 1`, 290ms CSS) */
+function SitOptionTile({
+  optKey,
+  text,
+  selected,
+  onPress,
+}: {
+  optKey: string;
+  text: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const { colors, reduceMotion } = useTheme();
+  const tileScale = useSharedValue(1);
+  const badgeProg = useSharedValue(1);
+  const prevSelectedRef = useRef(selected);
+
+  useEffect(() => {
+    if (selected && !prevSelectedRef.current && !reduceMotion) {
+      tileScale.value = 0.97;
+      tileScale.value = withTiming(1, { duration: 240, easing: EASE_JS });
+      badgeProg.value = 0;
+      badgeProg.value = withTiming(1, { duration: 290, easing: EASE_CSS });
+    }
+    prevSelectedRef.current = selected;
+  }, [selected, reduceMotion, tileScale, badgeProg]);
+
+  const tileAnim = useAnimatedStyle(() => ({
+    transform: [{ scale: tileScale.value }],
+  }));
+
+  const badgeAnim = useAnimatedStyle(() => ({
+    opacity: 0.2 + 0.8 * badgeProg.value,
+    transform: [{ scale: 0.84 + 0.16 * badgeProg.value }],
+  }));
+
+  return (
+    <Animated.View style={tileAnim}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        testID={`option-${optKey}`}
+        style={[
+          styles.optionTile,
+          {
+            backgroundColor: selected ? colors.ink : colors.paper,
+            borderColor: selected ? colors.ink : colors.rule,
+          },
+        ]}
+      >
+        <Animated.View
+          style={[
+            styles.optionBadge,
+            { backgroundColor: selected ? colors.paper : colors.wash },
+            badgeAnim,
+          ]}
+        >
+          <Text style={[styles.optionLetter, { color: colors.ink }]}>{optKey}</Text>
+        </Animated.View>
+        <View style={{ flex: 1 }}>
+          <InlineMathText
+            text={text}
+            style={[
+              styles.optionText,
+              {
+                color: selected ? colors.paper : colors.ink,
+                fontFamily: selected ? fonts.semibold : fonts.medium,
+              },
+            ]}
+          />
+        </View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+/** JAMB subject chip with horizontal FLIP shift (`340ms JS`) and count tick (`y:4, op:.1 -> 1`, 300ms JS) */
+function SubjectChip({
+  name,
+  answered,
+  total,
+  active,
+  flipDeltaX,
+  flipNonce,
+  onLayout,
+  onPress,
+}: {
+  name: string;
+  answered: number;
+  total: number;
+  active: boolean;
+  flipDeltaX: number;
+  flipNonce: number;
+  onLayout: (x: number, width: number) => void;
+  onPress: () => void;
+}) {
+  const { colors, reduceMotion } = useTheme();
+  const pillX = useSharedValue(0);
+  const countY = useSharedValue(0);
+  const countOp = useSharedValue(1);
+  const prevAnsweredRef = useRef(answered);
+
+  useEffect(() => {
+    if (active && flipNonce > 0 && flipDeltaX !== 0 && !reduceMotion) {
+      pillX.value = flipDeltaX;
+      pillX.value = withTiming(0, { duration: 340, easing: EASE_JS });
+    }
+  }, [active, flipNonce, flipDeltaX, reduceMotion, pillX]);
+
+  useEffect(() => {
+    if (prevAnsweredRef.current !== answered && !reduceMotion) {
+      countY.value = 4;
+      countOp.value = 0.1;
+      countY.value = withTiming(0, { duration: 300, easing: EASE_JS });
+      countOp.value = withTiming(1, { duration: 300, easing: EASE_JS });
+    }
+    prevAnsweredRef.current = answered;
+  }, [answered, reduceMotion, countY, countOp]);
+
+  const pillAnim = useAnimatedStyle(() => ({
+    transform: [{ translateX: pillX.value }],
+  }));
+
+  const countAnim = useAnimatedStyle(() => ({
+    opacity: countOp.value,
+    transform: [{ translateY: countY.value }],
+  }));
+
+  return (
+    <Animated.View
+      onLayout={(e) => onLayout(e.nativeEvent.layout.x, e.nativeEvent.layout.width)}
+      style={pillAnim}
+    >
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+        style={[
+          styles.subjectChip,
+          {
+            backgroundColor: active ? colors.ink : colors.wash,
+          },
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[styles.subjectChipTitle, { color: active ? colors.paper : colors.ink }]}
+        >
+          {name}
+        </Text>
+        <Animated.Text
+          style={[
+            styles.subjectChipCount,
+            { color: active ? colors.paper : colors.muted },
+            countAnim,
+          ]}
+        >
+          {answered}/{total}
+        </Animated.Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -203,7 +563,7 @@ export default function ExamSittingScreen() {
   const params = useLocalSearchParams<{ tourSample?: string }>();
   const isTourSample = params.tourSample === '1';
   const insets = useSafeAreaInsets();
-  const { colors, edge, reduceMotion, isCompactWidth } = useTheme();
+  const { colors, edge, width, reduceMotion, isCompactWidth } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
 
   const exam = useSittingStore((s) => s.exam);
@@ -238,8 +598,54 @@ export default function ExamSittingScreen() {
   const autoSubmittedRef = useRef(false);
   const warnedFinalMinRef = useRef(false);
 
-  // Checkmark pop on answer save (room.js line 88)
-  const saveIconScale = useSharedValue(1);
+  const bodyScrollRef = useRef<ScrollView>(null);
+  const subjectScrollRef = useRef<ScrollView>(null);
+  const chipLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
+  const prevSubjectRef = useRef<string>('');
+  const [flipInfo, setFlipInfo] = useState<{ deltaX: number; nonce: number }>({
+    deltaX: 0,
+    nonce: 0,
+  });
+
+  // Track question shifts (direction + nonce) without re-running initial sitOption stagger
+  const prevIndexRef = useRef(currentIndex);
+  const [shiftState, setShiftState] = useState<{ dir: 1 | -1; nonce: number }>({
+    dir: 1,
+    nonce: 0,
+  });
+
+  // Initial M007 scroll body entrance (`+12y, op 0.12 -> rest`, 375ms JS)
+  const enterY = useSharedValue(reduceMotion ? 0 : 12);
+  const enterOp = useSharedValue(reduceMotion ? 1 : 0.12);
+  useEffect(() => {
+    if (reduceMotion) {
+      enterY.value = 0;
+      enterOp.value = 1;
+      return;
+    }
+    enterY.value = 12;
+    enterOp.value = 0.12;
+    enterY.value = withTiming(0, { duration: V11_DURATIONS.page, easing: EASE_JS });
+    enterOp.value = withTiming(1, { duration: V11_DURATIONS.page, easing: EASE_JS });
+  }, [reduceMotion, enterY, enterOp]);
+
+  const bodyEnterStyle = useAnimatedStyle(() => ({
+    opacity: enterOp.value,
+    transform: [{ translateY: enterY.value }],
+  }));
+
+  // Save check pop (`0.3 -> 1.25 -> 1`, 400ms JS) & flag button bump (`0.82 -> 1`, 260ms JS)
+  const saveProg = useSharedValue(1);
+  const flagScale = useSharedValue(1);
+
+  useEffect(() => {
+    if (prevIndexRef.current !== currentIndex) {
+      const dir: 1 | -1 = currentIndex > prevIndexRef.current ? 1 : -1;
+      prevIndexRef.current = currentIndex;
+      setShiftState((s) => ({ dir, nonce: s.nonce + 1 }));
+      bodyScrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [currentIndex]);
 
   useEffect(() => {
     if (!isTourSample && !exam) {
@@ -253,12 +659,18 @@ export default function ExamSittingScreen() {
       const left = tickSecond();
       if (left <= 60 && left > 0 && !warnedFinalMinRef.current) {
         warnedFinalMinRef.current = true;
-        showToast('Final minute: your answers will submit automatically.');
+        showToast(
+          'Final minute: your answers will submit automatically.',
+          V11_DURATIONS.examToastDuration
+        );
       }
       if (left <= 0 && !isPaused && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
         submitExam(true)
-          .then(() => router.replace('/(student)/finished' as any))
+          .then(() => {
+            setNextNavIntent('tab');
+            router.replace('/(student)/finished' as any);
+          })
           .catch(() => {
             autoSubmittedRef.current = false;
           });
@@ -272,6 +684,7 @@ export default function ExamSittingScreen() {
     const id = setInterval(() => {
       syncNow().then(({ forceSubmitted }) => {
         if (forceSubmitted) {
+          setNextNavIntent('tab');
           router.replace('/(student)/finished' as any);
         }
       });
@@ -308,6 +721,30 @@ export default function ExamSittingScreen() {
   }, [questions, answers]);
 
   const showSubjectStrip = subjectGroups.length > 1 || Boolean(exam?.is_jamb);
+  const activeSubjectName =
+    subjectGroups.find((g) => g.indices.includes(currentIndex))?.name ?? '';
+
+  // Center active JAMB subject pill & compute horizontal FLIP delta on subject change
+  useEffect(() => {
+    if (!showSubjectStrip || !activeSubjectName) return;
+    const prevName = prevSubjectRef.current;
+    if (prevName && prevName !== activeSubjectName) {
+      const prevRect = chipLayoutsRef.current[prevName];
+      const nextRect = chipLayoutsRef.current[activeSubjectName];
+      if (prevRect && nextRect) {
+        setFlipInfo((cur) => ({
+          deltaX: prevRect.x - nextRect.x,
+          nonce: cur.nonce + 1,
+        }));
+      }
+      if (nextRect) {
+        const scrollX = Math.max(0, nextRect.x - width * 0.5 + nextRect.width * 0.5);
+        subjectScrollRef.current?.scrollTo({ x: scrollX, animated: !reduceMotion });
+      }
+    }
+    prevSubjectRef.current = activeSubjectName;
+  }, [showSubjectStrip, activeSubjectName, width, reduceMotion]);
+
   const answeredCount = useMemo(
     () =>
       isTourSample
@@ -318,23 +755,35 @@ export default function ExamSittingScreen() {
   const blankCount = Math.max(0, questions.length - answeredCount);
   const flaggedCount = flagged.length;
 
-  const saveIconAnim = useAnimatedStyle(() => ({
-    transform: [{ scale: saveIconScale.value }],
+  const saveIconAnim = useAnimatedStyle(() => {
+    const p = saveProg.value;
+    const sc = p >= 1 ? 1 : sampleOffsets(p, [0, 0.6, 1], [0.3, 1.25, 1]);
+    return { transform: [{ scale: sc }] };
+  });
+
+  const flagAnim = useAnimatedStyle(() => ({
+    transform: [{ scale: flagScale.value }],
   }));
 
   const handleChooseOption = (optionKey: string) => {
     if (isTourSample || !currentQ) return;
     selectAnswer(currentQ.id, optionKey);
     if (!reduceMotion) {
-      saveIconScale.value = withSequence(
-        withTiming(0.35, { duration: 90 }),
-        withTiming(1.25, { duration: 150 }),
-        withTiming(1, { duration: 150 })
-      );
+      saveProg.value = 0;
+      saveProg.value = withTiming(1, { duration: 400, easing: EASE_JS });
     }
     setTimeout(() => {
       syncNow().catch(() => {});
     }, 450);
+  };
+
+  const handleToggleFlag = () => {
+    if (isTourSample || !currentQ) return;
+    toggleFlag(currentQ.id);
+    if (!reduceMotion) {
+      flagScale.value = 0.82;
+      flagScale.value = withTiming(1, { duration: 260, easing: EASE_JS });
+    }
   };
 
   const handleSubmit = async () => {
@@ -342,6 +791,7 @@ export default function ExamSittingScreen() {
     try {
       await submitExam(false);
       setSubmitOpen(false);
+      setNextNavIntent('tab');
       router.replace('/(student)/finished' as any);
     } catch (err: any) {
       showToast(err?.message || 'Unable to submit right now. Retrying...');
@@ -353,7 +803,7 @@ export default function ExamSittingScreen() {
     showToast('Resume request sent to your invigilator');
   };
 
-  // Paused View (exact V11 holdCenter screen with breathing pauseArt rings)
+  // Paused View (exact V11 holdCenter screen with 14-ring M037 breatheHold + M038 860ms seal)
   if (!isTourSample && isPaused) {
     return (
       <View
@@ -370,15 +820,20 @@ export default function ExamSittingScreen() {
           <CircleButton
             icon="chevron-left"
             accessibilityLabel="Return home"
-            onPress={() => router.replace('/(student)/(tabs)/home')}
+            onPress={() => {
+              setNextNavIntent('tab');
+              router.replace('/(student)/(tabs)/home');
+            }}
           />
-          <Text numberOfLines={1} style={[styles.pauseTopTitle, { color: colors.ink }]}>
-            {activeExamName}
-          </Text>
+          <RiseView y={15} duration={460} curve="css" style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={[styles.pauseTopTitle, { color: colors.ink }]}>
+              {activeExamName}
+            </Text>
+          </RiseView>
           <View style={{ width: 42 }} />
         </View>
 
-        <View style={styles.pauseCenter}>
+        <Animated.View style={[styles.pauseCenter, bodyEnterStyle]}>
           <BreathingPauseArt
             ink={colors.ink}
             paper={colors.paper}
@@ -399,7 +854,7 @@ export default function ExamSittingScreen() {
           </View>
           {resumeRequested ? (
             <View style={styles.waitingRow}>
-              <View style={[styles.waitingDot, { backgroundColor: colors.ink }]} />
+              <WaitingPulseDot ink={colors.ink} reduced={reduceMotion} />
               <Text style={[styles.waitingText, { color: colors.muted }]}>
                 Waiting for your invigilator
               </Text>
@@ -412,7 +867,7 @@ export default function ExamSittingScreen() {
               style={{ marginTop: 22, maxWidth: 260 }}
             />
           )}
-        </View>
+        </Animated.View>
       </View>
     );
   }
@@ -428,7 +883,10 @@ export default function ExamSittingScreen() {
         <Note text="No active exam session found." />
         <PrimaryButton
           title="Back to exams"
-          onPress={() => router.replace('/(student)/(tabs)/exams')}
+          onPress={() => {
+            setNextNavIntent('tab');
+            router.replace('/(student)/(tabs)/exams');
+          }}
         />
       </View>
     );
@@ -447,9 +905,11 @@ export default function ExamSittingScreen() {
   const figureUrl = currentQ.diagram_url || currentQ.image_url;
   const hasPassage = Boolean(currentQ.passage_text?.trim());
   const hasFigure = Boolean(figureUrl);
+  const hasRef = hasPassage || hasFigure;
   const isLast = currentIndex >= questions.length - 1;
   const isUrgent = clockSeconds <= 60;
   const dockSqSize = isCompactWidth ? 44 : 50;
+  const stemShiftIdx = hasRef ? 1 : 0;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.paper, paddingTop: insets.top }]}>
@@ -490,193 +950,182 @@ export default function ExamSittingScreen() {
         </View>
       </TourTarget>
 
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: 24 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Paper Bar (student.css line 51) */}
-        <View style={styles.paperBar}>
-          <Text numberOfLines={1} style={[styles.paperTitle, { color: colors.ink }]}>
-            {activeExamName}
-          </Text>
-          <Text style={[styles.answeredLabel, { color: colors.muted }]}>
-            {`${answeredCount}/${questions.length} answered`}
-          </Text>
-        </View>
-
-        {/* JAMB / Multi-Section Subject Tabs (student.css lines 53-58) */}
-        {showSubjectStrip ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.subjectStrip}
-          >
-            {subjectGroups.map((g) => {
-              const active = g.indices.includes(currentIndex);
-              return (
-                <Pressable
-                  key={g.name}
-                  onPress={() => setSelectedSubject(g.name)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  style={[
-                    styles.subjectChip,
-                    {
-                      backgroundColor: active ? colors.ink : colors.wash,
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.subjectChipTitle, { color: active ? colors.paper : colors.ink }]}
-                  >
-                    {g.name}
-                  </Text>
-                  <Text
-                    style={[styles.subjectChipCount, { color: active ? colors.paper : colors.muted }]}
-                  >
-                    {g.answered}/{g.indices.length}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        ) : null}
-
-        {/* Question Counter + Outlined Pill Flag (student.css lines 59-62) */}
-        <View
-          style={[
-            styles.questionLine,
-            !showSubjectStrip ? { borderTopWidth: 1, borderTopColor: colors.rule } : { paddingTop: 4 },
-          ]}
+      <Animated.View style={[{ flex: 1 }, bodyEnterStyle]}>
+        <ScrollView
+          ref={bodyScrollRef}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: 24 }}
+          showsVerticalScrollIndicator={false}
         >
-          <Text style={[styles.qCounter, { color: colors.muted }]}>
-            Question{' '}
-            <Text style={{ color: colors.ink, fontFamily: fonts.bold }}>{currentIndex + 1}</Text>{' '}
-            of {questions.length}
-          </Text>
-          <Pressable
-            onPress={() => (!isTourSample ? toggleFlag(currentQ.id) : null)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isFlagged }}
+          {/* Paper Bar (student.css line 51) */}
+          <View style={styles.paperBar}>
+            <Text numberOfLines={1} style={[styles.paperTitle, { color: colors.ink }]}>
+              {activeExamName}
+            </Text>
+            <Text style={[styles.answeredLabel, { color: colors.muted }]}>
+              {`${answeredCount}/${questions.length} answered`}
+            </Text>
+          </View>
+
+          {/* JAMB / Multi-Section Subject Tabs (student.css lines 53-58 + horizontal FLIP) */}
+          {showSubjectStrip ? (
+            <ScrollView
+              ref={subjectScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.subjectStrip}
+            >
+              {subjectGroups.map((g) => {
+                const active = g.indices.includes(currentIndex);
+                return (
+                  <SubjectChip
+                    key={g.name}
+                    name={g.name}
+                    answered={g.answered}
+                    total={g.indices.length}
+                    active={active}
+                    flipDeltaX={flipInfo.deltaX}
+                    flipNonce={flipInfo.nonce}
+                    onLayout={(x, w) => {
+                      chipLayoutsRef.current[g.name] = { x, width: w };
+                    }}
+                    onPress={() => {
+                      if (!active) setSelectedSubject(g.name);
+                    }}
+                  />
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
+          {/* Question Counter + Outlined Pill Flag (student.css lines 59-62) */}
+          <View
             style={[
-              styles.flagBtn,
-              {
-                backgroundColor: isFlagged ? colors.ink : 'transparent',
-                borderColor: isFlagged ? colors.ink : colors.rule,
-              },
+              styles.questionLine,
+              !showSubjectStrip ? { borderTopWidth: 1, borderTopColor: colors.rule } : { paddingTop: 4 },
             ]}
           >
-            <Icon name="flag" size={15} color={isFlagged ? colors.paper : colors.ink} />
-            <Text style={[styles.flagText, { color: isFlagged ? colors.paper : colors.ink }]}>
-              {isFlagged ? 'Flagged' : 'Flag'}
+            <Text style={[styles.qCounter, { color: colors.muted }]}>
+              Question{' '}
+              <Text style={{ color: colors.ink, fontFamily: fonts.bold }}>{currentIndex + 1}</Text>{' '}
+              of {questions.length}
             </Text>
-          </Pressable>
-        </View>
-
-        {/* Passage / Figure Reference Box */}
-        {hasPassage || hasFigure ? (
-          <View style={[styles.refBox, { backgroundColor: colors.wash }]}>
-            <View style={styles.refHead}>
-              {hasPassage && hasFigure ? (
-                <SegmentedTabs
-                  options={['Passage', 'Figure']}
-                  selectedIndex={readerTab}
-                  onChange={setReaderTab}
-                  style={{ width: 160 }}
-                />
-              ) : (
-                <Text style={[styles.refLabel, { color: colors.ink }]}>
-                  {hasPassage ? 'Passage' : 'Figure'}
-                </Text>
-              )}
-              <LinkButton
-                title="Expand"
-                icon="external"
-                size={12}
-                onPress={() => {
-                  setZoomScale(1);
-                  setReaderOpen(true);
-                }}
-              />
-            </View>
-
-            {hasFigure && (!hasPassage || readerTab === 1) && figureUrl ? (
-              <Image source={{ uri: figureUrl }} style={styles.figureThumb} resizeMode="contain" />
-            ) : (
-              <Text numberOfLines={5} style={[styles.passageText, { color: colors.ink }]}>
-                {currentQ.passage_text}
-              </Text>
-            )}
-          </View>
-        ) : null}
-
-        {/* Question Stem (student.css line 63) */}
-        <InlineMathText
-          text={currentQ.question_text}
-          style={[styles.stem, { color: colors.ink }]}
-        />
-
-        {/* Answer Options (student.css lines 64-68: crisp inverted tile, NO trailing check) */}
-        <View style={styles.choices}>
-          {optionsList.map((opt) => {
-            const selected = selectedOpt === opt.key;
-            return (
+            <Animated.View style={flagAnim}>
               <Pressable
-                key={opt.key}
-                onPress={() => handleChooseOption(opt.key)}
+                onPress={handleToggleFlag}
                 accessibilityRole="button"
-                accessibilityState={{ selected }}
-                testID={`option-${opt.key}`}
-                style={({ pressed }) => [
-                  styles.optionTile,
+                accessibilityState={{ selected: isFlagged }}
+                style={[
+                  styles.flagBtn,
                   {
-                    backgroundColor: selected ? colors.ink : colors.paper,
-                    borderColor: selected ? colors.ink : colors.rule,
-                    transform: [{ scale: pressed ? 0.985 : 1 }],
+                    backgroundColor: isFlagged ? colors.ink : 'transparent',
+                    borderColor: isFlagged ? colors.ink : colors.rule,
                   },
                 ]}
               >
-                <View
-                  style={[
-                    styles.optionBadge,
-                    { backgroundColor: selected ? colors.paper : colors.wash },
-                  ]}
-                >
-                  <Text style={[styles.optionLetter, { color: colors.ink }]}>{opt.key}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <InlineMathText
-                    text={opt.text}
-                    style={[
-                      styles.optionText,
-                      {
-                        color: selected ? colors.paper : colors.ink,
-                        fontFamily: selected ? fonts.semibold : fonts.medium,
-                      },
-                    ]}
+                <Icon name="flag" size={15} color={isFlagged ? colors.paper : colors.ink} />
+                <Text style={[styles.flagText, { color: isFlagged ? colors.paper : colors.ink }]}>
+                  {isFlagged ? 'Flagged' : 'Flag'}
+                </Text>
+              </Pressable>
+            </Animated.View>
+          </View>
+
+          {/* Passage / Figure Reference Box */}
+          {hasRef ? (
+            <ShiftItem index={0} shiftNonce={shiftState.nonce} dir={shiftState.dir}>
+              <View style={[styles.refBox, { backgroundColor: colors.wash }]}>
+                <View style={styles.refHead}>
+                  {hasPassage && hasFigure ? (
+                    <SegmentedTabs
+                      options={['Passage', 'Figure']}
+                      selectedIndex={readerTab}
+                      onChange={setReaderTab}
+                      style={{ width: 160 }}
+                    />
+                  ) : (
+                    <Text style={[styles.refLabel, { color: colors.ink }]}>
+                      {hasPassage ? 'Passage' : 'Figure'}
+                    </Text>
+                  )}
+                  <LinkButton
+                    title="Expand"
+                    icon="external"
+                    size={12}
+                    onPress={() => {
+                      setZoomScale(1);
+                      setReaderOpen(true);
+                    }}
                   />
                 </View>
-              </Pressable>
-            );
-          })}
-        </View>
 
-        {/* Save status (student.css line 69) */}
-        <View style={styles.saveLine}>
-          <Animated.View style={saveIconAnim}>
-            <Icon name={syncPending ? 'clock' : 'check-circle'} size={14} color={colors.muted} />
-          </Animated.View>
-          <Text style={[styles.saveText, { color: colors.muted }]}>
-            {syncPending
-              ? 'Pending sync · saved on device'
-              : answeredCount > 0
-              ? 'Answers saved'
-              : 'Answers save automatically'}
-          </Text>
-        </View>
-      </ScrollView>
+                <RiseView y={10} duration={400} curve="js" triggerKey={`${currentQ.id}:${readerTab}`}>
+                  {hasFigure && (!hasPassage || readerTab === 1) && figureUrl ? (
+                    <Image source={{ uri: figureUrl }} style={styles.figureThumb} resizeMode="contain" />
+                  ) : (
+                    <Text numberOfLines={5} style={[styles.passageText, { color: colors.ink }]}>
+                      {currentQ.passage_text}
+                    </Text>
+                  )}
+                </RiseView>
+              </View>
+            </ShiftItem>
+          ) : null}
+
+          {/* Question Stem (student.css line 63) */}
+          <ShiftItem index={stemShiftIdx} shiftNonce={shiftState.nonce} dir={shiftState.dir}>
+            <InlineMathText
+              text={currentQ.question_text}
+              style={[styles.stem, { color: colors.ink }]}
+            />
+          </ShiftItem>
+
+          {/* Answer Options (initial M036 sitOption stagger, then directional ShiftItem) */}
+          <View style={styles.choices}>
+            {optionsList.map((opt, optIdx) => (
+              <StaggerItem
+                key={opt.key}
+                family="sitOption"
+                index={optIdx}
+                disabled={shiftState.nonce > 0}
+              >
+                <ShiftItem
+                  index={stemShiftIdx + 1 + optIdx}
+                  shiftNonce={shiftState.nonce}
+                  dir={shiftState.dir}
+                >
+                  <SitOptionTile
+                    optKey={opt.key}
+                    text={opt.text}
+                    selected={selectedOpt === opt.key}
+                    onPress={() => handleChooseOption(opt.key)}
+                  />
+                </ShiftItem>
+              </StaggerItem>
+            ))}
+          </View>
+
+          {/* Save status (student.css line 69) */}
+          <ShiftItem
+            index={stemShiftIdx + 1 + optionsList.length}
+            shiftNonce={shiftState.nonce}
+            dir={shiftState.dir}
+          >
+            <View style={styles.saveLine}>
+              <Animated.View style={saveIconAnim}>
+                <Icon name={syncPending ? 'clock' : 'check-circle'} size={14} color={colors.muted} />
+              </Animated.View>
+              <Text style={[styles.saveText, { color: colors.muted }]}>
+                {syncPending
+                  ? 'Pending sync · saved on device'
+                  : answeredCount > 0
+                  ? 'Answers saved'
+                  : 'Answers save automatically'}
+              </Text>
+            </View>
+          </ShiftItem>
+        </ScrollView>
+      </Animated.View>
 
       {/* Bottom 4-Control Exam Dock (student.css lines 75-78: 50x50 rounded-17 squares + rounded-18 primary) */}
       <TourTarget id="student.sit.dock">

@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { useMotionNavStore } from '../../motion/navigationIntent';
+import { EASE_BROWSER } from '../../motion/v11Motion';
 import { ParticleUniverse } from './ParticleUniverse';
 
 export interface LaunchOverlayProps {
@@ -18,12 +19,13 @@ export interface LaunchOverlayProps {
 
 /**
  * Full-screen CogniTara #ct-mark particle launch overlay matching motion.js `launch()`
- * and v5.css `.replay { animation: openHome 2s both }`.
- * Swirls particles from outer space into the Luminary C + Tara Star mark, then flies
- * them smoothly into the destination screen's GateArt badge or Home avatar.
+ * and v5.css `.replay { animation: openHome 2s both }` (appmotion.md lines 101-106):
+ * - Aims at the actual measured center of Home avatar or Gate art (fallback 50% width, 25% height).
+ * - Opaque 0..1200ms, fades 1200..1780ms (580ms ease), removes at 2020ms.
  */
 export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
   const { colors, reduceMotion, width, height } = useTheme();
+  const anchors = useMotionNavStore((s) => s.anchors);
   const [visible, setVisible] = useState(mode !== 'none' && !reduceMotion);
   const opacity = useSharedValue(1);
 
@@ -40,15 +42,15 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
     }
     setVisible(true);
     opacity.value = 1;
-    // Matches v5.css @keyframes openHome { 0%,60%{opacity:1} 89%,100%{opacity:0} } over 2s
+    // Matches v5.css @keyframes openHome { 0%,60%{opacity:1} 89%,100%{opacity:0} } over 2000ms
     opacity.value = withDelay(
       1200,
-      withTiming(0, { duration: 580, easing: Easing.out(Easing.cubic) })
+      withTiming(0, { duration: 580, easing: EASE_BROWSER })
     );
     const timer = setTimeout(() => {
       setVisible(false);
       onComplete?.();
-    }, 2050);
+    }, 2020);
     return () => clearTimeout(timer);
   }, [mode, reduceMotion, isQa, opacity, onComplete]);
 
@@ -58,10 +60,10 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
 
   if (!visible || mode === 'none' || reduceMotion || isQa) return null;
 
-  // Match experience.js / motion.js lines 81-89 anchor coordinates:
-  // Home targets top-left .dash .avatar (~43, 94); School/Login targets centered .gateArt (~50%, 24%)
-  const targetX = mode === 'home' ? 43 : width * 0.5;
-  const targetY = mode === 'home' ? 88 : Math.max(150, height * 0.24);
+  // Use measured anchor center if available, else exact V11 fallback (50% width, 25% height)
+  const measured = mode === 'home' ? anchors['dashAvatar'] : anchors['gateArt'];
+  const targetX = measured ? measured.x + measured.width * 0.5 : width * 0.5;
+  const targetY = measured ? measured.y + measured.height * 0.5 : height * 0.25;
 
   return (
     <Animated.View

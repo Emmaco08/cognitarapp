@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -13,11 +12,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import { useAuthStore } from '../../src/stores/authStore';
-import { CircleButton, Icon, LinkButton } from '../../src/components/ui';
+import { Icon, LinkButton, ThemeSpinButton } from '../../src/components/ui';
 import { ParticleUniverse } from '../../src/components/art/ParticleUniverse';
 import { ONBOARDING_CHAPTERS } from '../../src/components/art/particleMath';
-
-const EASE_V11 = Easing.bezier(0.2, 0.85, 0.23, 1);
+import {
+  EASE_BROWSER,
+  EASE_CSS,
+  EASE_JS,
+  useV11PressScale,
+} from '../../src/motion/v11Motion';
+import {
+  setNextNavIntent,
+  useMotionNavStore,
+} from '../../src/motion/navigationIntent';
 
 function StepPill({
   active,
@@ -38,7 +45,7 @@ function StepPill({
   const pillW = useSharedValue(targetW);
 
   useEffect(() => {
-    pillW.value = withTiming(targetW, { duration: 550, easing: EASE_V11 });
+    pillW.value = withTiming(targetW, { duration: 550, easing: EASE_CSS });
   }, [targetW, pillW]);
 
   const animStyle = useAnimatedStyle(() => ({
@@ -71,7 +78,6 @@ export default function IntroScreen() {
   const {
     colors,
     isDark,
-    toggleTheme,
     reduceMotion,
     width,
     height,
@@ -79,6 +85,8 @@ export default function IntroScreen() {
     isShortHeight,
   } = useTheme();
   const markIntroSeen = useAuthStore((s) => s.markIntroSeen);
+  const { animStyle: ctaPressAnim, onPressIn: ctaPressIn, onPressOut: ctaPressOut } =
+    useV11PressScale(false);
 
   const isQa =
     Platform.OS === 'web' &&
@@ -92,45 +100,73 @@ export default function IntroScreen() {
     height: Math.max(220, height * 0.44),
   });
 
-  // Chrome reveal animation (style.css lines 209-210: .story.opening -> revealed at age 1.19s)
-  const chromeProgress = useSharedValue(reduceMotion || isQa ? 1 : 0);
-  // Headline masked set-type reveal (style.css lines 202-213)
+  const webCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const handleCanvasReady = useCallback((c: unknown) => {
+    webCanvasRef.current = (c as HTMLCanvasElement | null) ?? null;
+  }, []);
+
+  // Split chrome reveal (style.css line 209: opacity 500ms ease, transform 680ms CSS)
+  const chromeOp = useSharedValue(reduceMotion || isQa ? 1 : 0);
+  const chromeY = useSharedValue(reduceMotion || isQa ? 0 : 17);
+  // Headline masked set-type reveal (M001 830ms CSS, M002 740ms CSS @ 240ms)
   const line1Progress = useSharedValue(reduceMotion || isQa ? 1 : 0);
   const line2Progress = useSharedValue(reduceMotion || isQa ? 1 : 0);
   const bodyProgress = useSharedValue(reduceMotion || isQa ? 1 : 0);
-  // Forward arrow slide-in (motion.js line 32)
+  // Forward arrow slide-in (M003: -15x op 0 -> rest, 360ms JS)
   const arrowX = useSharedValue(0);
   const arrowOp = useSharedValue(1);
 
   useEffect(() => {
     if (revealed) {
       if (reduceMotion || isQa) {
-        chromeProgress.value = 1;
+        chromeOp.value = 1;
+        chromeY.value = 0;
         line1Progress.value = 1;
         line2Progress.value = 1;
         bodyProgress.value = 1;
       } else {
-        chromeProgress.value = withTiming(1, { duration: 680, easing: EASE_V11 });
+        chromeOp.value = withTiming(1, { duration: 500, easing: EASE_BROWSER });
+        chromeY.value = withTiming(0, { duration: 680, easing: EASE_CSS });
         line1Progress.value = 0;
         line2Progress.value = 0;
         bodyProgress.value = 0;
-        line1Progress.value = withTiming(1, { duration: 830, easing: EASE_V11 });
+        line1Progress.value = withTiming(1, { duration: 830, easing: EASE_CSS });
         line2Progress.value = withDelay(
           105,
-          withTiming(1, { duration: 830, easing: EASE_V11 })
+          withTiming(1, { duration: 830, easing: EASE_CSS })
         );
         bodyProgress.value = withDelay(
           240,
-          withTiming(1, { duration: 740, easing: EASE_V11 })
+          withTiming(1, { duration: 740, easing: EASE_CSS })
         );
       }
     }
-  }, [revealed, reduceMotion, isQa, chromeProgress, line1Progress, line2Progress, bodyProgress]);
+  }, [revealed, reduceMotion, isQa, chromeOp, chromeY, line1Progress, line2Progress, bodyProgress]);
 
   const finishIntro = useCallback(async () => {
+    if (!reduceMotion && !isQa) {
+      let dataUrl: string | undefined;
+      if (Platform.OS === 'web' && webCanvasRef.current) {
+        try {
+          dataUrl = webCanvasRef.current.toDataURL('image/png');
+        } catch {
+          dataUrl = undefined;
+        }
+      }
+      useMotionNavStore.getState().startBridge({
+        from: 'intro',
+        to: 'school',
+        rect: { x: 0, y: 0, width, height },
+        pivotY: fieldLayout.top + fieldLayout.height * 0.5,
+        chapter: slide,
+        dataUrl,
+        isDark,
+      });
+    }
+    setNextNavIntent('tab');
     await markIntroSeen();
     router.replace('/(auth)/school');
-  }, [markIntroSeen, router]);
+  }, [reduceMotion, isQa, width, height, fieldLayout, slide, isDark, markIntroSeen, router]);
 
   const moveChapter = useCallback(
     (next: number) => {
@@ -145,19 +181,19 @@ export default function IntroScreen() {
         line1Progress.value = 0;
         line2Progress.value = 0;
         bodyProgress.value = 0;
-        line1Progress.value = withTiming(1, { duration: 830, easing: EASE_V11 });
+        line1Progress.value = withTiming(1, { duration: 830, easing: EASE_CSS });
         line2Progress.value = withDelay(
           105,
-          withTiming(1, { duration: 830, easing: EASE_V11 })
+          withTiming(1, { duration: 830, easing: EASE_CSS })
         );
         bodyProgress.value = withDelay(
           240,
-          withTiming(1, { duration: 740, easing: EASE_V11 })
+          withTiming(1, { duration: 740, easing: EASE_CSS })
         );
         arrowX.value = -15;
         arrowOp.value = 0;
-        arrowX.value = withTiming(0, { duration: 360, easing: EASE_V11 });
-        arrowOp.value = withTiming(1, { duration: 360, easing: EASE_V11 });
+        arrowX.value = withTiming(0, { duration: 360, easing: EASE_JS });
+        arrowOp.value = withTiming(1, { duration: 360, easing: EASE_JS });
       }
     },
     [
@@ -189,8 +225,8 @@ export default function IntroScreen() {
   };
 
   const chromeStyle = useAnimatedStyle(() => ({
-    opacity: chromeProgress.value,
-    transform: [{ translateY: (1 - chromeProgress.value) * 17 }],
+    opacity: chromeOp.value,
+    transform: [{ translateY: chromeY.value }],
   }));
 
   const line1Style = useAnimatedStyle(() => ({
@@ -251,6 +287,7 @@ export default function IntroScreen() {
         paused={!isFocused}
         onOpeningReveal={() => setRevealed(true)}
         onSwipeChapter={handleSwipe}
+        onCanvasReady={handleCanvasReady}
       />
 
       {/* Top chapter progress pills + theme + Skip */}
@@ -277,13 +314,7 @@ export default function IntroScreen() {
         </View>
 
         <View style={styles.topRight}>
-          <CircleButton
-            icon={isDark ? 'sun' : 'moon'}
-            size={38}
-            iconSize={19}
-            accessibilityLabel="Change appearance"
-            onPress={toggleTheme}
-          />
+          <ThemeSpinButton size={38} iconSize={19} />
           <LinkButton title="Skip" onPress={finishIntro} size={14} />
         </View>
       </Animated.View>
@@ -367,7 +398,7 @@ export default function IntroScreen() {
           <Text style={[styles.chapterTag, { color: colors.ink }]}>{chapter.tag}</Text>
         </View>
 
-        <View
+        <Animated.View
           style={[
             styles.forwardHalo,
             {
@@ -376,23 +407,25 @@ export default function IntroScreen() {
               borderRadius: (btnSize + 10) / 2,
               backgroundColor: colors.wash,
             },
+            ctaPressAnim,
           ]}
         >
           <Pressable
             onPress={() => moveChapter(slide + 1)}
+            onPressIn={ctaPressIn}
+            onPressOut={ctaPressOut}
             accessibilityRole="button"
             accessibilityLabel={
               slide === ONBOARDING_CHAPTERS.length - 1 ? 'Find my school' : 'Continue'
             }
             testID="intro-advance"
-            style={({ pressed }) => [
+            style={[
               styles.forwardBtn,
               {
                 width: btnSize,
                 height: btnSize,
                 borderRadius: btnSize / 2,
                 backgroundColor: colors.ink,
-                transform: [{ scale: pressed ? 0.94 : 1 }],
               },
             ]}
           >
@@ -400,7 +433,7 @@ export default function IntroScreen() {
               <Icon name="arrow" size={30} color={colors.paper} strokeWidth={1.6} />
             </Animated.View>
           </Pressable>
-        </View>
+        </Animated.View>
       </Animated.View>
     </View>
   );

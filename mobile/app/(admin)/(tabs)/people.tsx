@@ -19,6 +19,8 @@ import {
   SegmentedTabs,
   TourTarget,
 } from '../../../src/components/ui';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
+import { StaggerItem } from '../../../src/motion/v11Motion';
 
 export default function AdminPeopleScreen() {
   const router = useRouter();
@@ -26,6 +28,7 @@ export default function AdminPeopleScreen() {
   const school = useAuthStore((s) => s.school);
 
   const [tab, setTab] = useState(0);
+  const [tabEntryNonce, setTabEntryNonce] = useState(0);
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('All');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -61,9 +64,18 @@ export default function AdminPeopleScreen() {
     });
   }, [data, tab, classFilter, search]);
 
+  const pushRoute = (dest: any) => {
+    setNextNavIntent('push');
+    router.push(dest);
+  };
+
+  const hasPendingStrip = tab === 0 && pendingCount > 0;
+  const listTrigger = `${tab}:${classFilter}`;
+
   return (
     <ScreenFrame
       hasBottomNav
+      tabEntryNonce={tabEntryNonce}
       refreshing={isFetching}
       onRefresh={() => refetch()}
       header={
@@ -74,9 +86,7 @@ export default function AdminPeopleScreen() {
             <CircleButton
               icon="plus"
               accessibilityLabel={`Add ${activeRole}`}
-              onPress={() =>
-                router.push({ pathname: '/(admin)/member-form', params: { role: activeRole } } as any)
-              }
+              onPress={() => pushRoute({ pathname: '/(admin)/member-form', params: { role: activeRole } })}
             />
           }
         />
@@ -87,27 +97,32 @@ export default function AdminPeopleScreen() {
           options={['Students', 'Teachers', 'Admins']}
           selectedIndex={tab}
           onChange={(idx) => {
-            setTab(idx);
-            setClassFilter('All');
+            if (idx !== tab) {
+              setTab(idx);
+              setClassFilter('All');
+              setTabEntryNonce((n) => n + 1);
+            }
           }}
         />
       </TourTarget>
 
-      {/* Soft wash Pending approvals strip matching V11 admin-people */}
-      {tab === 0 && pendingCount > 0 ? (
-        <Pressable
-          onPress={() => router.push('/(admin)/pending-list' as any)}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.adStrip,
-            { backgroundColor: colors.wash, opacity: pressed ? 0.75 : 1 },
-          ]}
-        >
-          <Icon name="users" size={20} color={colors.ink} />
-          <Text style={[styles.stripLabel, { color: colors.ink }]}>Pending approvals</Text>
-          <Text style={[styles.stripCount, { color: colors.ink }]}>{pendingCount}</Text>
-          <Icon name="chevron-right" size={16} color={colors.muted} />
-        </Pressable>
+      {/* Soft wash Pending approvals strip matching V11 admin-people (M063 index 0) */}
+      {hasPendingStrip ? (
+        <StaggerItem family="admin" index={0} triggerKey={listTrigger}>
+          <Pressable
+            onPress={() => pushRoute('/(admin)/pending-list')}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.adStrip,
+              { backgroundColor: colors.wash, opacity: pressed ? 0.75 : 1 },
+            ]}
+          >
+            <Icon name="users" size={20} color={colors.ink} />
+            <Text style={[styles.stripLabel, { color: colors.ink }]}>Pending approvals</Text>
+            <Text style={[styles.stripCount, { color: colors.ink }]}>{pendingCount}</Text>
+            <Icon name="chevron-right" size={16} color={colors.muted} />
+          </Pressable>
+        </StaggerItem>
       ) : null}
 
       {/* Borderless wash .adSearch */}
@@ -156,36 +171,42 @@ export default function AdminPeopleScreen() {
         </View>
       ) : (
         list.map((m, idx) => (
-          <Pressable
+          <StaggerItem
             key={`${m.role}-${m.id}`}
-            onPress={() =>
-              router.push({
-                pathname: '/(admin)/member',
-                params: { id: String(m.id), role: m.role, name: m.full_name, username: m.username },
-              } as any)
-            }
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.adPerson,
-              idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-              { opacity: pressed ? 0.72 : 1 },
-            ]}
+            family="admin"
+            index={idx + (hasPendingStrip ? 1 : 0)}
+            triggerKey={listTrigger}
           >
-            <Avatar name={m.full_name} size={39} invertedOnDark />
-            <View style={styles.grow}>
-              <Text style={[styles.personName, { color: colors.ink }]} numberOfLines={1}>
-                {m.full_name}
-              </Text>
-              <Text style={[styles.personSub, { color: colors.muted }]} numberOfLines={1}>
-                {m.role === 'student'
-                  ? `${m.class_name || 'SS 3'} · ${m.specialisation || 'General'}`
-                  : m.role === 'teacher'
-                  ? `${m.form_class ? `Form ${m.form_class} · ` : ''}@${m.username}`
-                  : `@${m.username} · Administrator`}
-              </Text>
-            </View>
-            <Icon name="chevron-right" size={15} color={colors.muted} />
-          </Pressable>
+            <Pressable
+              onPress={() =>
+                pushRoute({
+                  pathname: '/(admin)/member',
+                  params: { id: String(m.id), role: m.role, name: m.full_name, username: m.username },
+                })
+              }
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.adPerson,
+                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                { opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <Avatar name={m.full_name} size={39} invertedOnDark />
+              <View style={styles.grow}>
+                <Text style={[styles.personName, { color: colors.ink }]} numberOfLines={1}>
+                  {m.full_name}
+                </Text>
+                <Text style={[styles.personSub, { color: colors.muted }]} numberOfLines={1}>
+                  {m.role === 'student'
+                    ? `${m.class_name || 'SS 3'} · ${m.specialisation || 'General'}`
+                    : m.role === 'teacher'
+                    ? `${m.form_class ? `Form ${m.form_class} · ` : ''}@${m.username}`
+                    : `@${m.username} · Administrator`}
+                </Text>
+              </View>
+              <Icon name="chevron-right" size={15} color={colors.muted} />
+            </Pressable>
+          </StaggerItem>
         ))
       )}
 
@@ -195,7 +216,7 @@ export default function AdminPeopleScreen() {
           <SecondaryButton
             title="Student progression"
             icon="trend"
-            onPress={() => router.push('/(admin)/progression' as any)}
+            onPress={() => pushRoute('/(admin)/progression')}
           />
         </>
       ) : null}

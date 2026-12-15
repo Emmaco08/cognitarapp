@@ -18,6 +18,8 @@ import {
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { ClearSkyCard } from '../../../src/components/exam/ClearSkyCard';
+import { StaggerItem } from '../../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 
 export default function StudentExamsScreen() {
   const router = useRouter();
@@ -38,66 +40,68 @@ export default function StudentExamsScreen() {
     'Current term';
 
   const openBrief = (exam: ExamItem) => {
+    setNextNavIntent('push');
     router.push({ pathname: '/(student)/brief', params: { examId: String(exam.id) } } as any);
   };
 
-  const renderExamCard = (exam: ExamItem, isInProgress: boolean) => (
-    <Pressable
-      key={exam.id}
-      onPress={() => openBrief(exam)}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.examCard,
-        {
-          backgroundColor: colors.wash,
-          gap: isCompactWidth ? 11 : 15,
-          transform: [{ scale: pressed ? 0.985 : 1 }],
-        },
-      ]}
-    >
-      <View
-        style={[
-          styles.cover,
+  const renderExamCard = (exam: ExamItem, isInProgress: boolean, index: number) => (
+    <StaggerItem key={exam.id} family="student" index={index} triggerKey={tab}>
+      <Pressable
+        onPress={() => openBrief(exam)}
+        accessibilityRole="button"
+        style={({ pressed }) => [
+          styles.examCard,
           {
-            width: isCompactWidth ? 57 : 68,
-            height: isCompactWidth ? 70 : 78,
-            backgroundColor: isDark ? '#101010' : '#151515',
-            borderColor: isDark ? '#333333' : 'transparent',
-            borderWidth: isDark ? 1 : 0,
+            backgroundColor: colors.wash,
+            gap: isCompactWidth ? 11 : 15,
+            transform: [{ scale: pressed ? 0.954 : 1 }],
           },
         ]}
       >
-        <SignatureWeave
-          seedKey={exam.title}
-          size={isCompactWidth ? 56 : 66}
-          fixed
-        />
-      </View>
-      <View style={styles.grow}>
-        <Text style={[styles.kind, { color: colors.muted }]}>
-          {isInProgress ? 'In progress' : exam.is_jamb ? 'JAMB CBT' : 'School exam'}
-        </Text>
-        <Text
-          numberOfLines={2}
+        <View
           style={[
-            styles.cardTitle,
-            { color: colors.ink, fontSize: isCompactWidth ? 16 : 18 },
+            styles.cover,
+            {
+              width: isCompactWidth ? 57 : 68,
+              height: isCompactWidth ? 70 : 78,
+              backgroundColor: isDark ? '#101010' : '#151515',
+              borderColor: isDark ? '#333333' : 'transparent',
+              borderWidth: isDark ? 1 : 0,
+            },
           ]}
         >
-          {exam.title}
-        </Text>
-        <Text style={[styles.meta, { color: colors.muted }]}>
-          {isInProgress
-            ? `${exam.answered_count ?? 0}/${exam.question_count} answered · ${
-                exam.attempt_status === 'paused' ? 'Paused' : `${exam.duration_minutes} min`
-              }`
-            : `${exam.question_count} question${exam.question_count === 1 ? '' : 's'} · ${exam.duration_minutes} min`}
-        </Text>
-      </View>
-      <View style={styles.trailingIcon}>
-        <Icon name={isInProgress ? 'play' : 'arrow-up-right'} size={19} color={colors.ink} />
-      </View>
-    </Pressable>
+          <SignatureWeave
+            seedKey={exam.title}
+            size={isCompactWidth ? 56 : 66}
+            fixed
+          />
+        </View>
+        <View style={styles.grow}>
+          <Text style={[styles.kind, { color: colors.muted }]}>
+            {isInProgress ? 'In progress' : exam.is_jamb ? 'JAMB CBT' : 'School exam'}
+          </Text>
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.cardTitle,
+              { color: colors.ink, fontSize: isCompactWidth ? 16 : 18 },
+            ]}
+          >
+            {exam.title}
+          </Text>
+          <Text style={[styles.meta, { color: colors.muted }]}>
+            {isInProgress
+              ? `${exam.answered_count ?? 0}/${exam.question_count} answered · ${
+                  exam.attempt_status === 'paused' ? 'Paused' : `${exam.duration_minutes} min`
+                }`
+              : `${exam.question_count} question${exam.question_count === 1 ? '' : 's'} · ${exam.duration_minutes} min`}
+          </Text>
+        </View>
+        <View style={styles.trailingIcon}>
+          <Icon name={isInProgress ? 'play' : 'arrow-up-right'} size={19} color={colors.ink} />
+        </View>
+      </Pressable>
+    </StaggerItem>
   );
 
   const activeRows = tab === 0 ? available : tab === 1 ? active : results;
@@ -144,10 +148,10 @@ export default function StudentExamsScreen() {
             </Text>
           </View>
 
-          {tab === 0 ? available.map((e) => renderExamCard(e, false)) : null}
+          {tab === 0 ? available.map((e, idx) => renderExamCard(e, false, idx)) : null}
           {tab === 1 ? (
             active.length > 0 ? (
-              active.map((e) => renderExamCard(e, true))
+              active.map((e, idx) => renderExamCard(e, true, idx))
             ) : (
               <View style={styles.emptyBox}>
                 <Icon name="check-circle" size={35} color={colors.muted} />
@@ -163,32 +167,34 @@ export default function StudentExamsScreen() {
           {tab === 2 ? (
             results.length > 0 ? (
               results.map((r, idx) => (
-                <Cell
-                  key={r.attempt_id}
-                  icon="doc"
-                  title={r.exam_title}
-                  subtitle={
-                    r.released
-                      ? `${r.score ?? 0} of ${r.total_questions} correct`
-                      : 'Awaiting release'
-                  }
-                  right={
-                    r.released && r.percentage !== null ? (
-                      <Text style={[styles.scoreVal, { color: colors.ink }]}>
-                        {Math.round(r.percentage)}%
-                      </Text>
-                    ) : (
-                      <Tag label="Pending" />
-                    )
-                  }
-                  borderTop={idx > 0}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/(student)/score',
-                      params: { attemptId: String(r.attempt_id) },
-                    } as any)
-                  }
-                />
+                <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={tab}>
+                  <Cell
+                    icon="doc"
+                    title={r.exam_title}
+                    subtitle={
+                      r.released
+                        ? `${r.score ?? 0} of ${r.total_questions} correct`
+                        : 'Awaiting release'
+                    }
+                    right={
+                      r.released && r.percentage !== null ? (
+                        <Text style={[styles.scoreVal, { color: colors.ink }]}>
+                          {Math.round(r.percentage)}%
+                        </Text>
+                      ) : (
+                        <Tag label="Pending" />
+                      )
+                    }
+                    borderTop={idx > 0}
+                    onPress={() => {
+                      setNextNavIntent('push');
+                      router.push({
+                        pathname: '/(student)/score',
+                        params: { attemptId: String(r.attempt_id) },
+                      } as any);
+                    }}
+                  />
+                </StaggerItem>
               ))
             ) : (
               <View style={styles.emptyBox}>

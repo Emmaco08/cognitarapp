@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import Animated, {
   Easing,
+  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -11,7 +12,71 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
+import {
+  EASE_IN_OUT,
+  EASE_PLANE_LAUNCH,
+  RiseView,
+} from '../../motion/v11Motion';
 import { PrimaryButton } from '../ui/Button';
+
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+function TwinkleStar({
+  x,
+  y,
+  r,
+  index,
+  clock,
+  reduced,
+}: {
+  x: number;
+  y: number;
+  r: number;
+  index: number;
+  clock: Animated.SharedValue<number>;
+  reduced: boolean;
+}) {
+  // 2900ms ease-in-out alternate (5800ms full cycle), negative delay -530i ms, op .25<->1, sc .68<->1.08
+  const offsetCycles = (index * 530) / 5800;
+  const starStyle = useAnimatedStyle(() => {
+    if (reduced) return { opacity: 0.78, transform: [{ scale: 1 }] };
+    const phase = (clock.value + offsetCycles) % 1;
+    const wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+    return {
+      opacity: 0.25 + 0.75 * wave,
+      transform: [{ scale: 0.68 + 0.4 * wave }],
+    };
+  });
+
+  const leftPct = `${((x - r) / 178) * 100}%` as `${number}%`;
+  const topPct = `${((y - r) / 202) * 100}%` as `${number}%`;
+  const box = Math.max(6, Math.round(r * 2.2));
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          left: leftPct,
+          top: topPct,
+          width: box,
+          height: box,
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
+        starStyle,
+      ]}
+    >
+      <Svg width={box} height={box} viewBox={`0 0 ${r * 2} ${r * 2}`} fill="none">
+        <Path
+          d={`M0 ${r}q${r} 0 ${r} ${-r}q0 ${r} ${r} ${r}q${-r} 0 ${-r} ${r}q0 ${-r} ${-r} ${-r}Z`}
+          fill="#ffffff"
+        />
+      </Svg>
+    </Animated.View>
+  );
+}
 
 export const ClearSkyCard: React.FC<{
   hasResults: boolean;
@@ -21,29 +86,45 @@ export const ClearSkyCard: React.FC<{
   const { isDark, reduceMotion, isAppActive } = useTheme();
   const launch = useSharedValue(reduceMotion ? 1 : 0);
   const glide = useSharedValue(0);
+  const dashOffset = useSharedValue(0);
+  const starClock = useSharedValue(0);
 
   useEffect(() => {
     if (reduceMotion) {
       launch.value = 1;
       glide.value = 0;
+      dashOffset.value = 0;
+      starClock.value = 0;
       return;
     }
     launch.value = 0;
     launch.value = withTiming(1, {
       duration: 1050,
-      easing: Easing.bezier(0.17, 0.79, 0.25, 1),
+      easing: EASE_PLANE_LAUNCH,
     });
     if (isAppActive) {
       glide.value = withRepeat(
         withSequence(
-          withTiming(1, { duration: 2700, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0, { duration: 2700, easing: Easing.inOut(Easing.sin) })
+          withTiming(1, { duration: 2700, easing: EASE_IN_OUT }),
+          withTiming(0, { duration: 2700, easing: EASE_IN_OUT })
         ),
         -1,
         false
       );
+      dashOffset.value = 0;
+      dashOffset.value = withRepeat(
+        withTiming(-18, { duration: 3300, easing: Easing.linear }),
+        -1,
+        false
+      );
+      starClock.value = 0;
+      starClock.value = withRepeat(
+        withTiming(1, { duration: 5800, easing: Easing.linear }),
+        -1,
+        false
+      );
     }
-  }, [reduceMotion, isAppActive, launch, glide]);
+  }, [reduceMotion, isAppActive, launch, glide, dashOffset, starClock]);
 
   const planeAnimStyle = useAnimatedStyle(() => {
     const l = launch.value;
@@ -58,6 +139,10 @@ export const ClearSkyCard: React.FC<{
     };
   });
 
+  const trailProps = useAnimatedProps(() => ({
+    strokeDashoffset: dashOffset.value,
+  }));
+
   const gliders: Array<[number, number, number]> = [
     [27, 51, 4],
     [48, 25, 2.5],
@@ -69,101 +154,110 @@ export const ClearSkyCard: React.FC<{
   ];
 
   return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: isDark ? '#202020' : '#131313',
-          borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
-          borderWidth: isDark ? 1 : 0,
-        },
-      ]}
-    >
-      {/* Radial ambient glow matching student.css line 258 */}
-      <Svg
-        pointerEvents="none"
-        style={StyleSheet.absoluteFill}
-        width="100%"
-        height="100%"
-        preserveAspectRatio="none"
-        viewBox="0 0 100 100"
+    <RiseView y={15} duration={600} curve="css">
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: isDark ? '#202020' : '#131313',
+            borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
+            borderWidth: isDark ? 1 : 0,
+          },
+        ]}
       >
-        <Defs>
-          <RadialGradient id="csGlow" cx="87%" cy="33%" rx="68%" ry="120%">
-            <Stop offset="0" stopColor={isDark ? '#393939' : '#353535'} />
-            <Stop offset="1" stopColor={isDark ? '#202020' : '#131313'} />
-          </RadialGradient>
-        </Defs>
-        <Rect x={0} y={0} width={100} height={100} fill="url(#csGlow)" />
-      </Svg>
-
-      {/* Dashed air trail & stars */}
-      <View style={styles.artWrap} pointerEvents="none">
-        <Svg width={166} height={188} viewBox="0 0 178 202" fill="none">
-          <Path
-            d="M-28 207C23 220 149 182 123 147C100 117 64 165 105 167C174 170 139 84 67 107C36 117 25 147 20 135C14 124 45 101 74 84"
-            stroke="#ffffff"
-            strokeWidth={1.3}
-            strokeLinecap="round"
-            strokeDasharray="3 6"
-            opacity={0.62}
-          />
-          <G>
-            {gliders.map(([x, y, r], i) => (
-              <Path
-                key={i}
-                d={`M${x - r} ${y}q${r} 0 ${r} ${-r}q0 ${r} ${r} ${r}q${-r} 0 ${-r} ${r}q0 ${-r} ${-r} ${-r}Z`}
-                fill="#ffffff"
-                opacity={0.78}
-              />
-            ))}
-          </G>
+        {/* Radial ambient glow matching student.css line 258 */}
+        <Svg
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          width="100%"
+          height="100%"
+          preserveAspectRatio="none"
+          viewBox="0 0 100 100"
+        >
+          <Defs>
+            <RadialGradient id="csGlow" cx="87%" cy="33%" rx="68%" ry="120%">
+              <Stop offset="0" stopColor={isDark ? '#393939' : '#353535'} />
+              <Stop offset="1" stopColor={isDark ? '#202020' : '#131313'} />
+            </RadialGradient>
+          </Defs>
+          <Rect x={0} y={0} width={100} height={100} fill="url(#csGlow)" />
         </Svg>
 
-        {/* Animated gliding paper airplane */}
-        <Animated.View style={[StyleSheet.absoluteFill, planeAnimStyle]}>
+        {/* Animated dashed air trail & 7 twinkling stars */}
+        <View style={styles.artWrap} pointerEvents="none">
           <Svg width={166} height={188} viewBox="0 0 178 202" fill="none">
-            <Defs>
-              <LinearGradient id="paperLight" x1="0" y1="0" x2="0.86" y2="1">
-                <Stop offset="0" stopColor="#ffffff" />
-                <Stop offset="0.63" stopColor="#f4f4f4" />
-                <Stop offset="1" stopColor="#b4b4b4" />
-              </LinearGradient>
-              <LinearGradient id="foldShade" x1="0" y1="0" x2="0.9" y2="0.65">
-                <Stop offset="0" stopColor="#aaaaaa" />
-                <Stop offset="1" stopColor="#393939" />
-              </LinearGradient>
-            </Defs>
-            <G>
-              <Path d="M19 63L152 14L74 81Z" fill="url(#paperLight)" />
-              <Path d="M74 81L152 14L68 111Z" fill="url(#foldShade)" />
-              <Path d="M68 111L83 77L102 85Z" fill="#909090" />
-              <Path d="M83 77L152 14L119 104Z" fill="url(#paperLight)" />
-              <Path d="M19 63L152 14L119 104" stroke="#ffffff" strokeWidth={0.85} />
-            </G>
+            <AnimatedPath
+              d="M-28 207C23 220 149 182 123 147C100 117 64 165 105 167C174 170 139 84 67 107C36 117 25 147 20 135C14 124 45 101 74 84"
+              stroke="#ffffff"
+              strokeWidth={1.3}
+              strokeLinecap="round"
+              strokeDasharray="3 6"
+              opacity={0.62}
+              animatedProps={trailProps}
+            />
           </Svg>
-        </Animated.View>
-      </View>
 
-      <View style={styles.copy}>
-        <Text style={styles.title}>
-          All caught{'\n'}
-          <Text style={styles.accent}>up.</Text>
-        </Text>
-        <Text style={styles.sub}>
-          {hasResults ? 'No exams left to take.' : 'No exams available yet.'}
-        </Text>
-        {hasResults && onAction ? (
-          <PrimaryButton
-            title={actionLabel}
-            variant="inverted"
-            pill
-            onPress={onAction}
-            style={{ marginTop: 19 }}
-          />
-        ) : null}
+          {gliders.map(([x, y, r], i) => (
+            <TwinkleStar
+              key={i}
+              x={x}
+              y={y}
+              r={r}
+              index={i}
+              clock={starClock}
+              reduced={reduceMotion}
+            />
+          ))}
+
+          {/* Animated gliding paper airplane */}
+          <Animated.View style={[StyleSheet.absoluteFill, planeAnimStyle]}>
+            <Svg width={166} height={188} viewBox="0 0 178 202" fill="none">
+              <Defs>
+                <LinearGradient id="paperLight" x1="0" y1="0" x2="0.86" y2="1">
+                  <Stop offset="0" stopColor="#ffffff" />
+                  <Stop offset="0.63" stopColor="#f4f4f4" />
+                  <Stop offset="1" stopColor="#b4b4b4" />
+                </LinearGradient>
+                <LinearGradient id="foldShade" x1="0" y1="0" x2="0.9" y2="0.65">
+                  <Stop offset="0" stopColor="#aaaaaa" />
+                  <Stop offset="1" stopColor="#393939" />
+                </LinearGradient>
+              </Defs>
+              <G>
+                <Path d="M19 63L152 14L74 81Z" fill="url(#paperLight)" />
+                <Path d="M74 81L152 14L68 111Z" fill="url(#foldShade)" />
+                <Path d="M68 111L83 77L102 85Z" fill="#909090" />
+                <Path d="M83 77L152 14L119 104Z" fill="url(#paperLight)" />
+                <Path d="M19 63L152 14L119 104" stroke="#ffffff" strokeWidth={0.85} />
+              </G>
+            </Svg>
+          </Animated.View>
+        </View>
+
+        <View style={styles.copy}>
+          <RiseView y={15} duration={560} delay={40} curve="css">
+            <Text style={styles.title}>
+              All caught{'\n'}
+              <Text style={styles.accent}>up.</Text>
+            </Text>
+            <Text style={styles.sub}>
+              {hasResults ? 'No exams left to take.' : 'No exams available yet.'}
+            </Text>
+          </RiseView>
+          {hasResults && onAction ? (
+            <RiseView y={15} duration={580} delay={140} curve="css">
+              <PrimaryButton
+                title={actionLabel}
+                variant="inverted"
+                pill
+                onPress={onAction}
+                style={{ marginTop: 19 }}
+              />
+            </RiseView>
+          ) : null}
+        </View>
       </View>
-    </View>
+    </RiseView>
   );
 };
 

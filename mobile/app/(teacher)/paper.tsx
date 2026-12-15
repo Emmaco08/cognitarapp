@@ -23,6 +23,8 @@ import {
   TourTarget,
 } from '../../src/components/ui';
 import { InlineMathText } from '../../src/components/exam/InlineMathText';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
+import { StaggerItem } from '../../src/motion/v11Motion';
 
 export default function TeacherPaperDeskScreen() {
   const router = useRouter();
@@ -99,6 +101,11 @@ export default function TeacherPaperDeskScreen() {
     }
   };
 
+  const pushTo = (dest: any) => {
+    setNextNavIntent('push');
+    router.push(dest);
+  };
+
   return (
     <ScreenFrame
       header={
@@ -134,7 +141,7 @@ export default function TeacherPaperDeskScreen() {
                   icon="plus"
                   onPress={() =>
                     !isTourSample &&
-                    router.push({ pathname: '/(teacher)/compose', params: { examId: String(examId) } } as any)
+                    pushTo({ pathname: '/(teacher)/compose', params: { examId: String(examId) } })
                   }
                   style={{ flex: 1 }}
                 />
@@ -175,7 +182,7 @@ export default function TeacherPaperDeskScreen() {
           icon="layers"
           onPress={() =>
             !isTourSample &&
-            router.push({ pathname: '/(teacher)/organise', params: { examId: String(examId) } } as any)
+            pushTo({ pathname: '/(teacher)/organise', params: { examId: String(examId) } })
           }
           style={styles.pairBtn}
         />
@@ -184,7 +191,7 @@ export default function TeacherPaperDeskScreen() {
           icon="eye"
           onPress={() =>
             !isTourSample &&
-            router.push({ pathname: '/(teacher)/preview', params: { examId: String(examId) } } as any)
+            pushTo({ pathname: '/(teacher)/preview', params: { examId: String(examId) } })
           }
           style={styles.pairBtn}
         />
@@ -197,7 +204,7 @@ export default function TeacherPaperDeskScreen() {
             icon="activity"
             title="Live support"
             subtitle="Manage active sittings"
-            onPress={() => router.push('/(teacher)/live' as any)}
+            onPress={() => pushTo('/(teacher)/live')}
           />
         </>
       ) : (
@@ -211,26 +218,29 @@ export default function TeacherPaperDeskScreen() {
                   label: 'Bank',
                   onPress: () =>
                     !isTourSample &&
-                    router.push({ pathname: '/(teacher)/jamb', params: { examId: String(examId) } } as any),
+                    pushTo({ pathname: '/(teacher)/jamb', params: { examId: String(examId) } }),
                 },
                 {
                   icon: 'activity',
                   label: 'Copilot',
-                  onPress: () => router.push('/(teacher)/(tabs)/copilot'),
+                  onPress: () => {
+                    setNextNavIntent('tab');
+                    router.push('/(teacher)/(tabs)/copilot');
+                  },
                 },
                 {
                   icon: 'upload',
                   label: 'Import',
                   onPress: () =>
                     !isTourSample &&
-                    router.push({ pathname: '/(teacher)/import', params: { examId: String(examId) } } as any),
+                    pushTo({ pathname: '/(teacher)/import', params: { examId: String(examId) } }),
                 },
                 {
                   icon: 'sliders',
                   label: 'Settings',
                   onPress: () =>
                     !isTourSample &&
-                    router.push({ pathname: '/(teacher)/create', params: { examId: String(examId) } } as any),
+                    pushTo({ pathname: '/(teacher)/create', params: { examId: String(examId) } }),
                 },
               ].map((t) => (
                 <Pressable
@@ -261,7 +271,7 @@ export default function TeacherPaperDeskScreen() {
             ? undefined
             : () =>
                 !isTourSample &&
-                router.push({ pathname: '/(teacher)/compose', params: { examId: String(examId) } } as any)
+                pushTo({ pathname: '/(teacher)/compose', params: { examId: String(examId) } })
         }
         style={styles.sectionHead}
       />
@@ -276,7 +286,7 @@ export default function TeacherPaperDeskScreen() {
           onPress={() =>
             !isLive &&
             !isTourSample &&
-            router.push({ pathname: '/(teacher)/compose', params: { examId: String(examId) } } as any)
+            pushTo({ pathname: '/(teacher)/compose', params: { examId: String(examId) } })
           }
           accessibilityRole="button"
           style={[styles.emptyPart, { borderColor: colors.muted }]}
@@ -286,53 +296,54 @@ export default function TeacherPaperDeskScreen() {
         </Pressable>
       ) : (
         questions.map((q, idx) => (
-          <Pressable
-            key={q.id}
-            onPress={() =>
-              !isLive &&
-              !isTourSample &&
-              router.push({
-                pathname: '/(teacher)/compose',
-                params: { examId: String(examId), questionId: String(q.id) },
-              } as any)
-            }
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.questionItem,
-              { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
-            ]}
-          >
-            <Text style={[styles.qno, { color: colors.muted }]}>
-              {String(idx + 1).padStart(2, '0')}
-            </Text>
-            <View style={styles.grow}>
-              <InlineMathText
-                text={q.question_text}
-                style={[styles.qText, { color: colors.ink }]}
-              />
-              <Text style={[styles.qMeta, { color: colors.muted }]}>
-                {[
-                  `Key ${q.correct_option || 'A'}`,
-                  q.image_url ? 'Image' : '',
-                  q.passage_text ? 'Passage' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+          <StaggerItem key={q.id} family="teacher" index={idx}>
+            <Pressable
+              onPress={() =>
+                !isLive &&
+                !isTourSample &&
+                pushTo({
+                  pathname: '/(teacher)/compose',
+                  params: { examId: String(examId), questionId: String(q.id) },
+                })
+              }
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.questionItem,
+                { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <Text style={[styles.qno, { color: colors.muted }]}>
+                {String(idx + 1).padStart(2, '0')}
               </Text>
-            </View>
-            {!isLive && !isTourSample ? (
-              <CircleButton
-                icon="trash"
-                size={32}
-                iconSize={15}
-                transparent
-                accessibilityLabel="Delete question"
-                onPress={() => handleDeleteQuestion(q.id)}
-              />
-            ) : (
-              <Icon name="chevron-right" size={16} color={colors.muted} />
-            )}
-          </Pressable>
+              <View style={styles.grow}>
+                <InlineMathText
+                  text={q.question_text}
+                  style={[styles.qText, { color: colors.ink }]}
+                />
+                <Text style={[styles.qMeta, { color: colors.muted }]}>
+                  {[
+                    `Key ${q.correct_option || 'A'}`,
+                    q.image_url ? 'Image' : '',
+                    q.passage_text ? 'Passage' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </View>
+              {!isLive && !isTourSample ? (
+                <CircleButton
+                  icon="trash"
+                  size={32}
+                  iconSize={15}
+                  transparent
+                  accessibilityLabel="Delete question"
+                  onPress={() => handleDeleteQuestion(q.id)}
+                />
+              ) : (
+                <Icon name="chevron-right" size={16} color={colors.muted} />
+              )}
+            </Pressable>
+          </StaggerItem>
         ))
       )}
 
@@ -348,7 +359,7 @@ export default function TeacherPaperDeskScreen() {
           onPress={() => {
             setActionsOpen(false);
             if (!isTourSample) {
-              router.push({ pathname: '/(teacher)/preview', params: { examId: String(examId) } } as any);
+              pushTo({ pathname: '/(teacher)/preview', params: { examId: String(examId) } });
             }
           }}
         />
@@ -358,7 +369,7 @@ export default function TeacherPaperDeskScreen() {
           borderTop
           onPress={() => {
             setActionsOpen(false);
-            router.push('/(teacher)/analytics' as any);
+            pushTo('/(teacher)/analytics');
           }}
         />
         <Cell
@@ -368,7 +379,7 @@ export default function TeacherPaperDeskScreen() {
           onPress={() => {
             setActionsOpen(false);
             if (!isTourSample) {
-              router.push({ pathname: '/(teacher)/create', params: { examId: String(examId) } } as any);
+              pushTo({ pathname: '/(teacher)/create', params: { examId: String(examId) } });
             }
           }}
         />

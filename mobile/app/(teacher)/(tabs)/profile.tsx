@@ -24,6 +24,8 @@ import {
   TourTarget,
 } from '../../../src/components/ui';
 import { TourReplayCard } from '../../../src/components/tour/AppTourOverlay';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
+import { SealView, StaggerItem } from '../../../src/motion/v11Motion';
 
 export default function TeacherProfileScreen() {
   const router = useRouter();
@@ -41,20 +43,27 @@ export default function TeacherProfileScreen() {
 
   const schoolName = school?.school_name || user?.school_name || 'School Portal';
 
+  const pushRoute = (path: string) => {
+    setNextNavIntent('push');
+    router.push(path as any);
+  };
+
   return (
     <ScreenFrame hasBottomNav header={<PageHead title="Profile" />}>
       <View style={[styles.teacherId, { backgroundColor: colors.wash }]}>
         <Pressable
-          onPress={() => router.push('/(teacher)/edit-me' as any)}
+          onPress={() => pushRoute('/(teacher)/edit-me')}
           accessibilityRole="button"
           accessibilityLabel="Edit profile"
         >
-          <Avatar
-            name={user?.full_name || 'Teacher'}
-            photoUrl={user?.photo_url}
-            size={62}
-            invertedOnDark
-          />
+          <SealView duration={550}>
+            <Avatar
+              name={user?.full_name || 'Teacher'}
+              photoUrl={user?.photo_url}
+              size={62}
+              invertedOnDark
+            />
+          </SealView>
         </Pressable>
         <View style={styles.grow}>
           <Text style={[styles.name, { color: colors.ink }]} numberOfLines={1}>
@@ -71,82 +80,86 @@ export default function TeacherProfileScreen() {
           iconSize={18}
           paperBg
           accessibilityLabel="Edit profile"
-          onPress={() => router.push('/(teacher)/edit-me' as any)}
+          onPress={() => pushRoute('/(teacher)/edit-me')}
         />
       </View>
 
       <TourReplayCard role="teacher" originRoute="/(teacher)/(tabs)/profile" />
 
       <Subtitle title="Teaching" style={styles.sectionHead} />
-      <Deck>
-        <Cell
-          icon="activity"
-          title="Live support"
-          compact
-          right={<Tag label={String(liveCount)} />}
-          onPress={() => router.push('/(teacher)/live' as any)}
-        />
-        <TourTarget id="teacher.profile.reports">
+      <StaggerItem family="teacher" index={0}>
+        <Deck>
           <Cell
-            icon="trophy"
-            title="Results & grades"
+            icon="activity"
+            title="Live support"
+            compact
+            right={<Tag label={String(liveCount)} />}
+            onPress={() => pushRoute('/(teacher)/live')}
+          />
+          <TourTarget id="teacher.profile.reports">
+            <Cell
+              icon="trophy"
+              title="Results & grades"
+              compact
+              borderTop
+              onPress={() => pushRoute('/(teacher)/reports')}
+            />
+          </TourTarget>
+          <Cell
+            icon="chart"
+            title="Class analytics"
             compact
             borderTop
-            onPress={() => router.push('/(teacher)/reports' as any)}
+            onPress={() => pushRoute('/(teacher)/analytics')}
           />
-        </TourTarget>
-        <Cell
-          icon="chart"
-          title="Class analytics"
-          compact
-          borderTop
-          onPress={() => router.push('/(teacher)/analytics' as any)}
-        />
-        <Cell
-          icon="trend"
-          title="Student progression"
-          compact
-          borderTop
-          onPress={() => router.push('/(teacher)/progression' as any)}
-        />
-        <Cell
-          icon="layers"
-          title="School tools"
-          compact
-          borderTop
-          onPress={() => router.push('/(teacher)/workspace' as any)}
-        />
-      </Deck>
+          <Cell
+            icon="trend"
+            title="Student progression"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(teacher)/progression')}
+          />
+          <Cell
+            icon="layers"
+            title="School tools"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(teacher)/workspace')}
+          />
+        </Deck>
+      </StaggerItem>
 
       <Subtitle title="Account" style={styles.sectionHead} />
-      <Deck>
-        <Cell
-          icon="book"
-          title="Copilot memory"
-          compact
-          onPress={() => router.push('/(teacher)/copilot-memory' as any)}
-        />
-        <Cell
-          icon="lock"
-          title="Password"
-          compact
-          borderTop
-          onPress={() => router.push('/(teacher)/password' as any)}
-        />
-        <ToggleRow
-          title="Dark appearance"
-          value={isDark}
-          onChange={() => toggleTheme()}
-          borderTop
-        />
-        <Cell
-          icon="wifi"
-          title="Connection & updates"
-          compact
-          borderTop
-          onPress={() => router.push('/(teacher)/system' as any)}
-        />
-      </Deck>
+      <StaggerItem family="teacher" index={1}>
+        <Deck>
+          <Cell
+            icon="book"
+            title="Copilot memory"
+            compact
+            onPress={() => pushRoute('/(teacher)/copilot-memory')}
+          />
+          <Cell
+            icon="lock"
+            title="Password"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(teacher)/password')}
+          />
+          <ToggleRow
+            title="Dark appearance"
+            value={isDark}
+            onChange={() => toggleTheme()}
+            borderTop
+          />
+          <Cell
+            icon="wifi"
+            title="Connection & updates"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(teacher)/system')}
+          />
+        </Deck>
+      </StaggerItem>
 
       <Gap size={18} />
       <SecondaryButton title="Sign out" icon="logout" onPress={() => setLogoutOpen(true)} />
@@ -164,6 +177,7 @@ export default function TeacherProfileScreen() {
           onPress={async () => {
             setLogoutOpen(false);
             await signOut();
+            setNextNavIntent('tab');
             router.replace('/(auth)/login');
           }}
         />

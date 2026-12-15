@@ -34,6 +34,8 @@ import {
   ToggleRow,
   TopBar,
 } from '../ui';
+import { setNextNavIntent } from '../../motion/navigationIntent';
+import { RiseView, StaggerItem } from '../../motion/v11Motion';
 
 /** Borderless pill search bar (.libraryFind from v9.css lines 81-82) */
 function LibrarySearchBar({
@@ -124,11 +126,12 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
   const chooseTool = (toolId: string, label: string) => {
     setSelectedToolId(toolId);
     setDraftText(label);
+    setNextNavIntent('back');
     router.back();
   };
 
   return (
-    <ScreenFrame header={<TopBar title="Copilot tools" />}>
+    <ScreenFrame transitionKind="copilot-toolbox" header={<TopBar title="Copilot tools" />}>
       <LibrarySearchBar
         value={search}
         onChangeText={setSearch}
@@ -161,63 +164,67 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
         })}
       </ScrollView>
 
-      {showFeaturedGrid ? (
-        <>
-          <View style={styles.toolTiles}>
-            {featured.map((t, idx) => {
-              const first = idx === 0;
-              return (
-                <Pressable
-                  key={t.id}
-                  onPress={() => chooseTool(t.id, t.label)}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.toolTile,
-                    {
-                      backgroundColor: first ? colors.ink : colors.wash,
-                      opacity: pressed ? 0.82 : 1,
-                    },
-                  ]}
-                >
-                  <Icon name={t.icon} size={22} color={first ? colors.paper : colors.ink} />
-                  <Text
-                    style={[
-                      styles.toolTileTitle,
-                      { color: first ? colors.paper : colors.ink },
+      {/* Category switch rises #toolResults from y:12, op:0.1 over 400ms JS (conversation.js line 290) */}
+      <RiseView y={12} duration={400} curve="js" triggerKey={catIdx}>
+        {showFeaturedGrid ? (
+          <>
+            <View style={styles.toolTiles}>
+              {featured.map((t, idx) => {
+                const first = idx === 0;
+                return (
+                  <Pressable
+                    key={t.id}
+                    onPress={() => chooseTool(t.id, t.label)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.toolTile,
+                      {
+                        backgroundColor: first ? colors.ink : colors.wash,
+                        opacity: pressed ? 0.82 : 1,
+                      },
                     ]}
                   >
-                    {t.label}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.toolTileCmd,
-                      { color: first ? colors.paper : colors.muted, opacity: first ? 0.78 : 1 },
-                    ]}
-                  >
-                    /{t.id}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Subtitle title="More tools" />
-        </>
-      ) : null}
+                    <Icon name={t.icon} size={22} color={first ? colors.paper : colors.ink} />
+                    <Text
+                      style={[
+                        styles.toolTileTitle,
+                        { color: first ? colors.paper : colors.ink },
+                      ]}
+                    >
+                      {t.label}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.toolTileCmd,
+                        { color: first ? colors.paper : colors.muted, opacity: first ? 0.78 : 1 },
+                      ]}
+                    >
+                      /{t.id}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Subtitle title="More tools" />
+          </>
+        ) : null}
 
-      {listTools.length === 0 ? (
-        <Note text="No matching tools." />
-      ) : (
-        listTools.map((tool, idx) => (
-          <Cell
-            key={tool.id}
-            icon={tool.icon}
-            title={tool.label}
-            subtitle={tool.description}
-            borderTop={idx > 0}
-            onPress={() => chooseTool(tool.id, tool.label)}
-          />
-        ))
-      )}
+        {listTools.length === 0 ? (
+          <Note text="No matching tools." />
+        ) : (
+          listTools.map((tool, idx) => (
+            <StaggerItem key={tool.id} family="copilotRow" index={idx} triggerKey={catIdx}>
+              <Cell
+                icon={tool.icon}
+                title={tool.label}
+                subtitle={tool.description}
+                borderTop={idx > 0}
+                onPress={() => chooseTool(tool.id, tool.label)}
+              />
+            </StaggerItem>
+          ))
+        )}
+      </RiseView>
     </ScreenFrame>
   );
 };
@@ -253,6 +260,7 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
     try {
       const detail = await fetchCopilotThreadDetail(threadId, roleScope);
       setActiveThread(detail.thread.id, detail.messages);
+      setNextNavIntent('back');
       router.back();
     } catch {
       showToast('Could not load conversation.');
@@ -272,12 +280,16 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
 
   return (
     <ScreenFrame
+      transitionKind="copilot-library"
       header={<TopBar title="Chats" />}
       refreshing={isFetching}
       onRefresh={() => refetch()}
       footer={
         <Pressable
-          onPress={() => router.push(`${basePath}/copilot-memory` as any)}
+          onPress={() => {
+            setNextNavIntent('push');
+            router.push(`${basePath}/copilot-memory` as any);
+          }}
           style={styles.accountFoot}
         >
           <Avatar
@@ -299,64 +311,78 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
         onChangeText={setSearch}
         placeholder="Search chats and messages"
       />
-      <Cell
-        icon="edit"
-        title="New chat"
-        onPress={() => {
-          startNewChat();
-          router.back();
-        }}
-      />
-      <Cell
-        icon="sliders"
-        title="Tools"
-        borderTop
-        onPress={() => router.push(`${basePath}/copilot-toolbox` as any)}
-      />
-      <Cell
-        icon="star"
-        title="Saved prompts"
-        right={<Tag label={String(savedCount)} />}
-        borderTop
-        onPress={() => router.push(`${basePath}/copilot-favorites` as any)}
-      />
+      <StaggerItem family="scroll" index={0}>
+        <Cell
+          icon="edit"
+          title="New chat"
+          onPress={() => {
+            startNewChat();
+            setNextNavIntent('back');
+            router.back();
+          }}
+        />
+      </StaggerItem>
+      <StaggerItem family="scroll" index={1}>
+        <Cell
+          icon="sliders"
+          title="Tools"
+          borderTop
+          onPress={() => {
+            setNextNavIntent('copilot-toolbox');
+            router.push(`${basePath}/copilot-toolbox` as any);
+          }}
+        />
+      </StaggerItem>
+      <StaggerItem family="scroll" index={2}>
+        <Cell
+          icon="star"
+          title="Saved prompts"
+          right={<Tag label={String(savedCount)} />}
+          borderTop
+          onPress={() => {
+            setNextNavIntent('push');
+            router.push(`${basePath}/copilot-favorites` as any);
+          }}
+        />
+      </StaggerItem>
 
       <Subtitle title="Recent" />
       {threads.length === 0 ? (
         <Note text={search ? 'No chats found.' : 'Your conversations will appear here.'} />
       ) : (
-        threads.map((t) => {
+        threads.map((t, idx) => {
           const isCurrent = t.id === activeThreadId;
           return (
-            <View
-              key={t.id}
-              style={[
-                styles.chatRow,
-                isCurrent ? { backgroundColor: colors.wash } : null,
-              ]}
-            >
-              <Pressable
-                onPress={() => openThread(t.id)}
-                style={styles.chatRowGrow}
-                accessibilityRole="button"
+            <StaggerItem key={t.id} family="copilotRow" index={idx}>
+              <View
+                style={[
+                  styles.chatRow,
+                  isCurrent ? { backgroundColor: colors.wash } : null,
+                ]}
               >
-                <Text numberOfLines={1} style={[styles.chatRowTitle, { color: colors.ink }]}>
-                  {t.title}
-                </Text>
-                <Text numberOfLines={1} style={[styles.chatRowSub, { color: colors.muted }]}>
-                  {isCurrent ? 'Current · ' : ''}
-                  {t.updated_at ? new Date(t.updated_at).toLocaleDateString() : 'Conversation'}
-                </Text>
-              </Pressable>
-              <CircleButton
-                icon="trash"
-                size={34}
-                iconSize={16}
-                transparent
-                accessibilityLabel="Delete conversation"
-                onPress={() => handleDelete(t.id)}
-              />
-            </View>
+                <Pressable
+                  onPress={() => openThread(t.id)}
+                  style={styles.chatRowGrow}
+                  accessibilityRole="button"
+                >
+                  <Text numberOfLines={1} style={[styles.chatRowTitle, { color: colors.ink }]}>
+                    {t.title}
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.chatRowSub, { color: colors.muted }]}>
+                    {isCurrent ? 'Current · ' : ''}
+                    {t.updated_at ? new Date(t.updated_at).toLocaleDateString() : 'Conversation'}
+                  </Text>
+                </Pressable>
+                <CircleButton
+                  icon="trash"
+                  size={34}
+                  iconSize={16}
+                  transparent
+                  accessibilityLabel="Delete conversation"
+                  onPress={() => handleDelete(t.id)}
+                />
+              </View>
+            </StaggerItem>
           );
         })
       )}
@@ -408,23 +434,27 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       refreshing={isFetching}
       onRefresh={() => refetch()}
     >
-      <Deck>
-        <ToggleRow
-          title="Personalise suggestions"
-          subtitle="Use recent topics on this device to rank starter prompts"
-          value={rememberTopics}
-          onChange={(v) => setRememberTopics(v)}
-        />
-      </Deck>
+      <StaggerItem family="scroll" index={0}>
+        <Deck>
+          <ToggleRow
+            title="Personalise suggestions"
+            subtitle="Use recent topics on this device to rank starter prompts"
+            value={rememberTopics}
+            onChange={(v) => setRememberTopics(v)}
+          />
+        </Deck>
+      </StaggerItem>
       <Gap size={6} />
-      <SecondaryButton
-        title="Clear recent suggestions"
-        icon="refresh"
-        onPress={async () => {
-          await clearRecentTopics();
-          showToast('Recent suggestions cleared');
-        }}
-      />
+      <StaggerItem family="scroll" index={1}>
+        <SecondaryButton
+          title="Clear recent suggestions"
+          icon="refresh"
+          onPress={async () => {
+            await clearRecentTopics();
+            showToast('Recent suggestions cleared');
+          }}
+        />
+      </StaggerItem>
 
       <Subtitle title="Saved school memory" />
       <TextField
@@ -443,26 +473,29 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
 
       <Gap size={16} />
       {(data?.memories ?? []).length === 0 ? (
-        <Note text="No persistent Copilot memories saved yet." />
+        <StaggerItem family="scroll" index={2}>
+          <Note text="No persistent Copilot memories saved yet." />
+        </StaggerItem>
       ) : (
         (data?.memories ?? []).map((m, idx) => (
-          <Cell
-            key={String(m.id)}
-            icon="book"
-            title={m.content}
-            subtitle={m.category || 'Preference'}
-            borderTop={idx > 0}
-            right={
-              <CircleButton
-                icon="trash"
-                size={34}
-                iconSize={16}
-                transparent
-                accessibilityLabel="Delete memory"
-                onPress={() => handleDelete(m.id)}
-              />
-            }
-          />
+          <StaggerItem key={String(m.id)} family="scroll" index={idx + 2}>
+            <Cell
+              icon="book"
+              title={m.content}
+              subtitle={m.category || 'Preference'}
+              borderTop={idx > 0}
+              right={
+                <CircleButton
+                  icon="trash"
+                  size={34}
+                  iconSize={16}
+                  transparent
+                  accessibilityLabel="Delete memory"
+                  onPress={() => handleDelete(m.id)}
+                />
+              }
+            />
+          </StaggerItem>
         ))
       )}
     </ScreenFrame>
@@ -488,34 +521,38 @@ export const CopilotFavoritesView: React.FC<{ roleScope: 'teacher' | 'admin' }> 
       onRefresh={() => refetch()}
     >
       {prompts.length === 0 ? (
-        <Note text="Press and hold a message you sent, then choose Save prompt." />
+        <StaggerItem family="scroll" index={0}>
+          <Note text="Press and hold a message you sent, then choose Save prompt." />
+        </StaggerItem>
       ) : (
         prompts.map((p, idx) => (
-          <Cell
-            key={String(p.id)}
-            icon="star"
-            title={p.title || p.prompt}
-            subtitle={p.prompt}
-            borderTop={idx > 0}
-            onPress={() => {
-              setDraftText(p.prompt);
-              router.back();
-            }}
-            right={
-              <CircleButton
-                icon="trash"
-                size={34}
-                iconSize={16}
-                transparent
-                accessibilityLabel="Remove saved prompt"
-                onPress={async () => {
-                  await deleteCopilotPrompt(p.id, roleScope).catch(() => {});
-                  refetch();
-                  showToast('Saved prompt removed');
-                }}
-              />
-            }
-          />
+          <StaggerItem key={String(p.id)} family="copilotRow" index={idx}>
+            <Cell
+              icon="star"
+              title={p.title || p.prompt}
+              subtitle={p.prompt}
+              borderTop={idx > 0}
+              onPress={() => {
+                setDraftText(p.prompt);
+                setNextNavIntent('back');
+                router.back();
+              }}
+              right={
+                <CircleButton
+                  icon="trash"
+                  size={34}
+                  iconSize={16}
+                  transparent
+                  accessibilityLabel="Remove saved prompt"
+                  onPress={async () => {
+                    await deleteCopilotPrompt(p.id, roleScope).catch(() => {});
+                    refetch();
+                    showToast('Saved prompt removed');
+                  }}
+                />
+              }
+            />
+          </StaggerItem>
         ))
       )}
     </ScreenFrame>

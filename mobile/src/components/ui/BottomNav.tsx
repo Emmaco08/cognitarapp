@@ -1,51 +1,49 @@
 import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  Easing,
+  SharedValue,
   useAnimatedStyle,
+  useFrameCallback,
   useSharedValue,
-  withDelay,
-  withRepeat,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
+import { setNextNavIntent } from '../../motion/navigationIntent';
+import { EASE_CSS, useV11PressScale, V11_DURATIONS } from '../../motion/v11Motion';
 import { Icon } from './Icon';
 
 const WAVE_HEIGHTS = [8, 16, 22, 17, 10] as const;
 
-const WaveBar: React.FC<{ height: number; color: string; index: number; active: boolean }> = ({
-  height,
-  color,
-  index,
-  active,
-}) => {
-  const scaleY = useSharedValue(1);
-
-  useEffect(() => {
+/**
+ * Exact V11 `.waveIcon i` (`listen 1.4s ease-in-out calc(var(--j)*-.27s) infinite alternate`,
+ * `100% { transform: scaleY(0.52) }`):
+ * Uses one shared monotonic clock so every bar begins already at its exact negative phase offset `-270i ms`.
+ */
+const WaveBar: React.FC<{
+  height: number;
+  color: string;
+  index: number;
+  clockSec: SharedValue<number>;
+  active: boolean;
+}> = ({ height, color, index, clockSec, active }) => {
+  const animStyle = useAnimatedStyle(() => {
     if (!active) {
-      scaleY.value = 1;
-      return;
+      return { transform: [{ scaleY: 1 }] };
     }
-    scaleY.value = withDelay(
-      index * 160,
-      withRepeat(
-        withSequence(
-          withTiming(0.52, { duration: 700, easing: Easing.inOut(Easing.sin) }),
-          withTiming(1, { duration: 700, easing: Easing.inOut(Easing.sin) })
-        ),
-        -1,
-        false
-      )
-    );
-  }, [active, index, scaleY]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scaleY: scaleY.value }],
-  }));
+    // CSS alternate 1.4s half-period (2.8s full cycle) with -0.27s * index negative delay
+    const phaseTime = clockSec.value + index * 0.27;
+    const cyclePos = (phaseTime % 2.8) / 1.4; // [0, 2)
+    const u = cyclePos <= 1 ? cyclePos : 2 - cyclePos; // triangle 0 -> 1 -> 0
+    // Smooth ease-in-out cosine approximation matching CSS ease-in-out
+    const eased = 0.5 - 0.5 * Math.cos(u * Math.PI);
+    const sy = 1 - 0.48 * eased; // 1 -> 0.52
+    return {
+      transform: [{ scaleY: sy }],
+    };
+  });
 
   return (
     <Animated.View
@@ -67,11 +65,25 @@ export const WaveIcon: React.FC<{ color: string; animate?: boolean }> = ({
 }) => {
   const { reduceMotion, isAppActive } = useTheme();
   const shouldAnimate = animate && !reduceMotion && isAppActive;
+  const clockSec = useSharedValue(0);
+
+  useFrameCallback((fi) => {
+    'worklet';
+    const dt = fi.timeSincePreviousFrame ?? 16.67;
+    clockSec.value += (dt > 64 ? 16.67 : dt) * 0.001;
+  }, shouldAnimate);
 
   return (
     <View style={styles.waveRow} accessible={false}>
       {WAVE_HEIGHTS.map((h, idx) => (
-        <WaveBar key={idx} height={h} color={color} index={idx} active={shouldAnimate} />
+        <WaveBar
+          key={idx}
+          height={h}
+          color={color}
+          index={idx}
+          clockSec={clockSec}
+          active={shouldAnimate}
+        />
       ))}
     </View>
   );
@@ -83,6 +95,97 @@ export interface NavTabItem {
   icon: string;
   isCopilot?: boolean;
 }
+
+const NavTabButton: React.FC<{
+  item: NavTabItem;
+  focused: boolean;
+  onPress: () => void;
+}> = ({ item, focused, onPress }) => {
+  const { colors, reduceMotion } = useTheme();
+  const { animStyle: pressStyle, onPressIn, onPressOut } = useV11PressScale(false);
+
+  // Exact V11 `.nav button.on svg { animation: pop .32s var(--ease) }` (`0%: scale(.84), opacity .2`)
+  const popProgress = useSharedValue(1);
+
+  useEffect(() => {
+    if (!focused || reduceMotion) {
+      popProgress.value = 1;
+      return;
+    }
+    popProgress.value = 0;
+    popProgress.value = withTiming(1, {
+      duration: V11_DURATIONS.navIconPop,
+      easing: EASE_CSS,
+    });
+  }, [focused, reduceMotion, popProgress]);
+
+  const iconPopStyle = useAnimatedStyle(() => ({
+    opacity: 0.2 + 0.8 * popProgress.value,
+    transform: [{ scale: 0.84 + 0.16 * popProgress.value }],
+  }));
+
+  return (
+    <Animated.View style={[styles.tabWrap, pressStyle]}>
+      <Pressable
+        onPress={onPress}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: focused }}
+        accessibilityLabel={item.label}
+        style={styles.tabItem}
+      >
+        {item.isCopilot ? (
+          <View
+            style={[
+              styles.copRing,
+              {
+                backgroundColor: colors.paper,
+                borderRadius: focused ? 28 : 21,
+                transform: [{ translateY: focused ? -2 : 0 }],
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.copMedallion,
+                {
+                  backgroundColor: colors.ink,
+                  borderRadius: focused
+                    ? components.bottomNav.copilotMedallionActiveRadius
+                    : components.bottomNav.copilotMedallionRadius,
+                },
+              ]}
+            >
+              <WaveIcon color={colors.paper} />
+            </View>
+          </View>
+        ) : (
+          <Animated.View style={iconPopStyle}>
+            <Icon
+              name={item.icon}
+              size={22}
+              color={focused ? colors.ink : colors.muted}
+              strokeWidth={focused ? 2.25 : 1.75}
+            />
+          </Animated.View>
+        )}
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.tabLabel,
+            {
+              color: focused ? colors.ink : colors.muted,
+              fontFamily: focused ? fonts.extrabold : fonts.medium,
+            },
+          ]}
+        >
+          {item.label}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+};
 
 export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[] }> = ({
   state,
@@ -98,10 +201,11 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
   );
   const isCopilotActive = items[activePos]?.isCopilot === true;
 
-  const innerWidth = Math.max(240, width - 20);
-  const slotWidth = innerWidth / Math.max(items.length, 1);
+  // Exact V11 formula (appmotion.md line 61): left = 10 + (barWidth - 20) * place - 13.5
+  const barWidth = Math.max(260, width);
+  const place = (activePos + 0.5) / Math.max(items.length, 1);
   const targetLeft =
-    10 + (activePos + 0.5) * slotWidth - components.bottomNav.indicatorWidth / 2;
+    10 + (barWidth - 20) * place - components.bottomNav.indicatorWidth / 2;
 
   const indicatorX = useSharedValue(targetLeft);
   const indicatorOpacity = useSharedValue(isCopilotActive ? 0 : 1);
@@ -113,10 +217,13 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
       return;
     }
     indicatorX.value = withTiming(targetLeft, {
-      duration: 420,
-      easing: Easing.bezier(0.2, 0.85, 0.23, 1),
+      duration: V11_DURATIONS.navIndicator,
+      easing: EASE_CSS,
     });
-    indicatorOpacity.value = withTiming(isCopilotActive ? 0 : 1, { duration: 180 });
+    indicatorOpacity.value = withTiming(isCopilotActive ? 0 : 1, {
+      duration: 200,
+      easing: EASE_CSS,
+    });
   }, [targetLeft, isCopilotActive, reduceMotion, indicatorX, indicatorOpacity]);
 
   const indicatorStyle = useAnimatedStyle(() => ({
@@ -158,65 +265,18 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             canPreventDefault: true,
           });
           if (!focused && !event.defaultPrevented) {
+            setNextNavIntent('tab');
             navigation.navigate(route.name);
           }
         };
 
         return (
-          <Pressable
+          <NavTabButton
             key={item.name}
+            item={item}
+            focused={focused}
             onPress={onPress}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={item.label}
-            style={styles.tabItem}
-          >
-            {item.isCopilot ? (
-              <View
-                style={[
-                  styles.copRing,
-                  {
-                    backgroundColor: colors.paper,
-                    borderRadius: focused ? 28 : 21,
-                    transform: [{ translateY: focused ? -2 : 0 }],
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.copMedallion,
-                    {
-                      backgroundColor: colors.ink,
-                      borderRadius: focused
-                        ? components.bottomNav.copilotMedallionActiveRadius
-                        : components.bottomNav.copilotMedallionRadius,
-                    },
-                  ]}
-                >
-                  <WaveIcon color={colors.paper} />
-                </View>
-              </View>
-            ) : (
-              <Icon
-                name={item.icon}
-                size={22}
-                color={focused ? colors.ink : colors.muted}
-                strokeWidth={focused ? 2.25 : 1.75}
-              />
-            )}
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.tabLabel,
-                {
-                  color: focused ? colors.ink : colors.muted,
-                  fontFamily: focused ? fonts.extrabold : fonts.medium,
-                },
-              ]}
-            >
-              {item.label}
-            </Text>
-          </Pressable>
+          />
         );
       })}
     </View>
@@ -241,8 +301,12 @@ const styles = StyleSheet.create({
     height: components.bottomNav.indicatorHeight,
     borderRadius: 14,
   },
-  tabItem: {
+  tabWrap: {
     flex: 1,
+    overflow: 'visible',
+  },
+  tabItem: {
+    width: '100%',
     minHeight: components.bottomNav.itemMinHeight,
     alignItems: 'center',
     justifyContent: 'center',

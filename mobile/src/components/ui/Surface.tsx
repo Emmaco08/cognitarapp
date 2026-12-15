@@ -19,6 +19,14 @@ import Animated, {
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { useTourStore } from '../../stores/tourStore';
+import {
+  EASE_CSS,
+  EASE_IN_OUT,
+  EASE_JS,
+  EASE_OUT,
+  StaggerItem,
+  useV11PressScale,
+} from '../../motion/v11Motion';
 import { Icon } from './Icon';
 import { LinkButton, TileIcon } from './Button';
 
@@ -164,8 +172,8 @@ export const StatusBadge: React.FC<{
     }
     dotOp.value = withRepeat(
       withSequence(
-        withTiming(0.32, { duration: 1000, easing: Easing.inOut(Easing.sin) }),
-        withTiming(1, { duration: 1000, easing: Easing.inOut(Easing.sin) })
+        withTiming(0.32, { duration: 1000, easing: EASE_IN_OUT }),
+        withTiming(1, { duration: 1000, easing: EASE_IN_OUT })
       ),
       -1,
       false
@@ -204,8 +212,8 @@ export const PaperStatePill: React.FC<{
     }
     dotOp.value = withRepeat(
       withSequence(
-        withTiming(0.24, { duration: 1000, easing: Easing.inOut(Easing.sin) }),
-        withTiming(1, { duration: 1000, easing: Easing.inOut(Easing.sin) })
+        withTiming(0.24, { duration: 1000, easing: EASE_IN_OUT }),
+        withTiming(1, { duration: 1000, easing: EASE_IN_OUT })
       ),
       -1,
       false
@@ -235,8 +243,74 @@ export const PaperStatePill: React.FC<{
 };
 
 /**
- * Exact Admin `.adState` / `.adOn` pill (admin.css lines 16-19, 35-38):
- * Active -> solid `ink` pill with pulsing white dot + "Live"/"Online".
+ * Exact Admin `.adBanner:after` / `.adIdentity:after` elliptical ring ripple
+ * (admin.css lines 59-60, M061 `adRipple`: opacity 0 -> 1, scale .35 -> 1, rotate -15deg -> -46deg over 1100ms CSS).
+ */
+export const AdminRippleOverlay: React.FC<{
+  triggerKey?: string | number;
+}> = ({ triggerKey = 0 }) => {
+  const { reduceMotion } = useTheme();
+  const prog = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      prog.value = 1;
+      return;
+    }
+    prog.value = 0;
+    prog.value = withTiming(1, { duration: 1100, easing: EASE_CSS });
+  }, [reduceMotion, triggerKey, prog]);
+
+  const anim = useAnimatedStyle(() => {
+    const p = prog.value;
+    const sc = 0.35 + 0.65 * p;
+    const rot = -15 - 31 * p;
+    return {
+      opacity: p,
+      transform: [{ scale: sc }, { rotate: `${rot}deg` }],
+    };
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          right: -122,
+          top: -70,
+          width: 255,
+          height: 210,
+          alignItems: 'center',
+          justifyContent: 'center',
+        },
+        anim,
+      ]}
+    >
+      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((ring) => {
+        const rx = ring * 24;
+        const ry = ring * 20;
+        return (
+          <View
+            key={ring}
+            style={{
+              position: 'absolute',
+              width: rx,
+              height: ry,
+              borderRadius: rx / 2,
+              borderWidth: 1,
+              borderColor: 'rgba(255,255,255,0.095)',
+            }}
+          />
+        );
+      })}
+    </Animated.View>
+  );
+};
+
+/**
+ * Exact Admin `.adState` / `.adOn` pill (admin.css lines 16-19, 35-38, `@keyframes adPing`):
+ * Active -> solid `ink` pill with pulsing expanding ring halo (2750ms ease-out: 0-12% idle, 12-65% expand to +6px fading .47 -> 0, 65-100% hidden).
  * Inactive -> soft `wash` pill with `muted` text.
  */
 export const AdminStatePill: React.FC<{
@@ -244,24 +318,29 @@ export const AdminStatePill: React.FC<{
   active?: boolean;
 }> = ({ label, active = false }) => {
   const { colors, reduceMotion, isAppActive } = useTheme();
-  const dotOp = useSharedValue(1);
+  const ping = useSharedValue(0);
 
   useEffect(() => {
     if (!active || reduceMotion || !isAppActive) {
-      dotOp.value = 1;
+      ping.value = 0;
       return;
     }
-    dotOp.value = withRepeat(
+    ping.value = 0;
+    ping.value = withRepeat(
       withSequence(
-        withTiming(0.35, { duration: 1300, easing: Easing.inOut(Easing.sin) }),
-        withTiming(1, { duration: 1300, easing: Easing.inOut(Easing.sin) })
+        withTiming(0, { duration: 330 }), // 0..12%
+        withTiming(1, { duration: 1458, easing: EASE_OUT }), // 12..65%
+        withTiming(1, { duration: 962 }) // 65..100%
       ),
       -1,
       false
     );
-  }, [active, reduceMotion, isAppActive, dotOp]);
+  }, [active, reduceMotion, isAppActive, ping]);
 
-  const dotAnim = useAnimatedStyle(() => ({ opacity: dotOp.value }));
+  const haloAnim = useAnimatedStyle(() => ({
+    opacity: ping.value > 0 && ping.value < 1 ? 0.47 * (1 - ping.value) : 0,
+    transform: [{ scale: 1 + ping.value * 2.4 }],
+  }));
 
   return (
     <View
@@ -274,9 +353,16 @@ export const AdminStatePill: React.FC<{
       ]}
     >
       {active ? (
-        <Animated.View
-          style={[styles.adminStateDot, { backgroundColor: colors.paper }, dotAnim]}
-        />
+        <View style={styles.adminDotHost}>
+          <Animated.View
+            style={[
+              styles.adminPingRing,
+              { backgroundColor: '#959595' },
+              haloAnim,
+            ]}
+          />
+          <View style={[styles.adminStateDot, { backgroundColor: colors.paper }]} />
+        </View>
       ) : null}
       <Text
         style={[
@@ -396,47 +482,73 @@ export const Cell: React.FC<{
   return <View style={containerStyle}>{content}</View>;
 };
 
+const StatButtonBox: React.FC<{
+  value: string | number;
+  label: string;
+  onPress?: () => void;
+  index: number;
+  stagger: boolean;
+}> = ({ value, label, onPress, index, stagger }) => {
+  const { colors, isCompactWidth } = useTheme();
+  const { animStyle, onPressIn, onPressOut } = useV11PressScale(!onPress);
+
+  const inner = (
+    <>
+      <Text style={[styles.statVal, { color: colors.ink }]}>{value}</Text>
+      <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>
+        {label}
+      </Text>
+    </>
+  );
+  const boxStyle = [
+    styles.statBox,
+    {
+      backgroundColor: colors.wash,
+      paddingHorizontal: isCompactWidth ? 10 : 14,
+    },
+  ];
+
+  const content = onPress ? (
+    <Animated.View style={[{ flex: 1 }, animStyle]}>
+      <Pressable
+        onPress={onPress}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
+        accessibilityRole="button"
+        style={boxStyle}
+      >
+        {inner}
+      </Pressable>
+    </Animated.View>
+  ) : (
+    <View style={boxStyle}>{inner}</View>
+  );
+
+  if (!stagger) return content;
+  return (
+    <StaggerItem family="stat" index={index} style={{ flex: 1 }}>
+      {content}
+    </StaggerItem>
+  );
+};
+
 export const StatRow: React.FC<{
   items: Array<{ value: string | number; label: string; onPress?: () => void }>;
+  stagger?: boolean;
   style?: StyleProp<ViewStyle>;
-}> = ({ items, style }) => {
-  const { colors, isCompactWidth } = useTheme();
+}> = ({ items, stagger = true, style }) => {
   return (
     <View style={[styles.statsRow, style]}>
-      {items.map((item, idx) => {
-        const inner = (
-          <>
-            <Text style={[styles.statVal, { color: colors.ink }]}>{item.value}</Text>
-            <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>
-              {item.label}
-            </Text>
-          </>
-        );
-        const boxStyle = [
-          styles.statBox,
-          {
-            backgroundColor: colors.wash,
-            paddingHorizontal: isCompactWidth ? 10 : 14,
-          },
-        ];
-        if (item.onPress) {
-          return (
-            <Pressable
-              key={idx}
-              onPress={item.onPress}
-              accessibilityRole="button"
-              style={({ pressed }) => [boxStyle, { opacity: pressed ? 0.72 : 1 }]}
-            >
-              {inner}
-            </Pressable>
-          );
-        }
-        return (
-          <View key={idx} style={boxStyle}>
-            {inner}
-          </View>
-        );
-      })}
+      {items.map((item, idx) => (
+        <StatButtonBox
+          key={idx}
+          value={item.value}
+          label={item.label}
+          onPress={item.onPress}
+          index={idx}
+          stagger={stagger}
+        />
+      ))}
     </View>
   );
 };
@@ -445,12 +557,41 @@ export const ProgressBar: React.FC<{
   percent: number;
   onDark?: boolean;
   height?: number;
+  adminIndex?: number;
   style?: StyleProp<ViewStyle>;
-}> = ({ percent, onDark = false, height = 5, style }) => {
-  const { colors } = useTheme();
+}> = ({ percent, onDark = false, height = 5, adminIndex, style }) => {
+  const { colors, reduceMotion } = useTheme();
   const clamped = Math.max(0, Math.min(100, percent));
+  const [trackW, setTrackW] = useState(0);
+  const fillW = useSharedValue(reduceMotion ? clamped : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      fillW.value = clamped;
+      return;
+    }
+    if (adminIndex !== undefined) {
+      // Exact V11 Admin bar fills: scaleX 0 -> 1 over 780ms JS delayed 65i
+      fillW.value = 0;
+      const delay = adminIndex * 65;
+      const anim = withTiming(clamped, { duration: 780, easing: EASE_JS });
+      fillW.value = delay > 0 ? withSequence(withTiming(0, { duration: delay }), anim) : anim;
+    } else {
+      // Exact V11 `.progress span`: grow 600ms CSS on mount, transition width 500ms CSS on update
+      fillW.value = withTiming(clamped, { duration: 500, easing: EASE_CSS });
+    }
+  }, [clamped, adminIndex, reduceMotion, fillW]);
+
+  const fillAnim = useAnimatedStyle(() => ({
+    width: trackW > 0 ? (trackW * fillW.value) / 100 : `${fillW.value}%`,
+  }));
+
   return (
     <View
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 0 && Math.abs(w - trackW) > 1) setTrackW(w);
+      }}
       style={[
         styles.progressTrack,
         {
@@ -460,13 +601,47 @@ export const ProgressBar: React.FC<{
         style,
       ]}
     >
-      <View
+      <Animated.View
         style={[
           styles.progressFill,
-          {
-            width: `${clamped}%`,
-            backgroundColor: onDark ? '#ffffff' : colors.ink,
-          },
+          { backgroundColor: onDark ? '#ffffff' : colors.ink },
+          fillAnim,
+        ]}
+      />
+    </View>
+  );
+};
+
+const AnimatedChartBar: React.FC<{
+  pct: number;
+  isHot: boolean;
+  index: number;
+}> = ({ pct, isHot, index }) => {
+  const { colors, reduceMotion } = useTheme();
+  const barProg = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      barProg.value = 1;
+      return;
+    }
+    barProg.value = 0;
+    const delay = index * 50;
+    const anim = withTiming(1, { duration: 800, easing: EASE_CSS });
+    barProg.value = delay > 0 ? withSequence(withTiming(0, { duration: delay }), anim) : anim;
+  }, [pct, index, reduceMotion, barProg]);
+
+  const barStyle = useAnimatedStyle(() => ({
+    height: `${pct * barProg.value}%`,
+  }));
+
+  return (
+    <View style={styles.barSlot}>
+      <Animated.View
+        style={[
+          styles.bar,
+          { backgroundColor: isHot ? colors.ink : colors.shade },
+          barStyle,
         ]}
       />
     </View>
@@ -498,19 +673,7 @@ export const BarChart: React.FC<{
         {data.map((val, idx) => {
           const isHot = val === maxVal && val > 0;
           const pct = Math.max(6, Math.min(100, (val / Math.max(maxVal, 100)) * 100));
-          return (
-            <View key={idx} style={styles.barSlot}>
-              <View
-                style={[
-                  styles.bar,
-                  {
-                    height: `${pct}%`,
-                    backgroundColor: isHot ? colors.ink : colors.shade,
-                  },
-                ]}
-              />
-            </View>
-          );
+          return <AnimatedChartBar key={idx} pct={pct} isHot={isHot} index={idx} />;
         })}
       </View>
       <View style={styles.chartLabels}>
@@ -745,6 +908,19 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     paddingVertical: 5,
     minWidth: 27,
+  },
+  adminDotHost: {
+    width: 7,
+    height: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  adminPingRing: {
+    position: 'absolute',
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   adminStateDot: {
     width: 5,

@@ -1,7 +1,6 @@
 import React, { useEffect } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -9,6 +8,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { EASE_CSS, EASE_IN_OUT } from '../../motion/v11Motion';
 
 export interface TeacherFolioProps {
   width?: number;
@@ -17,8 +17,9 @@ export interface TeacherFolioProps {
 }
 
 /**
- * Exact 1-to-1 port of faculty.js `folio()` & faculty.css lines 23-29:
- * Three layered monochrome exam sheets fanning open and drifting gently in 3D perspective.
+ * Exact 1-to-1 port of faculty.js `folio()` & M047-M050 (`driftPaper` + `spreadPaper`):
+ * Three layered monochrome exam sheets fanning open (`rotate(1deg) rotateY(-20deg)` ->
+ * `rotate(-16 + 17k deg) rotateY(-13deg)` over 6000ms CSS) and drifting gently (`6000ms ease-in-out`).
  */
 function FolioLeaf({
   index,
@@ -37,11 +38,14 @@ function FolioLeaf({
   const animStyle = useAnimatedStyle(() => {
     const p = spread.value; // 0 = stacked, 1 = fanned
     const deg = 1 + (targetDeg - 1) * p;
+    const rotY = -20 + 7 * p; // -20deg -> -13deg
     const pivotY = height * 0.41; // transform-origin: 50% 91%
     return {
       transform: [
+        { perspective: 700 },
         { translateY: pivotY },
         { rotate: `${deg}deg` },
+        { rotateY: `${rotY}deg` },
         { translateY: -pivotY },
       ],
     };
@@ -119,7 +123,7 @@ export function TeacherFolio({
 }: TeacherFolioProps) {
   const { reduceMotion, isAppActive } = useTheme();
   const height = Math.round(width / 0.78);
-  const spread = useSharedValue(1);
+  const spread = useSharedValue(reduceMotion ? 1 : 0);
   const drift = useSharedValue(0);
 
   useEffect(() => {
@@ -128,21 +132,24 @@ export function TeacherFolio({
       drift.value = 0;
       return;
     }
-    const ease = Easing.bezier(0.2, 0.85, 0.23, 1);
+    spread.value = 0;
+    drift.value = 0;
+    // M048-M050: 0%->22% (1320ms), 22%->60% (2280ms hold), 60%->85% (1500ms), 85%->100% (900ms hold)
     spread.value = withRepeat(
       withSequence(
-        withTiming(1, { duration: 1320, easing: ease }),
+        withTiming(1, { duration: 1320, easing: EASE_CSS }),
         withTiming(1, { duration: 2280 }),
-        withTiming(0, { duration: 1500, easing: ease }),
+        withTiming(0, { duration: 1500, easing: EASE_CSS }),
         withTiming(0, { duration: 900 })
       ),
       -1,
       false
     );
+    // M047: 0% rotate(-7deg) -> 50% translateY(-5px) rotate(-10deg) -> 100% rotate(-7deg)
     drift.value = withRepeat(
       withSequence(
-        withTiming(1, { duration: 3000, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 3000, easing: Easing.inOut(Easing.sin) })
+        withTiming(1, { duration: 3000, easing: EASE_IN_OUT }),
+        withTiming(0, { duration: 3000, easing: EASE_IN_OUT })
       ),
       -1,
       false

@@ -9,6 +9,7 @@ module.exports = {
     '^expo-secure-store$': '<rootDir>/__mocks__/expo-stub.js',
     '^expo-haptics$': '<rootDir>/__mocks__/expo-stub.js',
     '^expo-router$': '<rootDir>/__mocks__/expo-stub.js',
+    '^@react-navigation/native$': '<rootDir>/__mocks__/expo-stub.js',
     '^react-native-safe-area-context$': '<rootDir>/__mocks__/expo-stub.js',
     '^react-native-svg$': '<rootDir>/__mocks__/expo-stub.js',
     '^@shopify/react-native-skia$': '<rootDir>/__mocks__/expo-stub.js',

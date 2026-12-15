@@ -12,6 +12,8 @@ import {
   TitleBlock,
   TopBar,
 } from '../../src/components/ui';
+import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -53,6 +55,7 @@ export default function RegisterScreen() {
       return;
     }
     if (!school?.school_code) {
+      setNextNavIntent('tab');
       router.replace('/(auth)/school');
       return;
     }
@@ -67,6 +70,7 @@ export default function RegisterScreen() {
         specialisation,
         password,
       });
+      setNextNavIntent('tab');
       router.replace('/(auth)/pending');
     } catch (err: any) {
       showToast(err?.message || 'Could not submit registration.');
@@ -87,7 +91,9 @@ export default function RegisterScreen() {
       }
       keyboardAware
     >
-      <TitleBlock title="Join your class" subtitle={school?.school_name || 'School portal'} />
+      <RiseView y={15} duration={450} curve="css">
+        <TitleBlock title="Join your class" subtitle={school?.school_name || 'School portal'} />
+      </RiseView>
       <TextField
         label="Full name"
         value={fullName}
@@ -117,7 +123,9 @@ export default function RegisterScreen() {
         placeholder="8 or more characters"
         autoCapitalize="none"
       />
-      <Note text="Your administrator needs to approve your account." />
+      <StaggerItem family="scroll" index={0}>
+        <Note text="Your administrator needs to approve your account." />
+      </StaggerItem>
     </ScreenFrame>
   );
 }

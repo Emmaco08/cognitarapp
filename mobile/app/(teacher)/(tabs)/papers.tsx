@@ -23,6 +23,8 @@ import {
   TextField,
   TourTarget,
 } from '../../../src/components/ui';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
+import { StaggerItem } from '../../../src/motion/v11Motion';
 
 const CREATE_METHODS = [
   { path: '/(teacher)/create', icon: 'edit', title: 'Blank paper', sub: 'Set your own questions' },
@@ -82,38 +84,50 @@ export default function TeacherPapersScreen() {
 
   const openMethod = (path: string) => {
     setCreateOpen(false);
+    setNextNavIntent(path.includes('/(tabs)/') ? 'tab' : 'push');
     router.push(path as any);
   };
 
   const openPaper = (examId: number) => {
     setSearchSheetOpen(false);
+    setNextNavIntent('push');
     router.push({ pathname: '/(teacher)/paper', params: { examId: String(examId) } } as any);
   };
 
-  const renderPaperListItem = (p: (typeof allExams)[number]) => (
-    <Pressable
-      key={p.id}
-      onPress={() => openPaper(p.id)}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.paperTile,
-        { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
-      ]}
-    >
-      <View style={[styles.slab, { backgroundColor: colors.wash }]}>
-        <Icon name={p.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
-      </View>
-      <View style={styles.grow}>
-        <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
-          {p.title}
-        </Text>
-        <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
-          {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
-        </Text>
-      </View>
-      <PaperStatePill live={Boolean(p.is_active)} />
-    </Pressable>
-  );
+  const listTrigger = `${tab}:${paperClass}:${catalogMode ? 'grid' : 'list'}`;
+
+  const renderPaperListItem = (p: (typeof allExams)[number], idx?: number) => {
+    const row = (
+      <Pressable
+        key={p.id}
+        onPress={() => openPaper(p.id)}
+        accessibilityRole="button"
+        style={({ pressed }) => [
+          styles.paperTile,
+          { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
+        ]}
+      >
+        <View style={[styles.slab, { backgroundColor: colors.wash }]}>
+          <Icon name={p.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
+        </View>
+        <View style={styles.grow}>
+          <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
+            {p.title}
+          </Text>
+          <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
+            {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
+          </Text>
+        </View>
+        <PaperStatePill live={Boolean(p.is_active)} />
+      </Pressable>
+    );
+    if (idx === undefined) return row;
+    return (
+      <StaggerItem key={p.id} family="teacher" index={idx} triggerKey={listTrigger}>
+        {row}
+      </StaggerItem>
+    );
+  };
 
   return (
     <ScreenFrame
@@ -175,67 +189,88 @@ export default function TeacherPapersScreen() {
         <Note text="No papers match this view." />
       ) : catalogMode ? (
         <View style={styles.paperGrid}>
-          {exams.map((p) => (
-            <Pressable
+          {exams.map((p, idx) => (
+            <StaggerItem
               key={p.id}
-              onPress={() => openPaper(p.id)}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.gridCard,
-                { borderColor: colors.rule, backgroundColor: colors.paper, opacity: pressed ? 0.75 : 1 },
-              ]}
+              family="teacher"
+              index={idx}
+              triggerKey={listTrigger}
+              style={{ width: '48%', flexGrow: 1 }}
             >
-              <View style={styles.gridTop}>
-                <View style={[styles.gridSlab, { backgroundColor: colors.wash }]}>
-                  <Icon name={p.is_jamb ? 'layers' : 'doc'} size={18} color={colors.ink} />
+              <Pressable
+                onPress={() => openPaper(p.id)}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.gridCard,
+                  { width: '100%', borderColor: colors.rule, backgroundColor: colors.paper, opacity: pressed ? 0.75 : 1 },
+                ]}
+              >
+                <View style={styles.gridTop}>
+                  <View style={[styles.gridSlab, { backgroundColor: colors.wash }]}>
+                    <Icon name={p.is_jamb ? 'layers' : 'doc'} size={18} color={colors.ink} />
+                  </View>
+                  <PaperStatePill live={Boolean(p.is_active)} />
                 </View>
-                <PaperStatePill live={Boolean(p.is_active)} />
-              </View>
-              <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={2}>
-                {p.title}
-              </Text>
-              <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={2}>
-                {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
-              </Text>
-            </Pressable>
+                <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={2}>
+                  {p.title}
+                </Text>
+                <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={2}>
+                  {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
+                </Text>
+              </Pressable>
+            </StaggerItem>
           ))}
         </View>
       ) : (
-        <View>{exams.map(renderPaperListItem)}</View>
+        <View>{exams.map((p, idx) => renderPaperListItem(p, idx))}</View>
       )}
 
       <Subtitle title="Exam tools" style={styles.sectionHead} />
-      <Deck>
-        <Cell
-          icon="upload"
-          title="Import questions"
-          compact
-          onPress={() => router.push('/(teacher)/import' as any)}
-        />
-        <Cell
-          icon="layers"
-          title="JAMB CBT builder"
-          compact
-          borderTop
-          onPress={() => router.push('/(teacher)/jamb' as any)}
-        />
-        {hasCe ? (
+      <StaggerItem family="teacher" index={Math.min(exams.length, 6)} triggerKey={listTrigger}>
+        <Deck>
           <Cell
-            icon="grad"
-            title="Common Entrance"
+            icon="upload"
+            title="Import questions"
+            compact
+            onPress={() => {
+              setNextNavIntent('push');
+              router.push('/(teacher)/import' as any);
+            }}
+          />
+          <Cell
+            icon="layers"
+            title="JAMB CBT builder"
             compact
             borderTop
-            onPress={() => router.push('/(teacher)/entrance' as any)}
+            onPress={() => {
+              setNextNavIntent('push');
+              router.push('/(teacher)/jamb' as any);
+            }}
           />
-        ) : null}
-        <Cell
-          icon="chart"
-          title="Results & grades"
-          compact
-          borderTop
-          onPress={() => router.push('/(teacher)/reports' as any)}
-        />
-      </Deck>
+          {hasCe ? (
+            <Cell
+              icon="grad"
+              title="Common Entrance"
+              compact
+              borderTop
+              onPress={() => {
+                setNextNavIntent('push');
+                router.push('/(teacher)/entrance' as any);
+              }}
+            />
+          ) : null}
+          <Cell
+            icon="chart"
+            title="Results & grades"
+            compact
+            borderTop
+            onPress={() => {
+              setNextNavIntent('push');
+              router.push('/(teacher)/reports' as any);
+            }}
+          />
+        </Deck>
+      </StaggerItem>
       <Gap size={12} />
 
       {/* Filter by Class Sheet */}
@@ -258,6 +293,7 @@ export default function TeacherPapersScreen() {
               />
             }
             onPress={() => {
+              setNextNavIntent('push');
               setPaperClass(cls);
               setClassSheetOpen(false);
             }}

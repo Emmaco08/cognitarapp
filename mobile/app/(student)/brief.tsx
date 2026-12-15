@@ -19,6 +19,8 @@ import {
   TourTarget,
 } from '../../src/components/ui';
 import { SignatureWeave } from '../../src/components/art/SignatureWeave';
+import { StaggerItem } from '../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
 const TOUR_SAMPLE_EXAM: ExamItem = {
   id: -1,
@@ -69,6 +71,7 @@ export default function ExamBriefingScreen() {
     try {
       const res = await startStudentExam(exam.id);
       await initFromStart(res);
+      setNextNavIntent('tab');
       router.replace('/(student)/sit' as any);
     } catch (err: any) {
       showToast(err?.message || 'Unable to start exam.');
@@ -199,21 +202,22 @@ export default function ExamBriefingScreen() {
         style={{ marginTop: 14, minHeight: 38 }}
       />
       {instructions.map((item, idx) => (
-        <View
-          key={item.title}
-          style={[
-            styles.planLine,
-            idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-          ]}
-        >
-          <View style={styles.planIconBare}>
-            <Icon name={item.icon} size={20} color={colors.ink} />
+        <StaggerItem key={item.title} family="student" index={idx}>
+          <View
+            style={[
+              styles.planLine,
+              idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+            ]}
+          >
+            <View style={styles.planIconBare}>
+              <Icon name={item.icon} size={20} color={colors.ink} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.planTitle, { color: colors.ink }]}>{item.title}</Text>
+              <Text style={[styles.planBody, { color: colors.muted }]}>{item.body}</Text>
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.planTitle, { color: colors.ink }]}>{item.title}</Text>
-            <Text style={[styles.planBody, { color: colors.muted }]}>{item.body}</Text>
-          </View>
-        </View>
+        </StaggerItem>
       ))}
     </ScreenFrame>
   );

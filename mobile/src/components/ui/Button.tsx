@@ -10,42 +10,26 @@ import {
   ViewStyle,
 } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withRepeat,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../theme/ThemeContext';
-import { components, fonts, motionMs } from '../../theme/tokens';
+import { components, fonts } from '../../theme/tokens';
+import {
+  EASE_BROWSER,
+  EASE_JS,
+  useV11PressScale,
+  V11_DURATIONS,
+} from '../../motion/v11Motion';
 import { getInitials } from '../../utils/rbac';
 import { Icon } from './Icon';
 
 function usePressScale(disabled?: boolean) {
-  const { reduceMotion } = useTheme();
-  const scale = useSharedValue(1);
-
-  const onPressIn = () => {
-    if (disabled || reduceMotion) return;
-    scale.value = withTiming(motionMs.pressScale, {
-      duration: 110,
-      easing: Easing.bezier(0.2, 0.85, 0.23, 1),
-    });
-  };
-
-  const onPressOut = () => {
-    if (disabled || reduceMotion) return;
-    scale.value = withSpring(1, { damping: 16, stiffness: 320, mass: 0.7 });
-  };
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  return { animStyle, onPressIn, onPressOut };
+  return useV11PressScale(disabled, V11_DURATIONS.pressScale);
 }
 
 export interface PrimaryButtonProps {
@@ -449,14 +433,14 @@ export const Medallion: React.FC<{ icon: string; style?: StyleProp<ViewStyle> }>
       return;
     }
     ring1.value = withRepeat(
-      withTiming(1, { duration: 2000, easing: Easing.out(Easing.quad) }),
+      withTiming(1, { duration: 2000, easing: EASE_BROWSER }),
       -1,
       false
     );
     ring2.value = withDelay(
       600,
       withRepeat(
-        withTiming(1, { duration: 2000, easing: Easing.out(Easing.quad) }),
+        withTiming(1, { duration: 2000, easing: EASE_BROWSER }),
         -1,
         false
       )
@@ -481,6 +465,60 @@ export const Medallion: React.FC<{ icon: string; style?: StyleProp<ViewStyle> }>
         <Icon name={icon} size={27} color={colors.paper} />
       </View>
     </View>
+  );
+};
+
+/**
+ * Exact V11 theme toggle button (`experience.js` line 19, `appmotion.md` line 111):
+ * Rotates icon from `-120deg` to `0` over `400ms JS` on toggle.
+ */
+export const ThemeSpinButton: React.FC<{
+  size?: number;
+  iconSize?: number;
+  style?: StyleProp<ViewStyle>;
+}> = ({ size = 42, iconSize = 20, style }) => {
+  const { colors, isDark, toggleTheme, reduceMotion } = useTheme();
+  const { animStyle, onPressIn, onPressOut } = usePressScale(false);
+  const spinDeg = useSharedValue(0);
+
+  const handleToggle = () => {
+    toggleTheme();
+    if (!reduceMotion) {
+      spinDeg.value = -120;
+      spinDeg.value = withTiming(0, {
+        duration: V11_DURATIONS.themeSpin,
+        easing: EASE_JS,
+      });
+    }
+  };
+
+  const spinStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spinDeg.value}deg` }],
+  }));
+
+  return (
+    <Animated.View style={[animStyle, style]}>
+      <Pressable
+        onPress={handleToggle}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
+        accessibilityRole="button"
+        accessibilityLabel="Change appearance"
+        style={[
+          styles.circle,
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: colors.wash,
+          },
+        ]}
+      >
+        <Animated.View style={spinStyle}>
+          <Icon name={isDark ? 'sun' : 'moon'} size={iconSize} color={colors.ink} />
+        </Animated.View>
+      </Pressable>
+    </Animated.View>
   );
 };
 

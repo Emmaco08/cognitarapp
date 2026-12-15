@@ -143,6 +143,9 @@ export const components = {
 
 export const motionMs = {
   easing: [0.2, 0.85, 0.23, 1] as const,
+  easingJs: [0.18, 0.84, 0.22, 1] as const,
+  easingBridge: [0.36, 0.02, 0.15, 1] as const,
+  easingSheetExit: [0.45, 0, 0.8, 0.4] as const,
   page: 375,
   loginFeedback: 310,
   fieldShake: 340,
@@ -153,9 +156,11 @@ export const motionMs = {
   largeParticleMorph: 1180,
   smallParticleMorph: 435,
   pressScale: 0.954,
+  pressDuration: 210,
   sheetDismiss: 210,
-  sheetPresent: 450,
+  sheetPresent: 550,
   toastDuration: 2450,
+  examToastDuration: 3400,
 } as const;
 
 export function getEdgeInset(width: number): number {

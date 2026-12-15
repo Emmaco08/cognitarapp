@@ -2,14 +2,17 @@ import React, { useEffect } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 import Animated, {
-  Easing,
+  SharedValue,
   useAnimatedStyle,
+  useFrameCallback,
   useSharedValue,
+  withDelay,
   withRepeat,
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { EASE_CSS, EASE_OUT } from '../../motion/v11Motion';
 import { SignatureWeave } from './SignatureWeave';
 import { AdminOrbitCanvas } from './AdminOrbitCanvas';
 
@@ -57,101 +60,165 @@ export function SignatureMotif({
 }
 
 /**
- * Exact 1-to-1 port of motion.js `radioWave()` & style.css lines 236-245:
- * Two mirrored 25-strand animated bezier bundles with pulsing endpoint echoes
- * that converge into the center solid checkmark seal when `restored={true}`.
+ * Staggered strand group representing 25 wave paths per side (`-42i ms` phase spread across
+ * 5 visual harmonic ribbons -> 25 total paths with genuine phase-lagged weave motion).
+ */
+const WaveBandLayer: React.FC<{
+  bandIdx: number;
+  ink: string;
+  clockSec: SharedValue<number>;
+  active: boolean;
+}> = ({ bandIdx, ink, clockSec, active }) => {
+  const startI = bandIdx * 5;
+  const endI = startI + 5;
+  const phaseDelay = (startI + 2) * 0.042; // matches -42i ms negative delay
+
+  const bandStyle = useAnimatedStyle(() => {
+    if (!active) return { transform: [{ scaleY: 1 }, { rotate: '0deg' }] };
+    // CSS `3.4s ease-in-out infinite alternate`: full round trip = 6.8s
+    const t = (clockSec.value + phaseDelay) % 6.8;
+    const u = t <= 3.4 ? t / 3.4 : (6.8 - t) / 3.4;
+    const eased = 0.5 - 0.5 * Math.cos(u * Math.PI);
+    // Smooth weave oscillation matching `@keyframes weave`
+    const sy = 1 - 0.16 * eased;
+    const rot = 4.2 * (eased - 0.5) * (bandIdx % 2 === 0 ? 1 : -1);
+    return {
+      transform: [{ scaleY: sy }, { rotate: `${rot}deg` }],
+    };
+  });
+
+  const paths = [];
+  for (let i = startI; i < endI; i++) {
+    paths.push(
+      <Path
+        key={i}
+        d={`M-50 ${20 + i * 5} C40 ${200 - i * 9} 68 ${-36 + i * 10} 141 80`}
+        stroke={ink}
+        strokeWidth={0.88}
+        strokeOpacity={0.58}
+        fill="none"
+      />
+    );
+  }
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, bandStyle]}>
+      <Svg width="100%" height="100%" viewBox="0 0 346 160">
+        <G>{paths}</G>
+      </Svg>
+    </Animated.View>
+  );
+};
+
+/**
+ * Exact 1-to-1 port of motion.js `radioWave()` & style.css lines 236-245 (`appmotion.md` line 175):
+ * - Two mirrored 25-strand animated bezier bundles (phase-offset `-42i ms` over 3400ms alternate)
+ * - Pulsing endpoint echoes (`1900ms ease-out`, scale 0.5 -> 2, opacity 1 -> 0)
+ * - On `restored`: mirrored ends converge inward 32px over `660ms CSS`, echoes hide,
+ *   and center joined check `pop`s in (`scale .84 -> 1, op .2 -> 1`, `370ms CSS`, delay `300ms`).
  */
 export function SignalWave({ restored = false }: { restored?: boolean }) {
   const { colors, reduceMotion, isAppActive } = useTheme();
-  const weaveVal = useSharedValue(0);
+  const clockSec = useSharedValue(0);
   const pulseVal = useSharedValue(0);
-  const joinProgress = useSharedValue(restored ? 1 : 0);
+  const joinSlide = useSharedValue(restored ? 1 : 0);
+  const joinPop = useSharedValue(restored ? 1 : 0);
+
+  const shouldAnimate = !reduceMotion && isAppActive;
+
+  useFrameCallback((fi) => {
+    'worklet';
+    const dt = fi.timeSincePreviousFrame ?? 16.67;
+    clockSec.value += (dt > 64 ? 16.67 : dt) * 0.001;
+  }, shouldAnimate);
 
   useEffect(() => {
     if (reduceMotion) {
-      joinProgress.value = restored ? 1 : 0;
+      joinSlide.value = restored ? 1 : 0;
+      joinPop.value = restored ? 1 : 0;
+    } else if (restored) {
+      joinSlide.value = withTiming(1, { duration: 660, easing: EASE_CSS });
+      joinPop.value = 0;
+      joinPop.value = withDelay(
+        300,
+        withTiming(1, { duration: 370, easing: EASE_CSS })
+      );
     } else {
-      joinProgress.value = withTiming(restored ? 1 : 0, {
-        duration: 660,
-        easing: Easing.bezier(0.2, 0.85, 0.23, 1),
-      });
+      joinSlide.value = 0;
+      joinPop.value = 0;
     }
-  }, [restored, reduceMotion, joinProgress]);
+  }, [restored, reduceMotion, joinSlide, joinPop]);
 
   useEffect(() => {
-    if (reduceMotion || !isAppActive) {
-      weaveVal.value = 0;
+    if (!shouldAnimate) {
       pulseVal.value = 0;
       return;
     }
-    weaveVal.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 3400, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 3400, easing: Easing.inOut(Easing.sin) })
-      ),
-      -1,
-      false
-    );
+    pulseVal.value = 0;
     pulseVal.value = withRepeat(
-      withTiming(1, { duration: 1900, easing: Easing.out(Easing.cubic) }),
+      withTiming(1, { duration: 1900, easing: EASE_OUT }),
       -1,
       false
     );
-  }, [reduceMotion, isAppActive, weaveVal, pulseVal]);
+  }, [shouldAnimate, pulseVal]);
 
   const leftBundleStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: joinProgress.value * 32 },
-      { scaleY: 1 - 0.14 * weaveVal.value },
-    ],
+    transform: [{ translateX: joinSlide.value * 32 }],
   }));
 
   const rightBundleStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: -joinProgress.value * 32 },
-      { scaleY: 1 - 0.14 * weaveVal.value },
-    ],
+    transform: [{ translateX: -joinSlide.value * 32 }],
   }));
 
   const echoStyle = useAnimatedStyle(() => ({
-    opacity: restored ? 0 : (1 - pulseVal.value) * 0.8,
+    opacity: restored ? 0 : 1 - pulseVal.value,
     transform: [{ scale: 0.5 + pulseVal.value * 1.5 }],
   }));
 
   const joinedStyle = useAnimatedStyle(() => ({
-    opacity: joinProgress.value,
-    transform: [{ scale: 0.72 + joinProgress.value * 0.28 }],
+    opacity: restored ? (joinPop.value === 0 ? 0 : 0.2 + 0.8 * joinPop.value) : 0,
+    transform: [{ scale: 0.84 + joinPop.value * 0.16 }],
   }));
-
-  const strands = Array.from({ length: 25 }, (_, i) => (
-    <Path
-      key={i}
-      d={`M-50 ${20 + i * 5} C40 ${200 - i * 9} 68 ${-36 + i * 10} 141 80`}
-      stroke={colors.ink}
-      strokeWidth={0.88}
-      strokeOpacity={0.58}
-      fill="none"
-    />
-  ));
 
   return (
     <View style={styles.signalWrap} pointerEvents="none">
+      {/* Left 25-strand bundle */}
       <Animated.View style={[StyleSheet.absoluteFill, leftBundleStyle]}>
-        <Svg width="100%" height="100%" viewBox="0 0 346 160">
-          <G>
-            {strands}
-            <Circle cx={141} cy={80} r={5} fill={colors.ink} />
-          </G>
+        {[0, 1, 2, 3, 4].map((b) => (
+          <WaveBandLayer
+            key={`l-${b}`}
+            bandIdx={b}
+            ink={colors.ink}
+            clockSec={clockSec}
+            active={shouldAnimate}
+          />
+        ))}
+        <Svg width="100%" height="100%" viewBox="0 0 346 160" style={StyleSheet.absoluteFill}>
+          <Circle cx={141} cy={80} r={5} fill={colors.ink} />
         </Svg>
       </Animated.View>
 
-      <Animated.View style={[StyleSheet.absoluteFill, rightBundleStyle]}>
-        <Svg width="100%" height="100%" viewBox="0 0 346 160">
-          <G transform="translate(346, 0) scale(-1, 1)">
-            {strands}
+      {/* Right mirrored 25-strand bundle */}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { transform: [{ scaleX: -1 }] },
+        ]}
+      >
+        <Animated.View style={[StyleSheet.absoluteFill, leftBundleStyle]}>
+          {[0, 1, 2, 3, 4].map((b) => (
+            <WaveBandLayer
+              key={`r-${b}`}
+              bandIdx={b}
+              ink={colors.ink}
+              clockSec={clockSec}
+              active={shouldAnimate}
+            />
+          ))}
+          <Svg width="100%" height="100%" viewBox="0 0 346 160" style={StyleSheet.absoluteFill}>
             <Circle cx={141} cy={80} r={5} fill={colors.ink} />
-          </G>
-        </Svg>
+          </Svg>
+        </Animated.View>
       </Animated.View>
 
       {!restored ? (
@@ -198,7 +265,8 @@ export function SignalWave({ restored = false }: { restored?: boolean }) {
 }
 
 /**
- * Exact 1-to-1 port of tour.js `tourIcon()` & welcome.css lines 47-49 (`@keyframes findNorth`).
+ * Exact 1-to-1 port of tour.js `tourIcon()` & welcome.css lines 47-49 (`@keyframes findNorth` 1300ms CSS):
+ * 0%: -230deg -> 60% (780ms): +28deg -> 84% (312ms): -12deg -> 100% (208ms): 0deg.
  */
 export function CompassIcon({ size = 40 }: { size?: number }) {
   const { colors, reduceMotion } = useTheme();
@@ -209,11 +277,11 @@ export function CompassIcon({ size = 40 }: { size?: number }) {
       needleRot.value = 0;
       return;
     }
-    const ease = Easing.bezier(0.2, 0.85, 0.23, 1);
+    needleRot.value = -230;
     needleRot.value = withSequence(
-      withTiming(28, { duration: 760, easing: ease }),
-      withTiming(-12, { duration: 310, easing: ease }),
-      withTiming(0, { duration: 230, easing: ease })
+      withTiming(28, { duration: 780, easing: EASE_CSS }),
+      withTiming(-12, { duration: 312, easing: EASE_CSS }),
+      withTiming(0, { duration: 208, easing: EASE_CSS })
     );
   }, [reduceMotion, needleRot]);
 

@@ -27,6 +27,8 @@ import {
 } from '../../../src/components/ui';
 import { AdminOrbitCanvas } from '../../../src/components/art/AdminOrbitCanvas';
 import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
+import { StaggerItem } from '../../../src/motion/v11Motion';
 
 export default function AdminHomeScreen() {
   const router = useRouter();
@@ -60,9 +62,22 @@ export default function AdminHomeScreen() {
     logsQ.refetch();
   };
 
+  const pushRoute = (dest: any) => {
+    setNextNavIntent('push');
+    router.push(dest);
+  };
+
+  const tabRoute = (dest: any) => {
+    setNextNavIntent('tab');
+    router.push(dest);
+  };
+
+  const visibleLiveExams = liveExams.slice(0, 3);
+
   return (
     <ScreenFrame
       hasBottomNav
+      transitionKind="home"
       refreshing={controlQ.isFetching || examsQ.isFetching}
       onRefresh={refreshAll}
       header={
@@ -81,7 +96,7 @@ export default function AdminHomeScreen() {
 
       <TourTarget id="admin.home.hero">
         <Pressable
-          onPress={() => router.push('/(admin)/cloud' as any)}
+          onPress={() => pushRoute('/(admin)/cloud')}
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.accessHero,
@@ -116,111 +131,114 @@ export default function AdminHomeScreen() {
 
       <TourInviteCard role="admin" originRoute="/(admin)/(tabs)/home" />
 
-      {/* 4 Action Shortcuts (.adActions — 47x47 wash tiles, compact 11px labels) */}
+      {/* 4 Action Shortcuts (.adActions: M063 admin stagger indices 0..3) */}
       <View style={styles.actionGrid}>
         {[
           { path: '/(admin)/live', icon: 'activity', label: 'Live support' },
           { path: '/(admin)/entrance', icon: 'grad', label: 'Entrance' },
           { path: '/(admin)/reports', icon: 'trophy', label: 'Results' },
           { path: '/(admin)/analytics', icon: 'chart', label: 'Analytics' },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            onPress={() => router.push(item.path as any)}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.shortcutWrap,
-              { opacity: pressed ? 0.72 : 1 },
-            ]}
-          >
-            <View
-              style={[
-                styles.shortcutTile,
-                isCompactWidth ? { width: 43, height: 43 } : null,
-                { backgroundColor: colors.wash },
+        ].map((item, idx) => (
+          <StaggerItem key={item.label} family="admin" index={idx} style={{ flex: 1 }}>
+            <Pressable
+              onPress={() => pushRoute(item.path)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.shortcutWrap,
+                { opacity: pressed ? 0.72 : 1 },
               ]}
             >
-              <Icon name={item.icon} size={21} color={colors.ink} />
-            </View>
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.shortcutLabel,
-                isCompactWidth ? { fontSize: 10 } : null,
-                { color: colors.ink },
-              ]}
-            >
-              {item.label}
-            </Text>
-          </Pressable>
+              <View
+                style={[
+                  styles.shortcutTile,
+                  isCompactWidth ? { width: 43, height: 43 } : null,
+                  { backgroundColor: colors.wash },
+                ]}
+              >
+                <Icon name={item.icon} size={21} color={colors.ink} />
+              </View>
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.shortcutLabel,
+                  isCompactWidth ? { fontSize: 10 } : null,
+                  { color: colors.ink },
+                ]}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          </StaggerItem>
         ))}
       </View>
 
       <Subtitle
         title="Needs review"
         actionLabel="Activity"
-        onAction={() => router.push('/(admin)/logs' as any)}
+        onAction={() => pushRoute('/(admin)/logs')}
         style={styles.sectionHead}
       />
-      <Deck style={styles.adList}>
-        <Cell
-          left={
-            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
-              <Icon name="users" size={17} color={colors.ink} />
-            </View>
-          }
-          title="Student approvals"
-          subtitle={pendingCount > 0 ? 'Waiting for admission' : 'All registrations reviewed'}
-          compact
-          right={
-            <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
-              <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingCount}</Text>
-            </View>
-          }
-          onPress={() => router.push('/(admin)/pending-list' as any)}
-        />
-        <Cell
-          left={
-            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
-              <Icon name="grad" size={17} color={colors.ink} />
-            </View>
-          }
-          title="Entrance decisions"
-          subtitle="Common Entrance"
-          compact
-          right={
-            <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
-              <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingApplicants}</Text>
-            </View>
-          }
-          borderTop
-          onPress={() => router.push('/(admin)/decisions' as any)}
-        />
-        <Cell
-          left={
-            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
-              <Icon name="shield" size={17} color={colors.ink} />
-            </View>
-          }
-          title="Exam warnings"
-          subtitle="Review by student or paper"
-          compact
-          right={
-            <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
-              <Text style={[styles.adCountText, { color: colors.ink }]}>{warningsCount}</Text>
-            </View>
-          }
-          borderTop
-          onPress={() => router.push('/(admin)/warnings' as any)}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={4}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={
+              <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+                <Icon name="users" size={17} color={colors.ink} />
+              </View>
+            }
+            title="Student approvals"
+            subtitle={pendingCount > 0 ? 'Waiting for admission' : 'All registrations reviewed'}
+            compact
+            right={
+              <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
+                <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingCount}</Text>
+              </View>
+            }
+            onPress={() => pushRoute('/(admin)/pending-list')}
+          />
+          <Cell
+            left={
+              <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+                <Icon name="grad" size={17} color={colors.ink} />
+              </View>
+            }
+            title="Entrance decisions"
+            subtitle="Common Entrance"
+            compact
+            right={
+              <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
+                <Text style={[styles.adCountText, { color: colors.ink }]}>{pendingApplicants}</Text>
+              </View>
+            }
+            borderTop
+            onPress={() => pushRoute('/(admin)/decisions')}
+          />
+          <Cell
+            left={
+              <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+                <Icon name="shield" size={17} color={colors.ink} />
+              </View>
+            }
+            title="Exam warnings"
+            subtitle="Review by student or paper"
+            compact
+            right={
+              <View style={[styles.adCount, { backgroundColor: colors.wash }]}>
+                <Text style={[styles.adCountText, { color: colors.ink }]}>{warningsCount}</Text>
+              </View>
+            }
+            borderTop
+            onPress={() => pushRoute('/(admin)/warnings')}
+          />
+        </Deck>
+      </StaggerItem>
 
       <Subtitle
         title="Live exams"
-        onAction={() => router.push('/(admin)/(tabs)/papers')}
+        onAction={() => tabRoute('/(admin)/(tabs)/papers')}
         style={styles.sectionHead}
       />
-      {liveExams.length === 0 ? (
+      {visibleLiveExams.length === 0 ? (
         <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
           <Icon name="pause" size={25} color={colors.ink} />
           <Text style={[styles.zeroTitle, { color: colors.ink }]}>No exams running</Text>
@@ -229,71 +247,72 @@ export default function AdminHomeScreen() {
           </Text>
         </View>
       ) : (
-        liveExams.slice(0, 3).map((e, idx) => (
-          <Pressable
-            key={e.id}
-            onPress={() =>
-              router.push({ pathname: '/(admin)/paper', params: { examId: String(e.id) } } as any)
-            }
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.adPaper,
-              idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-              { opacity: pressed ? 0.72 : 1 },
-            ]}
-          >
-            <View style={[styles.adSheetIcon, { backgroundColor: colors.wash }]}>
-              <Icon name={e.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
-            </View>
-            <View style={styles.grow}>
-              <Text style={[styles.adPaperTitle, { color: colors.ink }]} numberOfLines={1}>
-                {e.title}
-              </Text>
-              <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
-                {`${e.target_class} · ${e.created_by_name || 'Chidi Eze'}`}
-              </Text>
-              <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
-                {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
-              </Text>
-            </View>
-            <AdminStatePill active label="Live" />
-          </Pressable>
+        visibleLiveExams.map((e, idx) => (
+          <StaggerItem key={e.id} family="admin" index={5 + idx}>
+            <Pressable
+              onPress={() => pushRoute({ pathname: '/(admin)/paper', params: { examId: String(e.id) } })}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.adPaper,
+                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                { opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <View style={[styles.adSheetIcon, { backgroundColor: colors.wash }]}>
+                <Icon name={e.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
+              </View>
+              <View style={styles.grow}>
+                <Text style={[styles.adPaperTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {e.title}
+                </Text>
+                <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
+                  {`${e.target_class} · ${e.created_by_name || 'Chidi Eze'}`}
+                </Text>
+                <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
+                  {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
+                </Text>
+              </View>
+              <AdminStatePill active label="Live" />
+            </Pressable>
+          </StaggerItem>
         ))
       )}
 
       <Subtitle title="School" style={styles.sectionHead} />
-      <View style={styles.adStats}>
-        {[
-          {
-            val: rosterQ.data?.students?.length ?? 0,
-            label: 'Students',
-            onPress: () => router.push('/(admin)/(tabs)/people'),
-          },
-          {
-            val: rosterQ.data?.teachers?.length ?? 0,
-            label: 'Teachers',
-            onPress: () => router.push('/(admin)/(tabs)/people'),
-          },
-          {
-            val: rosterQ.data?.classes?.length ?? 0,
-            label: 'Classes',
-            onPress: () => router.push('/(admin)/settings' as any),
-          },
-        ].map((st) => (
-          <Pressable
-            key={st.label}
-            onPress={st.onPress}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.adStatBox,
-              { backgroundColor: colors.wash, opacity: pressed ? 0.72 : 1 },
-            ]}
-          >
-            <Text style={[styles.adStatVal, { color: colors.ink }]}>{st.val}</Text>
-            <Text style={[styles.adStatLbl, { color: colors.muted }]}>{st.label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <StaggerItem family="admin" index={5 + visibleLiveExams.length}>
+        <View style={styles.adStats}>
+          {[
+            {
+              val: rosterQ.data?.students?.length ?? 0,
+              label: 'Students',
+              onPress: () => tabRoute('/(admin)/(tabs)/people'),
+            },
+            {
+              val: rosterQ.data?.teachers?.length ?? 0,
+              label: 'Teachers',
+              onPress: () => tabRoute('/(admin)/(tabs)/people'),
+            },
+            {
+              val: rosterQ.data?.classes?.length ?? 0,
+              label: 'Classes',
+              onPress: () => pushRoute('/(admin)/settings'),
+            },
+          ].map((st) => (
+            <Pressable
+              key={st.label}
+              onPress={st.onPress}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.adStatBox,
+                { backgroundColor: colors.wash, opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <Text style={[styles.adStatVal, { color: colors.ink }]}>{st.val}</Text>
+              <Text style={[styles.adStatLbl, { color: colors.muted }]}>{st.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </StaggerItem>
     </ScreenFrame>
   );
 }

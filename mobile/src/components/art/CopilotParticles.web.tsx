@@ -1,6 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import { View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
+import { EASE_CSS, V11_DURATIONS } from '../../motion/v11Motion';
 import {
   buildCopilotPointField,
   cap01,
@@ -28,6 +33,32 @@ export function CopilotParticles({
   const isQa =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('qa') === '1';
+
+  const enterProgress = useSharedValue(small || reduceMotion || isQa ? 1 : 0);
+
+  useEffect(() => {
+    if (!small && !reduceMotion && !isQa) {
+      enterProgress.value = 0;
+      enterProgress.value = withTiming(1, {
+        duration: V11_DURATIONS.copilotCloudIn,
+        easing: EASE_CSS,
+      });
+    } else {
+      enterProgress.value = 1;
+    }
+  }, [small, reduceMotion, isQa, enterProgress]);
+
+  const enterStyle = useAnimatedStyle(() => {
+    const p = enterProgress.value;
+    return {
+      opacity: p,
+      transform: [
+        { translateY: (1 - p) * 15 },
+        { scale: 0.72 + 0.28 * p },
+        { rotate: `${(1 - p) * -14}deg` },
+      ],
+    };
+  });
 
   useEffect(() => {
     tintRef.current = isDark ? '#f8f8f8' : '#121212';
@@ -179,7 +210,7 @@ export function CopilotParticles({
   const defaultH = height ?? (small ? 77 : 196);
 
   return (
-    <View
+    <Animated.View
       pointerEvents="none"
       style={[
         {
@@ -189,6 +220,7 @@ export function CopilotParticles({
           alignItems: 'center',
           justifyContent: 'center',
         },
+        enterStyle,
         style,
       ]}
     >
@@ -203,6 +235,6 @@ export function CopilotParticles({
           pointerEvents: 'none',
         }}
       />
-    </View>
+    </Animated.View>
   );
 }

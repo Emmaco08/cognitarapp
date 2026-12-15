@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { fetchStudentDashboard } from '../../../src/api';
@@ -23,16 +28,31 @@ import {
 } from '../../../src/components/ui';
 import { ProfilePrintField } from '../../../src/components/art/ProfilePrintField';
 import { TourReplayCard } from '../../../src/components/tour/AppTourOverlay';
+import { EASE_CSS, SealView, StaggerItem } from '../../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 
 export default function StudentProfileScreen() {
   const router = useRouter();
-  const { colors, isDark, toggleTheme, isShortHeight } = useTheme();
+  const { colors, isDark, toggleTheme, reduceMotion, isShortHeight } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
   const signOut = useAuthStore((s) => s.signOut);
 
   const [schoolSheetOpen, setSchoolSheetOpen] = useState(false);
   const [logoutSheetOpen, setLogoutSheetOpen] = useState(false);
+
+  const thumbX = useSharedValue(isDark ? 20 : 0);
+  useEffect(() => {
+    thumbX.value = reduceMotion
+      ? isDark
+        ? 20
+        : 0
+      : withTiming(isDark ? 20 : 0, { duration: 300, easing: EASE_CSS });
+  }, [isDark, reduceMotion, thumbX]);
+
+  const thumbAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: thumbX.value }],
+  }));
 
   const { data } = useQuery({
     queryKey: ['student-dashboard'],
@@ -51,8 +71,14 @@ export default function StudentProfileScreen() {
 
   const confirmLogout = async () => {
     setLogoutSheetOpen(false);
+    setNextNavIntent('tab');
     await signOut();
     router.replace('/(auth)/login');
+  };
+
+  const pushTo = (path: string) => {
+    setNextNavIntent('push');
+    router.push(path as any);
   };
 
   const avatarSize = isShortHeight ? 75 : 90;
@@ -67,32 +93,34 @@ export default function StudentProfileScreen() {
       <TourTarget id="student.profile.top">
         <View style={styles.profileTop}>
           <ProfilePrintField height={isShortHeight ? 92 : 105} />
-          <Pressable
-            onPress={() => router.push('/(student)/edit-me' as any)}
-            accessibilityRole="button"
-            accessibilityLabel="Edit profile"
-            style={[
-              styles.profilePhotoRing,
-              {
-                borderColor: colors.rule,
-                backgroundColor: colors.paper,
-              },
-            ]}
-          >
-            <Avatar
-              name={user?.full_name || 'Student'}
-              photoUrl={user?.photo_url}
-              size={avatarSize}
-            />
-            <View
+          <SealView variant="seal" duration={710}>
+            <Pressable
+              onPress={() => pushTo('/(student)/edit-me')}
+              accessibilityRole="button"
+              accessibilityLabel="Edit profile"
               style={[
-                styles.pencilBadge,
-                { backgroundColor: colors.ink, borderColor: colors.paper },
+                styles.profilePhotoRing,
+                {
+                  borderColor: colors.rule,
+                  backgroundColor: colors.paper,
+                },
               ]}
             >
-              <Icon name="edit" size={14} color={colors.paper} />
-            </View>
-          </Pressable>
+              <Avatar
+                name={user?.full_name || 'Student'}
+                photoUrl={user?.photo_url}
+                size={avatarSize}
+              />
+              <View
+                style={[
+                  styles.pencilBadge,
+                  { backgroundColor: colors.ink, borderColor: colors.paper },
+                ]}
+              >
+                <Icon name="edit" size={14} color={colors.paper} />
+              </View>
+            </Pressable>
+          </SealView>
           <Text style={[styles.userName, { color: colors.ink }]}>
             {user?.full_name || 'Student'}
           </Text>
@@ -100,7 +128,7 @@ export default function StudentProfileScreen() {
             @{user?.username || 'student'}
           </Text>
           <Pressable
-            onPress={() => router.push('/(student)/edit-me' as any)}
+            onPress={() => pushTo('/(student)/edit-me')}
             accessibilityRole="button"
             style={({ pressed }) => [
               styles.editBtn,
@@ -118,78 +146,80 @@ export default function StudentProfileScreen() {
 
       <TourReplayCard role="student" originRoute="/(student)/(tabs)/profile" />
 
-      <MiniGroup>
-        <Cell
-          compact
-          paperIcon
-          icon="grad"
-          title={schoolName}
-          subtitle={`${classDesc} · ${school?.current_term || 'First term'}`}
-          onPress={() => setSchoolSheetOpen(true)}
-        />
-        <Cell
-          compact
-          paperIcon
-          icon="trend"
-          title="Academic standing"
-          right={
-            <Tag
-              paperBg
-              label={avg !== null && avg !== undefined ? `${Math.round(avg)}%` : 'Pending'}
-            />
-          }
-          borderTop
-          onPress={() => router.push('/(student)/summary' as any)}
-        />
-      </MiniGroup>
+      <StaggerItem family="student" index={0}>
+        <MiniGroup>
+          <Cell
+            compact
+            paperIcon
+            icon="grad"
+            title={schoolName}
+            subtitle={`${classDesc} · ${school?.current_term || 'First term'}`}
+            onPress={() => setSchoolSheetOpen(true)}
+          />
+          <Cell
+            compact
+            paperIcon
+            icon="trend"
+            title="Academic standing"
+            right={
+              <Tag
+                paperBg
+                label={avg !== null && avg !== undefined ? `${Math.round(avg)}%` : 'Pending'}
+              />
+            }
+            borderTop
+            onPress={() => pushTo('/(student)/summary')}
+          />
+        </MiniGroup>
+      </StaggerItem>
 
-      <MiniGroup>
-        <Cell
-          compact
-          paperIcon
-          icon="lock"
-          title="Password"
-          onPress={() => router.push('/(student)/password' as any)}
-        />
-        <Pressable
-          onPress={toggleTheme}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: isDark }}
-          style={[styles.darkRow, { borderColor: colors.rule }]}
-        >
-          <View style={[styles.moonTile, { backgroundColor: colors.paper }]}>
-            <Text style={[styles.moonGlyph, { color: colors.ink }]}>◐</Text>
-          </View>
-          <Text style={[styles.darkTitle, { color: colors.ink }]}>Dark appearance</Text>
-          <View
-            style={[
-              styles.switchTrack,
-              {
-                backgroundColor: isDark ? colors.ink : colors.shade,
-                borderColor: colors.shade,
-              },
-            ]}
+      <StaggerItem family="student" index={1}>
+        <MiniGroup>
+          <Cell
+            compact
+            paperIcon
+            icon="lock"
+            title="Password"
+            onPress={() => pushTo('/(student)/password')}
+          />
+          <Pressable
+            onPress={toggleTheme}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: isDark }}
+            style={[styles.darkRow, { borderColor: colors.rule }]}
           >
+            <View style={[styles.moonTile, { backgroundColor: colors.paper }]}>
+              <Text style={[styles.moonGlyph, { color: colors.ink }]}>◐</Text>
+            </View>
+            <Text style={[styles.darkTitle, { color: colors.ink }]}>Dark appearance</Text>
             <View
               style={[
-                styles.switchThumb,
+                styles.switchTrack,
                 {
-                  backgroundColor: colors.paper,
-                  transform: [{ translateX: isDark ? 20 : 0 }],
+                  backgroundColor: isDark ? colors.ink : colors.shade,
+                  borderColor: colors.shade,
                 },
               ]}
-            />
-          </View>
-        </Pressable>
-        <Cell
-          compact
-          paperIcon
-          icon="wifi"
-          title="Connection & updates"
-          right={<Tag paperBg label="Update" />}
-          onPress={() => router.push('/(student)/system' as any)}
-        />
-      </MiniGroup>
+            >
+              <Animated.View
+                style={[
+                  styles.switchThumb,
+                  { backgroundColor: colors.paper },
+                  thumbAnimStyle,
+                ]}
+              />
+            </View>
+          </Pressable>
+          <Cell
+            compact
+            paperIcon
+            icon="wifi"
+            title="Connection & updates"
+            right={<Tag paperBg label="Update" />}
+            onPress={() => pushTo('/(student)/system')}
+          />
+        </MiniGroup>
+      </StaggerItem>
 
       <Pressable
         onPress={() => setLogoutSheetOpen(true)}

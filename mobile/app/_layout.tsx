@@ -16,6 +16,8 @@ import { OfflineGate } from '../src/components/system/OfflineGate';
 import { NotificationSheet } from '../src/components/system/NotificationSheet';
 import { AppTourOverlay } from '../src/components/tour/AppTourOverlay';
 import { LaunchOverlay } from '../src/components/art/LaunchOverlay';
+import { ArtworkBridgeOverlay } from '../src/components/art/ArtworkBridgeOverlay';
+import { useMotionNavStore } from '../src/motion/navigationIntent';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -37,6 +39,8 @@ function AppShell() {
   const hasSeenIntro = useAuthStore((s) => s.hasSeenIntro);
   const hydrateCopilot = useCopilotStore((s) => s.hydrateForAccount);
   const hydrateTour = useTourStore((s) => s.hydrateForAccount);
+  const setNavIntent = useMotionNavStore((s) => s.setIntent);
+  const markBootComplete = useMotionNavStore((s) => s.markBootComplete);
   const [fontsLoaded, setFontsLoaded] = useState(false);
   const [launchMode, setLaunchMode] = useState<'none' | 'gate' | 'home'>('none');
   const bootLaunchedRef = useRef(false);
@@ -77,15 +81,19 @@ function AppShell() {
         // Intro screen runs its own seamless #ct-mark -> Globe particle opening;
         // returning visits (school/login/home) play the #ct-mark replay fly-in overlay.
         if (user) {
+          setNavIntent('boot');
           setLaunchMode('home');
         } else if (school?.school_code || hasSeenIntro) {
+          setNavIntent('boot');
           setLaunchMode('gate');
         } else {
+          setNavIntent('still');
+          markBootComplete();
           setLaunchMode('none');
         }
       }
     }
-  }, [fontsLoaded, hydrated, user, school, hasSeenIntro]);
+  }, [fontsLoaded, hydrated, user, school, hasSeenIntro, setNavIntent, markBootComplete]);
 
   useEffect(() => {
     if (user) {
@@ -107,10 +115,17 @@ function AppShell() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.paper },
-          animation: Platform.OS === 'web' ? 'none' : 'slide_from_right',
+          animation: 'none',
         }}
       />
-      <LaunchOverlay mode={launchMode} onComplete={() => setLaunchMode('none')} />
+      <ArtworkBridgeOverlay />
+      <LaunchOverlay
+        mode={launchMode}
+        onComplete={() => {
+          setLaunchMode('none');
+          markBootComplete();
+        }}
+      />
       <NotificationSheet />
       <AppTourOverlay />
       <OfflineGate />

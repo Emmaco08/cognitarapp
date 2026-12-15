@@ -16,6 +16,7 @@ import {
   TitleBlock,
   TopBar,
 } from '../../src/components/ui';
+import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
 
 export default function AdminPendingApprovalsScreen() {
   const showToast = useUiStore((s) => s.showToast);
@@ -53,24 +54,27 @@ export default function AdminPendingApprovalsScreen() {
       refreshing={isFetching}
       onRefresh={() => refetch()}
     >
-      <TitleBlock
-        title="Student registrations"
-        subtitle="Approved students can immediately sign in and take class exams."
-      />
+      <RiseView>
+        <TitleBlock
+          title="Student registrations"
+          subtitle="Approved students can immediately sign in and take class exams."
+        />
+      </RiseView>
 
       {pending.length === 0 ? (
         <Note title="All caught up" text="No pending student registrations at this time." />
       ) : (
         pending.map((st, idx) => (
-          <Cell
-            key={st.id}
-            left={<Avatar name={st.full_name} size={42} />}
-            title={st.full_name}
-            subtitle={`${st.class_name || 'Unassigned'} · @${st.username}`}
-            right={<Tag label="Pending" />}
-            borderTop={idx > 0}
-            onPress={() => setSelected(st)}
-          />
+          <StaggerItem key={st.id} family="admin" index={idx}>
+            <Cell
+              left={<Avatar name={st.full_name} size={42} />}
+              title={st.full_name}
+              subtitle={`${st.class_name || 'Unassigned'} · @${st.username}`}
+              right={<Tag label="Pending" />}
+              borderTop={idx > 0}
+              onPress={() => setSelected(st)}
+            />
+          </StaggerItem>
         ))
       )}
 
@@ -78,6 +82,7 @@ export default function AdminPendingApprovalsScreen() {
         visible={Boolean(selected)}
         title={selected?.full_name || 'Registration'}
         medallionIcon="user"
+        adminSeal
         onClose={() => setSelected(null)}
       >
         {selected ? (

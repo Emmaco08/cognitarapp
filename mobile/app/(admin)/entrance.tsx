@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import Svg, { Ellipse } from 'react-native-svg';
 import { fetchCommonEntrance, mutateCommonEntrance } from '../../src/api';
 import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
+  AdminRippleOverlay,
   AdminStatePill,
   BottomSheet,
   Cell,
@@ -22,6 +22,8 @@ import {
   TopBar,
   TourTarget,
 } from '../../src/components/ui';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
+import { StaggerItem } from '../../src/motion/v11Motion';
 
 export default function AdminCommonEntranceScreen() {
   const router = useRouter();
@@ -43,6 +45,11 @@ export default function AdminCommonEntranceScreen() {
   const exams = data?.exams ?? [];
   const delegates = data?.delegates ?? [];
   const session = school?.academic_session || '2026/27';
+
+  const pushRoute = (dest: any) => {
+    setNextNavIntent('push');
+    router.push(dest);
+  };
 
   const handleCreate = async () => {
     if (!title.trim()) {
@@ -89,72 +96,59 @@ export default function AdminCommonEntranceScreen() {
         </TourTarget>
       }
     >
-      {/* Dark .adBanner matching V11 admin-entrance */}
-      <View
-        style={[
-          styles.adBanner,
-          {
-            backgroundColor: isDark ? '#232323' : '#141414',
-            borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
-            borderWidth: isDark ? 1 : 0,
-          },
-        ]}
-      >
-        <View style={styles.bannerRipple} pointerEvents="none">
-          <Svg width={220} height={180} viewBox="0 0 220 180">
-            {Array.from({ length: 10 }, (_, idx) => (
-              <Ellipse
-                key={idx}
-                cx={170}
-                cy={40}
-                rx={24 + idx * 14}
-                ry={18 + idx * 11}
-                fill="none"
-                stroke="rgba(255,255,255,0.11)"
-                strokeWidth={1}
-              />
-            ))}
-          </Svg>
+      {/* Dark .adBanner matching V11 admin-entrance (M061 adRipple + M063 index 0) */}
+      <StaggerItem family="admin" index={0}>
+        <View
+          style={[
+            styles.adBanner,
+            {
+              backgroundColor: isDark ? '#232323' : '#141414',
+              borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
+              borderWidth: isDark ? 1 : 0,
+            },
+          ]}
+        >
+          <AdminRippleOverlay />
+          <View style={styles.regPill}>
+            <View style={styles.regDot} />
+            <Text style={styles.regText}>Registration open</Text>
+          </View>
+          <Text style={styles.bannerTitle}>Common Entrance</Text>
+          <Text style={styles.bannerSub}>{`${session} · First batch`}</Text>
         </View>
+      </StaggerItem>
 
-        <View style={styles.regPill}>
-          <View style={styles.regDot} />
-          <Text style={styles.regText}>Registration open</Text>
-        </View>
-        <Text style={styles.bannerTitle}>Common Entrance</Text>
-        <Text style={styles.bannerSub}>{`${session} · First batch`}</Text>
-      </View>
-
-      {/* 4-col .adActions shortcut row */}
+      {/* 4-col .adActions shortcut row (M063 indices 1..4) */}
       <View style={styles.actionGrid}>
         {[
           { path: '/(admin)/decisions', icon: 'users', label: 'Applicants' },
           { path: '/(admin)/decisions', icon: 'target', label: 'Cutoff' },
           { path: '/(admin)/decisions', icon: 'trophy', label: 'Merit list' },
           { path: '/(admin)/live', icon: 'activity', label: 'Live' },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            onPress={() => router.push(item.path as any)}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.shortcutWrap,
-              { opacity: pressed ? 0.72 : 1 },
-            ]}
-          >
-            <View
-              style={[
-                styles.shortcutTile,
-                isCompactWidth ? { width: 43, height: 43 } : null,
-                { backgroundColor: colors.wash },
+        ].map((item, idx) => (
+          <StaggerItem key={item.label} family="admin" index={idx + 1} style={{ flex: 1 }}>
+            <Pressable
+              onPress={() => pushRoute(item.path)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.shortcutWrap,
+                { opacity: pressed ? 0.72 : 1 },
               ]}
             >
-              <Icon name={item.icon} size={21} color={colors.ink} />
-            </View>
-            <Text style={[styles.shortcutLabel, { color: colors.ink }]} numberOfLines={1}>
-              {item.label}
-            </Text>
-          </Pressable>
+              <View
+                style={[
+                  styles.shortcutTile,
+                  isCompactWidth ? { width: 43, height: 43 } : null,
+                  { backgroundColor: colors.wash },
+                ]}
+              >
+                <Icon name={item.icon} size={21} color={colors.ink} />
+              </View>
+              <Text style={[styles.shortcutLabel, { color: colors.ink }]} numberOfLines={1}>
+                {item.label}
+              </Text>
+            </Pressable>
+          </StaggerItem>
         ))}
       </View>
 
@@ -169,71 +163,77 @@ export default function AdminCommonEntranceScreen() {
         </View>
       ) : (
         exams.map((ce, idx) => (
-          <Pressable
-            key={ce.id}
-            onPress={() =>
-              router.push({
-                pathname: '/(admin)/entry-desk',
-                params: { examId: String(ce.id), title: ce.title },
-              } as any)
-            }
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.paperRow,
-              idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-              { opacity: pressed ? 0.72 : 1 },
-            ]}
-          >
-            <View style={[styles.paperTileIcon, { backgroundColor: colors.wash }]}>
-              <Icon name="grad" size={20} color={colors.ink} />
-            </View>
-            <View style={styles.grow}>
-              <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
-                {ce.title}
-              </Text>
-              <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
-                {`JSS 1 · ${ce.question_count} question${ce.question_count === 1 ? '' : 's'} · ${ce.duration_minutes} min`}
-              </Text>
-            </View>
-            <AdminStatePill active={Boolean(ce.is_active)} label={ce.is_active ? 'Live' : 'Draft'} />
-          </Pressable>
+          <StaggerItem key={ce.id} family="scroll" index={idx}>
+            <Pressable
+              onPress={() =>
+                pushRoute({
+                  pathname: '/(admin)/entry-desk',
+                  params: { examId: String(ce.id), title: ce.title },
+                })
+              }
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.paperRow,
+                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                { opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <View style={[styles.paperTileIcon, { backgroundColor: colors.wash }]}>
+                <Icon name="grad" size={20} color={colors.ink} />
+              </View>
+              <View style={styles.grow}>
+                <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {ce.title}
+                </Text>
+                <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
+                  {`JSS 1 · ${ce.question_count} question${ce.question_count === 1 ? '' : 's'} · ${ce.duration_minutes} min`}
+                </Text>
+              </View>
+              <AdminStatePill active={Boolean(ce.is_active)} label={ce.is_active ? 'Live' : 'Draft'} />
+            </Pressable>
+          </StaggerItem>
         ))
       )}
 
       <Subtitle title="Reports" style={styles.sectionHead} />
-      <Deck style={styles.adList}>
-        <Cell
-          left={adIcon('chart')}
-          title="Entrance analytics"
-          subtitle="Scores, warnings & decisions"
-          compact
-          onPress={() => router.push('/(admin)/analytics' as any)}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={5}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={adIcon('chart')}
+            title="Entrance analytics"
+            subtitle="Scores, warnings & decisions"
+            compact
+            onPress={() => pushRoute('/(admin)/analytics')}
+          />
+        </Deck>
+      </StaggerItem>
 
       <Subtitle title="Administration" style={styles.sectionHead} />
-      <Deck style={styles.adList}>
-        <Cell
-          left={adIcon('shield')}
-          title="Teacher access"
-          subtitle={`${delegates.length} permission${delegates.length === 1 ? '' : 's'}`}
-          compact
-          onPress={() => router.push('/(admin)/decisions' as any)}
-        />
-        <Cell
-          left={adIcon('sliders')}
-          title="Entrance settings"
-          subtitle="Registration, batch & score visibility"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/settings' as any)}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={6}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={adIcon('shield')}
+            title="Teacher access"
+            subtitle={`${delegates.length} permission${delegates.length === 1 ? '' : 's'}`}
+            compact
+            onPress={() => pushRoute('/(admin)/decisions')}
+          />
+          <Cell
+            left={adIcon('sliders')}
+            title="Entrance settings"
+            subtitle="Registration, batch & score visibility"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/settings')}
+          />
+        </Deck>
+      </StaggerItem>
 
       <BottomSheet
         visible={createOpen}
         title="New Common Entrance"
         medallionIcon="grad"
+        adminSeal
         onClose={() => setCreateOpen(false)}
       >
         <TextField

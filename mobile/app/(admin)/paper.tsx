@@ -20,6 +20,8 @@ import {
   Tag,
   TopBar,
 } from '../../src/components/ui';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
+import { StaggerItem } from '../../src/motion/v11Motion';
 
 export default function AdminPaperOversightScreen() {
   const router = useRouter();
@@ -91,63 +93,75 @@ export default function AdminPaperOversightScreen() {
         />
       }
     >
-      <Panel bordered style={styles.card}>
-        <View style={styles.topRow}>
-          <Tag label={exam?.is_active ? 'Live' : 'Inactive'} inverted={Boolean(exam?.is_active)} />
-          <Text style={[styles.mono, { color: colors.muted }]}>
-            {exam?.target_class} · {exam?.duration_minutes ?? 30} MIN
+      <StaggerItem family="admin" index={0}>
+        <Panel bordered style={styles.card}>
+          <View style={styles.topRow}>
+            <Tag label={exam?.is_active ? 'Live' : 'Inactive'} inverted={Boolean(exam?.is_active)} />
+            <Text style={[styles.mono, { color: colors.muted }]}>
+              {exam?.target_class} · {exam?.duration_minutes ?? 30} MIN
+            </Text>
+          </View>
+          <Text style={[styles.title, { color: colors.ink }]}>{exam?.title || 'Exam paper'}</Text>
+          <Text style={[styles.sub, { color: colors.muted }]}>
+            Author: {exam?.created_by_name || 'Teacher'} · {questions.length} questions
           </Text>
-        </View>
-        <Text style={[styles.title, { color: colors.ink }]}>{exam?.title || 'Exam paper'}</Text>
-        <Text style={[styles.sub, { color: colors.muted }]}>
-          Author: {exam?.created_by_name || 'Teacher'} · {questions.length} questions
-        </Text>
-      </Panel>
+        </Panel>
+      </StaggerItem>
 
       <Note text="Administrators govern status, ownership, and result release for regular and JAMB papers. Question editing is restricted to teachers." />
 
       <Subtitle title="Governance actions" />
-      <Panel bordered style={{ paddingHorizontal: 14 }}>
-        <Cell
-          icon="arrow-right"
-          title="Hand over ownership"
-          subtitle="Transfer this paper to another teacher"
-          onPress={() => {
-            setTargetTeacher(teachers[0]?.full_name || '');
-            setTransferOpen(true);
-          }}
-        />
-        <Cell
-          icon="activity"
-          title="Live support"
-          subtitle="Monitor active sittings for this exam"
-          borderTop
-          onPress={() => router.push('/(admin)/live' as any)}
-        />
-        <Cell
-          icon="trophy"
-          title="Results & releases"
-          subtitle="Inspect submissions and release visibility"
-          borderTop
-          onPress={() => router.push('/(admin)/reports' as any)}
-        />
-      </Panel>
+      <StaggerItem family="admin" index={1}>
+        <Panel bordered style={{ paddingHorizontal: 14 }}>
+          <Cell
+            icon="arrow-right"
+            title="Hand over ownership"
+            subtitle="Transfer this paper to another teacher"
+            onPress={() => {
+              setTargetTeacher(teachers[0]?.full_name || '');
+              setTransferOpen(true);
+            }}
+          />
+          <Cell
+            icon="activity"
+            title="Live support"
+            subtitle="Monitor active sittings for this exam"
+            borderTop
+            onPress={() => {
+              setNextNavIntent('push');
+              router.push('/(admin)/live' as any);
+            }}
+          />
+          <Cell
+            icon="trophy"
+            title="Results & releases"
+            subtitle="Inspect submissions and release visibility"
+            borderTop
+            onPress={() => {
+              setNextNavIntent('push');
+              router.push('/(admin)/reports' as any);
+            }}
+          />
+        </Panel>
+      </StaggerItem>
 
       <Subtitle title={`Question preview (${questions.length})`} />
       {questions.slice(0, 15).map((q, idx) => (
-        <Cell
-          key={q.id}
-          icon="doc"
-          title={`Q${idx + 1}. ${q.question_text}`}
-          subtitle={`Key: ${q.correct_option || 'A'}`}
-          borderTop={idx > 0}
-        />
+        <StaggerItem key={q.id} family="scroll" index={idx}>
+          <Cell
+            icon="doc"
+            title={`Q${idx + 1}. ${q.question_text}`}
+            subtitle={`Key: ${q.correct_option || 'A'}`}
+            borderTop={idx > 0}
+          />
+        </StaggerItem>
       ))}
 
       <BottomSheet
         visible={transferOpen}
         title="Hand over exam"
         medallionIcon="arrow-right"
+        adminSeal
         onClose={() => setTransferOpen(false)}
       >
         {teachers.length > 0 ? (

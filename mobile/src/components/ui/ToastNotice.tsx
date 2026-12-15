@@ -1,47 +1,71 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet, Text } from 'react-native';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
-import { fonts, motionMs } from '../../theme/tokens';
+import { fonts } from '../../theme/tokens';
 import { useUiStore } from '../../stores/uiStore';
+import { EASE_CSS, V11_DURATIONS } from '../../motion/v11Motion';
 
+/**
+ * Exact V11 `#notice` toast (appmotion.md line 83, motion/styles.md line 10):
+ * Rises from y +20 while fading in over 320ms CSS; hides after 2450ms (3400ms for exam notices).
+ */
 export const ToastNotice: React.FC = () => {
   const { colors, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const message = useUiStore((s) => s.toastMessage);
   const nonce = useUiStore((s) => s.toastNonce);
+  const durationMs = useUiStore((s) => s.toastDurationMs);
   const clearToast = useUiStore((s) => s.clearToast);
 
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(18)).current;
+  const progress = useSharedValue(0);
 
   useEffect(() => {
     if (!message) return;
     if (reduceMotion) {
-      opacity.setValue(1);
-      translateY.setValue(0);
+      progress.value = 1;
     } else {
-      opacity.setValue(0);
-      translateY.setValue(18);
-      Animated.parallel([
-        Animated.timing(opacity, { toValue: 1, duration: 240, useNativeDriver: true }),
-        Animated.timing(translateY, { toValue: 0, duration: 280, useNativeDriver: true }),
-      ]).start();
+      progress.value = 0;
+      progress.value = withTiming(1, {
+        duration: V11_DURATIONS.toastIn,
+        easing: EASE_CSS,
+      });
     }
+
+    const activeNonce = nonce;
+    const finishHide = () => {
+      if (useUiStore.getState().toastNonce === activeNonce) {
+        clearToast();
+      }
+    };
 
     const timer = setTimeout(() => {
       if (reduceMotion) {
-        clearToast();
+        finishHide();
       } else {
-        Animated.parallel([
-          Animated.timing(opacity, { toValue: 0, duration: 220, useNativeDriver: true }),
-          Animated.timing(translateY, { toValue: 12, duration: 220, useNativeDriver: true }),
-        ]).start(() => clearToast());
+        progress.value = withTiming(
+          0,
+          { duration: V11_DURATIONS.toastIn, easing: EASE_CSS },
+          (done) => {
+            if (done) runOnJS(finishHide)();
+          }
+        );
       }
-    }, motionMs.toastDuration);
+    }, durationMs || V11_DURATIONS.toastDuration);
 
     return () => clearTimeout(timer);
-  }, [message, nonce, reduceMotion, opacity, translateY, clearToast]);
+  }, [message, nonce, durationMs, reduceMotion, progress, clearToast]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: (1 - progress.value) * 20 }],
+  }));
 
   if (!message) return null;
 
@@ -51,11 +75,8 @@ export const ToastNotice: React.FC = () => {
       accessibilityLiveRegion="polite"
       style={[
         styles.wrap,
-        {
-          bottom: 92 + insets.bottom,
-          opacity,
-          transform: [{ translateY }],
-        },
+        { bottom: 92 + insets.bottom },
+        animStyle,
       ]}
     >
       <Animated.View style={[styles.pill, { backgroundColor: colors.ink }]}>

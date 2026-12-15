@@ -21,6 +21,8 @@ import {
   Subtitle,
   TourTarget,
 } from '../../../src/components/ui';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
+import { StaggerItem } from '../../../src/motion/v11Motion';
 
 const STATUS_TABS = ['All', 'Live', 'Inactive', 'Deactivated'];
 
@@ -71,6 +73,11 @@ export default function AdminPapersScreen() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  const pushRoute = (dest: any) => {
+    setNextNavIntent('push');
+    router.push(dest);
+  };
+
   const runBulk = async (action: 'activate' | 'deactivate' | 'release_results') => {
     if (!selectedIds.length) return;
     setBulkBusy(true);
@@ -87,6 +94,8 @@ export default function AdminPapersScreen() {
       setBulkBusy(false);
     }
   };
+
+  const listTrigger = `${statusIdx}:${classFilter}`;
 
   return (
     <ScreenFrame
@@ -179,28 +188,30 @@ export default function AdminPapersScreen() {
         </Pressable>
       ) : null}
 
-      {/* 3. Inverted dark Common Entrance banner (.adStrip.inverse) */}
+      {/* 3. Inverted dark Common Entrance banner (.adStrip.inverse: M063 index 0) */}
       {!selectMode ? (
-        <Pressable
-          onPress={() => router.push('/(admin)/entrance' as any)}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.adStripInverse,
-            {
-              backgroundColor: isDark ? '#232323' : '#141414',
-              borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
-              borderWidth: isDark ? 1 : 0,
-              opacity: pressed ? 0.9 : 1,
-            },
-          ]}
-        >
-          <Icon name="grad" size={24} color="#ffffff" />
-          <View style={styles.grow}>
-            <Text style={styles.stripTitle}>Common Entrance</Text>
-            <Text style={styles.stripSub}>Exams & admissions</Text>
-          </View>
-          <Icon name="arrow-up-right" size={18} color="#ffffff" />
-        </Pressable>
+        <StaggerItem family="admin" index={0}>
+          <Pressable
+            onPress={() => pushRoute('/(admin)/entrance')}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.adStripInverse,
+              {
+                backgroundColor: isDark ? '#232323' : '#141414',
+                borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'transparent',
+                borderWidth: isDark ? 1 : 0,
+                opacity: pressed ? 0.9 : 1,
+              },
+            ]}
+          >
+            <Icon name="grad" size={24} color="#ffffff" />
+            <View style={styles.grow}>
+              <Text style={styles.stripTitle}>Common Entrance</Text>
+              <Text style={styles.stripSub}>Exams & admissions</Text>
+            </View>
+            <Icon name="arrow-up-right" size={18} color="#ffffff" />
+          </Pressable>
+        </StaggerItem>
       ) : (
         <Subtitle
           title={`${selectedIds.length} selected`}
@@ -209,7 +220,7 @@ export default function AdminPapersScreen() {
         />
       )}
 
-      {/* 4. Paper rows (.adPaper with 43x49 .adSheetIcon + 2 subtitle lines + AdminStatePill) */}
+      {/* 4. Paper rows (.adPaper: M063 indices 1..N) */}
       {exams.length === 0 ? (
         <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
           <Icon name="doc" size={25} color={colors.ink} />
@@ -222,85 +233,88 @@ export default function AdminPapersScreen() {
         exams.map((e, idx) => {
           const picked = selectMode && selectedIds.includes(e.id);
           return (
-            <Pressable
-              key={e.id}
-              onPress={() =>
-                selectMode
-                  ? toggleSelect(e.id)
-                  : router.push({ pathname: '/(admin)/paper', params: { examId: String(e.id) } } as any)
-              }
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.adPaper,
-                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                { opacity: pressed ? 0.72 : 1 },
-              ]}
-            >
-              <View
-                style={[
-                  styles.adSheetIcon,
-                  { backgroundColor: picked ? colors.ink : colors.wash },
+            <StaggerItem key={e.id} family="admin" index={idx + 1} triggerKey={listTrigger}>
+              <Pressable
+                onPress={() =>
+                  selectMode
+                    ? toggleSelect(e.id)
+                    : pushRoute({ pathname: '/(admin)/paper', params: { examId: String(e.id) } })
+                }
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.adPaper,
+                  idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                  { opacity: pressed ? 0.72 : 1 },
                 ]}
               >
-                <Icon
-                  name={selectMode ? (picked ? 'check' : 'grid') : e.is_jamb ? 'layers' : 'doc'}
-                  size={20}
-                  color={picked ? colors.paper : colors.ink}
-                />
-              </View>
-              <View style={styles.grow}>
-                <Text style={[styles.adPaperTitle, { color: colors.ink }]} numberOfLines={1}>
-                  {e.title}
-                </Text>
-                <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
-                  {`${e.target_class} · ${e.created_by_name || 'Chidi Eze'}`}
-                </Text>
-                <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
-                  {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
-                </Text>
-              </View>
-              <AdminStatePill active={Boolean(e.is_active)} label={e.is_active ? 'Live' : 'Inactive'} />
-            </Pressable>
+                <View
+                  style={[
+                    styles.adSheetIcon,
+                    { backgroundColor: picked ? colors.ink : colors.wash },
+                  ]}
+                >
+                  <Icon
+                    name={selectMode ? (picked ? 'check' : 'grid') : e.is_jamb ? 'layers' : 'doc'}
+                    size={20}
+                    color={picked ? colors.paper : colors.ink}
+                  />
+                </View>
+                <View style={styles.grow}>
+                  <Text style={[styles.adPaperTitle, { color: colors.ink }]} numberOfLines={1}>
+                    {e.title}
+                  </Text>
+                  <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
+                    {`${e.target_class} · ${e.created_by_name || 'Chidi Eze'}`}
+                  </Text>
+                  <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
+                    {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
+                  </Text>
+                </View>
+                <AdminStatePill active={Boolean(e.is_active)} label={e.is_active ? 'Live' : 'Inactive'} />
+              </Pressable>
+            </StaggerItem>
           );
         })
       )}
 
       {/* 5. Exam records Deck */}
       <Subtitle title="Exam records" style={styles.sectionHead} />
-      <Deck style={styles.adList}>
-        <Cell
-          left={
-            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
-              <Icon name="clock" size={17} color={colors.ink} />
-            </View>
-          }
-          title="All attempts"
-          compact
-          onPress={() => router.push('/(admin)/reports' as any)}
-        />
-        <Cell
-          left={
-            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
-              <Icon name="activity" size={17} color={colors.ink} />
-            </View>
-          }
-          title="Live support"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/live' as any)}
-        />
-        <Cell
-          left={
-            <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
-              <Icon name="eye" size={17} color={colors.ink} />
-            </View>
-          }
-          title="Release results"
-          compact
-          borderTop
-          onPress={() => router.push('/(admin)/releases' as any)}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={Math.min(exams.length + 1, 8)} triggerKey={listTrigger}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={
+              <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+                <Icon name="clock" size={17} color={colors.ink} />
+              </View>
+            }
+            title="All attempts"
+            compact
+            onPress={() => pushRoute('/(admin)/reports')}
+          />
+          <Cell
+            left={
+              <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+                <Icon name="activity" size={17} color={colors.ink} />
+              </View>
+            }
+            title="Live support"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/live')}
+          />
+          <Cell
+            left={
+              <View style={[styles.adTile, { backgroundColor: colors.wash }]}>
+                <Icon name="eye" size={17} color={colors.ink} />
+              </View>
+            }
+            title="Release results"
+            compact
+            borderTop
+            onPress={() => pushRoute('/(admin)/releases')}
+          />
+        </Deck>
+      </StaggerItem>
       <Gap size={12} />
 
       {/* Filter by Class Sheet */}

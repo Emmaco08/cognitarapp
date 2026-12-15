@@ -8,9 +8,9 @@ import {
   View,
 } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
@@ -19,10 +19,42 @@ import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import { TOUR_STEPS_BY_ROLE, useTourStore } from '../../stores/tourStore';
 import { UserRole } from '../../api/types';
+import { setNextNavIntent } from '../../motion/navigationIntent';
+import { EASE_BROWSER, EASE_CSS, EASE_JS } from '../../motion/v11Motion';
 import { CircleButton, Icon, LinkButton, PrimaryButton } from '../ui';
 import { CompassIcon } from '../art/SignatureMotif';
 
-const EASE_V11 = Easing.bezier(0.2, 0.85, 0.23, 1);
+/**
+ * Exact V11 `@keyframes guideIn` (`0%: opacity 0, translateY(11px), scale(0.966)` -> rest)
+ */
+const GuideInCard: React.FC<{
+  duration: number;
+  delay?: number;
+  children: React.ReactNode;
+}> = ({ duration, delay = 0, children }) => {
+  const { reduceMotion } = useTheme();
+  const p = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      p.value = 1;
+      return;
+    }
+    p.value = 0;
+    const anim = withTiming(1, { duration, easing: EASE_CSS });
+    p.value = delay > 0 ? withDelay(delay, anim) : anim;
+  }, [reduceMotion, duration, delay, p]);
+
+  const style = useAnimatedStyle(() => ({
+    opacity: p.value,
+    transform: [
+      { translateY: (1 - p.value) * 11 },
+      { scale: 0.966 + 0.034 * p.value },
+    ],
+  }));
+
+  return <Animated.View style={style}>{children}</Animated.View>;
+};
 
 export const TourInviteCard: React.FC<{ role: UserRole; originRoute: string }> = ({
   role,
@@ -39,38 +71,40 @@ export const TourInviteCard: React.FC<{ role: UserRole; originRoute: string }> =
   const stepCount = TOUR_STEPS_BY_ROLE[role].length;
 
   return (
-    <View
-      style={[
-        styles.inviteCard,
-        {
-          backgroundColor: colors.paper,
-          borderColor: colors.rule,
-        },
-      ]}
-    >
-      <Pressable
-        onPress={() => startTour(role, originRoute)}
-        accessibilityRole="button"
-        style={styles.inviteMain}
+    <GuideInCard duration={550} delay={250}>
+      <View
+        style={[
+          styles.inviteCard,
+          {
+            backgroundColor: colors.paper,
+            borderColor: colors.rule,
+          },
+        ]}
       >
-        <CompassIcon />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[styles.inviteTitle, { color: colors.ink }]}>Take a quick tour</Text>
-          <Text style={[styles.inviteSub, { color: colors.muted }]}>
-            {roleLabel} guide · {stepCount} steps
-          </Text>
-        </View>
-        <Icon name="arrow" size={18} color={colors.ink} />
-      </Pressable>
-      <CircleButton
-        icon="x"
-        size={34}
-        iconSize={16}
-        transparent
-        accessibilityLabel="Dismiss tour invitation"
-        onPress={() => dismissInvite()}
-      />
-    </View>
+        <Pressable
+          onPress={() => startTour(role, originRoute)}
+          accessibilityRole="button"
+          style={styles.inviteMain}
+        >
+          <CompassIcon />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.inviteTitle, { color: colors.ink }]}>Take a quick tour</Text>
+            <Text style={[styles.inviteSub, { color: colors.muted }]}>
+              {roleLabel} guide · {stepCount} steps
+            </Text>
+          </View>
+          <Icon name="arrow" size={18} color={colors.ink} />
+        </Pressable>
+        <CircleButton
+          icon="x"
+          size={34}
+          iconSize={16}
+          transparent
+          accessibilityLabel="Dismiss tour invitation"
+          onPress={() => dismissInvite()}
+        />
+      </View>
+    </GuideInCard>
   );
 };
 
@@ -84,26 +118,28 @@ export const TourReplayCard: React.FC<{ role: UserRole; originRoute: string }> =
   const stepCount = TOUR_STEPS_BY_ROLE[role].length;
 
   return (
-    <Pressable
-      onPress={() => startTour(role, originRoute)}
-      accessibilityRole="button"
-      style={[
-        styles.replayCard,
-        {
-          backgroundColor: colors.paper,
-          borderColor: colors.rule,
-        },
-      ]}
-    >
-      <CompassIcon />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[styles.inviteTitle, { color: colors.ink }]}>App tour</Text>
-        <Text style={[styles.inviteSub, { color: colors.muted }]}>
-          {roleLabel} guide · {stepCount} steps
-        </Text>
-      </View>
-      <Icon name="chevron-right" size={17} color={colors.muted} />
-    </Pressable>
+    <GuideInCard duration={550} delay={250}>
+      <Pressable
+        onPress={() => startTour(role, originRoute)}
+        accessibilityRole="button"
+        style={[
+          styles.replayCard,
+          {
+            backgroundColor: colors.paper,
+            borderColor: colors.rule,
+          },
+        ]}
+      >
+        <CompassIcon />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[styles.inviteTitle, { color: colors.ink }]}>App tour</Text>
+          <Text style={[styles.inviteSub, { color: colors.muted }]}>
+            {roleLabel} guide · {stepCount} steps
+          </Text>
+        </View>
+        <Icon name="chevron-right" size={17} color={colors.muted} />
+      </Pressable>
+    </GuideInCard>
   );
 };
 
@@ -134,14 +170,16 @@ export const AppTourOverlay: React.FC = () => {
   const spaceBelow = height - (targetSpotY + targetSpotH);
   const placeBelow = spaceBelow > estimatedCardHeight + 28 || spaceBelow >= targetSpotY;
   const targetCardTop = placeBelow
-    ? Math.min(height - estimatedCardHeight - Math.max(16, insets.bottom), targetSpotY + targetSpotH + 18)
+    ? Math.min(height - estimatedCardHeight - Math.max(14, insets.bottom), targetSpotY + targetSpotH + 18)
     : Math.max(insets.top + 14, targetSpotY - estimatedCardHeight - 18);
 
   const cardLeft = width * 0.046;
   const cardWidth = width * 0.908;
   const tipLeft = Math.min(cardWidth - 36, Math.max(28, targetSpotX + targetSpotW / 2 - cardLeft));
 
-  // Smooth 520ms spotlight + 430ms card transition matching welcome.css lines 52-53
+  // Exact V11 spotlight fade (300ms ease), coach guideIn (470ms CSS), position (520ms/500ms/430ms CSS), words (370ms JS)
+  const spotFade = useSharedValue(0);
+  const coachEnter = useSharedValue(0);
   const animX = useSharedValue(targetSpotX);
   const animY = useSharedValue(targetSpotY);
   const animW = useSharedValue(targetSpotW);
@@ -153,17 +191,30 @@ export const AppTourOverlay: React.FC = () => {
   useEffect(() => {
     if (!active) return;
     if (reduceMotion) {
+      spotFade.value = 1;
+      coachEnter.value = 1;
+    } else {
+      spotFade.value = 0;
+      coachEnter.value = 0;
+      spotFade.value = withTiming(1, { duration: 300, easing: EASE_BROWSER });
+      coachEnter.value = withTiming(1, { duration: 470, easing: EASE_CSS });
+    }
+  }, [active, reduceMotion, spotFade, coachEnter]);
+
+  useEffect(() => {
+    if (!active) return;
+    if (reduceMotion) {
       animX.value = targetSpotX;
       animY.value = targetSpotY;
       animW.value = targetSpotW;
       animH.value = targetSpotH;
       animCardTop.value = targetCardTop;
     } else {
-      animX.value = withTiming(targetSpotX, { duration: 520, easing: EASE_V11 });
-      animY.value = withTiming(targetSpotY, { duration: 520, easing: EASE_V11 });
-      animW.value = withTiming(targetSpotW, { duration: 500, easing: EASE_V11 });
-      animH.value = withTiming(targetSpotH, { duration: 500, easing: EASE_V11 });
-      animCardTop.value = withTiming(targetCardTop, { duration: 430, easing: EASE_V11 });
+      animX.value = withTiming(targetSpotX, { duration: 520, easing: EASE_CSS });
+      animY.value = withTiming(targetSpotY, { duration: 520, easing: EASE_CSS });
+      animW.value = withTiming(targetSpotW, { duration: 500, easing: EASE_CSS });
+      animH.value = withTiming(targetSpotH, { duration: 500, easing: EASE_CSS });
+      animCardTop.value = withTiming(targetCardTop, { duration: 430, easing: EASE_CSS });
     }
   }, [
     active,
@@ -187,8 +238,8 @@ export const AppTourOverlay: React.FC = () => {
     if (!reduceMotion) {
       wordsX.value = dir * 16;
       wordsOp.value = 0.1;
-      wordsX.value = withTiming(0, { duration: 370, easing: EASE_V11 });
-      wordsOp.value = withTiming(1, { duration: 370, easing: EASE_V11 });
+      wordsX.value = withTiming(0, { duration: 370, easing: EASE_JS });
+      wordsOp.value = withTiming(1, { duration: 370, easing: EASE_JS });
     }
   }, [active, stepIndex, reduceMotion, wordsX, wordsOp]);
 
@@ -199,6 +250,7 @@ export const AppTourOverlay: React.FC = () => {
     }
     if (lastRouteRef.current !== step.route) {
       lastRouteRef.current = step.route;
+      setNextNavIntent('still');
       router.replace(step.route as any);
     }
   }, [active, step, router]);
@@ -206,20 +258,27 @@ export const AppTourOverlay: React.FC = () => {
   const handleClose = async (completed: boolean) => {
     const origin = await endTour(completed);
     if (origin) {
+      setNextNavIntent('back');
       router.replace(origin as any);
     }
   };
 
+  // Exact V11 swipe threshold: |dx| > 65 and |dy| < 48 (appmotion.md line 173)
   const panResponder = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 24 && Math.abs(g.dy) < 42,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 24 && Math.abs(g.dy) < 48,
       onPanResponderRelease: (_, g) => {
-        if (g.dx < -55) nextStep();
-        else if (g.dx > 55) prevStep();
+        if (Math.abs(g.dx) > 65 && Math.abs(g.dy) < 48) {
+          if (g.dx < 0) nextStep();
+          else prevStep();
+        }
       },
     })
   ).current;
 
+  const spotFadeStyle = useAnimatedStyle(() => ({
+    opacity: spotFade.value,
+  }));
   const topScrim = useAnimatedStyle(() => ({
     height: Math.max(0, animY.value),
   }));
@@ -244,6 +303,11 @@ export const AppTourOverlay: React.FC = () => {
   }));
   const cardPosStyle = useAnimatedStyle(() => ({
     top: animCardTop.value,
+    opacity: coachEnter.value,
+    transform: [
+      { translateY: (1 - coachEnter.value) * 11 },
+      { scale: 0.966 + 0.034 * coachEnter.value },
+    ],
   }));
   const wordsAnimStyle = useAnimatedStyle(() => ({
     opacity: wordsOp.value,
@@ -256,16 +320,16 @@ export const AppTourOverlay: React.FC = () => {
   const roleLabel = role === 'student' ? 'Student' : role === 'teacher' ? 'Teacher' : 'Admin';
 
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => handleClose(false)}>
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => handleClose(false)}>
       <View style={styles.layer} {...panResponder.panHandlers}>
-        {/* Animated 4-part Scrim cutout around spotlight */}
-        <Animated.View pointerEvents="none" style={[styles.scrimRect, { top: 0, left: 0, right: 0 }, topScrim]} />
-        <Animated.View pointerEvents="none" style={[styles.scrimRect, { left: 0 }, leftScrim]} />
-        <Animated.View pointerEvents="none" style={[styles.scrimRect, { right: 0 }, rightScrim]} />
-        <Animated.View pointerEvents="none" style={[styles.scrimRect, { left: 0, right: 0, bottom: 0 }, bottomScrim]} />
-
-        {/* Animated Spotlight crisp monochrome halo */}
-        <Animated.View pointerEvents="none" style={[styles.spotHalo, haloStyle]} />
+        {/* Animated 4-part Scrim cutout around spotlight (300ms ease fade) */}
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, spotFadeStyle]}>
+          <Animated.View pointerEvents="none" style={[styles.scrimRect, { top: 0, left: 0, right: 0 }, topScrim]} />
+          <Animated.View pointerEvents="none" style={[styles.scrimRect, { left: 0 }, leftScrim]} />
+          <Animated.View pointerEvents="none" style={[styles.scrimRect, { right: 0 }, rightScrim]} />
+          <Animated.View pointerEvents="none" style={[styles.scrimRect, { left: 0, right: 0, bottom: 0 }, bottomScrim]} />
+          <Animated.View pointerEvents="none" style={[styles.spotHalo, haloStyle]} />
+        </Animated.View>
 
         {/* Coach Card with directional pointer diamond tip (--tip) */}
         <Animated.View

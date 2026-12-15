@@ -22,6 +22,7 @@ import {
   TourTarget,
 } from '../../src/components/ui';
 import { PowerDial } from '../../src/components/art/PowerDial';
+import { StaggerItem } from '../../src/motion/v11Motion';
 
 export default function AdminCloudScreen() {
   const { colors } = useTheme();
@@ -140,78 +141,85 @@ export default function AdminCloudScreen() {
         </Text>
       </View>
 
-      <Deck style={styles.adCard}>
-        <ToggleRow
-          title="Teachers"
-          subtitle={serverOn ? (teachersOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
-          value={serverOn && teachersOn}
-          disabled={!serverOn}
-          onChange={handleToggleTeachers}
-        />
-        <ToggleRow
-          title="Students"
-          subtitle={serverOn ? (studentsOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
-          value={serverOn && studentsOn}
-          disabled={!serverOn}
-          onChange={handleToggleStudents}
-          borderTop
-        />
-      </Deck>
+      <StaggerItem family="admin" index={0}>
+        <Deck style={styles.adCard}>
+          <ToggleRow
+            title="Teachers"
+            subtitle={serverOn ? (teachersOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
+            value={serverOn && teachersOn}
+            disabled={!serverOn}
+            onChange={handleToggleTeachers}
+          />
+          <ToggleRow
+            title="Students"
+            subtitle={serverOn ? (studentsOn ? 'Sign-in enabled' : 'Access paused') : 'Server paused'}
+            value={serverOn && studentsOn}
+            disabled={!serverOn}
+            onChange={handleToggleStudents}
+            borderTop
+          />
+        </Deck>
+      </StaggerItem>
 
-      <Deck style={styles.adList}>
-        <Cell
-          left={adIcon('mail')}
-          title="Sign-in notice"
-          subtitle={data?.school_notice || 'Add a message for paused accounts'}
-          compact
-          onPress={() => {
-            setNoticeDraft(data?.school_notice || '');
-            setNoticeOpen(true);
-          }}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={1}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={adIcon('mail')}
+            title="Sign-in notice"
+            subtitle={data?.school_notice || 'Add a message for paused accounts'}
+            compact
+            onPress={() => {
+              setNoticeDraft(data?.school_notice || '');
+              setNoticeOpen(true);
+            }}
+          />
+        </Deck>
+      </StaggerItem>
 
       <Subtitle title="School account" style={styles.sectionHead} />
-      <Deck style={styles.adList}>
-        <Cell
-          left={adIcon('copy')}
-          title="School ID"
-          subtitle={schoolCode}
-          compact
-          right={<Icon name="copy" size={16} color={colors.muted} />}
-          onPress={handleCopyId}
-        />
-        <Cell
-          left={adIcon('key')}
-          title="Licence & payments"
-          compact
-          borderTop
-          onPress={() => showToast('School licence is active.')}
-        />
-        <Cell
-          left={adIcon('server')}
-          title="Cloud backups"
-          compact
-          borderTop
-          onPress={() => applyControl({ action: 'create_backup' }, 'Cloud backup created')}
-        />
-        <Cell
-          left={adIcon('download')}
-          title="Desktop import"
-          subtitle={`${data?.pending_desktop_imports ?? 0} change${
-            (data?.pending_desktop_imports ?? 0) === 1 ? '' : 's'
-          } waiting`}
-          compact
-          borderTop
-          onPress={() => showToast('Desktop sync status is up to date.')}
-        />
-      </Deck>
+      <StaggerItem family="admin" index={2}>
+        <Deck style={styles.adList}>
+          <Cell
+            left={adIcon('copy')}
+            title="School ID"
+            subtitle={schoolCode}
+            compact
+            right={<Icon name="copy" size={16} color={colors.muted} />}
+            onPress={handleCopyId}
+          />
+          <Cell
+            left={adIcon('key')}
+            title="Licence & payments"
+            compact
+            borderTop
+            onPress={() => showToast('School licence is active.')}
+          />
+          <Cell
+            left={adIcon('server')}
+            title="Cloud backups"
+            compact
+            borderTop
+            onPress={() => applyControl({ action: 'create_backup' }, 'Cloud backup created')}
+          />
+          <Cell
+            left={adIcon('download')}
+            title="Desktop import"
+            subtitle={`${data?.pending_desktop_imports ?? 0} change${
+              (data?.pending_desktop_imports ?? 0) === 1 ? '' : 's'
+            } waiting`}
+            compact
+            borderTop
+            onPress={() => showToast('Desktop sync status is up to date.')}
+          />
+        </Deck>
+      </StaggerItem>
 
-      {/* Confirmation Sheet with adSeal medallion (principal.js line 114) */}
+      {/* Confirmation Sheet with M065 adSeal (adPop 560ms CSS, principal.js line 114) */}
       <BottomSheet
         visible={pauseTarget !== null}
         title={`${isPausing ? 'Pause' : 'Restore'} ${confirmNoun}?`}
         medallionIcon={isPausing ? 'pause' : 'play'}
+        adminSeal
         onClose={() => setPauseTarget(null)}
       >
         <Text style={[styles.reason, { color: colors.muted }]}>

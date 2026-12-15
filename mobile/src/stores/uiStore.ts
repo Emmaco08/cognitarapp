@@ -3,12 +3,13 @@ import { create } from 'zustand';
 interface UiState {
   toastMessage: string | null;
   toastNonce: number;
+  toastDurationMs: number;
   isOffline: boolean;
   isRestored: boolean;
   unreadAlerts: boolean;
   notificationsOpen: boolean;
 
-  showToast: (message: string) => void;
+  showToast: (message: string, durationMs?: number) => void;
   clearToast: () => void;
   setOffline: (offline: boolean) => void;
   markConnectionRestored: () => void;
@@ -20,15 +21,17 @@ interface UiState {
 export const useUiStore = create<UiState>((set) => ({
   toastMessage: null,
   toastNonce: 0,
+  toastDurationMs: 2450,
   isOffline: false,
   isRestored: false,
   unreadAlerts: true,
   notificationsOpen: false,
 
-  showToast: (message) =>
+  showToast: (message, durationMs = 2450) =>
     set((s) => ({
       toastMessage: message,
       toastNonce: s.toastNonce + 1,
+      toastDurationMs: durationMs,
     })),
 
   clearToast: () => set({ toastMessage: null }),

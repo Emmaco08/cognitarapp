@@ -21,6 +21,7 @@ import {
   TitleBlock,
   TopBar,
 } from '../ui';
+import { RiseView, SealView, StaggerItem } from '../../motion/v11Motion';
 
 export const EditProfileScreenView: React.FC = () => {
   const router = useRouter();
@@ -79,7 +80,9 @@ export const EditProfileScreenView: React.FC = () => {
       keyboardAware
     >
       <View style={styles.identityCenter}>
-        <Avatar name={fullName || user?.full_name || 'User'} photoUrl={photoUri} size={86} />
+        <SealView duration={570}>
+          <Avatar name={fullName || user?.full_name || 'User'} photoUrl={photoUri} size={86} />
+        </SealView>
         <Gap size={12} />
         <SecondaryButton title="Choose photo" icon="camera" compact onPress={pickPhoto} />
       </View>
@@ -141,10 +144,12 @@ export const ChangePasswordScreenView: React.FC = () => {
       }
       keyboardAware
     >
-      <TitleBlock
-        title="Change password"
-        subtitle="Use 8 or more characters. Your updated password also syncs with your school desktop server."
-      />
+      <RiseView>
+        <TitleBlock
+          title="Change password"
+          subtitle="Use 8 or more characters. Your updated password also syncs with your school desktop server."
+        />
+      </RiseView>
       <TextField
         label="Current password"
         isPassword
@@ -203,31 +208,35 @@ export const SystemStatusScreenView: React.FC = () => {
         />
       }
     >
-      <TitleBlock
-        title="Portal status"
-        subtitle={school?.school_name || 'Connected school portal'}
-      />
-      <Panel>
-        <Cell
-          icon="wifi"
-          title="Portal connection"
-          subtitle={isOffline ? 'Offline · waiting for network' : 'Connected to school cloud'}
-          right={<Tag label={isOffline ? 'Offline' : 'Online'} inverted={!isOffline} />}
+      <RiseView>
+        <TitleBlock
+          title="Portal status"
+          subtitle={school?.school_name || 'Connected school portal'}
         />
-        <Cell
-          icon="grad"
-          title="School ID"
-          subtitle={school?.school_code || 'Not connected'}
-          borderTop
-        />
-        <Cell
-          icon="check-circle"
-          title="App version"
-          subtitle="CogniTara Mobile 1.0.0"
-          borderTop
-          right={<Tag label="Current" />}
-        />
-      </Panel>
+      </RiseView>
+      <StaggerItem family="scroll" index={0}>
+        <Panel>
+          <Cell
+            icon="wifi"
+            title="Portal connection"
+            subtitle={isOffline ? 'Offline · waiting for network' : 'Connected to school cloud'}
+            right={<Tag label={isOffline ? 'Offline' : 'Online'} inverted={!isOffline} />}
+          />
+          <Cell
+            icon="grad"
+            title="School ID"
+            subtitle={school?.school_code || 'Not connected'}
+            borderTop
+          />
+          <Cell
+            icon="check-circle"
+            title="App version"
+            subtitle="CogniTara Mobile 1.0.0"
+            borderTop
+            right={<Tag label="Current" />}
+          />
+        </Panel>
+      </StaggerItem>
       <Gap size={12} />
       <Text style={[styles.hint, { color: colors.muted }]}>
         Exam answers, results, and profile updates sync automatically with your school cloud and desktop portal.

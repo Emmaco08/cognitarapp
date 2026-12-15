@@ -16,6 +16,8 @@ import {
   TitleBlock,
   TopBar,
 } from '../../src/components/ui';
+import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
 export default function AdminEntryDeskScreen() {
   const router = useRouter();
@@ -63,9 +65,10 @@ export default function AdminEntryDeskScreen() {
             <SecondaryButton
               title="Add question"
               icon="plus"
-              onPress={() =>
-                router.push({ pathname: '/(admin)/ce-compose', params: { examId: String(examId) } } as any)
-              }
+              onPress={() => {
+                setNextNavIntent('push');
+                router.push({ pathname: '/(admin)/ce-compose', params: { examId: String(examId) } } as any);
+              }}
               style={{ flex: 1 }}
             />
           ) : null}
@@ -79,10 +82,12 @@ export default function AdminEntryDeskScreen() {
         </View>
       }
     >
-      <TitleBlock
-        title={exam?.title || 'Common Entrance'}
-        subtitle={`${exam?.duration_minutes ?? 60} min · Cutoff ${exam?.cutoff_score ?? 50}%`}
-      />
+      <RiseView>
+        <TitleBlock
+          title={exam?.title || 'Common Entrance'}
+          subtitle={`${exam?.duration_minutes ?? 60} min · Cutoff ${exam?.cutoff_score ?? 50}%`}
+        />
+      </RiseView>
       <Tag label={isLive ? 'Live' : 'Draft'} inverted={isLive} />
 
       <Subtitle title={`Entrance questions (${questions.length})`} />
@@ -90,29 +95,30 @@ export default function AdminEntryDeskScreen() {
         <Note text="Add Common Entrance questions directly from here." />
       ) : (
         questions.map((q, idx) => (
-          <Cell
-            key={q.id}
-            icon="doc"
-            title={`Q${idx + 1}. ${q.question_text}`}
-            subtitle={`Key: ${q.correct_option || 'A'}`}
-            borderTop={idx > 0}
-            right={
-              !isLive ? (
-                <CircleButton
-                  icon="trash"
-                  size={34}
-                  iconSize={16}
-                  transparent
-                  accessibilityLabel="Delete entrance question"
-                  onPress={async () => {
-                    await mutateCommonEntrance({ action: 'delete_question', question_id: q.id }).catch(() => {});
-                    refetch();
-                    showToast('Question removed');
-                  }}
-                />
-              ) : undefined
-            }
-          />
+          <StaggerItem key={q.id} family="scroll" index={idx}>
+            <Cell
+              icon="doc"
+              title={`Q${idx + 1}. ${q.question_text}`}
+              subtitle={`Key: ${q.correct_option || 'A'}`}
+              borderTop={idx > 0}
+              right={
+                !isLive ? (
+                  <CircleButton
+                    icon="trash"
+                    size={34}
+                    iconSize={16}
+                    transparent
+                    accessibilityLabel="Delete entrance question"
+                    onPress={async () => {
+                      await mutateCommonEntrance({ action: 'delete_question', question_id: q.id }).catch(() => {});
+                      refetch();
+                      showToast('Question removed');
+                    }}
+                  />
+                ) : undefined
+              }
+            />
+          </StaggerItem>
         ))
       )}
     </ScreenFrame>

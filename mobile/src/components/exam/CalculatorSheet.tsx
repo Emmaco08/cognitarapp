@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -10,6 +9,7 @@ import Svg, { Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
+import { EASE_JS, RiseView, sampleOffsets } from '../../motion/v11Motion';
 import { BottomSheet } from '../ui/BottomSheet';
 
 export interface CalcState {
@@ -187,6 +187,118 @@ const KEY_SVG_PATHS: Record<string, { d: string; strokeWidth: number; size: numb
   '±': { d: 'M6 9H18M12 3V15M6 20H18', strokeWidth: 2.0, size: 23 },
 };
 
+const CalcKeyButton: React.FC<{
+  k: string;
+  rowDelay: number;
+  visible: boolean;
+  keyHeight: number;
+  bg: string;
+  fg: string;
+  isOp: boolean;
+  isFn: boolean;
+  engaged: boolean;
+  ink: string;
+  paper: string;
+  rule: string;
+  reduceMotion: boolean;
+  onPress: (key: string) => void;
+}> = ({
+  k,
+  rowDelay,
+  visible,
+  keyHeight,
+  bg,
+  fg,
+  isOp,
+  isFn,
+  engaged,
+  ink,
+  paper,
+  rule,
+  reduceMotion,
+  onPress,
+}) => {
+  const pulse = useSharedValue(1);
+  const glyph = KEY_SVG_PATHS[k];
+
+  const keyAnim = useAnimatedStyle(() => {
+    const p = pulse.value;
+    const sc = p >= 1 ? 1 : sampleOffsets(p, [0, 0.55, 1], [0.89, 1.025, 1]);
+    return { transform: [{ scale: sc }] };
+  });
+
+  const handlePress = () => {
+    if (!reduceMotion) {
+      pulse.value = 0;
+      pulse.value = withTiming(1, { duration: 220, easing: EASE_JS });
+    }
+    onPress(k);
+  };
+
+  return (
+    <RiseView
+      y={15}
+      duration={480}
+      delay={rowDelay}
+      curve="css"
+      triggerKey={visible ? 'open' : 'closed'}
+      style={styles.keyCell}
+    >
+      <Animated.View style={keyAnim}>
+        <Pressable
+          onPress={handlePress}
+          accessibilityRole="button"
+          accessibilityLabel={k}
+          style={({ pressed }) => [
+            styles.keyBtn,
+            {
+              height: keyHeight,
+              backgroundColor: pressed ? ink : bg,
+              borderWidth: isOp && !engaged ? 1 : 0,
+              borderColor: rule,
+            },
+          ]}
+        >
+          {({ pressed }) => {
+            const activeFg = pressed ? paper : fg;
+            if (glyph) {
+              return (
+                <Svg
+                  width={glyph.size}
+                  height={glyph.size}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                >
+                  <Path
+                    d={glyph.d}
+                    stroke={activeFg}
+                    strokeWidth={glyph.strokeWidth}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              );
+            }
+            return (
+              <Text
+                style={[
+                  styles.keyText,
+                  {
+                    color: activeFg,
+                    fontSize: isFn ? 20 : 25,
+                  },
+                ]}
+              >
+                {k}
+              </Text>
+            );
+          }}
+        </Pressable>
+      </Animated.View>
+    </RiseView>
+  );
+};
+
 export const CalculatorSheet: React.FC<{
   visible: boolean;
   scientific?: boolean;
@@ -203,8 +315,8 @@ export const CalculatorSheet: React.FC<{
     if (k === '=' && !reduceMotion) {
       valY.value = 12;
       valOp.value = 0.15;
-      valY.value = withTiming(0, { duration: 340, easing: Easing.bezier(0.2, 0.85, 0.23, 1) });
-      valOp.value = withTiming(1, { duration: 340 });
+      valY.value = withTiming(0, { duration: 340, easing: EASE_JS });
+      valOp.value = withTiming(1, { duration: 340, easing: EASE_JS });
     }
   };
 
@@ -264,13 +376,14 @@ export const CalculatorSheet: React.FC<{
         </View>
       ) : null}
 
-      {/* Exact 4-column pill keypad matching student.css lines 238-249 */}
+      {/* Exact 4-column pill keypad matching student.css lines 238-249 & M039 row stagger */}
       <View style={styles.keypad}>
         {STANDARD_KEYS.map((k, idx) => {
           const isEquals = k === '=';
           const isOp = idx % 4 === 3 && !isEquals;
           const isFn = idx < 4 && !isOp;
           const engaged = isOp && state.fresh && state.terms[state.terms.length - 1] === k;
+          const rowIdx = Math.floor(idx / 4);
 
           const bg =
             isEquals || engaged
@@ -281,60 +394,25 @@ export const CalculatorSheet: React.FC<{
               ? colors.shade
               : colors.wash;
           const fg = isEquals || engaged ? colors.paper : colors.ink;
-          const glyph = KEY_SVG_PATHS[k];
 
           return (
-            <Pressable
+            <CalcKeyButton
               key={k}
-              onPress={() => press(k)}
-              accessibilityRole="button"
-              accessibilityLabel={k}
-              style={({ pressed }) => [
-                styles.keyBtn,
-                {
-                  height: keyHeight,
-                  backgroundColor: pressed ? colors.ink : bg,
-                  borderWidth: isOp && !engaged ? 1 : 0,
-                  borderColor: colors.rule,
-                  transform: [{ scale: pressed ? 0.9 : 1 }],
-                },
-              ]}
-            >
-              {({ pressed }) => {
-                const activeFg = pressed ? colors.paper : fg;
-                if (glyph) {
-                  return (
-                    <Svg
-                      width={glyph.size}
-                      height={glyph.size}
-                      viewBox="0 0 24 24"
-                      fill="none"
-                    >
-                      <Path
-                        d={glyph.d}
-                        stroke={activeFg}
-                        strokeWidth={glyph.strokeWidth}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </Svg>
-                  );
-                }
-                return (
-                  <Text
-                    style={[
-                      styles.keyText,
-                      {
-                        color: activeFg,
-                        fontSize: isFn ? 20 : 25,
-                      },
-                    ]}
-                  >
-                    {k}
-                  </Text>
-                );
-              }}
-            </Pressable>
+              k={k}
+              rowDelay={rowIdx * 40}
+              visible={visible}
+              keyHeight={keyHeight}
+              bg={bg}
+              fg={fg}
+              isOp={isOp}
+              isFn={isFn}
+              engaged={engaged}
+              ink={colors.ink}
+              paper={colors.paper}
+              rule={colors.rule}
+              reduceMotion={reduceMotion}
+              onPress={press}
+            />
           );
         })}
       </View>
@@ -383,9 +461,12 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 9,
   },
-  keyBtn: {
+  keyCell: {
     width: '22.8%',
     flexGrow: 1,
+  },
+  keyBtn: {
+    width: '100%',
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',

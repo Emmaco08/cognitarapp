@@ -14,7 +14,6 @@ import { useQuery } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import * as Print from 'expo-print';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -39,6 +38,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { canReleaseResults } from '../../utils/rbac';
 import {
+  AdminRippleOverlay,
   Avatar,
   BarChart,
   BottomSheet,
@@ -66,8 +66,17 @@ import {
 } from '../ui';
 import { InlineMathText } from '../exam/InlineMathText';
 import { formatExamClock } from '../../../app/(student)/sit';
+import { setNextNavIntent } from '../../motion/navigationIntent';
+import {
+  EASE_CSS,
+  EASE_IN_OUT,
+  EASE_JS,
+  RiseView,
+  sampleOffsets,
+  StaggerItem,
+} from '../../motion/v11Motion';
 
-/** Animated concentric radar field matching faculty.css `.monitorHero:after` */
+/** Animated concentric radar field matching faculty.css `.monitorHero:after` (M058 radarPulse 4000ms ease-in-out) */
 function MonitorRadarField() {
   const { reduceMotion, isAppActive } = useTheme();
   const pulse = useSharedValue(0);
@@ -79,8 +88,8 @@ function MonitorRadarField() {
     }
     pulse.value = withRepeat(
       withSequence(
-        withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 2000, easing: Easing.inOut(Easing.sin) })
+        withTiming(1, { duration: 2000, easing: EASE_IN_OUT }),
+        withTiming(0, { duration: 2000, easing: EASE_IN_OUT })
       ),
       -1,
       false
@@ -150,6 +159,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
   }, [sessions, filterIdx]);
 
   const allPaused = sessions.length > 0 && sessions.every((s) => s.is_paused);
+  const listFamily = roleScope === 'admin' ? 'admin' : 'scroll';
 
   const runAction = async (
     action: Parameters<typeof sendSupportAction>[0]['action'],
@@ -189,28 +199,30 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       refreshing={isFetching}
       onRefresh={() => refetch()}
     >
-      <TourTarget id={roleScope === 'admin' ? 'admin.live.banner' : 'teacher.live.hero'}>
-        <View style={styles.liveHero}>
-          <MonitorRadarField />
-          <StatusBadge onDark pulse={!allPaused} label={allPaused ? 'Sessions paused' : 'Monitoring'} />
-          <Text style={styles.liveHeroNum}>
-            {sessions.length} active session{sessions.length === 1 ? '' : 's'}
-          </Text>
-          <Text style={styles.liveHeroSub}>
-            {data?.paused_count ?? 0} paused · {data?.resume_requests_count ?? 0} resume requests
-          </Text>
-          <PrimaryButton
-            variant="inverted"
-            pill
-            compact
-            title={allPaused ? 'Resume all' : 'Pause all'}
-            icon={allPaused ? 'play' : 'pause'}
-            loading={busyAction}
-            onPress={() => runAction(allPaused ? 'resume_all' : 'pause_all')}
-            style={styles.liveHeroCta}
-          />
-        </View>
-      </TourTarget>
+      <StaggerItem family={roleScope === 'admin' ? 'admin' : 'teacher'} index={0}>
+        <TourTarget id={roleScope === 'admin' ? 'admin.live.banner' : 'teacher.live.hero'}>
+          <View style={styles.liveHero}>
+            {roleScope === 'admin' ? <AdminRippleOverlay /> : <MonitorRadarField />}
+            <StatusBadge onDark pulse={!allPaused} label={allPaused ? 'Sessions paused' : 'Monitoring'} />
+            <Text style={styles.liveHeroNum}>
+              {sessions.length} active session{sessions.length === 1 ? '' : 's'}
+            </Text>
+            <Text style={styles.liveHeroSub}>
+              {data?.paused_count ?? 0} paused · {data?.resume_requests_count ?? 0} resume requests
+            </Text>
+            <PrimaryButton
+              variant="inverted"
+              pill
+              compact
+              title={allPaused ? 'Resume all' : 'Pause all'}
+              icon={allPaused ? 'play' : 'pause'}
+              loading={busyAction}
+              onPress={() => runAction(allPaused ? 'resume_all' : 'pause_all')}
+              style={styles.liveHeroCta}
+            />
+          </View>
+        </TourTarget>
+      </StaggerItem>
 
       <ScrollView
         horizontal
@@ -242,20 +254,21 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
         <Note text="No matching active exam sessions right now." />
       ) : (
         filtered.map((s, idx) => (
-          <Cell
-            key={s.attempt_id}
-            left={<Avatar name={s.student_name} size={42} invertedOnDark />}
-            title={s.student_name}
-            subtitle={`${s.exam_title} · ${s.answered_count}/${s.total_questions} answered`}
-            right={
-              <Tag
-                label={s.resume_requested ? 'Resume?' : s.is_paused ? 'Paused' : 'Live'}
-                inverted={Boolean(s.resume_requested)}
-              />
-            }
-            borderTop={idx > 0}
-            onPress={() => setSelected(s)}
-          />
+          <StaggerItem key={s.attempt_id} family={listFamily} index={idx + 1} triggerKey={filterIdx}>
+            <Cell
+              left={<Avatar name={s.student_name} size={42} invertedOnDark />}
+              title={s.student_name}
+              subtitle={`${s.exam_title} · ${s.answered_count}/${s.total_questions} answered`}
+              right={
+                <Tag
+                  label={s.resume_requested ? 'Resume?' : s.is_paused ? 'Paused' : 'Live'}
+                  inverted={Boolean(s.resume_requested)}
+                />
+              }
+              borderTop={idx > 0}
+              onPress={() => setSelected(s)}
+            />
+          </StaggerItem>
         ))
       )}
 
@@ -263,14 +276,15 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
         <>
           <Subtitle title="Recent submissions" style={{ marginTop: 22, marginBottom: 4 }} />
           {recentSubmissions.map((r, idx) => (
-            <Cell
-              key={r.attempt_id}
-              icon="doc"
-              title={r.exam_title}
-              subtitle={`${r.submitted_at ? r.submitted_at.slice(0, 10) : 'Today'} · ${r.score} of ${r.total_questions} correct`}
-              right={<Text style={[styles.scoreNum, { color: colors.ink }]}>{Math.round(r.percentage)}%</Text>}
-              borderTop={idx > 0}
-            />
+            <StaggerItem key={r.attempt_id} family={listFamily} index={filtered.length + idx + 1}>
+              <Cell
+                icon="doc"
+                title={r.exam_title}
+                subtitle={`${r.submitted_at ? r.submitted_at.slice(0, 10) : 'Today'} · ${r.score} of ${r.total_questions} correct`}
+                right={<Text style={[styles.scoreNum, { color: colors.ink }]}>{Math.round(r.percentage)}%</Text>}
+                borderTop={idx > 0}
+              />
+            </StaggerItem>
           ))}
         </>
       ) : null}
@@ -290,6 +304,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
         visible={Boolean(selected)}
         title={selected?.student_name || 'Live session'}
         medallionIcon="activity"
+        adminSeal={roleScope === 'admin'}
         onClose={() => setSelected(null)}
       >
         {selected ? (
@@ -384,6 +399,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
         visible={forceAllOpen}
         title="Submit all papers?"
         medallionIcon="stop"
+        adminSeal={roleScope === 'admin'}
         onClose={() => setForceAllOpen(false)}
       >
         <Note
@@ -505,14 +521,19 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
               <PrimaryButton
                 title="Bulk release"
                 icon="trophy"
-                onPress={() => router.push('/(admin)/releases' as any)}
+                onPress={() => {
+                  setNextNavIntent('push');
+                  router.push('/(admin)/releases' as any);
+                }}
               />
             </TourTarget>
           ) : null}
         </View>
       }
     >
-      <TitleBlock title="Score ledger" subtitle={school?.school_name || 'Submitted attempts'} />
+      <RiseView y={15} duration={450} curve="css">
+        <TitleBlock title="Score ledger" subtitle={school?.school_name || 'Submitted attempts'} />
+      </RiseView>
       <SegmentedTabs options={['All', 'Released', 'Pending']} selectedIndex={tab} onChange={setTab} />
       <TextField
         icon="search"
@@ -527,22 +548,28 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
         <Note text="No results match this filter." />
       ) : (
         rows.map((r, idx) => (
-          <Cell
+          <StaggerItem
             key={r.attempt_id}
-            left={<Avatar name={r.student_name} size={42} invertedOnDark />}
-            title={r.student_name}
-            subtitle={`${r.exam_title} · ${r.class_name}`}
-            right={
-              <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                <Text style={[styles.scoreNum, { color: colors.ink }]}>
-                  {Math.round(r.percentage)}%
-                </Text>
-                <Tag label={r.released ? 'Released' : 'Pending'} />
-              </View>
-            }
-            borderTop={idx > 0}
-            onPress={() => setSelectedRow(r)}
-          />
+            family={roleScope === 'admin' ? 'admin' : 'scroll'}
+            index={idx}
+            triggerKey={tab}
+          >
+            <Cell
+              left={<Avatar name={r.student_name} size={42} invertedOnDark />}
+              title={r.student_name}
+              subtitle={`${r.exam_title} · ${r.class_name}`}
+              right={
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <Text style={[styles.scoreNum, { color: colors.ink }]}>
+                    {Math.round(r.percentage)}%
+                  </Text>
+                  <Tag label={r.released ? 'Released' : 'Pending'} />
+                </View>
+              }
+              borderTop={idx > 0}
+              onPress={() => setSelectedRow(r)}
+            />
+          </StaggerItem>
         ))
       )}
 
@@ -550,6 +577,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
         visible={Boolean(selectedRow)}
         title={selectedRow?.student_name || 'Script summary'}
         medallionIcon="trophy"
+        adminSeal={roleScope === 'admin'}
         onClose={() => setSelectedRow(null)}
       >
         {selectedRow ? (
@@ -607,10 +635,12 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
       refreshing={isFetching}
       onRefresh={() => refetch()}
     >
-      <TitleBlock
-        title={roleScope === 'admin' ? 'Performance overview' : 'Class performance'}
-        subtitle={school?.school_name || 'Current term'}
-      />
+      <RiseView y={15} duration={450} curve="css">
+        <TitleBlock
+          title={roleScope === 'admin' ? 'Performance overview' : 'Class performance'}
+          subtitle={school?.school_name || 'Current term'}
+        />
+      </RiseView>
 
       <StatRow
         items={[
@@ -627,10 +657,12 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
       />
 
       {chartData.length > 0 ? (
-        <Deck style={{ paddingVertical: 14, marginTop: 14 }}>
-          <Subtitle title="Score distribution" style={{ marginTop: 0 }} />
-          <BarChart data={chartData} labels={chartLabels} />
-        </Deck>
+        <StaggerItem family={roleScope === 'admin' ? 'admin' : 'teacher'} index={0}>
+          <Deck style={{ paddingVertical: 14, marginTop: 14 }}>
+            <Subtitle title="Score distribution" style={{ marginTop: 0 }} />
+            <BarChart data={chartData} labels={chartLabels} />
+          </Deck>
+        </StaggerItem>
       ) : null}
 
       <Subtitle title="Breakdown" />
@@ -638,14 +670,15 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
         <Note text="Analytics will populate as students complete exams." />
       ) : (
         classBreakdown.map((c, idx) => (
-          <Cell
-            key={`${c.name}-${idx}`}
-            icon="chart"
-            title={c.name}
-            subtitle={c.attempts !== undefined ? `${c.attempts} submissions` : 'Class performance'}
-            right={<Tag label={`${Math.round(c.average || 0)}%`} />}
-            borderTop={idx > 0}
-          />
+          <StaggerItem key={`${c.name}-${idx}`} family="scroll" index={idx}>
+            <Cell
+              icon="chart"
+              title={c.name}
+              subtitle={c.attempts !== undefined ? `${c.attempts} submissions` : 'Class performance'}
+              right={<Tag label={`${Math.round(c.average || 0)}%`} />}
+              borderTop={idx > 0}
+            />
+          </StaggerItem>
         ))
       )}
     </ScreenFrame>
@@ -711,7 +744,9 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
         />
       }
     >
-      <TitleBlock title="Move students" subtitle="Promote, retain, or graduate students safely." />
+      <RiseView y={15} duration={450} curve="css">
+        <TitleBlock title="Move students" subtitle="Promote, retain, or graduate students safely." />
+      </RiseView>
       <SelectField label="From class" value={sourceClass} options={classes} onChange={setSourceClass} />
       <SelectField label="Action" value={action} options={['Promote', 'Retain', 'Graduate']} onChange={setAction} />
       {action !== 'Graduate' ? (
@@ -726,13 +761,14 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       {studentsInClass.length === 0 ? (
         <Note text="No students found in this class." />
       ) : (
-        studentsInClass.map((st) => (
-          <CheckboxRow
-            key={st.id}
-            label={`${st.full_name} (@${st.username})`}
-            checked={selectedIds.includes(st.id)}
-            onChange={() => toggleId(st.id)}
-          />
+        studentsInClass.map((st, idx) => (
+          <StaggerItem key={st.id} family="scroll" index={idx} triggerKey={sourceClass}>
+            <CheckboxRow
+              label={`${st.full_name} (@${st.username})`}
+              checked={selectedIds.includes(st.id)}
+              onChange={() => toggleId(st.id)}
+            />
+          </StaggerItem>
         ))
       )}
     </ScreenFrame>
@@ -815,12 +851,101 @@ const QUICK_SYMBOLS = [
 
 type ComposeTarget = 'stem' | 'A' | 'B' | 'C' | 'D' | 'passage' | 'explanation';
 
+/** Animated answer option row with pop on key select (400ms CSS) & rising "Correct" pill (320ms CSS) */
+function ComposeAnswerRow({
+  letter,
+  val,
+  isKey,
+  onChangeText,
+  onSelectKey,
+  onOpenFormula,
+}: {
+  letter: 'A' | 'B' | 'C' | 'D';
+  val: string;
+  isKey: boolean;
+  onChangeText: (v: string) => void;
+  onSelectKey: () => void;
+  onOpenFormula: () => void;
+}) {
+  const { colors, reduceMotion } = useTheme();
+  const keyScale = useSharedValue(1);
+  const wasKeyRef = React.useRef(isKey);
+
+  useEffect(() => {
+    if (isKey && !wasKeyRef.current && !reduceMotion) {
+      // Exact pop keyframe: .68 -> 1.1 @ .55 -> 1 over 400ms CSS
+      keyScale.value = withSequence(
+        withTiming(0.68, { duration: 1 }),
+        withTiming(1.1, { duration: 220, easing: EASE_CSS }),
+        withTiming(1, { duration: 180, easing: EASE_CSS })
+      );
+    }
+    wasKeyRef.current = isKey;
+  }, [isKey, reduceMotion, keyScale]);
+
+  const keyAnim = useAnimatedStyle(() => ({
+    transform: [{ scale: keyScale.value }],
+  }));
+
+  return (
+    <View
+      style={[
+        styles.answerEntry,
+        {
+          backgroundColor: isKey ? colors.wash : colors.paper,
+          borderColor: isKey ? colors.ink : colors.rule,
+          borderWidth: isKey ? 1.5 : 1,
+        },
+      ]}
+    >
+      {/* Floating "Correct" pill badge on top-right of selected option (v9.css line 162: rise 320ms CSS) */}
+      {isKey ? (
+        <RiseView y={15} duration={320} curve="css" style={[styles.correctPill, { backgroundColor: colors.ink }]}>
+          <Text style={[styles.correctPillText, { color: colors.paper }]}>Correct</Text>
+        </RiseView>
+      ) : null}
+
+      <Animated.View style={keyAnim}>
+        <Pressable
+          onPress={onSelectKey}
+          accessibilityRole="radio"
+          accessibilityState={{ selected: isKey }}
+          style={[
+            styles.keyLetterBtn,
+            { backgroundColor: isKey ? colors.ink : colors.wash },
+          ]}
+        >
+          <Text style={[styles.keyLetterText, { color: isKey ? colors.paper : colors.ink }]}>
+            {letter}
+          </Text>
+        </Pressable>
+      </Animated.View>
+      <TextInput
+        value={val}
+        onChangeText={onChangeText}
+        placeholder={`Option ${letter}`}
+        placeholderTextColor={colors.muted}
+        multiline
+        style={[styles.optionInput, { color: colors.ink }]}
+      />
+      <Pressable
+        onPress={onOpenFormula}
+        accessibilityRole="button"
+        accessibilityLabel={`Insert formula in option ${letter}`}
+        style={styles.inlineFxBtn}
+      >
+        <Text style={[styles.inlineFxText, { color: colors.muted }]}>ƒx</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export const QuestionComposeView: React.FC<{
   title: string;
   initial?: Partial<ExamQuestion>;
   onSave: (q: Partial<ExamQuestion>) => Promise<void>;
 }> = ({ title, initial, onSave }) => {
-  const { colors } = useTheme();
+  const { colors, reduceMotion } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
 
   const [stem, setStem] = useState(initial?.question_text ?? '');
@@ -841,16 +966,47 @@ export const QuestionComposeView: React.FC<{
   const [fxIdx, setFxIdx] = useState(0);
   const [fxValues, setFxValues] = useState<string[]>(FORMULA_TEMPLATES[0].examples);
 
+  // V11 visual.js line 164 (#fxDisplay rescale .9, op .2 -> 1 over 300ms JS)
+  const fxDisplayProg = useSharedValue(1);
+  // V11 visual.js line 194 (inserted formula pop .68 -> 1.08 @ .70 -> 1 over 380ms JS)
+  const previewPopProg = useSharedValue(1);
+
+  const triggerFxDisplayAnim = () => {
+    if (reduceMotion) return;
+    fxDisplayProg.value = 0;
+    fxDisplayProg.value = withTiming(1, { duration: 300, easing: EASE_JS });
+  };
+
+  const triggerPreviewPop = () => {
+    if (reduceMotion) return;
+    previewPopProg.value = 0;
+    previewPopProg.value = withTiming(1, { duration: 380, easing: EASE_JS });
+  };
+
+  const fxDisplayAnim = useAnimatedStyle(() => ({
+    opacity: 0.2 + 0.8 * fxDisplayProg.value,
+    transform: [{ scale: 0.9 + 0.1 * fxDisplayProg.value }],
+  }));
+
+  const previewPopAnim = useAnimatedStyle(() => {
+    const p = previewPopProg.value;
+    const sc = sampleOffsets(p, [0, 0.7, 1], [0.68, 1.08, 1]);
+    const op = sampleOffsets(p, [0, 0.7, 1], [0.1, 1, 1]);
+    return { opacity: op, transform: [{ scale: sc }] };
+  });
+
   const openFormulaFor = (target: ComposeTarget) => {
     setFxTarget(target);
     setFxIdx(0);
     setFxValues(FORMULA_TEMPLATES[0].examples.slice());
     setFxOpen(true);
+    triggerFxDisplayAnim();
   };
 
   const selectTemplate = (idx: number) => {
     setFxIdx(idx);
     setFxValues(FORMULA_TEMPLATES[idx].examples.slice());
+    triggerFxDisplayAnim();
   };
 
   const appendToTarget = (snippet: string) => {
@@ -874,6 +1030,7 @@ export const QuestionComposeView: React.FC<{
     if (!formulaExpression) return;
     appendToTarget(`$${formulaExpression}$`);
     setFxOpen(false);
+    triggerPreviewPop();
   };
 
   const pickDiagram = async () => {
@@ -962,10 +1119,12 @@ export const QuestionComposeView: React.FC<{
       </View>
 
       {stem.includes('$') || stem.includes('\\') ? (
-        <Panel style={{ marginTop: 10 }}>
-          <Text style={[styles.previewLabel, { color: colors.muted }]}>LIVE PREVIEW</Text>
-          <InlineMathText text={stem} style={[styles.previewBody, { color: colors.ink }]} />
-        </Panel>
+        <Animated.View style={previewPopAnim}>
+          <Panel style={{ marginTop: 10 }}>
+            <Text style={[styles.previewLabel, { color: colors.muted }]}>LIVE PREVIEW</Text>
+            <InlineMathText text={stem} style={[styles.previewBody, { color: colors.ink }]} />
+          </Panel>
+        </Animated.View>
       ) : null}
 
       {imageUrl ? (
@@ -983,59 +1142,18 @@ export const QuestionComposeView: React.FC<{
       ) : null}
 
       <Subtitle title="Answer choices" style={{ marginTop: 22 }} />
-      {optionRows.map((row) => {
-        const isKey = correct === row.key;
-        return (
-          <View
-            key={row.key}
-            style={[
-              styles.answerEntry,
-              {
-                backgroundColor: isKey ? colors.wash : colors.paper,
-                borderColor: isKey ? colors.ink : colors.rule,
-                borderWidth: isKey ? 1.5 : 1,
-              },
-            ]}
-          >
-            {/* Floating "Correct" pill badge on top-right of selected option (v9.css line 162) */}
-            {isKey ? (
-              <View style={[styles.correctPill, { backgroundColor: colors.ink }]}>
-                <Text style={[styles.correctPillText, { color: colors.paper }]}>Correct</Text>
-              </View>
-            ) : null}
-
-            <Pressable
-              onPress={() => setCorrect(row.key)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: isKey }}
-              style={[
-                styles.keyLetterBtn,
-                { backgroundColor: isKey ? colors.ink : colors.wash },
-              ]}
-            >
-              <Text style={[styles.keyLetterText, { color: isKey ? colors.paper : colors.ink }]}>
-                {row.key}
-              </Text>
-            </Pressable>
-            <TextInput
-              value={row.val}
-              onChangeText={row.set}
-              placeholder={`Option ${row.key}`}
-              placeholderTextColor={colors.muted}
-              multiline
-              style={[styles.optionInput, { color: colors.ink }]}
-            />
-            <Pressable
-              onPress={() => openFormulaFor(row.key)}
-              accessibilityRole="button"
-              accessibilityLabel={`Insert formula in option ${row.key}`}
-              style={styles.inlineFxBtn}
-            >
-              <Text style={[styles.inlineFxText, { color: colors.muted }]}>ƒx</Text>
-            </Pressable>
-          </View>
-        );
-      })}
+      {optionRows.map((row, idx) => (
+        <StaggerItem key={row.key} family="scroll" index={idx}>
+          <ComposeAnswerRow
+            letter={row.key}
+            val={row.val}
+            isKey={correct === row.key}
+            onChangeText={row.set}
+            onSelectKey={() => setCorrect(row.key)}
+            onOpenFormula={() => openFormulaFor(row.key)}
+          />
+        </StaggerItem>
+      ))}
 
       <Gap size={14} />
       <SecondaryButton
@@ -1063,10 +1181,11 @@ export const QuestionComposeView: React.FC<{
         </>
       ) : null}
 
-      {/* Visual 8-Template Formula Builder Sheet (visual.js lines 140-147 & v9.css lines 137-149) */}
+      {/* Visual 8-Template Formula Builder Sheet (visual.js lines 140-147, M056 210ms dimmer fade) */}
       <BottomSheet
         visible={fxOpen}
         title="Formula builder"
+        dimmerInMs={210}
         onClose={() => setFxOpen(false)}
       >
         <View style={styles.fxTypes}>
@@ -1099,7 +1218,7 @@ export const QuestionComposeView: React.FC<{
 
         <Text style={[styles.fxTitle, { color: colors.muted }]}>{activeTemplate.name}</Text>
 
-        <View style={styles.fxDisplay}>
+        <Animated.View style={[styles.fxDisplay, fxDisplayAnim]}>
           {formulaExpression ? (
             <InlineMathText
               text={`$${formulaExpression}$`}
@@ -1110,7 +1229,7 @@ export const QuestionComposeView: React.FC<{
               Check your expression
             </Text>
           )}
-        </View>
+        </Animated.View>
 
         <View style={styles.fxInputsRow}>
           {activeTemplate.fields.map((label, k) => (

@@ -17,6 +17,8 @@ import {
   Subtitle,
   TourTarget,
 } from '../../../src/components/ui';
+import { StaggerItem } from '../../../src/motion/v11Motion';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 
 function formatShortDate(iso?: string | null): string {
   if (!iso) return '';
@@ -86,6 +88,7 @@ export default function StudentResultsScreen() {
           totalCount={results.length}
           highestScore={best}
           onHighestPress={() => {
+            setNextNavIntent('push');
             if (highestAttempt) {
               router.push({
                 pathname: '/(student)/score',
@@ -101,7 +104,10 @@ export default function StudentResultsScreen() {
       <Subtitle
         title="Transcript"
         actionLabel="Details"
-        onAction={() => router.push('/(student)/summary' as any)}
+        onAction={() => {
+          setNextNavIntent('push');
+          router.push('/(student)/summary' as any);
+        }}
       />
 
       <SegmentedTabs
@@ -127,54 +133,56 @@ export default function StudentResultsScreen() {
               ? `${r.score ?? 0} of ${r.total_questions} correct`
               : 'Awaiting release';
             return (
-              <Pressable
-                key={r.attempt_id}
-                onPress={() =>
-                  router.push({
-                    pathname: '/(student)/score',
-                    params: { attemptId: String(r.attempt_id) },
-                  } as any)
-                }
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.transcriptRow,
-                  idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                  { opacity: pressed ? 0.65 : 1 },
-                ]}
-              >
-                <View style={[styles.letterBox, { backgroundColor: colors.wash }]}>
-                  {r.released ? (
-                    <Text style={[styles.letterText, { color: colors.ink }]}>
-                      {r.grade || 'A1'}
-                    </Text>
-                  ) : (
-                    <Icon name="clock" size={20} color={colors.muted} />
-                  )}
-                </View>
+              <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={filterIdx}>
+                <Pressable
+                  onPress={() => {
+                    setNextNavIntent('push');
+                    router.push({
+                      pathname: '/(student)/score',
+                      params: { attemptId: String(r.attempt_id) },
+                    } as any);
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.transcriptRow,
+                    idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                    { opacity: pressed ? 0.65 : 1 },
+                  ]}
+                >
+                  <View style={[styles.letterBox, { backgroundColor: colors.wash }]}>
+                    {r.released ? (
+                      <Text style={[styles.letterText, { color: colors.ink }]}>
+                        {r.grade || 'A1'}
+                      </Text>
+                    ) : (
+                      <Icon name="clock" size={20} color={colors.muted} />
+                    )}
+                  </View>
 
-                <View style={styles.grow}>
-                  <Text style={[styles.rowTitle, { color: colors.ink }]}>{r.exam_title}</Text>
-                  <Text style={[styles.rowSub, { color: colors.muted }]}>
-                    {dateStr ? `${dateStr} · ${detail}` : detail}
-                  </Text>
-                  {r.released && r.percentage !== null ? (
-                    <ProgressBar
-                      percent={r.percentage}
-                      height={3}
-                      style={{ marginTop: 10, width: '92%' }}
-                    />
-                  ) : null}
-                </View>
-
-                <View style={styles.rightCluster}>
-                  {r.released && r.percentage !== null ? (
-                    <Text style={[styles.scoreVal, { color: colors.ink }]}>
-                      {Math.round(r.percentage)}%
+                  <View style={styles.grow}>
+                    <Text style={[styles.rowTitle, { color: colors.ink }]}>{r.exam_title}</Text>
+                    <Text style={[styles.rowSub, { color: colors.muted }]}>
+                      {dateStr ? `${dateStr} · ${detail}` : detail}
                     </Text>
-                  ) : null}
-                  <Icon name="chevron-right" size={16} color={colors.muted} />
-                </View>
-              </Pressable>
+                    {r.released && r.percentage !== null ? (
+                      <ProgressBar
+                        percent={r.percentage}
+                        height={3}
+                        style={{ marginTop: 10, width: '92%' }}
+                      />
+                    ) : null}
+                  </View>
+
+                  <View style={styles.rightCluster}>
+                    {r.released && r.percentage !== null ? (
+                      <Text style={[styles.scoreVal, { color: colors.ink }]}>
+                        {Math.round(r.percentage)}%
+                      </Text>
+                    ) : null}
+                    <Icon name="chevron-right" size={16} color={colors.muted} />
+                  </View>
+                </Pressable>
+              </StaggerItem>
             );
           })}
         </View>

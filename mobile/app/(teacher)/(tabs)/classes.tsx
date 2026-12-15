@@ -24,6 +24,8 @@ import {
   TourTarget,
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
+import { setNextNavIntent } from '../../../src/motion/navigationIntent';
+import { StaggerItem } from '../../../src/motion/v11Motion';
 
 const TRACKS = ['All', 'General', 'Science', 'Arts', 'Commercial'];
 
@@ -35,6 +37,7 @@ export default function TeacherClassesScreen() {
   const school = useAuthStore((s) => s.school);
 
   const [selectedClass, setSelectedClass] = useState<string>('');
+  const [tabEntryNonce, setTabEntryNonce] = useState(0);
   const [trackFilter, setTrackFilter] = useState<string>('All');
   const [trackSheetOpen, setTrackSheetOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -83,6 +86,7 @@ export default function TeacherClassesScreen() {
   return (
     <ScreenFrame
       hasBottomNav
+      tabEntryNonce={tabEntryNonce}
       refreshing={studentsQ.isFetching}
       onRefresh={() => {
         studentsQ.refetch();
@@ -98,9 +102,10 @@ export default function TeacherClassesScreen() {
                 icon="plus"
                 inverted
                 accessibilityLabel="Add student"
-                onPress={() =>
-                  router.push({ pathname: '/(teacher)/add-person', params: { className: activeClass } } as any)
-                }
+                onPress={() => {
+                  setNextNavIntent('push');
+                  router.push({ pathname: '/(teacher)/add-person', params: { className: activeClass } } as any);
+                }}
               />
             ) : undefined
           }
@@ -118,8 +123,11 @@ export default function TeacherClassesScreen() {
             <Pressable
               key={cls}
               onPress={() => {
-                setSelectedClass(cls);
-                setTrackFilter('All');
+                if (cls !== activeClass) {
+                  setSelectedClass(cls);
+                  setTrackFilter('All');
+                  setTabEntryNonce((n) => n + 1);
+                }
               }}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
@@ -136,41 +144,49 @@ export default function TeacherClassesScreen() {
         })}
       </ScrollView>
 
-      <TourTarget id="teacher.classes.header">
-        <View style={styles.courseHeader}>
-          <View style={styles.courseMotif} pointerEvents="none">
-            <SignatureWeave
-              seedKey={activeClass}
-              size={148}
-              strokeColor="#ffffff"
-              paused={!isFocused}
-            />
+      <StaggerItem family="teacher" index={0} triggerKey={activeClass}>
+        <TourTarget id="teacher.classes.header">
+          <View style={styles.courseHeader}>
+            <View style={styles.courseMotif} pointerEvents="none">
+              <SignatureWeave
+                seedKey={activeClass}
+                size={148}
+                strokeColor="#ffffff"
+                paused={!isFocused}
+              />
+            </View>
+            <View style={styles.courseBody}>
+              <Text style={styles.courseMicro}>
+                {user?.form_class === activeClass || activeClass === 'SS 3'
+                  ? 'FORM CLASS'
+                  : 'TEACHING CLASS'}
+              </Text>
+              <Text style={styles.courseTitle}>{activeClass}</Text>
+              <Text style={styles.courseMeta}>
+                {`${classRoster.length} student${classRoster.length === 1 ? '' : 's'} · ${papersInClass.length} paper${papersInClass.length === 1 ? '' : 's'}`}
+              </Text>
+            </View>
           </View>
-          <View style={styles.courseBody}>
-            <Text style={styles.courseMicro}>
-              {user?.form_class === activeClass || activeClass === 'SS 3'
-                ? 'FORM CLASS'
-                : 'TEACHING CLASS'}
-            </Text>
-            <Text style={styles.courseTitle}>{activeClass}</Text>
-            <Text style={styles.courseMeta}>
-              {`${classRoster.length} student${classRoster.length === 1 ? '' : 's'} · ${papersInClass.length} paper${papersInClass.length === 1 ? '' : 's'}`}
-            </Text>
-          </View>
-        </View>
-      </TourTarget>
+        </TourTarget>
+      </StaggerItem>
 
       <View style={styles.duo}>
         <SecondaryButton
           title="Analytics"
           icon="chart"
-          onPress={() => router.push('/(teacher)/analytics' as any)}
+          onPress={() => {
+            setNextNavIntent('push');
+            router.push('/(teacher)/analytics' as any);
+          }}
           style={styles.duoBtn}
         />
         <SecondaryButton
           title="Progression"
           icon="trend"
-          onPress={() => router.push('/(teacher)/progression' as any)}
+          onPress={() => {
+            setNextNavIntent('push');
+            router.push('/(teacher)/progression' as any);
+          }}
           style={styles.duoBtn}
         />
       </View>
@@ -193,20 +209,22 @@ export default function TeacherClassesScreen() {
         <Note text="No matching students in this class." />
       ) : (
         students.map((st, idx) => (
-          <Cell
-            key={st.id}
-            left={<Avatar name={st.full_name} size={42} invertedOnDark />}
-            title={st.full_name}
-            subtitle={st.specialisation || 'General'}
-            right={st.status === 'pending' ? <Tag label="Pending" /> : undefined}
-            borderTop={idx > 0}
-            onPress={() =>
-              router.push({
-                pathname: '/(teacher)/person',
-                params: { studentId: String(st.id), name: st.full_name, className: st.class_name || activeClass },
-              } as any)
-            }
-          />
+          <StaggerItem key={st.id} family="scroll" index={idx} triggerKey={`${activeClass}:${trackFilter}`}>
+            <Cell
+              left={<Avatar name={st.full_name} size={42} invertedOnDark />}
+              title={st.full_name}
+              subtitle={st.specialisation || 'General'}
+              right={st.status === 'pending' ? <Tag label="Pending" /> : undefined}
+              borderTop={idx > 0}
+              onPress={() => {
+                setNextNavIntent('push');
+                router.push({
+                  pathname: '/(teacher)/person',
+                  params: { studentId: String(st.id), name: st.full_name, className: st.class_name || activeClass },
+                } as any);
+              }}
+            />
+          </StaggerItem>
         ))
       )}
 
