@@ -47,6 +47,7 @@ export async function GET(req: NextRequest) {
           (SELECT COUNT(*)::int FROM portal_students WHERE school_id = ${schoolId}::uuid AND status = 'pending') AS pending_students,
           (SELECT COUNT(*)::int FROM portal_exams WHERE school_id = ${schoolId}::uuid AND deactivated = FALSE) AS exams,
           (SELECT COUNT(*)::int FROM portal_exams WHERE school_id = ${schoolId}::uuid AND active = TRUE AND deactivated = FALSE) AS active_exams,
+          (SELECT COUNT(*)::int FROM portal_attempts WHERE school_id = ${schoolId}::uuid AND submitted = FALSE) AS live_sittings,
           (SELECT COUNT(*)::int FROM portal_questions WHERE school_id = ${schoolId}::uuid) AS questions,
           (SELECT COUNT(*)::int FROM portal_attempts WHERE school_id = ${schoolId}::uuid AND origin = 'online' AND submitted = TRUE) AS online_submissions,
           (SELECT COUNT(*)::int FROM portal_attempts WHERE school_id = ${schoolId}::uuid AND origin = 'online' AND submitted = TRUE AND synced_to_desktop = FALSE) AS unsynced_submissions,
@@ -124,6 +125,8 @@ export async function GET(req: NextRequest) {
         pending_students: Number(c.pending_students || 0),
         exams: Number(c.exams || 0),
         active_exams: Number(c.active_exams || 0),
+        live_sittings: Number(c.live_sittings || 0),
+        live_sittings_count: Number(c.live_sittings || 0),
         questions: Number(c.questions || 0),
         online_submissions: Number(c.online_submissions || 0),
         unsynced_submissions: unsyncedSubs,
@@ -166,29 +169,42 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "School not found." }, { status: 404 });
     }
 
-    const nextPortal =
+    const rawPortal =
       typeof body.online_portal_enabled === "boolean"
         ? body.online_portal_enabled
-        : school.online_portal_enabled;
-    let nextTeachers =
+        : typeof body.portal_enabled === "boolean"
+        ? body.portal_enabled
+        : undefined;
+    const rawTeachers =
       typeof body.online_teachers_enabled === "boolean"
         ? body.online_teachers_enabled
-        : school.online_teachers_enabled;
-    let nextStudents =
+        : typeof body.allow_teacher_login === "boolean"
+        ? body.allow_teacher_login
+        : undefined;
+    const rawStudents =
       typeof body.online_students_enabled === "boolean"
         ? body.online_students_enabled
-        : school.online_students_enabled;
-    const nextNotice =
+        : typeof body.allow_student_login === "boolean"
+        ? body.allow_student_login
+        : undefined;
+    const rawNotice =
       typeof body.online_portal_notice === "string"
-        ? body.online_portal_notice.trim().slice(0, 280)
-        : school.online_portal_notice;
+        ? body.online_portal_notice
+        : typeof body.school_notice === "string"
+        ? body.school_notice
+        : undefined;
+
+    const nextPortal = rawPortal !== undefined ? rawPortal : school.online_portal_enabled;
+    let nextTeachers = rawTeachers !== undefined ? rawTeachers : school.online_teachers_enabled;
+    let nextStudents = rawStudents !== undefined ? rawStudents : school.online_students_enabled;
+    const nextNotice = rawNotice !== undefined ? rawNotice.trim().slice(0, 280) : school.online_portal_notice;
 
     // Smart convenience: when turning Master ON from OFF and both sub-toggles were OFF, enable teachers & students cleanly unless caller explicitly passed them
     if (
-      body.online_portal_enabled === true &&
+      rawPortal === true &&
       !school.online_portal_enabled &&
-      typeof body.online_teachers_enabled !== "boolean" &&
-      typeof body.online_students_enabled !== "boolean" &&
+      rawTeachers === undefined &&
+      rawStudents === undefined &&
       !nextTeachers &&
       !nextStudents
     ) {
