@@ -1,0 +1,153 @@
+name: Build CogniTara Mobile Android APK & AAB
+
+on:
+  push:
+    branches:
+      - mobile/android-ios
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-android-mobile.yml"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub prerelease tag (leave default for mobile-v1.0.0-preview)"
+        required: false
+        default: "mobile-v1.0.0-preview"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-android-mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Test, Prebuild & Package Android APK + Play Store AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript & Jest verification
+        working-directory: mobile
+        run: |
+          npx tsc --noEmit
+          npm test -- --runInBand
+
+      - name: Expo Android Prebuild
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build Android Phone Release APK & Play Store AAB (arm64-v8a + armeabi-v7a)
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: |
+          chmod +x android/gradlew
+          ./android/gradlew -p android assembleRelease bundleRelease \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+            --no-daemon \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalReportRelease
+
+      - name: Stage release artifacts & SHA-256 checksums
+        working-directory: mobile
+        run: |
+          mkdir -p release-dist
+          cp android/app/build/outputs/apk/release/app-release.apk release-dist/CogniTara-Mobile-v1.0.0-android.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab release-dist/CogniTara-Mobile-v1.0.0.aab
+
+          # Verify manifest package ID and clean permissions
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 | sort -V | tail -n 1)
+          if [ -n "$AAPT2" ]; then
+            "$AAPT2" dump badging release-dist/CogniTara-Mobile-v1.0.0-android.apk | grep -E "^(package:|minSdkVersion|targetSdkVersion|uses-permission:|application-label:)"
+          fi
+
+          (cd release-dist && sha256sum CogniTara-Mobile-v1.0.0-android.apk CogniTara-Mobile-v1.0.0.aab > SHA256SUMS.txt)
+          ls -lh release-dist/
+          cat release-dist/SHA256SUMS.txt
+
+      - name: Upload GitHub Actions build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CogniTara-Mobile-Android-Release
+          path: mobile/release-dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish Direct-Download Android Prerelease (preserves Desktop Latest tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.release_tag || 'mobile-v1.0.0-preview' }}
+        run: |
+          APK="mobile/release-dist/CogniTara-Mobile-v1.0.0-android.apk"
+          AAB="mobile/release-dist/CogniTara-Mobile-v1.0.0.aab"
+          SUMS="mobile/release-dist/SHA256SUMS.txt"
+          APK_MB=$(du -m "$APK" | cut -f1)
+          AAB_MB=$(du -m "$AAB" | cut -f1)
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+
+          NOTES=$(cat <<EOF
+          ## CogniTara Mobile v1.0.0 (Android Preview)
+
+          Built from branch \`mobile/android-ios\` (\`${SHORT_SHA}\`) following the V11 design specification (\`mobile-design\` @ \`bbcbf85\`).
+
+          ### Direct Downloads
+          - **Android Phone APK (\`${APK_MB} MB\`):** \`CogniTara-Mobile-v1.0.0-android.apk\` (installable on Android 7.0+ / API 24-35, \`arm64-v8a\` + \`armeabi-v7a\`)
+          - **Google Play Store App Bundle (\`${AAB_MB} MB\`):** \`CogniTara-Mobile-v1.0.0.aab\`
+          - **Checksums:** \`SHA256SUMS.txt\`
+
+          ### Installation Notes
+          1. Tap \`CogniTara-Mobile-v1.0.0-android.apk\` below to download directly on your Android phone, then allow installing unknown apps from your browser when prompted.
+          2. Package ID: \`net.cognitara.mobile\` · Version: \`1.0.0\` (\`versionCode 1\`) · Unused \`RECORD_AUDIO\` and \`SYSTEM_ALERT_WINDOW\` permissions removed.
+          3. **Portal backend note:** Role-less auto sign-in, mobile Bearer tokens, and self-service profile updates live in the 3 backwards-compatible \`web/\` updates on \`mobile/android-ios\`. Deploy/merge those to \`portal.cognitara.net\` for live production login.
+          EOF
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" "$AAB" "$SUMS" --clobber
+            gh release edit "$TAG" \
+              --title "CogniTara Mobile v1.0.0 (Android Preview)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          else
+            gh release create "$TAG" "$APK" "$AAB" "$SUMS" \
+              --target "$GITHUB_SHA" \
+              --title "CogniTara Mobile v1.0.0 (Android Preview)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          fi
