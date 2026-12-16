@@ -1,5 +1,7 @@
 # CogniTara Mobile · Motion and screen behaviour
 
+**Staff Copilot V12** — Start with [copilot.md](copilot.md) for the existing mobile app and online agent. It supersedes V11 for staff Copilot and its navigation emblem only. [Open the screen atlas](copilot/SCREENS.md).
+
 **For Neon in Antigravity, working on the existing app.** Keep the implemented app and working integrations. Fix the differences against [appdesign.cognitara.net](https://appdesign.cognitara.net/) one interaction at a time. Read [appdesign.md](appdesign.md) for the product constraints, [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) for amendments and [the state index](motion/index.md) for your current screen. No owner upload is needed.
 
 ## Find your screen

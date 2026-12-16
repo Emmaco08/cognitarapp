@@ -1,5 +1,7 @@
 # Mobile design decisions
 
+**Staff Copilot V12** — Start with [copilot.md](copilot.md) for the existing mobile app and online agent. It supersedes V11 for staff Copilot and its navigation emblem only. [Open the screen atlas](copilot/SCREENS.md).
+
 [Return to the implementation guide](appdesign.md)
 
 The reference branch is `mobile-design` in `Emmaco08/cognitarapp`. Later approved entries below supersede earlier guidance only for the stated scope. Preserve the V11 evidence for unaffected screens.

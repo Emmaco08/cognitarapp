@@ -1,0 +1,680 @@
+[
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "start",
+    "link": "index.html?role=teacher&theme=light#start"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "settings",
+    "link": "index.html?role=teacher&theme=light#settings"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "privacy",
+    "link": "index.html?role=teacher&theme=light#privacy"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "web",
+    "link": "index.html?role=teacher&theme=light#web"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-1",
+    "link": "index.html?role=teacher&theme=light#shape-1"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-2",
+    "link": "index.html?role=teacher&theme=light#shape-2"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-3",
+    "link": "index.html?role=teacher&theme=light#shape-3"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-4",
+    "link": "index.html?role=teacher&theme=light#shape-4"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-5",
+    "link": "index.html?role=teacher&theme=light#shape-5"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-6",
+    "link": "index.html?role=teacher&theme=light#shape-6"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-7",
+    "link": "index.html?role=teacher&theme=light#shape-7"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-8",
+    "link": "index.html?role=teacher&theme=light#shape-8"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-9",
+    "link": "index.html?role=teacher&theme=light#shape-9"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-10",
+    "link": "index.html?role=teacher&theme=light#shape-10"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-11",
+    "link": "index.html?role=teacher&theme=light#shape-11"
+  },
+  {
+    "group": "Welcome",
+    "role": "teacher",
+    "state": "shape-12",
+    "link": "index.html?role=teacher&theme=light#shape-12"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "library",
+    "link": "index.html?role=teacher&theme=light#library"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "search",
+    "link": "index.html?role=teacher&theme=light#search"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "empty",
+    "link": "index.html?role=teacher&theme=light#empty"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "chatMenu",
+    "link": "index.html?role=teacher&theme=light#chatMenu"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "rename",
+    "link": "index.html?role=teacher&theme=light#rename"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "delete",
+    "link": "index.html?role=teacher&theme=light#delete"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "saved",
+    "link": "index.html?role=teacher&theme=light#saved"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "playbook",
+    "link": "index.html?role=teacher&theme=light#playbook"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "tools",
+    "link": "index.html?role=teacher&theme=light#tools"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "generate",
+    "link": "index.html?role=teacher&theme=light#generate"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "examTools",
+    "link": "index.html?role=teacher&theme=light#examTools"
+  },
+  {
+    "group": "Find & revisit",
+    "role": "teacher",
+    "state": "toolSearch",
+    "link": "index.html?role=teacher&theme=light#toolSearch"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "memory",
+    "link": "index.html?role=teacher&theme=light#memory"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "memoryOff",
+    "link": "index.html?role=teacher&theme=light#memoryOff"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "resume",
+    "link": "index.html?role=teacher&theme=light#resume"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "preference",
+    "link": "index.html?role=teacher&theme=light#preference"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "why",
+    "link": "index.html?role=teacher&theme=light#why"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "learn",
+    "link": "index.html?role=teacher&theme=light#learn"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "remembered",
+    "link": "index.html?role=teacher&theme=light#remembered"
+  },
+  {
+    "group": "Personalisation",
+    "role": "teacher",
+    "state": "forget",
+    "link": "index.html?role=teacher&theme=light#forget"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "plus",
+    "link": "index.html?role=teacher&theme=light#plus"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "scanStart",
+    "link": "index.html?role=teacher&theme=light#scanStart"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "upload",
+    "link": "index.html?role=teacher&theme=light#upload"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "mixed",
+    "link": "index.html?role=teacher&theme=light#mixed"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "checking",
+    "link": "index.html?role=teacher&theme=light#checking"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "failure",
+    "link": "index.html?role=teacher&theme=light#failure"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "unsupported",
+    "link": "index.html?role=teacher&theme=light#unsupported"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "attached",
+    "link": "index.html?role=teacher&theme=light#attached"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "preview",
+    "link": "index.html?role=teacher&theme=light#preview"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "work-scan",
+    "link": "index.html?role=teacher&theme=light#work-scan"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "scan",
+    "link": "index.html?role=teacher&theme=light#scan"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "inspect",
+    "link": "index.html?role=teacher&theme=light#inspect"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "review",
+    "link": "index.html?role=teacher&theme=light#review"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "corrected",
+    "link": "index.html?role=teacher&theme=light#corrected"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "blocked",
+    "link": "index.html?role=teacher&theme=light#blocked"
+  },
+  {
+    "group": "Attach & extract",
+    "role": "teacher",
+    "state": "imported",
+    "link": "index.html?role=teacher&theme=light#imported"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "general",
+    "link": "index.html?role=teacher&theme=light#general"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "clarify",
+    "link": "index.html?role=teacher&theme=light#clarify"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "work-general",
+    "link": "index.html?role=teacher&theme=light#work-general"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "message",
+    "link": "index.html?role=teacher&theme=light#message"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "reply",
+    "link": "index.html?role=teacher&theme=light#reply"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "feedback",
+    "link": "index.html?role=teacher&theme=light#feedback"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "remediate",
+    "link": "index.html?role=teacher&theme=light#remediate"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "guide",
+    "link": "index.html?role=teacher&theme=light#guide"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "no",
+    "link": "index.html?role=teacher&theme=light#no"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "work-research",
+    "link": "index.html?role=teacher&theme=light#work-research"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "research",
+    "link": "index.html?role=teacher&theme=light#research"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "sources",
+    "link": "index.html?role=teacher&theme=light#sources"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "source",
+    "link": "index.html?role=teacher&theme=light#source"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "noSource",
+    "link": "index.html?role=teacher&theme=light#noSource"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "simple",
+    "link": "index.html?role=teacher&theme=light#simple"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "work-table",
+    "link": "index.html?role=teacher&theme=light#work-table"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "table",
+    "link": "index.html?role=teacher&theme=light#table"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "expand",
+    "link": "index.html?role=teacher&theme=light#expand"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "decline",
+    "link": "index.html?role=teacher&theme=light#decline"
+  },
+  {
+    "group": "Research & results",
+    "role": "teacher",
+    "state": "chart",
+    "link": "index.html?role=teacher&theme=light#chart"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "work-draft",
+    "link": "index.html?role=teacher&theme=light#work-draft"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "draft",
+    "link": "index.html?role=teacher&theme=light#draft"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "details",
+    "link": "index.html?role=teacher&theme=light#details"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "made",
+    "link": "index.html?role=teacher&theme=light#made"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "patch",
+    "link": "index.html?role=teacher&theme=light#patch"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "patched",
+    "link": "index.html?role=teacher&theme=light#patched"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "undo",
+    "link": "index.html?role=teacher&theme=light#undo"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "print",
+    "link": "index.html?role=teacher&theme=light#print"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "ready",
+    "link": "index.html?role=teacher&theme=light#ready"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "parallel",
+    "link": "index.html?role=teacher&theme=light#parallel"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "brief",
+    "link": "index.html?role=teacher&theme=light#brief"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "support",
+    "link": "index.html?role=teacher&theme=light#support"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "work-student",
+    "link": "index.html?role=teacher&theme=light#work-student"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "student",
+    "link": "index.html?role=teacher&theme=light#student"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "policy",
+    "link": "index.html?role=teacher&theme=light#policy"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "confirm",
+    "link": "index.html?role=teacher&theme=light#confirm"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "conflict",
+    "link": "index.html?role=teacher&theme=light#conflict"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "pending",
+    "link": "index.html?role=teacher&theme=light#pending"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "work-saving",
+    "link": "index.html?role=teacher&theme=light#work-saving"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "created",
+    "link": "index.html?role=teacher&theme=light#created"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "handover",
+    "link": "index.html?role=teacher&theme=light#handover"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "reveal",
+    "link": "index.html?role=teacher&theme=light#reveal"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "expired",
+    "link": "index.html?role=teacher&theme=light#expired"
+  },
+  {
+    "group": "Plan & act",
+    "role": "teacher",
+    "state": "uncertain",
+    "link": "index.html?role=teacher&theme=light#uncertain"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "start",
+    "link": "index.html?role=admin&theme=light#start"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "tools",
+    "link": "index.html?role=admin&theme=light#tools"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "library",
+    "link": "index.html?role=admin&theme=light#library"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "approval",
+    "link": "index.html?role=admin&theme=light#approval"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "approve",
+    "link": "index.html?role=admin&theme=light#approve"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "principal",
+    "link": "index.html?role=admin&theme=light#principal"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "reportCard",
+    "link": "index.html?role=admin&theme=light#reportCard"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "partial",
+    "link": "index.html?role=admin&theme=light#partial"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "revoked",
+    "link": "index.html?role=admin&theme=light#revoked"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "school",
+    "link": "index.html?role=admin&theme=light#school"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "ce",
+    "link": "index.html?role=admin&theme=light#ce"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "restricted",
+    "link": "index.html?role=admin&theme=light#restricted"
+  },
+  {
+    "group": "Recovery",
+    "role": "teacher",
+    "state": "error",
+    "link": "index.html?role=teacher&theme=light#error"
+  },
+  {
+    "group": "Recovery",
+    "role": "teacher",
+    "state": "offline",
+    "link": "index.html?role=teacher&theme=light#offline"
+  },
+  {
+    "group": "Recovery",
+    "role": "teacher",
+    "state": "stopped",
+    "link": "index.html?role=teacher&theme=light#stopped"
+  },
+  {
+    "group": "Recovery",
+    "role": "teacher",
+    "state": "waiting",
+    "link": "index.html?role=teacher&theme=light#waiting"
+  },
+  {
+    "group": "Recovery",
+    "role": "teacher",
+    "state": "stale",
+    "link": "index.html?role=teacher&theme=light#stale"
+  }
+]
