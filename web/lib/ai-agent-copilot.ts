@@ -2453,7 +2453,34 @@ export async function* runPortalAgentCopilot(params: {
       }
 
       const webCallsDone = toolObservations.filter((o) => o.tool === "web_search" || o.tool === "read_webpage").length;
-      const wantsQuestionsFromResearch = /\b(question|questions|mcq|mcqs|quiz|test|exam\s+items?|draft)\b/i.test(cleanMsg);
+      const wantsQuestionsFromResearch =
+        /\b(?:create|generate|make|draft|write|set|build|prepare)\b[\s\S]{0,80}\b(?:question|questions|mcq|mcqs|quiz|items?)\b/i.test(
+          cleanMsg
+        );
+      const canAutoGenerateForRole =
+        deniedAttempts.length === 0 &&
+        (params.actor.role === "teacher" ||
+          ctx.page_type === "common_entrance" ||
+          /\b(?:common\s+entrance|ce\s+exam|ce\s+paper|\bce\b)\b/i.test(cleanMsg));
+
+      if (wantsQuestionsFromResearch && canAutoGenerateForRole && webCallsDone >= 2) {
+        // Model already completed live web research; immediately generate the verified QuestionPatchCard
+        // instead of burning another round on redundant web searches.
+        const countMatch = cleanMsg.match(
+          /\b(\d{1,2})\s+(?:[a-z0-9'-]+\s+){0,6}(?:question|questions|mcq|mcqs|items?)\b/i
+        );
+        const reqCount = countMatch ? Math.max(1, Math.min(15, Number(countMatch[1]) || 5)) : 5;
+        yield { event: "status", label: "Generating original exam questions from live research..." };
+        const payload = await handleGenerateQuestions({
+          topic: cleanMsg.slice(0, 160),
+          count: reqCount,
+          instructions:
+            "Create factually accurate multiple-choice questions strictly grounded in the verified live web research facts provided.",
+        });
+        yield { event: "done", payload };
+        return;
+      }
+
       if (
         (hadDuplicate && !madeFreshProgress) ||
         (webCallsDone >= 2 && !wantsQuestionsFromResearch) ||
@@ -2465,6 +2492,34 @@ export async function* runPortalAgentCopilot(params: {
     }
 
     if (step.type === "final") {
+      const finalWebCalls = toolObservations.filter(
+        (o) => o.tool === "web_search" || o.tool === "read_webpage"
+      ).length;
+      const finalWantsQs =
+        /\b(?:create|generate|make|draft|write|set|build|prepare)\b[\s\S]{0,80}\b(?:question|questions|mcq|mcqs|quiz|items?)\b/i.test(
+          cleanMsg
+        );
+      const finalCanAutoGen =
+        deniedAttempts.length === 0 &&
+        (params.actor.role === "teacher" ||
+          ctx.page_type === "common_entrance" ||
+          /\b(?:common\s+entrance|ce\s+exam|ce\s+paper|\bce\b)\b/i.test(cleanMsg));
+      if (finalWebCalls >= 1 && finalWantsQs && finalCanAutoGen) {
+        const countMatch = cleanMsg.match(
+          /\b(\d{1,2})\s+(?:[a-z0-9'-]+\s+){0,6}(?:question|questions|mcq|mcqs|items?)\b/i
+        );
+        const reqCount = countMatch ? Math.max(1, Math.min(15, Number(countMatch[1]) || 5)) : 5;
+        yield { event: "status", label: "Generating original exam questions from live research..." };
+        const payload = await handleGenerateQuestions({
+          topic: cleanMsg.slice(0, 160),
+          count: reqCount,
+          instructions:
+            "Create factually accurate multiple-choice questions strictly grounded in the verified live web research facts provided.",
+        });
+        yield { event: "done", payload };
+        return;
+      }
+
       // Stage any JSON-mode proposed_actions[] through the exact same RBAC + validator pipeline
       for (const a of (step.proposed_actions || []).slice(0, MAX_PROPOSED_ACTIONS)) {
         const sres = await tryStageAction({
