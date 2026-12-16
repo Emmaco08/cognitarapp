@@ -1,3 +1,6 @@
+import * as Speech from 'expo-speech';
+import * as Clipboard from 'expo-clipboard';
+import { FadeIn, FadeOut, FadeInDown } from 'react-native-reanimated';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -73,7 +76,7 @@ import { CopilotParticles } from '../art/CopilotParticles';
 import { setNextNavIntent } from '../../motion/navigationIntent';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import {
-  CopilotFeedbackCard,
+  CopilotFeedbackCard, ThumbUpIcon, ThumbDownIcon,
   FollowupControls,
   MemoryEventsStrip,
   PlanCardView,
@@ -150,14 +153,10 @@ function stripMarkdownForSpeech(md: string): string {
 }
 
 function copyTextCrossPlatform(text: string, onDone: () => void) {
-  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    navigator.clipboard
-      .writeText(text)
-      .then(onDone)
-      .catch(() => Share.share({ message: text }).catch(() => {}));
-    return;
-  }
-  Share.share({ message: text }).then(onDone).catch(() => {});
+  void Clipboard.setStringAsync(text).then(ok => {
+    if (ok) onDone();
+    else void Share.share({message:text});
+  }).catch(()=>Share.share({message:text}).catch(()=>{}));
 }
 
 /** V12.1 right-aligned outgoing user bubble with 520ms E flight and 450ms long-press */
@@ -421,6 +420,8 @@ export const CopilotWorkspace: React.FC<{
   const abortRef = useRef<AbortController | null>(null);
   const waitingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nearBottomRef = useRef(true);
+  const viewport = useRef(0);
+  const incoming = useRef(false);
   const lastRetapRef = useRef(centerRetapNonce);
 
   // Main canvas aside animation when Chats drawer opens (+25% / .94 / .58 over 450ms E)
@@ -496,7 +497,7 @@ export const CopilotWorkspace: React.FC<{
   const scrollToEndIfSticky = useCallback(() => {
     if (!nearBottomRef.current) return;
     setTimeout(() => {
-      scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
+      if(nearBottomRef.current)scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
     }, 36);
   }, [reduceMotion]);
 
@@ -504,8 +505,11 @@ export const CopilotWorkspace: React.FC<{
 
   const greetingText = useMemo(() => {
     if (privateMode) return 'Private chat · Memory off';
-    const rawName = actorProfile?.display_name || user?.full_name || user?.username || (roleScope === 'admin' ? 'Admin' : 'Teacher');
-    return getCopilotGreeting(/^(the|school|mr|mrs|ms)\b/i.test(rawName.trim()) ? (roleScope === 'admin' ? 'Admin' : 'Teacher') : rawName, new Date().getHours(), roleScope, welcomeGreetingIndex);
+    const name = [user?.full_name, actorProfile?.display_name]
+      .map(n=>String(n || '').trim().replace(/^(?:mr|mrs|ms|dr|prof|teacher|admin)\.?\s+/i,''))
+      .find(n=>n && !/^(?:teacher|admin|administrator|student|school|super admin|there|the|mr|mrs|ms)$/i.test(n)
+        && !/\b(?:school|college|academy)\b/i.test(n));
+    return name ? getCopilotGreeting(name, new Date().getHours(),roleScope,welcomeGreetingIndex) : 'Welcome back.';
   }, [privateMode, actorProfile?.display_name, user?.full_name, user?.username, roleScope, welcomeGreetingIndex]);
 
   const headlinePair = useMemo(
@@ -719,6 +723,8 @@ export const CopilotWorkspace: React.FC<{
   };
 
   const handleNewChat = () => {
+    incoming.current=false;
+    setUnread(false);
     if (isBusy) handleStopGeneration();
     startNewChat({ keepPrivate: false });
     setDislikeMsgId(null);
@@ -728,6 +734,8 @@ export const CopilotWorkspace: React.FC<{
   };
 
   const handleSelectThread = async (threadId: string) => {
+    incoming.current=false;
+    setUnread(false);
     if (isBusy) handleStopGeneration();
     try {
       const detail = await fetchCopilotThreadDetail(threadId, roleScope);
@@ -851,6 +859,7 @@ export const CopilotWorkspace: React.FC<{
     clearUploadAttachments();
     setIsBusy(true);
     nearBottomRef.current = true;
+    setUnread(false);
     scrollToEndIfSticky();
 
     if (!privateMode && memorySettings.allow_recent_context) {
@@ -918,6 +927,8 @@ export const CopilotWorkspace: React.FC<{
         setActiveThread(res.thread_id);
       }
 
+      incoming.current=nearBottomRef.current;
+      if(!nearBottomRef.current)setUnread(true);
       setAnimatingReplyId(res.message_id || assistantMsgId);
       updateMessage(assistantMsgId, {
         id: res.message_id || assistantMsgId,
@@ -949,7 +960,6 @@ export const CopilotWorkspace: React.FC<{
           .then((r) => setThreads(r.items))
           .catch(() => {});
       }
-      scrollToEndIfSticky();
     } catch (err: any) {
       if (waitingTimerRef.current) {
         clearTimeout(waitingTimerRef.current);
@@ -1051,6 +1061,7 @@ export const CopilotWorkspace: React.FC<{
         });
       } else if (params.cardKind === 'plan' && targetMsg.plan_card) {
         updateMessage(params.msgId, {
+          post_followups: res.ok ? res.post_followups : undefined,
           plan_card: {
             ...targetMsg.plan_card,
             state: nextCardState,
@@ -1066,6 +1077,7 @@ export const CopilotWorkspace: React.FC<{
         });
       } else if (params.cardKind === 'patch' && targetMsg.question_patch) {
         updateMessage(params.msgId, {
+          post_followups: res.ok ? res.post_followups : undefined,
           question_patch: {
             ...targetMsg.question_patch,
             state: nextCardState,
@@ -1125,30 +1137,62 @@ export const CopilotWorkspace: React.FC<{
     }
   };
 
-  const handleReadAloud = (msg: CopilotMessage) => {
+  const [selection, setSelection] = useState('');
+  const [unread, setUnread] = useState(false);
+  const [ratingId,setRatingId] = useState<string|null>(null);
+  const speechRun = useRef(0);
+  const [speechPart,setSpeechPart] = useState('');
+  const stopAudio = useCallback(() => {
+    speechRun.current++;
+    setSpeakingMsgId(null);
+    void Speech.stop().catch(()=>{});
+  },[]);
+  useEffect(()=>{
+    stopAudio();
+    return ()=>{ speechRun.current++; void Speech.stop().catch(()=>{}); };
+  },[activeThreadId,isFocused,stopAudio]);
+
+  const handleReadAloud = async (msg: CopilotMessage) => {
     const clean = stripMarkdownForSpeech(msg.content);
-    if (!clean) return;
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      if (speakingMsgId === msg.id) {
-        window.speechSynthesis.cancel();
-        setSpeakingMsgId(null);
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(clean);
-      utter.onend = () => setSpeakingMsgId(null);
-      utter.onerror = () => setSpeakingMsgId(null);
+    const run=++speechRun.current;
+    const reset=()=>{if(run===speechRun.current)setSpeakingMsgId(null);};
+    const error=()=>{if(run===speechRun.current){reset();showToast('Check your device speech engine and media volume.');}};
+    try {
+      await Speech.stop();
+      if(run!==speechRun.current)return;
+      if(speakingMsgId===msg.id || !clean){reset();return;}
+      const parts=clean.match(/[\s\S]{1,650}(?:\s|$)|[\s\S]{1,650}/g) || [clean];
       setSpeakingMsgId(msg.id);
-      window.speechSynthesis.speak(utter);
-      return;
-    }
-    showToast('Read aloud is ready on supported browsers and system TTS.');
+      const read=(i:number)=>{
+        if(run!==speechRun.current)return;
+        if(!parts[i]){reset();return;}
+        setSpeechPart(parts.length>1 ? 'Reading '+(i+1)+' of '+parts.length : 'Reading aloud');
+        try {
+          Speech.speak(parts[i],{rate:.96,onDone:()=>read(i+1),onStopped:reset,onError:error});
+        }catch{error();}
+      };
+      read(0);
+    }catch{error();}
+  };
+
+  const rateReply=async (msg:CopilotMessage,rating:'up'|'down'|'',reasons:string[]=[],comment='')=>{
+    if(ratingId || privateMode || msg.privacy==='private')return;
+    setRatingId(msg.id);
+    try {
+      const result=await sendCopilotFeedback({message_id:msg.id,thread_id:activeThreadId??undefined,rating,reasons,comment},roleScope);
+      if(!result.ok)throw Error();
+      updateMessage(msg.id,{feedback:rating||null});
+      setDislikeMsgId(null);
+      showToast(rating?'Thanks for your feedback':'Rating removed');
+    }catch{showToast('Feedback could not be saved. Please try again.');}
+    finally{setRatingId(null);}
   };
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
     const distFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-    const isNear = distFromBottom < 80;
+    const isNear = distFromBottom < (nearBottomRef.current ? 105 : 46);
+    if(isNear)setUnread(false);
     nearBottomRef.current = isNear;
     if (messages.length > 0) {
       setShowJumpLatest(!isNear);
@@ -1252,6 +1296,8 @@ export const CopilotWorkspace: React.FC<{
               ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              onLayout={e=>{viewport.current=e.nativeEvent.layout.height;}}
+              onScrollBeginDrag={()=>{incoming.current=false;}}
               onScroll={handleScroll}
               scrollEventThrottle={32}
             >
@@ -1384,8 +1430,19 @@ export const CopilotWorkspace: React.FC<{
                       ? [msg.proposal]
                       : [];
 
+                    const actions = [...proposals,msg.input_card,msg.plan_card,msg.question_patch].filter(Boolean);
+                    const resolved = actions.length>0 && actions.every(a=>a?.state==='applied'||a?.state==='cancelled'||a?.state==='undone');
+                    const promptOnly = resolved && /\b(?:confirm|review below|fill in|click|approve|tap|ready to)\b/i.test(msg.content);
                     return (
-                      <View key={msg.id} style={styles.assistantTurn}>
+                      <View key={msg.id} style={styles.assistantTurn} onLayout={e=>{
+                        if(!isLatestAssistant || msg.is_streaming || !incoming.current)return;
+                        incoming.current=false;
+                        const {height:h,y}=e.nativeEvent.layout;
+                        if(viewport.current && h>viewport.current*.85){
+                          setShowJumpLatest(true);
+                          requestAnimationFrame(()=>scrollRef.current?.scrollTo({y:Math.max(0,y-18),animated:!reduceMotion}));
+                        }else scrollToEndIfSticky();
+                      }}>
                         {msg.stopped && <Tag label="Stopped" />}
                         {msg.is_streaming ? (
                           <V12WorkIndicator
@@ -1395,11 +1452,11 @@ export const CopilotWorkspace: React.FC<{
                             paused={!isFocused || drawerOpen}
                           />
                         ) : (
-                          <View style={styles.replyBody}>
-                            {msg.content ? (
+                          <Animated.View entering={msg.id===animatingReplyId && !reduceMotion ? FadeInDown.duration(250).withInitialValues({opacity:0,transform:[{translateY:5}]}) : undefined} style={styles.replyBody}>
+                            {msg.content && !promptOnly ? (
+                              <Pressable delayLongPress={360} onLongPress={()=>setMoreActionsMsg(msg)} accessible={false}>
                               <CopilotMarkdown
                                 text={msg.content}
-                                animate={msg.id === animatingReplyId}
                                 onInternalRoute={(p) => {
                                   const target = mapPortalHrefToMobileRoute(p, roleScope);
                                   if (target) {
@@ -1413,11 +1470,8 @@ export const CopilotWorkspace: React.FC<{
                                     index: num - 1,
                                   });
                                 }}
-                                onWritingProgress={scrollToEndIfSticky}
-                                onWritingComplete={() => {
-                                  if (animatingReplyId === msg.id) setAnimatingReplyId(null);
-                                }}
                               />
+                              </Pressable>
                             ) : null}
 
                             {/* Compact Sources chip row */}
@@ -1679,7 +1733,7 @@ export const CopilotWorkspace: React.FC<{
 
                             {/* V12.1 FollowupControls: Mode A cards or Mode B right-aligned [Yes] [No] pair */}
                             <FollowupControls
-                              mode={msg.followup_mode}
+                              mode={msg.post_followups?.length?'cards':msg.followup_mode}
                               closingQuestion={msg.closing_question}
                               followups={msg.followups}
                               postFollowups={msg.post_followups}
@@ -1699,6 +1753,22 @@ export const CopilotWorkspace: React.FC<{
 
                             {/* Assistant action bar: Copy, Read aloud, More actions */}
                             <View style={styles.responseBar}>
+                              {!privateMode && msg.privacy!=='private' && !msg.stopped && activeThreadId ? (['up','down'] as const).map(direction=>{
+                                const Thumb=direction==='up'?ThumbUpIcon:ThumbDownIcon;
+                                const chosen=msg.feedback===direction;
+                                return <Pressable key={direction} accessibilityRole="button" accessibilityLabel={direction==='up'?'Helpful':'Not helpful'}
+                                  accessibilityState={{selected:chosen}} disabled={!!ratingId}
+                                  onPress={()=>{
+                                    if(chosen)void rateReply(msg,'');
+                                    else if(direction==='up')void rateReply(msg,'up');
+                                    else {setDislikeMsgId(msg.id);}
+                                  }}
+                                  style={({pressed})=>[styles.responseIconBtn,{backgroundColor:chosen?colors.wash:'transparent',borderRadius:22,transform:[{scale:pressed ? 0.91 : 1}]}]}>
+                                  <Animated.View key={String(chosen)} entering={reduceMotion?undefined:FadeIn.duration(195)}>
+                                    <Thumb filled={chosen} size={18} color={chosen?colors.ink:colors.muted}/>
+                                  </Animated.View>
+                                </Pressable>;
+                              }):null}
                               <Pressable
                                 onPress={() =>
                                   copyTextCrossPlatform(msg.content, () => showToast('Copied answer'))
@@ -1721,7 +1791,7 @@ export const CopilotWorkspace: React.FC<{
                                 ]}
                               >
                                 <Icon
-                                  name="volume"
+                                  name={speakingMsgId===msg.id?'x':'volume'}
                                   size={17}
                                   color={speakingMsgId === msg.id ? colors.paper : colors.muted}
                                 />
@@ -1736,27 +1806,14 @@ export const CopilotWorkspace: React.FC<{
                               </Pressable>
                             </View>
 
-                            {dislikeMsgId === msg.id ? (
-                              <CopilotFeedbackCard
-                                onSubmit={async (reasons, comment) => {
-                                  updateMessage(msg.id, { feedback: 'down' });
-                                  setDislikeMsgId(null);
-                                  await sendCopilotFeedback(
-                                    {
-                                      message_id: msg.id,
-                                      thread_id: activeThreadId ?? undefined,
-                                      rating: 'down',
-                                      reasons,
-                                      comment,
-                                    },
-                                    roleScope
-                                  ).catch(() => {});
-                                  showToast('Feedback recorded');
-                                }}
-                                onSkip={() => setDislikeMsgId(null)}
-                              />
-                            ) : null}
-                          </View>
+                            {speakingMsgId===msg.id && <Animated.View entering={reduceMotion?undefined:FadeIn.duration(180)}>
+                              <Pressable accessibilityLabel="Stop narration" onPress={stopAudio} style={{flexDirection:'row',alignItems:'center',gap:10,padding:14,borderRadius:22,backgroundColor:colors.wash}}>
+                                <Icon name="volume" size={18} color={colors.ink}/>
+                                <Text style={{flex:1,fontFamily:fonts.medium,color:colors.ink}}>{speechPart}</Text>
+                                <Text style={{fontFamily:fonts.bold,color:colors.ink}}>Stop</Text>
+                              </Pressable>
+                            </Animated.View>}
+                          </Animated.View>
                         )}
                       </View>
                     );
@@ -1766,24 +1823,17 @@ export const CopilotWorkspace: React.FC<{
             </ScrollView>
 
             {/* Jump to latest pill when user scrolled up */}
-            {showJumpLatest && messages.length > 0 ? (
-              <Pressable
-                onPress={() => {
-                  nearBottomRef.current = true;
-                  setShowJumpLatest(false);
-                  scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Jump to latest"
-                style={[
-                  styles.jumpLatestBtn,
-                  { backgroundColor: colors.ink },
-                ]}
-              >
-                <Icon name="chevron-down" size={16} color={colors.paper} />
-                <Text style={[styles.jumpLatestText, { color: colors.paper }]}>Latest</Text>
-              </Pressable>
-            ) : null}
+            {showJumpLatest && messages.length>0 && (
+              <Animated.View entering={reduceMotion?undefined:FadeInDown.duration(190)} exiting={reduceMotion?undefined:FadeOut.duration(120)}
+                style={{position:'absolute',bottom:10,alignSelf:'center'}}>
+                <Pressable onPress={()=>{nearBottomRef.current=true;setUnread(false);setShowJumpLatest(false);scrollRef.current?.scrollToEnd({animated:!reduceMotion});}}
+                  accessibilityRole="button" accessibilityLabel="Jump to latest"
+                  style={[styles.jumpLatestBtn,{backgroundColor:unread?colors.ink:colors.paper,borderWidth:1,borderColor:colors.rule}]}>
+                  <Icon name="chevron-down" size={19} color={unread?colors.paper:colors.ink}/>
+                  {unread && <Text style={[styles.jumpLatestText,{color:colors.paper}]}>New reply</Text>}
+                </Pressable>
+              </Animated.View>
+            )}
           </Animated.View>
 
           {/* V12 Composer (15dp horizontal inset, 11dp bottom, 27dp radius) */}
@@ -1991,7 +2041,9 @@ export const CopilotWorkspace: React.FC<{
                 {/* Send / Stop button with strict V12 attachment guard */}
                 <Pressable
                   onPress={() => {
-                    if (isBusy) handleStopGeneration();
+                    incoming.current=false;
+    setUnread(false);
+    if (isBusy) handleStopGeneration();
                     else void handleSend();
                   }}
                   disabled={!isBusy && sendGuard.blocked}
@@ -2127,6 +2179,15 @@ export const CopilotWorkspace: React.FC<{
       />
 
       {/* Assistant More Actions bottom sheet (Reply, Retry, Helpful, Report issue) */}
+      <BottomSheet visible={!!selection} onClose={()=>setSelection('')} title="Select text">
+        <ScrollView style={{maxHeight:height*.55}}><Text selectable style={{color:colors.ink,fontSize:16,lineHeight:25,paddingBottom:24}}>{selection}</Text></ScrollView>
+      </BottomSheet>
+      <BottomSheet visible={!!dislikeMsgId} onClose={()=>setDislikeMsgId(null)} title="Feedback">
+        {!!dislikeMsgId && <CopilotFeedbackCard busy={!!ratingId} onSubmit={(reasons,comment)=>{
+          const m=messages.find(x=>x.id===dislikeMsgId);
+          if(m) void rateReply(m,'down',reasons,comment);
+        }} onSkip={()=>setDislikeMsgId(null)}/>}
+      </BottomSheet>
       <BottomSheet
         visible={Boolean(moreActionsMsg)}
         onClose={() => setMoreActionsMsg(null)}
@@ -2134,6 +2195,12 @@ export const CopilotWorkspace: React.FC<{
       >
         {moreActionsMsg ? (
           <View style={styles.moreSheetList}>
+            <Pressable style={[styles.moreSheetRow,{borderBottomColor:colors.rule}]} onPress={()=>{copyTextCrossPlatform(moreActionsMsg.content,()=>showToast('Copied answer'));setMoreActionsMsg(null);}}>
+              <Icon name="copy" size={18} color={colors.ink}/><Text style={[styles.moreSheetText,{color:colors.ink}]}>Copy answer</Text>
+            </Pressable>
+            <Pressable style={[styles.moreSheetRow,{borderBottomColor:colors.rule}]} onPress={()=>{const text=moreActionsMsg.content;setMoreActionsMsg(null);setTimeout(()=>setSelection(text),260);}}>
+              <Icon name="edit" size={18} color={colors.ink}/><Text style={[styles.moreSheetText,{color:colors.ink}]}>Select text</Text>
+            </Pressable>
             <Pressable
               onPress={() => {
                 const m = moreActionsMsg;
@@ -2159,33 +2226,6 @@ export const CopilotWorkspace: React.FC<{
             >
               <Icon name="refresh" size={18} color={colors.ink} />
               <Text style={[styles.moreSheetText, { color: colors.ink }]}>Try again</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                const m = moreActionsMsg;
-                setMoreActionsMsg(null);
-                updateMessage(m.id, { feedback: 'up' });
-                void sendCopilotFeedback(
-                  { message_id: m.id, thread_id: activeThreadId ?? undefined, rating: 'up' },
-                  roleScope
-                ).catch(() => {});
-                showToast('Marked helpful');
-              }}
-              style={[styles.moreSheetRow, { borderBottomColor: colors.rule }]}
-            >
-              <Icon name="check-circle" size={18} color={colors.ink} />
-              <Text style={[styles.moreSheetText, { color: colors.ink }]}>Helpful</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                const m = moreActionsMsg;
-                setMoreActionsMsg(null);
-                setDislikeMsgId(m.id);
-              }}
-              style={[styles.moreSheetRow, { borderBottomWidth: 0 }]}
-            >
-              <Icon name="flag" size={18} color={colors.ink} />
-              <Text style={[styles.moreSheetText, { color: colors.ink }]}>Report an issue</Text>
             </Pressable>
           </View>
         ) : null}
@@ -2480,9 +2520,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   jumpLatestBtn: {
-    position: 'absolute',
-    right: 20,
-    bottom: 12,
+    minHeight:44,
+    minWidth:44,
+    justifyContent:'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

@@ -44,6 +44,15 @@ import { EASE_CSS, RiseView } from '../../motion/v11Motion';
  * Truthfully distinguishes succeeded, pending_approval, partial, failed, denied, conflict, unknown.
  * Never shows handover for pending_approval; exposes Check status for unknown operations.
  */
+function DismissedAction({title}:{title?:string}){
+  const {colors}=useTheme();
+  return <RiseView><View style={{padding:16,borderRadius:20,borderWidth:1,borderColor:colors.rule,flexDirection:'row',gap:12,alignItems:'center'}}>
+    <View style={{backgroundColor:colors.wash,padding:10,borderRadius:22}}><Icon name="x" size={19} color={colors.ink}/></View>
+    <View style={{flex:1,gap:3}}><Text style={{fontFamily:fonts.bold,color:colors.ink,fontSize:16}}>Declined</Text>
+    <Text style={{fontFamily:fonts.medium,color:colors.muted}}>{title || 'Proposal'} · No changes made</Text></View>
+  </View></RiseView>;
+}
+
 export const ReceiptBannerView: React.FC<{
   receipt: CopilotV12Receipt;
   busy?: boolean;
@@ -81,6 +90,7 @@ export const ReceiptBannerView: React.FC<{
       : 'x-circle';
 
   return (
+    <RiseView>
     <View
       style={[
         styles.receiptBox,
@@ -92,14 +102,11 @@ export const ReceiptBannerView: React.FC<{
     >
       <View style={styles.receiptHead}>
         <View style={styles.badgeRow}>
-          <Icon name={iconName} size={15} color={colors.ink} />
+          <View style={{width:36,height:36,alignItems:'center',justifyContent:'center',backgroundColor:colors.ink,borderRadius:18}}>
+            <Icon name={iconName} size={20} color={colors.paper} />
+          </View>
           <Text style={[styles.receiptStatus, { color: colors.ink }]}>{statusLabel}</Text>
         </View>
-        {receipt.operation_id ? (
-          <Text style={[styles.receiptOpId, { color: colors.muted }]}>
-            #{receipt.operation_id.slice(0, 8)}
-          </Text>
-        ) : null}
       </View>
 
       <Text style={[styles.receiptSummary, { color: colors.ink }]}>{receipt.public_summary}</Text>
@@ -160,6 +167,7 @@ export const ReceiptBannerView: React.FC<{
         ) : null}
       </View>
     </View>
+    </RiseView>
   );
 };
 
@@ -294,7 +302,8 @@ export const QuickFormCard: React.FC<{
   const [error, setError] = useState('');
   const [selectField, setSelectField] = useState<string | null>(null);
 
-  if (card.state === 'applied' || card.state === 'undone' || card.state === 'cancelled') {
+  if (card.state === 'cancelled') return <DismissedAction title={card.title}/>;
+  if (card.state === 'applied' || card.state === 'undone') {
     if (card.state === 'applied' && card.receipt) {
       return (
         <ReceiptBannerView
@@ -664,7 +673,8 @@ export const ProposedActionCard: React.FC<{
 }> = ({ proposal, busy, onApprove, onDiscard, onUndo, onOpenRoute, onOpenHandover, onReconcile }) => {
   const { colors } = useTheme();
   const isApplied = proposal.state === 'applied' || proposal.executed;
-  const isClosed = proposal.state === 'undone' || proposal.state === 'cancelled';
+  if (proposal.state === 'cancelled') return <DismissedAction title={proposal.title}/>;
+  const isClosed = proposal.state === 'undone';
 
   if (isClosed) {
     return (
@@ -771,7 +781,8 @@ export const PlanCardView: React.FC<{
 }> = ({ plan, busy, isFocused, onExecute, onDiscard, onUndo }) => {
   const { colors } = useTheme();
   const isApplied = plan.state === 'applied';
-  const isClosed = plan.state === 'undone' || plan.state === 'cancelled';
+  if (plan.state === 'cancelled') return <DismissedAction title={plan.title}/>;
+  const isClosed = plan.state === 'undone';
 
   if (isClosed) {
     return (
@@ -896,8 +907,7 @@ export const QuestionPatchCard: React.FC<{
   const [targetExamId, setTargetExamId] = useState<string>(() => {
     if (patch.target_exam_id) return String(patch.target_exam_id);
     if (patch.default_target === '__new__') return '__new__';
-    if (examChoices.length > 0) return String(examChoices[0].id);
-    return '__new__';
+    return "";
   });
   const [newExamName, setNewExamName] = useState(
     patch.requested_new_name || patch.exam_name || (isCe ? 'Common Entrance Paper' : 'New Draft Exam')
@@ -946,6 +956,7 @@ export const QuestionPatchCard: React.FC<{
     transform: [{ scale: 0.96 + closedEnter.value * 0.04 }],
   }));
 
+  if (patch.state === "cancelled") return <DismissedAction title="Question review"/>;
   if (patch.receipt && (patch.state === 'applied' || patch.receipt.status !== 'succeeded')) {
     return (
       <ReceiptBannerView
@@ -958,7 +969,7 @@ export const QuestionPatchCard: React.FC<{
     );
   }
 
-  if (patch.state === 'applied' || patch.state === 'undone' || patch.state === 'cancelled') {
+  if (patch.state === 'applied' || patch.state === 'undone') {
     return (
       <Animated.View
         style={[
@@ -1007,6 +1018,7 @@ export const QuestionPatchCard: React.FC<{
       : selectedExam?.name || patch.exam_name || 'Select target paper';
 
   const handleApplyPress = async () => {
+    if (!targetExamId) { setShowTargetPicker(true); return; }
     if (!selectedOps.length || blockedByFlags) return;
     const actionType = isCe ? 'insert_ce_questions' : 'insert_questions_to_exam';
     const cleanQuestions = selectedOps.map((q) => ({
@@ -1158,7 +1170,7 @@ export const QuestionPatchCard: React.FC<{
 
       {/* Question preview list */}
       <View style={styles.qList}>
-        {ops.slice(0, 12).map((op, idx) => {
+        {ops.map((op, idx) => {
           const isChecked = selected[idx];
           const needsCheck = isQuestionFlagged(op);
           return (
@@ -1249,11 +1261,6 @@ export const QuestionPatchCard: React.FC<{
             </RiseView>
           );
         })}
-        {ops.length > 12 ? (
-          <Text style={[styles.cardSub, { color: colors.muted, textAlign: 'center' }]}>
-            + {ops.length - 12} more question(s) included
-          </Text>
-        ) : null}
       </View>
 
       <View style={styles.actionsRow}>
@@ -1262,7 +1269,7 @@ export const QuestionPatchCard: React.FC<{
           title={
             busy
               ? 'Adding...'
-              : blockedByFlags
+              : !targetExamId ? 'Choose paper' : blockedByFlags
               ? `Review ${unresolvedFlaggedIndices.length} flagged`
               : `Add ${selectedOps.length} question${selectedOps.length === 1 ? '' : 's'}`
           }
@@ -1826,7 +1833,7 @@ const DISLIKE_REASONS = [
   'Formatting / math issue',
 ];
 
-/** Exact portal.cognitara.net inline "What went wrong? (optional)" dislike feedback card */
+/** Exact portal.cognitara.net inline "What went wrong?" dislike feedback card */
 export const CopilotFeedbackCard: React.FC<{
   busy?: boolean;
   onSubmit: (reasons: string[], comment: string) => void;
@@ -1845,7 +1852,7 @@ export const CopilotFeedbackCard: React.FC<{
   return (
     <View style={[styles.dislikeCard, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
       <View style={styles.dislikeHeader}>
-        <Text style={[styles.dislikeTitle, { color: colors.ink }]}>What went wrong? (optional)</Text>
+        <Text style={[styles.dislikeTitle, { color: colors.ink }]}>What went wrong?</Text>
         <Pressable onPress={onSkip} hitSlop={10} accessibilityLabel="Close feedback form">
           <Icon name="x" size={16} color={colors.muted} />
         </Pressable>
@@ -1894,18 +1901,18 @@ export const CopilotFeedbackCard: React.FC<{
       />
 
       <View style={styles.dislikeFoot}>
-        <Text style={[styles.dislikeFootHint, { color: colors.muted }]}>Sent to CogniTara team</Text>
+        <Text style={[styles.dislikeFootHint, { color: colors.muted }]}>Shared with HQ</Text>
         <View style={styles.dislikeFootBtns}>
           <Pressable
             onPress={onSkip}
             accessibilityRole="button"
             style={[styles.dislikeSkipBtn, { borderColor: colors.rule, backgroundColor: colors.paper }]}
           >
-            <Text style={[styles.dislikeBtnText, { color: colors.ink }]}>Skip</Text>
+            <Text style={[styles.dislikeBtnText, { color: colors.ink }]}>Cancel</Text>
           </Pressable>
           <Pressable
             disabled={busy}
-            onPress={() => onSubmit(selected, comment.trim())}
+            onPress={() => onSubmit(selected.map(r=>['wrong_answer','ignored_instructions','forgot_context','tool_action_issue','incomplete','formatting_math'][DISLIKE_REASONS.indexOf(r)]), comment.trim())}
             accessibilityRole="button"
             style={[
               styles.dislikeSendBtn,
@@ -2033,7 +2040,7 @@ export const FollowupControls: React.FC<{
     );
   }
 
-  if (pills.length === 0 || mode === 'none' || disabled) return null;
+  if (pills.length === 0 || (mode === 'none' && !postFollowups?.length) || disabled) return null;
 
   // Mode A (cards): "To explore this further:" + 1-2 equal-width cards in one row
   const cards = pills.slice(0, 2);

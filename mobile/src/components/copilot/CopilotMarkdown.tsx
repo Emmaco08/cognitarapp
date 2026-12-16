@@ -19,8 +19,6 @@ export interface CopilotMarkdownProps {
   animate?: boolean;
   onInternalRoute?: (path: string) => void;
   onPressCitation?: (citationNumber: number) => void;
-  onWritingProgress?: () => void;
-  onWritingComplete?: () => void;
 }
 
 type MdBlock =
@@ -430,27 +428,6 @@ export function tokenizeMarkdownForReveal(input: string): string[] {
   return out.length ? out : [normalized];
 }
 
-const WritingCursor: React.FC<{ color: string }> = ({ color }) => {
-  const pulse = useSharedValue(0.95);
-  useEffect(() => {
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(0.22, { duration: 420, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.95, { duration: 420, easing: Easing.inOut(Easing.ease) })
-      ),
-      -1,
-      false
-    );
-  }, [pulse]);
-  const cursorStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
-  return (
-    <View style={styles.writingEdgeRow}>
-      <Animated.View style={[styles.writingCursorDot, { backgroundColor: color }, cursorStyle]} />
-      <Text style={[styles.writingCursorHint, { color }]}>Writing...</Text>
-    </View>
-  );
-};
-
 function parseNumericCell(val: string): number | null {
   const cleaned = String(val || '')
     .replace(/,/g, '')
@@ -663,106 +640,16 @@ const SortableMonochromeTable: React.FC<{
 
 export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
   text,
-  animate = false,
   onInternalRoute,
   onPressCitation,
-  onWritingProgress,
-  onWritingComplete,
 }) => {
   const { colors, reduceMotion } = useTheme();
-  const shouldWrite = animate && !reduceMotion;
-  const revealTokens = useMemo(() => tokenizeMarkdownForReveal(text), [text]);
-  const [visibleCount, setVisibleCount] = useState<number>(() =>
-    shouldWrite ? Math.min(2, revealTokens.length) : revealTokens.length
-  );
-  const completedRef = useRef<boolean>(!shouldWrite);
-  const onProgressRef = useRef(onWritingProgress);
-  const onCompleteRef = useRef(onWritingComplete);
-  onProgressRef.current = onWritingProgress;
-  onCompleteRef.current = onWritingComplete;
-
-  const op = useSharedValue(shouldWrite ? 0 : 1);
-  const ty = useSharedValue(shouldWrite ? 8 : 0);
-
-  useEffect(() => {
-    if (!shouldWrite) {
-      op.value = 1;
-      ty.value = 0;
-      setVisibleCount(revealTokens.length);
-      if (!completedRef.current) {
-        completedRef.current = true;
-        onCompleteRef.current?.();
-      }
-      return;
-    }
-
-    completedRef.current = false;
-    op.value = 0;
-    ty.value = 8;
-    op.value = withTiming(1, { duration: 220, easing: EASE_BROWSER });
-    ty.value = withTiming(0, { duration: 260, easing: EASE_BROWSER });
-
-    const total = revealTokens.length;
-    if (total <= 1) {
-      setVisibleCount(total);
-      completedRef.current = true;
-      onCompleteRef.current?.();
-      return;
-    }
-
-    const targetTicks = Math.min(130, total);
-    const stepSize = Math.max(1, Math.ceil(total / targetTicks));
-    let current = Math.min(stepSize, total);
-    let tickCount = 0;
-    setVisibleCount(current);
-
-    const timer = setInterval(() => {
-      current = Math.min(total, current + stepSize);
-      tickCount += 1;
-      setVisibleCount(current);
-      if (tickCount % 7 === 0) {
-        onProgressRef.current?.();
-      }
-      if (current >= total) {
-        clearInterval(timer);
-        if (!completedRef.current) {
-          completedRef.current = true;
-          onCompleteRef.current?.();
-        }
-      }
-    }, 43);
-
-    return () => clearInterval(timer);
-  }, [shouldWrite, text, revealTokens.length, op, ty]);
-
-  const isWriting = shouldWrite && visibleCount < revealTokens.length;
-  const visibleText = useMemo(() => {
-    if (!shouldWrite || visibleCount >= revealTokens.length) return text;
-    return revealTokens.slice(0, visibleCount).join('');
-  }, [shouldWrite, visibleCount, revealTokens, text]);
-
-  const blocks = useMemo(() => parseMarkdownBlocks(visibleText), [visibleText]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: op.value,
-    transform: [{ translateY: ty.value }],
-  }));
-
-  const handleFinishImmediately = () => {
-    if (!isWriting) return;
-    setVisibleCount(revealTokens.length);
-    if (!completedRef.current) {
-      completedRef.current = true;
-      onCompleteRef.current?.();
-    }
-  };
-
-  if (!blocks.length && !isWriting) return null;
-
+  const blocks = useMemo(() => parseMarkdownBlocks(text), [text]);
+  if (!blocks.length) return null;
   const bodyStyle = [styles.bodyText, { color: colors.ink }];
 
   const contentNode = (
-    <Animated.View style={[styles.container, animStyle]}>
+    <View style={styles.container}>
       {blocks.map((block, idx) => {
         if (block.type === 'hr') {
           return <View key={idx} style={[styles.hr, { backgroundColor: colors.rule }]} />;
@@ -896,39 +783,14 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
           />
         );
       })}
-      {isWriting ? <WritingCursor color={colors.muted} /> : null}
-    </Animated.View>
+    </View>
   );
-
-  if (isWriting) {
-    return (
-      <Pressable onPress={handleFinishImmediately} accessibilityRole="button" accessibilityLabel="Reveal full answer">
-        {contentNode}
-      </Pressable>
-    );
-  }
   return contentNode;
 };
 
 const styles = StyleSheet.create({
   container: {
     gap: 9,
-  },
-  writingEdgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    marginTop: 2,
-  },
-  writingCursorDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  writingCursorHint: {
-    fontFamily: fonts.monoMedium,
-    fontSize: 11,
-    letterSpacing: 0.2,
   },
   bodyText: {
     fontFamily: fonts.medium,
