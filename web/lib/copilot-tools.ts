@@ -14,7 +14,7 @@ import { hashWerkzeugPassword } from "./werkzeug-password";
 import { createProtectedHandover, generateSecureTemporaryPassword } from "./copilot-v12";
 import { resolveStoredAnswerLetter } from "./ai-question-copilot";
 import { AgentRole, READ_TOOL_CATALOG, WRITE_ACTION_CATALOG } from "./copilot-agent-prompt";
-import { ceGrantsAllowTool, READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS } from "./copilot-schemas";
+import { CE_TEACHER_READ_TOOL_TIERS, CE_TEACHER_WRITE_ACTION_TIERS, ceGrantsAllowTool, READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS } from "./copilot-schemas";
 import {
   executePortalPlanAction,
   executePortalV2WriteAction,
@@ -577,7 +577,7 @@ export async function runPortalReadTool(
   if (!meta) throw new CopilotBadRequestError(`Unknown read tool: ${toolName}`);
   if (!meta.roles.includes(actor.role)) {
     let ceAllowed = false;
-    if (actor.role === "teacher") {
+    if (actor.role === "teacher" && Object.hasOwn(CE_TEACHER_READ_TOOL_TIERS, toolName)) {
       await ensurePortalV221Schema();
       const grants = await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId);
       ceAllowed = ceGrantsAllowTool(
@@ -1280,7 +1280,7 @@ export async function executePortalWriteAction(
       );
     }
     let ceAllowed = false;
-    if (actor.role === "teacher") {
+    if (actor.role === "teacher" && Object.hasOwn(CE_TEACHER_WRITE_ACTION_TIERS, actionType)) {
       await ensurePortalV221Schema();
       const grants = await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId);
       ceAllowed = ceGrantsAllowTool(

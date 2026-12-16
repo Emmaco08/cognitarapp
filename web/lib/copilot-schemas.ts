@@ -2404,6 +2404,14 @@ export function normalizeFollowupsV2(params: {
     return { followup_mode: "cards", closing_question: "", followups: parsed.slice(0, 2) };
   }
 
+  // Mobile should never pad one useful suggestion with a generic school operation.
+  if (isMobileSurface) {
+    if (/\b(?:registrations?|approvals?|admissions?)\b/i.test(params.replyMarkdown || "") && isAdmin && !parsed.length) {
+      push("Check registration access", "Which roles can register students under the current school policy?");
+      push("Compare admission stages", "Compare confirmed and pending Common Entrance registrations using current counts.");
+    }
+    return {followup_mode: parsed.length ? "cards" : "none", closing_question: "", followups: parsed};
+  }
   const toolsUsed = new Set((params.toolTrace || []).map((t) => String(t?.tool || "")));
   const actionsStaged = new Set((params.stagedActions || []).map((a) => String(a?.action_type || "")));
   const hint = String(params.contextHint || "").trim().toLowerCase();

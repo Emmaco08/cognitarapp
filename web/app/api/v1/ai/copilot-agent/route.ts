@@ -281,10 +281,10 @@ export async function POST(req: NextRequest) {
           allow_recent_context: false,
         })
       : getPortalMemorySettings(actor).catch(() => ({
-          memory_enabled: true,
-          allow_recall: true,
+          memory_enabled: false,
+          allow_recall: false,
           allow_learning: false,
-          allow_recent_context: true,
+          allow_recent_context: false,
         })),
     ensurePortalAuthoringSchema(),
   ]);
@@ -324,9 +324,6 @@ export async function POST(req: NextRequest) {
 
     try {
       const thId = verifiedThread ? verifiedThread.id : (await createPortalThread(actor, "")).id;
-      if (wsPatch && Object.keys(wsPatch).length && memorySettings.allow_recent_context) {
-        await mergePortalThreadWorkingState(actor, thId, wsPatch).catch(() => {});
-      }
       const saved = await appendOrReplacePortalMessage({
         actor,
         threadId: thId,
@@ -336,6 +333,13 @@ export async function POST(req: NextRequest) {
         replaceMessageId: regenerateMessageId,
       });
 
+      if (memorySettings.allow_recent_context) {
+        const task = /\b(?:scores?|results?|grades?)\b/i.test(message) ? "Results analysis"
+          : /\b(?:questions?|worksheet|mcqs?)\b/i.test(message) ? "Question preparation"
+          : /\b(?:registrations?|admissions?)\b/i.test(message) ? "Registration review" : "";
+        const patch = { ...(task ? {last_topic: task} : {}), ...wsPatch };
+        if (Object.keys(patch).length) await mergePortalThreadWorkingState(actor, thId, patch).catch(() => {});
+      }
       let learningSuggestion: Record<string, unknown> | null = null;
       if (
         capabilities.pattern_learning &&

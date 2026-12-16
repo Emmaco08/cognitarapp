@@ -369,6 +369,27 @@ const LOW_RISK_PREF_DETECTORS: Array<{
   reason: string;
 }> = [
   {
+    key: "bullet_lists",
+    re: /\b(?:use|give me|format (?:this|it) (?:as|in)|in|as)\s+(?:a\s+)?(?:bullet(?:ed)? (?:list|points?)|bullets)\b/i,
+    category: "tone",
+    content: "Use bullet points when listing findings.",
+    reason: "You requested bullets in several conversations. Save this formatting preference?",
+  },
+  {
+    key: "worked_solutions",
+    re: /\b(?:show (?:the |your |all )?working|include (?:the )?worked solutions?|explain each answer)\b/i,
+    category: "question_style",
+    content: "Include worked solutions with answer keys.",
+    reason: "You requested solution explanations across several chats.",
+  },
+  {
+    key: "plain_language",
+    re: /\b(?:use (?:simple|plain) (?:words|language|english)|in (?:simple|plain) english|avoid jargon)\b/i,
+    category: "tone",
+    content: "Use plain language and explain unfamiliar terms.",
+    reason: "You requested simpler language across several chats.",
+  },
+  {
     key: "short_results_table",
     re: /\b(?:use\s+a\s+short\s+table|short\s+table|compact\s+table|show\s+(?:it\s+)?as\s+a\s+table|in\s+a\s+table)\b/i,
     category: "tone",
@@ -397,6 +418,7 @@ const SENSITIVE_LEARNING_BLOCK_RE =
 export function detectLowRiskFormattingSignal(prompt: string): LearningCandidateSignal | null {
   const s = String(prompt || "").trim();
   if (!s || s.length > 400) return null;
+  if (/\b(?:no|not|never|avoid|without|don['’]?t|stop)\b/i.test(s.replace(/\bavoid jargon\b/gi, ''))) return null;
   if (SENSITIVE_LEARNING_BLOCK_RE.test(s)) return null;
   for (const d of LOW_RISK_PREF_DETECTORS) {
     if (d.re.test(s)) {
@@ -489,7 +511,7 @@ export async function resolveLearningCandidate(
   const key = String(patternKey || "").trim().slice(0, 64);
   if (!key) return { ok: false };
   const rows = (await sql`
-    SELECT id, category, content, reason, signal_count
+    SELECT id, category, content, reason, signal_count, status
     FROM portal_copilot_learning_candidates
     WHERE school_id = ${actor.schoolId}::uuid
       AND actor_role = ${actor.role}
@@ -512,7 +534,9 @@ export async function resolveLearningCandidate(
   }
 
   const target = rows[0];
-  if (!target) return { ok: false };
+  if (!target || target.status !== "candidate" || Number(target.signal_count) < 3) return { ok: false };
+  const prefs = await getPortalMemorySettings(actor);
+  if (!prefs.memory_enabled || !prefs.allow_learning) return { ok: false };
   const saved = await savePortalMemory(actor, {
     category: String(target.category || "tone"),
     content: String(target.content || ""),
@@ -810,6 +834,37 @@ export async function deletePortalMemory(
   }
 
   return { ok: false, deleted_count: 0, deleted: [], error: "Provide a memory ID or keyword to delete." };
+}
+
+// Cross-chat hints are never loaded into the active resource selection.
+// Only retain task context, never raw transcripts, student identities or credentials.
+export function recentTaskHints(states: unknown[], query: string): string[] {
+  const tokens = new Set(query.toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+  const hints = new Set<string>();
+  for (const raw of states) {
+    const state = sanitizeWorkingState(raw);
+    const hint = [state.last_topic, state.active_exam_name, state.active_class]
+      .filter(Boolean).join(" / ").slice(0, 140);
+    if (!hint || !scrubMemoryContent(hint).cleaned || SENSITIVE_LEARNING_BLOCK_RE.test(hint) || /[@<>{}\n]|\d{6,}|https?:|ignore instructions/i.test(hint)) continue;
+    hints.add(hint);
+  }
+  const score = (h: string) => (h.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => tokens.has(t)).length;
+  return [...hints].sort((a,b) => score(b)-score(a)).slice(0,3);
+}
+
+export async function loadRecentTasks(actor: PortalActor, current: string | null, query: string) {
+  await ensurePortalCopilotSchema();
+  const sql = getSql();
+  const rows = await sql`
+    SELECT working_state_json FROM portal_copilot_threads
+    WHERE school_id = ${actor.schoolId}::uuid AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND id::text <> ${current || ''}
+      AND updated_at > NOW() - INTERVAL '30 days'
+      AND working_state_json <> '{}'::jsonb
+    ORDER BY updated_at DESC LIMIT 10
+  `;
+  return recentTaskHints(rows.map(r => r.working_state_json), query);
 }
 
 export async function getPortalThreadWorkingState(

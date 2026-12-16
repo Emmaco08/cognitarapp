@@ -14,6 +14,7 @@ import {
   GRADING_SCALE_PRESETS,
   PLAN_STEP_ACTION_ALLOWLIST,
   WRITE_ACTION_SCHEMAS,
+  CE_TEACHER_WRITE_ACTION_TIERS,
   ceGrantsAllowTool,
   computeSyllabusCoverageMatrix,
   nextProgressionClass,
@@ -4430,7 +4431,8 @@ export async function validatePortalStagedPlan(
   let anyCautionary = false;
 
   const teacherCeGrants =
-    actor.role === "teacher" ? await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId).catch(() => []) : [];
+    actor.role === "teacher" && rawSteps.some(s => Object.hasOwn(CE_TEACHER_WRITE_ACTION_TIERS, String((s as any)?.action_type || "")))
+      ? await getTeacherCeGrants(getSql(), actor.schoolId, actor.localId).catch(() => []) : [];
 
   for (let idx = 0; idx < rawSteps.length; idx++) {
     const rawSt = rawSteps[idx] as Record<string, unknown>;

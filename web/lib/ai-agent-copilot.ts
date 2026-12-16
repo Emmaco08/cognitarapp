@@ -918,8 +918,8 @@ export async function* runPortalAgentCopilot(params: {
         allowRecentContext = settings.allow_recent_context !== undefined ? Boolean(settings.allow_recent_context) : true;
         permanentMemories = memoryEnabled ? await memMod.listPortalMemories(params.actor, true) : [];
       } catch {
-        memoryEnabled = true;
-        allowRecentContext = true;
+        memoryEnabled = false;
+        allowRecentContext = false;
         permanentMemories = [];
       }
     }
@@ -930,13 +930,18 @@ export async function* runPortalAgentCopilot(params: {
     }
   }
 
-  const wsLive: Record<string, unknown> = isPrivateMode ? {} : { ...(params.workingState || {}) };
+  const wsLive: Record<string, unknown> = !allowRecentContext ? {} : { ...(params.workingState || {}) };
   if (!isPrivateMode && allowRecentContext && !Object.keys(wsLive).length && params.threadId && !ov.runStep) {
     try {
       Object.assign(wsLive, await memMod.getPortalThreadWorkingState(params.actor, params.threadId));
     } catch {
       // Non-fatal
     }
+  }
+  delete ctx.recent_task_hints;
+  if (!ov.runStep && !isPrivateMode && memoryEnabled && allowRecentContext &&
+      (!params.threadId || /\b(earlier|previous|last chat|last time|continue|remember|yesterday|other chat)\b/i.test(cleanMsg))) {
+    ctx.recent_task_hints = await memMod.loadRecentTasks(params.actor, params.threadId || null, cleanMsg).catch(() => []);
   }
   const wsPatchAccum: Record<string, unknown> = {};
   const memoryEvents: Array<{ type: "saved" | "deleted"; memory_id: string; category: string; content: string }> = [];
@@ -962,11 +967,9 @@ export async function* runPortalAgentCopilot(params: {
     }
     if (!Object.keys(cleanP).length) return;
     Object.assign(wsLive, cleanP);
-    if (!isPrivateMode) {
+    if (!isPrivateMode && allowRecentContext) {
       Object.assign(wsPatchAccum, cleanP);
-      if (params.threadId && !ov.runStep) {
-        await memMod.mergePortalThreadWorkingState(params.actor, params.threadId, cleanP).catch(() => {});
-      }
+      // Persist once in finalizeDone, after the turn has been saved.
     }
   };
 

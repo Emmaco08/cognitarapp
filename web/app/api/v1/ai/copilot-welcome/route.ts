@@ -1,3 +1,4 @@
+import { getPortalMemorySettings, loadRecentTasks } from "@/lib/copilot-memory";
 /**
  * Dynamic Time-of-Day & Page-Aware AI Welcome Endpoint.
  *
@@ -76,8 +77,11 @@ export async function GET(req: NextRequest) {
   const actorKey = `portal:${actor.schoolId}:${actor.role}:${actor.localId}`;
   const ip = getClientIp(req);
 
+  const prefs = await getPortalMemorySettings(actor).catch(() => null);
+  const recentTasks = prefs?.allow_recent_context && prefs.allow_recall
+    ? await loadRecentTasks(actor, null, "").catch(() => []) : null;
   const [snapshot, settings, byok] = await Promise.all([
-    collectPortalWelcomeSnapshot({ actor, localHour, pageType, examId, surface }),
+    collectPortalWelcomeSnapshot({ actor, recentTasks, localHour, pageType, examId, surface }),
     getPlatformSettings(),
     loadSchoolByok(actor.schoolId),
   ]);

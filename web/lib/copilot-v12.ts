@@ -185,8 +185,6 @@ export function sanitizePublicMessage(raw: string): string {
   return s
     .replace(/\(\s*(?:temporary|temp|initial)\s+password\s*[:=][^)]*\)/gi, "")
     .replace(INLINE_CREDENTIAL_RE, "Sign-in details are available in the private handover sheet")
-    .replace(/\s{2,}/g, " ")
-    .replace(/\.\s*\./g, ".")
     .trim();
 }
 
@@ -387,11 +385,11 @@ export async function consumeProtectedHandover(
 
   // Audit the reveal WITHOUT storing the secret anywhere
   await sql`
-    INSERT INTO portal_audit_logs (school_id, actor_role, actor_name, action)
+    INSERT INTO portal_audit_logs (school_id, actor_role, actor_username, action)
     VALUES (
       ${actor.schoolId}::uuid,
       ${actor.role},
-      ${actor.displayName || actor.username},
+      ${actor.username},
       ${`Viewed one-time sign-in handover for ${String(atomicRows[0].account_kind)} @${String(atomicRows[0].username)}`}
     )
   `.catch(() => {});
@@ -480,11 +478,11 @@ export async function setProtectedHandoverPassword(
   }
 
   await sql`
-    INSERT INTO portal_audit_logs (school_id, actor_role, actor_name, action)
+    INSERT INTO portal_audit_logs (school_id, actor_role, actor_username, action)
     VALUES (
       ${actor.schoolId}::uuid,
       ${actor.role},
-      ${actor.displayName || actor.username},
+      ${actor.username},
       ${`Set initial password via protected handover for ${kind} @${uname}`}
     )
   `.catch(() => {});
