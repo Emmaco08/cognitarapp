@@ -68,9 +68,8 @@ import { useUiStore } from '../../stores/uiStore';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { BottomSheet, Icon, Tag } from '../ui';
-import { CopilotFlowerMark } from '../ui/CopilotEmblem';
+import { fetchCopilotWelcome } from '../../api/copilot';
 import { CopilotParticles } from '../art/CopilotParticles';
-import { V12_ART_NAMES } from '../art/particleMath';
 import { setNextNavIntent } from '../../motion/navigationIntent';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import {
@@ -236,14 +235,13 @@ const V12UserBubble: React.FC<{
   );
 };
 
-/** V12 in-place work indicator: 64x64 morphing particle canvas + shimmering status + #tasks progress list */
+/** V12 in-place work indicator: Single morphing glyph and live status */
 const V12WorkIndicator: React.FC<{
   glyph: string;
   label: string;
-  steps?: Array<{ label: string; glyph?: string; status: 'done' | 'active' | 'pending' }>;
   waitingLong?: boolean;
   paused: boolean;
-}> = ({ glyph, label, steps, waitingLong, paused }) => {
+}> = ({ glyph, label, waitingLong, paused }) => {
   const { colors, reduceMotion } = useTheme();
   const shimmer = useSharedValue(1);
 
@@ -266,69 +264,16 @@ const V12WorkIndicator: React.FC<{
     opacity: shimmer.value,
   }));
 
-  const stepCount = steps?.length ?? 0;
-
   return (
-    <View style={styles.workWrap} accessibilityLiveRegion="polite">
-      <View style={styles.workRow}>
-        <CopilotParticles small shape={glyph} width={64} height={64} paused={paused} />
-        <View style={{ flex: 1 }}>
-          <Animated.Text style={[styles.workLabel, { color: colors.ink }, shimmerStyle]}>
-            {label}
-          </Animated.Text>
-          {stepCount > 1 ? (
-            <Text style={[styles.workSub, { color: colors.muted }]}>
-              Step {stepCount} in progress
-            </Text>
-          ) : waitingLong ? (
-            <Text style={[styles.workSub, { color: colors.muted }]}>
-              Still working on this. You can keep waiting or tap Stop.
-            </Text>
-          ) : null}
-        </View>
-      </View>
-
-      {steps && steps.length > 0 ? (
-        <View style={[styles.tasksBox, { backgroundColor: colors.wash }]}>
-          {steps.map((st, idx) => (
-            <View key={`${st.label}-${idx}`} style={styles.taskRow}>
-              <View
-                style={[
-                  styles.taskDot,
-                  st.status === 'done'
-                    ? { backgroundColor: colors.ink, borderColor: colors.ink }
-                    : st.status === 'active'
-                    ? { borderColor: colors.ink, borderWidth: 1.8 }
-                    : { borderColor: colors.rule },
-                ]}
-              >
-                {st.status === 'done' ? (
-                  <Icon name="check" size={11} color={colors.paper} strokeWidth={2.5} />
-                ) : st.status === 'active' ? (
-                  <ActivityIndicator size="small" color={colors.ink} style={{ transform: [{ scale: 0.55 }] }} />
-                ) : null}
-              </View>
-              <Text
-                numberOfLines={2}
-                style={[
-                  styles.taskLabel,
-                  {
-                    color: st.status === 'pending' ? colors.muted : colors.ink,
-                    fontFamily: st.status === 'active' ? fonts.bold : fonts.medium,
-                  },
-                ]}
-              >
-                {st.label}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+    <View style={styles.workRow} accessibilityLiveRegion="polite">
+      <CopilotParticles small shape={glyph} width={44} height={44} paused={paused} />
+      <Animated.Text key={label} style={[styles.workLabel, {flex:1,color:colors.ink}, shimmerStyle]}>
+        {waitingLong ? "Still working…" : label.replace(/\.{3}$/, '…')}
+      </Animated.Text>
     </View>
   );
 };
 
-/** V12 staggered welcome suggestion row (slide from x -12 over 540ms E at 0/60/120ms) */
 const WelcomeIdeaRow: React.FC<{
   index: number;
   icon: string;
@@ -426,7 +371,6 @@ export const CopilotWorkspace: React.FC<{
   const topicLog = useCopilotStore((s) => s.topicLog);
   const suggestionOffset = useCopilotStore((s) => s.suggestionOffset);
   const welcomeGreetingIndex = useCopilotStore((s) => s.welcomeGreetingIndex);
-  const welcomeShapeIndex = useCopilotStore((s) => s.welcomeShapeIndex);
   const centerRetapNonce = useCopilotStore((s) => s.centerRetapNonce);
 
   const setActiveThread = useCopilotStore((s) => s.setActiveThread);
@@ -557,11 +501,11 @@ export const CopilotWorkspace: React.FC<{
   }, [reduceMotion]);
 
   // Frame-1 local welcome data (zero network dependency, zero skeleton!)
-  const welcomeShape = V12_ART_NAMES[Math.abs(welcomeShapeIndex) % V12_ART_NAMES.length];
+
   const greetingText = useMemo(() => {
     if (privateMode) return 'Private chat · Memory off';
     const rawName = actorProfile?.display_name || user?.full_name || user?.username || (roleScope === 'admin' ? 'Admin' : 'Teacher');
-    return getCopilotGreeting(rawName, new Date().getHours(), roleScope, welcomeGreetingIndex);
+    return getCopilotGreeting(/^(the|school|mr|mrs|ms)\b/i.test(rawName.trim()) ? (roleScope === 'admin' ? 'Admin' : 'Teacher') : rawName, new Date().getHours(), roleScope, welcomeGreetingIndex);
   }, [privateMode, actorProfile?.display_name, user?.full_name, user?.username, roleScope, welcomeGreetingIndex]);
 
   const headlinePair = useMemo(
@@ -573,19 +517,35 @@ export const CopilotWorkspace: React.FC<{
     () =>
       rankCopilotTopics(
         roleScope,
-        privateMode || !memorySettings.allow_recall ? [] : topicLog.map((t) => t.key)
+        privateMode || !memorySettings.allow_recent_context || !memorySettings.allow_recall ? [] : topicLog.map((t) => t.key)
       ),
-    [roleScope, privateMode, memorySettings.allow_recall, topicLog]
+    [roleScope, privateMode, memorySettings.allow_recall, memorySettings.allow_recent_context, topicLog]
   );
 
+  const [ideas, setIdeas] = useState<Array<{key:string;label:string;prompt:string;icon:string}>>([]);
+  const canSuggest = isFocused && !privateMode && memorySettings.allow_recent_context && !messages.length;
+  useEffect(() => {
+    let current = true;
+    setIdeas([]);
+    if (!canSuggest || !user) return;
+    void fetchCopilotWelcome(roleScope, {refresh: suggestionOffset > 0, examId})
+      .then(data => {
+        if (current && data.ok && data.source === 'ai') {
+          setIdeas(data.starters.slice(0,3).map((item,i)=>({...item,key:'ai-'+i})));
+        }
+      }).catch(() => {}); // Ranked local topics stay available offline.
+    return () => { current = false; };
+  }, [user, roleScope, examId, canSuggest, suggestionOffset, welcomeGreetingIndex]);
+
   const visibleSuggestions = useMemo(() => {
+    if (canSuggest && ideas.length) return ideas;
     if (rankedTopics.length === 0) return [];
     const out = [];
     for (let i = 0; i < Math.min(3, rankedTopics.length); i++) {
       out.push(rankedTopics[(suggestionOffset * 3 + i) % rankedTopics.length]);
     }
     return out;
-  }, [rankedTopics, suggestionOffset]);
+  }, [rankedTopics, suggestionOffset, canSuggest, ideas]);
 
   const lastContinuityThread: CopilotThread | null = useMemo(() => {
     if (privateMode || !memorySettings.allow_recent_context || resumePromptDismissed) return null;
@@ -880,7 +840,6 @@ export const CopilotWorkspace: React.FC<{
       content: firstStage.label,
       is_streaming: true,
       phase: firstStage.shape,
-      work_steps: [{ label: firstStage.label, glyph: firstStage.shape, status: 'active' }],
       waiting_long: false,
       privacy: privateMode ? 'private' : 'standard',
     });
@@ -894,7 +853,7 @@ export const CopilotWorkspace: React.FC<{
     nearBottomRef.current = true;
     scrollToEndIfSticky();
 
-    if (!privateMode) {
+    if (!privateMode && memorySettings.allow_recent_context) {
       void recordTopicFromMessage(displayContent, roleScope, activeTool, activeThreadId ?? undefined);
     }
 
@@ -910,9 +869,6 @@ export const CopilotWorkspace: React.FC<{
     };
     armWaitingTimer();
 
-    const liveSteps: Array<{ label: string; glyph?: string; status: 'done' | 'active' | 'pending' }> = [
-      { label: firstStage.label, glyph: firstStage.shape, status: 'active' },
-    ];
 
     try {
       const historyPayload = messages
@@ -943,17 +899,9 @@ export const CopilotWorkspace: React.FC<{
           onStatus: (label, meta) => {
             armWaitingTimer();
             const nextGlyph = shapeForServerStatus(label, meta?.glyph);
-            const prevIdx = liveSteps.findIndex((s) => s.label === label);
-            if (prevIdx === -1) {
-              for (const s of liveSteps) {
-                if (s.status === 'active') s.status = 'done';
-              }
-              liveSteps.push({ label, glyph: nextGlyph, status: 'active' });
-            }
             updateMessage(assistantMsgId, {
               content: label,
               phase: nextGlyph,
-              work_steps: [...liveSteps],
               waiting_long: false,
             });
           },
@@ -970,7 +918,7 @@ export const CopilotWorkspace: React.FC<{
         setActiveThread(res.thread_id);
       }
 
-      setAnimatingReplyId(assistantMsgId);
+      setAnimatingReplyId(res.message_id || assistantMsgId);
       updateMessage(assistantMsgId, {
         id: res.message_id || assistantMsgId,
         content: res.reply,
@@ -1320,7 +1268,7 @@ export const CopilotWorkspace: React.FC<{
                     ]}
                   >
                     <CopilotParticles
-                      initialShape={welcomeShape}
+                      initialShape="robot"
                       morphNonce={cloudMorphNonce}
                       width={Math.min(width - padH * 2, 360)}
                       height={isCompactHeight ? 128 : Math.min(230, Math.max(150, Math.round(height * 0.24)))}
@@ -1395,7 +1343,7 @@ export const CopilotWorkspace: React.FC<{
                               setPlusOpen(true);
                               return;
                             }
-                            void handleSend({ overrideText: item.prompt, overrideToolId: item.key });
+                            void handleSend({ overrideText: item.prompt, overrideToolId: item.key.startsWith("ai-") ? null : item.key });
                           }}
                         />
                       ))}
@@ -1438,25 +1386,11 @@ export const CopilotWorkspace: React.FC<{
 
                     return (
                       <View key={msg.id} style={styles.assistantTurn}>
-                        {/* 23dp V12 flower mark + Copilot label */}
-                        <View style={styles.byRow}>
-                          <CopilotFlowerMark
-                            size={23}
-                            strokeWidth={1.52}
-                            color={colors.ink}
-                            busy={Boolean(msg.is_streaming)}
-                          />
-                          <Text style={[styles.byLabel, { color: colors.ink }]}>Copilot</Text>
-                          {msg.stopped ? (
-                            <Tag label="Stopped" style={{ marginLeft: 4 }} />
-                          ) : null}
-                        </View>
-
+                        {msg.stopped && <Tag label="Stopped" />}
                         {msg.is_streaming ? (
                           <V12WorkIndicator
                             glyph={msg.phase || 'robot'}
                             label={msg.content || 'Thinking...'}
-                            steps={msg.work_steps}
                             waitingLong={msg.waiting_long}
                             paused={!isFocused || drawerOpen}
                           />
@@ -1509,7 +1443,7 @@ export const CopilotWorkspace: React.FC<{
                             ) : null}
 
                             {msg.visual_blocks && msg.visual_blocks.length > 0 ? (
-                              <VisualBlocksView blocks={msg.visual_blocks} />
+                              <VisualBlocksView blocks={msg.visual_blocks.filter(b => b.type !== 'web_sources' || !msg.sources?.length)} />
                             ) : null}
 
                             {msg.receipt && !msg.input_card && proposals.length === 0 ? (

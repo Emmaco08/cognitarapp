@@ -688,8 +688,37 @@ export function buildV12PointField(rawKey: string, count: number): Float32Array 
     return seed / 4294967296;
   };
 
+  if (key === 'robot') {
+    const {pow,cos,sin,sqrt}=Math;
+    const sp=(x:number,p:number)=>Math.sign(x)*pow(Math.abs(x),p);
+ for(let j=0;j<count;j++){
+  const u=rand()*TAU,v=rand(),w=rand(),f=j/count,side=j%2?1:-1
+  let x,y,z
+  if(f<.53){
+   const r=pow(v,.86),b=.605+.178*r,h=.425+.165*r
+   x=b*sp(cos(u),.59);y=.06+h*sp(sin(u),.65)
+   z=.18-.36*r*r-.05*w
+  }else if(f<.675){
+   const a=side*.259
+   x=a+cos(u)*sqrt(v)*.067;y=.018+sin(u)*sqrt(v)*.125;z=.25
+  }else if(f<.719){
+   x=(v-.5)*.245;y=.244-.062*pow(2*v-1,2)+(w-.5)*.045;z=.27
+  }else if(f<.844){
+   x=side*(.849+.076*sp(cos(u),.79)*sqrt(v));y=.105+.217*sp(sin(u),.72)*sqrt(v);z=-.12+w*.17
+  }else if(f<.895){
+   x=(w-.5)*.054;y=-.52-.179*v;z=-.05
+  }else if(f<.947){
+   x=.086*cos(u)*sqrt(v);y=-.771+.086*sin(u)*sqrt(v);z=.08*cos(w*TAU)
+  }else{
+   x=sp(cos(u),.59)*(.97+.23*v);y=.08+(.74+.18*v)*sp(sin(u),.68);z=w-.5
+  }
+    const i=j*6;
+    out[i]=x;out[i+1]=y;out[i+2]=z;
+    out[i+3]=rand();out[i+4]=w;out[i+5]=v;
+   }
+   return out;
+  }
   const isGlyph =
-    key === 'robot' ||
     key === 'read' ||
     key === 'draft' ||
     key === 'verify' ||

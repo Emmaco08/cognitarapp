@@ -282,7 +282,13 @@ export function CopilotParticles({
   const shouldAnimate = isAppActive && !paused && !reduceMotion && !deterministic && isFocused;
   const frameAccumMs = useSharedValue(0);
 
-  useFrameCallback((fi) => {
+  const touchX = useSharedValue(0);
+  const touchY = useSharedValue(0);
+  const release = () => {
+    touchX.value = withTiming(0, {duration:460});
+    touchY.value = withTiming(0, {duration:460});
+  };
+  const frames = useFrameCallback((fi) => {
     'worklet';
     const rawDt = fi.timeSincePreviousFrame ?? 16.67;
     const dt = rawDt > 50 ? 16.67 : rawDt;
@@ -294,7 +300,8 @@ export function CopilotParticles({
     } else {
       frameAccumMs.value = nextAccum;
     }
-  }, shouldAnimate);
+  }, false);
+  useEffect(() => { frames.setActive(shouldAnimate); }, [frames,shouldAnimate]);
 
   const picture = useDerivedValue<SkPicture>(() => {
     'worklet';
@@ -383,7 +390,7 @@ export function CopilotParticles({
         const nextForm = st.bag.shift() || 'lotus';
         triggerMorph(nextForm);
         st.lastChangeMs = now;
-      } else if (!staticMode && now - st.lastChangeMs > 4800) {
+      } else if (!staticMode && now - st.lastChangeMs > (st.currentKey === 'robot' ? 3200 : 3850)) {
         const prevArt = (V12_ART_NAMES as readonly string[]).includes(st.currentKey)
           ? (st.currentKey as V12ArtName)
           : 'robot';
@@ -399,15 +406,19 @@ export function CopilotParticles({
     const yaw = isFrontFacing ? 0.13 * Math.sin(time * 3) : 0.44 * Math.sin(time * 0.76);
     const tilt = isFrontFacing ? 0.12 * Math.cos(time * 2) : 0.42 * Math.sin(0.64 * time + 0.4);
     const roll = isFrontFacing ? 0 : time * 0.24 - 0.48;
-    const cs = Math.cos(yaw);
-    const sn = Math.sin(yaw);
-    const ct = Math.cos(tilt);
-    const stilt = Math.sin(tilt);
+    const dx = staticMode ? 0 : touchX.value;
+    const dy = staticMode ? 0 : touchY.value;
+    const robot = st.currentKey === 'robot';
+    const blink = staticMode ? 1 : Math.min(1, .09 + Math.abs((time % 2.85) - 1.9)*10);
+    const cs = Math.cos(yaw + dx*.42);
+    const sn = Math.sin(yaw + dx*.42);
+    const ct = Math.cos(tilt - dy*.28);
+    const stilt = Math.sin(tilt - dy*.28);
     const cr = Math.cos(roll);
     const sr = Math.sin(roll);
 
     const radius = mini ? H * 0.5 : Math.min(W * 0.32, H * 0.48);
-    const phase = staticMode ? 1 : (now - st.markMs) / (mini ? 450 : 1350);
+    const phase = staticMode ? 1 : (now - st.markMs) / (mini ? 450 : 1080);
     const settled = phase * 1.38 >= 1.38;
 
     const from = st.from;
@@ -448,6 +459,10 @@ export function CopilotParticles({
         out[o + 2] = pz;
       }
 
+      if (robot && settled && j >= .53*N && j < .675*N) {
+        px += dx*.10;
+        py = .018 + (py-.018)*blink + dy*.07;
+      }
       const x = m === 0 ? px : px + m * cosJ[j];
       const y = m === 0 ? py : py + m * sinJ[j];
       const z = m === 0 ? pz : pz + m * cos3J[j];
@@ -477,7 +492,7 @@ export function CopilotParticles({
       const clampedSize = size < 0.85 ? 0.85 : size;
 
       const drawX = halfW + R * (ax * cr - ay * sr);
-      const drawY = halfH + R * (ax * sr + ay * cr);
+      const drawY = halfH + (mini || staticMode ? 0 : 3*Math.sin(time*2.5)) + R * (ax * sr + ay * cr);
       const bucket = Math.min(11, Math.max(0, Math.floor(((alpha - 0.09) / 0.91) * 11.99)));
 
       srcs[j] = cellRects[bucket];
@@ -500,14 +515,20 @@ export function CopilotParticles({
 
   return (
     <Animated.View
-      pointerEvents="none"
+      pointerEvents={small ? 'none' : 'auto'}
+      onTouchMove={({nativeEvent:e}) => {
+        touchX.value = Math.max(-1,Math.min(1,2*e.locationX/defaultW-1));
+        touchY.value = Math.max(-1,Math.min(1,2*e.locationY/defaultH-1));
+      }}
+      onTouchEnd={release}
+      onTouchCancel={release}
       style={[
         { width: defaultW, height: defaultH, alignSelf: 'center' },
         enterStyle,
         style,
       ]}
     >
-      <Canvas style={{ width: '100%', height: '100%' }} onSize={sizeSV}>
+      <Canvas pointerEvents="none" style={{ width: '100%', height: '100%' }} onSize={sizeSV}>
         <Picture picture={picture} />
       </Canvas>
     </Animated.View>

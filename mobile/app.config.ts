@@ -20,7 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: appName,
   slug: "cognitara-mobile",
-  version: "1.2.0",
+  version: "1.3.0",
   orientation: "portrait",
   scheme: "cognitara",
   userInterfaceStyle: "automatic",
@@ -45,7 +45,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: bundleId,
-    versionCode: 2,
+    versionCode: 3,
     backgroundColor: "#121212",
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
@@ -107,7 +107,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     apiBaseUrl:
       process.env.EXPO_PUBLIC_API_BASE_URL || "https://portal.cognitara.net",
     appVariant: variant,
-    referenceVersion: "V12.1",
+    referenceVersion: "Flight",
     referenceSha: "3385a0a112a4aa30f97e2ce4141a0864843c8fc9",
     eas: {
       // Provisional identifier; replace via EXPO_PUBLIC_EAS_PROJECT_ID before EAS submission

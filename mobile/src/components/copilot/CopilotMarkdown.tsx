@@ -54,6 +54,9 @@ export function normalizeCopilotMarkdown(input: string): string {
   if (!s.includes('\n') && s.includes('\\n')) {
     s = s.replace(/\\n/g, '\n');
   }
+  s = s.replace(/\s*\(teacher_student_registration_mode:\s*[\w-]+\)/gi, '')
+    .replace(/\s*\**follow[- ]?ups?\**:\**\s*none\.?\s*$/i, '')
+    .replace(/(\S)[ \t]+(?=\*\*[A-Z][^*\n]{1,55}:\*\*)/g, '$1\n');
   // Ensure headings start on their own line when preceded by text
   s = s.replace(/([^\n])\s+(#{1,4}\s+[A-Z0-9])/g, '$1\n\n$2');
   // Split inline middot-style bullets like `text. • Item 1 • Item 2` onto proper bullet lines
@@ -222,6 +225,7 @@ export function parseMarkdownBlocks(rawText: string): MdBlock[] {
       ) {
         break;
       }
+      if (paraLines.length && /^(?:\*\*)?[\w ][^:\n]{1,55}:(?:\*\*)?\s/.test(ct)) break;
       paraLines.push(ct);
       i += 1;
     }
@@ -706,7 +710,7 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
       return;
     }
 
-    const targetTicks = Math.max(18, Math.min(76, Math.round(total * 0.62)));
+    const targetTicks = Math.min(130, total);
     const stepSize = Math.max(1, Math.ceil(total / targetTicks));
     let current = Math.min(stepSize, total);
     let tickCount = 0;
@@ -726,7 +730,7 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
           onCompleteRef.current?.();
         }
       }
-    }, 24);
+    }, 43);
 
     return () => clearInterval(timer);
   }, [shouldWrite, text, revealTokens.length, op, ty]);
