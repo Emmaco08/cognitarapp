@@ -2,7 +2,7 @@
 
 [Implementation brief](../copilot.md) · [Interactive atlas](https://appdesign.cognitara.net/copilot/screens.html) · [Motion](MOTION.md) · [Service behaviour](INTELLIGENCE.md)
 
-113 scenarios, two themes each. Select a state name for its interactive view. The PNGs are the resting visual targets. Run through the links from the [offline atlas](screens.html) when working locally.
+119 scenarios, two themes each. Select a state name for its interactive view. The PNGs are the resting visual targets. Run through the links from the [offline atlas](screens.html) when working locally.
 
 
 ## Welcome
@@ -81,6 +81,10 @@
 
 | Role | Interactive state | Screenshots |
 |---|---|---|
+| teacher | [short](https://appdesign.cognitara.net/copilot/index.html?role=teacher&theme=light#short) | [Light](reference/light/teacher-short.png) · [Dark](reference/dark/teacher-short.png) |
+| teacher | [long](https://appdesign.cognitara.net/copilot/index.html?role=teacher&theme=light#long) | [Light](reference/light/teacher-long.png) · [Dark](reference/dark/teacher-long.png) |
+| teacher | [dialogue](https://appdesign.cognitara.net/copilot/index.html?role=teacher&theme=light#dialogue) | [Light](reference/light/teacher-dialogue.png) · [Dark](reference/dark/teacher-dialogue.png) |
+| teacher | [revision](https://appdesign.cognitara.net/copilot/index.html?role=teacher&theme=light#revision) | [Light](reference/light/teacher-revision.png) · [Dark](reference/dark/teacher-revision.png) |
 | teacher | [general](https://appdesign.cognitara.net/copilot/index.html?role=teacher&theme=light#general) | [Light](reference/light/teacher-general.png) · [Dark](reference/dark/teacher-general.png) |
 | teacher | [clarify](https://appdesign.cognitara.net/copilot/index.html?role=teacher&theme=light#clarify) | [Light](reference/light/teacher-clarify.png) · [Dark](reference/dark/teacher-clarify.png) |
 | teacher | [work-general](https://appdesign.cognitara.net/copilot/index.html?role=teacher&theme=light#work-general) | [Light](reference/light/teacher-work-general.png) · [Dark](reference/dark/teacher-work-general.png) |
@@ -141,6 +145,8 @@
 | Role | Interactive state | Screenshots |
 |---|---|---|
 | admin | [start](https://appdesign.cognitara.net/copilot/index.html?role=admin&theme=light#start) | [Light](reference/light/admin-start.png) · [Dark](reference/dark/admin-start.png) |
+| admin | [short](https://appdesign.cognitara.net/copilot/index.html?role=admin&theme=light#short) | [Light](reference/light/admin-short.png) · [Dark](reference/dark/admin-short.png) |
+| admin | [table](https://appdesign.cognitara.net/copilot/index.html?role=admin&theme=light#table) | [Light](reference/light/admin-table.png) · [Dark](reference/dark/admin-table.png) |
 | admin | [tools](https://appdesign.cognitara.net/copilot/index.html?role=admin&theme=light#tools) | [Light](reference/light/admin-tools.png) · [Dark](reference/dark/admin-tools.png) |
 | admin | [library](https://appdesign.cognitara.net/copilot/index.html?role=admin&theme=light#library) | [Light](reference/light/admin-library.png) · [Dark](reference/dark/admin-library.png) |
 | admin | [approval](https://appdesign.cognitara.net/copilot/index.html?role=admin&theme=light#approval) | [Light](reference/light/admin-approval.png) · [Dark](reference/dark/admin-approval.png) |

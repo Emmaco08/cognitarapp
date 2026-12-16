@@ -167,3 +167,21 @@ tbody tr{animation:lift .36s var(--ease) backwards;animation-delay:var(--d)}
 @media(max-height:670px){#nav .pilot .emblem{height:38px;width:38px}#nav button.pilot{padding-bottom:4px}}
 
 @media print{#main,.veil,.sheet button,.sheet .title{display:none!important}#phone,#modal,.sheet{display:block!important;position:static!important;height:auto;width:100%;max-height:none;box-shadow:none}}
+
+/* A block with a definite intrinsic width consumes the auto margin on the left. */
+.turn>.bubble{display:block;width:fit-content;max-width:88%;margin-left:auto;margin-right:0;transform-origin:right bottom;overflow-wrap:anywhere;word-break:normal}
+.turn>.reply{width:100%;text-align:left}
+.portalFollow{margin-top:8px;display:grid;gap:8px}
+.portalFollow .caption{font-size:12.5px;letter-spacing:-.1px;color:var(--dim)}
+.portalGrid{display:flex;gap:8px;align-items:stretch}
+.portalCard,.decision button{background:var(--w);border:1px solid var(--line);font-size:13px;letter-spacing:-.15px;line-height:18px}
+.portalCard{flex:1;min-width:0;min-height:84px;padding:12px 13px;border-radius:16px;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px;font-weight:500;text-align:left;overflow-wrap:anywhere}
+.portalCard svg,.decision svg{color:var(--dim)}
+.decision{display:grid;gap:10px;margin-top:6px}
+.decision p{font-size:14.5px;line-height:22px;font-weight:500}
+.decision .choices{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.decision button{min-height:40px;font-weight:600;gap:6px;padding:8px 15px;border-radius:999px}
+.portalCard:active,.decision button:active{background:var(--sub);border-color:var(--ink);transform:scale(.975)}
+.portalCard,.caption,.decision p,.decision .choices{animation:promptIn 240ms cubic-bezier(.2,.85,.23,1) var(--delay,15ms) backwards}
+@keyframes promptIn{from{opacity:0;transform:translateY(10px) scale(.97)}}
+@media(max-width:340px){.portalCard{padding:11px 10px}}

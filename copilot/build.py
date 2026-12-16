@@ -25,10 +25,10 @@ groups={
 'Find & revisit':'library search empty chatMenu rename delete saved playbook tools generate examTools toolSearch',
 'Personalisation':'memory memoryOff resume preference why learn remembered forget',
 'Attach & extract':'plus scanStart upload mixed checking failure unsupported attached preview work-scan scan inspect review corrected blocked imported',
-'Discuss':'general clarify work-general message reply feedback remediate guide no',
+'Discuss':'short long dialogue revision general clarify work-general message reply feedback remediate guide no',
 'Research & results':'work-research research sources source noSource simple work-table table expand decline chart',
 'Plan & act':'work-draft draft details made patch patched undo print ready parallel brief support work-student student policy confirm conflict pending work-saving created handover reveal expired uncertain',
-'Admin':'start tools library approval approve principal reportCard partial revoked school ce restricted',
+'Admin':'start short table tools library approval approve principal reportCard partial revoked school ce restricted',
 'Recovery':'error offline stopped waiting stale'}
 gallery='<meta name="viewport" content="width=device-width,initial-scale=1"><title>Copilot · Interaction atlas</title><style>body{margin:40px auto;max-width:920px;padding:0 18px;font:16px/1.5 system-ui}section{display:flex;gap:8px;flex-wrap:wrap}a,button{font:inherit;background:#eee;color:#141414;padding:10px 17px;border-radius:22px;text-decoration:none;border:none;cursor:pointer}h1,h2{letter-spacing:-.05em}small{color:#666}a:hover,button{background:#111;color:white}</style><h1>Copilot / Interaction atlas</h1><p>Design study · Fictional school data. Files stay in this browser. Responses, uploads and changes are simulated.</p><button onclick="document.querySelectorAll(\'a\').forEach(a=>a.href=a.href.replace(\'theme=light\',\'theme=dark\'))">Dark</button> <button onclick="location.reload()">Light</button>'
 scenes=[]

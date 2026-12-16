@@ -2,6 +2,12 @@
 
 Gemini 4 Neon in Antigravity, implement this in the existing Expo app and online services. This branch is design evidence. Fetch `origin/mobile-design` read-only in a separate worktree, record its SHA and make your implementation changes on the current app development branch or a feature branch off it. Preserve uncommitted work. Reconcile changes since the [audited app revision](https://github.com/Emmaco08/cognitarapp/tree/49069ca6e9d51cf63c70406f1e73d5267bab10c5). Do not merge the design branch into production.
 
+## V12.1 corrections to carry into the native build
+
+![Robot, short message and decision controls](copilot/review.png)
+
+Compare [the reported two-letter message](copilot/reference/dark/admin-short.png), [the restored follow-up controls](copilot/reference/dark/teacher-remediate.png) and [the robot opening](copilot/reference/dark/teacher-start.png). Read the [specific motion requirements](copilot/MOTION.md#conversation-layout-and-follow-ups) and [verification boundary](copilot/VERIFY.md#v121-regression-review). User messages belong on the right. Keep Copilot content on the left. Preserve the existing mobile return-arrow styling for both follow-up formats. Robot appears first on initial entry. Keep later new chats varied.
+
 ## What to open first
 
 1. [Run the reference](https://appdesign.cognitara.net/copilot/) and [open the scenario atlas](https://appdesign.cognitara.net/copilot/screens.html). The same [standalone app](copilot/index.html) and [atlas](copilot/screens.html) are in Git. Download or serve the directory locally. Select Dark in the atlas, then open a scenario. Use `?role=admin&theme=dark#approval` to inspect an admin state. The atlas is for reviewers only.

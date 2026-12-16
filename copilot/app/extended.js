@@ -13,9 +13,8 @@ function special(k){
  case 'blocked':return card('Couldn’t read the image','Try a clearer photo','<p>Keep the whole page in frame and avoid shadows over the answers.</p>'+act('scan','Choose another file'))
  case 'chart':return para('The class average rose by 8 percentage points.')+card('SS 3 · 36 students','Biology',[[62,'Test 1'],[70,'Test 2']].map(([v,t])=>`<div class="spread"><b>${t}</b>${v}%</div><div class="chart"><span style="width:${v}%"></span><span style="flex:1"></span></div>`).join('')+note('Summary of released scores only.'))
  case 'resume':return card('From your last chat','Continue the Biology draft?','<p>SS 3 · 5 questions · Last edited today</p>'+pair('no','Start fresh','tool:draft','Review draft')+line('memory','brain','Why this appeared','Recent chats are on'))
- case 'clarify':return para('Which results do you mean?')+follow(['tool:table','SS 3 · Biology tests','chart'],['showChart','SS 3 · Class averages','users'],['change','Choose another class','edit'])
+ case 'clarify':return para('Which results do you mean?')+follow(['tool:table','SS 3 · Biology tests','chart'],['showChart','SS 3 · Class averages','users'])
  case 'revoked':return card('Access changed','Report unavailable','<p>Your current school permissions no longer include this report.</p>'+act('tools','View available tools'))
  }
 }
 function report(){return `<div class="paper"><b>CEDAR HEIGHTS COLLEGE</b><p>${admin?'Principal’s briefing':'Biology · Revision guide'}</p><hr><p>${admin?'One registration is awaiting review. Check class capacity before approval.':'Explain why a plant needs sunlight. Label the chloroplast and trace the path of water through the plant.'}</p><hr><small>School copy &nbsp; · &nbsp; 01</small></div>`}
-

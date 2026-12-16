@@ -2,6 +2,10 @@ function scene(s){
  reset(false)
  if(s.startsWith('shape-')){chosen=+s.slice(6);greeting=chosen;suggestionSet=chosen;return welcome()}
  if(s==='start'||!s)return
+ if(s==='short')return append('Hu','general')
+ if(s==='long')return append('Could you compare the last two Biology tests for my class? Please include a table and show me which scores changed.','table')
+ if(s==='dialogue'){append(promptFor.remediate,'remediate');return append('Yes','guide')}
+ if(s==='revision'){append(promptFor.remediate,'remediate');return append('Yes, but change the topic','clarifyGuide')}
  if(['plus','settings','tools','library','memory','saved','playbook','scanStart','preference','forget','privacy','delete','rename','why'].includes(s))return s==='scanStart'?scanStart():action(s)
  if(s==='generate'||s==='principal')return action('tool:'+s)
  if(s==='memoryOff'){allowLearn=allowRecall=false;noMemory=true;return memory()}

@@ -103,4 +103,3 @@ function reset(newChat=true){
 function settings(){
  sheet('Copilot',toggle('privacy','lock','Private chat',privateMode,'Start without saved history or memory')+toggle('theme','moon','Dark appearance',theme)+line('memory','brain','Memory & preferences')+line('saved','star','Saved prompts')+line('playbook','book','School playbook'))
 }
-

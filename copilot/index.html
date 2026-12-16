@@ -168,6 +168,24 @@ tbody tr{animation:lift .36s var(--ease) backwards;animation-delay:var(--d)}
 @media(max-height:670px){#nav .pilot .emblem{height:38px;width:38px}#nav button.pilot{padding-bottom:4px}}
 
 @media print{#main,.veil,.sheet button,.sheet .title{display:none!important}#phone,#modal,.sheet{display:block!important;position:static!important;height:auto;width:100%;max-height:none;box-shadow:none}}
+
+/* A block with a definite intrinsic width consumes the auto margin on the left. */
+.turn>.bubble{display:block;width:fit-content;max-width:88%;margin-left:auto;margin-right:0;transform-origin:right bottom;overflow-wrap:anywhere;word-break:normal}
+.turn>.reply{width:100%;text-align:left}
+.portalFollow{margin-top:8px;display:grid;gap:8px}
+.portalFollow .caption{font-size:12.5px;letter-spacing:-.1px;color:var(--dim)}
+.portalGrid{display:flex;gap:8px;align-items:stretch}
+.portalCard,.decision button{background:var(--w);border:1px solid var(--line);font-size:13px;letter-spacing:-.15px;line-height:18px}
+.portalCard{flex:1;min-width:0;min-height:84px;padding:12px 13px;border-radius:16px;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px;font-weight:500;text-align:left;overflow-wrap:anywhere}
+.portalCard svg,.decision svg{color:var(--dim)}
+.decision{display:grid;gap:10px;margin-top:6px}
+.decision p{font-size:14.5px;line-height:22px;font-weight:500}
+.decision .choices{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.decision button{min-height:40px;font-weight:600;gap:6px;padding:8px 15px;border-radius:999px}
+.portalCard:active,.decision button:active{background:var(--sub);border-color:var(--ink);transform:scale(.975)}
+.portalCard,.caption,.decision p,.decision .choices{animation:promptIn 240ms cubic-bezier(.2,.85,.23,1) var(--delay,15ms) backwards}
+@keyframes promptIn{from{opacity:0;transform:translateY(10px) scale(.97)}}
+@media(max-width:340px){.portalCard{padding:11px 10px}}
 </style></head>
 <body><div hidden><svg xmlns="http://www.w3.org/2000/svg">
   <!--
@@ -295,7 +313,7 @@ tbody tr{animation:lift .36s var(--ease) backwards;animation-delay:var(--d)}
 <input id="pick" type="file" hidden multiple><script>const {PI,sin,cos,sqrt,pow,min,max,abs,floor}=Math,T=2*PI
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const smooth=n=>{n=min(1,max(n,0));return n*n*(3-2*n)}
-const artNames=['trefoil','lotus','mobius','shell','saturn','waves','bloom','helix','torus','prism','butterfly','lantern','robot']
+const artNames=['robot','lotus','mobius','shell','saturn','waves','bloom','helix','torus','prism','butterfly','lantern','trefoil']
 const glyphs={robot:'robot',read:'pages',draft:'doc',verify:'check-circle',search:'search',analyse:'chart',learn:'layers',writing:'edit',people:'users',saving:'server',help:'help',scan:'scan',time:'clock',plan:'sliders',school:'grad'}
 const fields={}
 function model(key,count){
@@ -353,9 +371,10 @@ function model(key,count){
 }
 function cloud(el,first,mini=false){
  const ctx=el.getContext('2d'),n=mini?590:4600
+ el.dataset.shape=first
  let next=first,pts=model(next,n),from=pts,out=pts.map(p=>p.slice()),born=performance.now(),mark=born-1800,last=0,change=born,dx=0,dy=0,focus=0
  let order=artNames.filter(k=>k!==first).sort(()=>Math.random()-.5)
- el.morph=name=>{if(next===name)return;next=name;from=out.map(p=>p.slice());pts=model(next,n);mark=performance.now();if(reduced.matches)paint(mark+2000)}
+ el.morph=name=>{if(next===name)return;el.dataset.shape=name;next=name;from=out.map(p=>p.slice());pts=model(next,n);mark=performance.now();if(reduced.matches)paint(mark+2000)}
  el.onpointermove=e=>{let a=el.getBoundingClientRect();dx=(e.clientX-a.left)/a.width-.5;dy=(e.clientY-a.top)/a.height-.5;focus=performance.now()}
  function paint(t){
   if(!el.isConnected)return
@@ -547,13 +566,17 @@ function settings(){
  sheet('Copilot',toggle('privacy','lock','Private chat',privateMode,'Start without saved history or memory')+toggle('theme','moon','Dark appearance',theme)+line('memory','brain','Memory & preferences')+line('saved','star','Saved prompts')+line('playbook','book','School playbook'))
 }
 
-
 ;
 const card=(tag,t,b,mark='')=>`<div class="card"><div class="spread"><span class="kicker">${tag}</span>${mark?'<span class="tag">'+mark+'</span>':''}</div><h3>${t}</h3>${b}</div>`
 const para=t=>'<p class="words">'+t.split(' ').map((s,i)=>`<span style="--d:${min(i,32)*24}ms">${s}</span>`).join(' ')+'</p>'
 const steps=(arr,k=arr.length)=>arr.map((t,i)=>`<div class="step" style="animation-delay:${i*65}ms"><span class="dot ${k>i?'done':i===k?'spin':''}">${k>i?icon('check',13):k===i?'':i+1}</span>${t}</div>`).join('')
-const follow=(...arr)=>'<div class="follow"><h4>Continue with</h4>'+arr.map(([k,t,n],j)=>idea(k,t? n||'arrow-right':tool(k)?.[1]||'doc',t||suggestions[k],j)).join('')+'</div>'
-const yesNo=(a='yes')=>'<div class="chips">'+pill(a,'Yes',true)+pill('no','No')+pill('change','Change details')+'</div>'
+const returnArrow='<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v7a4 4 0 0 0 4 4h12m-5-5 5 5-5 5" style="stroke-width:1.85"/></svg>'
+function follow(...arr){
+ const items=arr.filter(([a])=>!a.startsWith('tool:')||tool(a.slice(5))).slice(0,2)
+ if(!items.length)return ''
+ return '<section class="portalFollow"><div class="caption">To explore this further:</div><div class="portalGrid">'+items.map(([k,t],j)=>btn(k,text(t)+returnArrow,'portalCard','','style="--delay:'+(75+70*j)+'ms"')).join('')+'</div></section>'
+}
+const yesNo=q=>'<section class="decision"><p style="--delay:20ms">'+text(q)+'</p><div class="choices" style="--delay:95ms">'+btn('yes',returnArrow+'Yes')+btn('no',returnArrow+'No')+'</div></section>'
 const paper=beam=>`<div class="paper ${beam?'beam':''}"><b>BIOLOGY &nbsp; / &nbsp; SS 3</b><p>1. Which organelle is the site of photosynthesis?</p>A. Nucleus &nbsp; B. Chloroplast<br>C. Ribosome &nbsp; D. Vacuole<p>2. What gas is released?</p>A. Oxygen &nbsp; B. Nitrogen<br>C. Hydrogen &nbsp; D. <span style="filter:blur(2px)">Carbon dioxide</span></div>`
 let qs=['Which organelle is the site of photosynthesis?','What gas is released?'],unclear='',keys=['B','A'],amount=5,mins=20,revealed=false,handed=false,order=-1,limit=10,webSources=[
  ['OpenStax','Overview of Photosynthesis','Chloroplasts contain chlorophyll. Light energy drives the production of sugars.','https://openstax.org/books/biology-2e/pages/8-1-overview-of-photosynthesis'],
@@ -591,10 +614,10 @@ function answer(k){
  case 'created':return card('Student registered',text(learner),`<p>@${text(login)} · ${text(grade)}</p>`+act('handover','Sign-in details'),'Active')+follow(['tool:student','Register another student','users'])
  case 'pending':return card('Waiting for approval',text(learner),'<p>Your request is with the school administrator. Sign-in details will be available after approval.</p>'+act('queue','View requests',true))
  case 'conflict':return card('Username taken','Try another username',note('The account was not created. Your other details are still here.')+gap+act('editStudent','Change username'))
- case 'research':return `<h3>From sunlight to sugar</h3><p>Plants use light energy to turn water and carbon dioxide into sugars inside chloroplasts. ${cite(0)}</p><p>As water splits during the light reactions, oxygen is released. ${cite(1)}</p>${line('sources','globe','2 sources','OpenStax · Biology 2e')}`+follow(['explain','Explain in simpler words','book'])
+ case 'research':return `<h3>From sunlight to sugar</h3><p>Plants use light energy to turn water and carbon dioxide into sugars inside chloroplasts. ${cite(0)}</p><p>As water splits during the light reactions, oxygen is released. ${cite(1)}</p>${line('sources','globe','2 sources','OpenStax · Biology 2e')}`+follow(['explain','Explain in simpler words'],['sources','Review the sources'])
  case 'simple':return para('Leaves use sunlight to make food from air and water. They also release oxygen.')+citations()
  case 'noSource':return card('No verified sources','Narrow the search','<p>I couldn’t verify that claim. Add a topic or a source you trust.</p>'+act('webEdit','Change search'))
- case 'table':return para('Here are the two tests side by side. Tap a score heading to sort.')+grid()+follow(['tool:remediate','Plan a revision lesson','book'],['decline','Which scores dropped?','trend'])
+ case 'table':return para('Here are the two tests side by side. Tap a score heading to sort.')+grid()+follow(admin?['showChart','Show class averages']:['tool:remediate','Plan a revision lesson','book'],['decline','Which scores dropped?','trend'])
  case 'decline':return para('These students scored lower on the second test.')+note(rows.filter(r=>r[2]<r[1]).map(([n,a,b])=>n+' &nbsp; '+a+' → '+b+'%').join('<br>'))
  case 'scan':return para('I found two questions. Check the blurred option before importing.')+card('From page 1','2 questions',line('inspect:0','doc',text(qs[0]),'4 choices · Check key')+line('inspect:1','alert',text(qs[1]),unclear?'Choice D corrected':'Choice D unreadable')+gap+act('inspect:1','Review extraction'),'1 page')
  case 'imported':return card('Added to draft','Cell biology','<p>2 questions added. Your original worksheet is unchanged.</p>'+act('questions','Check questions'))
@@ -602,7 +625,8 @@ function answer(k){
  case 'approval':return card('1 request','Student registration','<p>Amara Obi · SS 3 · Submitted by Chidi Eze</p>'+pair('defer','Keep pending','approve','Review'))
  case 'support':return card('Live now','SS 3 · Biology','<p>32 connected · 2 offline · 12 min left</p>'+act('connections','View connections'))
  case 'brief':case 'school':return para('Here’s what needs attention today.')+line('tool:support','activity','2 students offline','Biology · In progress')+line(admin?'tool:approval':'tool:ready','doc',admin?'1 pending request':'1 draft to check')
- case 'remediate':return para('Try a 15-minute recap on photosynthesis.')+steps(['3 min · Recall the inputs','7 min · Label a chloroplast together','5 min · Explain where oxygen comes from'])+'<h4>Would you like a marking guide?</h4>'+yesNo()
+ case 'remediate':return para('Try a 15-minute recap on photosynthesis.')+steps(['3 min · Recall the inputs','7 min · Label a chloroplast together','5 min · Explain where oxygen comes from'])+yesNo('Would you like a marking guide?')
+ case 'clarifyGuide':return para('What should I change in the marking guide?')+act('change','Edit the request',true)
  case 'guide':return para('Award one mark each for naming water, carbon dioxide and light, and one for explaining the release of oxygen.')
  case 'learn':return para('I’ll use a table for this comparison.')+card('Suggested preference','Use tables for results?','<p>You’ve asked for tables in several chats. Save this for future comparisons?</p>'+pair('skipLearn','No thanks','acceptLearn','Remember')+btn('why','Why this suggestion?'))
  case 'remembered':return para('I’ll use short tables for results in future chats.')+line('memory','brain','Manage memory')
@@ -618,10 +642,10 @@ function answer(k){
 function append(q,k,animate=false,stage=0){
  const i=turns.length,el=document.createElement('article')
  if(!i)scrollPane.replaceChildren()
- else scrollPane.lastElementChild.querySelectorAll('.reply input,.reply button:not(.response button,.source,.cite,.gridbox button)').forEach(b=>b.disabled=true)
+ else scrollPane.lastElementChild.querySelectorAll('.reply input,.reply button:not(.response button,.source,.cite,.gridbox button)').forEach(b=>{b.disabled=true;b.removeAttribute('id')})
  turns.push({q,k});active=k
  el.className='turn';el.dataset.i=i
- el.innerHTML=`<button class="bubble ${animate?'in':''}" data-do="message:${i}" style="--fly:${scrollPane.clientHeight*.65}px">${text(q)}</button><div class="reply"></div>`
+ el.innerHTML=`<button class="bubble ${animate?'in':''}" dir="auto" data-do="message:${i}" style="--fly:${scrollPane.clientHeight*.65}px">${text(q)}</button><div class="reply"></div>`
  scrollPane.append(el);renderReply(el,k,stage)
  scrollPane.scrollTop=el.offsetTop-4
 }
@@ -632,8 +656,10 @@ function renderReply(el,k,stage=0){
  if(loading){const path=paths[k.slice(5)]||paths.general;cloud(r.querySelector('canvas'),path[stage][0],true)}
 }
 function send(q,k,save=false){
- if(busy||files.some(f=>f.state!=='Ready'))return
- if(!tool(k)&&tools.length&&admin&&['draft','ready','parallel','scan','remediate'].includes(k))k='restricted'
+ if(busy)return
+ if(files.some(f=>f.state!=='Ready'))return toast('Wait for all files or remove unavailable items')
+ if(admin&&['draft','ready','parallel','scan','remediate','imported'].includes(k))k='restricted'
+ if(k==='ce'){if(!admin)k='general';else subject='Common Entrance'}
  closePanel(true);busy=true;topic=k;lastAction=k
  const path=save?paths.saving:paths[k]||paths.general,kind=save?'saving':k
  if(files.length)q=files.map(f=>f.name).join(' · ')+'\n'+q
@@ -753,18 +779,18 @@ function special(k){
  case 'blocked':return card('Couldn’t read the image','Try a clearer photo','<p>Keep the whole page in frame and avoid shadows over the answers.</p>'+act('scan','Choose another file'))
  case 'chart':return para('The class average rose by 8 percentage points.')+card('SS 3 · 36 students','Biology',[[62,'Test 1'],[70,'Test 2']].map(([v,t])=>`<div class="spread"><b>${t}</b>${v}%</div><div class="chart"><span style="width:${v}%"></span><span style="flex:1"></span></div>`).join('')+note('Summary of released scores only.'))
  case 'resume':return card('From your last chat','Continue the Biology draft?','<p>SS 3 · 5 questions · Last edited today</p>'+pair('no','Start fresh','tool:draft','Review draft')+line('memory','brain','Why this appeared','Recent chats are on'))
- case 'clarify':return para('Which results do you mean?')+follow(['tool:table','SS 3 · Biology tests','chart'],['showChart','SS 3 · Class averages','users'],['change','Choose another class','edit'])
+ case 'clarify':return para('Which results do you mean?')+follow(['tool:table','SS 3 · Biology tests','chart'],['showChart','SS 3 · Class averages','users'])
  case 'revoked':return card('Access changed','Report unavailable','<p>Your current school permissions no longer include this report.</p>'+act('tools','View available tools'))
  }
 }
 function report(){return `<div class="paper"><b>CEDAR HEIGHTS COLLEGE</b><p>${admin?'Principal’s briefing':'Biology · Revision guide'}</p><hr><p>${admin?'One registration is awaiting review. Check class capacity before approval.':'Explain why a plant needs sunlight. Label the chloroplast and trace the path of water through the plant.'}</p><hr><small>School copy &nbsp; · &nbsp; 01</small></div>`}
-
 
 ;
 function setDraft(s){draft=s;composer();$('#ask').focus();resizeAsk()}
 function resizeAsk(){const a=$('#ask');a.style.height='auto';a.style.height=min(a.scrollHeight,100)+'px';draft=a.value;sendState()}
 function findIntent(q){
  if(web)return 'research'
+ if(active==='remediate'&&/^(yes|sure|ok|no)\b/i.test(q)&&!/^(yes|sure|ok|no)( please| thanks)?[.! ]*$/i.test(q))return 'clarifyGuide'
  const t=tools.find(t=>q.startsWith(t[2]+' · '));if(t)return t[0]
  if(files.length&&/scan|question|extract/i.test(q))return 'scan'
  for(const [re,k] of [[/^(yes|sure|ok)\b/i,'guide'],[/^no\b/i,'no'],[/register|add student|create student/i,'student'],[/search|sources|web/i,'research'],[/result|score|test|compare/i,'table'],[/entrance/i,'ce'],[/approval|pending/i,'approval'],[/live|online/i,'support'],[/plan|draft|paper|exam|question/i,'draft'],[/today|brief/i,'brief']])if(re.test(q)&&(!['guide','no'].includes(k)||active==='remediate'))return k
@@ -776,7 +802,12 @@ function rerender(k){closePanel(true);renderReply(scrollPane.lastElementChild,k)
 function fillStudent(){for(const [id,v] of [['person',learner],['username',login],['grade',grade]])$('#'+id).value=v}
 function copy(t){navigator.clipboard?.writeText(t).then(()=>toast('Copied')).catch(()=>selectText(t))||selectText(t)}
 function selectText(t){sheet('Select text','<textarea rows="8" class="field" readonly>'+text(t)+'</textarea>');$('.field').select()}
-const transcript=i=>all('.reply')[i]?.innerText||''
+function transcript(i){
+ const r=all('.reply')[i]?.cloneNode(true)
+ if(!r)return ''
+ r.querySelectorAll('.by,.response,.portalFollow,.decision .choices,button,input,svg').forEach(el=>el.remove())
+ return Array.from(r.children).map(el=>el.textContent.trim()).filter(Boolean).join('\n')
+}
 function action(code,el){
  const [a,b]=code.split(':'),i=Number(b),msg=turns[menuIndex]?.q||''
  if(revealed&&a!=='reveal'){handed=true;revealed=false}
@@ -799,7 +830,7 @@ function action(code,el){
  case 'theme':theme=!theme;paintTheme();settings();if(reduced.matches&&$('.cloud canvas'))welcome();break
  case 'privacy':reset();privateMode=!privateMode;header();welcome();toast(privateMode?'Private chat started':'Memory settings restored');break
  case 'library':library();break
- case 'thread':{const t=history[i];if(privateMode)privateMode=false;reset();closePanel(true);if(t.turns)t.turns.forEach(u=>append(u.q,u.k));else append(t.name,t.k);break}
+ case 'thread':{const t=history[i];reset();privateMode=false;header();closePanel(true);if(t.turns)t.turns.forEach(u=>append(u.q,u.k));else append(t.name,t.k);break}
  case 'chatMenu':selected=i;sheet('Chat options',line('pin','star',history[i].pin?'Unpin':'Pin to top')+line('rename','edit','Rename')+line('delete','trash','Delete chat'),false,'library');break
  case 'pin':history[selected].pin=!history[selected].pin;library();break
  case 'rename':sheet('Rename chat',input('name','Chat title',history[selected].name)+gap+act('changeName','Save'));break
@@ -855,13 +886,14 @@ function action(code,el){
  case 'good':closePanel();toast('Thanks for your feedback');break
  case 'report':sheet('What went wrong?',line('good','alert','Inaccurate answer')+line('good','key','Privacy concern')+line('good','x-circle','Action failed'));break
  case 'no':case 'skipLearn':append('No','no',true);break
- case 'yes':send('Yes, make the guide.','guide');break
- case 'change':setDraft('Instead, please ');break
+ case 'yes':if(active!=='remediate')return;send('Yes, make the guide.','guide');break
+ case 'change':setDraft('Please make a marking guide for ');break
  case 'acceptLearn':preference='Use a short table for results.';learned=true;append('Remember this preference','remembered',true);break
- case 'details':sheet('Edit plan',input('subject','Subject',subject)+input('grade','Class',grade)+input('count','Questions',amount,'','number')+input('time','Minutes',mins,'','number')+gap+act('applyPlan','Update plan'));break
- case 'applyPlan':if(!val('subject')||!val('grade')||+val('time')<=0||+val('count')<1)return toast('Complete all fields');subject=val('subject');grade=val('grade');amount=+val('count');mins=+val('time');rerender(admin?'ce':'draft');break
- case 'makeDraft':send('Prepare the draft','made',true);break
- case 'questions':sheet('Question review',note('First two questions · '+text(subject))+qs.map((q,j)=>line('inspect:'+j,'doc',text(q),'Key '+keys[j])).join(''),true);break
+ case 'details':sheet('Edit plan',(admin?note('Common Entrance · Admissions paper'):input('subject','Subject',subject))+input('grade','Class',grade)+input('count','Questions',amount,'','number')+input('time','Minutes',mins,'','number')+gap+act('applyPlan','Update plan'));break
+ case 'applyPlan':if((!admin&&!val('subject'))||!val('grade')||+val('time')<=0||+val('count')<1)return toast('Complete all fields');subject=admin?'Common Entrance':val('subject');grade=val('grade');amount=+val('count');mins=+val('time');rerender(admin?'ce':'draft');break
+ case 'makeDraft':if(admin&&active!=='ce')return toast('Select Common Entrance first');send('Prepare the draft','made',true);break
+ case 'questions':if(admin)return sheet('Common Entrance',note('Admissions draft · Preview of the first two questions')+qs.map((q,j)=>line('ceItem:'+j,'doc',text(q),'Key '+keys[j])).join(''),true)
+ sheet('Question review',note('First two questions · '+text(subject))+qs.map((q,j)=>line('inspect:'+j,'doc',text(q),'Key '+keys[j])).join(''),true);break
  case 'policy':saveStudent();sheet('Initial password',note('Use a unique, temporary password. Students change it at first sign-in.')+gap+line('auto','key','Generate automatically','Show once after registration')+line('custom','lock','Set at handover','Keep out of the conversation'));break
  case 'auto':case 'custom':policy=a;rerender(active);if(active==='student')fillStudent();break
  case 'checkStudent':saveStudent();if(!learner||!login||!grade)return toast('Fill in name, username and class');rerender(login==='taken'?'conflict':'confirm');break
@@ -872,7 +904,7 @@ function action(code,el){
  case 'reveal':revealed=true;handover();break
  case 'doneSecret':closePanel();break
  case 'queue':sheet('Requests',line('close','clock',text(learner),'Pending approval'));break
- case 'approve':sheet('Approve student?',note('Amara Obi · SS 3. Approval creates an account and starts a private handover.')+gap+pair('close','Cancel','register','Approve'));break
+ case 'approve':learner='Amara Obi';login='amara.obi';grade='SS 3';sheet('Approve student?',note('Amara Obi · SS 3. Approval creates an account and starts a private handover.')+gap+pair('close','Cancel','register','Approve'));break
  case 'defer':append('Keep pending','no');break
  case 'connections':sheet('Disconnected',line('close','wifi','2 connections lost','Last seen 2 min ago'));break
  case 'reconcile':rerender('created');break
@@ -880,9 +912,10 @@ function action(code,el){
  case 'key':keys[selected]='ABCD'[i];el.parentElement.querySelectorAll('button').forEach(v=>v.classList.toggle('on',el===v));break
  case 'other':saveQuestion();inspect(1-selected);break
  case 'saveQuestion':saveQuestion();reviewQuestions();break
+ case 'ceItem':sheet('Question '+(i+1),note(text(qs[i]))+section('Correct answer')+note(keys[i]+(i?' · Oxygen':' · Chloroplast'))+gap+act('questions','Back to review'));break
  case 'target':sheet('Destination',line('review','doc','Cell biology','SS 3 · Draft'));break
  case 'review':reviewQuestions();break
- case 'import':if(!unclear)return toast('Check choice D in question 2');send('Add both to Cell biology','imported',true);break
+ case 'import':if(admin)return toast('Choose a Common Entrance draft');if(!unclear)return toast('Check choice D in question 2');send('Add both to Cell biology','imported',true);break
  case 'sources':sheet('Sources',citations());break
  case 'source':{const [org,t,s,url]=webSources[i];sheet('Source '+(i+1),card(org,t,'<p>'+s+'</p><small>Chapter summary · Biology 2e</small>')+'<a class="action openLink" target="_blank" rel="noopener noreferrer" href="'+url+'">Open OpenStax '+icon('external',17)+'</a>',false,'sources');break}
  case 'explain':send('Explain it simply','simple');break
@@ -920,12 +953,15 @@ $('#pick').onchange=async e=>{
  }
 }
 
-
 ;
 function scene(s){
  reset(false)
  if(s.startsWith('shape-')){chosen=+s.slice(6);greeting=chosen;suggestionSet=chosen;return welcome()}
  if(s==='start'||!s)return
+ if(s==='short')return append('Hu','general')
+ if(s==='long')return append('Could you compare the last two Biology tests for my class? Please include a table and show me which scores changed.','table')
+ if(s==='dialogue'){append(promptFor.remediate,'remediate');return append('Yes','guide')}
+ if(s==='revision'){append(promptFor.remediate,'remediate');return append('Yes, but change the topic','clarifyGuide')}
  if(['plus','settings','tools','library','memory','saved','playbook','scanStart','preference','forget','privacy','delete','rename','why'].includes(s))return s==='scanStart'?scanStart():action(s)
  if(s==='generate'||s==='principal')return action('tool:'+s)
  if(s==='memoryOff'){allowLearn=allowRecall=false;noMemory=true;return memory()}

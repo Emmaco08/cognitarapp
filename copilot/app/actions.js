@@ -2,6 +2,7 @@ function setDraft(s){draft=s;composer();$('#ask').focus();resizeAsk()}
 function resizeAsk(){const a=$('#ask');a.style.height='auto';a.style.height=min(a.scrollHeight,100)+'px';draft=a.value;sendState()}
 function findIntent(q){
  if(web)return 'research'
+ if(active==='remediate'&&/^(yes|sure|ok|no)\b/i.test(q)&&!/^(yes|sure|ok|no)( please| thanks)?[.! ]*$/i.test(q))return 'clarifyGuide'
  const t=tools.find(t=>q.startsWith(t[2]+' · '));if(t)return t[0]
  if(files.length&&/scan|question|extract/i.test(q))return 'scan'
  for(const [re,k] of [[/^(yes|sure|ok)\b/i,'guide'],[/^no\b/i,'no'],[/register|add student|create student/i,'student'],[/search|sources|web/i,'research'],[/result|score|test|compare/i,'table'],[/entrance/i,'ce'],[/approval|pending/i,'approval'],[/live|online/i,'support'],[/plan|draft|paper|exam|question/i,'draft'],[/today|brief/i,'brief']])if(re.test(q)&&(!['guide','no'].includes(k)||active==='remediate'))return k
@@ -13,7 +14,12 @@ function rerender(k){closePanel(true);renderReply(scrollPane.lastElementChild,k)
 function fillStudent(){for(const [id,v] of [['person',learner],['username',login],['grade',grade]])$('#'+id).value=v}
 function copy(t){navigator.clipboard?.writeText(t).then(()=>toast('Copied')).catch(()=>selectText(t))||selectText(t)}
 function selectText(t){sheet('Select text','<textarea rows="8" class="field" readonly>'+text(t)+'</textarea>');$('.field').select()}
-const transcript=i=>all('.reply')[i]?.innerText||''
+function transcript(i){
+ const r=all('.reply')[i]?.cloneNode(true)
+ if(!r)return ''
+ r.querySelectorAll('.by,.response,.portalFollow,.decision .choices,button,input,svg').forEach(el=>el.remove())
+ return Array.from(r.children).map(el=>el.textContent.trim()).filter(Boolean).join('\n')
+}
 function action(code,el){
  const [a,b]=code.split(':'),i=Number(b),msg=turns[menuIndex]?.q||''
  if(revealed&&a!=='reveal'){handed=true;revealed=false}
@@ -36,7 +42,7 @@ function action(code,el){
  case 'theme':theme=!theme;paintTheme();settings();if(reduced.matches&&$('.cloud canvas'))welcome();break
  case 'privacy':reset();privateMode=!privateMode;header();welcome();toast(privateMode?'Private chat started':'Memory settings restored');break
  case 'library':library();break
- case 'thread':{const t=history[i];if(privateMode)privateMode=false;reset();closePanel(true);if(t.turns)t.turns.forEach(u=>append(u.q,u.k));else append(t.name,t.k);break}
+ case 'thread':{const t=history[i];reset();privateMode=false;header();closePanel(true);if(t.turns)t.turns.forEach(u=>append(u.q,u.k));else append(t.name,t.k);break}
  case 'chatMenu':selected=i;sheet('Chat options',line('pin','star',history[i].pin?'Unpin':'Pin to top')+line('rename','edit','Rename')+line('delete','trash','Delete chat'),false,'library');break
  case 'pin':history[selected].pin=!history[selected].pin;library();break
  case 'rename':sheet('Rename chat',input('name','Chat title',history[selected].name)+gap+act('changeName','Save'));break
@@ -92,13 +98,14 @@ function action(code,el){
  case 'good':closePanel();toast('Thanks for your feedback');break
  case 'report':sheet('What went wrong?',line('good','alert','Inaccurate answer')+line('good','key','Privacy concern')+line('good','x-circle','Action failed'));break
  case 'no':case 'skipLearn':append('No','no',true);break
- case 'yes':send('Yes, make the guide.','guide');break
- case 'change':setDraft('Instead, please ');break
+ case 'yes':if(active!=='remediate')return;send('Yes, make the guide.','guide');break
+ case 'change':setDraft('Please make a marking guide for ');break
  case 'acceptLearn':preference='Use a short table for results.';learned=true;append('Remember this preference','remembered',true);break
- case 'details':sheet('Edit plan',input('subject','Subject',subject)+input('grade','Class',grade)+input('count','Questions',amount,'','number')+input('time','Minutes',mins,'','number')+gap+act('applyPlan','Update plan'));break
- case 'applyPlan':if(!val('subject')||!val('grade')||+val('time')<=0||+val('count')<1)return toast('Complete all fields');subject=val('subject');grade=val('grade');amount=+val('count');mins=+val('time');rerender(admin?'ce':'draft');break
- case 'makeDraft':send('Prepare the draft','made',true);break
- case 'questions':sheet('Question review',note('First two questions · '+text(subject))+qs.map((q,j)=>line('inspect:'+j,'doc',text(q),'Key '+keys[j])).join(''),true);break
+ case 'details':sheet('Edit plan',(admin?note('Common Entrance · Admissions paper'):input('subject','Subject',subject))+input('grade','Class',grade)+input('count','Questions',amount,'','number')+input('time','Minutes',mins,'','number')+gap+act('applyPlan','Update plan'));break
+ case 'applyPlan':if((!admin&&!val('subject'))||!val('grade')||+val('time')<=0||+val('count')<1)return toast('Complete all fields');subject=admin?'Common Entrance':val('subject');grade=val('grade');amount=+val('count');mins=+val('time');rerender(admin?'ce':'draft');break
+ case 'makeDraft':if(admin&&active!=='ce')return toast('Select Common Entrance first');send('Prepare the draft','made',true);break
+ case 'questions':if(admin)return sheet('Common Entrance',note('Admissions draft · Preview of the first two questions')+qs.map((q,j)=>line('ceItem:'+j,'doc',text(q),'Key '+keys[j])).join(''),true)
+ sheet('Question review',note('First two questions · '+text(subject))+qs.map((q,j)=>line('inspect:'+j,'doc',text(q),'Key '+keys[j])).join(''),true);break
  case 'policy':saveStudent();sheet('Initial password',note('Use a unique, temporary password. Students change it at first sign-in.')+gap+line('auto','key','Generate automatically','Show once after registration')+line('custom','lock','Set at handover','Keep out of the conversation'));break
  case 'auto':case 'custom':policy=a;rerender(active);if(active==='student')fillStudent();break
  case 'checkStudent':saveStudent();if(!learner||!login||!grade)return toast('Fill in name, username and class');rerender(login==='taken'?'conflict':'confirm');break
@@ -109,7 +116,7 @@ function action(code,el){
  case 'reveal':revealed=true;handover();break
  case 'doneSecret':closePanel();break
  case 'queue':sheet('Requests',line('close','clock',text(learner),'Pending approval'));break
- case 'approve':sheet('Approve student?',note('Amara Obi · SS 3. Approval creates an account and starts a private handover.')+gap+pair('close','Cancel','register','Approve'));break
+ case 'approve':learner='Amara Obi';login='amara.obi';grade='SS 3';sheet('Approve student?',note('Amara Obi · SS 3. Approval creates an account and starts a private handover.')+gap+pair('close','Cancel','register','Approve'));break
  case 'defer':append('Keep pending','no');break
  case 'connections':sheet('Disconnected',line('close','wifi','2 connections lost','Last seen 2 min ago'));break
  case 'reconcile':rerender('created');break
@@ -117,9 +124,10 @@ function action(code,el){
  case 'key':keys[selected]='ABCD'[i];el.parentElement.querySelectorAll('button').forEach(v=>v.classList.toggle('on',el===v));break
  case 'other':saveQuestion();inspect(1-selected);break
  case 'saveQuestion':saveQuestion();reviewQuestions();break
+ case 'ceItem':sheet('Question '+(i+1),note(text(qs[i]))+section('Correct answer')+note(keys[i]+(i?' · Oxygen':' · Chloroplast'))+gap+act('questions','Back to review'));break
  case 'target':sheet('Destination',line('review','doc','Cell biology','SS 3 · Draft'));break
  case 'review':reviewQuestions();break
- case 'import':if(!unclear)return toast('Check choice D in question 2');send('Add both to Cell biology','imported',true);break
+ case 'import':if(admin)return toast('Choose a Common Entrance draft');if(!unclear)return toast('Check choice D in question 2');send('Add both to Cell biology','imported',true);break
  case 'sources':sheet('Sources',citations());break
  case 'source':{const [org,t,s,url]=webSources[i];sheet('Source '+(i+1),card(org,t,'<p>'+s+'</p><small>Chapter summary · Biology 2e</small>')+'<a class="action openLink" target="_blank" rel="noopener noreferrer" href="'+url+'">Open OpenStax '+icon('external',17)+'</a>',false,'sources');break}
  case 'explain':send('Explain it simply','simple');break
@@ -156,4 +164,3 @@ $('#pick').onchange=async e=>{
  if(kind!=='other')upload(f)
  }
 }
-

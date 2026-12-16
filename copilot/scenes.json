@@ -314,6 +314,30 @@
   {
     "group": "Discuss",
     "role": "teacher",
+    "state": "short",
+    "link": "index.html?role=teacher&theme=light#short"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "long",
+    "link": "index.html?role=teacher&theme=light#long"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "dialogue",
+    "link": "index.html?role=teacher&theme=light#dialogue"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
+    "state": "revision",
+    "link": "index.html?role=teacher&theme=light#revision"
+  },
+  {
+    "group": "Discuss",
+    "role": "teacher",
     "state": "general",
     "link": "index.html?role=teacher&theme=light#general"
   },
@@ -580,6 +604,18 @@
     "role": "admin",
     "state": "start",
     "link": "index.html?role=admin&theme=light#start"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "short",
+    "link": "index.html?role=admin&theme=light#short"
+  },
+  {
+    "group": "Admin",
+    "role": "admin",
+    "state": "table",
+    "link": "index.html?role=admin&theme=light#table"
   },
   {
     "group": "Admin",

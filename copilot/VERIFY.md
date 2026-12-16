@@ -18,6 +18,19 @@ Set CHROMIUM to your executable if needed. Run browser tooling in an isolated de
 
 The optional integrate.py takes the unchanged compact V11 public deployment directory and a separate output directory. It verifies the baseline hash, inserts the emblem, and opens this standalone reference on staff bottom-tab entry. That deployment-only compact shell is not needed for native work or standalone replay. Existing contextual V11 entry points and tours are retained for comparison. The school preview also accepts /?classic=1 for original chat behaviour. The standalone frame has self-contained fonts, icons and logic. A real native tab must share login, files, draft, history, school state and navigation with the rest of the app.
 
+## V12.1 regression review
+
+The reported “Hu” case showed the layout checks could pass while a bubble was still on the wrong side. The runner now asserts right-edge alignment of every user bubble, left-edge alignment of every reply, a populated robot canvas at entry, follow-up card layout, the right-aligned Yes and No pair and valid role-specific shortcuts. The 119 scenes include separate teacher and admin short messages, a wrapped prompt, affirmative dialogue, a revised instruction and admin results. The exercise suite also sends Hu with motion running, tries both follow-up branches and a correction, and checks the admin Common Entrance review stays out of regular imports.
+
+Tested against implementation revision 49069ca6e9d51cf63c70406f1e73d5267bab10c5. Use a trusted implementation checkout with the existing mobile dependencies installed. From the design checkout set APP to its absolute root and run
+
+```sh
+node copilot/service-check.cjs "$APP"
+(cd "$APP/mobile" && CI=1 npm test -- --runInBand --runTestsByPath __tests__/copilot.test.ts __tests__/v11_parity_and_copilot.test.ts)
+```
+
+The two existing mobile suites passed 24 checks in total, including other mobile parity checks. The 22 additional checks call deterministic functions from web/lib. They test phase-independent decision shaping, role filtering, suggestions, welcome generation, memory filtering, upload limits and worksheet intent and duplicate suppression. The harness blocks database, tool and provider calls. It does not demonstrate cross-chat persistence, live model reasoning, credentials, actual OCR, answer accuracy, or production safety. Keep those gates open until the implementation is independently evaluated with the fixtures below. The design branch changes no service endpoints or native code.
+
 ## What has been exercised in the design
 
 * The scenario runner loads the teacher and admin fixtures at 390 × 844 in light and dark, 320 × 640 light and 430 × 932 dark. It checks missing icons, blank headers, horizontal overflow on principal containers and runtime errors. The 390 references use reduced motion. The static work fixtures hold one phase so it can be inspected.

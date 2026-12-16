@@ -1,7 +1,7 @@
 const {PI,sin,cos,sqrt,pow,min,max,abs,floor}=Math,T=2*PI
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const smooth=n=>{n=min(1,max(n,0));return n*n*(3-2*n)}
-const artNames=['trefoil','lotus','mobius','shell','saturn','waves','bloom','helix','torus','prism','butterfly','lantern','robot']
+const artNames=['robot','lotus','mobius','shell','saturn','waves','bloom','helix','torus','prism','butterfly','lantern','trefoil']
 const glyphs={robot:'robot',read:'pages',draft:'doc',verify:'check-circle',search:'search',analyse:'chart',learn:'layers',writing:'edit',people:'users',saving:'server',help:'help',scan:'scan',time:'clock',plan:'sliders',school:'grad'}
 const fields={}
 function model(key,count){
@@ -59,9 +59,10 @@ function model(key,count){
 }
 function cloud(el,first,mini=false){
  const ctx=el.getContext('2d'),n=mini?590:4600
+ el.dataset.shape=first
  let next=first,pts=model(next,n),from=pts,out=pts.map(p=>p.slice()),born=performance.now(),mark=born-1800,last=0,change=born,dx=0,dy=0,focus=0
  let order=artNames.filter(k=>k!==first).sort(()=>Math.random()-.5)
- el.morph=name=>{if(next===name)return;next=name;from=out.map(p=>p.slice());pts=model(next,n);mark=performance.now();if(reduced.matches)paint(mark+2000)}
+ el.morph=name=>{if(next===name)return;el.dataset.shape=name;next=name;from=out.map(p=>p.slice());pts=model(next,n);mark=performance.now();if(reduced.matches)paint(mark+2000)}
  el.onpointermove=e=>{let a=el.getBoundingClientRect();dx=(e.clientX-a.left)/a.width-.5;dy=(e.clientY-a.top)/a.height-.5;focus=performance.now()}
  function paint(t){
   if(!el.isConnected)return
