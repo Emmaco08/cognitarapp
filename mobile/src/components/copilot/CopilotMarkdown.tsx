@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -18,6 +18,7 @@ export interface CopilotMarkdownProps {
   text: string;
   animate?: boolean;
   onInternalRoute?: (path: string) => void;
+  onPressCitation?: (citationNumber: number) => void;
   onWritingProgress?: () => void;
   onWritingComplete?: () => void;
 }
@@ -39,6 +40,7 @@ type InlineToken =
   | { kind: 'italic'; text: string }
   | { kind: 'code'; text: string }
   | { kind: 'link'; label: string; url: string }
+  | { kind: 'cite'; index: number }
   | { kind: 'math'; raw: string };
 
 /**
@@ -239,9 +241,9 @@ export function parseMarkdownBlocks(rawText: string): MdBlock[] {
  */
 export function parseInlineTokens(input: string): InlineToken[] {
   const tokens: InlineToken[] = [];
-  // Order matters: math first, then inline code, links, bold, italic
+  // Order matters: math first, then inline code, markdown links, numbered citations [1], bold, italic
   const re =
-    /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$|\\ce\{[^}]+\}|`([^`\n]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|(?<!\*)\*([^*\n]+)\*(?!\*))/g;
+    /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$|\\ce\{[^}]+\}|`([^`\n]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\[(\d{1,2})\](?!\()|\*\*([^*\n]+)\*\*|__([^_\n]+)__|(?<!\*)\*([^*\n]+)\*(?!\*))/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(input)) !== null) {
@@ -260,10 +262,12 @@ export function parseInlineTokens(input: string): InlineToken[] {
       tokens.push({ kind: 'code', text: m[3] });
     } else if (m[4] !== undefined && m[5] !== undefined) {
       tokens.push({ kind: 'link', label: m[4], url: m[5] });
-    } else if (m[6] !== undefined || m[7] !== undefined) {
-      tokens.push({ kind: 'bold', text: m[6] ?? m[7] });
-    } else if (m[8] !== undefined) {
-      tokens.push({ kind: 'italic', text: m[8] });
+    } else if (m[6] !== undefined) {
+      tokens.push({ kind: 'cite', index: Number(m[6]) });
+    } else if (m[7] !== undefined || m[8] !== undefined) {
+      tokens.push({ kind: 'bold', text: m[7] ?? m[8] });
+    } else if (m[9] !== undefined) {
+      tokens.push({ kind: 'italic', text: m[9] });
     } else {
       tokens.push({ kind: 'text', text: full });
     }
@@ -279,70 +283,91 @@ function InlineRichLine({
   text,
   baseStyle,
   onInternalRoute,
+  onPressCitation,
 }: {
   text: string;
   baseStyle: any;
   onInternalRoute?: (path: string) => void;
+  onPressCitation?: (citationNumber: number) => void;
 }) {
   const { colors } = useTheme();
   const tokens = useMemo(() => parseInlineTokens(text), [text]);
   const hasMath = tokens.some((t) => t.kind === 'math') || containsMathMarkup(text);
   const hasInternalLinks = tokens.some((t) => t.kind === 'link' && t.url.startsWith('/'));
 
-  // Fast path: pure text/bold/italic/code/external-link without 2D math -> single <Text> for ideal wrapping
+  const renderInlineSpan = (tok: InlineToken, idx: number) => {
+    if (tok.kind === 'bold') {
+      return (
+        <Text key={idx} style={{ fontFamily: fonts.bold, color: colors.ink }}>
+          {tok.text}
+        </Text>
+      );
+    }
+    if (tok.kind === 'italic') {
+      return (
+        <Text key={idx} style={{ fontStyle: 'italic' }}>
+          {tok.text}
+        </Text>
+      );
+    }
+    if (tok.kind === 'code') {
+      return (
+        <Text
+          key={idx}
+          style={{
+            fontFamily: fonts.monoMedium,
+            fontSize: Math.max(12, (baseStyle?.fontSize ?? 15) - 1.5),
+            backgroundColor: colors.wash,
+            color: colors.ink,
+          }}
+        >
+          {` ${tok.text} `}
+        </Text>
+      );
+    }
+    if (tok.kind === 'cite') {
+      return (
+        <Text
+          key={idx}
+          onPress={() => onPressCitation?.(tok.index)}
+          accessibilityRole="button"
+          accessibilityLabel={`Source ${tok.index}`}
+          style={{
+            fontFamily: fonts.monoMedium,
+            fontSize: 11,
+            backgroundColor: colors.wash,
+            color: colors.ink,
+          }}
+        >
+          {` [${tok.index}] `}
+        </Text>
+      );
+    }
+    if (tok.kind === 'link') {
+      return (
+        <Text
+          key={idx}
+          onPress={() => {
+            if (tok.url.startsWith('/')) onInternalRoute?.(tok.url);
+            else Linking.openURL(tok.url).catch(() => {});
+          }}
+          style={{ textDecorationLine: 'underline', fontFamily: fonts.semibold, color: colors.ink }}
+        >
+          {tok.label}
+        </Text>
+      );
+    }
+    return <Text key={idx}>{tok.kind === 'math' ? tok.raw : tok.text}</Text>;
+  };
+
   if (!hasMath && !hasInternalLinks) {
     return (
       <Text style={baseStyle}>
-        {tokens.map((tok, idx) => {
-          if (tok.kind === 'bold') {
-            return (
-              <Text key={idx} style={{ fontFamily: fonts.bold, color: colors.ink }}>
-                {tok.text}
-              </Text>
-            );
-          }
-          if (tok.kind === 'italic') {
-            return (
-              <Text key={idx} style={{ fontStyle: 'italic' }}>
-                {tok.text}
-              </Text>
-            );
-          }
-          if (tok.kind === 'code') {
-            return (
-              <Text
-                key={idx}
-                style={{
-                  fontFamily: fonts.monoMedium,
-                  fontSize: Math.max(12, (baseStyle?.fontSize ?? 15) - 1.5),
-                  backgroundColor: colors.wash,
-                  color: colors.ink,
-                }}
-              >
-                {` ${tok.text} `}
-              </Text>
-            );
-          }
-          if (tok.kind === 'link') {
-            return (
-              <Text
-                key={idx}
-                onPress={() => {
-                  Linking.openURL(tok.url).catch(() => {});
-                }}
-                style={{ textDecorationLine: 'underline', fontFamily: fonts.semibold, color: colors.ink }}
-              >
-                {tok.label}
-              </Text>
-            );
-          }
-          return <Text key={idx}>{tok.kind === 'math' ? tok.raw : tok.text}</Text>;
-        })}
+        {tokens.map((tok, idx) => renderInlineSpan(tok, idx))}
       </Text>
     );
   }
 
-  // If math is present without markdown links, delegate cleanly to InlineMathText after stripping ** markers
   const links = tokens.filter((t): t is Extract<InlineToken, { kind: 'link' }> => t.kind === 'link');
   const cleanedForMath = text
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1')
@@ -355,44 +380,7 @@ function InlineRichLine({
         <InlineMathText text={cleanedForMath} style={baseStyle} />
       ) : (
         <Text style={baseStyle}>
-          {tokens.map((tok, idx) => {
-            if (tok.kind === 'bold') {
-              return (
-                <Text key={idx} style={{ fontFamily: fonts.bold, color: colors.ink }}>
-                  {tok.text}
-                </Text>
-              );
-            }
-            if (tok.kind === 'italic') {
-              return (
-                <Text key={idx} style={{ fontStyle: 'italic' }}>
-                  {tok.text}
-                </Text>
-              );
-            }
-            if (tok.kind === 'code') {
-              return (
-                <Text key={idx} style={{ fontFamily: fonts.monoMedium, backgroundColor: colors.wash }}>
-                  {` ${tok.text} `}
-                </Text>
-              );
-            }
-            if (tok.kind === 'link') {
-              return (
-                <Text
-                  key={idx}
-                  onPress={() => {
-                    if (tok.url.startsWith('/')) onInternalRoute?.(tok.url);
-                    else Linking.openURL(tok.url).catch(() => {});
-                  }}
-                  style={{ textDecorationLine: 'underline', fontFamily: fonts.semibold, color: colors.ink }}
-                >
-                  {tok.label}
-                </Text>
-              );
-            }
-            return <Text key={idx}>{tok.kind === 'math' ? tok.raw : tok.text}</Text>;
-          })}
+          {tokens.map((tok, idx) => renderInlineSpan(tok, idx))}
         </Text>
       )}
       {links.filter((l) => l.url.startsWith('/')).length > 0 ? (
@@ -459,10 +447,221 @@ const WritingCursor: React.FC<{ color: string }> = ({ color }) => {
   );
 };
 
+function parseNumericCell(val: string): number | null {
+  const cleaned = String(val || '')
+    .replace(/,/g, '')
+    .replace(/[%₦$£€]/g, '')
+    .replace(/\s+/g, '')
+    .trim();
+  if (!cleaned || !/^[+-]?\d+(\.\d+)?$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+const SortableMonochromeTable: React.FC<{
+  headers: string[];
+  rows: string[][];
+  onInternalRoute?: (path: string) => void;
+  onPressCitation?: (citationNumber: number) => void;
+}> = ({ headers, rows, onInternalRoute, onPressCitation }) => {
+  const { colors, height } = useTheme();
+  const [sortCol, setSortCol] = useState<number | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [expanded, setExpanded] = useState(false);
+
+  const numericCols = useMemo(() => {
+    return headers.map((_, ci) => {
+      if (ci === 0) return false;
+      let numericCount = 0;
+      for (const r of rows) {
+        if (parseNumericCell(r[ci] ?? '') !== null) numericCount += 1;
+      }
+      return rows.length > 0 && numericCount >= Math.ceil(rows.length * 0.5);
+    });
+  }, [headers, rows]);
+
+  const sortedRows = useMemo(() => {
+    if (sortCol === null) return rows;
+    const col = sortCol;
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      const av = String(a[col] ?? '').trim();
+      const bv = String(b[col] ?? '').trim();
+      const an = parseNumericCell(av);
+      const bn = parseNumericCell(bv);
+      if (an !== null && bn !== null) {
+        return (an - bn) * dir;
+      }
+      return av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }, [rows, sortCol, sortDir]);
+
+  const handleSort = (ci: number) => {
+    if (sortCol === ci) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortCol(ci);
+      setSortDir(numericCols[ci] ? 'desc' : 'asc');
+    }
+  };
+
+  const isCompactFit = headers.length <= 4;
+
+  const renderTableContent = () => (
+    <View style={[styles.tableWrap, isCompactFit ? { width: '100%' } : null]}>
+      <View
+        style={[
+          styles.tableHeaderRow,
+          { backgroundColor: colors.wash, borderBottomColor: colors.rule },
+        ]}
+      >
+        {headers.map((h, ci) => {
+          const isSorted = sortCol === ci;
+          const isRight = ci > 0;
+          const arrow = isSorted ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '';
+          return (
+            <Pressable
+              key={ci}
+              onPress={() => handleSort(ci)}
+              accessibilityRole="button"
+              accessibilityLabel={`Sort by ${h}${
+                isSorted ? (sortDir === 'desc' ? ', descending' : ', ascending') : ''
+              }`}
+              style={[
+                isCompactFit ? styles.tableCellFit : styles.tableCell,
+                ci === 0 ? (isCompactFit ? styles.tableFirstCellFit : styles.tableFirstCell) : null,
+                { alignItems: isRight ? 'flex-end' : 'flex-start' },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.tableHeaderText,
+                  {
+                    color: isSorted ? colors.ink : colors.muted,
+                    textAlign: isRight ? 'right' : 'left',
+                  },
+                ]}
+              >
+                {h}
+                {arrow}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {sortedRows.map((row, ri) => (
+        <View
+          key={ri}
+          style={[
+            styles.tableRow,
+            ri < sortedRows.length - 1
+              ? { borderBottomWidth: 1, borderBottomColor: colors.rule }
+              : null,
+          ]}
+        >
+          {headers.map((_, ci) => {
+            const isRight = ci > 0;
+            const isMono = numericCols[ci];
+            return (
+              <View
+                key={ci}
+                style={[
+                  isCompactFit ? styles.tableCellFit : styles.tableCell,
+                  ci === 0 ? (isCompactFit ? styles.tableFirstCellFit : styles.tableFirstCell) : null,
+                  { alignItems: isRight ? 'flex-end' : 'flex-start' },
+                ]}
+              >
+                <InlineRichLine
+                  text={row[ci] ?? ''}
+                  baseStyle={[
+                    styles.tableCellText,
+                    {
+                      color: colors.ink,
+                      textAlign: isRight ? 'right' : 'left',
+                      fontFamily: isMono ? fonts.monoMedium : ci === 0 ? fonts.semibold : fonts.medium,
+                      fontVariant: isMono ? ['tabular-nums'] : undefined,
+                    },
+                  ]}
+                  onInternalRoute={onInternalRoute}
+                  onPressCitation={onPressCitation}
+                />
+              </View>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+
+  const renderTableGrid = (maxH: number) => (
+    <ScrollView
+      style={{ maxHeight: maxH }}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator={false}
+    >
+      {isCompactFit ? (
+        renderTableContent()
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          {renderTableContent()}
+        </ScrollView>
+      )}
+    </ScrollView>
+  );
+
+  return (
+    <View style={[styles.tableScroll, { borderColor: colors.rule, backgroundColor: colors.paper }]}>
+      <View style={[styles.tableTopBar, { borderBottomColor: colors.rule }]}>
+        <Text style={[styles.tableMetaText, { color: colors.muted }]}>
+          {rows.length} {rows.length === 1 ? 'row' : 'rows'}
+          {sortCol !== null ? ` · Sorted by ${headers[sortCol]}` : ''}
+        </Text>
+        <Pressable
+          onPress={() => setExpanded(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Expand table"
+          style={styles.tableExpandBtn}
+        >
+          <Text style={[styles.tableExpandText, { color: colors.ink }]}>Expand</Text>
+          <Icon name="arrow-up-right" size={14} color={colors.muted} />
+        </Pressable>
+      </View>
+
+      {renderTableGrid(Math.round(height * 0.44))}
+
+      <Modal visible={expanded} transparent animationType="slide" onRequestClose={() => setExpanded(false)}>
+        <View style={[styles.tableModalShell, { backgroundColor: colors.paper }]}>
+          <View style={[styles.tableModalHead, { borderBottomColor: colors.rule }]}>
+            <Text style={[styles.tableModalTitle, { color: colors.ink }]}>
+              Table view ({rows.length})
+            </Text>
+            <Pressable
+              onPress={() => setExpanded(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close table"
+              style={[styles.tableModalClose, { backgroundColor: colors.wash }]}
+            >
+              <Icon name="x" size={18} color={colors.ink} />
+            </Pressable>
+          </View>
+          <Text style={[styles.tableModalHint, { color: colors.muted }]}>
+            Tap any column header to sort numerically or alphabetically.
+          </Text>
+          <View style={[styles.tableScroll, { borderColor: colors.rule, marginHorizontal: 18 }]}>
+            {renderTableGrid(Math.round(height * 0.65))}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
 export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
   text,
   animate = false,
   onInternalRoute,
+  onPressCitation,
   onWritingProgress,
   onWritingComplete,
 }) => {
@@ -507,7 +706,6 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
       return;
     }
 
-    // Smooth adaptive cadence: ~550ms for short replies, capped around ~1.8s for long essays
     const targetTicks = Math.max(18, Math.min(76, Math.round(total * 0.62)));
     const stepSize = Math.max(1, Math.ceil(total / targetTicks));
     let current = Math.min(stepSize, total);
@@ -576,6 +774,7 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
                   { fontSize: size, lineHeight: size + 7, color: colors.ink },
                 ]}
                 onInternalRoute={onInternalRoute}
+                onPressCitation={onPressCitation}
               />
             </View>
           );
@@ -629,6 +828,7 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
                 text={block.text}
                 baseStyle={[styles.quoteText, { color: colors.ink }]}
                 onInternalRoute={onInternalRoute}
+                onPressCitation={onPressCitation}
               />
             </View>
           );
@@ -644,6 +844,7 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
                       text={item}
                       baseStyle={bodyStyle}
                       onInternalRoute={onInternalRoute}
+                      onPressCitation={onPressCitation}
                     />
                   </View>
                 </View>
@@ -662,6 +863,7 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
                       text={item.text}
                       baseStyle={bodyStyle}
                       onInternalRoute={onInternalRoute}
+                      onPressCitation={onPressCitation}
                     />
                   </View>
                 </View>
@@ -671,41 +873,13 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
         }
         if (block.type === 'table') {
           return (
-            <ScrollView
+            <SortableMonochromeTable
               key={idx}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={[styles.tableScroll, { borderColor: colors.rule }]}
-            >
-              <View style={styles.tableWrap}>
-                <View style={[styles.tableHeaderRow, { backgroundColor: colors.wash, borderBottomColor: colors.rule }]}>
-                  {block.headers.map((h, ci) => (
-                    <View key={ci} style={styles.tableCell}>
-                      <Text style={[styles.tableHeaderText, { color: colors.ink }]}>{h}</Text>
-                    </View>
-                  ))}
-                </View>
-                {block.rows.map((row, ri) => (
-                  <View
-                    key={ri}
-                    style={[
-                      styles.tableRow,
-                      ri < block.rows.length - 1 ? { borderBottomWidth: 1, borderBottomColor: colors.rule } : null,
-                    ]}
-                  >
-                    {block.headers.map((_, ci) => (
-                      <View key={ci} style={styles.tableCell}>
-                        <InlineRichLine
-                          text={row[ci] ?? ''}
-                          baseStyle={[styles.tableCellText, { color: colors.ink }]}
-                          onInternalRoute={onInternalRoute}
-                        />
-                      </View>
-                    ))}
-                  </View>
-                ))}
-              </View>
-            </ScrollView>
+              headers={block.headers}
+              rows={block.rows}
+              onInternalRoute={onInternalRoute}
+              onPressCitation={onPressCitation}
+            />
           );
         }
         return (
@@ -714,6 +888,7 @@ export const CopilotMarkdown: React.FC<CopilotMarkdownProps> = ({
             text={block.text}
             baseStyle={bodyStyle}
             onInternalRoute={onInternalRoute}
+            onPressCitation={onPressCitation}
           />
         );
       })}
@@ -835,8 +1010,32 @@ const styles = StyleSheet.create({
   },
   tableScroll: {
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 19,
     overflow: 'hidden',
+    marginVertical: 4,
+  },
+  tableTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+  },
+  tableMetaText: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+  },
+  tableExpandBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  tableExpandText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12.5,
   },
   tableWrap: {
     minWidth: '100%',
@@ -849,22 +1048,67 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   tableCell: {
-    minWidth: 96,
+    minWidth: 86,
     maxWidth: 210,
     flex: 1,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
     justifyContent: 'center',
   },
+  tableFirstCell: {
+    minWidth: 112,
+  },
+  tableCellFit: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    justifyContent: 'center',
+  },
+  tableFirstCellFit: {
+    flex: 1.35,
+    paddingLeft: 13,
+  },
   tableHeaderText: {
-    fontFamily: fonts.bold,
-    fontSize: 12.5,
-    letterSpacing: -0.15,
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    letterSpacing: -0.1,
   },
   tableCellText: {
     fontFamily: fonts.medium,
-    fontSize: 13.5,
-    lineHeight: 19,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  tableModalShell: {
+    flex: 1,
+    paddingTop: 52,
+    paddingBottom: 24,
+  },
+  tableModalHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 22,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+  },
+  tableModalTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 22,
+    letterSpacing: -0.6,
+  },
+  tableModalClose: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tableModalHint: {
+    fontFamily: fonts.medium,
+    fontSize: 12.5,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
   },
   routeChipsRow: {
     flexDirection: 'row',

@@ -32,6 +32,8 @@ module.exports = {
   },
   useSharedValue: (v) => ({ value: v }),
   useAnimatedStyle: (fn) => fn(),
+  useAnimatedProps: (fn) => fn(),
+  createAnimatedComponent: (C) => C,
   withTiming: (v) => v,
   withDelay: (_d, v) => v,
   withSequence: (...vals) => vals[vals.length - 1],
@@ -41,6 +43,7 @@ module.exports = {
   default: {
     View: 'AnimatedView',
     Text: 'AnimatedText',
+    createAnimatedComponent: (C) => C,
     getItem: async (k) => store.get(k) ?? null,
     setItem: async (k, v) => { store.set(k, v); },
     removeItem: async (k) => { store.delete(k); },

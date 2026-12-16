@@ -575,10 +575,10 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
         <Note text={search ? 'No chats found.' : 'Your conversations will appear here.'} />
       ) : (
         <>
-          {pagedThreads.items.map((t, idx) => {
+          {threads.map((t, idx) => {
             const isCurrent = t.id === activeThreadId;
             return (
-              <StaggerItem key={t.id} family="copilotRow" index={idx} triggerKey={pagedThreads.page}>
+              <StaggerItem key={t.id} family="copilotRow" index={idx}>
                 <View
                   style={[
                     styles.chatRow,
@@ -621,15 +621,6 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
               </StaggerItem>
             );
           })}
-          <PaginationBar
-            page={pagedThreads.page}
-            totalPages={pagedThreads.totalPages}
-            totalItems={pagedThreads.totalItems}
-            startIndex={pagedThreads.startIndex}
-            endIndex={pagedThreads.endIndex}
-            itemLabel="chats"
-            onPageChange={pagedThreads.setPage}
-          />
         </>
       )}
 

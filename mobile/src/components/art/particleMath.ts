@@ -407,3 +407,441 @@ export function buildWeaveMesh(shape: number): Float32Array {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// V12 Copilot 13-Form + 15-Glyph Particle Engine (Exact port of copilot/app/particles.js)
+// Seed = 714, LCG (Math.imul(1664525, seed) + 1013904223) >>> 0
+// ---------------------------------------------------------------------------
+
+export const V12_PARTICLE_SEED = 714;
+
+export const V12_ART_NAMES = [
+  'robot',
+  'lotus',
+  'mobius',
+  'shell',
+  'saturn',
+  'waves',
+  'bloom',
+  'helix',
+  'torus',
+  'prism',
+  'butterfly',
+  'lantern',
+  'trefoil',
+] as const;
+
+export type V12ArtName = (typeof V12_ART_NAMES)[number];
+
+export const V12_WORK_GLYPHS = [
+  'robot',
+  'read',
+  'draft',
+  'verify',
+  'search',
+  'analyse',
+  'learn',
+  'writing',
+  'people',
+  'saving',
+  'help',
+  'scan',
+  'time',
+  'plan',
+  'school',
+] as const;
+
+export type V12WorkGlyph = (typeof V12_WORK_GLYPHS)[number];
+export type V12ParticleKey = V12ArtName | V12WorkGlyph;
+
+const LEGACY_SHAPE_MAP: Record<string, V12ParticleKey> = {
+  knot: 'trefoil',
+  atom: 'saturn',
+  book: 'read',
+  chart: 'analyse',
+  page: 'draft',
+  tick: 'verify',
+  lens: 'search',
+  check: 'verify',
+  document: 'draft',
+  pen: 'writing',
+  server: 'saving',
+  question: 'help',
+  clock: 'time',
+  controls: 'plan',
+  layers: 'learn',
+};
+
+export function normalizeV12ParticleKey(raw?: string | null): V12ParticleKey {
+  'worklet';
+  const k = String(raw || '').trim().toLowerCase();
+  if ((V12_ART_NAMES as readonly string[]).includes(k)) return k as V12ArtName;
+  if ((V12_WORK_GLYPHS as readonly string[]).includes(k)) return k as V12WorkGlyph;
+  if (LEGACY_SHAPE_MAP[k]) return LEGACY_SHAPE_MAP[k];
+  return 'robot';
+}
+
+export function createShuffledV12Bag(exclude: V12ArtName, seed = 714): V12ArtName[] {
+  'worklet';
+  const arr: V12ArtName[] = [];
+  for (let i = 0; i < V12_ART_NAMES.length; i++) {
+    if (V12_ART_NAMES[i] !== exclude) arr.push(V12_ART_NAMES[i]);
+  }
+  let s = seed >>> 0;
+  for (let i = arr.length - 1; i > 0; i--) {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+/**
+ * Pure worklet-safe 24x24 SVG stroke sampler for the 15 V12 glyph keys.
+ * Samples exact stroke geometry from copilot/index.html SVG symbols into
+ * flat [x0, y0, x1, y1, ...] micro-segments so both Web Canvas and Native Skia
+ * render identical crisp glyph point clouds with zero DOM dependency.
+ */
+function buildGlyphStrokeSegments(key: V12WorkGlyph): Float32Array {
+  'worklet';
+  const segs: number[] = [];
+  const line = (x0: number, y0: number, x1: number, y1: number) => {
+    segs.push(x0, y0, x1, y1);
+  };
+  const quad = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, steps = 8) => {
+    let px = x0;
+    let py = y0;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      const nx = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+      const ny = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+      segs.push(px, py, nx, ny);
+      px = nx;
+      py = ny;
+    }
+  };
+  const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: number, steps = 20) => {
+    let px = cx + Math.cos(a0) * rx;
+    let py = cy + Math.sin(a0) * ry;
+    for (let i = 1; i <= steps; i++) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      const nx = cx + Math.cos(a) * rx;
+      const ny = cy + Math.sin(a) * ry;
+      segs.push(px, py, nx, ny);
+      px = nx;
+      py = ny;
+    }
+  };
+  const roundRect = (x: number, y: number, w: number, h: number, r: number) => {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    line(x + rr, y, x + w - rr, y);
+    quad(x + w - rr, y, x + w, y, x + w, y + rr, 5);
+    line(x + w, y + rr, x + w, y + h - rr);
+    quad(x + w, y + h - rr, x + w, y + h, x + w - rr, y + h, 5);
+    line(x + w - rr, y + h, x + rr, y + h);
+    quad(x + rr, y + h, x, y + h, x, y + h - rr, 5);
+    line(x, y + h - rr, x, y + rr);
+    quad(x, y + rr, x, y, x + rr, y, 5);
+  };
+
+  if (key === 'robot') {
+    // #i-robot: M6 6h12q3 0 3 3v8q0 3-3 3H6q-3 0-3-3V9q0-3 3-3M12 6V2M10 2h4M8 11v2M16 11v2M9 16q3 2 6 0M1 11v4M23 11v4
+    roundRect(3, 6, 18, 14, 3);
+    line(12, 6, 12, 2);
+    line(10, 2, 14, 2);
+    // Eyes (slightly weighted for immediate recognition)
+    line(8, 10.6, 8, 13.4);
+    line(8.2, 10.6, 8.2, 13.4);
+    line(16, 10.6, 16, 13.4);
+    line(15.8, 10.6, 15.8, 13.4);
+    // Smile
+    quad(9, 16, 12, 18, 15, 16, 8);
+    // Ears
+    line(1, 11, 1, 15);
+    line(23, 11, 23, 15);
+  } else if (key === 'read') {
+    // #i-pages open book
+    quad(12, 7, 7, 3, 2, 5, 8);
+    line(2, 5, 2, 19);
+    quad(2, 19, 7, 17, 12, 20, 8);
+    quad(12, 20, 17, 17, 22, 19, 8);
+    line(22, 19, 22, 5);
+    quad(22, 5, 17, 3, 12, 7, 8);
+    line(12, 7, 12, 20);
+    line(5, 9, 9, 10);
+    line(15, 10, 19, 9);
+    line(5, 13, 9, 14);
+    line(15, 14, 19, 13);
+  } else if (key === 'draft') {
+    // #i-doc
+    line(6, 3, 14, 3);
+    line(14, 3, 19, 8);
+    line(19, 8, 19, 20);
+    line(19, 20, 6, 20);
+    line(6, 20, 6, 3);
+    line(14, 3, 14, 8);
+    line(14, 8, 19, 8);
+    line(8.5, 13, 15.5, 13);
+    line(8.5, 17, 13.5, 17);
+  } else if (key === 'verify') {
+    // #i-check-circle
+    arc(12, 12, 8.5, 8.5, 0, TAU, 28);
+    line(8.5, 12.2, 10.9, 14.6);
+    line(10.9, 14.6, 15.5, 9.8);
+  } else if (key === 'search') {
+    // #i-search
+    arc(11, 11, 6.5, 6.5, 0, TAU, 24);
+    line(16, 16, 20.5, 20.5);
+  } else if (key === 'analyse') {
+    // #i-chart
+    line(4, 19, 20, 19);
+    line(7, 16, 7, 9);
+    line(12, 16, 12, 5);
+    line(17, 16, 17, 12);
+  } else if (key === 'learn') {
+    // #i-layers
+    line(12, 3, 21, 8);
+    line(21, 8, 12, 13);
+    line(12, 13, 3, 8);
+    line(3, 8, 12, 3);
+    line(3, 13, 12, 18);
+    line(12, 18, 21, 13);
+  } else if (key === 'writing') {
+    // #i-edit
+    line(12, 20, 21, 20);
+    line(16.5, 3.5, 19.5, 6.5);
+    line(19.5, 6.5, 7, 19);
+    line(7, 19, 3, 20);
+    line(3, 20, 4, 16);
+    line(4, 16, 16.5, 3.5);
+  } else if (key === 'people') {
+    // #i-users
+    arc(9, 8, 3.5, 3.5, 0, TAU, 16);
+    quad(2.5, 20, 9, 11.5, 15.5, 20, 10);
+    arc(16, 8, 3.3, 3.3, -1.2, 1.2, 10);
+    quad(18, 14.8, 20.8, 16.2, 21.5, 20, 6);
+  } else if (key === 'saving') {
+    // #i-server
+    roundRect(3.5, 4, 17, 7, 1.5);
+    roundRect(3.5, 13, 17, 7, 1.5);
+    arc(7.5, 7.5, 0.9, 0.9, 0, TAU, 6);
+    arc(7.5, 16.5, 0.9, 0.9, 0, TAU, 6);
+  } else if (key === 'help') {
+    // #i-help
+    arc(12, 12, 8.5, 8.5, 0, TAU, 26);
+    arc(12, 9.6, 2.4, 2.2, Math.PI, TAU + 0.5, 12);
+    line(13.6, 11.1, 12, 13.8);
+    arc(12, 17, 0.8, 0.8, 0, TAU, 6);
+  } else if (key === 'scan') {
+    // #i-scan
+    line(3, 8, 3, 4);
+    line(3, 4, 8, 4);
+    line(16, 4, 21, 4);
+    line(21, 4, 21, 8);
+    line(3, 16, 3, 20);
+    line(3, 20, 8, 20);
+    line(16, 20, 21, 20);
+    line(21, 20, 21, 16);
+    line(2, 12, 22, 12);
+  } else if (key === 'time') {
+    // #i-clock
+    arc(12, 12, 8.5, 8.5, 0, TAU, 26);
+    line(12, 7.5, 12, 12);
+    line(12, 12, 15, 14);
+  } else if (key === 'plan') {
+    // #i-sliders
+    line(4, 7, 14, 7);
+    line(18, 7, 20, 7);
+    arc(16, 7, 2, 2, 0, TAU, 12);
+    line(4, 17, 8, 17);
+    line(12, 17, 20, 17);
+    arc(10, 17, 2, 2, 0, TAU, 12);
+  } else {
+    // school -> #i-grad
+    line(2.5, 9.5, 12, 5);
+    line(12, 5, 21.5, 9.5);
+    line(21.5, 9.5, 12, 14);
+    line(12, 14, 2.5, 9.5);
+    line(6.5, 11.6, 6.5, 16);
+    quad(6.5, 16, 12, 20.5, 17.5, 16, 10);
+    line(17.5, 16, 17.5, 11.6);
+    line(21.5, 9.5, 21.5, 14.5);
+  }
+
+  return new Float32Array(segs);
+}
+
+/**
+ * Exact V12 point-field builder matching copilot/app/particles.js (`seed = 714`).
+ * Returns a packed Float32Array of length `count * 6`: [x, y, z, q, r, s] per particle.
+ */
+export function buildV12PointField(rawKey: string, count: number): Float32Array {
+  'worklet';
+  const key = normalizeV12ParticleKey(rawKey);
+  const out = new Float32Array(count * 6);
+  let seed = V12_PARTICLE_SEED;
+  const rand = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const isGlyph =
+    key === 'robot' ||
+    key === 'read' ||
+    key === 'draft' ||
+    key === 'verify' ||
+    key === 'search' ||
+    key === 'analyse' ||
+    key === 'learn' ||
+    key === 'writing' ||
+    key === 'people' ||
+    key === 'saving' ||
+    key === 'help' ||
+    key === 'scan' ||
+    key === 'time' ||
+    key === 'plan' ||
+    key === 'school';
+
+  let segs: Float32Array | null = null;
+  let cumLen: Float32Array | null = null;
+  let totalLen = 0;
+
+  if (isGlyph) {
+    segs = buildGlyphStrokeSegments(key as V12WorkGlyph);
+    const numSegs = segs.length >> 2;
+    cumLen = new Float32Array(numSegs);
+    for (let i = 0; i < numSegs; i++) {
+      const idx = i * 4;
+      const dx = segs[idx + 2] - segs[idx];
+      const dy = segs[idx + 3] - segs[idx + 1];
+      totalLen += Math.sqrt(dx * dx + dy * dy);
+      cumLen[i] = totalLen;
+    }
+  }
+
+  const invRows = 1 / Math.max(1, count / 100);
+
+  for (let j = 0; j < count; j++) {
+    const u = ((j % 100) / 100) * TAU;
+    const v = Math.floor(j / 100) * invRows * TAU;
+    const w = v / TAU - 0.5;
+    const q = rand();
+    const r = rand();
+    const s = rand();
+
+    let x = 0;
+    let y = 0;
+    let z = 0;
+
+    if (key === 'trefoil') {
+      const b = 0.61 + 0.225 * Math.cos(3 * u) + 0.145 * Math.cos(v);
+      x = b * Math.cos(2 * u);
+      y = b * Math.sin(2 * u);
+      z = 0.42 * Math.sin(3 * u) + 0.215 * Math.sin(v);
+    } else if (key === 'lotus') {
+      const b = 0.7 + 0.21 * Math.sin(v) * Math.sin(5 * u);
+      x = b * Math.cos(u);
+      y = b * Math.sin(u) * 0.88;
+      z = 0.49 * Math.cos(5 * u + v) + 0.13 * Math.sin(v);
+    } else if (key === 'mobius') {
+      const b = 0.68 + w * 0.64 * Math.cos(1.5 * u);
+      x = b * Math.cos(u);
+      y = b * Math.sin(u);
+      z = 0.28 * Math.sin(3 * u) + w * 0.85 * Math.sin(1.5 * u);
+    } else if (key === 'shell') {
+      const b = 0.71 + 0.191 * Math.cos(7 * u + v) + 0.078 * Math.cos(4 * v);
+      x = b * Math.cos(u);
+      y = b * Math.sin(u);
+      z = 0.52 * Math.sin(v) + 0.22 * Math.cos(7 * u);
+    } else if (key === 'saturn') {
+      if (j % 4) {
+        const rad = Math.sqrt(Math.max(0, 1 - 4 * w * w));
+        x = 0.69 * rad * Math.cos(u);
+        y = 0.69 * w * 2;
+        z = 0.69 * rad * Math.sin(u);
+      } else {
+        x = (1 + w * 0.25) * Math.cos(u + v);
+        y = 0.32 * Math.sin(u + v);
+        z = 0.7 * Math.sin(u + v);
+      }
+    } else if (key === 'waves') {
+      x = 0.99 * Math.cos(u);
+      y = 0.5 * Math.sin(2 * u + v * 0.65) + 0.26 * w;
+      z = 0.48 * Math.sin(u) + w * 0.64;
+    } else if (key === 'bloom') {
+      const b = 0.62 + 0.32 * Math.cos(4 * u + v);
+      x = b * Math.cos(u);
+      y = b * Math.sin(u);
+      z = 0.36 * Math.sin(4 * u + v) + 0.22 * Math.sin(v * 2);
+    } else if (key === 'helix') {
+      const parity = (j % 2) * Math.PI;
+      x = 0.89 * (u / Math.PI - 1);
+      y = (0.44 + 0.16 * Math.cos(v)) * Math.sin(u * 2 + parity) + 0.15 * Math.sin(v);
+      z = 0.48 * Math.cos(u * 2 + parity);
+    } else if (key === 'torus') {
+      const rr = 0.61 + 0.31 * Math.cos(v);
+      x = rr * Math.cos(u);
+      y = rr * Math.sin(u);
+      z = 0.33 * Math.sin(v) + 0.25 * Math.sin(3 * u);
+    } else if (key === 'prism') {
+      const b = 0.64 + 0.17 * Math.cos(3 * u + v);
+      x = b * Math.cos(u);
+      y = w * 1.35;
+      z = b * Math.sin(u);
+    } else if (key === 'butterfly') {
+      x = 0.94 * Math.sin(u) * (0.86 + 0.15 * Math.cos(v));
+      y = 0.62 * Math.sin(2 * u) * Math.cos(v) + 0.18 * Math.sin(3 * u);
+      z = 0.51 * Math.sin(v) * Math.cos(u);
+    } else if (key === 'lantern') {
+      x = 0.62 * Math.cos(u) * (0.83 + 0.24 * Math.cos(v * 2));
+      y = 0.88 * Math.sin(v);
+      z = 0.65 * Math.sin(u) * Math.cos(v);
+    } else if (segs && cumLen && totalLen > 0) {
+      // Uniform arc-length sampling along stroke segments with 1.8px stroke thickness
+      const targetDist = q * totalLen;
+      let lo = 0;
+      let hi = cumLen.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cumLen[mid] < targetDist) lo = mid + 1;
+        else hi = mid;
+      }
+      const prevLen = lo > 0 ? cumLen[lo - 1] : 0;
+      const segLen = Math.max(0.0001, cumLen[lo] - prevLen);
+      const frac = (targetDist - prevLen) / segLen;
+      const sidx = lo * 4;
+      const x0 = segs[sidx];
+      const y0 = segs[sidx + 1];
+      const dx = segs[sidx + 2] - x0;
+      const dy = segs[sidx + 3] - y0;
+      const invL = 1 / Math.max(0.0001, Math.sqrt(dx * dx + dy * dy));
+      const nx = -dy * invL;
+      const ny = dx * invL;
+      // Stroke thickness jitter (+/- 0.85 viewBox units matching lineWidth=1.8 in particles.js)
+      const jitter = (r - 0.5) * 1.65;
+      const px = x0 + dx * frac + nx * jitter;
+      const py = y0 + dy * frac + ny * jitter;
+      // Exact scale(5,5) translate(2,2) in 140x140 -> (coord*5 + 10 - 70)/62 = (coord - 12)/12.4
+      x = (px - 12) / 12.4;
+      y = (py - 12) / 12.4;
+      z = 0.18 * s;
+    } else {
+      x = 0.8 * Math.cos(TAU * q);
+      y = 0.8 * Math.sin(TAU * q);
+      z = 0.4;
+    }
+
+    const o = j * 6;
+    out[o] = x;
+    out[o + 1] = y;
+    out[o + 2] = z;
+    out[o + 3] = q;
+    out[o + 4] = r;
+    out[o + 5] = s;
+  }
+
+  return out;
+}

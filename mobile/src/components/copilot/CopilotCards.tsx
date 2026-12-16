@@ -29,6 +29,7 @@ import {
   CopilotProposal,
   CopilotQuestionPatch,
   CopilotQuestionPatchOp,
+  CopilotV12Receipt,
   CopilotVisualBlock,
 } from '../../api/types';
 import { useTheme } from '../../theme/ThemeContext';
@@ -37,6 +38,130 @@ import { Icon, PrimaryButton, ProgressBar, SecondaryButton, Tag } from '../ui';
 import { CopilotParticles } from '../art/CopilotParticles';
 import { InlineMathText } from '../exam/InlineMathText';
 import { EASE_CSS, RiseView } from '../../motion/v11Motion';
+
+/**
+ * V12 Verified Operation Receipt Banner:
+ * Truthfully distinguishes succeeded, pending_approval, partial, failed, denied, conflict, unknown.
+ * Never shows handover for pending_approval; exposes Check status for unknown operations.
+ */
+export const ReceiptBannerView: React.FC<{
+  receipt: CopilotV12Receipt;
+  busy?: boolean;
+  onOpenHandover?: (receipt: CopilotV12Receipt) => void;
+  onReconcile?: (operationId: string) => void;
+  onUndo?: () => void;
+}> = ({ receipt, busy, onOpenHandover, onReconcile, onUndo }) => {
+  const { colors } = useTheme();
+  const isPending = receipt.status === 'pending_approval';
+  const isPartial = receipt.status === 'partial';
+  const isUnknown = receipt.status === 'unknown';
+  const isConflict = receipt.status === 'conflict';
+  const isError = receipt.status === 'failed' || receipt.status === 'denied';
+  const statusLabel =
+    receipt.status === 'succeeded'
+      ? 'Completed'
+      : isPending
+      ? 'Waiting for approval'
+      : isPartial
+      ? 'Partially completed'
+      : isConflict
+      ? 'Conflict'
+      : isUnknown
+      ? 'Status unverified'
+      : receipt.status === 'denied'
+      ? 'Not permitted'
+      : 'Could not complete';
+  const iconName =
+    receipt.status === 'succeeded'
+      ? 'check-circle'
+      : isPending
+      ? 'clock'
+      : isPartial || isConflict || isUnknown
+      ? 'alert'
+      : 'x-circle';
+
+  return (
+    <View
+      style={[
+        styles.receiptBox,
+        {
+          backgroundColor: colors.wash,
+          borderColor: isConflict || isError ? colors.ink : colors.rule,
+        },
+      ]}
+    >
+      <View style={styles.receiptHead}>
+        <View style={styles.badgeRow}>
+          <Icon name={iconName} size={15} color={colors.ink} />
+          <Text style={[styles.receiptStatus, { color: colors.ink }]}>{statusLabel}</Text>
+        </View>
+        {receipt.operation_id ? (
+          <Text style={[styles.receiptOpId, { color: colors.muted }]}>
+            #{receipt.operation_id.slice(0, 8)}
+          </Text>
+        ) : null}
+      </View>
+
+      <Text style={[styles.receiptSummary, { color: colors.ink }]}>{receipt.public_summary}</Text>
+
+      {receipt.counts && (receipt.counts.requested > 1 || receipt.counts.failed > 0 || receipt.counts.pending > 0) ? (
+        <View style={styles.receiptCountsRow}>
+          <Tag label={`Applied ${receipt.counts.applied}`} inverted={receipt.counts.applied > 0} />
+          {receipt.counts.pending > 0 ? <Tag label={`Pending ${receipt.counts.pending}`} /> : null}
+          {receipt.counts.failed > 0 ? <Tag label={`Failed ${receipt.counts.failed}`} /> : null}
+        </View>
+      ) : null}
+
+      {isPending ? (
+        <Text style={[styles.receiptSubNote, { color: colors.muted }]}>
+          Sign-in details stay inactive until a School Administrator approves this registration.
+        </Text>
+      ) : null}
+
+      <View style={styles.receiptActionsRow}>
+        {!isPending && receipt.handover_available && receipt.handover_id && onOpenHandover ? (
+          <Pressable
+            onPress={() => onOpenHandover(receipt)}
+            accessibilityRole="button"
+            accessibilityLabel="Open sign-in details handover"
+            style={[styles.receiptPrimaryPill, { backgroundColor: colors.ink }]}
+          >
+            <Icon name="key" size={14} color={colors.paper} />
+            <Text style={[styles.receiptPrimaryPillText, { color: colors.paper }]}>
+              {receipt.handover_policy === 'custom' ? 'Set initial password' : 'Sign-in details'}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {isUnknown && receipt.operation_id && onReconcile ? (
+          <Pressable
+            onPress={() => onReconcile(receipt.operation_id)}
+            disabled={busy}
+            accessibilityRole="button"
+            style={[styles.receiptPrimaryPill, { backgroundColor: colors.ink, opacity: busy ? 0.6 : 1 }]}
+          >
+            <Icon name="refresh" size={14} color={colors.paper} />
+            <Text style={[styles.receiptPrimaryPillText, { color: colors.paper }]}>
+              {busy ? 'Checking...' : 'Check status'}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {receipt.status === 'succeeded' && receipt.undo_available && onUndo ? (
+          <Pressable
+            onPress={onUndo}
+            disabled={busy}
+            accessibilityRole="button"
+            style={[styles.undoPill, { borderColor: colors.rule, backgroundColor: colors.paper }]}
+          >
+            <Icon name="undo" size={13} color={colors.ink} />
+            <Text style={[styles.undoText, { color: colors.ink }]}>Undo</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+};
 
 function escapeHtml(s: string): string {
   return String(s || '')
@@ -129,7 +254,7 @@ function buildPrintableHtml(card: CopilotPrintableCard, includeAnswers: boolean)
 }
 
 /* ============================================================================
- * 1. QuickFormCard (.quickForm / .closedForm - V11 v9.css lines 47-75)
+ * 1. QuickFormCard (.quickForm / .closedForm)
  * ==========================================================================*/
 export const QuickFormCard: React.FC<{
   card: CopilotInputCard;
@@ -137,7 +262,9 @@ export const QuickFormCard: React.FC<{
   onSubmit: (values: Record<string, unknown>) => Promise<void>;
   onCancel: () => void;
   onUndo?: () => Promise<void>;
-}> = ({ card, busy, onSubmit, onCancel, onUndo }) => {
+  onOpenHandover?: (receipt: CopilotV12Receipt) => void;
+  onReconcile?: (operationId: string) => void;
+}> = ({ card, busy, onSubmit, onCancel, onUndo, onOpenHandover, onReconcile }) => {
   const { colors } = useTheme();
   const [values, setValues] = useState<Record<string, string | string[] | boolean>>(() => {
     const init: Record<string, string | string[] | boolean> = {};
@@ -168,6 +295,17 @@ export const QuickFormCard: React.FC<{
   const [selectField, setSelectField] = useState<string | null>(null);
 
   if (card.state === 'applied' || card.state === 'undone' || card.state === 'cancelled') {
+    if (card.state === 'applied' && card.receipt) {
+      return (
+        <ReceiptBannerView
+          receipt={card.receipt}
+          busy={busy}
+          onOpenHandover={onOpenHandover}
+          onReconcile={onReconcile}
+          onUndo={card.undo_payload && onUndo ? () => { void onUndo(); } : undefined}
+        />
+      );
+    }
     return (
       <View style={[styles.closedCard, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
         <Icon
@@ -521,7 +659,9 @@ export const ProposedActionCard: React.FC<{
   onDiscard: () => void;
   onUndo?: () => void;
   onOpenRoute?: (href: string) => void;
-}> = ({ proposal, busy, onApprove, onDiscard, onUndo, onOpenRoute }) => {
+  onOpenHandover?: (receipt: CopilotV12Receipt) => void;
+  onReconcile?: (operationId: string) => void;
+}> = ({ proposal, busy, onApprove, onDiscard, onUndo, onOpenRoute, onOpenHandover, onReconcile }) => {
   const { colors } = useTheme();
   const isApplied = proposal.state === 'applied' || proposal.executed;
   const isClosed = proposal.state === 'undone' || proposal.state === 'cancelled';
@@ -538,11 +678,23 @@ export const ProposedActionCard: React.FC<{
     );
   }
 
+  if (proposal.receipt && (isApplied || proposal.receipt.status !== 'succeeded')) {
+    return (
+      <ReceiptBannerView
+        receipt={proposal.receipt}
+        busy={busy}
+        onOpenHandover={onOpenHandover}
+        onReconcile={onReconcile}
+        onUndo={proposal.undo_payload && onUndo ? onUndo : undefined}
+      />
+    );
+  }
+
   return (
     <View style={[styles.cardShell, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
       <View style={styles.cardTopRow}>
         <View style={styles.badgeRow}>
-          <Icon name={proposal.destructive ? 'alert-triangle' : 'layers'} size={15} color={colors.muted} />
+          <Icon name={proposal.destructive ? 'alert' : 'layers'} size={15} color={colors.muted} />
           <Text style={[styles.cardKind, { color: colors.muted }]}>
             {proposal.destructive ? 'Needs confirmation' : 'Proposed action'}
           </Text>
@@ -681,7 +833,7 @@ export const PlanCardView: React.FC<{
       {busy ? (
         <>
           <View style={styles.planWorkRow}>
-            <CopilotParticles small shape="book" width={46} height={46} paused={!isFocused} />
+            <CopilotParticles small shape="plan" width={46} height={46} paused={!isFocused} />
             <RiseView y={6} duration={350} curve="js">
               <Text style={[styles.planWorkLabel, { color: colors.ink }]}>Running plan steps...</Text>
             </RiseView>
@@ -712,8 +864,15 @@ export const PlanCardView: React.FC<{
 };
 
 /* ============================================================================
- * 4. QuestionPatchCard (Regular + Common Entrance Question Picker + Edit)
+ * 4. QuestionPatchCard (Regular + Common Entrance Question Picker + OCR Review)
  * ==========================================================================*/
+function isQuestionFlagged(op: CopilotQuestionPatchOp): boolean {
+  const ans = String(op.answer || '').trim().toUpperCase();
+  const validAns = ans === 'A' || ans === 'B' || ans === 'C' || ans === 'D';
+  const missingCore = !String(op.question || '').trim() || !String(op.option1 || '').trim() || !String(op.option2 || '').trim();
+  return Boolean(op.flagged || !validAns || missingCore || op.verification?.ok === false);
+}
+
 export const QuestionPatchCard: React.FC<{
   patch: CopilotQuestionPatch;
   profile: CopilotActorProfile | null;
@@ -722,7 +881,9 @@ export const QuestionPatchCard: React.FC<{
   onApply: (params: Record<string, unknown>, actionType: string) => Promise<void>;
   onDiscard: () => void;
   onUndo?: () => Promise<void>;
-}> = ({ patch, profile, roleScope, busy, onApply, onDiscard, onUndo }) => {
+  onOpenHandover?: (receipt: CopilotV12Receipt) => void;
+  onReconcile?: (operationId: string) => void;
+}> = ({ patch, profile, roleScope, busy, onApply, onDiscard, onUndo, onOpenHandover, onReconcile }) => {
   const { colors } = useTheme();
   const isCe = patch.target_exam_kind === 'ce_exam' || roleScope === 'admin';
   const examChoices = useMemo(
@@ -731,7 +892,7 @@ export const QuestionPatchCard: React.FC<{
   );
 
   const [ops, setOps] = useState<CopilotQuestionPatchOp[]>(patch.ops);
-  const [selected, setSelected] = useState<boolean[]>(() => patch.ops.map(() => true));
+  const [selected, setSelected] = useState<boolean[]>(() => patch.ops.map((q) => !q.excluded));
   const [targetExamId, setTargetExamId] = useState<string>(() => {
     if (patch.target_exam_id) return String(patch.target_exam_id);
     if (patch.default_target === '__new__') return '__new__';
@@ -785,6 +946,18 @@ export const QuestionPatchCard: React.FC<{
     transform: [{ scale: 0.96 + closedEnter.value * 0.04 }],
   }));
 
+  if (patch.receipt && (patch.state === 'applied' || patch.receipt.status !== 'succeeded')) {
+    return (
+      <ReceiptBannerView
+        receipt={patch.receipt}
+        busy={busy}
+        onOpenHandover={onOpenHandover}
+        onReconcile={onReconcile}
+        onUndo={patch.undo_payload && onUndo ? () => void onUndo() : undefined}
+      />
+    );
+  }
+
   if (patch.state === 'applied' || patch.state === 'undone' || patch.state === 'cancelled') {
     return (
       <Animated.View
@@ -809,7 +982,7 @@ export const QuestionPatchCard: React.FC<{
         </Text>
         {patch.state === 'applied' && patch.undo_payload && onUndo ? (
           <Pressable
-            onPress={onUndo}
+            onPress={() => void onUndo()}
             style={[styles.undoPill, { borderColor: colors.rule, backgroundColor: colors.paper }]}
           >
             <Icon name="undo" size={13} color={colors.ink} />
@@ -821,6 +994,12 @@ export const QuestionPatchCard: React.FC<{
   }
 
   const selectedOps = ops.filter((_, i) => selected[i]);
+  const unresolvedFlaggedIndices = ops
+    .map((q, idx) => ({ q, idx }))
+    .filter(({ q, idx }) => selected[idx] && isQuestionFlagged(q))
+    .map(({ idx }) => idx);
+  const blockedByFlags = unresolvedFlaggedIndices.length > 0;
+
   const selectedExam = examChoices.find((e) => String(e.id) === targetExamId);
   const targetLabel =
     targetExamId === '__new__'
@@ -828,7 +1007,7 @@ export const QuestionPatchCard: React.FC<{
       : selectedExam?.name || patch.exam_name || 'Select target paper';
 
   const handleApplyPress = async () => {
-    if (!selectedOps.length) return;
+    if (!selectedOps.length || blockedByFlags) return;
     const actionType = isCe ? 'insert_ce_questions' : 'insert_questions_to_exam';
     const cleanQuestions = selectedOps.map((q) => ({
       section: q.section || patch.section_name || 'Section A',
@@ -837,10 +1016,11 @@ export const QuestionPatchCard: React.FC<{
       option2: q.option2,
       option3: q.option3,
       option4: q.option4,
-      answer: q.answer || 'A',
+      answer: q.answer.toUpperCase(),
       difficulty: q.difficulty || 'medium',
       explanation: q.explanation || '',
       mandatory: Boolean(q.mandatory),
+      ...(q.source_page !== undefined ? { source_page: q.source_page } : {}),
     }));
     const params: Record<string, unknown> = {
       target_exam_kind: isCe ? 'ce_exam' : 'exam',
@@ -897,6 +1077,23 @@ export const QuestionPatchCard: React.FC<{
 
       {patch.summary ? (
         <Text style={[styles.cardSub, { color: colors.muted, marginTop: 6 }]}>{patch.summary}</Text>
+      ) : null}
+
+      {blockedByFlags ? (
+        <Pressable
+          onPress={() => setEditingIdx(unresolvedFlaggedIndices[0])}
+          style={[
+            styles.closedCard,
+            { backgroundColor: colors.wash, borderColor: colors.ink, marginTop: 8 },
+          ]}
+        >
+          <Icon name="alert" size={15} color={colors.ink} />
+          <Text style={[styles.closedText, { color: colors.ink, flex: 1 }]}>
+            {unresolvedFlaggedIndices.length} selected question
+            {unresolvedFlaggedIndices.length === 1 ? '' : 's'} need review before import. Tap to check Q
+            {unresolvedFlaggedIndices[0] + 1}.
+          </Text>
+        </Pressable>
       ) : null}
 
       {/* Target exam picker */}
@@ -963,14 +1160,16 @@ export const QuestionPatchCard: React.FC<{
       <View style={styles.qList}>
         {ops.slice(0, 12).map((op, idx) => {
           const isChecked = selected[idx];
+          const needsCheck = isQuestionFlagged(op);
           return (
             <RiseView key={idx} y={8} delay={Math.min(idx, 6) * 35} duration={220} curve="css">
               <View
                 style={[
                   styles.qItem,
                   {
-                    borderColor: isChecked ? colors.ink : colors.rule,
+                    borderColor: needsCheck && isChecked ? colors.ink : isChecked ? colors.ink : colors.rule,
                     backgroundColor: isChecked ? colors.paper : colors.wash,
+                    opacity: isChecked ? 1 : 0.68,
                   },
                 ]}
               >
@@ -979,6 +1178,8 @@ export const QuestionPatchCard: React.FC<{
                     onPress={() =>
                       setSelected((prev) => prev.map((v, i) => (i === idx ? !v : v)))
                     }
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isChecked }}
                     style={({ pressed }) => [
                       styles.checkBox,
                       {
@@ -991,45 +1192,59 @@ export const QuestionPatchCard: React.FC<{
                     {isChecked ? <Icon name="check" size={12} color={colors.paper} /> : null}
                   </Pressable>
                   <Text style={[styles.qMeta, { color: colors.muted, flex: 1 }]}>
-                    Q{idx + 1} · Answer {op.answer}
+                    Q{idx + 1} · {op.answer ? `Answer ${op.answer.toUpperCase()}` : 'Answer missing'}
+                    {op.source_page !== undefined ? ` · Page ${op.source_page}` : ''}
                     {op.difficulty ? ` · ${op.difficulty}` : ''}
                   </Text>
-                  <Pressable onPress={() => setEditingIdx(idx)} hitSlop={8}>
-                    <Icon name="edit" size={14} color={colors.muted} />
+                  {needsCheck ? <Tag label="Needs check" inverted={isChecked} /> : null}
+                  <Pressable
+                    onPress={() => setEditingIdx(idx)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Review question ${idx + 1}`}
+                    hitSlop={8}
+                  >
+                    <Icon name="edit" size={14} color={colors.ink} />
                   </Pressable>
                 </View>
-                <InlineMathText
-                  text={op.question}
-                  style={[styles.qStem, { color: colors.ink }]}
-                />
-                <View style={styles.qOpts}>
-                  {(['A', 'B', 'C', 'D'] as const).map((letter, oi) => {
-                    const val = [op.option1, op.option2, op.option3, op.option4][oi];
-                    if (!val) return null;
-                    const isAns = op.answer.toUpperCase() === letter;
-                    return (
-                      <View key={letter} style={styles.qOptRow}>
-                        <Text
-                          style={[
-                            styles.qOptLetter,
-                            { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.bold : fonts.monoRegular },
-                          ]}
-                        >
-                          {letter}.
-                        </Text>
-                        <View style={{ flex: 1 }}>
-                          <InlineMathText
-                            text={val}
+                {needsCheck && (op.flag_reason || op.verification?.note) ? (
+                  <Text style={[styles.tinyLabel, { color: colors.ink, marginBottom: 4 }]}>
+                    {op.flag_reason || op.verification?.note}
+                  </Text>
+                ) : null}
+                <Pressable onPress={() => setEditingIdx(idx)}>
+                  <InlineMathText
+                    text={op.question}
+                    style={[styles.qStem, { color: colors.ink }]}
+                  />
+                  <View style={styles.qOpts}>
+                    {(['A', 'B', 'C', 'D'] as const).map((letter, oi) => {
+                      const val = [op.option1, op.option2, op.option3, op.option4][oi];
+                      if (!val) return null;
+                      const isAns = String(op.answer || '').toUpperCase() === letter;
+                      return (
+                        <View key={letter} style={styles.qOptRow}>
+                          <Text
                             style={[
-                              styles.qOptText,
-                              { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.semibold : fonts.medium },
+                              styles.qOptLetter,
+                              { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.bold : fonts.monoRegular },
                             ]}
-                          />
+                          >
+                            {letter}.
+                          </Text>
+                          <View style={{ flex: 1 }}>
+                            <InlineMathText
+                              text={val}
+                              style={[
+                                styles.qOptText,
+                                { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.semibold : fonts.medium },
+                              ]}
+                            />
+                          </View>
                         </View>
-                      </View>
-                    );
-                  })}
-                </View>
+                      );
+                    })}
+                  </View>
+                </Pressable>
               </View>
             </RiseView>
           );
@@ -1044,12 +1259,24 @@ export const QuestionPatchCard: React.FC<{
       <View style={styles.actionsRow}>
         <SecondaryButton title="Discard" compact onPress={onDiscard} style={{ flex: 0.4 }} />
         <PrimaryButton
-          title={busy ? 'Adding...' : `Add ${selectedOps.length} question${selectedOps.length === 1 ? '' : 's'}`}
-          icon="plus"
+          title={
+            busy
+              ? 'Adding...'
+              : blockedByFlags
+              ? `Review ${unresolvedFlaggedIndices.length} flagged`
+              : `Add ${selectedOps.length} question${selectedOps.length === 1 ? '' : 's'}`
+          }
+          icon={blockedByFlags ? 'alert' : 'plus'}
           variant="compact"
           loading={busy}
           disabled={selectedOps.length === 0}
-          onPress={handleApplyPress}
+          onPress={() => {
+            if (blockedByFlags) {
+              setEditingIdx(unresolvedFlaggedIndices[0]);
+              return;
+            }
+            void handleApplyPress();
+          }}
           style={{ flex: 1 }}
         />
       </View>
@@ -1108,7 +1335,7 @@ export const QuestionPatchCard: React.FC<{
         </Pressable>
       </Modal>
 
-      {/* Quick inline edit modal for a drafted question */}
+      {/* Per-question OCR & draft inspection modal */}
       <Modal
         visible={editingIdx !== null && Boolean(editingOp)}
         transparent
@@ -1121,11 +1348,59 @@ export const QuestionPatchCard: React.FC<{
             style={[styles.pickerSheet, { backgroundColor: colors.paper, borderColor: colors.rule }]}
           >
             {editingOp && editingIdx !== null ? (
-              <ScrollView style={{ maxHeight: 460 }}>
-                <Text style={[styles.formTitle, { color: colors.ink, marginBottom: 10 }]}>
-                  Edit question {editingIdx + 1}
-                </Text>
+              <ScrollView style={{ maxHeight: 500 }}>
+                <View style={[styles.cardTopRow, { marginBottom: 10 }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.formTitle, { color: colors.ink }]}>
+                      Review question {editingIdx + 1}
+                    </Text>
+                    {editingOp.source_page !== undefined ? (
+                      <Text style={[styles.tinyLabel, { color: colors.muted }]}>
+                        Extracted from page {editingOp.source_page}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Pressable
+                    onPress={() =>
+                      setSelected((prev) => prev.map((v, i) => (i === editingIdx ? !v : v)))
+                    }
+                    style={[
+                      styles.chipPick,
+                      {
+                        backgroundColor: selected[editingIdx] ? colors.ink : colors.wash,
+                        borderColor: selected[editingIdx] ? colors.ink : colors.rule,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipPickText,
+                        { color: selected[editingIdx] ? colors.paper : colors.ink },
+                      ]}
+                    >
+                      {selected[editingIdx] ? 'Included' : 'Excluded'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {isQuestionFlagged(editingOp) ? (
+                  <View
+                    style={[
+                      styles.closedCard,
+                      { backgroundColor: colors.wash, borderColor: colors.ink, marginBottom: 10 },
+                    ]}
+                  >
+                    <Icon name="alert" size={14} color={colors.ink} />
+                    <Text style={[styles.tinyLabel, { color: colors.ink, flex: 1 }]}>
+                      {editingOp.flag_reason ||
+                        editingOp.verification?.note ||
+                        'Confirm stem, options, and answer key before importing.'}
+                    </Text>
+                  </View>
+                ) : null}
+
                 <View style={{ gap: 8 }}>
+                  <Text style={[styles.fieldLabel, { color: colors.muted }]}>Question stem</Text>
                   <TextInput
                     multiline
                     value={editingOp.question}
@@ -1137,25 +1412,41 @@ export const QuestionPatchCard: React.FC<{
                     style={[styles.fieldInput, { minHeight: 72, color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
                   />
                   {(['option1', 'option2', 'option3', 'option4'] as const).map((key, oi) => (
-                    <TextInput
-                      key={key}
-                      value={editingOp[key] ?? ''}
-                      onChangeText={(txt) =>
-                        setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, [key]: txt } : it)))
-                      }
-                      placeholder={`Option ${['A', 'B', 'C', 'D'][oi]}`}
-                      placeholderTextColor={colors.placeholder}
-                      style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
-                    />
+                    <View key={key} style={{ gap: 4 }}>
+                      <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                        Option {['A', 'B', 'C', 'D'][oi]}
+                      </Text>
+                      <TextInput
+                        value={editingOp[key] ?? ''}
+                        onChangeText={(txt) =>
+                          setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, [key]: txt } : it)))
+                        }
+                        placeholder={`Option ${['A', 'B', 'C', 'D'][oi]}`}
+                        placeholderTextColor={colors.placeholder}
+                        style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
+                      />
+                    </View>
                   ))}
+                  <Text style={[styles.fieldLabel, { color: colors.muted, marginTop: 4 }]}>Correct answer</Text>
                   <View style={styles.chipPickRow}>
                     {(['A', 'B', 'C', 'D'] as const).map((ltr) => {
-                      const active = editingOp.answer.toUpperCase() === ltr;
+                      const active = String(editingOp.answer || '').toUpperCase() === ltr;
                       return (
                         <Pressable
                           key={ltr}
                           onPress={() =>
-                            setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, answer: ltr } : it)))
+                            setOps((prev) =>
+                              prev.map((it, i) =>
+                                i === editingIdx
+                                  ? {
+                                      ...it,
+                                      answer: ltr,
+                                      flagged: false,
+                                      verification: { ...it.verification, ok: true, status: 'verified' },
+                                    }
+                                  : it
+                              )
+                            )
                           }
                           style={[
                             styles.chipPick,
@@ -1172,7 +1463,37 @@ export const QuestionPatchCard: React.FC<{
                       );
                     })}
                   </View>
-                  <PrimaryButton title="Done" variant="compact" onPress={() => setEditingIdx(null)} />
+                  <View style={styles.actionsRow}>
+                    <SecondaryButton
+                      title={selected[editingIdx] ? 'Exclude' : 'Include'}
+                      compact
+                      onPress={() => {
+                        setSelected((prev) => prev.map((v, i) => (i === editingIdx ? !v : v)));
+                        setEditingIdx(null);
+                      }}
+                      style={{ flex: 0.45 }}
+                    />
+                    <PrimaryButton
+                      title="Save & mark checked"
+                      icon="check"
+                      variant="compact"
+                      onPress={() => {
+                        setOps((prev) =>
+                          prev.map((it, i) =>
+                            i === editingIdx
+                              ? {
+                                  ...it,
+                                  flagged: false,
+                                  verification: { ...it.verification, ok: true, status: 'verified' },
+                                }
+                              : it
+                          )
+                        );
+                        setEditingIdx(null);
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
                 </View>
               </ScrollView>
             ) : null}
@@ -1629,57 +1950,92 @@ const AnimatedFollowupItem: React.FC<{
   return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
 };
 
-/** Exact portal.cognitara.net follow-ups: Mode A ("To explore this further:" 2-col cards) & Mode B (prose question + right-aligned [↳ Yes] pill) */
+/**
+ * Exact V12.1 follow-ups (MOTION.md lines 25-27 & design.css lines 174-187):
+ * - Mode A ("To explore this further:" + 1-2 equal-width cards in one row, bottom-left bent ReturnArrowIcon)
+ * - Mode B (plain 14.5/22 closing question + right-aligned [↳ Yes] [↳ No] pill pair, both retiring together)
+ */
 export const FollowupControls: React.FC<{
   mode?: 'yes_no' | 'cards' | 'none';
   closingQuestion?: string;
   followups?: CopilotFollowupItem[];
   postFollowups?: CopilotFollowupItem[];
+  choiceResolved?: 'yes' | 'no' | null;
+  disabled?: boolean;
   onPickPrompt: (prompt: string) => void;
   onDismissYesNo: () => void;
-}> = ({ mode, closingQuestion, followups, postFollowups, onPickPrompt }) => {
+}> = ({
+  mode,
+  closingQuestion,
+  followups,
+  postFollowups,
+  choiceResolved = null,
+  disabled = false,
+  onPickPrompt,
+  onDismissYesNo,
+}) => {
   const { colors } = useTheme();
 
   const pills = postFollowups && postFollowups.length > 0 ? postFollowups : followups ?? [];
 
-  // Mode B (yes_no): clean prose closing question + right-aligned [↳ Yes] pill matching portal.cognitara.net
+  // Mode B (yes_no): plain 14.5/22 closing question + right-aligned [↳ Yes] [↳ No] pill pair
   if (mode === 'yes_no' && (closingQuestion || pills.length > 0)) {
     const first = pills[0];
     const yesPrompt = first?.prompt || closingQuestion || 'Yes, proceed';
     const rawLabel = (first?.label || 'Yes').trim();
     const yesLabel = rawLabel.length <= 18 ? rawLabel : 'Yes';
+    const retired = Boolean(choiceResolved) || disabled;
+
     return (
       <View style={styles.portalYesNoWrap}>
         {closingQuestion ? (
-          <AnimatedFollowupItem delay={20}>
+          <AnimatedFollowupItem delay={retired ? 0 : 20}>
             <Text style={[styles.portalClosingQ, { color: colors.ink }]}>{closingQuestion}</Text>
           </AnimatedFollowupItem>
         ) : null}
-        <AnimatedFollowupItem delay={95} style={{ alignSelf: 'flex-end' }}>
-          <Pressable
-            onPress={() => onPickPrompt(yesPrompt)}
-            accessibilityRole="button"
-            accessibilityLabel={yesLabel}
-            style={({ pressed }) => [
-              styles.portalYesPill,
-              {
-                backgroundColor: pressed ? colors.shade : colors.wash,
-                borderColor: pressed ? colors.ink : colors.rule,
-                transform: [{ scale: pressed ? 0.97 : 1 }],
-              },
-            ]}
-          >
-            <ReturnArrowIcon size={14} color={colors.muted} />
-            <Text style={[styles.portalYesPillText, { color: colors.ink }]}>{yesLabel}</Text>
-          </Pressable>
-        </AnimatedFollowupItem>
+        {!retired ? (
+          <AnimatedFollowupItem delay={95} style={styles.portalYesNoChoices}>
+            <Pressable
+              onPress={() => onPickPrompt(yesPrompt)}
+              accessibilityRole="button"
+              accessibilityLabel={yesLabel}
+              style={({ pressed }) => [
+                styles.portalYesPill,
+                {
+                  backgroundColor: pressed ? colors.shade : colors.wash,
+                  borderColor: pressed ? colors.ink : colors.rule,
+                  transform: [{ scale: pressed ? 0.975 : 1 }],
+                },
+              ]}
+            >
+              <ReturnArrowIcon size={14} color={colors.muted} />
+              <Text style={[styles.portalYesPillText, { color: colors.ink }]}>{yesLabel}</Text>
+            </Pressable>
+            <Pressable
+              onPress={onDismissYesNo}
+              accessibilityRole="button"
+              accessibilityLabel="No"
+              style={({ pressed }) => [
+                styles.portalYesPill,
+                {
+                  backgroundColor: pressed ? colors.shade : colors.wash,
+                  borderColor: pressed ? colors.ink : colors.rule,
+                  transform: [{ scale: pressed ? 0.975 : 1 }],
+                },
+              ]}
+            >
+              <ReturnArrowIcon size={14} color={colors.muted} />
+              <Text style={[styles.portalYesPillText, { color: colors.ink }]}>No</Text>
+            </Pressable>
+          </AnimatedFollowupItem>
+        ) : null}
       </View>
     );
   }
 
-  if (pills.length === 0 || mode === 'none') return null;
+  if (pills.length === 0 || mode === 'none' || disabled) return null;
 
-  // Mode A (cards): "To explore this further:" + 2-column side-by-side cards with bottom-left return arrow
+  // Mode A (cards): "To explore this further:" + 1-2 equal-width cards in one row
   const cards = pills.slice(0, 2);
   return (
     <View style={styles.portalExploreWrap}>
@@ -1707,7 +2063,7 @@ export const FollowupControls: React.FC<{
                 },
               ]}
             >
-              <Text numberOfLines={3} style={[styles.portalExploreCardText, { color: colors.ink }]}>
+              <Text style={[styles.portalExploreCardText, { color: colors.ink }]}>
                 {item.label}
               </Text>
               <View style={styles.portalExploreArrow}>
@@ -2127,8 +2483,14 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     lineHeight: 22,
   },
+  portalYesNoChoices: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   portalYesPill: {
-    alignSelf: 'flex-end',
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -2138,6 +2500,64 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   portalYesPillText: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    letterSpacing: -0.15,
+  },
+  receiptBox: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 15,
+    marginVertical: 6,
+    gap: 8,
+  },
+  receiptHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  receiptStatus: {
+    fontFamily: fonts.bold,
+    fontSize: 13.5,
+    letterSpacing: -0.2,
+  },
+  receiptOpId: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+  },
+  receiptSummary: {
+    fontFamily: fonts.medium,
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
+  receiptCountsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  receiptSubNote: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  receiptActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  receiptPrimaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 40,
+    borderRadius: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  receiptPrimaryPillText: {
     fontFamily: fonts.semibold,
     fontSize: 13,
   },

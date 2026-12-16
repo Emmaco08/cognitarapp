@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  SharedValue,
   useAnimatedStyle,
-  useFrameCallback,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -12,82 +10,10 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import { setNextNavIntent } from '../../motion/navigationIntent';
-import { EASE_CSS, useV11PressScale, V11_DURATIONS } from '../../motion/v11Motion';
+import { EASE_CSS, useV11PressScale } from '../../motion/v11Motion';
+import { useCopilotStore } from '../../stores/copilotStore';
+import { CopilotNavEmblem } from './CopilotEmblem';
 import { Icon } from './Icon';
-
-const WAVE_HEIGHTS = [8, 16, 22, 17, 10] as const;
-
-/**
- * Exact V11 `.waveIcon i` (`listen 1.4s ease-in-out calc(var(--j)*-.27s) infinite alternate`,
- * `100% { transform: scaleY(0.52) }`):
- * Uses one shared monotonic clock so every bar begins already at its exact negative phase offset `-270i ms`.
- */
-const WaveBar: React.FC<{
-  height: number;
-  color: string;
-  index: number;
-  clockSec: SharedValue<number>;
-  active: boolean;
-}> = ({ height, color, index, clockSec, active }) => {
-  const animStyle = useAnimatedStyle(() => {
-    if (!active) {
-      return { transform: [{ scaleY: 1 }] };
-    }
-    // CSS alternate 1.4s half-period (2.8s full cycle) with -0.27s * index negative delay
-    const phaseTime = clockSec.value + index * 0.27;
-    const cyclePos = (phaseTime % 2.8) / 1.4; // [0, 2)
-    const u = cyclePos <= 1 ? cyclePos : 2 - cyclePos; // triangle 0 -> 1 -> 0
-    // Smooth ease-in-out cosine approximation matching CSS ease-in-out
-    const eased = 0.5 - 0.5 * Math.cos(u * Math.PI);
-    const sy = 1 - 0.48 * eased; // 1 -> 0.52
-    return {
-      transform: [{ scaleY: sy }],
-    };
-  });
-
-  return (
-    <Animated.View
-      style={[
-        styles.waveBar,
-        {
-          height,
-          backgroundColor: color,
-        },
-        animStyle,
-      ]}
-    />
-  );
-};
-
-export const WaveIcon: React.FC<{ color: string; animate?: boolean }> = ({
-  color,
-  animate = true,
-}) => {
-  const { reduceMotion, isAppActive } = useTheme();
-  const shouldAnimate = animate && !reduceMotion && isAppActive;
-  const clockSec = useSharedValue(0);
-
-  useFrameCallback((fi) => {
-    'worklet';
-    const dt = fi.timeSincePreviousFrame ?? 16.67;
-    clockSec.value += (dt > 64 ? 16.67 : dt) * 0.001;
-  }, shouldAnimate);
-
-  return (
-    <View style={styles.waveRow} accessible={false}>
-      {WAVE_HEIGHTS.map((h, idx) => (
-        <WaveBar
-          key={idx}
-          height={h}
-          color={color}
-          index={idx}
-          clockSec={clockSec}
-          active={shouldAnimate}
-        />
-      ))}
-    </View>
-  );
-};
 
 export interface NavTabItem {
   name: string;
@@ -99,8 +25,10 @@ export interface NavTabItem {
 const NavTabButton: React.FC<{
   item: NavTabItem;
   focused: boolean;
+  copilotBusy?: boolean;
+  compactEmblem?: boolean;
   onPress: () => void;
-}> = ({ item, focused, onPress }) => {
+}> = ({ item, focused, copilotBusy = false, compactEmblem = false, onPress }) => {
   const { colors, reduceMotion } = useTheme();
   const { animStyle: pressStyle, onPressIn, onPressOut } = useV11PressScale(false);
 
@@ -136,30 +64,7 @@ const NavTabButton: React.FC<{
         style={styles.tabItem}
       >
         {item.isCopilot ? (
-          <View
-            style={[
-              styles.copRing,
-              {
-                backgroundColor: colors.paper,
-                borderRadius: focused ? 28 : 21,
-                transform: [{ translateY: focused ? -2 : 0 }],
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.copMedallion,
-                {
-                  backgroundColor: colors.ink,
-                  borderRadius: focused
-                    ? components.bottomNav.copilotMedallionActiveRadius
-                    : components.bottomNav.copilotMedallionRadius,
-                },
-              ]}
-            >
-              <WaveIcon color={colors.paper} />
-            </View>
-          </View>
+          <CopilotNavEmblem busy={copilotBusy} compact={compactEmblem} />
         ) : (
           <Animated.View style={iconPopStyle}>
             <Icon
@@ -192,7 +97,9 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
   navigation,
   items,
 }) => {
-  const { colors, width, reduceMotion } = useTheme();
+  const { colors, width, height, reduceMotion } = useTheme();
+  const copilotBusy = useCopilotStore((s) => s.isBusy);
+  const triggerCenterRetap = useCopilotStore((s) => s.triggerCenterRetap);
   const insets = useSafeAreaInsets();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
@@ -295,6 +202,10 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             target: route.key,
             canPreventDefault: true,
           });
+          if (route.name === activeRouteName && item.isCopilot) {
+            triggerCenterRetap();
+            return;
+          }
           if (route.name !== activeRouteName && !event.defaultPrevented) {
             const dir: -1 | 0 | 1 =
               itemIndex > activePos ? 1 : itemIndex < activePos ? -1 : 0;
@@ -309,6 +220,8 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             key={item.name}
             item={item}
             focused={focused}
+            copilotBusy={item.isCopilot ? copilotBusy : false}
+            compactEmblem={height <= 670}
             onPress={onPress}
           />
         );
@@ -344,38 +257,12 @@ const styles = StyleSheet.create({
     minHeight: components.bottomNav.itemMinHeight,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
     overflow: 'visible',
   },
   tabLabel: {
     fontSize: 10.5,
     lineHeight: 14,
     letterSpacing: -0.1,
-  },
-  // Exact 5px outer paper ring matching v5.css `.nav .copNav { width:45px;height:38px;margin-top:-15px;box-shadow:0 0 0 5px var(--paper) }`
-  copRing: {
-    padding: 5,
-    marginTop: -21,
-    marginBottom: -3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  copMedallion: {
-    width: components.bottomNav.copilotMedallionWidth,
-    height: components.bottomNav.copilotMedallionHeight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  waveRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2.5,
-    height: 24,
-    width: 24,
-  },
-  waveBar: {
-    width: 2.4,
-    borderRadius: 4,
   },
 });

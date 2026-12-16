@@ -55,29 +55,29 @@ describe('2D LaTeX & KaTeX Math Engine', () => {
 
 describe('Copilot Dynamic Work Planner', () => {
   it('uses a single calm Thinking stage for casual greetings like "hi"', () => {
-    const plan = resolveWorkPlan('hi', 'admin');
+    const plan = resolveWorkPlan('hi', null, false, 'admin');
     expect(plan).toHaveLength(1);
     expect(plan[0].shape).toBe('robot');
     expect(plan[0].label.toLowerCase()).toContain('thinking');
   });
 
-  it('plans contextual multi-stage particle shapes for domain requests', () => {
-    const rosterPlan = resolveWorkPlan('Add a new mathematics teacher to SS 2', 'admin');
-    expect(rosterPlan.length).toBeGreaterThanOrEqual(2);
-    expect(rosterPlan.some((s) => s.shape === 'page' || s.shape === 'tick' || s.shape === 'book')).toBe(true);
+  it('plans honest V12 work glyphs for domain requests without fake staged timers', () => {
+    const rosterPlan = resolveWorkPlan('Add a new mathematics teacher to SS 2', null, false, 'admin');
+    expect(rosterPlan).toHaveLength(1);
+    expect(rosterPlan[0].shape).toBe('people');
 
-    const webPlan = resolveWorkPlan('Search the web for the latest 2026 WAEC timetable', 'teacher');
-    expect(webPlan.some((s) => s.shape === 'lens')).toBe(true);
+    const webPlan = resolveWorkPlan('Search the web for the latest 2026 WAEC timetable', null, false, 'teacher');
+    expect(webPlan[0].shape).toBe('search');
   });
 
-  it('maps real-time NDJSON server status updates to contextual V11 particle shapes', () => {
-    expect(shapeForServerStatus('Searching live web sources...')).toBe('lens');
-    expect(shapeForServerStatus('Drafting original MCQ questions...')).toBe('book');
-    expect(shapeForServerStatus('Analyzing class performance charts...')).toBe('chart');
-    expect(shapeForServerStatus('Generating chemistry formula diagram...')).toBe('atom');
-    expect(shapeForServerStatus('Running audit verification checks...')).toBe('tick');
-    expect(shapeForServerStatus('Preparing teacher roster form...')).toBe('page');
-    expect(shapeForServerStatus('Synthesizing summary plan...')).toBe('knot');
+  it('maps real-time NDJSON server status updates to contextual V12 work glyphs', () => {
+    expect(shapeForServerStatus('Searching live web sources...')).toBe('search');
+    expect(shapeForServerStatus('Drafting original MCQ questions...')).toBe('draft');
+    expect(shapeForServerStatus('Analyzing class performance charts...')).toBe('analyse');
+    expect(shapeForServerStatus('Scanning attached worksheet photo...')).toBe('scan');
+    expect(shapeForServerStatus('Running audit verification checks...')).toBe('verify');
+    expect(shapeForServerStatus('Preparing teacher roster form...')).toBe('people');
+    expect(shapeForServerStatus('Staging rollout plan...')).toBe('plan');
   });
 });
 

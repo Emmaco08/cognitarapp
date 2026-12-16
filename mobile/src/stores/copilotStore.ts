@@ -1,7 +1,15 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CopilotActorProfile, CopilotMessage, CopilotThread, UserRole } from '../api/types';
+import {
+  CopilotActorProfile,
+  CopilotMessage,
+  CopilotThread,
+  CopilotUploadAttachment,
+  CopilotV12MemorySettings,
+  UserRole,
+} from '../api/types';
 import { formatGreetingName, scopedPrefKey } from '../utils/rbac';
+import { V12_ART_NAMES, type V12ArtName } from '../components/art/particleMath';
 
 export interface CopilotAiWelcomeStarter {
   icon: string;
@@ -38,69 +46,75 @@ export interface CopilotTopicMeta {
   roles: Array<'teacher' | 'admin'>;
 }
 
+export type CopilotToolCategory = 'Exams' | 'Insights' | 'People' | 'Research';
+
 export interface CopilotToolItem {
   id: string;
   label: string;
   description: string;
+  category: CopilotToolCategory;
   roles: Array<'teacher' | 'admin'>;
   icon: string;
 }
 
 export const COPILOT_TOOLS: CopilotToolItem[] = [
-  { id: 'web', label: 'Search the web', description: 'Search live internet sources, curricula, and policy references', roles: ['admin', 'teacher'], icon: 'search' },
-  { id: 'brief', label: 'Daily briefing', description: 'Active exams, live attempts, alerts, and priorities', roles: ['admin', 'teacher'], icon: 'activity' },
-  { id: 'audit-school', label: '360 school operations audit', description: 'Whole-school readiness score, coverage gaps, and pending queues', roles: ['admin'], icon: 'shield' },
-  { id: 'principal', label: 'Principal board report', description: 'Export printable Principal & Board Executive Operations Report', roles: ['admin'], icon: 'chart' },
-  { id: 'ce', label: 'Create Common Entrance', description: 'Create a new Common Entrance admissions exam', roles: ['admin'], icon: 'grad' },
-  { id: 'ce-questions', label: 'Generate Entrance questions', description: 'Draft Common Entrance multiple-choice questions', roles: ['admin'], icon: 'edit' },
-  { id: 'cutoff', label: 'Admissions cutoff simulator', description: 'Simulate Common Entrance pass rates and merit cutoffs', roles: ['admin'], icon: 'target' },
-  { id: 'new-term', label: 'New term rollover plan', description: 'Stage a safe end-of-term rollover plan with Undo support', roles: ['admin'], icon: 'calendar' },
-  { id: 'coverage', label: 'Curriculum & teacher matrix', description: 'Audit class form teachers, subjects covered, and exam gaps', roles: ['admin'], icon: 'doc' },
-  { id: 'broadsheet', label: 'Class master broadsheet', description: 'Export printable A4 Class Master Broadsheet for any class', roles: ['admin'], icon: 'doc' },
-  { id: 'approvals', label: 'Pending student approvals', description: 'Review students waiting for registration approval', roles: ['admin'], icon: 'users' },
-  { id: 'teachers', label: 'Teacher workload & staffing', description: 'Inspect teacher assignments, form classes, and exam counts', roles: ['admin'], icon: 'teacher' },
-  { id: 'students', label: 'Bulk student onboarding', description: 'Register or manage students across classes', roles: ['admin'], icon: 'users' },
-  { id: 'classes', label: 'Academic class presets', description: 'Manage school classes or apply JSS/SS/Primary presets', roles: ['admin'], icon: 'layers' },
-  { id: 'admins', label: 'Co-administrator accounts', description: 'View or manage school administrator accounts', roles: ['admin'], icon: 'shield' },
-  { id: 'usage-insights', label: 'Feature usage insights', description: 'Automatic report on adoption score, most used, and unused features', roles: ['admin'], icon: 'trend' },
-  { id: 'subjects', label: 'Subject catalog registry', description: 'Inspect, add, rename, merge, or seed official school subjects', roles: ['admin'], icon: 'book' },
-  { id: 'ce-staff', label: 'Common Entrance staff delegation', description: 'Grant or revoke tiered Common Entrance access for teachers', roles: ['admin'], icon: 'key' },
-  { id: 'handover', label: 'Exam handover & co-teachers', description: 'Transfer exam ownership or assign co-teachers and editors', roles: ['admin'], icon: 'arrow-right' },
-  { id: 'settings', label: 'School & portal settings', description: 'Inspect or update school calendar, anti-cheating, and portal config', roles: ['admin'], icon: 'settings' },
-  { id: 'logs', label: 'Security & audit logs', description: 'Review live proctoring warnings and administrative audit trail', roles: ['admin'], icon: 'clock' },
-  { id: 'blueprint', label: 'Exam blueprint builder', description: "Generate a Bloom's-balanced multi-section MCQ exam", roles: ['teacher'], icon: 'file-plus' },
-  { id: 'forms', label: 'Generate Form B', description: 'Create an isomorphic parallel version of an exam', roles: ['teacher'], icon: 'copy' },
-  { id: 'remediate', label: 'Class remediation plan', description: 'Build tiered student groups and a printable reteach sheet', roles: ['teacher'], icon: 'book' },
-  { id: 'brief-parent', label: 'Parent progress summary', description: "Draft a clear, constructive update for a student's parents", roles: ['teacher'], icon: 'mail' },
-  { id: 'remarks', label: 'Report card remarks', description: 'Draft concise report card remarks for a student or class', roles: ['teacher'], icon: 'edit' },
-  { id: 'generate', label: 'Generate MCQ questions', description: 'Draft exam-ready multiple-choice questions on any topic', roles: ['teacher'], icon: 'edit' },
-  { id: 'doctor', label: 'Item & distractor doctor', description: 'Analyze item accuracy, discrimination, and dead distractors', roles: ['admin', 'teacher'], icon: 'search' },
-  { id: 'forensics', label: 'Exam integrity forensics', description: 'Detect rapid guessing, collusion pairs, and answer anomalies', roles: ['admin', 'teacher'], icon: 'shield' },
-  { id: 'readiness', label: 'Exam readiness check', description: 'Audit question quality, answer keys, duplicates, and pacing', roles: ['admin', 'teacher'], icon: 'check-circle' },
-  { id: 'at-risk', label: 'At-risk students', description: 'Find struggling students below the pass threshold', roles: ['admin', 'teacher'], icon: 'target' },
-  { id: 'invigilate', label: 'Live invigilation', description: 'Check live exam sessions, resume requests, and warnings', roles: ['admin', 'teacher'], icon: 'activity' },
-  { id: 'compare', label: 'Compare classes', description: 'Side-by-side class performance and average scores', roles: ['admin', 'teacher'], icon: 'chart' },
-  { id: 'promote', label: 'Promote class students', description: 'Stage a student or Form Class promotion with Undo support', roles: ['admin', 'teacher'], icon: 'trend' },
+  { id: 'web', label: 'Search the web', description: 'Find live sources, curricula, and policy references', category: 'Research', roles: ['admin', 'teacher'], icon: 'globe' },
+  { id: 'brief', label: 'Daily briefing', description: 'Active exams, live attempts, alerts, and priorities', category: 'Insights', roles: ['admin', 'teacher'], icon: 'clock' },
+  { id: 'audit-school', label: '360 school operations audit', description: 'Whole-school readiness score, coverage gaps, and pending queues', category: 'Insights', roles: ['admin'], icon: 'shield' },
+  { id: 'principal', label: 'Principal board report', description: 'Export printable Principal and Board Executive Operations Report', category: 'Insights', roles: ['admin'], icon: 'chart' },
+  { id: 'ce', label: 'Create Common Entrance', description: 'Create or review a Common Entrance admissions exam', category: 'Exams', roles: ['admin'], icon: 'grad' },
+  { id: 'ce-questions', label: 'Generate Entrance questions', description: 'Draft Common Entrance multiple-choice questions', category: 'Exams', roles: ['admin'], icon: 'edit' },
+  { id: 'cutoff', label: 'Admissions cutoff simulator', description: 'Simulate Common Entrance pass rates and merit cutoffs', category: 'Exams', roles: ['admin'], icon: 'target' },
+  { id: 'new-term', label: 'New term rollover plan', description: 'Stage a safe end-of-term rollover plan with Undo support', category: 'People', roles: ['admin'], icon: 'calendar' },
+  { id: 'coverage', label: 'Curriculum & teacher matrix', description: 'Audit class form teachers, subjects covered, and exam gaps', category: 'Insights', roles: ['admin'], icon: 'doc' },
+  { id: 'broadsheet', label: 'Class master broadsheet', description: 'Export printable A4 Class Master Broadsheet for any class', category: 'Insights', roles: ['admin'], icon: 'doc' },
+  { id: 'approvals', label: 'Pending student approvals', description: 'Review students waiting for registration approval', category: 'People', roles: ['admin'], icon: 'users' },
+  { id: 'teachers', label: 'Teacher workload & staffing', description: 'Inspect teacher assignments, form classes, and exam counts', category: 'People', roles: ['admin'], icon: 'teacher' },
+  { id: 'students', label: 'Register a student', description: 'Register students across classes with protected sign-in handover', category: 'People', roles: ['admin', 'teacher'], icon: 'user' },
+  { id: 'classes', label: 'Academic class presets', description: 'Manage school classes or apply JSS, SS, and Primary presets', category: 'People', roles: ['admin'], icon: 'layers' },
+  { id: 'admins', label: 'Co-administrator accounts', description: 'View or manage school administrator accounts', category: 'People', roles: ['admin'], icon: 'shield' },
+  { id: 'usage-insights', label: 'Feature usage insights', description: 'Report on adoption score, most used, and unused features', category: 'Insights', roles: ['admin'], icon: 'trend' },
+  { id: 'subjects', label: 'Subject catalog registry', description: 'Inspect, add, rename, merge, or seed official school subjects', category: 'Exams', roles: ['admin'], icon: 'book' },
+  { id: 'ce-staff', label: 'Common Entrance delegation', description: 'Grant or revoke tiered Common Entrance access for teachers', category: 'People', roles: ['admin'], icon: 'key' },
+  { id: 'handover', label: 'Exam handover & co-teachers', description: 'Transfer exam ownership or assign co-teachers and editors', category: 'People', roles: ['admin'], icon: 'arrow-right' },
+  { id: 'settings', label: 'School & portal settings', description: 'Inspect or update school calendar, anti-cheating, and portal config', category: 'Insights', roles: ['admin'], icon: 'settings' },
+  { id: 'logs', label: 'Security & audit logs', description: 'Review live proctoring warnings and administrative audit trail', category: 'Insights', roles: ['admin'], icon: 'clock' },
+  { id: 'blueprint', label: 'Plan a paper', description: 'Choose a class and Bloom-balanced question mix', category: 'Exams', roles: ['teacher'], icon: 'file-plus' },
+  { id: 'scan', label: 'Scan questions', description: 'Extract questions from a photo or PDF with item review', category: 'Exams', roles: ['teacher'], icon: 'scan' },
+  { id: 'forms', label: 'Make a second version', description: 'Create an isomorphic Form B parallel version of a paper', category: 'Exams', roles: ['teacher'], icon: 'layers' },
+  { id: 'remediate', label: 'Build a revision plan', description: 'Use recent assessment trends to build mastery tiers and reteach notes', category: 'Insights', roles: ['teacher'], icon: 'book' },
+  { id: 'brief-parent', label: 'Parent progress summary', description: "Draft a clear, constructive update for a student's parents", category: 'People', roles: ['teacher'], icon: 'mail' },
+  { id: 'remarks', label: 'Report card remarks', description: 'Draft concise report card remarks for a student or class', category: 'People', roles: ['teacher'], icon: 'edit' },
+  { id: 'generate', label: 'Generate MCQ questions', description: 'Draft exam-ready multiple-choice questions on any topic', category: 'Exams', roles: ['teacher'], icon: 'edit' },
+  { id: 'doctor', label: 'Item & distractor doctor', description: 'Analyze item accuracy, discrimination, and dead distractors', category: 'Exams', roles: ['admin', 'teacher'], icon: 'search' },
+  { id: 'forensics', label: 'Exam integrity forensics', description: 'Detect rapid guessing, collusion pairs, and answer anomalies', category: 'Insights', roles: ['admin', 'teacher'], icon: 'shield' },
+  { id: 'readiness', label: 'Check a paper', description: 'Find unclear choices, duplicates, pacing issues, and missing keys', category: 'Exams', roles: ['admin', 'teacher'], icon: 'check-circle' },
+  { id: 'at-risk', label: 'At-risk students', description: 'Find struggling students below the pass threshold', category: 'Insights', roles: ['admin', 'teacher'], icon: 'target' },
+  { id: 'invigilate', label: 'Live support', description: 'Review active sittings, resume requests, and warnings', category: 'Insights', roles: ['admin', 'teacher'], icon: 'activity' },
+  { id: 'compare', label: 'Compare results', description: 'See how each class performed side by side', category: 'Insights', roles: ['admin', 'teacher'], icon: 'chart' },
+  { id: 'promote', label: 'Promote class students', description: 'Stage a student or Form Class promotion with Undo support', category: 'People', roles: ['admin', 'teacher'], icon: 'trend' },
 ];
 
 export const COPILOT_TOPICS: Record<string, CopilotTopicMeta> = {
-  blueprint: { key: 'blueprint', label: 'Plan an exam', prompt: 'Help me plan a balanced multi-section exam blueprint for my class.', icon: 'file-plus', related: ['generate', 'readiness', 'forms'], keywords: ['plan', 'design', 'test', 'exam', 'assessment', 'create'], roles: ['teacher'] },
+  blueprint: { key: 'blueprint', label: 'Plan a paper', prompt: 'Help me plan a balanced multi-section exam blueprint for my class.', icon: 'file-plus', related: ['generate', 'readiness', 'forms'], keywords: ['plan', 'design', 'test', 'exam', 'assessment', 'create'], roles: ['teacher'] },
+  scan: { key: 'scan', label: 'Turn a photo into questions', prompt: 'I want to scan a printed worksheet or photo and extract clean exam questions.', icon: 'scan', related: ['readiness', 'generate'], keywords: ['scan', 'photo', 'ocr', 'image', 'worksheet', 'pdf'], roles: ['teacher'] },
   generate: { key: 'generate', label: 'Draft questions', prompt: 'Generate 5 exam-ready multiple-choice questions for my class.', icon: 'edit', related: ['readiness', 'blueprint', 'doctor'], keywords: ['quiz', 'set', 'questions', 'draft', 'biology', 'chemistry', 'algebra', 'maths'], roles: ['teacher'] },
-  readiness: { key: 'readiness', label: 'Check a paper', prompt: 'Run an exam readiness check on my latest paper for answer keys, pacing, and duplicates.', icon: 'check-circle', related: ['doctor', 'forms', 'generate'], keywords: ['check', 'key', 'verify', 'ready', 'audit', 'quality'], roles: ['teacher', 'admin'] },
-  forms: { key: 'forms', label: 'Create Form B', prompt: 'Generate an isomorphic Form B parallel version of one of my exams.', icon: 'copy', related: ['readiness', 'generate'], keywords: ['parallel', 'alternate', 'variant', 'copy', 'version'], roles: ['teacher'] },
-  remediate: { key: 'remediate', label: 'Class review', prompt: 'Build a class remediation plan with mastery tiers and a reteach sheet from recent exam scores.', icon: 'book', related: ['at-risk', 'compare', 'brief-parent'], keywords: ['remedial', 'remediation', 'review', 'lesson', 'practice', 'teach'], roles: ['teacher'] },
+  readiness: { key: 'readiness', label: 'Review my latest draft', prompt: 'Run an exam readiness check on my latest paper for answer keys, pacing, and duplicates.', icon: 'check-circle', related: ['doctor', 'forms', 'generate'], keywords: ['check', 'key', 'verify', 'ready', 'audit', 'quality'], roles: ['teacher', 'admin'] },
+  forms: { key: 'forms', label: 'Create a second paper', prompt: 'Generate an isomorphic Form B parallel version of one of my exams.', icon: 'layers', related: ['readiness', 'generate'], keywords: ['parallel', 'alternate', 'variant', 'copy', 'version'], roles: ['teacher'] },
+  remediate: { key: 'remediate', label: 'Plan a revision session', prompt: 'Build a class remediation plan with mastery tiers and a reteach sheet from recent exam scores.', icon: 'book', related: ['at-risk', 'compare', 'brief-parent'], keywords: ['remedial', 'remediation', 'review', 'lesson', 'practice', 'teach'], roles: ['teacher'] },
+  web: { key: 'web', label: 'Find sources for a lesson', prompt: 'Search the web for reliable curriculum sources and verify key claims for my next lesson.', icon: 'globe', related: ['generate', 'remediate'], keywords: ['web', 'search', 'sources', 'research', 'curriculum'], roles: ['teacher', 'admin'] },
   'brief-parent': { key: 'brief-parent', label: 'Parent update', prompt: 'Draft a constructive parent progress summary based on recent student results.', icon: 'mail', related: ['remarks', 'at-risk'], keywords: ['parent', 'home', 'letter', 'message', 'family'], roles: ['teacher'] },
   remarks: { key: 'remarks', label: 'Write remarks', prompt: 'Draft concise report card remarks for students in my assigned class.', icon: 'edit', related: ['brief-parent', 'compare'], keywords: ['comment', 'reports', 'remarks', 'feedback'], roles: ['teacher'] },
-  brief: { key: 'brief', label: 'Daily briefing', prompt: 'Give me my daily briefing covering active exams, live sittings, alerts, and priorities.', icon: 'activity', related: ['invigilate', 'compare'], keywords: ['daily', 'today', 'briefing', 'morning'], roles: ['teacher', 'admin'] },
-  invigilate: { key: 'invigilate', label: 'Live support', prompt: 'Check all live exam sittings, resume requests, and active proctoring warnings right now.', icon: 'activity', related: ['forensics', 'brief'], keywords: ['live', 'pause', 'resume', 'timer', 'sitting', 'support', 'monitoring', 'invigilate'], roles: ['teacher', 'admin'] },
+  brief: { key: 'brief', label: 'Show my daily briefing', prompt: 'Give me my daily briefing covering active exams, live sittings, alerts, and priorities.', icon: 'clock', related: ['invigilate', 'compare'], keywords: ['daily', 'today', 'briefing', 'morning'], roles: ['teacher', 'admin'] },
+  invigilate: { key: 'invigilate', label: 'Check live exams', prompt: 'Check all live exam sittings, resume requests, and active proctoring warnings right now.', icon: 'activity', related: ['forensics', 'brief'], keywords: ['live', 'pause', 'resume', 'timer', 'sitting', 'support', 'monitoring', 'invigilate'], roles: ['teacher', 'admin'] },
   forensics: { key: 'forensics', label: 'Exam warnings', prompt: 'Run exam integrity forensics to check proctoring warnings, rapid guessing, and anomalies.', icon: 'shield', related: ['invigilate'], keywords: ['integrity', 'warnings', 'events', 'focus'], roles: ['teacher', 'admin'] },
   'at-risk': { key: 'at-risk', label: 'Find learning gaps', prompt: 'Identify at-risk students scoring below the pass threshold and highlight their weakest topics.', icon: 'target', related: ['remediate', 'compare', 'remarks'], keywords: ['struggling', 'weak', 'risk', 'improve', 'failing', 'pupils'], roles: ['teacher', 'admin'] },
-  compare: { key: 'compare', label: 'Compare scores', prompt: 'Compare class performance, average scores, and pass rates across recent exams.', icon: 'chart', related: ['at-risk', 'remediate', 'broadsheet'], keywords: ['result', 'results', 'scores', 'grades', 'comparison', 'analytics', 'performance', 'marks'], roles: ['teacher', 'admin'] },
+  compare: { key: 'compare', label: 'Compare my class results', prompt: 'Compare class performance, average scores, and pass rates across recent exams.', icon: 'chart', related: ['at-risk', 'remediate', 'broadsheet'], keywords: ['result', 'results', 'scores', 'grades', 'comparison', 'analytics', 'performance', 'marks'], roles: ['teacher', 'admin'] },
   doctor: { key: 'doctor', label: 'Review options', prompt: 'Run the Item & Distractor Doctor on our latest exam to find weak distractors and hard items.', icon: 'search', related: ['readiness'], keywords: ['options', 'answers', 'distractors', 'questions'], roles: ['teacher', 'admin'] },
-  'audit-school': { key: 'audit-school', label: 'School overview', prompt: 'Run a 360-degree school operations audit showing readiness, exam coverage, staffing, and pending queues.', icon: 'shield', related: ['approvals', 'principal'], keywords: ['school', 'overview', 'dashboard', 'status', 'access'], roles: ['admin'] },
+  'audit-school': { key: 'audit-school', label: 'Summarise school activity', prompt: 'Run a 360-degree school operations audit showing readiness, exam coverage, staffing, and pending queues.', icon: 'settings', related: ['approvals', 'principal'], keywords: ['school', 'overview', 'dashboard', 'status', 'access'], roles: ['admin'] },
   principal: { key: 'principal', label: 'Board report', prompt: 'Generate a printable Principal and Board Executive Operations Report for this term.', icon: 'chart', related: ['usage-insights', 'coverage'], keywords: ['board', 'summary', 'report', 'leadership'], roles: ['admin'] },
-  approvals: { key: 'approvals', label: 'Student approvals', prompt: 'List all students waiting for registration approval and help me review them.', icon: 'users', related: ['students', 'classes'], keywords: ['approval', 'approve', 'pending', 'admission', 'registration', 'enroll', 'enrol'], roles: ['admin'] },
-  students: { key: 'students', label: 'Student records', prompt: 'Show student enrollment counts by class or help me register a new student.', icon: 'users', related: ['approvals', 'promote'], keywords: ['pupil', 'students', 'roster', 'add'], roles: ['admin'] },
+  approvals: { key: 'approvals', label: 'Check pending registrations', prompt: 'List all students waiting for registration approval and help me review them.', icon: 'users', related: ['students', 'classes'], keywords: ['approval', 'approve', 'pending', 'admission', 'registration', 'enroll', 'enrol'], roles: ['admin'] },
+  students: { key: 'students', label: 'Register a new student', prompt: 'Register a new student and prepare sign-in details in the private handover sheet.', icon: 'user', related: ['approvals', 'promote'], keywords: ['pupil', 'students', 'roster', 'add', 'register'], roles: ['admin', 'teacher'] },
   teachers: { key: 'teachers', label: 'Teacher list', prompt: 'Show teacher workload, assigned classes, form teachers, and exam counts across the school.', icon: 'teacher', related: ['handover', 'classes'], keywords: ['teachers', 'teaching', 'staff'], roles: ['admin'] },
   handover: { key: 'handover', label: 'Hand over exams', prompt: 'Show exam ownership and help me transfer an exam or assign a co-teacher.', icon: 'arrow-right', related: ['teachers', 'coverage'], keywords: ['handover', 'reassign', 'transfer'], roles: ['admin'] },
   classes: { key: 'classes', label: 'Class structure', prompt: 'Show our current school classes, tracks, and student distribution.', icon: 'layers', related: ['students', 'subjects'], keywords: ['classes', 'classroom'], roles: ['admin'] },
@@ -108,7 +122,7 @@ export const COPILOT_TOPICS: Record<string, CopilotTopicMeta> = {
   coverage: { key: 'coverage', label: 'Exam coverage', prompt: 'Audit curriculum and exam coverage across every class and subject.', icon: 'doc', related: ['principal', 'teachers'], keywords: ['papers', 'coverage', 'exams', 'scheduled'], roles: ['admin'] },
   'usage-insights': { key: 'usage-insights', label: 'Usage insights', prompt: 'Generate our Feature Usage Insights report showing adoption score and top active tools.', icon: 'trend', related: ['principal', 'logs'], keywords: ['usage', 'activity', 'adoption'], roles: ['admin'] },
   logs: { key: 'logs', label: 'Activity log', prompt: 'Summarize recent administrative audit logs and proctoring warning events.', icon: 'clock', related: ['usage-insights'], keywords: ['logs', 'activity', 'audit'], roles: ['admin'] },
-  ce: { key: 'ce', label: 'Entrance exams', prompt: 'Show our Common Entrance exams, applicant counts, and admission status.', icon: 'grad', related: ['cutoff', 'ce-staff', 'ce-questions'], keywords: ['entrance', 'admissions', 'applicants', 'common'], roles: ['admin'] },
+  ce: { key: 'ce', label: 'Review Common Entrance', prompt: 'Show our Common Entrance exams, applicant counts, and admission status.', icon: 'grad', related: ['cutoff', 'ce-staff', 'ce-questions'], keywords: ['entrance', 'admissions', 'applicants', 'common'], roles: ['admin'] },
   cutoff: { key: 'cutoff', label: 'Try a cutoff', prompt: 'Run the Common Entrance admissions cutoff simulator to check eligible applicants.', icon: 'target', related: ['ce', 'ce-staff'], keywords: ['cutoff', 'threshold', 'seats', 'merit', 'eligible'], roles: ['admin'] },
   'ce-staff': { key: 'ce-staff', label: 'Entrance access', prompt: 'List teachers with delegated Common Entrance access and their permission tiers.', icon: 'key', related: ['ce', 'cutoff'], keywords: ['delegation', 'permissions', 'entrance'], roles: ['admin'] },
   'ce-questions': { key: 'ce-questions', label: 'Entrance items', prompt: 'Generate Common Entrance multiple-choice questions for our admissions paper.', icon: 'edit', related: ['ce', 'cutoff'], keywords: ['entrance', 'questions'], roles: ['admin'] },
@@ -119,17 +133,47 @@ export const COPILOT_TOPICS: Record<string, CopilotTopicMeta> = {
   settings: { key: 'settings', label: 'School policies', prompt: 'Inspect our current school settings, portal access controls, and exam policies.', icon: 'settings', related: ['classes', 'subjects'], keywords: ['settings', 'policies', 'grading'], roles: ['admin'] },
 };
 
+// Exact V12 8 two-line prompt pairs (copilot/app/ui.js line 76)
+export const V12_HEADLINE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['What shall we', 'explore?'],
+  ['Where do we', 'begin?'],
+  ["What's on", 'your mind?'],
+  ['Ready to', 'dive in?'],
+  ["What's next", 'for class?'],
+  ['How can I', 'help today?'],
+  ['Shall we', 'get started?'],
+  ['What can we', 'solve?'],
+];
+
 export function getCopilotGreeting(
   fullName: string,
   hour: number = new Date().getHours(),
-  role?: UserRole | null
+  role?: UserRole | null,
+  greetingIndex = 0
 ): string {
   const clean = formatGreetingName(fullName, role);
-  if (hour < 5) return `Still up, ${clean}?`;
-  if (hour < 7) return `Early bird, ${clean}`;
-  if (hour < 12) return `Good morning, ${clean}`;
-  if (hour < 17) return `Good afternoon, ${clean}`;
-  return `Good evening, ${clean}`;
+  const sal =
+    hour < 5
+      ? 'Still up'
+      : hour < 7
+      ? 'Early bird'
+      : hour < 12
+      ? 'Good morning'
+      : hour < 17
+      ? 'Good afternoon'
+      : 'Good evening';
+  const templates = [
+    `${sal}, ${clean}${hour < 5 ? '?' : '.'}`,
+    `Welcome back, ${clean}.`,
+    `Hello, ${clean}.`,
+    `Hi, ${clean}.`,
+  ];
+  return templates[Math.abs(greetingIndex) % templates.length];
+}
+
+export function getV12HeadlinePair(greetingIndex = 0): { line1: string; line2: string } {
+  const pair = V12_HEADLINE_PAIRS[Math.abs(greetingIndex) % V12_HEADLINE_PAIRS.length];
+  return { line1: pair[0], line2: pair[1] };
 }
 
 export interface HeadlineParts {
@@ -148,9 +192,9 @@ export function getCopilotHeadlines(role: 'teacher' | 'admin', recentTopicKey?: 
   }
 
   return [
-    primary ?? { prefix: 'How can I ', accent: 'help?' },
-    role === 'teacher' ? { prefix: "What's on ", accent: 'today?' } : { prefix: 'Where to ', accent: 'start?' },
-    primary ? { prefix: 'How can I ', accent: 'help?' } : { prefix: "What's ", accent: 'next?' },
+    primary ?? { prefix: 'What shall we ', accent: 'explore?' },
+    role === 'teacher' ? { prefix: "What's next ", accent: 'for class?' } : { prefix: 'Where do we ', accent: 'begin?' },
+    { prefix: 'How can I ', accent: 'help today?' },
   ];
 }
 
@@ -182,12 +226,13 @@ export function rankCopilotTopics(role: 'teacher' | 'admin', recentTopicKeys: st
     }
   };
 
+  // Exact V12 default ordering from copilot/app/ui.js line 72
   const defaults =
     role === 'teacher'
-      ? ['blueprint', 'readiness', 'brief', 'remediate', 'generate', 'compare', 'invigilate', 'at-risk']
-      : ['audit-school', 'approvals', 'principal', 'ce', 'invigilate', 'usage-insights', 'teachers', 'coverage'];
+      ? ['blueprint', 'compare', 'scan', 'readiness', 'web', 'students', 'brief', 'remediate', 'forms']
+      : ['approvals', 'compare', 'ce', 'audit-school', 'students', 'web', 'invigilate', 'brief'];
 
-  defaults.forEach((k, i) => add(k, 0.3 - 0.03 * i));
+  defaults.forEach((k, i) => add(k, 0.35 - 0.03 * i));
 
   recentTopicKeys.slice(0, 18).forEach((key, i) => {
     const meta = COPILOT_TOPICS[key];
@@ -204,6 +249,33 @@ export function rankCopilotTopics(role: 'teacher' | 'admin', recentTopicKeys: st
     .map((k) => COPILOT_TOPICS[k]);
 }
 
+/**
+ * V12 strict send guard:
+ * Disables send whenever ANY attachment is outside 'ready' (including uploading, checking,
+ * failed, unsupported) or when there is neither text nor a ready attachment.
+ */
+export function isCopilotSendBlocked(
+  draftText: string,
+  attachments: CopilotUploadAttachment[],
+  legacyAttachment?: CopilotAttachment | null
+): { blocked: boolean; reason?: string } {
+  const hasNonReady = attachments.some((a) => a.state !== 'ready');
+  if (hasNonReady) {
+    const failed = attachments.some((a) => a.state === 'failed' || a.state === 'unsupported');
+    return {
+      blocked: true,
+      reason: failed
+        ? 'Retry or remove failed attachments before sending.'
+        : 'Wait until all attachments finish checking before sending.',
+    };
+  }
+  const hasAnyReady = attachments.length > 0 || Boolean(legacyAttachment);
+  if (!hasAnyReady && !draftText.trim()) {
+    return { blocked: true, reason: 'Enter a message or attach a ready file.' };
+  }
+  return { blocked: false };
+}
+
 interface TopicEntry {
   key: string;
   threadId?: string;
@@ -213,6 +285,9 @@ interface CopilotState {
   rememberTopics: boolean;
   topicLog: TopicEntry[];
   suggestionOffset: number;
+  welcomeGreetingIndex: number;
+  welcomeShapeIndex: number; // Always 0 ('robot') on fresh mount / account switch (V12.1)
+  centerRetapNonce: number;
   activeThreadId: string | null;
   messages: CopilotMessage[];
   threads: CopilotThread[];
@@ -223,7 +298,13 @@ interface CopilotState {
   draftText: string;
   selectedToolId: string | null;
   attachment: CopilotAttachment | null;
+  attachments: CopilotUploadAttachment[];
   quotedText: string | null;
+  replyToId: string | null;
+  privateMode: boolean;
+  webSearchEnabled: boolean;
+  memorySettings: CopilotV12MemorySettings;
+  resumePromptDismissed: boolean;
   isBusy: boolean;
   accountScopeKey: string | null;
 
@@ -244,16 +325,36 @@ interface CopilotState {
   setDraftText: (text: string) => void;
   setSelectedToolId: (toolId: string | null) => void;
   setAttachment: (att: CopilotAttachment | null) => void;
-  setQuotedText: (quote: string | null) => void;
+  addUploadAttachment: (att: CopilotUploadAttachment) => void;
+  updateUploadAttachment: (localId: string, patch: Partial<CopilotUploadAttachment>) => void;
+  removeUploadAttachment: (localId: string) => void;
+  clearUploadAttachments: () => void;
+  setQuotedText: (quote: string | null, replyToId?: string | null) => void;
+  setPrivateMode: (enabled: boolean) => void;
+  setWebSearchEnabled: (enabled: boolean) => void;
+  setMemorySettings: (settings: CopilotV12MemorySettings) => void;
+  dismissResumePrompt: () => void;
+  triggerCenterRetap: () => void;
+  getWelcomeShapeName: () => V12ArtName;
   setIsBusy: (busy: boolean) => void;
-  startNewChat: () => void;
+  startNewChat: (opts?: { keepPrivate?: boolean }) => void;
   resetAccountSession: () => void;
 }
+
+const DEFAULT_MEMORY_SETTINGS: CopilotV12MemorySettings = {
+  memory_enabled: true,
+  allow_recall: true,
+  allow_learning: false,
+  allow_recent_context: true,
+};
 
 export const useCopilotStore = create<CopilotState>((set, get) => ({
   rememberTopics: true,
   topicLog: [],
   suggestionOffset: 0,
+  welcomeGreetingIndex: 0,
+  welcomeShapeIndex: 0,
+  centerRetapNonce: 0,
   activeThreadId: null,
   messages: [],
   threads: [],
@@ -264,7 +365,13 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
   draftText: '',
   selectedToolId: null,
   attachment: null,
+  attachments: [],
   quotedText: null,
+  replyToId: null,
+  privateMode: false,
+  webSearchEnabled: false,
+  memorySettings: DEFAULT_MEMORY_SETTINGS,
+  resumePromptDismissed: false,
   isBusy: false,
   accountScopeKey: null,
 
@@ -275,7 +382,6 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
     }
     const nextScope = `${String(schoolCode || '').toUpperCase()}|${role}|${String(username || '').toLowerCase()}`;
     const prevScope = get().accountScopeKey;
-    // Immediately wipe any previous account's in-memory chats/threads/welcome before hydrating the new account
     if (prevScope !== nextScope) {
       set({
         activeThreadId: null,
@@ -288,10 +394,18 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
         draftText: '',
         selectedToolId: null,
         attachment: null,
+        attachments: [],
         quotedText: null,
+        replyToId: null,
+        privateMode: false,
+        webSearchEnabled: false,
+        memorySettings: DEFAULT_MEMORY_SETTINGS,
+        resumePromptDismissed: false,
         isBusy: false,
         topicLog: [],
         suggestionOffset: 0,
+        welcomeGreetingIndex: 0,
+        welcomeShapeIndex: 0, // V12.1 robot-first on fresh staff login
         accountScopeKey: nextScope,
       });
     }
@@ -302,7 +416,6 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
         AsyncStorage.getItem(memKey),
         AsyncStorage.getItem(recKey),
       ]);
-      // Guard against stale async completion if account switched again mid-flight
       if (get().accountScopeKey !== nextScope) return;
       const rememberTopics = memVal !== 'off';
       let topicLog: TopicEntry[] = [];
@@ -340,7 +453,7 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
   },
 
   recordTopicFromMessage: async (text, role, toolId, threadId) => {
-    if (!get().rememberTopics) return;
+    if (!get().rememberTopics || get().privateMode) return;
     const key = inferTaskTopic(text, role, toolId);
     if (!key) return;
     const nextLog = [{ key, threadId }, ...get().topicLog].slice(0, 18);
@@ -373,13 +486,14 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
 
   rotateSuggestions: (total) => {
     if (total <= 0) return;
-    set((s) => ({ suggestionOffset: (s.suggestionOffset + 4) % total }));
+    set((s) => ({ suggestionOffset: (s.suggestionOffset + 1) % Math.max(1, Math.ceil(total / 3)) }));
   },
 
   setActiveThread: (threadId, messages) =>
     set((s) => ({
       activeThreadId: threadId,
       messages: messages ?? s.messages,
+      privateMode: threadId ? false : s.privateMode,
     })),
 
   setThreads: (threads) => set({ threads }),
@@ -398,23 +512,81 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
   setDraftText: (draftText) => set({ draftText }),
   setSelectedToolId: (selectedToolId) => set({ selectedToolId }),
   setAttachment: (attachment) => set({ attachment }),
-  setQuotedText: (quotedText) => set({ quotedText }),
+
+  addUploadAttachment: (att) =>
+    set((s) => ({
+      attachments: [...s.attachments.slice(0, 4), att],
+    })),
+
+  updateUploadAttachment: (localId, patch) =>
+    set((s) => ({
+      attachments: s.attachments.map((a) => (a.local_id === localId ? { ...a, ...patch } : a)),
+    })),
+
+  removeUploadAttachment: (localId) =>
+    set((s) => ({
+      attachments: s.attachments.filter((a) => a.local_id !== localId),
+    })),
+
+  clearUploadAttachments: () => set({ attachments: [], attachment: null }),
+
+  setQuotedText: (quotedText, replyToId = null) =>
+    set({ quotedText, replyToId: quotedText ? replyToId ?? null : null }),
+
+  setPrivateMode: (enabled) =>
+    set((s) => ({
+      privateMode: enabled,
+      // Switching into or out of private mode clears ephemeral session cleanly
+      activeThreadId: null,
+      messages: [],
+      attachments: [],
+      attachment: null,
+      quotedText: null,
+      replyToId: null,
+      draftText: '',
+      webSearchEnabled: false,
+      welcomeGreetingIndex: s.welcomeGreetingIndex + 1,
+    })),
+
+  setWebSearchEnabled: (webSearchEnabled) => set({ webSearchEnabled }),
+  setMemorySettings: (memorySettings) => set({ memorySettings }),
+  dismissResumePrompt: () => set({ resumePromptDismissed: true }),
+  triggerCenterRetap: () => set((s) => ({ centerRetapNonce: s.centerRetapNonce + 1 })),
+
+  getWelcomeShapeName: () => {
+    const idx = Math.abs(get().welcomeShapeIndex) % V12_ART_NAMES.length;
+    return V12_ART_NAMES[idx];
+  },
+
   setIsBusy: (isBusy) => set({ isBusy }),
-  startNewChat: () =>
-    set({
+
+  startNewChat: (opts) =>
+    set((s) => ({
       activeThreadId: null,
       messages: [],
       draftText: '',
       selectedToolId: null,
       attachment: null,
+      attachments: [],
       quotedText: null,
+      replyToId: null,
+      webSearchEnabled: false,
+      privateMode: opts?.keepPrivate ? s.privateMode : false,
       isBusy: false,
-    }),
+      welcomeGreetingIndex: s.welcomeGreetingIndex + 1,
+      // Exact V12 rule (ui.js line 99): new chat advances 5 positions modulo 13
+      welcomeShapeIndex: (s.welcomeShapeIndex + 5) % V12_ART_NAMES.length,
+      suggestionOffset: s.suggestionOffset + 1,
+    })),
+
   resetAccountSession: () =>
     set({
       rememberTopics: true,
       topicLog: [],
       suggestionOffset: 0,
+      welcomeGreetingIndex: 0,
+      welcomeShapeIndex: 0,
+      centerRetapNonce: 0,
       activeThreadId: null,
       messages: [],
       threads: [],
@@ -425,7 +597,13 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
       draftText: '',
       selectedToolId: null,
       attachment: null,
+      attachments: [],
       quotedText: null,
+      replyToId: null,
+      privateMode: false,
+      webSearchEnabled: false,
+      memorySettings: DEFAULT_MEMORY_SETTINGS,
+      resumePromptDismissed: false,
       isBusy: false,
       accountScopeKey: null,
     }),

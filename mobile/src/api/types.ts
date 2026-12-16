@@ -432,6 +432,8 @@ export interface CopilotProposal {
   error_message?: string;
   href?: string;
   undo_payload?: Record<string, unknown> | null;
+  receipt?: CopilotV12Receipt | null;
+  idempotency_key?: string;
 }
 
 export interface CopilotInputField {
@@ -466,6 +468,8 @@ export interface CopilotInputCard {
   state?: 'pending' | 'running' | 'applied' | 'undone' | 'cancelled';
   result_message?: string;
   undo_payload?: Record<string, unknown> | null;
+  receipt?: CopilotV12Receipt | null;
+  idempotency_key?: string;
 }
 
 export interface CopilotPlanStep {
@@ -485,6 +489,8 @@ export interface CopilotPlanCard {
   state?: 'pending' | 'running' | 'applied' | 'undone' | 'cancelled';
   result_message?: string;
   undo_payload?: Record<string, unknown> | null;
+  receipt?: CopilotV12Receipt | null;
+  idempotency_key?: string;
 }
 
 export interface CopilotQuestionPatchOp {
@@ -503,6 +509,11 @@ export interface CopilotQuestionPatchOp {
   mandatory?: boolean;
   points?: number;
   target_id?: number;
+  flagged?: boolean;
+  flag_reason?: string;
+  confidence?: number;
+  excluded?: boolean;
+  source_page?: number | string;
   verification?: {
     ok?: boolean;
     status?: string;
@@ -533,6 +544,8 @@ export interface CopilotQuestionPatch {
   state?: 'pending' | 'running' | 'applied' | 'undone' | 'cancelled';
   result_message?: string;
   undo_payload?: Record<string, unknown> | null;
+  receipt?: CopilotV12Receipt | null;
+  idempotency_key?: string;
 }
 
 export interface CopilotVisualBlock {
@@ -641,6 +654,79 @@ export interface CopilotActorProfile {
   accessible_ce_exams: CopilotAccessibleExam[];
 }
 
+export type CopilotV12Status =
+  | 'succeeded'
+  | 'pending_approval'
+  | 'partial'
+  | 'failed'
+  | 'denied'
+  | 'conflict'
+  | 'unknown';
+
+export interface CopilotV12Receipt {
+  operation_id: string;
+  status: CopilotV12Status;
+  counts?: {
+    requested: number;
+    applied: number;
+    pending: number;
+    failed: number;
+  };
+  resource_ref?: string;
+  version?: string;
+  public_summary: string;
+  handover_available?: boolean;
+  handover_id?: string;
+  handover_policy?: 'auto' | 'custom';
+  handover_expires_at?: string;
+  handover_subject?: {
+    account_kind: 'student' | 'teacher' | 'admin' | 'ce_candidate';
+    username: string;
+    full_name: string;
+    class_name?: string;
+  };
+  undo_available?: boolean;
+}
+
+export interface CopilotV12LearningSuggestion {
+  pattern_key: string;
+  category: string;
+  content: string;
+  reason: string;
+}
+
+export interface CopilotV12MemorySettings {
+  memory_enabled: boolean;
+  allow_recall: boolean;
+  allow_learning: boolean;
+  allow_recent_context: boolean;
+}
+
+export interface CopilotUploadAttachment {
+  local_id: string;
+  upload_id?: string;
+  name: string;
+  kind: 'image' | 'pdf' | 'document';
+  mime_type?: string;
+  size_bytes?: number;
+  state: 'uploading' | 'checking' | 'ready' | 'failed' | 'unsupported';
+  progress: number;
+  error_message?: string;
+  preview_uri?: string;
+  data_url?: string;
+  file_base64?: string;
+  text?: string;
+  expires_at?: string;
+}
+
+export interface CopilotSourceItem {
+  title: string;
+  url: string;
+  domain?: string;
+  excerpt?: string;
+  published_at?: string;
+}
+
 export interface CopilotMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -648,7 +734,16 @@ export interface CopilotMessage {
   created_at?: string;
   tool_id?: string;
   attachment_name?: string;
+  attachments_meta?: Array<{
+    name: string;
+    kind: 'image' | 'pdf' | 'document';
+    size_bytes?: number;
+    preview_uri?: string;
+    upload_id?: string;
+  }>;
   quoted_text?: string;
+  reply_to_id?: string;
+  privacy?: 'standard' | 'private';
   proposal?: CopilotProposal | null;
   proposed_actions?: CopilotProposal[];
   input_card?: CopilotInputCard | null;
@@ -662,18 +757,32 @@ export interface CopilotMessage {
   closing_question?: string;
   followups?: CopilotFollowupItem[];
   post_followups?: CopilotFollowupItem[];
-  sources?: Array<{ title: string; url: string }>;
+  choice_resolved?: 'yes' | 'no' | null;
+  learning_suggestion?: CopilotV12LearningSuggestion | null;
+  learning_decision?: 'accepted' | 'declined' | null;
+  receipt?: CopilotV12Receipt | null;
+  error_code?: string;
+  sources?: CopilotSourceItem[];
   tool_trace?: Array<{ tool: string; label?: string }>;
+  work_steps?: Array<{ label: string; glyph?: string; status: 'done' | 'active' | 'pending' }>;
+  waiting_long?: boolean;
+  stopped?: boolean;
   feedback?: 'up' | 'down' | null;
   is_streaming?: boolean;
-  phase?: 'robot' | 'knot' | 'atom' | 'book' | 'chart' | 'page' | 'tick' | 'lens';
+  phase?: string;
 }
 
 export interface CopilotMemoryItem {
   id: string | number;
   content: string;
   category?: string;
+  source?: 'auto' | 'explicit' | 'manual';
+  active?: boolean;
+  evidence_count?: number;
+  reason?: string;
+  review_after?: string;
   created_at?: string;
+  updated_at?: string;
 }
 
 export interface CopilotSavedPrompt {

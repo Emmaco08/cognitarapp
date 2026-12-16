@@ -13,10 +13,32 @@ import {
   CopilotProposal,
   CopilotQuestionPatch,
   CopilotSavedPrompt,
+  CopilotSourceItem,
   CopilotThread,
+  CopilotV12LearningSuggestion,
+  CopilotV12MemorySettings,
+  CopilotV12Receipt,
+  CopilotV12Status,
   CopilotVisualBlock,
   UserRole,
 } from './types';
+
+const ACCIDENTAL_CREDENTIAL_RE =
+  /(?:\b(?:temp_?password|initial_?password|password|passcode|pin|api_?key)\s*(?:is|=|:)\s*\S{4,}|\b(?:set|use)\s+(?:his|her|their|the)\s+password\s+to\s+\S{4,}|\b(?:sbp_|sk-|ghp_)[A-Za-z0-9_-]{16,}\b)/i;
+
+export function detectAccidentalCredentialClient(text: string): boolean {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  return ACCIDENTAL_CREDENTIAL_RE.test(s);
+}
+
+export function generateClientUuid(): string {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 function assertStaffRole(role?: UserRole) {
   if (role === 'student') {
@@ -64,6 +86,8 @@ export function normalizeProposal(raw: any): CopilotProposal | null {
     result_summary: raw.result_summary ?? raw.resultMsg ?? raw.persisted_message ? String(raw.result_summary ?? raw.resultMsg ?? raw.persisted_message) : undefined,
     href: raw.href ? String(raw.href) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
+    receipt: normalizeV12Receipt(raw.receipt),
+    idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
 
@@ -130,6 +154,8 @@ export function normalizeInputCard(raw: any): CopilotInputCard | null {
     state,
     result_message: raw.result_message ?? raw.persisted_message ? String(raw.result_message ?? raw.persisted_message) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
+    receipt: normalizeV12Receipt(raw.receipt),
+    idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
 
@@ -159,6 +185,8 @@ export function normalizePlanCard(raw: any): CopilotPlanCard | null {
     state,
     result_message: raw.result_message ?? raw.persisted_message ? String(raw.result_message ?? raw.persisted_message) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
+    receipt: normalizeV12Receipt(raw.receipt),
+    idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
 
@@ -219,12 +247,39 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
           option2: String(src?.option2 ?? src?.option_b ?? optsArr[1] ?? '').trim(),
           option3: String(src?.option3 ?? src?.option_c ?? optsArr[2] ?? '').trim(),
           option4: String(src?.option4 ?? src?.option_d ?? optsArr[3] ?? '').trim(),
-          answer: String(src?.answer ?? src?.correct_option ?? 'A').trim(),
+          answer: (() => {
+            const rawAns = String(src?.answer ?? src?.correct_option ?? '').trim().toUpperCase();
+            if (rawAns === 'A' || rawAns === 'B' || rawAns === 'C' || rawAns === 'D') return rawAns;
+            return '';
+          })(),
           explanation: src?.explanation ? String(src.explanation) : '',
           difficulty: src?.difficulty ? String(src.difficulty) : 'medium',
           mandatory: Boolean(src?.mandatory),
           points: src?.points != null ? Number(src.points) : 1,
           target_id: op?.target_id != null ? Number(op.target_id) : src?.target_id != null ? Number(src.target_id) : undefined,
+          flagged: (() => {
+            const rawAns = String(src?.answer ?? src?.correct_option ?? '').trim().toUpperCase();
+            const validAns = rawAns === 'A' || rawAns === 'B' || rawAns === 'C' || rawAns === 'D';
+            return Boolean(op?.flagged || src?.flagged || !validAns);
+          })(),
+          flag_reason:
+            op?.flag_reason || src?.flag_reason
+              ? String(op?.flag_reason ?? src?.flag_reason)
+              : (() => {
+                  const rawAns = String(src?.answer ?? src?.correct_option ?? '').trim().toUpperCase();
+                  return rawAns === 'A' || rawAns === 'B' || rawAns === 'C' || rawAns === 'D'
+                    ? undefined
+                    : 'Answer key was not clearly detected. Confirm the correct option before importing.';
+                })(),
+          confidence:
+            typeof src?.confidence === 'number'
+              ? src.confidence
+              : typeof op?.confidence === 'number'
+              ? op.confidence
+              : undefined,
+          excluded: Boolean(op?.excluded || src?.excluded),
+          source_page:
+            op?.source_page ?? src?.source_page ?? op?.page ?? src?.page ?? undefined,
           verification:
             op?.verification && typeof op.verification === 'object'
               ? op.verification
@@ -237,6 +292,8 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
     state,
     result_message: raw.result_message ?? raw.persisted_message ? String(raw.result_message ?? raw.persisted_message) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
+    receipt: normalizeV12Receipt(raw.receipt),
+    idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
 
@@ -276,21 +333,36 @@ function normalizePlanSteps(raw: any): Array<{ label: string; status: 'pending' 
   }));
 }
 
-function extractSources(data: any): Array<{ title: string; url: string }> | undefined {
+function extractSources(data: any): CopilotSourceItem[] | undefined {
   const direct = Array.isArray(data?.sources)
     ? data.sources
     : Array.isArray(data?.web_sources)
     ? data.web_sources
     : [];
-  const extracted: Array<{ title: string; url: string }> = [];
+  const extracted: CopilotSourceItem[] = [];
   for (const s of direct) {
-    if (s?.url) extracted.push({ title: String(s.title ?? s.url), url: String(s.url) });
+    if (s?.url) {
+      extracted.push({
+        title: String(s.title ?? s.url),
+        url: String(s.url),
+        domain: s.domain ? String(s.domain) : undefined,
+        excerpt: s.excerpt || s.snippet ? String(s.excerpt ?? s.snippet) : undefined,
+        published_at: s.published_at || s.date ? String(s.published_at ?? s.date) : undefined,
+      });
+    }
   }
   const vblocks = Array.isArray(data?.visual_blocks) ? data.visual_blocks : [];
   for (const b of vblocks) {
     if (b?.type === 'web_sources' && Array.isArray(b.items)) {
       for (const s of b.items) {
-        if (s?.url) extracted.push({ title: String(s.title ?? s.domain ?? s.url), url: String(s.url) });
+        if (s?.url) {
+          extracted.push({
+            title: String(s.title ?? s.domain ?? s.url),
+            url: String(s.url),
+            domain: s.domain ? String(s.domain) : undefined,
+            excerpt: s.snippet || s.excerpt ? String(s.snippet ?? s.excerpt) : undefined,
+          });
+        }
       }
     }
   }
@@ -298,7 +370,14 @@ function extractSources(data: any): Array<{ title: string; url: string }> | unde
   for (const t of trace) {
     if (Array.isArray(t?.sources)) {
       for (const s of t.sources) {
-        if (s?.url) extracted.push({ title: String(s.title ?? s.url), url: String(s.url) });
+        if (s?.url) {
+          extracted.push({
+            title: String(s.title ?? s.url),
+            url: String(s.url),
+            domain: s.domain ? String(s.domain) : undefined,
+            excerpt: s.snippet || s.excerpt ? String(s.snippet ?? s.excerpt) : undefined,
+          });
+        }
       }
     }
   }
@@ -311,7 +390,66 @@ function extractSources(data: any): Array<{ title: string; url: string }> | unde
   return deduped.length > 0 ? deduped : undefined;
 }
 
+export function normalizeV12Receipt(raw: any): CopilotV12Receipt | null {
+  if (!raw || typeof raw !== 'object' || !raw.operation_id) return null;
+  const rawStatus = String(raw.status || 'unknown').trim().toLowerCase();
+  const validStatuses: CopilotV12Status[] = [
+    'succeeded',
+    'pending_approval',
+    'partial',
+    'failed',
+    'denied',
+    'conflict',
+    'unknown',
+  ];
+  const status: CopilotV12Status = (validStatuses as string[]).includes(rawStatus)
+    ? (rawStatus as CopilotV12Status)
+    : 'unknown';
+  return {
+    operation_id: String(raw.operation_id),
+    status,
+    counts:
+      raw.counts && typeof raw.counts === 'object'
+        ? {
+            requested: Number(raw.counts.requested ?? 0),
+            applied: Number(raw.counts.applied ?? 0),
+            pending: Number(raw.counts.pending ?? 0),
+            failed: Number(raw.counts.failed ?? 0),
+          }
+        : undefined,
+    resource_ref: raw.resource_ref ? String(raw.resource_ref) : undefined,
+    version: raw.version ? String(raw.version) : undefined,
+    public_summary: String(raw.public_summary ?? raw.message ?? ''),
+    handover_available: status === 'succeeded' && Boolean(raw.handover_available && raw.handover_id),
+    handover_id: status === 'succeeded' && raw.handover_id ? String(raw.handover_id) : undefined,
+    handover_policy:
+      status === 'succeeded'
+        ? raw.handover_policy === 'custom'
+          ? 'custom'
+          : raw.handover_policy === 'auto'
+          ? 'auto'
+          : undefined
+        : undefined,
+    handover_expires_at:
+      status === 'succeeded' && raw.handover_expires_at ? String(raw.handover_expires_at) : undefined,
+    handover_subject:
+      status === 'succeeded' && raw.handover_subject && typeof raw.handover_subject === 'object'
+        ? {
+            account_kind: raw.handover_subject.account_kind || 'student',
+            username: String(raw.handover_subject.username || ''),
+            full_name: String(raw.handover_subject.full_name || ''),
+            class_name: raw.handover_subject.class_name
+              ? String(raw.handover_subject.class_name)
+              : undefined,
+          }
+        : undefined,
+    undo_available: raw.undo_available !== undefined ? Boolean(raw.undo_available) : undefined,
+  };
+}
+
 export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string | null) {
+  const hasExplicitOk = data && typeof data === 'object' && 'ok' in data;
+  const ok = hasExplicitOk ? data.ok === true : false;
   const baseReply = String(
     data?.reply_markdown ?? data?.reply ?? data?.message ?? data?.content ?? ''
   ).trim();
@@ -337,9 +475,25 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
   const printableCard: CopilotPrintableCard | null =
     data?.printable_card && typeof data.printable_card === 'object' ? data.printable_card : null;
   const memoryEvents: CopilotMemoryEvent[] = Array.isArray(data?.memory_events) ? data.memory_events : [];
-  const followups = normalizeFollowups(data?.followups);
+
+  // Support both legacy followups array and V12 { mode, items } object
+  const rawFollowupsField = data?.followups;
+  const followupsList = Array.isArray(rawFollowupsField)
+    ? rawFollowupsField
+    : Array.isArray(rawFollowupsField?.items)
+    ? rawFollowupsField.items
+    : [];
+  const followups = normalizeFollowups(followupsList);
   const postFollowups = normalizeFollowups(data?.post_followups);
-  const rawFMode = String(data?.followup_mode ?? (followups.length ? 'cards' : 'none')).trim().toLowerCase();
+  const rawFMode = String(
+    data?.followup_mode ??
+      (rawFollowupsField && typeof rawFollowupsField === 'object' && !Array.isArray(rawFollowupsField)
+        ? rawFollowupsField.mode
+        : undefined) ??
+      (followups.length ? 'cards' : 'none')
+  )
+    .trim()
+    .toLowerCase();
   const followupMode: 'yes_no' | 'cards' | 'none' =
     rawFMode === 'yes_no' && closingQuestion && followups.length > 0
       ? 'yes_no'
@@ -349,12 +503,30 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
   const toolTrace = Array.isArray(data?.tool_trace)
     ? data.tool_trace.map((t: any) => ({ tool: String(t?.tool ?? ''), label: t?.label ? String(t.label) : undefined }))
     : undefined;
+  const learningSuggestion: CopilotV12LearningSuggestion | null =
+    data?.learning_suggestion &&
+    typeof data.learning_suggestion === 'object' &&
+    data.learning_suggestion.pattern_key &&
+    data.learning_suggestion.content
+      ? {
+          pattern_key: String(data.learning_suggestion.pattern_key),
+          category: String(data.learning_suggestion.category || 'tone'),
+          content: String(data.learning_suggestion.content),
+          reason: String(data.learning_suggestion.reason || 'Noticed across recent chats'),
+        }
+      : null;
 
   return {
-    ok: Boolean(data?.ok ?? true),
+    ok,
     thread_id: data?.thread_id ?? fallbackThreadId ?? undefined,
     thread_title: data?.thread_title ? String(data.thread_title) : undefined,
-    reply: baseReply || (inputCard || proposedActions.length || planCard || questionPatch ? '' : 'Done.'),
+    reply:
+      baseReply ||
+      (inputCard || proposedActions.length || planCard || questionPatch
+        ? ''
+        : ok
+        ? 'Done.'
+        : 'Copilot could not verify that response. Please retry.'),
     proposal: proposedActions[0] ?? null,
     proposed_actions: proposedActions.length ? proposedActions : undefined,
     input_card: inputCard,
@@ -368,6 +540,10 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
     closing_question: closingQuestion || undefined,
     followups: followups.length ? followups : undefined,
     post_followups: postFollowups.length ? postFollowups : undefined,
+    learning_suggestion: learningSuggestion,
+    receipt: normalizeV12Receipt(data?.receipt),
+    error_code: data?.error_code ? String(data.error_code) : undefined,
+    privacy: data?.privacy === 'private' ? ('private' as const) : ('standard' as const),
     sources: extractSources(data),
     tool_trace: toolTrace,
     message_id: data?.message_id ? String(data.message_id) : undefined,
@@ -375,6 +551,88 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
 }
 
 export type CopilotSendResult = ReturnType<typeof normalizeAgentTurnPayload>;
+
+export interface NdjsonStreamState {
+  buffer: string;
+  activeRunId: string | null;
+  lastSeq: number;
+  donePayload: any;
+  streamError: string | null;
+  lastStatusLabel: string;
+}
+
+export function createNdjsonStreamState(): NdjsonStreamState {
+  return {
+    buffer: '',
+    activeRunId: null,
+    lastSeq: 0,
+    donePayload: null,
+    streamError: null,
+    lastStatusLabel: '',
+  };
+}
+
+/**
+ * Pure strict V12 NDJSON chunk parser:
+ * - Handles partial lines, split UTF-8 records, trailing lines without newline
+ * - Drops duplicate seq numbers and rejects stale/mismatched run_id envelopes
+ */
+export function feedNdjsonChunk(
+  state: NdjsonStreamState,
+  chunk: string,
+  flushTrailing: boolean,
+  onStatus?: (label: string, meta?: { phase?: string; glyph?: string; seq?: number }) => void
+): void {
+  state.buffer += chunk;
+  const parts = state.buffer.split('\n');
+  state.buffer = flushTrailing ? '' : parts.pop() ?? '';
+
+  for (const rawLine of parts) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let ev: any = null;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!ev || typeof ev !== 'object') continue;
+
+    // Enforce single active run_id & monotonic seq deduplication
+    if (typeof ev.run_id === 'string' && ev.run_id) {
+      if (!state.activeRunId) {
+        state.activeRunId = ev.run_id;
+      } else if (ev.run_id !== state.activeRunId) {
+        continue; // Drop stale/foreign run event
+      }
+    }
+    if (typeof ev.seq === 'number' && Number.isFinite(ev.seq)) {
+      if (ev.seq <= state.lastSeq) {
+        continue; // Drop duplicate/out-of-order event
+      }
+      state.lastSeq = ev.seq;
+    }
+
+    const kind = ev.event ?? ev.type;
+    if (kind === 'status' && typeof ev.label === 'string' && ev.label.trim()) {
+      const cleanLabel = ev.label.trim();
+      if (cleanLabel !== state.lastStatusLabel) {
+        state.lastStatusLabel = cleanLabel;
+        onStatus?.(cleanLabel, {
+          phase: typeof ev.phase === 'string' ? ev.phase : undefined,
+          glyph: typeof ev.glyph === 'string' ? ev.glyph : undefined,
+          seq: typeof ev.seq === 'number' ? ev.seq : undefined,
+        });
+      }
+    } else if (kind === 'done' && ev.payload && typeof ev.payload === 'object') {
+      state.donePayload = ev.payload;
+    } else if (kind === 'error') {
+      state.streamError = String(ev.message || 'Copilot request failed.');
+    } else if (flushTrailing && !state.donePayload && 'ok' in ev) {
+      state.donePayload = ev;
+    }
+  }
+}
 
 export async function fetchCopilotProfile(role?: UserRole): Promise<CopilotActorProfile | null> {
   assertStaffRole(role);
@@ -412,10 +670,16 @@ function sendNdjsonRequest(
   url: string,
   bodyObj: Record<string, unknown>,
   token: string | null,
-  onStatus?: (label: string) => void,
-  timeoutMs = 75000
+  onStatus?: (label: string, meta?: { phase?: string; glyph?: string; seq?: number }) => void,
+  timeoutMs = 75000,
+  signal?: AbortSignal
 ): Promise<any> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new ApiError('Response stopped.', { code: 'ABORTED' }));
+      return;
+    }
+
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url, true);
     xhr.timeout = timeoutMs;
@@ -430,57 +694,39 @@ function sendNdjsonRequest(
     }
 
     let consumed = 0;
-    let buffer = '';
-    let donePayload: any = null;
-    let streamError: string | null = null;
+    const streamState = createNdjsonStreamState();
 
-    const processChunk = (fullText: string) => {
-      if (fullText.length <= consumed) return;
-      const chunk = fullText.slice(consumed);
+    const handleAbort = () => {
+      try {
+        xhr.abort();
+      } catch {}
+      reject(new ApiError('Response stopped.', { code: 'ABORTED' }));
+    };
+    signal?.addEventListener('abort', handleAbort, { once: true });
+    const cleanup = () => {
+      signal?.removeEventListener('abort', handleAbort);
+    };
+
+    const consumeDelta = (fullText: string, flush: boolean) => {
+      const delta = fullText.length > consumed ? fullText.slice(consumed) : '';
       consumed = fullText.length;
-      buffer += chunk;
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        try {
-          const ev = JSON.parse(line);
-          if (ev?.event === 'status' && typeof ev.label === 'string' && ev.label.trim()) {
-            onStatus?.(ev.label.trim());
-          } else if (ev?.event === 'done' && ev.payload) {
-            donePayload = ev.payload;
-          } else if (ev?.event === 'error') {
-            streamError = String(ev.message || 'Copilot request failed.');
-          }
-        } catch {
-          // Wait for complete JSON
-        }
+      if (delta || flush) {
+        feedNdjsonChunk(streamState, delta, flush, onStatus);
       }
     };
 
     xhr.onprogress = () => {
       try {
-        processChunk(xhr.responseText || '');
+        consumeDelta(xhr.responseText || '', false);
       } catch {
         // Ignore partial chunk read error
       }
     };
 
     xhr.onload = () => {
+      cleanup();
       const fullText = xhr.responseText || '';
-      processChunk(fullText);
-      const trailing = buffer.trim();
-      if (trailing) {
-        try {
-          const ev = JSON.parse(trailing);
-          if (ev?.event === 'done' && ev.payload) donePayload = ev.payload;
-          else if (ev?.event === 'error') streamError = String(ev.message || 'Copilot request failed.');
-          else if (!donePayload && typeof ev === 'object') donePayload = ev;
-        } catch {
-          // Try full body parse below
-        }
-      }
+      consumeDelta(fullText, true);
 
       if (xhr.status < 200 || xhr.status >= 300) {
         let parsedErr: any = null;
@@ -489,35 +735,38 @@ function sendNdjsonRequest(
         } catch {}
         reject(
           new ApiError(
-            parsedErr?.message || parsedErr?.error || streamError || `Request failed (${xhr.status})`,
-            { status: xhr.status, code: parsedErr?.code, data: parsedErr }
+            parsedErr?.message || parsedErr?.error || streamState.streamError || `Request failed (${xhr.status})`,
+            { status: xhr.status, code: parsedErr?.code || parsedErr?.error, data: parsedErr }
           )
         );
         return;
       }
 
-      if (streamError && !donePayload) {
-        reject(new ApiError(streamError, { status: 502 }));
+      if (streamState.streamError && !streamState.donePayload) {
+        reject(new ApiError(streamState.streamError, { status: 502 }));
         return;
       }
 
-      if (donePayload) {
-        resolve(donePayload);
+      if (streamState.donePayload) {
+        resolve(streamState.donePayload);
         return;
       }
 
       try {
-        resolve(JSON.parse(fullText));
+        const parsed = JSON.parse(fullText);
+        resolve(parsed);
       } catch {
-        reject(new ApiError('Copilot returned an empty response.', { status: 502 }));
+        reject(new ApiError('Copilot returned an empty or malformed response.', { status: 502, code: 'MALFORMED_RESPONSE' }));
       }
     };
 
     xhr.onerror = () => {
-      reject(new ApiError('Connection interrupted. Please check your internet and try again.', { isNetwork: true }));
+      cleanup();
+      reject(new ApiError('Connection interrupted. Check your internet and try again.', { isNetwork: true }));
     };
     xhr.ontimeout = () => {
-      reject(new ApiError('Copilot took too long to respond. Please try again.', { isNetwork: true }));
+      cleanup();
+      reject(new ApiError('Copilot took too long to respond. Try again or continue later.', { isNetwork: true, code: 'TIMEOUT' }));
     };
 
     xhr.send(JSON.stringify(bodyObj));
@@ -546,26 +795,35 @@ export async function sendCopilotMessage(
     thread_id?: string | null;
     tool_id?: string | null;
     exam_id?: number | null;
+    attachment_ids?: string[];
     attachment_text?: string | null;
     attachment_name?: string | null;
     attachment_kind?: 'image' | 'document' | 'pdf';
     attachment_base64?: string | null;
     attachment_images?: string[];
     quoted_text?: string | null;
+    reply_to?: string | null;
+    choice_id?: string | null;
+    client_turn_id?: string;
+    privacy?: 'standard' | 'private';
+    web_search?: boolean;
     history?: Array<{ role: 'user' | 'assistant'; content: string }>;
     use_agent?: boolean;
-    onStatus?: (label: string) => void;
+    signal?: AbortSignal;
+    onStatus?: (label: string, meta?: { phase?: string; glyph?: string; seq?: number }) => void;
   },
   role?: UserRole
 ): Promise<CopilotSendResult> {
   assertStaffRole(role);
 
   const promptText = buildCopilotPromptText(payload.message, payload.tool_id, payload.quoted_text);
-  const hasAttachment = Boolean(
-    payload.attachment_name &&
+  const hasDurableIds = Array.isArray(payload.attachment_ids) && payload.attachment_ids.length > 0;
+  const hasInlineAttachment = Boolean(
+    !hasDurableIds &&
+      payload.attachment_name &&
       (payload.attachment_text || payload.attachment_base64 || (payload.attachment_images && payload.attachment_images.length))
   );
-  const attachments = hasAttachment
+  const attachments = hasInlineAttachment
     ? [
         {
           filename: payload.attachment_name,
@@ -577,25 +835,34 @@ export async function sendCopilotMessage(
       ]
     : undefined;
 
+  const isPrivate = payload.privacy === 'private';
+
   const requestBody: Record<string, unknown> = {
     prompt: promptText,
     message: promptText,
-    thread_id: payload.thread_id ?? undefined,
+    client_turn_id: payload.client_turn_id || generateClientUuid(),
+    privacy: isPrivate ? 'private' : 'standard',
+    thread_id: isPrivate ? undefined : payload.thread_id ?? undefined,
+    reply_to: payload.reply_to ?? undefined,
+    choice_id: payload.choice_id ?? undefined,
+    web_search: payload.web_search === true ? true : undefined,
     history: payload.history ?? undefined,
     page_context: {
       exam_id: payload.exam_id ?? undefined,
       tool_id: payload.tool_id ?? undefined,
       surface: 'mobile',
       platform: 'mobile',
+      ...(isPrivate ? { privacy: 'private' } : {}),
     },
+    ...(hasDurableIds ? { attachment_ids: payload.attachment_ids } : {}),
     ...(attachments ? { attachments } : {}),
   };
 
   let data: any;
-  if (typeof XMLHttpRequest !== 'undefined' && payload.onStatus) {
+  if (typeof XMLHttpRequest !== 'undefined' && (payload.onStatus || payload.signal)) {
     const token = await getStoredToken();
     const url = `${getApiBaseUrl()}/api/v1/ai/copilot-agent`;
-    data = await sendNdjsonRequest(url, requestBody, token, payload.onStatus, 75000);
+    data = await sendNdjsonRequest(url, requestBody, token, payload.onStatus, 75000, payload.signal);
   } else {
     data = await apiRequest<any>('/api/v1/ai/copilot-agent', {
       method: 'POST',
@@ -605,7 +872,104 @@ export async function sendCopilotMessage(
     });
   }
 
-  return normalizeAgentTurnPayload(data, payload.thread_id);
+  return normalizeAgentTurnPayload(data, isPrivate ? null : payload.thread_id);
+}
+
+export interface CopilotExecuteResult {
+  ok: boolean;
+  status: CopilotV12Status;
+  summary: string;
+  receipt: CopilotV12Receipt;
+  undo_payload?: Record<string, unknown> | null;
+  post_followups?: CopilotFollowupItem[];
+  href?: string;
+  created_exam_id?: number;
+  created_exam_name?: string;
+  failed_items?: Array<Record<string, unknown>>;
+  data?: any;
+}
+
+/**
+ * Strictly validates execution responses per V12 INTELLIGENCE.md:
+ * - Never infers success from HTTP 200 or missing `ok`
+ * - Binds a unique `idempotency_key` per confirmed step
+ * - Distinguishes succeeded, pending_approval, partial, failed, denied, conflict, unknown
+ */
+export function interpretExecuteResponse(
+  res: any,
+  fallbackOperationId: string
+): CopilotExecuteResult {
+  if (!res || typeof res !== 'object' || !('ok' in res)) {
+    return {
+      ok: false,
+      status: 'unknown',
+      summary: 'Could not verify whether this change completed. Check the operation status before retrying.',
+      receipt: {
+        operation_id: fallbackOperationId,
+        status: 'unknown',
+        public_summary: 'Could not verify whether this change completed.',
+      },
+      data: res,
+    };
+  }
+
+  const parsedReceipt = normalizeV12Receipt(res.receipt);
+  const explicitOk = res.ok === true;
+  const rawTopStatus = String(res.status || '').trim().toLowerCase();
+  const validTopStatuses: CopilotV12Status[] = [
+    'succeeded',
+    'pending_approval',
+    'partial',
+    'failed',
+    'denied',
+    'conflict',
+    'unknown',
+  ];
+  const derivedStatus: CopilotV12Status = parsedReceipt
+    ? parsedReceipt.status
+    : (validTopStatuses as string[]).includes(rawTopStatus)
+    ? (rawTopStatus as CopilotV12Status)
+    : explicitOk
+    ? res.pending_approval
+      ? 'pending_approval'
+      : 'succeeded'
+    : 'failed';
+
+  const summary = String(
+    parsedReceipt?.public_summary ||
+      res.summary ||
+      res.message ||
+      (explicitOk ? 'Action completed.' : 'Action could not be completed.')
+  );
+
+  const receipt: CopilotV12Receipt = parsedReceipt ?? {
+    operation_id: String(res.operation_id || fallbackOperationId),
+    status: derivedStatus,
+    public_summary: summary,
+    handover_available: derivedStatus === 'succeeded' && Boolean(res.handover_available && res.handover_id),
+    handover_id: derivedStatus === 'succeeded' && res.handover_id ? String(res.handover_id) : undefined,
+    undo_available: Boolean(res.undo_payload),
+  };
+
+  const verifiedOk =
+    explicitOk &&
+    (derivedStatus === 'succeeded' ||
+      derivedStatus === 'pending_approval' ||
+      derivedStatus === 'partial');
+
+  return {
+    ok: verifiedOk,
+    status: derivedStatus,
+    summary,
+    receipt,
+    undo_payload: res.undo_payload && typeof res.undo_payload === 'object' ? res.undo_payload : null,
+    post_followups: verifiedOk ? normalizeFollowups(res.post_followups) : [],
+    href: res.href ? String(res.href) : undefined,
+    created_exam_id: res.created_exam_id != null ? Number(res.created_exam_id) : undefined,
+    created_exam_name: res.created_exam_name ? String(res.created_exam_name) : undefined,
+    failed_items: Array.isArray(res.failed) ? res.failed : undefined,
+    data: res,
+  };
 }
 
 export async function executeCopilotAction(
@@ -616,21 +980,13 @@ export async function executeCopilotAction(
     message_id?: string | null;
     card_kind?: 'action' | 'patch' | 'input_card' | 'plan' | 'plan_card';
     action_index?: number;
+    idempotency_key?: string;
     undo?: boolean;
     undo_payload?: Record<string, unknown> | null;
     confirmed: true;
   },
   role?: UserRole
-): Promise<{
-  ok: boolean;
-  summary: string;
-  undo_payload?: Record<string, unknown> | null;
-  post_followups?: CopilotFollowupItem[];
-  href?: string;
-  created_exam_id?: number;
-  created_exam_name?: string;
-  data?: any;
-}> {
+): Promise<CopilotExecuteResult> {
   assertStaffRole(role);
   const blockedAdminActions = new Set([
     'create_regular_exam',
@@ -645,31 +1001,57 @@ export async function executeCopilotAction(
       code: 'ADMIN_COPILOT_AUTHORING_FORBIDDEN',
     });
   }
-  const res = await apiRequest<any>('/api/v1/ai/copilot-execute', {
-    method: 'POST',
-    body: {
-      action_type: payload.action_type,
-      params: payload.action_payload ?? {},
-      thread_id: payload.thread_id ?? undefined,
-      message_id: payload.message_id ?? undefined,
-      card_kind: payload.card_kind ?? undefined,
-      action_index: payload.action_index ?? 0,
-      undo: Boolean(payload.undo),
-      undo_payload: payload.undo_payload ?? undefined,
-      confirmed: true,
-    },
-    timeoutMs: 45000,
-  });
-  return {
-    ok: Boolean(res?.ok ?? true),
-    summary: String(res?.summary ?? res?.message ?? 'Action completed.'),
-    undo_payload: res?.undo_payload && typeof res.undo_payload === 'object' ? res.undo_payload : null,
-    post_followups: normalizeFollowups(res?.post_followups),
-    href: res?.href ? String(res.href) : undefined,
-    created_exam_id: res?.created_exam_id != null ? Number(res.created_exam_id) : undefined,
-    created_exam_name: res?.created_exam_name ? String(res.created_exam_name) : undefined,
-    data: res,
-  };
+  const idemKey = payload.idempotency_key || generateClientUuid();
+  try {
+    const res = await apiRequest<any>('/api/v1/ai/copilot-execute', {
+      method: 'POST',
+      body: {
+        action_type: payload.action_type,
+        params: payload.action_payload ?? {},
+        thread_id: payload.thread_id ?? undefined,
+        message_id: payload.message_id ?? undefined,
+        card_kind: payload.card_kind ?? undefined,
+        action_index: payload.action_index ?? 0,
+        idempotency_key: idemKey,
+        undo: Boolean(payload.undo),
+        undo_payload: payload.undo_payload ?? undefined,
+        confirmed: true,
+      },
+      timeoutMs: 45000,
+    });
+    return interpretExecuteResponse(res, idemKey);
+  } catch (err: any) {
+    if (err instanceof ApiError && err.status === 409) {
+      const errData = (err.data && typeof err.data === 'object' ? err.data : {}) as Record<string, unknown>;
+      return {
+        ok: false,
+        status: 'conflict',
+        summary:
+          err.message ||
+          'This record changed or this confirmation was already used with different details. Review the latest state before submitting again.',
+        receipt: normalizeV12Receipt(errData.receipt) ?? {
+          operation_id: idemKey,
+          status: 'conflict',
+          public_summary: err.message || 'Conflict detected.',
+        },
+        data: err.data,
+      };
+    }
+    if (err instanceof ApiError && err.isNetwork) {
+      return {
+        ok: false,
+        status: 'unknown',
+        summary:
+          'Connection dropped after dispatch. Check the operation status before submitting again so nothing is duplicated.',
+        receipt: {
+          operation_id: idemKey,
+          status: 'unknown',
+          public_summary: 'Connection interrupted before confirmation receipt arrived.',
+        },
+      };
+    }
+    throw err;
+  }
 }
 
 export async function dismissCopilotCard(
@@ -1050,4 +1432,318 @@ export async function fetchCopilotWelcome(
     source: data?.source === 'ai' ? 'ai' : 'local',
     cached: Boolean(data?.cached),
   };
+}
+
+// ---------------------------------------------------------------------------
+// V12 Protocol APIs: Cursor Paging, Durable Uploads, Protected Handover,
+// Operation Reconciliation, and Separate Memory & Pattern Learning Controls
+// ---------------------------------------------------------------------------
+
+export interface CopilotThreadsCursorPage {
+  items: CopilotThread[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export async function fetchCopilotThreadsPage(
+  opts: { query?: string; cursor?: string | null; limit?: number } = {},
+  role?: UserRole
+): Promise<CopilotThreadsCursorPage> {
+  assertStaffRole(role);
+  const data = await apiRequest<any>('/api/v1/ai/copilot-threads', {
+    method: 'GET',
+    query: {
+      ...(opts.query ? { q: opts.query } : {}),
+      ...(opts.cursor ? { cursor: opts.cursor } : {}),
+      limit: opts.limit ?? 24,
+    },
+  });
+  const rawList = Array.isArray(data?.items)
+    ? data.items
+    : Array.isArray(data?.threads)
+    ? data.threads
+    : [];
+  const items: CopilotThread[] = rawList.map((t: any) => ({
+    id: String(t?.id ?? ''),
+    title: String(t?.title || t?.last_prompt || 'Conversation'),
+    updated_at: t?.updated_at ?? t?.created_at ?? undefined,
+    message_count: Number(t?.turn_count ?? t?.message_count ?? 0),
+    pinned: Boolean(t?.pinned),
+  }));
+  return {
+    items,
+    next_cursor: typeof data?.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null,
+    has_more: Boolean(data?.has_more && data?.next_cursor),
+  };
+}
+
+export interface DurableUploadResult {
+  upload_id: string;
+  filename: string;
+  mime_type: string;
+  kind: 'image' | 'pdf' | 'document';
+  size_bytes: number;
+  state: 'uploading' | 'checking' | 'ready' | 'failed' | 'expired';
+  preview_available: boolean;
+  expires_at: string;
+}
+
+export async function uploadCopilotFile(
+  payload: {
+    filename: string;
+    mime_type?: string;
+    data_url?: string;
+    file_base64?: string;
+    extracted_text?: string;
+    onProgress?: (percent: number) => void;
+    onChecking?: () => void;
+  },
+  role?: UserRole
+): Promise<DurableUploadResult> {
+  assertStaffRole(role);
+  const bodyObj = {
+    filename: payload.filename,
+    mime_type: payload.mime_type,
+    data_url: payload.data_url,
+    file_base64: payload.file_base64,
+    extracted_text: payload.extracted_text,
+    auto_complete: false,
+  };
+
+  let created: any;
+  if (typeof XMLHttpRequest !== 'undefined' && payload.onProgress) {
+    const token = await getStoredToken();
+    const url = `${getApiBaseUrl()}/api/v1/ai/copilot-uploads`;
+    created = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.timeout = 45000;
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.setRequestHeader('X-CogniTara-Client', 'mobile');
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      if (Platform.OS === 'web') xhr.withCredentials = true;
+
+      if (xhr.upload) {
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable && ev.total > 0) {
+            const pct = Math.min(95, Math.max(5, Math.round((ev.loaded / ev.total) * 95)));
+            payload.onProgress?.(pct);
+          }
+        };
+      }
+      xhr.onload = () => {
+        let parsed: any = null;
+        try {
+          parsed = JSON.parse(xhr.responseText || '{}');
+        } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && parsed?.ok === true && parsed?.upload) {
+          resolve(parsed);
+        } else {
+          reject(
+            new ApiError(parsed?.message || `Upload failed (${xhr.status})`, {
+              status: xhr.status,
+              code: parsed?.error,
+            })
+          );
+        }
+      };
+      xhr.onerror = () => reject(new ApiError('Upload interrupted. Check your connection and retry.', { isNetwork: true }));
+      xhr.ontimeout = () => reject(new ApiError('Upload timed out. Tap retry to upload again.', { isNetwork: true }));
+      xhr.send(JSON.stringify(bodyObj));
+    });
+  } else {
+    created = await apiRequest<any>('/api/v1/ai/copilot-uploads', {
+      method: 'POST',
+      body: bodyObj,
+      timeoutMs: 45000,
+    });
+    if (!created || created.ok !== true || !created.upload) {
+      throw new ApiError(created?.message || 'Could not upload file.');
+    }
+  }
+
+  const uploadId = String(created.upload.upload_id);
+  payload.onProgress?.(100);
+  payload.onChecking?.();
+
+  const completed = await apiRequest<any>(`/api/v1/ai/copilot-uploads/${uploadId}/complete`, {
+    method: 'POST',
+    timeoutMs: 30000,
+  });
+  if (!completed || completed.ok !== true || !completed.upload) {
+    throw new ApiError(completed?.message || 'File verification failed.');
+  }
+  return completed.upload as DurableUploadResult;
+}
+
+export async function fetchCopilotUploadPreview(
+  uploadId: string,
+  role?: UserRole
+): Promise<{ preview_data_url?: string; preview_text?: string; upload?: DurableUploadResult }> {
+  assertStaffRole(role);
+  const res = await apiRequest<any>(`/api/v1/ai/copilot-uploads/${uploadId}`, {
+    method: 'GET',
+    query: { preview: '1' },
+  });
+  return {
+    upload: res?.upload,
+    preview_data_url: res?.preview_data_url ? String(res.preview_data_url) : undefined,
+    preview_text: res?.preview_text ? String(res.preview_text) : undefined,
+  };
+}
+
+export async function deleteCopilotUpload(uploadId: string, role?: UserRole): Promise<{ ok: boolean }> {
+  assertStaffRole(role);
+  return apiRequest(`/api/v1/ai/copilot-uploads/${uploadId}`, { method: 'DELETE' });
+}
+
+export interface HandoverRevealResult {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  username?: string;
+  full_name?: string;
+  class_name?: string;
+  account_kind?: string;
+  temporary_password?: string;
+  must_change_on_first_login?: boolean;
+}
+
+export async function revealHandoverSecret(
+  handoverId: string,
+  role?: UserRole
+): Promise<HandoverRevealResult> {
+  assertStaffRole(role);
+  const res = await apiRequest<any>('/api/v1/ai/copilot-handover', {
+    method: 'POST',
+    body: { action: 'reveal', handover_id: handoverId },
+  });
+  if (!res || res.ok !== true) {
+    return {
+      ok: false,
+      code: res?.code || res?.error || 'unavailable',
+      message: res?.message || 'Sign-in details are no longer available.',
+    };
+  }
+  return {
+    ok: true,
+    username: String(res.username || ''),
+    full_name: String(res.full_name || ''),
+    class_name: res.class_name ? String(res.class_name) : undefined,
+    account_kind: res.account_kind ? String(res.account_kind) : undefined,
+    temporary_password: String(res.temporary_password || ''),
+    must_change_on_first_login: Boolean(res.must_change_on_first_login),
+  };
+}
+
+export async function setHandoverPassword(
+  handoverId: string,
+  password: string,
+  role?: UserRole
+): Promise<{ ok: boolean; message?: string; username?: string }> {
+  assertStaffRole(role);
+  const res = await apiRequest<any>('/api/v1/ai/copilot-handover', {
+    method: 'POST',
+    body: { action: 'set_password', handover_id: handoverId, password },
+  });
+  return {
+    ok: res?.ok === true,
+    message: res?.message ? String(res.message) : undefined,
+    username: res?.username ? String(res.username) : undefined,
+  };
+}
+
+export async function revokeHandover(handoverId: string, role?: UserRole): Promise<{ ok: boolean }> {
+  assertStaffRole(role);
+  const res = await apiRequest<any>('/api/v1/ai/copilot-handover', {
+    method: 'POST',
+    body: { action: 'revoke', handover_id: handoverId },
+  });
+  return { ok: res?.ok === true };
+}
+
+export async function reconcileCopilotOperation(
+  operationId: string,
+  role?: UserRole
+): Promise<{ ok: boolean; found: boolean; receipt?: CopilotV12Receipt | null; response_body?: any }> {
+  assertStaffRole(role);
+  const res = await apiRequest<any>(`/api/v1/ai/copilot-operations/${operationId}`, {
+    method: 'GET',
+  });
+  return {
+    ok: res?.ok === true,
+    found: Boolean(res?.found),
+    receipt: normalizeV12Receipt(res?.receipt),
+    response_body: res?.response_body,
+  };
+}
+
+export async function fetchCopilotMemoriesV12(
+  role?: UserRole
+): Promise<{ memories: CopilotMemoryItem[]; settings: CopilotV12MemorySettings }> {
+  assertStaffRole(role);
+  const data = await apiRequest<any>('/api/v1/ai/copilot-memories', { method: 'GET' });
+  const rawSettings = data?.settings || {};
+  const enabled = data?.memory_enabled !== undefined ? Boolean(data.memory_enabled) : true;
+  return {
+    memories: Array.isArray(data?.memories) ? data.memories : [],
+    settings: {
+      memory_enabled: rawSettings.memory_enabled !== undefined ? Boolean(rawSettings.memory_enabled) : enabled,
+      allow_recall: rawSettings.allow_recall !== undefined ? Boolean(rawSettings.allow_recall) : enabled,
+      allow_learning: rawSettings.allow_learning !== undefined ? Boolean(rawSettings.allow_learning) : false,
+      allow_recent_context:
+        rawSettings.allow_recent_context !== undefined ? Boolean(rawSettings.allow_recent_context) : true,
+    },
+  };
+}
+
+export async function updateCopilotMemorySettings(
+  patch: Partial<CopilotV12MemorySettings>,
+  role?: UserRole
+): Promise<CopilotV12MemorySettings> {
+  assertStaffRole(role);
+  const data = await apiRequest<any>('/api/v1/ai/copilot-memories', {
+    method: 'PATCH',
+    body: patch,
+  });
+  const s = data?.settings || {};
+  return {
+    memory_enabled: Boolean(s.memory_enabled ?? patch.memory_enabled ?? true),
+    allow_recall: Boolean(s.allow_recall ?? patch.allow_recall ?? true),
+    allow_learning: Boolean(s.allow_learning ?? patch.allow_learning ?? false),
+    allow_recent_context: Boolean(s.allow_recent_context ?? patch.allow_recent_context ?? true),
+  };
+}
+
+export async function editCopilotMemory(
+  id: string | number,
+  content: string,
+  category?: string,
+  role?: UserRole
+): Promise<{ ok: boolean }> {
+  assertStaffRole(role);
+  return apiRequest('/api/v1/ai/copilot-memories', {
+    method: 'PATCH',
+    body: { id, content, ...(category ? { category } : {}) },
+  });
+}
+
+export async function resolveCopilotLearningSuggestion(
+  patternKey: string,
+  decision: 'accept' | 'decline',
+  role?: UserRole
+): Promise<{ ok: boolean; memory?: CopilotMemoryItem }> {
+  assertStaffRole(role);
+  return apiRequest('/api/v1/ai/copilot-memories', {
+    method: 'POST',
+    body: { learning_decision: decision, pattern_key: patternKey },
+  });
+}
+
+export async function clearCopilotRecentContext(role?: UserRole): Promise<{ ok: boolean }> {
+  assertStaffRole(role);
+  return apiRequest('/api/v1/ai/copilot-memories', {
+    method: 'DELETE',
+    query: { scope: 'recent_context' },
+  });
 }

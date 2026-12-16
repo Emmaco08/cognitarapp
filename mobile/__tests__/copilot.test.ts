@@ -6,27 +6,27 @@ import {
   rankCopilotTopics,
 } from '../src/stores/copilotStore';
 
-describe('Copilot V11 Personalisation & Role Tools', () => {
-  test('Greeting hour bands match V11 exact local clock thresholds', () => {
+describe('Copilot V12 Personalisation & Role Tools', () => {
+  test('Greeting hour bands match V12 exact local clock thresholds', () => {
     expect(getCopilotGreeting('Chidi Eze', 0)).toBe('Still up, Chidi?');
     expect(getCopilotGreeting('Chidi Eze', 4)).toBe('Still up, Chidi?');
-    expect(getCopilotGreeting('Chidi Eze', 5)).toBe('Early bird, Chidi');
-    expect(getCopilotGreeting('Chidi Eze', 6)).toBe('Early bird, Chidi');
-    expect(getCopilotGreeting('Chidi Eze', 7)).toBe('Good morning, Chidi');
-    expect(getCopilotGreeting('Chidi Eze', 11)).toBe('Good morning, Chidi');
-    expect(getCopilotGreeting('Chidi Eze', 12)).toBe('Good afternoon, Chidi');
-    expect(getCopilotGreeting('Chidi Eze', 16)).toBe('Good afternoon, Chidi');
-    expect(getCopilotGreeting('Chidi Eze', 17)).toBe('Good evening, Chidi');
-    expect(getCopilotGreeting('Chidi Eze', 23)).toBe('Good evening, Chidi');
+    expect(getCopilotGreeting('Chidi Eze', 5)).toBe('Early bird, Chidi.');
+    expect(getCopilotGreeting('Chidi Eze', 6)).toBe('Early bird, Chidi.');
+    expect(getCopilotGreeting('Chidi Eze', 7)).toBe('Good morning, Chidi.');
+    expect(getCopilotGreeting('Chidi Eze', 11)).toBe('Good morning, Chidi.');
+    expect(getCopilotGreeting('Chidi Eze', 12)).toBe('Good afternoon, Chidi.');
+    expect(getCopilotGreeting('Chidi Eze', 16)).toBe('Good afternoon, Chidi.');
+    expect(getCopilotGreeting('Chidi Eze', 17)).toBe('Good evening, Chidi.');
+    expect(getCopilotGreeting('Chidi Eze', 23)).toBe('Good evening, Chidi.');
   });
 
   test('Default topic rankings respect Teacher vs Admin role tool boundaries', () => {
     const teacherDefaults = rankCopilotTopics('teacher', []);
     expect(teacherDefaults.slice(0, 4).map((t) => t.key)).toEqual([
       'blueprint',
+      'compare',
+      'scan',
       'readiness',
-      'brief',
-      'remediate',
     ]);
     // Admin-only tools must not appear for teachers
     expect(teacherDefaults.some((t) => t.key === 'audit-school')).toBe(false);
@@ -34,10 +34,10 @@ describe('Copilot V11 Personalisation & Role Tools', () => {
 
     const adminDefaults = rankCopilotTopics('admin', []);
     expect(adminDefaults.slice(0, 4).map((t) => t.key)).toEqual([
-      'audit-school',
       'approvals',
-      'principal',
+      'compare',
       'ce',
+      'audit-school',
     ]);
     // Teacher regular exam authoring tools must not appear for admins
     expect(adminDefaults.some((t) => t.key === 'blueprint')).toBe(false);
@@ -69,8 +69,8 @@ describe('Copilot V11 Personalisation & Role Tools', () => {
       accent: 'progress?',
     });
     expect(getCopilotHeadlines('teacher')[0]).toEqual({
-      prefix: 'How can I ',
-      accent: 'help?',
+      prefix: 'What shall we ',
+      accent: 'explore?',
     });
   });
 
