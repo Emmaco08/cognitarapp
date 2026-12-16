@@ -93,6 +93,28 @@ export function getInitials(fullName?: string | null): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+const HONORIFIC_PREFIX_RE =
+  /^(?:mr|mrs|ms|miss|dr|prof|engr|mallam|alhaji|alhaja|chief|pastor|rev|sir|madam)\.?$/i;
+
+export function formatGreetingName(fullName?: string | null, role?: UserRole | null): string {
+  const clean = String(fullName || '').replace(/\s+/g, ' ').trim();
+  const fallback = role === 'admin' ? 'Admin' : role === 'student' ? 'Student' : 'there';
+  if (!clean) return fallback;
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (!parts.length) return fallback;
+  if (HONORIFIC_PREFIX_RE.test(parts[0])) {
+    if (parts.length >= 2) {
+      const title = parts[0].endsWith('.') || parts[0].length > 4 ? parts[0] : `${parts[0]}.`;
+      return `${title} ${parts[1]}`;
+    }
+    return fallback;
+  }
+  if (parts[0].toLowerCase() === 'super' && parts[1]?.toLowerCase() === 'admin') {
+    return 'Super Admin';
+  }
+  return parts[0];
+}
+
 export function getTimeGreeting(hour: number = new Date().getHours()): 'morning' | 'afternoon' | 'evening' {
   if (hour < 12) return 'morning';
   if (hour < 17) return 'afternoon';

@@ -323,16 +323,17 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     }
   }, [isFocused, scroll, activeScrollRef, pathname, getScrollOffset]);
 
-  // Track focus -> blur -> focus transitions to increment focusEpoch on tab/stack revisits
+  // Track focus -> blur -> focus transitions for stack returns ONLY.
+  // Never increment focusEpoch on bottom-nav tab switches so cards never blink, reset to opacity 0, or re-stagger.
   useEffect(() => {
     const prev = wasFocusedRef.current;
     wasFocusedRef.current = isFocused;
     if (prev && !isFocused) {
       hasBlurredOnceRef.current = true;
-    } else if (!prev && isFocused && !useTourStore.getState().active) {
+    } else if (!prev && isFocused && !hasBottomNav && !useTourStore.getState().active) {
       setFocusEpoch((ep) => ep + 1);
     }
-  }, [isFocused]);
+  }, [isFocused, hasBottomNav]);
 
   const isQa =
     Platform.OS === 'web' &&
@@ -379,9 +380,13 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     const tabNonceChanged = tabEntryNonce !== lastTabNonceRef.current;
     lastTabNonceRef.current = tabEntryNonce;
 
-    // If an already-mounted screen regains focus without any new intent issued (e.g. Android hardware/gesture Back),
-    // default cleanly to 'back' (-32px) rather than replaying a stale 'push' (+32px).
-    const currentIntent: NavIntent = isUnannouncedReturn ? 'back' : navState.intent;
+    // On already-mounted bottom tabs, an unannounced refocus is a smooth return, never a harsh -32px stack pop.
+    const currentIntent: NavIntent = isUnannouncedReturn
+      ? hasBottomNav
+        ? 'still'
+        : 'back'
+      : navState.intent;
+    const tabDir = navState.tabDirection || 0;
     navState.consumeIntent(navState.intentNonce);
 
     // Restore caller's previous scroll offset before paint on Back
@@ -438,13 +443,13 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
       return;
     }
 
-    // Explicit local tab entry (e.g. Teacher Classes / Admin People)
+    // Explicit local segmented-tab entry (e.g. Teacher Classes / Admin People)
     if (tabNonceChanged && tabEntryNonce > 0) {
       bodyX.value = 0;
-      bodyY.value = 12;
-      bodyOp.value = 0.12;
-      bodyY.value = withTiming(0, { duration: V11_DURATIONS.page, easing: EASE_JS });
-      bodyOp.value = withTiming(1, { duration: V11_DURATIONS.page, easing: EASE_JS });
+      bodyY.value = 6;
+      bodyOp.value = 0.9;
+      bodyY.value = withTiming(0, { duration: 170, easing: EASE_CSS });
+      bodyOp.value = withTiming(1, { duration: 170, easing: EASE_CSS });
       return;
     }
 
@@ -455,33 +460,42 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
       return;
     }
 
-    // Determine exact body displacement from V11 navigation table (appmotion.md lines 49-53)
+    // Determine crisp GPU-composited displacement (zero-blink directional glide on bottom tabs)
     let startX = 0;
     let startY = 0;
-    let startOp = 0.12;
+    let startOp = 0.2;
     let dur: number = V11_DURATIONS.page;
-    if (currentIntent === 'back') {
-      startX = -32;
-    } else if (currentIntent === 'login') {
-      startX = 24;
-      startOp = 0.25;
-      dur = 360;
-    } else if (currentIntent === 'push') {
-      startX = 32;
-    } else if (currentIntent === 'tab' || hasBottomNav) {
-      startY = 8;
-      startOp = 0.55;
+    let curve = EASE_JS;
+    if (currentIntent === 'tab' || (hasBottomNav && currentIntent !== 'login' && currentIntent !== 'back')) {
+      startX = tabDir !== 0 ? tabDir * 14 : 0;
+      startY = 0;
+      startOp = 0.94;
+      dur = 175;
+      curve = EASE_CSS;
+    } else if (currentIntent === 'back') {
+      startX = -24;
+      startOp = 0.72;
       dur = 230;
+    } else if (currentIntent === 'login') {
+      startX = 20;
+      startOp = 0.35;
+      dur = 340;
+    } else if (currentIntent === 'push') {
+      startX = 24;
+      startOp = 0.72;
+      dur = 240;
     } else {
-      startX = 32;
+      startX = 20;
+      startOp = 0.78;
+      dur = 220;
     }
 
     bodyX.value = startX;
     bodyY.value = startY;
     bodyOp.value = startOp;
-    bodyX.value = withTiming(0, { duration: dur, easing: EASE_JS });
-    bodyY.value = withTiming(0, { duration: dur, easing: EASE_JS });
-    bodyOp.value = withTiming(1, { duration: dur, easing: EASE_JS });
+    bodyX.value = withTiming(0, { duration: dur, easing: curve });
+    bodyY.value = withTiming(0, { duration: dur, easing: curve });
+    bodyOp.value = withTiming(1, { duration: dur, easing: curve });
   }, [
     isFocused,
     pathname,

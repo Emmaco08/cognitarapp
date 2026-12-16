@@ -188,24 +188,52 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
     default_target: raw.default_target ? String(raw.default_target) : undefined,
     requested_new_name: raw.requested_new_name ? String(raw.requested_new_name) : undefined,
     passage_group: raw.passage_group && typeof raw.passage_group === 'object' ? raw.passage_group : null,
-    ops: rawOps.map((op: any) => ({
-      op: op?.op ? String(op.op) : 'add',
-      action: op?.action ? String(op.action) : undefined,
-      section: op?.section ? String(op.section) : op?.section_name ? String(op.section_name) : 'Section A',
-      section_name: op?.section_name ? String(op.section_name) : undefined,
-      question: String(op?.question ?? op?.question_text ?? '').trim(),
-      option1: String(op?.option1 ?? op?.option_a ?? '').trim(),
-      option2: String(op?.option2 ?? op?.option_b ?? '').trim(),
-      option3: String(op?.option3 ?? op?.option_c ?? '').trim(),
-      option4: String(op?.option4 ?? op?.option_d ?? '').trim(),
-      answer: String(op?.answer ?? op?.correct_option ?? 'A').trim(),
-      explanation: op?.explanation ? String(op.explanation) : '',
-      difficulty: op?.difficulty ? String(op.difficulty) : 'medium',
-      mandatory: Boolean(op?.mandatory),
-      points: op?.points != null ? Number(op.points) : 1,
-      target_id: op?.target_id != null ? Number(op.target_id) : undefined,
-      verification: op?.verification && typeof op.verification === 'object' ? op.verification : undefined,
-    })),
+    ops: rawOps
+      .map((op: any) => {
+        const src =
+          op?.question && typeof op.question === 'object' && !Array.isArray(op.question)
+            ? op.question
+            : op;
+        const optsArr = Array.isArray(src?.options) ? src.options : [];
+        const rawQuestion = src?.question ?? src?.question_text ?? src?.text ?? '';
+        const questionText = typeof rawQuestion === 'string' ? rawQuestion.trim() : '';
+        return {
+          op: op?.op ? String(op.op) : 'add',
+          action: op?.action ? String(op.action) : undefined,
+          section: src?.section
+            ? String(src.section)
+            : src?.section_name
+            ? String(src.section_name)
+            : op?.section
+            ? String(op.section)
+            : op?.section_name
+            ? String(op.section_name)
+            : 'Section A',
+          section_name: src?.section_name
+            ? String(src.section_name)
+            : op?.section_name
+            ? String(op.section_name)
+            : undefined,
+          question: questionText,
+          option1: String(src?.option1 ?? src?.option_a ?? optsArr[0] ?? '').trim(),
+          option2: String(src?.option2 ?? src?.option_b ?? optsArr[1] ?? '').trim(),
+          option3: String(src?.option3 ?? src?.option_c ?? optsArr[2] ?? '').trim(),
+          option4: String(src?.option4 ?? src?.option_d ?? optsArr[3] ?? '').trim(),
+          answer: String(src?.answer ?? src?.correct_option ?? 'A').trim(),
+          explanation: src?.explanation ? String(src.explanation) : '',
+          difficulty: src?.difficulty ? String(src.difficulty) : 'medium',
+          mandatory: Boolean(src?.mandatory),
+          points: src?.points != null ? Number(src.points) : 1,
+          target_id: op?.target_id != null ? Number(op.target_id) : src?.target_id != null ? Number(src.target_id) : undefined,
+          verification:
+            op?.verification && typeof op.verification === 'object'
+              ? op.verification
+              : src?.verification && typeof src.verification === 'object'
+              ? src.verification
+              : undefined,
+        };
+      })
+      .filter((item: any) => item.question.length > 0),
     state,
     result_message: raw.result_message ?? raw.persisted_message ? String(raw.result_message ?? raw.persisted_message) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
@@ -347,30 +375,6 @@ export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string |
 }
 
 export type CopilotSendResult = ReturnType<typeof normalizeAgentTurnPayload>;
-
-export async function fetchCopilotWelcome(role?: UserRole): Promise<{
-  greeting?: string;
-  suggestions?: Array<{ id?: string; label: string; prompt?: string; icon?: string }>;
-  briefing_hint?: string;
-}> {
-  assertStaffRole(role);
-  const data = await apiRequest<any>('/api/v1/ai/copilot-welcome', { method: 'GET' });
-  const starters = Array.isArray(data?.starters)
-    ? data.starters
-    : Array.isArray(data?.suggestions)
-    ? data.suggestions
-    : [];
-  return {
-    greeting: data?.greeting ?? (data?.greeting_lead ? `${data.greeting_lead} ${data.greeting_name || ''}`.trim() : undefined),
-    suggestions: starters.map((s: any, idx: number) => ({
-      id: s?.id ?? String(idx),
-      label: String(s?.label ?? ''),
-      prompt: String(s?.prompt ?? s?.label ?? ''),
-      icon: s?.icon ?? undefined,
-    })),
-    briefing_hint: data?.briefing_hint,
-  };
-}
 
 export async function fetchCopilotProfile(role?: UserRole): Promise<CopilotActorProfile | null> {
   assertStaffRole(role);
@@ -980,4 +984,70 @@ export async function sendCopilotFeedback(
       page_type: 'mobile',
     },
   });
+}
+
+export interface CopilotWelcomeResponse {
+  ok: boolean;
+  greeting_lead: string;
+  greeting_name: string;
+  headline_prefix: string;
+  headline_accent: string;
+  starters: Array<{ icon: string; label: string; prompt: string }>;
+  source: 'ai' | 'local';
+  cached?: boolean;
+}
+
+const WELCOME_ICON_MAP: Record<string, string> = {
+  spark: 'spark',
+  shield: 'shield',
+  users: 'users',
+  edit: 'edit',
+  clock: 'clock',
+  chart: 'chart',
+  bolt: 'activity',
+  check: 'check-circle',
+  layers: 'layers',
+};
+
+export async function fetchCopilotWelcome(
+  role?: UserRole,
+  opts?: { refresh?: boolean; pageType?: string; examId?: number | null }
+): Promise<CopilotWelcomeResponse> {
+  assertStaffRole(role);
+  const localHour = new Date().getHours();
+  const data = await apiRequest<any>('/api/v1/ai/copilot-welcome', {
+    method: 'GET',
+    query: {
+      local_hour: localHour,
+      page_type: opts?.pageType || 'dashboard',
+      surface: 'mobile',
+      refresh: opts?.refresh ? '1' : '0',
+      ...(opts?.examId ? { exam_id: opts.examId } : {}),
+    },
+  });
+  const rawStarters = Array.isArray(data?.starters) ? data.starters : [];
+  const starters = rawStarters
+    .map((s: any) => ({
+      icon: WELCOME_ICON_MAP[String(s?.icon || 'spark').toLowerCase()] || 'spark',
+      label: String(s?.label || '').trim(),
+      prompt: String(s?.prompt || s?.label || '').trim(),
+    }))
+    .filter(
+      (s: { icon: string; label: string; prompt: string }) =>
+        s.label.length > 0 &&
+        s.prompt.length > 0 &&
+        !isWebOnlyNavigationText(s.label) &&
+        !isWebOnlyNavigationText(s.prompt)
+    )
+    .slice(0, 4);
+  return {
+    ok: Boolean(data?.ok ?? true),
+    greeting_lead: String(data?.greeting_lead || '').trim(),
+    greeting_name: String(data?.greeting_name || '').trim(),
+    headline_prefix: String(data?.headline_prefix || '').trim(),
+    headline_accent: String(data?.headline_accent || '').trim(),
+    starters,
+    source: data?.source === 'ai' ? 'ai' : 'local',
+    cached: Boolean(data?.cached),
+  };
 }

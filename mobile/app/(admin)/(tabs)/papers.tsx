@@ -18,11 +18,13 @@ import {
   LinkButton,
   Note,
   PageHead,
+  PaginationBar,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
   Subtitle,
   TourTarget,
+  usePagination,
 } from '../../../src/components/ui';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { StaggerItem } from '../../../src/motion/v11Motion';
@@ -131,7 +133,8 @@ export default function AdminPapersScreen() {
     }
   };
 
-  const listTrigger = `${statusIdx}:${classFilter}`;
+  const listTrigger = `${statusIdx}:${classFilter}:${search}`;
+  const pagedExams = usePagination(exams, 10, listTrigger);
 
   return (
     <ScreenFrame
@@ -268,52 +271,65 @@ export default function AdminPapersScreen() {
           </Text>
         </View>
       ) : (
-        exams.map((e, idx) => {
-          const picked = selectMode && selectedIds.includes(e.id);
-          const statusLabel = e.deactivated ? 'Deactivated' : e.is_active ? 'Live' : 'Inactive';
-          return (
-            <StaggerItem key={e.id} family="admin" index={idx + 1} triggerKey={listTrigger}>
-              <Pressable
-                onPress={() =>
-                  selectMode
-                    ? toggleSelect(e.id)
-                    : pushRoute({ pathname: '/(admin)/paper', params: { examId: String(e.id) } })
-                }
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.adPaper,
-                  idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                  { opacity: pressed ? 0.72 : 1 },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.adSheetIcon,
-                    { backgroundColor: picked ? colors.ink : colors.wash },
+        <>
+          {pagedExams.items.map((e, idx) => {
+            const picked = selectMode && selectedIds.includes(e.id);
+            const statusLabel = e.deactivated ? 'Deactivated' : e.is_active ? 'Live' : 'Inactive';
+            return (
+              <StaggerItem key={e.id} family="admin" index={idx + 1} triggerKey={`${listTrigger}:${pagedExams.page}`}>
+                <Pressable
+                  onPress={() =>
+                    selectMode
+                      ? toggleSelect(e.id)
+                      : pushRoute({ pathname: '/(admin)/paper', params: { examId: String(e.id) } })
+                  }
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.adPaper,
+                    idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                    { opacity: pressed ? 0.72 : 1 },
                   ]}
                 >
-                  <Icon
-                    name={selectMode ? (picked ? 'check' : 'grid') : e.is_jamb ? 'layers' : 'doc'}
-                    size={20}
-                    color={picked ? colors.paper : colors.ink}
-                  />
-                </View>
-                <View style={styles.grow}>
-                  <Text style={[styles.adPaperTitle, { color: colors.ink }]} numberOfLines={1}>
-                    {e.title}
-                  </Text>
-                  <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
-                    {[e.target_class, e.created_by_name].filter(Boolean).join(' · ') || 'School paper'}
-                  </Text>
-                  <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
-                    {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
-                  </Text>
-                </View>
-                <AdminStatePill active={Boolean(e.is_active && !e.deactivated)} label={statusLabel} />
-              </Pressable>
-            </StaggerItem>
-          );
-        })
+                  <View
+                    style={[
+                      styles.adSheetIcon,
+                      { backgroundColor: picked ? colors.ink : colors.wash },
+                    ]}
+                  >
+                    <Icon
+                      name={selectMode ? (picked ? 'check' : 'grid') : e.is_jamb ? 'layers' : 'doc'}
+                      size={20}
+                      color={picked ? colors.paper : colors.ink}
+                    />
+                  </View>
+                  <View style={styles.grow}>
+                    <Text style={[styles.adPaperTitle, { color: colors.ink }]} numberOfLines={1}>
+                      {e.title}
+                    </Text>
+                    <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
+                      {[e.target_class, e.created_by_name].filter(Boolean).join(' · ') || 'School paper'}
+                    </Text>
+                    <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
+                      {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
+                    </Text>
+                  </View>
+                  <AdminStatePill active={Boolean(e.is_active && !e.deactivated)} label={statusLabel} />
+                </Pressable>
+              </StaggerItem>
+            );
+          })}
+          <PaginationBar
+            page={pagedExams.page}
+            totalPages={pagedExams.totalPages}
+            totalItems={pagedExams.totalItems}
+            startIndex={pagedExams.startIndex}
+            endIndex={pagedExams.endIndex}
+            itemLabel="papers"
+            onPrev={pagedExams.prevPage}
+            onNext={pagedExams.nextPage}
+            onGoToPage={pagedExams.setPage}
+          />
+        </>
       )}
 
       <Subtitle title="Exam records" style={styles.sectionHead} />

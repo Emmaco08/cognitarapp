@@ -15,11 +15,13 @@ import {
   GlassPeopleSkeleton,
   Icon,
   PageHead,
+  PaginationBar,
   ScreenFrame,
   SecondaryButton,
   SegmentedTabs,
   SelectField,
   TourTarget,
+  usePagination,
 } from '../../../src/components/ui';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { StaggerItem } from '../../../src/motion/v11Motion';
@@ -120,7 +122,8 @@ export default function AdminPeopleScreen() {
     return m.is_super_admin ? `@${m.username} · Primary superadmin` : `@${m.username} · Administrator`;
   };
 
-  const listTrigger = `${tab}:${classFilter}:${trackFilter}:${roleFilter}`;
+  const listTrigger = `${tab}:${classFilter}:${trackFilter}:${roleFilter}:${search}`;
+  const pagedList = usePagination(list, 12, listTrigger);
 
   return (
     <ScreenFrame
@@ -254,42 +257,55 @@ export default function AdminPeopleScreen() {
           </Text>
         </View>
       ) : (
-        list.map((m, idx) => (
-          <StaggerItem
-            key={`${m.role}-${m.id}`}
-            family="admin"
-            index={idx + (tab === 0 ? 1 : 0)}
-            triggerKey={listTrigger}
-          >
-            <Pressable
-              onPress={() =>
-                pushRoute({
-                  pathname: '/(admin)/member',
-                  params: { id: String(m.id), role: m.role },
-                })
-              }
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.adPerson,
-                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                { opacity: pressed ? 0.72 : 1 },
-              ]}
+        <>
+          {pagedList.items.map((m, idx) => (
+            <StaggerItem
+              key={`${m.role}-${m.id}`}
+              family="admin"
+              index={idx + (tab === 0 ? 1 : 0)}
+              triggerKey={`${listTrigger}:${pagedList.page}`}
             >
-              <Avatar name={m.full_name} photoUrl={m.photo_url} size={39} invertedOnDark />
-              <View style={styles.grow}>
-                <Text style={[styles.personName, { color: colors.ink }]} numberOfLines={1}>
-                  {m.role === 'admin' && m.is_super_admin
-                    ? school?.school_name || m.full_name
-                    : m.full_name}
-                </Text>
-                <Text style={[styles.personSub, { color: colors.muted }]} numberOfLines={1}>
-                  {formatSubtitle(m)}
-                </Text>
-              </View>
-              <Icon name="chevron-right" size={15} color={colors.muted} />
-            </Pressable>
-          </StaggerItem>
-        ))
+              <Pressable
+                onPress={() =>
+                  pushRoute({
+                    pathname: '/(admin)/member',
+                    params: { id: String(m.id), role: m.role },
+                  })
+                }
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.adPerson,
+                  idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                  { opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <Avatar name={m.full_name} photoUrl={m.photo_url} size={39} invertedOnDark />
+                <View style={styles.grow}>
+                  <Text style={[styles.personName, { color: colors.ink }]} numberOfLines={1}>
+                    {m.role === 'admin' && m.is_super_admin
+                      ? school?.school_name || m.full_name
+                      : m.full_name}
+                  </Text>
+                  <Text style={[styles.personSub, { color: colors.muted }]} numberOfLines={1}>
+                    {formatSubtitle(m)}
+                  </Text>
+                </View>
+                <Icon name="chevron-right" size={15} color={colors.muted} />
+              </Pressable>
+            </StaggerItem>
+          ))}
+          <PaginationBar
+            page={pagedList.page}
+            totalPages={pagedList.totalPages}
+            totalItems={pagedList.totalItems}
+            startIndex={pagedList.startIndex}
+            endIndex={pagedList.endIndex}
+            itemLabel={`${activeRole}s`}
+            onPrev={pagedList.prevPage}
+            onNext={pagedList.nextPage}
+            onGoToPage={pagedList.setPage}
+          />
+        </>
       )}
 
       {tab === 0 ? (

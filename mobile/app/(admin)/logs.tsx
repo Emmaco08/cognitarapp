@@ -10,11 +10,13 @@ import {
   Gap,
   GlassPeopleSkeleton,
   Note,
+  PaginationBar,
   ScreenFrame,
   Tag,
   TextField,
   TitleBlock,
   TopBar,
+  usePagination,
 } from '../../src/components/ui';
 import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
 
@@ -49,6 +51,8 @@ export default function AdminAuditLogsScreen() {
       );
     });
   }, [logs, roleFilter, search]);
+
+  const pagedLogs = usePagination(filtered, 15, `${roleFilter}:${search}`);
 
   return (
     <ScreenFrame
@@ -94,23 +98,36 @@ export default function AdminAuditLogsScreen() {
       ) : filtered.length === 0 ? (
         <Note text={logs.length === 0 ? 'No audit events recorded yet.' : 'No audit events match your filter.'} />
       ) : (
-        <Deck>
-          {filtered.map((entry, idx) => {
-            const stamp = entry.created_at ? entry.created_at.slice(0, 16).replace('T', ' ') : '';
-            const subtitle = [entry.actor_name, entry.details, stamp].filter(Boolean).join(' · ');
-            return (
-              <StaggerItem key={String(entry.id)} family="admin" index={Math.min(idx, 10)}>
-                <Cell
-                  icon="clock"
-                  title={entry.action}
-                  subtitle={subtitle}
-                  right={entry.actor_role ? <Tag label={entry.actor_role} /> : undefined}
-                  borderTop={idx > 0}
-                />
-              </StaggerItem>
-            );
-          })}
-        </Deck>
+        <>
+          <Deck>
+            {pagedLogs.items.map((entry, idx) => {
+              const stamp = entry.created_at ? entry.created_at.slice(0, 16).replace('T', ' ') : '';
+              const subtitle = [entry.actor_name, entry.details, stamp].filter(Boolean).join(' · ');
+              return (
+                <StaggerItem key={String(entry.id)} family="admin" index={Math.min(idx, 10)} triggerKey={pagedLogs.page}>
+                  <Cell
+                    icon="clock"
+                    title={entry.action}
+                    subtitle={subtitle}
+                    right={entry.actor_role ? <Tag label={entry.actor_role} /> : undefined}
+                    borderTop={idx > 0}
+                  />
+                </StaggerItem>
+              );
+            })}
+          </Deck>
+          <PaginationBar
+            page={pagedLogs.page}
+            totalPages={pagedLogs.totalPages}
+            totalItems={pagedLogs.totalItems}
+            startIndex={pagedLogs.startIndex}
+            endIndex={pagedLogs.endIndex}
+            itemLabel="events"
+            onPrev={pagedLogs.prevPage}
+            onNext={pagedLogs.nextPage}
+            onGoToPage={pagedLogs.setPage}
+          />
+        </>
       )}
     </ScreenFrame>
   );

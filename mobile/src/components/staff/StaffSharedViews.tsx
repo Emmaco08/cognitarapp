@@ -57,6 +57,7 @@ import {
   GlassPeopleSkeleton,
   Icon,
   Note,
+  PaginationBar,
   Panel,
   PrimaryButton,
   ScreenFrame,
@@ -72,6 +73,7 @@ import {
   ToggleRow,
   TopBar,
   TourTarget,
+  usePagination,
 } from '../ui';
 import { InlineMathText } from '../exam/InlineMathText';
 import { formatExamClock } from '../../../app/(student)/sit';
@@ -195,6 +197,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       return true;
     });
   }, [sessions, filterIdx]);
+  const pagedLive = usePagination(filtered, 12, filterIdx);
 
   const allPaused = sessions.length > 0 && sessions.every((s) => s.is_paused);
   const listFamily = roleScope === 'admin' ? 'admin' : 'scroll';
@@ -324,25 +327,41 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       ) : filtered.length === 0 ? (
         <Note text="No matching active exam sessions right now." />
       ) : (
-        <Deck>
-          {filtered.map((s, idx) => (
-            <StaggerItem key={s.attempt_id} family={listFamily} index={idx + 1} triggerKey={filterIdx}>
-              <Cell
-                left={<Avatar name={s.student_name} size={42} invertedOnDark />}
-                title={s.student_name}
-                subtitle={`${s.exam_title} · ${s.answered_count}/${s.total_questions} answered`}
-                right={
-                  <Tag
-                    label={s.resume_requested ? 'Resume?' : s.is_paused ? 'Paused' : 'Live'}
-                    inverted={Boolean(s.resume_requested)}
-                  />
-                }
-                borderTop={idx > 0}
-                onPress={() => setSelected(s)}
-              />
-            </StaggerItem>
-          ))}
-        </Deck>
+        <>
+          <Deck>
+            {pagedLive.items.map((s, idx) => (
+              <StaggerItem
+                key={s.attempt_id}
+                family={listFamily}
+                index={idx + 1}
+                triggerKey={`${filterIdx}:${pagedLive.page}`}
+              >
+                <Cell
+                  left={<Avatar name={s.student_name} size={42} invertedOnDark />}
+                  title={s.student_name}
+                  subtitle={`${s.exam_title} · ${s.answered_count}/${s.total_questions} answered`}
+                  right={
+                    <Tag
+                      label={s.resume_requested ? 'Resume?' : s.is_paused ? 'Paused' : 'Live'}
+                      inverted={Boolean(s.resume_requested)}
+                    />
+                  }
+                  borderTop={idx > 0}
+                  onPress={() => setSelected(s)}
+                />
+              </StaggerItem>
+            ))}
+          </Deck>
+          <PaginationBar
+            page={pagedLive.page}
+            totalPages={pagedLive.totalPages}
+            totalItems={pagedLive.totalItems}
+            startIndex={pagedLive.startIndex}
+            endIndex={pagedLive.endIndex}
+            itemLabel="sittings"
+            onPageChange={pagedLive.setPage}
+          />
+        </>
       )}
 
       {recentSubmissions.length > 0 ? (
@@ -582,6 +601,8 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
     });
   }, [data, tab, search]);
 
+  const pagedRows = usePagination(rows, 12, `${tab}:${search}`);
+
   const handleToggleRelease = async (row: any) => {
     if (!canRelease) {
       showToast('Only school administrators can release scores under current school policy.');
@@ -782,32 +803,43 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       ) : rows.length === 0 ? (
         <Note text="No results match this filter." />
       ) : (
-        <Deck>
-          {rows.map((r, idx) => (
-            <StaggerItem
-              key={r.attempt_id}
-              family={roleScope === 'admin' ? 'admin' : 'scroll'}
-              index={Math.min(idx, 10)}
-              triggerKey={tab}
-            >
-              <Cell
-                left={<Avatar name={r.student_name} size={42} invertedOnDark />}
-                title={r.student_name}
-                subtitle={`${r.exam_title} · ${r.class_name}`}
-                right={
-                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                    <Text style={[styles.scoreNum, { color: colors.ink }]}>
-                      {Math.round(r.percentage)}%
-                    </Text>
-                    <Tag label={r.released ? 'Released' : 'Pending'} />
-                  </View>
-                }
-                borderTop={idx > 0}
-                onPress={() => setSelectedRow(r)}
-              />
-            </StaggerItem>
-          ))}
-        </Deck>
+        <>
+          <Deck>
+            {pagedRows.items.map((r, idx) => (
+              <StaggerItem
+                key={r.attempt_id}
+                family={roleScope === 'admin' ? 'admin' : 'scroll'}
+                index={Math.min(idx, 10)}
+                triggerKey={`${tab}:${pagedRows.page}`}
+              >
+                <Cell
+                  left={<Avatar name={r.student_name} size={42} invertedOnDark />}
+                  title={r.student_name}
+                  subtitle={`${r.exam_title} · ${r.class_name}`}
+                  right={
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={[styles.scoreNum, { color: colors.ink }]}>
+                        {Math.round(r.percentage)}%
+                      </Text>
+                      <Tag label={r.released ? 'Released' : 'Pending'} />
+                    </View>
+                  }
+                  borderTop={idx > 0}
+                  onPress={() => setSelectedRow(r)}
+                />
+              </StaggerItem>
+            ))}
+          </Deck>
+          <PaginationBar
+            page={pagedRows.page}
+            totalPages={pagedRows.totalPages}
+            totalItems={pagedRows.totalItems}
+            startIndex={pagedRows.startIndex}
+            endIndex={pagedRows.endIndex}
+            itemLabel="results"
+            onPageChange={pagedRows.setPage}
+          />
+        </>
       )}
 
       {/* Selected attempt actions sheet */}

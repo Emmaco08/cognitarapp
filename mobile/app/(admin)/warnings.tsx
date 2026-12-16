@@ -13,6 +13,7 @@ import {
   Gap,
   GlassPeopleSkeleton,
   Note,
+  PaginationBar,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
@@ -20,6 +21,7 @@ import {
   Tag,
   TitleBlock,
   TopBar,
+  usePagination,
 } from '../../src/components/ui';
 import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
 
@@ -68,6 +70,10 @@ export default function AdminWarningsScreen() {
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [warnings]);
+
+  const pagedAll = usePagination(warnings, 15, mode);
+  const pagedStudents = usePagination(groupedByStudent, 15, mode);
+  const pagedPapers = usePagination(groupedByPaper, 15, mode);
 
   const handleClearAll = async () => {
     setClearing(true);
@@ -126,50 +132,89 @@ export default function AdminWarningsScreen() {
       ) : warnings.length === 0 ? (
         <Note title="Clean record" text="No proctoring warnings recorded." />
       ) : mode === 'student' ? (
-        <Deck>
-          {groupedByStudent.map((item, idx) => (
-            <StaggerItem key={item.name} family="admin" index={Math.min(idx, 10)}>
-              <Cell
-                icon="user"
-                title={item.name}
-                subtitle={`${item.papers.size} paper${item.papers.size === 1 ? '' : 's'} affected`}
-                right={<Tag label={`${item.count} alert${item.count === 1 ? '' : 's'}`} filled={item.count >= 3} />}
-                borderTop={idx > 0}
-              />
-            </StaggerItem>
-          ))}
-        </Deck>
-      ) : mode === 'paper' ? (
-        <Deck>
-          {groupedByPaper.map((item, idx) => (
-            <StaggerItem key={item.title} family="admin" index={Math.min(idx, 10)}>
-              <Cell
-                icon="file"
-                title={item.title}
-                subtitle={`${item.students.size} student${item.students.size === 1 ? '' : 's'} flagged`}
-                right={<Tag label={`${item.count} alert${item.count === 1 ? '' : 's'}`} filled={item.count >= 3} />}
-                borderTop={idx > 0}
-              />
-            </StaggerItem>
-          ))}
-        </Deck>
-      ) : (
-        <Deck>
-          {warnings.map((w, idx) => {
-            const stamp = w.created_at ? w.created_at.slice(0, 16).replace('T', ' ') : '';
-            return (
-              <StaggerItem key={String(w.id)} family="admin" index={Math.min(idx, 10)}>
+        <>
+          <Deck>
+            {pagedStudents.items.map((item, idx) => (
+              <StaggerItem key={item.name} family="admin" index={Math.min(idx, 10)} triggerKey={pagedStudents.page}>
                 <Cell
-                  icon="shield"
-                  title={w.student_name}
-                  subtitle={[w.exam_title, w.event_type, stamp].filter(Boolean).join(' · ')}
-                  right={<Tag label="Alert" />}
+                  icon="user"
+                  title={item.name}
+                  subtitle={`${item.papers.size} paper${item.papers.size === 1 ? '' : 's'} affected`}
+                  right={<Tag label={`${item.count} alert${item.count === 1 ? '' : 's'}`} filled={item.count >= 3} />}
                   borderTop={idx > 0}
                 />
               </StaggerItem>
-            );
-          })}
-        </Deck>
+            ))}
+          </Deck>
+          <PaginationBar
+            page={pagedStudents.page}
+            totalPages={pagedStudents.totalPages}
+            totalItems={pagedStudents.totalItems}
+            startIndex={pagedStudents.startIndex}
+            endIndex={pagedStudents.endIndex}
+            itemLabel="students"
+            onPrev={pagedStudents.prevPage}
+            onNext={pagedStudents.nextPage}
+            onGoToPage={pagedStudents.setPage}
+          />
+        </>
+      ) : mode === 'paper' ? (
+        <>
+          <Deck>
+            {pagedPapers.items.map((item, idx) => (
+              <StaggerItem key={item.title} family="admin" index={Math.min(idx, 10)} triggerKey={pagedPapers.page}>
+                <Cell
+                  icon="file"
+                  title={item.title}
+                  subtitle={`${item.students.size} student${item.students.size === 1 ? '' : 's'} flagged`}
+                  right={<Tag label={`${item.count} alert${item.count === 1 ? '' : 's'}`} filled={item.count >= 3} />}
+                  borderTop={idx > 0}
+                />
+              </StaggerItem>
+            ))}
+          </Deck>
+          <PaginationBar
+            page={pagedPapers.page}
+            totalPages={pagedPapers.totalPages}
+            totalItems={pagedPapers.totalItems}
+            startIndex={pagedPapers.startIndex}
+            endIndex={pagedPapers.endIndex}
+            itemLabel="papers"
+            onPrev={pagedPapers.prevPage}
+            onNext={pagedPapers.nextPage}
+            onGoToPage={pagedPapers.setPage}
+          />
+        </>
+      ) : (
+        <>
+          <Deck>
+            {pagedAll.items.map((w, idx) => {
+              const stamp = w.created_at ? w.created_at.slice(0, 16).replace('T', ' ') : '';
+              return (
+                <StaggerItem key={String(w.id)} family="admin" index={Math.min(idx, 10)} triggerKey={pagedAll.page}>
+                  <Cell
+                    icon="shield"
+                    title={w.student_name}
+                    subtitle={[w.exam_title, w.event_type, stamp].filter(Boolean).join(' · ')}
+                    right={<Tag label="Alert" />}
+                    borderTop={idx > 0}
+                  />
+                </StaggerItem>
+              );
+            })}
+          </Deck>
+          <PaginationBar
+            page={pagedAll.page}
+            totalPages={pagedAll.totalPages}
+            totalItems={pagedAll.totalItems}
+            startIndex={pagedAll.startIndex}
+            endIndex={pagedAll.endIndex}
+            itemLabel="warnings"
+            onPrev={pagedAll.prevPage}
+            onNext={pagedAll.nextPage}
+            onGoToPage={pagedAll.setPage}
+          />
+        </>
       )}
 
       <BottomSheet

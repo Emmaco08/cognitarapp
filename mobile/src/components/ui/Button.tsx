@@ -16,7 +16,6 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import {
@@ -85,7 +84,6 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
 
   const handlePress = () => {
     if (isDisabled) return;
-    Haptics.selectionAsync().catch(() => {});
     onPress();
   };
 

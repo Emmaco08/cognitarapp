@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Linking,
   Modal,
@@ -10,6 +10,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import Svg, { Circle, Path, Polyline, SvgXml } from 'react-native-svg';
@@ -30,7 +36,7 @@ import { fonts } from '../../theme/tokens';
 import { Icon, PrimaryButton, ProgressBar, SecondaryButton, Tag } from '../ui';
 import { CopilotParticles } from '../art/CopilotParticles';
 import { InlineMathText } from '../exam/InlineMathText';
-import { RiseView } from '../../motion/v11Motion';
+import { EASE_CSS, RiseView } from '../../motion/v11Motion';
 
 function escapeHtml(s: string): string {
   return String(s || '')
@@ -735,15 +741,59 @@ export const QuestionPatchCard: React.FC<{
   const [newExamName, setNewExamName] = useState(
     patch.requested_new_name || patch.exam_name || (isCe ? 'Common Entrance Paper' : 'New Draft Exam')
   );
+  const availableClasses = useMemo(() => {
+    const raw = [
+      ...(profile?.assigned_classes ?? []),
+      ...(profile?.available_classes ?? []),
+    ]
+      .map((c) => String(c || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(raw));
+  }, [profile]);
+
   const [newExamClass, setNewExamClass] = useState(
-    patch.class_name || profile?.available_classes?.[0] || profile?.assigned_classes?.[0] || 'JSS 1'
+    patch.class_name || availableClasses[0] || (isCe ? 'JSS 1' : '')
   );
   const [showTargetPicker, setShowTargetPicker] = useState(false);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
 
+  const cardEnter = useSharedValue(0);
+  const closedEnter = useSharedValue(0);
+
+  useEffect(() => {
+    cardEnter.value = 0;
+    cardEnter.value = withTiming(1, { duration: 260, easing: EASE_CSS });
+  }, [cardEnter]);
+
+  useEffect(() => {
+    if (patch.state === 'applied' || patch.state === 'undone' || patch.state === 'cancelled') {
+      closedEnter.value = 0;
+      closedEnter.value = withTiming(1, { duration: 240, easing: EASE_CSS });
+    }
+  }, [patch.state, closedEnter]);
+
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    opacity: cardEnter.value,
+    transform: [
+      { translateY: (1 - cardEnter.value) * 12 },
+      { scale: 0.98 + cardEnter.value * 0.02 },
+    ],
+  }));
+
+  const closedAnimStyle = useAnimatedStyle(() => ({
+    opacity: closedEnter.value,
+    transform: [{ scale: 0.96 + closedEnter.value * 0.04 }],
+  }));
+
   if (patch.state === 'applied' || patch.state === 'undone' || patch.state === 'cancelled') {
     return (
-      <View style={[styles.closedCard, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+      <Animated.View
+        style={[
+          styles.closedCard,
+          { backgroundColor: colors.wash, borderColor: colors.rule },
+          closedAnimStyle,
+        ]}
+      >
         <Icon
           name={patch.state === 'applied' ? 'check' : patch.state === 'undone' ? 'undo' : 'x'}
           size={15}
@@ -766,7 +816,7 @@ export const QuestionPatchCard: React.FC<{
             <Text style={[styles.undoText, { color: colors.ink }]}>Undo</Text>
           </Pressable>
         ) : null}
-      </View>
+      </Animated.View>
     );
   }
 
@@ -779,19 +829,43 @@ export const QuestionPatchCard: React.FC<{
 
   const handleApplyPress = async () => {
     if (!selectedOps.length) return;
-    const actionType = isCe ? 'add_ce_questions' : 'insert_questions_to_exam';
+    const actionType = isCe ? 'insert_ce_questions' : 'insert_questions_to_exam';
+    const cleanQuestions = selectedOps.map((q) => ({
+      section: q.section || patch.section_name || 'Section A',
+      question: q.question,
+      option1: q.option1,
+      option2: q.option2,
+      option3: q.option3,
+      option4: q.option4,
+      answer: q.answer || 'A',
+      difficulty: q.difficulty || 'medium',
+      explanation: q.explanation || '',
+      mandatory: Boolean(q.mandatory),
+    }));
     const params: Record<string, unknown> = {
       target_exam_kind: isCe ? 'ce_exam' : 'exam',
-      questions: selectedOps,
-      ops: selectedOps,
+      questions: cleanQuestions,
       section_name: patch.section_name || 'Section A',
       ...(patch.passage_group ? { passage_group: patch.passage_group } : {}),
     };
     if (targetExamId === '__new__') {
-      params.create_new_exam = true;
-      params.new_exam_name = newExamName.trim() || 'New Draft Exam';
-      params.new_exam_class = newExamClass.trim() || 'JSS 1';
-      params.target_class = newExamClass.trim() || 'JSS 1';
+      const cleanName = newExamName.trim() || (isCe ? 'Common Entrance Paper' : 'New Draft Exam');
+      const cleanClass = newExamClass.trim() || availableClasses[0] || (isCe ? 'JSS 1' : 'General');
+      if (isCe) {
+        params.create_ce_exam = {
+          name: cleanName,
+          target_class: cleanClass,
+          duration: 60,
+          section_name: patch.section_name || 'Section A',
+        };
+      } else {
+        params.create_exam = {
+          name: cleanName,
+          class_name: cleanClass,
+          duration: 45,
+          section_name: patch.section_name || 'Section A',
+        };
+      }
     } else {
       const eid = Number(targetExamId);
       params.exam_id = eid;
@@ -804,7 +878,13 @@ export const QuestionPatchCard: React.FC<{
   const editingOp = editingIdx !== null ? ops[editingIdx] : null;
 
   return (
-    <View style={[styles.cardShell, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+    <Animated.View
+      style={[
+        styles.cardShell,
+        { backgroundColor: colors.paper, borderColor: colors.rule },
+        cardAnimStyle,
+      ]}
+    >
       <View style={styles.cardTopRow}>
         <View style={styles.badgeRow}>
           <Icon name="book" size={15} color={colors.muted} />
@@ -842,13 +922,40 @@ export const QuestionPatchCard: React.FC<{
             placeholderTextColor={colors.placeholder}
             style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
           />
-          <TextInput
-            value={newExamClass}
-            onChangeText={setNewExamClass}
-            placeholder="Target class"
-            placeholderTextColor={colors.placeholder}
-            style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
-          />
+          {availableClasses.length > 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.chipPickRow}>
+                {availableClasses.map((cls) => {
+                  const active = newExamClass === cls;
+                  return (
+                    <Pressable
+                      key={cls}
+                      onPress={() => setNewExamClass(cls)}
+                      style={[
+                        styles.chipPick,
+                        {
+                          backgroundColor: active ? colors.ink : colors.wash,
+                          borderColor: active ? colors.ink : colors.rule,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.chipPickText, { color: active ? colors.paper : colors.ink }]}>
+                        {cls}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          ) : (
+            <TextInput
+              value={newExamClass}
+              onChangeText={setNewExamClass}
+              placeholder="Target class"
+              placeholderTextColor={colors.placeholder}
+              style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
+            />
+          )}
         </View>
       ) : null}
 
@@ -857,72 +964,74 @@ export const QuestionPatchCard: React.FC<{
         {ops.slice(0, 12).map((op, idx) => {
           const isChecked = selected[idx];
           return (
-            <View
-              key={idx}
-              style={[
-                styles.qItem,
-                {
-                  borderColor: isChecked ? colors.ink : colors.rule,
-                  backgroundColor: isChecked ? colors.paper : colors.wash,
-                },
-              ]}
-            >
-              <View style={styles.qHead}>
-                <Pressable
-                  onPress={() =>
-                    setSelected((prev) => prev.map((v, i) => (i === idx ? !v : v)))
-                  }
-                  style={[
-                    styles.checkBox,
-                    {
-                      borderColor: colors.ink,
-                      backgroundColor: isChecked ? colors.ink : 'transparent',
-                    },
-                  ]}
-                >
-                  {isChecked ? <Icon name="check" size={12} color={colors.paper} /> : null}
-                </Pressable>
-                <Text style={[styles.qMeta, { color: colors.muted, flex: 1 }]}>
-                  Q{idx + 1} · Answer {op.answer}
-                  {op.difficulty ? ` · ${op.difficulty}` : ''}
-                </Text>
-                <Pressable onPress={() => setEditingIdx(idx)} hitSlop={8}>
-                  <Icon name="edit" size={14} color={colors.muted} />
-                </Pressable>
-              </View>
-              <InlineMathText
-                text={op.question}
-                style={[styles.qStem, { color: colors.ink }]}
-              />
-              <View style={styles.qOpts}>
-                {(['A', 'B', 'C', 'D'] as const).map((letter, oi) => {
-                  const val = [op.option1, op.option2, op.option3, op.option4][oi];
-                  if (!val) return null;
-                  const isAns = op.answer.toUpperCase() === letter;
-                  return (
-                    <View key={letter} style={styles.qOptRow}>
-                      <Text
-                        style={[
-                          styles.qOptLetter,
-                          { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.bold : fonts.monoRegular },
-                        ]}
-                      >
-                        {letter}.
-                      </Text>
-                      <View style={{ flex: 1 }}>
-                        <InlineMathText
-                          text={val}
+            <RiseView key={idx} y={8} delay={Math.min(idx, 6) * 35} duration={220} curve="css">
+              <View
+                style={[
+                  styles.qItem,
+                  {
+                    borderColor: isChecked ? colors.ink : colors.rule,
+                    backgroundColor: isChecked ? colors.paper : colors.wash,
+                  },
+                ]}
+              >
+                <View style={styles.qHead}>
+                  <Pressable
+                    onPress={() =>
+                      setSelected((prev) => prev.map((v, i) => (i === idx ? !v : v)))
+                    }
+                    style={({ pressed }) => [
+                      styles.checkBox,
+                      {
+                        borderColor: colors.ink,
+                        backgroundColor: isChecked ? colors.ink : 'transparent',
+                        transform: [{ scale: pressed ? 0.9 : 1 }],
+                      },
+                    ]}
+                  >
+                    {isChecked ? <Icon name="check" size={12} color={colors.paper} /> : null}
+                  </Pressable>
+                  <Text style={[styles.qMeta, { color: colors.muted, flex: 1 }]}>
+                    Q{idx + 1} · Answer {op.answer}
+                    {op.difficulty ? ` · ${op.difficulty}` : ''}
+                  </Text>
+                  <Pressable onPress={() => setEditingIdx(idx)} hitSlop={8}>
+                    <Icon name="edit" size={14} color={colors.muted} />
+                  </Pressable>
+                </View>
+                <InlineMathText
+                  text={op.question}
+                  style={[styles.qStem, { color: colors.ink }]}
+                />
+                <View style={styles.qOpts}>
+                  {(['A', 'B', 'C', 'D'] as const).map((letter, oi) => {
+                    const val = [op.option1, op.option2, op.option3, op.option4][oi];
+                    if (!val) return null;
+                    const isAns = op.answer.toUpperCase() === letter;
+                    return (
+                      <View key={letter} style={styles.qOptRow}>
+                        <Text
                           style={[
-                            styles.qOptText,
-                            { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.semibold : fonts.medium },
+                            styles.qOptLetter,
+                            { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.bold : fonts.monoRegular },
                           ]}
-                        />
+                        >
+                          {letter}.
+                        </Text>
+                        <View style={{ flex: 1 }}>
+                          <InlineMathText
+                            text={val}
+                            style={[
+                              styles.qOptText,
+                              { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.semibold : fonts.medium },
+                            ]}
+                          />
+                        </View>
                       </View>
-                    </View>
-                  );
-                })}
+                    );
+                  })}
+                </View>
               </View>
-            </View>
+            </RiseView>
           );
         })}
         {ops.length > 12 ? (
@@ -1070,7 +1179,7 @@ export const QuestionPatchCard: React.FC<{
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </Animated.View>
   );
 };
 
@@ -1492,6 +1601,34 @@ export const CopilotFeedbackCard: React.FC<{
   );
 };
 
+const AnimatedFollowupItem: React.FC<{
+  delay?: number;
+  style?: any;
+  children: React.ReactNode;
+}> = ({ delay = 0, style, children }) => {
+  const { reduceMotion } = useTheme();
+  const prog = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      prog.value = 1;
+      return;
+    }
+    prog.value = 0;
+    prog.value = withDelay(delay, withTiming(1, { duration: 240, easing: EASE_CSS }));
+  }, [delay, reduceMotion, prog]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: prog.value,
+    transform: [
+      { translateY: (1 - prog.value) * 10 },
+      { scale: 0.97 + prog.value * 0.03 },
+    ],
+  }));
+
+  return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
+};
+
 /** Exact portal.cognitara.net follow-ups: Mode A ("To explore this further:" 2-col cards) & Mode B (prose question + right-aligned [↳ Yes] pill) */
 export const FollowupControls: React.FC<{
   mode?: 'yes_no' | 'cards' | 'none';
@@ -1514,24 +1651,28 @@ export const FollowupControls: React.FC<{
     return (
       <View style={styles.portalYesNoWrap}>
         {closingQuestion ? (
-          <Text style={[styles.portalClosingQ, { color: colors.ink }]}>{closingQuestion}</Text>
+          <AnimatedFollowupItem delay={20}>
+            <Text style={[styles.portalClosingQ, { color: colors.ink }]}>{closingQuestion}</Text>
+          </AnimatedFollowupItem>
         ) : null}
-        <Pressable
-          onPress={() => onPickPrompt(yesPrompt)}
-          accessibilityRole="button"
-          accessibilityLabel={yesLabel}
-          style={({ pressed }) => [
-            styles.portalYesPill,
-            {
-              backgroundColor: pressed ? colors.shade : colors.wash,
-              borderColor: pressed ? colors.ink : colors.rule,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
-          ]}
-        >
-          <ReturnArrowIcon size={14} color={colors.muted} />
-          <Text style={[styles.portalYesPillText, { color: colors.ink }]}>{yesLabel}</Text>
-        </Pressable>
+        <AnimatedFollowupItem delay={95} style={{ alignSelf: 'flex-end' }}>
+          <Pressable
+            onPress={() => onPickPrompt(yesPrompt)}
+            accessibilityRole="button"
+            accessibilityLabel={yesLabel}
+            style={({ pressed }) => [
+              styles.portalYesPill,
+              {
+                backgroundColor: pressed ? colors.shade : colors.wash,
+                borderColor: pressed ? colors.ink : colors.rule,
+                transform: [{ scale: pressed ? 0.97 : 1 }],
+              },
+            ]}
+          >
+            <ReturnArrowIcon size={14} color={colors.muted} />
+            <Text style={[styles.portalYesPillText, { color: colors.ink }]}>{yesLabel}</Text>
+          </Pressable>
+        </AnimatedFollowupItem>
       </View>
     );
   }
@@ -1542,31 +1683,38 @@ export const FollowupControls: React.FC<{
   const cards = pills.slice(0, 2);
   return (
     <View style={styles.portalExploreWrap}>
-      <Text style={[styles.portalExploreLabel, { color: colors.muted }]}>
-        To explore this further:
-      </Text>
+      <AnimatedFollowupItem delay={15}>
+        <Text style={[styles.portalExploreLabel, { color: colors.muted }]}>
+          To explore this further:
+        </Text>
+      </AnimatedFollowupItem>
       <View style={styles.portalExploreGrid}>
         {cards.map((item, idx) => (
-          <Pressable
+          <AnimatedFollowupItem
             key={`${item.label}-${idx}`}
-            onPress={() => onPickPrompt(item.prompt)}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.portalExploreCard,
-              {
-                backgroundColor: pressed ? colors.shade : colors.wash,
-                borderColor: pressed ? colors.ink : colors.rule,
-                transform: [{ scale: pressed ? 0.985 : 1 }],
-              },
-            ]}
+            delay={75 + idx * 70}
+            style={{ flex: 1 }}
           >
-            <Text numberOfLines={3} style={[styles.portalExploreCardText, { color: colors.ink }]}>
-              {item.label}
-            </Text>
-            <View style={styles.portalExploreArrow}>
-              <ReturnArrowIcon size={14} color={colors.muted} />
-            </View>
-          </Pressable>
+            <Pressable
+              onPress={() => onPickPrompt(item.prompt)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.portalExploreCard,
+                {
+                  backgroundColor: pressed ? colors.shade : colors.wash,
+                  borderColor: pressed ? colors.ink : colors.rule,
+                  transform: [{ scale: pressed ? 0.975 : 1 }],
+                },
+              ]}
+            >
+              <Text numberOfLines={3} style={[styles.portalExploreCardText, { color: colors.ink }]}>
+                {item.label}
+              </Text>
+              <View style={styles.portalExploreArrow}>
+                <ReturnArrowIcon size={14} color={colors.muted} />
+              </View>
+            </Pressable>
+          </AnimatedFollowupItem>
         ))}
       </View>
     </View>

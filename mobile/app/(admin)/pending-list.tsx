@@ -19,11 +19,13 @@ import {
   Icon,
   LinkButton,
   Note,
+  PaginationBar,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
   TitleBlock,
   TopBar,
+  usePagination,
 } from '../../src/components/ui';
 import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
 
@@ -43,6 +45,7 @@ export default function AdminPendingApprovalsScreen() {
   });
 
   const pending = data?.pending ?? [];
+  const pagedPending = usePagination(pending, 12);
 
   const toggleId = (id: number) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -142,49 +145,62 @@ export default function AdminPendingApprovalsScreen() {
       ) : pending.length === 0 ? (
         <Note title="All caught up" text="No pending student registrations at this time." />
       ) : (
-        pending.map((st, idx) => {
-          const checked = selectedIds.includes(st.id);
-          return (
-            <StaggerItem key={st.id} family="admin" index={idx}>
-              <View
-                style={[
-                  styles.row,
-                  idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                ]}
-              >
-                <Pressable
-                  onPress={() => toggleId(st.id)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked }}
+        <>
+          {pagedPending.items.map((st, idx) => {
+            const checked = selectedIds.includes(st.id);
+            return (
+              <StaggerItem key={st.id} family="admin" index={idx} triggerKey={pagedPending.page}>
+                <View
                   style={[
-                    styles.checkbox,
-                    {
-                      borderColor: colors.ink,
-                      backgroundColor: checked ? colors.ink : 'transparent',
-                    },
+                    styles.row,
+                    idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
                   ]}
                 >
-                  {checked ? <Icon name="check" size={14} color={colors.paper} /> : null}
-                </Pressable>
-                <Pressable
-                  onPress={() => setInspectMember(st)}
-                  style={styles.rowMain}
-                >
-                  <Avatar name={st.full_name} photoUrl={st.photo_url} size={40} invertedOnDark />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.name, { color: colors.ink }]} numberOfLines={1}>
-                      {st.full_name}
-                    </Text>
-                    <Text style={[styles.sub, { color: colors.muted }]} numberOfLines={1}>
-                      {`${st.class_name || 'Unassigned'} · @${st.username}`}
-                    </Text>
-                  </View>
-                  <Icon name="chevron-right" size={16} color={colors.muted} />
-                </Pressable>
-              </View>
-            </StaggerItem>
-          );
-        })
+                  <Pressable
+                    onPress={() => toggleId(st.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    style={[
+                      styles.checkbox,
+                      {
+                        borderColor: colors.ink,
+                        backgroundColor: checked ? colors.ink : 'transparent',
+                      },
+                    ]}
+                  >
+                    {checked ? <Icon name="check" size={14} color={colors.paper} /> : null}
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setInspectMember(st)}
+                    style={styles.rowMain}
+                  >
+                    <Avatar name={st.full_name} photoUrl={st.photo_url} size={40} invertedOnDark />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.name, { color: colors.ink }]} numberOfLines={1}>
+                        {st.full_name}
+                      </Text>
+                      <Text style={[styles.sub, { color: colors.muted }]} numberOfLines={1}>
+                        {`${st.class_name || 'Unassigned'} · @${st.username}`}
+                      </Text>
+                    </View>
+                    <Icon name="chevron-right" size={16} color={colors.muted} />
+                  </Pressable>
+                </View>
+              </StaggerItem>
+            );
+          })}
+          <PaginationBar
+            page={pagedPending.page}
+            totalPages={pagedPending.totalPages}
+            totalItems={pagedPending.totalItems}
+            startIndex={pagedPending.startIndex}
+            endIndex={pagedPending.endIndex}
+            itemLabel="requests"
+            onPrev={pagedPending.prevPage}
+            onNext={pagedPending.nextPage}
+            onGoToPage={pagedPending.setPage}
+          />
+        </>
       )}
 
       <BottomSheet

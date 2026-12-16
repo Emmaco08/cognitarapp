@@ -14,7 +14,7 @@ import { fetchExams, fetchLiveSupport, fetchResults, fetchTeacherStudents } from
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
-import { formatReadableDate, getTimeGreeting, hasTeacherCommonEntranceAccess } from '../../../src/utils/rbac';
+import { formatGreetingName, formatReadableDate, getTimeGreeting, hasTeacherCommonEntranceAccess } from '../../../src/utils/rbac';
 import {
   BottomSheet,
   Cell,
@@ -71,7 +71,7 @@ export default function TeacherHomeScreen() {
   const studentCount = studentsQ.data?.students?.length ?? 0;
   const resultsCount = resultsQ.data?.results?.length ?? 0;
 
-  const firstName = (user?.full_name || 'Teacher').trim().split(/\s+/)[0];
+  const firstName = formatGreetingName(user?.full_name, 'teacher');
   const subtitle = [user?.subject_specialty, user?.form_class].filter(Boolean).join(' · ') || 'Teacher';
   const term =
     [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') ||

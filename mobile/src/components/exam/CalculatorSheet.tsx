@@ -6,7 +6,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { EASE_JS, RiseView, sampleOffsets } from '../../motion/v11Motion';
@@ -310,7 +309,6 @@ export const CalculatorSheet: React.FC<{
   const valOp = useSharedValue(1);
 
   const press = (k: string) => {
-    Haptics.selectionAsync().catch(() => {});
     setState((prev) => applyCalcKey(prev, k));
     if (k === '=' && !reduceMotion) {
       valY.value = 12;

@@ -1,7 +1,23 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CopilotActorProfile, CopilotMessage, CopilotThread, UserRole } from '../api/types';
-import { scopedPrefKey } from '../utils/rbac';
+import { formatGreetingName, scopedPrefKey } from '../utils/rbac';
+
+export interface CopilotAiWelcomeStarter {
+  icon: string;
+  label: string;
+  prompt: string;
+}
+
+export interface CopilotAiWelcome {
+  greeting_lead: string;
+  greeting_name: string;
+  headline_prefix: string;
+  headline_accent: string;
+  starters: CopilotAiWelcomeStarter[];
+  source: 'ai' | 'local';
+  fetched_at: number;
+}
 
 export interface CopilotAttachment {
   name: string;
@@ -103,8 +119,12 @@ export const COPILOT_TOPICS: Record<string, CopilotTopicMeta> = {
   settings: { key: 'settings', label: 'School policies', prompt: 'Inspect our current school settings, portal access controls, and exam policies.', icon: 'settings', related: ['classes', 'subjects'], keywords: ['settings', 'policies', 'grading'], roles: ['admin'] },
 };
 
-export function getCopilotGreeting(firstName: string, hour: number = new Date().getHours()): string {
-  const clean = (firstName || 'there').trim().split(/\s+/)[0] || 'there';
+export function getCopilotGreeting(
+  fullName: string,
+  hour: number = new Date().getHours(),
+  role?: UserRole | null
+): string {
+  const clean = formatGreetingName(fullName, role);
   if (hour < 5) return `Still up, ${clean}?`;
   if (hour < 7) return `Early bird, ${clean}`;
   if (hour < 12) return `Good morning, ${clean}`;
@@ -197,6 +217,9 @@ interface CopilotState {
   messages: CopilotMessage[];
   threads: CopilotThread[];
   actorProfile: CopilotActorProfile | null;
+  aiWelcome: CopilotAiWelcome | null;
+  aiWelcomeLoading: boolean;
+  aiWelcomeNeedsRefresh: boolean;
   draftText: string;
   selectedToolId: string | null;
   attachment: CopilotAttachment | null;
@@ -213,6 +236,9 @@ interface CopilotState {
   setActiveThread: (threadId: string | null, messages?: CopilotMessage[]) => void;
   setThreads: (threads: CopilotThread[]) => void;
   setActorProfile: (profile: CopilotActorProfile | null) => void;
+  setAiWelcome: (welcome: CopilotAiWelcome | null) => void;
+  setAiWelcomeLoading: (loading: boolean) => void;
+  markAiWelcomeNeedsRefresh: (needs: boolean) => void;
   appendMessage: (msg: CopilotMessage) => void;
   updateMessage: (id: string, patch: Partial<CopilotMessage>) => void;
   setDraftText: (text: string) => void;
@@ -232,6 +258,9 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
   messages: [],
   threads: [],
   actorProfile: null,
+  aiWelcome: null,
+  aiWelcomeLoading: false,
+  aiWelcomeNeedsRefresh: false,
   draftText: '',
   selectedToolId: null,
   attachment: null,
@@ -246,13 +275,16 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
     }
     const nextScope = `${String(schoolCode || '').toUpperCase()}|${role}|${String(username || '').toLowerCase()}`;
     const prevScope = get().accountScopeKey;
-    // Immediately wipe any previous account's in-memory chats/threads before hydrating the new account
+    // Immediately wipe any previous account's in-memory chats/threads/welcome before hydrating the new account
     if (prevScope !== nextScope) {
       set({
         activeThreadId: null,
         messages: [],
         threads: [],
         actorProfile: null,
+        aiWelcome: null,
+        aiWelcomeLoading: false,
+        aiWelcomeNeedsRefresh: false,
         draftText: '',
         selectedToolId: null,
         attachment: null,
@@ -352,6 +384,9 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
 
   setThreads: (threads) => set({ threads }),
   setActorProfile: (actorProfile) => set({ actorProfile }),
+  setAiWelcome: (aiWelcome) => set({ aiWelcome, aiWelcomeNeedsRefresh: false }),
+  setAiWelcomeLoading: (aiWelcomeLoading) => set({ aiWelcomeLoading }),
+  markAiWelcomeNeedsRefresh: (aiWelcomeNeedsRefresh) => set({ aiWelcomeNeedsRefresh }),
 
   appendMessage: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
 
@@ -384,6 +419,9 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
       messages: [],
       threads: [],
       actorProfile: null,
+      aiWelcome: null,
+      aiWelcomeLoading: false,
+      aiWelcomeNeedsRefresh: false,
       draftText: '',
       selectedToolId: null,
       attachment: null,

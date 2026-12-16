@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import {
   containsMathMarkup,
   formatFormulaInline,
@@ -12,6 +14,7 @@ import {
   normalizeCopilotMarkdown,
   parseInlineTokens,
   parseMarkdownBlocks,
+  tokenizeMarkdownForReveal,
 } from '../src/components/copilot/CopilotMarkdown';
 import { useAuthStore } from '../src/stores/authStore';
 import { useCopilotStore } from '../src/stores/copilotStore';
@@ -21,7 +24,10 @@ import {
   isWebOnlyNavigationText,
   normalizeAgentTurnPayload,
   normalizeInputCard,
+  normalizeQuestionPatch,
 } from '../src/api/copilot';
+import { formatGreetingName } from '../src/utils/rbac';
+import { paginateSlice } from '../src/components/ui/PaginationBar';
 
 describe('2D LaTeX & KaTeX Math Engine', () => {
   it('parses inline, display, and raw LaTeX formulas into structured math segments', () => {
@@ -271,5 +277,123 @@ describe('Mobile-Native Copilot Intelligence & Portal Follow-up Rules', () => {
     expect(analytical.followup_mode).toBe('cards');
     expect(analytical.followups).toHaveLength(2);
   });
+
+  it('unwraps nested { op: "add", question: {...} } image-extracted patches cleanly with zero [object Object]', () => {
+    const patch = normalizeQuestionPatch({
+      summary: 'Extracted 2 Physics questions from uploaded sheet',
+      target_exam_kind: 'exam',
+      ops: [
+        {
+          op: 'add',
+          question: {
+            section: 'Mechanics',
+            question: 'What is the SI unit of force?',
+            option1: 'Joule',
+            option2: 'Newton',
+            option3: 'Watt',
+            option4: 'Pascal',
+            answer: 'B',
+            explanation: 'Force is measured in Newtons (N).',
+          },
+        },
+        {
+          op: 'add',
+          question: {
+            question_text: 'Evaluate $2^3 + 4$.',
+            options: ['10', '12', '14', '16'],
+            correct_option: 'B',
+          },
+        },
+      ],
+    });
+
+    expect(patch).not.toBeNull();
+    expect(patch?.ops).toHaveLength(2);
+    expect(patch?.ops[0].question).toBe('What is the SI unit of force?');
+    expect(patch?.ops[0].option1).toBe('Joule');
+    expect(patch?.ops[0].option2).toBe('Newton');
+    expect(patch?.ops[0].answer).toBe('B');
+    expect(patch?.ops[0].section).toBe('Mechanics');
+    expect(patch?.ops[1].question).toBe('Evaluate $2^3 + 4$.');
+    expect(patch?.ops[1].option1).toBe('10');
+    expect(patch?.ops[1].option2).toBe('12');
+    expect(patch?.ops[1].option3).toBe('14');
+    expect(patch?.ops[1].option4).toBe('16');
+    expect(JSON.stringify(patch)).not.toContain('[object Object]');
+  });
+
+  it('formats greeting names with honorifics cleanly without truncating to just the title', () => {
+    expect(formatGreetingName('Mrs. Ada Obi', 'teacher')).toBe('Mrs. Ada');
+    expect(formatGreetingName('Mrs Ada Obi', 'teacher')).toBe('Mrs. Ada');
+    expect(formatGreetingName('Dr. Chidi Eze', 'admin')).toBe('Dr. Chidi');
+    expect(formatGreetingName('Emma Okafor', 'teacher')).toBe('Emma');
+    expect(formatGreetingName('Mrs', 'teacher')).toBe('there');
+    expect(formatGreetingName('Super Admin', 'admin')).toBe('Super Admin');
+  });
+
+  it('paginates lists accurately, clamps out-of-range pages, and handles empty arrays', () => {
+    const items = Array.from({ length: 25 }, (_, i) => `item-${i + 1}`);
+    const p1 = paginateSlice(items, 1, 10);
+    expect(p1.items).toHaveLength(10);
+    expect(p1.startIndex).toBe(1);
+    expect(p1.endIndex).toBe(10);
+    expect(p1.totalPages).toBe(3);
+    expect(p1.hasPrev).toBe(false);
+    expect(p1.hasNext).toBe(true);
+
+    const p2 = paginateSlice(items, 2, 10);
+    expect(p2.items[0]).toBe('item-11');
+    expect(p2.startIndex).toBe(11);
+    expect(p2.endIndex).toBe(20);
+    expect(p2.hasPrev).toBe(true);
+    expect(p2.hasNext).toBe(true);
+
+    const pLast = paginateSlice(items, 99, 10);
+    expect(pLast.page).toBe(3);
+    expect(pLast.items).toHaveLength(5);
+    expect(pLast.startIndex).toBe(21);
+    expect(pLast.endIndex).toBe(25);
+    expect(pLast.hasNext).toBe(false);
+
+    const empty = paginateSlice([], 1, 10);
+    expect(empty.items).toEqual([]);
+    expect(empty.totalPages).toBe(1);
+    expect(empty.startIndex).toBe(0);
+    expect(empty.endIndex).toBe(0);
+  });
+
+  it('tokenizes markdown for progressive writing without splitting KaTeX, bold, or links', () => {
+    const sample =
+      'Solve $x^2 + 1$ with **exact** precision and check [Source](https://example.com) now.';
+    const tokens = tokenizeMarkdownForReveal(sample);
+    expect(tokens.join('')).toBe(sample);
+    expect(tokens).toContain('$x^2 + 1$');
+    expect(tokens).toContain('**exact**');
+    expect(tokens).toContain('[Source](https://example.com)');
+  });
+
+  it('contains zero Haptics, Vibration, or expo-haptics usage across mobile/app and mobile/src', () => {
+    const mobileRoot = path.resolve(__dirname, '..');
+    const dirs = [path.join(mobileRoot, 'app'), path.join(mobileRoot, 'src')];
+    const offending: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (/\b(?:Haptics|Vibration)\b|expo-haptics/.test(text)) {
+            offending.push(path.relative(mobileRoot, full));
+          }
+        }
+      }
+    };
+
+    dirs.forEach(walk);
+    expect(offending).toEqual([]);
+  });
 });
+
 

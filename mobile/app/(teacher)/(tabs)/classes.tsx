@@ -17,12 +17,14 @@ import {
   Icon,
   Note,
   PageHead,
+  PaginationBar,
   ScreenFrame,
   SecondaryButton,
   Subtitle,
   Tag,
   TextField,
   TourTarget,
+  usePagination,
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
@@ -90,6 +92,8 @@ export default function TeacherClassesScreen() {
       return `${s.full_name} ${s.username} ${track}`.toLowerCase().includes(q);
     });
   }, [classRoster, trackFilter, search]);
+
+  const pagedStudents = usePagination(students, 12, `${activeClass}:${trackFilter}:${search}`);
 
   const papersInClass = (examsQ.data?.exams ?? []).filter((e) => !activeClass || e.target_class === activeClass);
   const allowAdd =
@@ -230,31 +234,44 @@ export default function TeacherClassesScreen() {
           {students.length === 0 ? (
             <Note text="No matching students in this class." />
           ) : (
-            students.map((st, idx) => (
-              <StaggerItem key={st.id} family="scroll" index={Math.min(idx, 10)} triggerKey={`${activeClass}:${trackFilter}`}>
-                <Cell
-                  left={<Avatar name={st.full_name} size={42} invertedOnDark />}
-                  title={st.full_name}
-                  subtitle={[st.specialisation || 'General', st.email || `@${st.username}`].filter(Boolean).join(' · ')}
-                  right={st.status === 'pending' ? <Tag label="Pending" /> : undefined}
-                  borderTop={idx > 0}
-                  onPress={() => {
-                    setNextNavIntent('push');
-                    router.push({
-                      pathname: '/(teacher)/person',
-                      params: {
-                        studentId: String(st.id),
-                        name: st.full_name,
-                        username: st.username || '',
-                        className: st.class_name || activeClass,
-                        specialisation: st.specialisation || 'General',
-                        email: st.email || '',
-                      },
-                    } as any);
-                  }}
-                />
-              </StaggerItem>
-            ))
+            <>
+              {pagedStudents.items.map((st, idx) => (
+                <StaggerItem key={st.id} family="scroll" index={Math.min(idx, 10)} triggerKey={`${activeClass}:${trackFilter}:${pagedStudents.page}`}>
+                  <Cell
+                    left={<Avatar name={st.full_name} size={42} invertedOnDark />}
+                    title={st.full_name}
+                    subtitle={[st.specialisation || 'General', st.email || `@${st.username}`].filter(Boolean).join(' · ')}
+                    right={st.status === 'pending' ? <Tag label="Pending" /> : undefined}
+                    borderTop={idx > 0}
+                    onPress={() => {
+                      setNextNavIntent('push');
+                      router.push({
+                        pathname: '/(teacher)/person',
+                        params: {
+                          studentId: String(st.id),
+                          name: st.full_name,
+                          username: st.username || '',
+                          className: st.class_name || activeClass,
+                          specialisation: st.specialisation || 'General',
+                          email: st.email || '',
+                        },
+                      } as any);
+                    }}
+                  />
+                </StaggerItem>
+              ))}
+              <PaginationBar
+                page={pagedStudents.page}
+                totalPages={pagedStudents.totalPages}
+                totalItems={pagedStudents.totalItems}
+                startIndex={pagedStudents.startIndex}
+                endIndex={pagedStudents.endIndex}
+                itemLabel="students"
+                onPrev={pagedStudents.prevPage}
+                onNext={pagedStudents.nextPage}
+                onGoToPage={pagedStudents.setPage}
+              />
+            </>
           )}
         </>
       )}

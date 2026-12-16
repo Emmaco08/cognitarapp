@@ -104,7 +104,7 @@ const NavTabButton: React.FC<{
   const { colors, reduceMotion } = useTheme();
   const { animStyle: pressStyle, onPressIn, onPressOut } = useV11PressScale(false);
 
-  // Exact V11 `.nav button.on svg { animation: pop .32s var(--ease) }` (`0%: scale(.84), opacity .2`)
+  // Crisp, non-blinking active icon lift
   const popProgress = useSharedValue(1);
 
   useEffect(() => {
@@ -114,14 +114,14 @@ const NavTabButton: React.FC<{
     }
     popProgress.value = 0;
     popProgress.value = withTiming(1, {
-      duration: V11_DURATIONS.navIconPop,
+      duration: 190,
       easing: EASE_CSS,
     });
   }, [focused, reduceMotion, popProgress]);
 
   const iconPopStyle = useAnimatedStyle(() => ({
-    opacity: 0.2 + 0.8 * popProgress.value,
-    transform: [{ scale: 0.84 + 0.16 * popProgress.value }],
+    opacity: 0.76 + 0.24 * popProgress.value,
+    transform: [{ scale: 0.92 + 0.08 * popProgress.value }],
   }));
 
   return (
@@ -237,11 +237,11 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
       return;
     }
     indicatorX.value = withTiming(targetLeft, {
-      duration: V11_DURATIONS.navIndicator,
+      duration: 235,
       easing: EASE_CSS,
     });
     indicatorOpacity.value = withTiming(isCopilotActive ? 0 : 1, {
-      duration: 200,
+      duration: 165,
       easing: EASE_CSS,
     });
   }, [targetLeft, isCopilotActive, reduceMotion, indicatorX, indicatorOpacity]);
@@ -284,7 +284,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
         ]}
       />
 
-      {items.map((item) => {
+      {items.map((item, itemIndex) => {
         const route = state.routes.find((r) => r.name === item.name);
         if (!route) return null;
         const focused = route.name === visualRouteName;
@@ -296,8 +296,10 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             canPreventDefault: true,
           });
           if (route.name !== activeRouteName && !event.defaultPrevented) {
+            const dir: -1 | 0 | 1 =
+              itemIndex > activePos ? 1 : itemIndex < activePos ? -1 : 0;
             setPendingRouteName(route.name);
-            setNextNavIntent('tab');
+            setNextNavIntent('tab', dir);
             navigation.navigate(route.name);
           }
         };

@@ -6,7 +6,6 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
 import { useTheme } from '../../theme/ThemeContext';
 import { EASE_JS, sampleOffsets, useV11PressScale } from '../../motion/v11Motion';
 
@@ -113,10 +112,7 @@ export function PowerDial({
             accessibilityLabel={accessibilityLabel}
             onPressIn={onPressIn}
             onPressOut={onPressOut}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-              onPress();
-            }}
+            onPress={onPress}
             style={[
               styles.powerBtn,
               {

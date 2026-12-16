@@ -7,11 +7,13 @@ import {
   CheckboxRow,
   GlassListSkeleton,
   Note,
+  PaginationBar,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
   TitleBlock,
   TopBar,
+  usePagination,
 } from '../../src/components/ui';
 
 export default function AdminBulkReleasesScreen() {
@@ -25,6 +27,7 @@ export default function AdminBulkReleasesScreen() {
   });
 
   const exams = data?.exams ?? [];
+  const pagedExams = usePagination(exams, 12);
   const toggle = (id: number) =>
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
@@ -76,14 +79,25 @@ export default function AdminBulkReleasesScreen() {
       ) : exams.length === 0 ? (
         <Note text="No exams available." />
       ) : (
-        exams.map((e) => (
-          <CheckboxRow
-            key={e.id}
-            label={`${e.title} · ${e.target_class} (${e.results_released ? 'Released' : 'Pending'})`}
-            checked={selectedIds.includes(e.id)}
-            onChange={() => toggle(e.id)}
+        <>
+          {pagedExams.items.map((e) => (
+            <CheckboxRow
+              key={e.id}
+              label={`${e.title} · ${e.target_class} (${e.results_released ? 'Released' : 'Pending'})`}
+              checked={selectedIds.includes(e.id)}
+              onChange={() => toggle(e.id)}
+            />
+          ))}
+          <PaginationBar
+            page={pagedExams.page}
+            totalPages={pagedExams.totalPages}
+            totalItems={pagedExams.totalItems}
+            startIndex={pagedExams.startIndex}
+            endIndex={pagedExams.endIndex}
+            itemLabel="papers"
+            onPageChange={pagedExams.setPage}
           />
-        ))
+        </>
       )}
     </ScreenFrame>
   );

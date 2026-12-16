@@ -18,6 +18,7 @@ import {
   GlassPapersSkeleton,
   Icon,
   Note,
+  PaginationBar,
   Panel,
   PrimaryButton,
   ScreenFrame,
@@ -26,6 +27,7 @@ import {
   TextField,
   TitleBlock,
   TopBar,
+  usePagination,
 } from '../../src/components/ui';
 import { InlineMathText } from '../../src/components/exam/InlineMathText';
 import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
@@ -115,6 +117,8 @@ export default function TeacherQuestionBankScreen() {
       );
     });
   }, [bankItems, search, subjectFilter]);
+
+  const pagedBank = usePagination(filtered, 10, `${subjectFilter}:${search}`);
 
   const toggleSelect = (key: string) => {
     setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -235,54 +239,67 @@ export default function TeacherQuestionBankScreen() {
       ) : filtered.length === 0 ? (
         <Note text="No reusable questions found in your other papers yet." />
       ) : (
-        filtered.slice(0, 60).map((item, idx) => {
-          const checked = selectedKeys.includes(item.uniqueKey);
-          return (
-            <StaggerItem key={item.uniqueKey} family="teacher" index={Math.min(idx, 10)}>
-              <Pressable
-                onPress={() => toggleSelect(item.uniqueKey)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked }}
-              >
-                <Panel
-                  bordered
-                  style={[
-                    styles.bankCard,
-                    {
-                      borderColor: checked ? colors.ink : colors.rule,
-                      backgroundColor: checked ? colors.wash : colors.paper,
-                    },
-                  ]}
+        <>
+          {pagedBank.items.map((item, idx) => {
+            const checked = selectedKeys.includes(item.uniqueKey);
+            return (
+              <StaggerItem key={item.uniqueKey} family="teacher" index={Math.min(idx, 10)} triggerKey={pagedBank.page}>
+                <Pressable
+                  onPress={() => toggleSelect(item.uniqueKey)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked }}
                 >
-                  <View style={styles.bankTop}>
-                    <View
-                      style={[
-                        styles.checkBox,
-                        {
-                          borderColor: checked ? colors.ink : colors.muted,
-                          backgroundColor: checked ? colors.ink : 'transparent',
-                        },
-                      ]}
-                    >
-                      {checked ? <Icon name="check" size={13} color={colors.paper} /> : null}
+                  <Panel
+                    bordered
+                    style={[
+                      styles.bankCard,
+                      {
+                        borderColor: checked ? colors.ink : colors.rule,
+                        backgroundColor: checked ? colors.wash : colors.paper,
+                      },
+                    ]}
+                  >
+                    <View style={styles.bankTop}>
+                      <View
+                        style={[
+                          styles.checkBox,
+                          {
+                            borderColor: checked ? colors.ink : colors.muted,
+                            backgroundColor: checked ? colors.ink : 'transparent',
+                          },
+                        ]}
+                      >
+                        {checked ? <Icon name="check" size={13} color={colors.paper} /> : null}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.bankSource, { color: colors.muted }]} numberOfLines={1}>
+                          {`${item.sourceExamTitle}${item.sourceClass ? ` · ${item.sourceClass}` : ''}`}
+                        </Text>
+                      </View>
+                      <Tag label={`Key ${item.correct_option || 'A'}`} />
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.bankSource, { color: colors.muted }]} numberOfLines={1}>
-                        {`${item.sourceExamTitle}${item.sourceClass ? ` · ${item.sourceClass}` : ''}`}
-                      </Text>
-                    </View>
-                    <Tag label={`Key ${item.correct_option || 'A'}`} />
-                  </View>
-                  <Gap size={8} />
-                  <InlineMathText
-                    text={item.question_text}
-                    style={[styles.bankStem, { color: colors.ink }]}
-                  />
-                </Panel>
-              </Pressable>
-            </StaggerItem>
-          );
-        })
+                    <Gap size={8} />
+                    <InlineMathText
+                      text={item.question_text}
+                      style={[styles.bankStem, { color: colors.ink }]}
+                    />
+                  </Panel>
+                </Pressable>
+              </StaggerItem>
+            );
+          })}
+          <PaginationBar
+            page={pagedBank.page}
+            totalPages={pagedBank.totalPages}
+            totalItems={pagedBank.totalItems}
+            startIndex={pagedBank.startIndex}
+            endIndex={pagedBank.endIndex}
+            itemLabel="questions"
+            onPrev={pagedBank.prevPage}
+            onNext={pagedBank.nextPage}
+            onGoToPage={pagedBank.setPage}
+          />
+        </>
       )}
     </ScreenFrame>
   );

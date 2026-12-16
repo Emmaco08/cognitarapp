@@ -23,6 +23,7 @@ import {
   GlassDetailSkeleton,
   Icon,
   Note,
+  PaginationBar,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
@@ -30,6 +31,7 @@ import {
   Subtitle,
   TopBar,
   TourTarget,
+  usePagination,
 } from '../../src/components/ui';
 import { InlineMathText } from '../../src/components/exam/InlineMathText';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
@@ -135,6 +137,39 @@ export default function TeacherPaperDeskScreen() {
     }
     return buckets;
   }, [sections, questions, exam?.subject, exam?.shuffle_questions]);
+
+  const flatSectionQuestions = useMemo(() => {
+    const list: Array<{ bucketKey: string; question: (typeof questions)[number]; globalIndex: number }> = [];
+    let idx = 0;
+    sectionBuckets.forEach((b) => {
+      const key = `${b.id}-${b.title}`;
+      b.items.forEach((q) => {
+        list.push({ bucketKey: key, question: q, globalIndex: idx++ });
+      });
+    });
+    return list;
+  }, [sectionBuckets]);
+
+  const pagedQuestions = usePagination(flatSectionQuestions, 10, examId);
+
+  const visibleSectionBuckets = useMemo(() => {
+    const pageByBucket = new Map<string, Array<{ question: (typeof questions)[number]; globalIndex: number }>>();
+    pagedQuestions.items.forEach((entry) => {
+      const arr = pageByBucket.get(entry.bucketKey) ?? [];
+      arr.push({ question: entry.question, globalIndex: entry.globalIndex });
+      pageByBucket.set(entry.bucketKey, arr);
+    });
+    return sectionBuckets
+      .map((b) => {
+        const key = `${b.id}-${b.title}`;
+        return {
+          ...b,
+          key,
+          pagedItems: pageByBucket.get(key) ?? [],
+        };
+      })
+      .filter((b) => b.pagedItems.length > 0 || (b.items.length === 0 && pagedQuestions.page === 1));
+  }, [sectionBuckets, pagedQuestions.items, pagedQuestions.page]);
 
   const activeSectionsCount = sections.length
     ? sections.filter((s) => s.active !== false).length
@@ -311,8 +346,6 @@ export default function TeacherPaperDeskScreen() {
     router.push(dest);
   };
 
-  let runningIndex = 0;
-
   return (
     <ScreenFrame
       header={
@@ -476,8 +509,8 @@ export default function TeacherPaperDeskScreen() {
             </>
           )}
 
-          {sectionBuckets.map((bucket) => (
-            <View key={`${bucket.id}-${bucket.title}`}>
+          {visibleSectionBuckets.map((bucket) => (
+            <View key={bucket.key}>
               <Subtitle
                 title={bucket.title}
                 actionLabel={isLive ? undefined : '+ Add'}
@@ -526,14 +559,18 @@ export default function TeacherPaperDeskScreen() {
                   <Icon name="plus" size={18} color={colors.ink} />
                 </Pressable>
               ) : (
-                bucket.items.map((q) => {
-                  const idx = runningIndex++;
+                bucket.pagedItems.map(({ question: q, globalIndex }, localIdx) => {
                   const grpName = q.group_id ? groupNameMap.get(q.group_id) : undefined;
                   const diffLabel = q.difficulty
                     ? q.difficulty.charAt(0).toUpperCase() + q.difficulty.slice(1)
                     : '';
                   return (
-                    <StaggerItem key={q.id} family="teacher" index={Math.min(idx, 10)}>
+                    <StaggerItem
+                      key={q.id}
+                      family="teacher"
+                      index={Math.min(localIdx, 10)}
+                      triggerKey={pagedQuestions.page}
+                    >
                       <Pressable
                         onPress={() =>
                           !isLive &&
@@ -550,7 +587,7 @@ export default function TeacherPaperDeskScreen() {
                         ]}
                       >
                         <Text style={[styles.qno, { color: colors.muted }]}>
-                          {String(idx + 1).padStart(2, '0')}
+                          {String(globalIndex + 1).padStart(2, '0')}
                         </Text>
                         <View style={styles.grow}>
                           <InlineMathText
@@ -589,6 +626,15 @@ export default function TeacherPaperDeskScreen() {
               )}
             </View>
           ))}
+          <PaginationBar
+            page={pagedQuestions.page}
+            totalPages={pagedQuestions.totalPages}
+            totalItems={pagedQuestions.totalItems}
+            startIndex={pagedQuestions.startIndex}
+            endIndex={pagedQuestions.endIndex}
+            itemLabel="questions"
+            onPageChange={pagedQuestions.setPage}
+          />
         </>
       )}
 

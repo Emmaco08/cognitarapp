@@ -13,7 +13,7 @@ import {
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
-import { getTimeGreeting } from '../../../src/utils/rbac';
+import { formatGreetingName, getTimeGreeting } from '../../../src/utils/rbac';
 import {
   AdminStatePill,
   Cell,
@@ -76,7 +76,7 @@ export default function AdminHomeScreen() {
   const displayName = isSuperAdmin ? schoolLabel : user?.full_name || user?.username || 'Admin';
   const greetingName = isSuperAdmin
     ? 'Admin'
-    : (user?.full_name || user?.username || 'Admin').trim().split(/\s+/)[0];
+    : formatGreetingName(user?.full_name || user?.username, 'admin');
   const term =
     [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'First term · 2026/27';
 

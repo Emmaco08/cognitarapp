@@ -25,6 +25,7 @@ import {
   GlassDetailSkeleton,
   Icon,
   Note,
+  PaginationBar,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
@@ -34,6 +35,7 @@ import {
   SwitchRow,
   TextField,
   TopBar,
+  usePagination,
 } from '../../src/components/ui';
 import { InlineMathText } from '../../src/components/exam/InlineMathText';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
@@ -101,6 +103,7 @@ export default function AdminPaperOversightScreen() {
 
   const exam = data?.exam;
   const questions = data?.questions ?? [];
+  const pagedQuestions = usePagination(questions, 10, examId);
   const collaborators = data?.collaborators ?? [];
   const attemptsCount = data?.attempts?.length ?? exam?.attempt_count ?? 0;
   const liveSessions = liveQ.data?.sessions ?? [];
@@ -601,29 +604,48 @@ export default function AdminPaperOversightScreen() {
           {questions.length === 0 ? (
             <Note text="No questions in this paper yet. Regular and JAMB questions are authored by teachers." />
           ) : (
-            questions.slice(0, 15).map((q, idx) => (
-              <StaggerItem key={q.id} family="scroll" index={idx}>
-                <View
-                  style={[
-                    styles.qPreviewRow,
-                    idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                  ]}
-                >
-                  <Text style={[styles.qNum, { color: colors.muted }]}>{idx + 1}</Text>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <InlineMathText
-                      text={q.question_text}
-                      style={[styles.qText, { color: colors.ink }]}
-                    />
-                    <Text style={[styles.qMeta, { color: colors.muted }]}>
-                      {`Key: ${q.correct_option || 'A'}${q.difficulty ? ` · ${q.difficulty}` : ''}${
-                        q.section_name ? ` · ${q.section_name}` : ''
-                      }`}
-                    </Text>
-                  </View>
-                </View>
-              </StaggerItem>
-            ))
+            <>
+              {pagedQuestions.items.map((q, idx) => {
+                const displayNum = pagedQuestions.startIndex + idx;
+                return (
+                  <StaggerItem
+                    key={q.id}
+                    family="scroll"
+                    index={idx}
+                    triggerKey={pagedQuestions.page}
+                  >
+                    <View
+                      style={[
+                        styles.qPreviewRow,
+                        idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                      ]}
+                    >
+                      <Text style={[styles.qNum, { color: colors.muted }]}>{displayNum}</Text>
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <InlineMathText
+                          text={q.question_text}
+                          style={[styles.qText, { color: colors.ink }]}
+                        />
+                        <Text style={[styles.qMeta, { color: colors.muted }]}>
+                          {`Key: ${q.correct_option || 'A'}${q.difficulty ? ` · ${q.difficulty}` : ''}${
+                            q.section_name ? ` · ${q.section_name}` : ''
+                          }`}
+                        </Text>
+                      </View>
+                    </View>
+                  </StaggerItem>
+                );
+              })}
+              <PaginationBar
+                page={pagedQuestions.page}
+                totalPages={pagedQuestions.totalPages}
+                totalItems={pagedQuestions.totalItems}
+                startIndex={pagedQuestions.startIndex}
+                endIndex={pagedQuestions.endIndex}
+                itemLabel="questions"
+                onPageChange={pagedQuestions.setPage}
+              />
+            </>
           )}
           <Gap size={20} />
         </>

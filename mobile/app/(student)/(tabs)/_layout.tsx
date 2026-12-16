@@ -15,8 +15,8 @@ export default function StudentTabsLayout() {
       detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
-        lazy: true,
-        freezeOnBlur: true,
+        lazy: false,
+        freezeOnBlur: false,
       }}
       tabBar={(props) => <CustomBottomNav {...props} items={STUDENT_TABS} />}
     >

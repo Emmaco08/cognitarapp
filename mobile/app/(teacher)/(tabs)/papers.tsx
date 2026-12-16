@@ -17,12 +17,14 @@ import {
   Icon,
   Note,
   PageHead,
+  PaginationBar,
   PaperStatePill,
   ScreenFrame,
   SegmentedTabs,
   Subtitle,
   TextField,
   TourTarget,
+  usePagination,
 } from '../../../src/components/ui';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { StaggerItem } from '../../../src/motion/v11Motion';
@@ -100,6 +102,7 @@ export default function TeacherPapersScreen() {
   };
 
   const listTrigger = `${tab}:${paperClass}:${catalogMode ? 'grid' : 'list'}`;
+  const pagedExams = usePagination(exams, 10, `${tab}:${paperClass}`);
 
   const renderPaperListItem = (p: (typeof allExams)[number], idx?: number) => {
     const row = (
@@ -128,7 +131,7 @@ export default function TeacherPapersScreen() {
     );
     if (idx === undefined) return row;
     return (
-      <StaggerItem key={p.id} family="teacher" index={idx} triggerKey={listTrigger}>
+      <StaggerItem key={p.id} family="teacher" index={idx} triggerKey={`${listTrigger}:${pagedExams.page}`}>
         {row}
       </StaggerItem>
     );
@@ -194,42 +197,57 @@ export default function TeacherPapersScreen() {
         <GlassPapersSkeleton />
       ) : exams.length === 0 ? (
         <Note text="No papers match this view." />
-      ) : catalogMode ? (
-        <View style={styles.paperGrid}>
-          {exams.map((p, idx) => (
-            <StaggerItem
-              key={p.id}
-              family="teacher"
-              index={idx}
-              triggerKey={listTrigger}
-              style={{ width: '48%', flexGrow: 1 }}
-            >
-              <Pressable
-                onPress={() => openPaper(p.id)}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.gridCard,
-                  { width: '100%', borderColor: colors.rule, backgroundColor: colors.paper, opacity: pressed ? 0.75 : 1 },
-                ]}
-              >
-                <View style={styles.gridTop}>
-                  <View style={[styles.gridSlab, { backgroundColor: colors.wash }]}>
-                    <Icon name={p.is_jamb ? 'layers' : 'doc'} size={18} color={colors.ink} />
-                  </View>
-                  <PaperStatePill live={Boolean(p.is_active)} />
-                </View>
-                <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={2}>
-                  {p.title}
-                </Text>
-                <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={2}>
-                  {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
-                </Text>
-              </Pressable>
-            </StaggerItem>
-          ))}
-        </View>
       ) : (
-        <View>{exams.map((p, idx) => renderPaperListItem(p, idx))}</View>
+        <>
+          {catalogMode ? (
+            <View style={styles.paperGrid}>
+              {pagedExams.items.map((p, idx) => (
+                <StaggerItem
+                  key={p.id}
+                  family="teacher"
+                  index={idx}
+                  triggerKey={`${listTrigger}:${pagedExams.page}`}
+                  style={{ width: '48%', flexGrow: 1 }}
+                >
+                  <Pressable
+                    onPress={() => openPaper(p.id)}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.gridCard,
+                      { width: '100%', borderColor: colors.rule, backgroundColor: colors.paper, opacity: pressed ? 0.75 : 1 },
+                    ]}
+                  >
+                    <View style={styles.gridTop}>
+                      <View style={[styles.gridSlab, { backgroundColor: colors.wash }]}>
+                        <Icon name={p.is_jamb ? 'layers' : 'doc'} size={18} color={colors.ink} />
+                      </View>
+                      <PaperStatePill live={Boolean(p.is_active)} />
+                    </View>
+                    <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={2}>
+                      {p.title}
+                    </Text>
+                    <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={2}>
+                      {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
+                    </Text>
+                  </Pressable>
+                </StaggerItem>
+              ))}
+            </View>
+          ) : (
+            <View>{pagedExams.items.map((p, idx) => renderPaperListItem(p, idx))}</View>
+          )}
+          <PaginationBar
+            page={pagedExams.page}
+            totalPages={pagedExams.totalPages}
+            totalItems={pagedExams.totalItems}
+            startIndex={pagedExams.startIndex}
+            endIndex={pagedExams.endIndex}
+            itemLabel="papers"
+            onPrev={pagedExams.prevPage}
+            onNext={pagedExams.nextPage}
+            onGoToPage={pagedExams.setPage}
+          />
+        </>
       )}
 
       <Subtitle title="Exam tools" style={styles.sectionHead} />

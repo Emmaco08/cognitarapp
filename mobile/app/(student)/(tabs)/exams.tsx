@@ -12,10 +12,12 @@ import {
   Icon,
   LinkButton,
   PageHead,
+  PaginationBar,
   ScreenFrame,
   SegmentedTabs,
   Tag,
   TourTarget,
+  usePagination,
 } from '../../../src/components/ui';
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { ClearSkyCard } from '../../../src/components/exam/ClearSkyCard';
@@ -107,6 +109,9 @@ export default function StudentExamsScreen() {
 
   const activeRows = tab === 0 ? available : tab === 1 ? active : results;
   const heading = ['Ready to start', 'Continue working', 'Past papers'][tab];
+  const pagedAvailable = usePagination(available, 8, tab);
+  const pagedActive = usePagination(active, 8, tab);
+  const pagedCompleted = usePagination(results, 10, tab);
 
   return (
     <ScreenFrame
@@ -151,10 +156,38 @@ export default function StudentExamsScreen() {
             </Text>
           </View>
 
-          {tab === 0 ? available.map((e, idx) => renderExamCard(e, false, idx)) : null}
+          {tab === 0 ? (
+            <>
+              {pagedAvailable.items.map((e, idx) => renderExamCard(e, false, idx))}
+              <PaginationBar
+                page={pagedAvailable.page}
+                totalPages={pagedAvailable.totalPages}
+                totalItems={pagedAvailable.totalItems}
+                startIndex={pagedAvailable.startIndex}
+                endIndex={pagedAvailable.endIndex}
+                itemLabel="exams"
+                onPrev={pagedAvailable.prevPage}
+                onNext={pagedAvailable.nextPage}
+                onGoToPage={pagedAvailable.setPage}
+              />
+            </>
+          ) : null}
           {tab === 1 ? (
             active.length > 0 ? (
-              active.map((e, idx) => renderExamCard(e, true, idx))
+              <>
+                {pagedActive.items.map((e, idx) => renderExamCard(e, true, idx))}
+                <PaginationBar
+                  page={pagedActive.page}
+                  totalPages={pagedActive.totalPages}
+                  totalItems={pagedActive.totalItems}
+                  startIndex={pagedActive.startIndex}
+                  endIndex={pagedActive.endIndex}
+                  itemLabel="exams"
+                  onPrev={pagedActive.prevPage}
+                  onNext={pagedActive.nextPage}
+                  onGoToPage={pagedActive.setPage}
+                />
+              </>
             ) : (
               <View style={styles.emptyBox}>
                 <Icon name="check-circle" size={35} color={colors.muted} />
@@ -169,36 +202,49 @@ export default function StudentExamsScreen() {
 
           {tab === 2 ? (
             results.length > 0 ? (
-              results.map((r, idx) => (
-                <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={tab}>
-                  <Cell
-                    icon="doc"
-                    title={r.exam_title}
-                    subtitle={
-                      r.released
-                        ? `${r.score ?? 0} of ${r.total_questions} correct`
-                        : 'Awaiting release'
-                    }
-                    right={
-                      r.released && r.percentage !== null ? (
-                        <Text style={[styles.scoreVal, { color: colors.ink }]}>
-                          {Math.round(r.percentage)}%
-                        </Text>
-                      ) : (
-                        <Tag label="Pending" />
-                      )
-                    }
-                    borderTop={idx > 0}
-                    onPress={() => {
-                      setNextNavIntent('push');
-                      router.push({
-                        pathname: '/(student)/score',
-                        params: { attemptId: String(r.attempt_id) },
-                      } as any);
-                    }}
-                  />
-                </StaggerItem>
-              ))
+              <>
+                {pagedCompleted.items.map((r, idx) => (
+                  <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={`${tab}:${pagedCompleted.page}`}>
+                    <Cell
+                      icon="doc"
+                      title={r.exam_title}
+                      subtitle={
+                        r.released
+                          ? `${r.score ?? 0} of ${r.total_questions} correct`
+                          : 'Awaiting release'
+                      }
+                      right={
+                        r.released && r.percentage !== null ? (
+                          <Text style={[styles.scoreVal, { color: colors.ink }]}>
+                            {Math.round(r.percentage)}%
+                          </Text>
+                        ) : (
+                          <Tag label="Pending" />
+                        )
+                      }
+                      borderTop={idx > 0}
+                      onPress={() => {
+                        setNextNavIntent('push');
+                        router.push({
+                          pathname: '/(student)/score',
+                          params: { attemptId: String(r.attempt_id) },
+                        } as any);
+                      }}
+                    />
+                  </StaggerItem>
+                ))}
+                <PaginationBar
+                  page={pagedCompleted.page}
+                  totalPages={pagedCompleted.totalPages}
+                  totalItems={pagedCompleted.totalItems}
+                  startIndex={pagedCompleted.startIndex}
+                  endIndex={pagedCompleted.endIndex}
+                  itemLabel="papers"
+                  onPrev={pagedCompleted.prevPage}
+                  onNext={pagedCompleted.nextPage}
+                  onGoToPage={pagedCompleted.setPage}
+                />
+              </>
             ) : (
               <View style={styles.emptyBox}>
                 <Icon name="check-circle" size={35} color={colors.muted} />

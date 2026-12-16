@@ -14,7 +14,7 @@ import { ExamItem, fetchStudentDashboard } from '../../../src/api';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
-import { formatReadableDate, getTimeGreeting } from '../../../src/utils/rbac';
+import { formatGreetingName, formatReadableDate, getTimeGreeting } from '../../../src/utils/rbac';
 import {
   Cell,
   DashHead,
@@ -83,7 +83,7 @@ export default function StudentHomeScreen() {
   const safeIdx = countPapers > 0 ? ((featuredIdx % countPapers) + countPapers) % countPapers : 0;
   const featured = countPapers > 0 ? openPapers[safeIdx] : null;
   const results = data?.results ?? [];
-  const firstName = (user?.full_name || 'Student').trim().split(/\s+/)[0];
+  const firstName = formatGreetingName(user?.full_name, 'student');
   const classSubtitle =
     [user?.class_name || user?.student_class, user?.specialisation]
       .filter(Boolean)

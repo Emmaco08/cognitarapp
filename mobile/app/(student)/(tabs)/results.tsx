@@ -11,12 +11,14 @@ import {
   Icon,
   Note,
   PageHead,
+  PaginationBar,
   ProgressBar,
   ScoreDial,
   ScreenFrame,
   SegmentedTabs,
   Subtitle,
   TourTarget,
+  usePagination,
 } from '../../../src/components/ui';
 import { StaggerItem } from '../../../src/motion/v11Motion';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
@@ -62,6 +64,7 @@ export default function StudentResultsScreen() {
 
   const visibleResults =
     filterIdx === 0 ? results : filterIdx === 1 ? released : pending;
+  const pagedResults = usePagination(visibleResults, 10, filterIdx);
 
   const avg =
     data?.stats?.term_average !== undefined
@@ -149,14 +152,14 @@ export default function StudentResultsScreen() {
             />
           ) : (
             <View style={styles.transcript}>
-              {visibleResults.map((r, idx) => {
+              {pagedResults.items.map((r, idx) => {
                 const dateStr = formatShortDate(r.submitted_at);
                 const detail = r.released
                   ? `${r.score ?? 0} of ${r.total_questions} correct`
                   : 'Awaiting release';
                 const gradeLabel = r.grade || waecGradeFromPercent(r.percentage);
                 return (
-                  <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={filterIdx}>
+                  <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={`${filterIdx}:${pagedResults.page}`}>
                     <Pressable
                       onPress={() => {
                         setNextNavIntent('push');
@@ -208,6 +211,17 @@ export default function StudentResultsScreen() {
                   </StaggerItem>
                 );
               })}
+              <PaginationBar
+                page={pagedResults.page}
+                totalPages={pagedResults.totalPages}
+                totalItems={pagedResults.totalItems}
+                startIndex={pagedResults.startIndex}
+                endIndex={pagedResults.endIndex}
+                itemLabel="results"
+                onPrev={pagedResults.prevPage}
+                onNext={pagedResults.nextPage}
+                onGoToPage={pagedResults.setPage}
+              />
             </View>
           )}
         </>

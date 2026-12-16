@@ -16,6 +16,7 @@ import {
   Gap,
   GlassPeopleSkeleton,
   Note,
+  PaginationBar,
   Panel,
   PrimaryButton,
   ScreenFrame,
@@ -28,6 +29,7 @@ import {
   TextField,
   TitleBlock,
   TopBar,
+  usePagination,
 } from '../../src/components/ui';
 
 export default function AdminDecisionsScreen() {
@@ -80,6 +82,7 @@ export default function AdminDecisionsScreen() {
     if (tab === 2) return sorted.filter((a) => a.status === 'admitted' || a.status === 'converted');
     return sorted;
   }, [applicants, tab]);
+  const pagedVisible = usePagination(visible, 12, tab);
 
   const invalidate = async () => {
     await Promise.all([
@@ -295,24 +298,35 @@ export default function AdminDecisionsScreen() {
       ) : visible.length === 0 ? (
         <Note text="No Common Entrance applicants in this view. Tap + to register a walk-in candidate." />
       ) : (
-        visible.map((app, idx) => (
-          <Cell
-            key={String(app.id)}
-            left={<Avatar name={app.full_name} size={42} />}
-            title={app.full_name}
-            subtitle={`${app.application_number} · ${
-              app.percentage !== null && app.percentage !== undefined
-                ? `${Math.round(app.percentage)}%`
-                : 'Not graded'
-            }`}
-            right={<Tag label={app.status} inverted={app.status === 'admitted'} />}
-            borderTop={idx > 0}
-            onPress={() => {
-              setTargetEnrollClass(app.target_class || classes[0] || 'JSS 1');
-              setSelected(app);
-            }}
+        <>
+          {pagedVisible.items.map((app, idx) => (
+            <Cell
+              key={String(app.id)}
+              left={<Avatar name={app.full_name} size={42} />}
+              title={app.full_name}
+              subtitle={`${app.application_number} · ${
+                app.percentage !== null && app.percentage !== undefined
+                  ? `${Math.round(app.percentage)}%`
+                  : 'Not graded'
+              }`}
+              right={<Tag label={app.status} inverted={app.status === 'admitted'} />}
+              borderTop={idx > 0}
+              onPress={() => {
+                setTargetEnrollClass(app.target_class || classes[0] || 'JSS 1');
+                setSelected(app);
+              }}
+            />
+          ))}
+          <PaginationBar
+            page={pagedVisible.page}
+            totalPages={pagedVisible.totalPages}
+            totalItems={pagedVisible.totalItems}
+            startIndex={pagedVisible.startIndex}
+            endIndex={pagedVisible.endIndex}
+            itemLabel="applicants"
+            onPageChange={pagedVisible.setPage}
           />
-        ))
+        </>
       )}
 
       {/* Individual Decision Sheet */}

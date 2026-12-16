@@ -33,6 +33,7 @@ interface MotionNavState {
   intent: NavIntent;
   intentNonce: number;
   consumedNonce: number;
+  tabDirection: -1 | 0 | 1;
   bootComplete: boolean;
   /** Latest measured screen-relative rects for ArtworkBridge & LaunchOverlay targets */
   anchors: Record<string, MeasuredRect>;
@@ -41,7 +42,7 @@ interface MotionNavState {
   /** Active departing artwork waiting for destination anchor to animate over 730ms Bridge */
   pendingBridge: BridgeSnapshot | null;
 
-  setIntent: (intent: NavIntent) => void;
+  setIntent: (intent: NavIntent, tabDirection?: -1 | 0 | 1) => void;
   consumeIntent: (nonce: number) => void;
   markBootComplete: () => void;
   registerAnchor: (key: string, rect: MeasuredRect) => void;
@@ -58,14 +59,16 @@ export const useMotionNavStore = create<MotionNavState>((set, get) => ({
   intent: 'still',
   intentNonce: 0,
   consumedNonce: 0,
+  tabDirection: 0,
   bootComplete: false,
   anchors: {},
   scrollOffsets: {},
   pendingBridge: null,
 
-  setIntent: (intent) =>
+  setIntent: (intent, tabDirection = 0) =>
     set((s) => ({
       intent,
+      tabDirection,
       intentNonce: s.intentNonce + 1,
     })),
 
@@ -125,6 +128,6 @@ export const useMotionNavStore = create<MotionNavState>((set, get) => ({
     }),
 }));
 
-export function setNextNavIntent(intent: NavIntent): void {
-  useMotionNavStore.getState().setIntent(intent);
+export function setNextNavIntent(intent: NavIntent, tabDirection: -1 | 0 | 1 = 0): void {
+  useMotionNavStore.getState().setIntent(intent, tabDirection);
 }

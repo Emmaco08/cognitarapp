@@ -32,6 +32,7 @@ import {
   dismissCopilotCard,
   executeCopilotAction,
   fetchCopilotProfile,
+  fetchCopilotWelcome,
   saveCopilotPrompt,
   sendCopilotFeedback,
   sendCopilotMessage,
@@ -44,10 +45,10 @@ import {
   rankCopilotTopics,
   useCopilotStore,
 } from '../../stores/copilotStore';
-import { useTourStore } from '../../stores/tourStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useTheme } from '../../theme/ThemeContext';
-import { fonts, motionMs } from '../../theme/tokens';
+import { fonts } from '../../theme/tokens';
+import { formatGreetingName } from '../../utils/rbac';
 import {
   BottomSheet,
   Cell,
@@ -420,13 +421,14 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const { colors, edge, width, height, reduceMotion, isAppActive, isShortHeight, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const showToast = useUiStore((s) => s.showToast);
-  const tourActive = useTourStore((s) => s.active);
 
   const topicLog = useCopilotStore((s) => s.topicLog);
-  const suggestionOffset = useCopilotStore((s) => s.suggestionOffset);
   const activeThreadId = useCopilotStore((s) => s.activeThreadId);
   const messages = useCopilotStore((s) => s.messages);
   const actorProfile = useCopilotStore((s) => s.actorProfile);
+  const aiWelcome = useCopilotStore((s) => s.aiWelcome);
+  const aiWelcomeLoading = useCopilotStore((s) => s.aiWelcomeLoading);
+  const aiWelcomeNeedsRefresh = useCopilotStore((s) => s.aiWelcomeNeedsRefresh);
   const draftText = useCopilotStore((s) => s.draftText);
   const selectedToolId = useCopilotStore((s) => s.selectedToolId);
   const attachment = useCopilotStore((s) => s.attachment);
@@ -439,14 +441,15 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const setQuotedText = useCopilotStore((s) => s.setQuotedText);
   const setIsBusy = useCopilotStore((s) => s.setIsBusy);
   const setActorProfile = useCopilotStore((s) => s.setActorProfile);
+  const setAiWelcome = useCopilotStore((s) => s.setAiWelcome);
+  const setAiWelcomeLoading = useCopilotStore((s) => s.setAiWelcomeLoading);
+  const markAiWelcomeNeedsRefresh = useCopilotStore((s) => s.markAiWelcomeNeedsRefresh);
   const appendMessage = useCopilotStore((s) => s.appendMessage);
   const updateMessage = useCopilotStore((s) => s.updateMessage);
   const setActiveThread = useCopilotStore((s) => s.setActiveThread);
   const recordTopicFromMessage = useCopilotStore((s) => s.recordTopicFromMessage);
-  const rotateSuggestions = useCopilotStore((s) => s.rotateSuggestions);
   const startNewChat = useCopilotStore((s) => s.startNewChat);
 
-  const [headlineIndex, setHeadlineIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [executingKey, setExecutingKey] = useState<string | null>(null);
@@ -455,12 +458,14 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const [liveStatus, setLiveStatus] = useState<{ shape: CopilotShape; label: string; count: number } | null>(null);
   const [menuState, setMenuState] = useState<FloatingMenuState | null>(null);
   const [freshReplyId, setFreshReplyId] = useState<string | null>(null);
+  const [writingDoneMap, setWritingDoneMap] = useState<Record<string, boolean>>({});
   const [particlesReady, setParticlesReady] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [playbookOpen, setPlaybookOpen] = useState(false);
   const [dislikeOpenId, setDislikeOpenId] = useState<string | null>(null);
   const [dislikeBusy, setDislikeBusy] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [welcomeGenCount, setWelcomeGenCount] = useState(0);
 
   const accountScopeKey = user
     ? `${user.school_code || ''}|${user.role || ''}|${user.username || ''}`
@@ -474,6 +479,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const cachedComposerTopRef = useRef<number | null>(null);
   const cachedWelcomeCenterRef = useRef<{ x: number; y: number } | null>(null);
   const requestSeqRef = useRef(0);
+  const welcomeReqRef = useRef(0);
 
   // Defer particle canvas mount by 1 animation frame so tapping the Copilot tab paints immediately (<16ms)
   useEffect(() => {
@@ -486,8 +492,10 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   // Strict multi-account isolation: abort in-flight streams and wipe local UI state on account switch
   useEffect(() => {
     requestSeqRef.current += 1;
+    welcomeReqRef.current += 1;
     sendOriginRef.current = null;
     setFreshReplyId(null);
+    setWritingDoneMap({});
     setLiveStatus(null);
     setMenuState(null);
     setDislikeOpenId(null);
@@ -529,6 +537,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const welcomeProg = useSharedValue(reduceMotion ? 1 : 0);
   const showingWelcome = messages.length === 0 && !isBusy;
 
+  // Entrance anim runs only when transitioning into welcome (NOT on every bottom-tab revisit -> zero blink!)
   useEffect(() => {
     if (!showingWelcome) return;
     if (reduceMotion) {
@@ -540,13 +549,13 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
       duration: V11_DURATIONS.copilotWelcome,
       easing: EASE_JS,
     });
-  }, [showingWelcome, isFocused, reduceMotion, welcomeProg]);
+  }, [showingWelcome, reduceMotion, welcomeProg]);
 
   const welcomeAnimStyle = useAnimatedStyle(() => {
     const p = welcomeProg.value;
     return {
       opacity: p,
-      transform: [{ translateY: (1 - p) * 36 }, { scale: 0.93 + 0.07 * p }],
+      transform: [{ translateY: (1 - p) * 26 }, { scale: 0.95 + 0.05 * p }],
     };
   });
 
@@ -554,8 +563,53 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const headlineY = useSharedValue(0);
   const refreshRot = useSharedValue(0);
 
+  const loadAiWelcome = async (forceRefresh: boolean) => {
+    if (!user) return;
+    const reqId = ++welcomeReqRef.current;
+    setAiWelcomeLoading(true);
+    try {
+      const res = await fetchCopilotWelcome(roleScope, { refresh: forceRefresh });
+      if (welcomeReqRef.current !== reqId) return;
+      if (res && (res.headline_prefix || res.starters.length > 0)) {
+        setAiWelcome({
+          greeting_lead: res.greeting_lead,
+          greeting_name: res.greeting_name,
+          headline_prefix: res.headline_prefix,
+          headline_accent: res.headline_accent,
+          starters: res.starters,
+          source: res.source,
+          fetched_at: Date.now(),
+        });
+        setWelcomeGenCount((c) => c + 1);
+        if (!reduceMotion && forceRefresh) {
+          headlineOpacity.value = 0;
+          headlineY.value = 8;
+          headlineOpacity.value = withTiming(1, { duration: 320, easing: EASE_JS });
+          headlineY.value = withTiming(0, { duration: 320, easing: EASE_JS });
+        }
+      }
+    } catch {
+      // Keep existing welcome or clean fallback silently
+    } finally {
+      if (welcomeReqRef.current === reqId) {
+        setAiWelcomeLoading(false);
+      }
+    }
+  };
+
+  // Load AI-personalized welcome ONCE when missing, OR refresh ONLY after a chat/action completes when back on New Chat (NEVER while viewing!)
+  useEffect(() => {
+    if (!isFocused || !user || !showingWelcome) return;
+    if (!aiWelcome && !aiWelcomeLoading) {
+      void loadAiWelcome(false);
+    } else if (aiWelcome && aiWelcomeNeedsRefresh && !aiWelcomeLoading) {
+      void loadAiWelcome(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFocused, showingWelcome, accountScopeKey, aiWelcomeNeedsRefresh]);
+
   const basePath = roleScope === 'teacher' ? '/(teacher)' : '/(admin)';
-  const firstName = (user?.full_name || 'there').trim().split(/\s+/)[0];
+  const greetingDisplayName = formatGreetingName(user?.full_name, roleScope);
   const recentKeys = useMemo(() => topicLog.map((t) => t.key), [topicLog]);
   const rankedTopics = useMemo(
     () => rankCopilotTopics(roleScope, recentKeys),
@@ -563,13 +617,23 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   );
 
   const visibleSuggestions = useMemo(() => {
-    if (!rankedTopics.length) return [];
-    return Array.from({ length: Math.min(4, rankedTopics.length) }, (_, i) => {
-      return rankedTopics[(suggestionOffset + i) % rankedTopics.length];
-    });
-  }, [rankedTopics, suggestionOffset]);
+    if (aiWelcome && aiWelcome.starters.length > 0) {
+      return aiWelcome.starters.slice(0, 4).map((s, idx) => ({
+        key: `ai-${idx}-${s.label}`,
+        icon: s.icon || 'spark',
+        label: s.label,
+        prompt: s.prompt,
+      }));
+    }
+    return rankedTopics.slice(0, 4).map((t) => ({
+      key: t.key,
+      icon: t.icon,
+      label: t.label,
+      prompt: t.prompt,
+    }));
+  }, [aiWelcome, rankedTopics]);
 
-  const headlines = useMemo(
+  const fallbackHeadlines = useMemo(
     () => getCopilotHeadlines(roleScope, recentKeys[0]),
     [roleScope, recentKeys]
   );
@@ -587,39 +651,6 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
           t.description.toLowerCase().includes(needle))
     ).slice(0, 5);
   }, [draftText, roleScope]);
-
-  useEffect(() => {
-    if (
-      reduceMotion ||
-      !isAppActive ||
-      !isFocused ||
-      tourActive ||
-      inputFocused ||
-      draftText.length > 0 ||
-      messages.length > 0
-    ) {
-      return;
-    }
-    const id = setInterval(() => {
-      setHeadlineIndex((idx) => (idx + 1) % headlines.length);
-      headlineOpacity.value = 0;
-      headlineY.value = 10;
-      headlineOpacity.value = withTiming(1, { duration: 620, easing: EASE_JS });
-      headlineY.value = withTiming(0, { duration: 620, easing: EASE_JS });
-    }, motionMs.copilotPromptInterval);
-    return () => clearInterval(id);
-  }, [
-    reduceMotion,
-    isAppActive,
-    isFocused,
-    tourActive,
-    inputFocused,
-    draftText,
-    messages.length,
-    headlines.length,
-    headlineOpacity,
-    headlineY,
-  ]);
 
   // Gently advance fallback work stage ONLY if server hasn't streamed live status yet AND plan has >1 stage
   useEffect(() => {
@@ -646,7 +677,27 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
     transform: [{ rotate: `${refreshRot.value}deg` }],
   }));
 
-  const activeHeadline = headlines[headlineIndex % headlines.length];
+  const activeGreetingText = useMemo(() => {
+    if (aiWelcome?.greeting_lead) {
+      const lead = aiWelcome.greeting_lead.replace(/,\s*$/, '');
+      const name = aiWelcome.greeting_name || greetingDisplayName;
+      return `${lead}, ${name}`;
+    }
+    return getCopilotGreeting(user?.full_name || '', new Date().getHours(), roleScope);
+  }, [aiWelcome, greetingDisplayName, user?.full_name, roleScope]);
+
+  const activeHeadline = useMemo(() => {
+    if (aiWelcome?.headline_prefix || aiWelcome?.headline_accent) {
+      const prefix = (aiWelcome.headline_prefix || '').trim();
+      const accent = (aiWelcome.headline_accent || '').trim();
+      return {
+        prefix: prefix ? `${prefix} ` : '',
+        accent,
+      };
+    }
+    return fallbackHeadlines[0];
+  }, [aiWelcome, fallbackHeadlines]);
+
   const activeTool = COPILOT_TOOLS.find((t) => t.id === selectedToolId);
 
   const scrollToEnd = () => {
@@ -654,6 +705,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   };
 
   const invalidateSchoolData = () => {
+    markAiWelcomeNeedsRefresh(true);
     queryClient.invalidateQueries({ queryKey: ['admin-roster'] });
     queryClient.invalidateQueries({ queryKey: ['admin-exams'] });
     queryClient.invalidateQueries({ queryKey: ['teacher-exams'] });
@@ -682,13 +734,14 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   };
 
   const handleRotateSuggestions = () => {
-    rotateSuggestions(rankedTopics.length);
+    if (aiWelcomeLoading) return;
     if (!reduceMotion) {
       refreshRot.value = withSequence(
-        withTiming(-200, { duration: 1 }),
-        withTiming(0, { duration: 500, easing: EASE_JS })
+        withTiming(-240, { duration: 1 }),
+        withTiming(0, { duration: 540, easing: EASE_JS })
       );
     }
+    void loadAiWelcome(true);
   };
 
   const handleAttachFile = async () => {
@@ -820,6 +873,12 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const handleSend = async (overrideText?: string, overrideToolId?: string) => {
     let text = (overrideText ?? draftText).trim();
     const toolId = overrideToolId ?? selectedToolId;
+    if (!text && attachment) {
+      text =
+        attachment.kind === 'image'
+          ? 'Extract questions from the attached image.'
+          : 'Extract questions from the attached file.';
+    }
     if (!text || isBusy) return;
 
     // Handle natural "yes" / "no" typed response to an active yes_no closing question
@@ -922,6 +981,10 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
 
       const replyId = res.message_id || `a-${Date.now()}`;
       setFreshReplyId(replyId);
+      setWritingDoneMap((prev) => ({
+        ...prev,
+        [replyId]: !(res.reply || '').trim().length || reduceMotion,
+      }));
       appendMessage({
         id: replyId,
         role: 'assistant',
@@ -943,12 +1006,14 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
         tool_trace: res.tool_trace,
       });
 
+      markAiWelcomeNeedsRefresh(true);
       await recordTopicFromMessage(text, roleScope, toolId, res.thread_id ?? activeThreadId ?? undefined);
       scrollToEnd();
     } catch (err: any) {
       if (requestSeqRef.current !== seq) return;
       const errId = `err-${Date.now()}`;
       setFreshReplyId(errId);
+      setWritingDoneMap((prev) => ({ ...prev, [errId]: true }));
       appendMessage({
         id: errId,
         role: 'assistant',
@@ -1371,7 +1436,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
               {particlesReady ? (
                 <CopilotParticles
                   height={isShortHeight ? 127 : 196}
-                  paused={!isFocused}
+                  paused={!isFocused || !isAppActive}
                 />
               ) : (
                 <View style={{ height: isShortHeight ? 127 : 196, width: '100%' }} />
@@ -1380,33 +1445,56 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
 
             <View style={styles.helloBox}>
               <Text numberOfLines={1} style={[styles.greetingSmall, { color: colors.muted }]}>
-                {getCopilotGreeting(firstName)}
+                {activeGreetingText}
               </Text>
               <Animated.View style={headlineAnimStyle}>
-                <Text
-                  style={[
-                    styles.headline,
-                    isShortHeight ? { fontSize: 28, lineHeight: 34 } : null,
-                    { color: colors.ink },
-                  ]}
-                >
-                  {activeHeadline.prefix}
-                  <Text style={[styles.headlineAccent, isShortHeight ? { fontSize: 31 } : null]}>
-                    {activeHeadline.accent}
+                {aiWelcomeLoading && !aiWelcome ? (
+                  <View style={{ alignItems: 'center', gap: 8, marginTop: 4 }}>
+                    <View
+                      style={{
+                        width: 196,
+                        height: 28,
+                        borderRadius: 10,
+                        backgroundColor: colors.wash,
+                      }}
+                    />
+                    <View
+                      style={{
+                        width: 146,
+                        height: 26,
+                        borderRadius: 10,
+                        backgroundColor: colors.wash,
+                      }}
+                    />
+                  </View>
+                ) : (
+                  <Text
+                    style={[
+                      styles.headline,
+                      isShortHeight ? { fontSize: 28, lineHeight: 34 } : null,
+                      { color: colors.ink },
+                    ]}
+                  >
+                    {activeHeadline.prefix}
+                    <Text style={[styles.headlineAccent, isShortHeight ? { fontSize: 31 } : null]}>
+                      {activeHeadline.accent}
+                    </Text>
                   </Text>
-                </Text>
+                )}
               </Animated.View>
             </View>
 
             <View style={styles.smartTasks}>
               <View style={styles.pickHead}>
                 <Text style={[styles.pickLabel, { color: colors.muted }]}>
-                  {recentKeys.length > 0 ? 'Based on recent requests' : 'Suggested for you'}
+                  {aiWelcome?.source === 'ai'
+                    ? 'Tailored to your recent activity'
+                    : 'Suggested for you'}
                 </Text>
                 <Pressable
                   onPress={handleRotateSuggestions}
                   accessibilityRole="button"
-                  accessibilityLabel="Show more suggestions"
+                  accessibilityLabel="Refresh personalized suggestions"
                   style={styles.refreshBtn}
                 >
                   <Animated.View style={refreshIconAnim}>
@@ -1416,42 +1504,76 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
               </View>
 
               <View style={styles.startersGrid}>
-                {visibleSuggestions.map((topic, idx) => (
-                  <StaggerItem
-                    key={`${topic.key}-${suggestionOffset}`}
-                    family="starter"
-                    index={idx}
-                    triggerKey={suggestionOffset}
-                    style={{ width: '48.5%', flexGrow: 1 }}
-                  >
-                    <Pressable
-                      onPress={() => handleSend(topic.prompt || topic.label, topic.key)}
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.starterBtn,
-                        { width: '100%' },
-                        isShortHeight ? { minHeight: 48 } : null,
-                        isCompactWidth ? { paddingHorizontal: 9, gap: 6 } : null,
-                        {
-                          backgroundColor: pressed ? colors.paper : colors.wash,
-                          borderColor: pressed ? colors.ink : 'transparent',
-                        },
-                      ]}
-                    >
-                      <Icon name={topic.icon} size={18} color={colors.ink} strokeWidth={1.7} />
-                      <Text
-                        numberOfLines={2}
+                {aiWelcomeLoading && !aiWelcome
+                  ? [0, 1, 2, 3].map((slot) => (
+                      <View
+                        key={`skel-${slot}`}
                         style={[
-                          styles.starterText,
-                          isCompactWidth ? { fontSize: 12 } : null,
-                          { color: colors.ink },
+                          styles.starterBtn,
+                          {
+                            width: '48.5%',
+                            flexGrow: 1,
+                            backgroundColor: colors.wash,
+                            borderColor: 'transparent',
+                            opacity: 0.72,
+                          },
+                          isShortHeight ? { minHeight: 48 } : null,
                         ]}
                       >
-                        {topic.label}
-                      </Text>
-                    </Pressable>
-                  </StaggerItem>
-                ))}
+                        <View
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 9,
+                            backgroundColor: colors.shade,
+                          }}
+                        />
+                        <View
+                          style={{
+                            flex: 1,
+                            height: 12,
+                            borderRadius: 6,
+                            backgroundColor: colors.shade,
+                          }}
+                        />
+                      </View>
+                    ))
+                  : visibleSuggestions.map((topic, idx) => (
+                      <StaggerItem
+                        key={`${topic.key}-${welcomeGenCount}`}
+                        family="starter"
+                        index={idx}
+                        triggerKey={welcomeGenCount}
+                        style={{ width: '48.5%', flexGrow: 1 }}
+                      >
+                        <Pressable
+                          onPress={() => handleSend(topic.prompt || topic.label)}
+                          accessibilityRole="button"
+                          style={({ pressed }) => [
+                            styles.starterBtn,
+                            { width: '100%' },
+                            isShortHeight ? { minHeight: 48 } : null,
+                            isCompactWidth ? { paddingHorizontal: 9, gap: 6 } : null,
+                            {
+                              backgroundColor: pressed ? colors.paper : colors.wash,
+                              borderColor: pressed ? colors.ink : 'transparent',
+                            },
+                          ]}
+                        >
+                          <Icon name={topic.icon} size={18} color={colors.ink} strokeWidth={1.7} />
+                          <Text
+                            numberOfLines={2}
+                            style={[
+                              styles.starterText,
+                              isCompactWidth ? { fontSize: 12 } : null,
+                              { color: colors.ink },
+                            ]}
+                          >
+                            {topic.label}
+                          </Text>
+                        </Pressable>
+                      </StaggerItem>
+                    ))}
               </View>
             </View>
           </Animated.View>
@@ -1474,6 +1596,8 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
 
               const isFresh = freshReplyId === msg.id;
               const isLastTurn = msgIdx === messages.length - 1;
+              const hasProse = msg.content.trim().length > 0;
+              const isWritingDone = !isFresh || !hasProse || Boolean(writingDoneMap[msg.id]);
               const proposals = msg.proposed_actions?.length
                 ? msg.proposed_actions
                 : msg.proposal
@@ -1505,25 +1629,30 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                     }}
                     style={styles.assistantTurn}
                   >
-                    {msg.content.trim().length > 0 ? (
+                    {hasProse ? (
                       <CopilotMarkdown
                         text={msg.content}
                         animate={isFresh}
                         onInternalRoute={handleInternalRoute}
+                        onWritingProgress={isLastTurn ? scrollToEnd : undefined}
+                        onWritingComplete={() => {
+                          setWritingDoneMap((prev) => (prev[msg.id] ? prev : { ...prev, [msg.id]: true }));
+                          if (isLastTurn) scrollToEnd();
+                        }}
                       />
                     ) : null}
 
-                    {msg.memory_events && msg.memory_events.length > 0 ? (
+                    {isWritingDone && msg.memory_events && msg.memory_events.length > 0 ? (
                       <MemoryEventsStrip events={msg.memory_events} />
                     ) : null}
 
-                    {msg.visual_blocks && msg.visual_blocks.length > 0 ? (
+                    {isWritingDone && msg.visual_blocks && msg.visual_blocks.length > 0 ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                         <VisualBlocksView blocks={msg.visual_blocks} />
                       </StaggerItem>
                     ) : null}
 
-                    {!hasWebSourcesBlock && msg.sources && msg.sources.length > 0 ? (
+                    {isWritingDone && !hasWebSourcesBlock && msg.sources && msg.sources.length > 0 ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                         <View style={styles.sourcesWrap}>
                           {msg.sources.slice(0, 4).map((src, idx) => (
@@ -1538,14 +1667,14 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                       </StaggerItem>
                     ) : null}
 
-                    {msg.printable_card ? (
+                    {isWritingDone && msg.printable_card ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                         <PrintableCardView card={msg.printable_card} onNotify={showToast} />
                       </StaggerItem>
                     ) : null}
 
                     {/* Quick Form (input_card: Add teacher, Add student, Create CE, etc.) */}
-                    {msg.input_card ? (
+                    {isWritingDone && msg.input_card ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                         <QuickFormCard
                           card={msg.input_card}
@@ -1563,7 +1692,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                     ) : null}
 
                     {/* Multi-step Plan Card (plan_card) */}
-                    {msg.plan_card ? (
+                    {isWritingDone && msg.plan_card ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                         <PlanCardView
                           plan={msg.plan_card}
@@ -1609,7 +1738,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                     ) : null}
 
                     {/* Question Patch / Common Entrance Question Picker */}
-                    {msg.question_patch ? (
+                    {isWritingDone && msg.question_patch ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                         <QuestionPatchCard
                           patch={msg.question_patch}
@@ -1629,7 +1758,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                             try {
                               const actType =
                                 msg.question_patch.target_exam_kind === 'ce_exam' || roleScope === 'admin'
-                                  ? 'add_ce_questions'
+                                  ? 'insert_ce_questions'
                                   : 'insert_questions_to_exam';
                               const res = await executeCopilotAction(
                                 {
@@ -1664,171 +1793,172 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                     ) : null}
 
                     {/* Proposed Actions */}
-                    {proposals.map((prop, pIdx) => (
-                      <StaggerItem key={`prop-${pIdx}`} family="copilotReply" index={childSeq++} disabled={!isFresh}>
-                        <ProposedActionCard
-                          proposal={prop}
-                          busy={executingKey === `act:${msg.id}:${pIdx}`}
-                          onApprove={() => handleApproveProposal(msg, prop, pIdx)}
-                          onDiscard={() => {
-                            const list = proposals.map((p, i) =>
-                              i === pIdx ? { ...p, state: 'cancelled' as const } : p
-                            );
-                            updateMessage(msg.id, {
-                              proposal: pIdx === 0 ? list[0] : msg.proposal,
-                              proposed_actions: list,
-                            });
-                            dismissCopilotCard(
-                              { message_id: msg.id, card_kind: 'action', action_index: pIdx },
-                              roleScope
-                            ).catch(() => {});
-                          }}
-                          onUndo={() => handleUndoProposal(msg, prop, pIdx)}
-                          onOpenRoute={handleInternalRoute}
-                        />
-                      </StaggerItem>
-                    ))}
+                    {isWritingDone &&
+                      proposals.map((prop, pIdx) => (
+                        <StaggerItem key={`prop-${pIdx}`} family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                          <ProposedActionCard
+                            proposal={prop}
+                            busy={executingKey === `act:${msg.id}:${pIdx}`}
+                            onApprove={() => handleApproveProposal(msg, prop, pIdx)}
+                            onDiscard={() => {
+                              const list = proposals.map((p, i) =>
+                                i === pIdx ? { ...p, state: 'cancelled' as const } : p
+                              );
+                              updateMessage(msg.id, {
+                                proposal: pIdx === 0 ? list[0] : msg.proposal,
+                                proposed_actions: list,
+                              });
+                              dismissCopilotCard(
+                                { message_id: msg.id, card_kind: 'action', action_index: pIdx },
+                                roleScope
+                              ).catch(() => {});
+                            }}
+                            onUndo={() => handleUndoProposal(msg, prop, pIdx)}
+                            onOpenRoute={handleInternalRoute}
+                          />
+                        </StaggerItem>
+                      ))}
 
-                    {/* Yes/No Prompt or Follow-up Suggestion Pills (on latest turn or post-action) */}
-                    {isLastTurn && !isBusy ? (
-                      <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
-                        <FollowupControls
-                          mode={msg.followup_mode}
-                          closingQuestion={msg.closing_question}
-                          followups={msg.followups}
-                          postFollowups={msg.post_followups}
-                          onPickPrompt={(prompt) => {
-                            updateMessage(msg.id, { followup_mode: 'none', followups: [], post_followups: [] });
-                            handleSend(prompt);
-                          }}
-                          onDismissYesNo={() => {
-                            updateMessage(msg.id, { followup_mode: 'none', followups: [] });
-                          }}
-                        />
-                      </StaggerItem>
+                    {/* Yes/No Prompt or Follow-up Suggestion Pills (glides in smoothly right after writing completes) */}
+                    {isWritingDone && isLastTurn && !isBusy ? (
+                      <FollowupControls
+                        mode={msg.followup_mode}
+                        closingQuestion={msg.closing_question}
+                        followups={msg.followups}
+                        postFollowups={msg.post_followups}
+                        onPickPrompt={(prompt) => {
+                          updateMessage(msg.id, { followup_mode: 'none', followups: [], post_followups: [] });
+                          handleSend(prompt);
+                        }}
+                        onDismissYesNo={() => {
+                          updateMessage(msg.id, { followup_mode: 'none', followups: [] });
+                        }}
+                      />
                     ) : null}
 
                     {/* Portal-Parity Reply Action Row: Thumbs Up, Thumbs Down, Regenerate, Copy, Share, More */}
-                    <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
-                      <View style={styles.responseBar}>
-                        <Pressable
-                          onPress={() => handleFeedback(msg, 'up')}
-                          accessibilityRole="button"
-                          accessibilityLabel="Helpful"
-                          accessibilityState={{ selected: msg.feedback === 'up' }}
-                          style={({ pressed }) => [
-                            msg.feedback === 'up' ? styles.responsePillActive : styles.responseBtn,
-                            msg.feedback === 'up'
-                              ? { backgroundColor: colors.ink }
-                              : pressed
-                              ? { backgroundColor: colors.shade }
-                              : null,
-                          ]}
-                        >
-                          <ThumbUpIcon
-                            size={15}
-                            color={msg.feedback === 'up' ? colors.paper : colors.muted}
-                            filled={msg.feedback === 'up'}
-                          />
-                          {msg.feedback === 'up' ? (
-                            <Text style={[styles.responsePillText, { color: colors.paper }]}>Liked</Text>
-                          ) : null}
-                        </Pressable>
+                    {isWritingDone ? (
+                      <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                        <View style={styles.responseBar}>
+                          <Pressable
+                            onPress={() => handleFeedback(msg, 'up')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Helpful"
+                            accessibilityState={{ selected: msg.feedback === 'up' }}
+                            style={({ pressed }) => [
+                              msg.feedback === 'up' ? styles.responsePillActive : styles.responseBtn,
+                              msg.feedback === 'up'
+                                ? { backgroundColor: colors.ink }
+                                : pressed
+                                ? { backgroundColor: colors.shade }
+                                : null,
+                            ]}
+                          >
+                            <ThumbUpIcon
+                              size={15}
+                              color={msg.feedback === 'up' ? colors.paper : colors.muted}
+                              filled={msg.feedback === 'up'}
+                            />
+                            {msg.feedback === 'up' ? (
+                              <Text style={[styles.responsePillText, { color: colors.paper }]}>Liked</Text>
+                            ) : null}
+                          </Pressable>
 
-                        <Pressable
-                          onPress={() => handleFeedback(msg, 'down')}
-                          accessibilityRole="button"
-                          accessibilityLabel="Not helpful"
-                          accessibilityState={{ selected: msg.feedback === 'down' }}
-                          style={({ pressed }) => [
-                            msg.feedback === 'down' ? styles.responsePillActive : styles.responseBtn,
-                            msg.feedback === 'down'
-                              ? { backgroundColor: colors.ink }
-                              : pressed
-                              ? { backgroundColor: colors.shade }
-                              : null,
-                          ]}
-                        >
-                          <ThumbDownIcon
-                            size={15}
-                            color={msg.feedback === 'down' ? colors.paper : colors.muted}
-                            filled={msg.feedback === 'down'}
-                          />
-                          {msg.feedback === 'down' ? (
-                            <Text style={[styles.responsePillText, { color: colors.paper }]}>Disliked</Text>
-                          ) : null}
-                        </Pressable>
+                          <Pressable
+                            onPress={() => handleFeedback(msg, 'down')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Not helpful"
+                            accessibilityState={{ selected: msg.feedback === 'down' }}
+                            style={({ pressed }) => [
+                              msg.feedback === 'down' ? styles.responsePillActive : styles.responseBtn,
+                              msg.feedback === 'down'
+                                ? { backgroundColor: colors.ink }
+                                : pressed
+                                ? { backgroundColor: colors.shade }
+                                : null,
+                            ]}
+                          >
+                            <ThumbDownIcon
+                              size={15}
+                              color={msg.feedback === 'down' ? colors.paper : colors.muted}
+                              filled={msg.feedback === 'down'}
+                            />
+                            {msg.feedback === 'down' ? (
+                              <Text style={[styles.responsePillText, { color: colors.paper }]}>Disliked</Text>
+                            ) : null}
+                          </Pressable>
 
-                        <Pressable
-                          onPress={() => handleRegenerateFor(msgIdx)}
-                          accessibilityRole="button"
-                          accessibilityLabel="Regenerate response"
-                          style={({ pressed }) => [
-                            styles.responseBtn,
-                            pressed ? { backgroundColor: colors.shade } : null,
-                          ]}
-                        >
-                          <Icon name="refresh" size={16} color={colors.muted} />
-                        </Pressable>
+                          <Pressable
+                            onPress={() => handleRegenerateFor(msgIdx)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Regenerate response"
+                            style={({ pressed }) => [
+                              styles.responseBtn,
+                              pressed ? { backgroundColor: colors.shade } : null,
+                            ]}
+                          >
+                            <Icon name="refresh" size={16} color={colors.muted} />
+                          </Pressable>
 
-                        <Pressable
-                          onPress={() => handleCopy(msg.content, msg.id)}
-                          accessibilityRole="button"
-                          accessibilityLabel="Copy reply"
-                          style={({ pressed }) => [
-                            styles.responseBtn,
-                            pressed ? { backgroundColor: colors.shade } : null,
-                          ]}
-                        >
-                          <Icon
-                            name={copiedMsgId === msg.id ? 'check' : 'copy'}
-                            size={16}
-                            color={copiedMsgId === msg.id ? colors.ink : colors.muted}
-                          />
-                        </Pressable>
+                          <Pressable
+                            onPress={() => handleCopy(msg.content, msg.id)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Copy reply"
+                            style={({ pressed }) => [
+                              styles.responseBtn,
+                              pressed ? { backgroundColor: colors.shade } : null,
+                            ]}
+                          >
+                            <Icon
+                              name={copiedMsgId === msg.id ? 'check' : 'copy'}
+                              size={16}
+                              color={copiedMsgId === msg.id ? colors.ink : colors.muted}
+                            />
+                          </Pressable>
 
-                        <Pressable
-                          onPress={() => handleShare(msg.content)}
-                          accessibilityRole="button"
-                          accessibilityLabel="Share reply"
-                          style={({ pressed }) => [
-                            styles.responseBtn,
-                            pressed ? { backgroundColor: colors.shade } : null,
-                          ]}
-                        >
-                          <Icon name="external" size={16} color={colors.muted} />
-                        </Pressable>
+                          <Pressable
+                            onPress={() => handleShare(msg.content)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Share reply"
+                            style={({ pressed }) => [
+                              styles.responseBtn,
+                              pressed ? { backgroundColor: colors.shade } : null,
+                            ]}
+                          >
+                            <Icon name="external" size={16} color={colors.muted} />
+                          </Pressable>
 
-                        <Pressable
-                          onPress={() => {
-                            const target = assistantTurnRefs.current[msg.id];
-                            if (target) {
-                              target.measureInWindow((_x, y) => openMenuAt(msg, y));
-                            } else {
-                              openMenuAt(msg, 220);
+                          <Pressable
+                            onPress={() => {
+                              const target = assistantTurnRefs.current[msg.id];
+                              if (target) {
+                                target.measureInWindow((_x, y) => openMenuAt(msg, y));
+                              } else {
+                                openMenuAt(msg, 220);
+                              }
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel="More actions"
+                            style={({ pressed }) => [
+                              styles.responseBtn,
+                              pressed ? { backgroundColor: colors.shade } : null,
+                            ]}
+                          >
+                            <Icon name="more" size={16} color={colors.muted} />
+                          </Pressable>
+                        </View>
+
+                        {dislikeOpenId === msg.id ? (
+                          <CopilotFeedbackCard
+                            busy={dislikeBusy}
+                            onSubmit={(reasons, comment) =>
+                              handleSubmitDislikeDetails(msg, reasons, comment)
                             }
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel="More actions"
-                          style={({ pressed }) => [
-                            styles.responseBtn,
-                            pressed ? { backgroundColor: colors.shade } : null,
-                          ]}
-                        >
-                          <Icon name="more" size={16} color={colors.muted} />
-                        </Pressable>
-                      </View>
-
-                      {dislikeOpenId === msg.id ? (
-                        <CopilotFeedbackCard
-                          busy={dislikeBusy}
-                          onSubmit={(reasons, comment) =>
-                            handleSubmitDislikeDetails(msg, reasons, comment)
-                          }
-                          onSkip={() => setDislikeOpenId(null)}
-                        />
-                      ) : null}
-                    </StaggerItem>
+                            onSkip={() => setDislikeOpenId(null)}
+                          />
+                        ) : null}
+                      </StaggerItem>
+                    ) : null}
                   </Pressable>
                 </View>
               );
@@ -1840,7 +1970,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                   originX={sendOriginRef.current?.cloudCenterX}
                   originY={sendOriginRef.current?.cloudCenterY}
                   shape={activeWorkShape}
-                  paused={!isFocused}
+                  paused={!isFocused || !isAppActive}
                 />
                 <View style={styles.workStatus}>
                   <RiseView y={6} duration={280} curve="js" triggerKey={activeWorkLabel}>

@@ -33,6 +33,7 @@ import {
   GlassListSkeleton,
   Icon,
   Note,
+  PaginationBar,
   Panel,
   PrimaryButton,
   ScreenFrame,
@@ -43,6 +44,7 @@ import {
   TextField,
   ToggleRow,
   TopBar,
+  usePagination,
 } from '../ui';
 import { setNextNavIntent } from '../../motion/navigationIntent';
 import { RiseView, StaggerItem } from '../../motion/v11Motion';
@@ -435,6 +437,7 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
     );
     return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }, [data?.threads, search]);
+  const pagedThreads = usePagination(threads, 12, search);
   const savedCount = savedQ.data?.prompts?.length ?? 0;
 
   const openThread = async (threadId: string) => {
@@ -571,52 +574,63 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
       ) : threads.length === 0 ? (
         <Note text={search ? 'No chats found.' : 'Your conversations will appear here.'} />
       ) : (
-        threads.map((t, idx) => {
-          const isCurrent = t.id === activeThreadId;
-          return (
-            <StaggerItem key={t.id} family="copilotRow" index={idx}>
-              <View
-                style={[
-                  styles.chatRow,
-                  isCurrent ? { backgroundColor: colors.wash } : null,
-                ]}
-              >
-                <Pressable
-                  onPress={() => openThread(t.id)}
-                  onLongPress={() => {
-                    setManageThread(t);
-                    setRenameDraft(t.title);
-                  }}
-                  style={styles.chatRowGrow}
-                  accessibilityRole="button"
+        <>
+          {pagedThreads.items.map((t, idx) => {
+            const isCurrent = t.id === activeThreadId;
+            return (
+              <StaggerItem key={t.id} family="copilotRow" index={idx} triggerKey={pagedThreads.page}>
+                <View
+                  style={[
+                    styles.chatRow,
+                    isCurrent ? { backgroundColor: colors.wash } : null,
+                  ]}
                 >
-                  <View style={styles.chatTitleLine}>
-                    {t.pinned ? <Icon name="star" size={13} color={colors.ink} /> : null}
-                    <Text numberOfLines={1} style={[styles.chatRowTitle, { color: colors.ink, flex: 1 }]}>
-                      {t.title}
+                  <Pressable
+                    onPress={() => openThread(t.id)}
+                    onLongPress={() => {
+                      setManageThread(t);
+                      setRenameDraft(t.title);
+                    }}
+                    style={styles.chatRowGrow}
+                    accessibilityRole="button"
+                  >
+                    <View style={styles.chatTitleLine}>
+                      {t.pinned ? <Icon name="star" size={13} color={colors.ink} /> : null}
+                      <Text numberOfLines={1} style={[styles.chatRowTitle, { color: colors.ink, flex: 1 }]}>
+                        {t.title}
+                      </Text>
+                    </View>
+                    <Text numberOfLines={1} style={[styles.chatRowSub, { color: colors.muted }]}>
+                      {t.pinned ? 'Pinned · ' : ''}
+                      {isCurrent ? 'Current · ' : ''}
+                      {t.updated_at ? new Date(t.updated_at).toLocaleDateString() : 'Conversation'}
                     </Text>
-                  </View>
-                  <Text numberOfLines={1} style={[styles.chatRowSub, { color: colors.muted }]}>
-                    {t.pinned ? 'Pinned · ' : ''}
-                    {isCurrent ? 'Current · ' : ''}
-                    {t.updated_at ? new Date(t.updated_at).toLocaleDateString() : 'Conversation'}
-                  </Text>
-                </Pressable>
-                <CircleButton
-                  icon="more"
-                  size={34}
-                  iconSize={16}
-                  transparent
-                  accessibilityLabel="Manage conversation"
-                  onPress={() => {
-                    setManageThread(t);
-                    setRenameDraft(t.title);
-                  }}
-                />
-              </View>
-            </StaggerItem>
-          );
-        })
+                  </Pressable>
+                  <CircleButton
+                    icon="more"
+                    size={34}
+                    iconSize={16}
+                    transparent
+                    accessibilityLabel="Manage conversation"
+                    onPress={() => {
+                      setManageThread(t);
+                      setRenameDraft(t.title);
+                    }}
+                  />
+                </View>
+              </StaggerItem>
+            );
+          })}
+          <PaginationBar
+            page={pagedThreads.page}
+            totalPages={pagedThreads.totalPages}
+            totalItems={pagedThreads.totalItems}
+            startIndex={pagedThreads.startIndex}
+            endIndex={pagedThreads.endIndex}
+            itemLabel="chats"
+            onPageChange={pagedThreads.setPage}
+          />
+        </>
       )}
 
       <BottomSheet

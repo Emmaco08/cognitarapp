@@ -374,31 +374,39 @@ export const HeroTiltView: React.FC<HeroTiltViewProps> = ({
   const heroProg = useSharedValue(skip ? 1 : 0);
   const heroIsLogin = useSharedValue(0);
   const lastLoginNonceRef = useRef<number>(-1);
+  const hasEnteredRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!isFocused) return;
     if (skip || useTourStore.getState().active) {
       heroIsLogin.value = 0;
       heroProg.value = 1;
+      hasEnteredRef.current = true;
       return;
     }
 
     const playLoginTilt = intent === 'login' && lastLoginNonceRef.current !== intentNonce;
     if (playLoginTilt) {
       lastLoginNonceRef.current = intentNonce;
+      hasEnteredRef.current = true;
       heroIsLogin.value = 1;
       heroProg.value = 0;
       heroProg.value = withDelay(
         V11_DURATIONS.loginHeroDelay,
         withTiming(1, { duration: V11_DURATIONS.loginHero, easing: EASE_JS })
       );
-    } else {
+    } else if (!hasEnteredRef.current) {
+      hasEnteredRef.current = true;
       heroIsLogin.value = 0;
       heroProg.value = 0;
       heroProg.value = withDelay(
-        45,
-        withTiming(1, { duration: 450, easing: EASE_CSS })
+        30,
+        withTiming(1, { duration: 360, easing: EASE_CSS })
       );
+    } else {
+      // Already entered: keep hero card rock-steady with zero opacity flash on bottom tab switches
+      heroIsLogin.value = 0;
+      heroProg.value = 1;
     }
   }, [
     isFocused,
