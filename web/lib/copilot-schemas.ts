@@ -1656,16 +1656,26 @@ function platformAllows(meta: { platform?: "offline" | "online" }, platform: str
 export function buildAppKnowledgeBlock(
   role: AgentRole,
   platform: string = "online",
-  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null,
+  surface?: string | null
 ): string {
   const isAdmin = role === "admin";
   const isOnline = String(platform || "online").trim().toLowerCase() === "online";
+  const isMobile = String(surface || "").trim().toLowerCase() === "mobile";
 
   let routes: string;
   let rbacRules: string;
 
   if (isAdmin) {
-    routes = isOnline
+    routes = isMobile
+      ? [
+          "- Home tab: Live school pulse, quick shortcuts (Live Support, Approvals, Results, Analytics), Needs Review queue, and school counts",
+          "- Papers tab: Inspect, start/stop, activate/deactivate, release results, and manage exams (plus Common Entrance studio from Home/Profile)",
+          "- Copilot tab: Full AI operations workspace (run audits, inspect results, release scores, add teachers/students/co-admins via inline Quick-Forms, generate reports)",
+          "- People tab: Students, Teachers, Admins, Pending Approvals, and Student Progression",
+          "- Profile tab: School Settings, Subject Catalog, Cloud Portal & Backups, Audit & Warning Logs, Usage Insights, and Appearance",
+        ].join("\n")
+      : isOnline
       ? [
           "- Dashboard: /admin",
           "- Exam Control Center & Handover: /admin/exams-management",
@@ -1695,9 +1705,9 @@ export function buildAppKnowledgeBlock(
           "- Live Technical Support: /admin/exam_technical_support",
           "- Exam Attempts: /admin/exam_attempts",
           "- Pending Student Approvals: /admin/pending_students",
-          "- Students Directory: /admin/students (Add: /admin/add_student)",
-          "- Teachers Directory: /admin/teachers (Add: /admin/add_teacher)",
-          "- Administrators: /admin/add_admin",
+          "- Students Directory: /admin/students (Add: /admin/add-student)",
+          "- Teachers Directory: /admin/teachers (Add: /admin/add-teacher)",
+          "- Administrators: /admin/add-admin",
           "- School Settings, Student Enrollment Policy & Subject Catalog: /admin/school-settings",
           "- Audit Logs: /admin/logs | Warning Logs: /admin/warning_logs",
         ].join("\n");
@@ -1711,7 +1721,15 @@ export function buildAppKnowledgeBlock(
       "- Always propose changes through stage_action or stage_plan (never pretend a database write already happened before the user clicks Confirm).",
     ].join("\n");
   } else {
-    routes = isOnline
+    routes = isMobile
+      ? [
+          "- Home tab: Active papers overview, Live Support monitor, quick shortcuts (Create Exam, Results, Analytics, Question Bank, JAMB CBT)",
+          "- Papers tab: All your assigned exams, question editing, AI Smart Import, readiness checks, and start/stop controls",
+          "- Copilot tab: Full AI teaching assistant (generate/edit questions, inspect results and scripts, analyze difficulty, search the web, stage forms and updates directly)",
+          "- Classes tab: Your assigned classes, student profiles, mistake scripts, Student Progression (for Form Teachers), and Add Student (when school policy allows)",
+          "- Profile tab: Account preferences, School Style Playbook, Saved Prompts, and Appearance",
+        ].join("\n")
+      : isOnline
       ? [
           "- Dashboard: /teacher",
           "- Exam Control Center: /teacher/exams-management",
@@ -1759,10 +1777,16 @@ export function buildAppKnowledgeBlock(
 
   return [
     "COGNITARA APP KNOWLEDGE MAP:",
-    `- Current Environment: ${isOnline ? "Online Cloud Portal (portal.cognitara.net)" : "Offline Studio (Local LAN Desktop Server)"}.`,
-    "- CogniTara runs in two synced modes: Offline Studio (Windows LAN exam server, SQLite WAL, works offline) and Online Cloud Portal (browser exams via school code, synced with Offline Studio).",
+    `- Current Environment: ${
+      isMobile
+        ? "CogniTara Mobile App (Android/iOS connected to Cloud Portal). NEVER output web URL routes like /admin/results or /teacher/create-exam, NEVER mention a 'left sidebar' or 'left navigation', and NEVER offer to open or move to a web page. Instead, guide users with the mobile tabs below or execute actions directly inside Copilot."
+        : isOnline
+          ? "Online Cloud Portal (portal.cognitara.net)"
+          : "Offline Studio (Local LAN Desktop Server)"
+    }.`,
+    "- CogniTara runs seamlessly across Offline Studio (Windows LAN exam server), Online Cloud Portal, and the CogniTara Mobile App.",
     "- Key Platform Features: Official School Subject Catalog, Balanced Question Difficulty (teacher-only Easy/Medium/Hard stratified delivery hidden from students), Exam Handover and Co-Teacher Delegation, Admin-controlled Teacher Student Registration policies, Delegated Common Entrance tiers, Automatic Feature Usage Insights, Smart Document Import (.docx, .pdf, .xlsx, .csv, .txt, photos), KaTeX math and chemistry, anti-cheat proctoring, printable papers, and psychometric Item Doctor.",
-    `- Key Pages for this user:\n${routes}`,
+    `- ${isMobile ? "Mobile App Navigation for this user" : "Key Pages for this user"}:\n${routes}`,
     "",
     rbacRules,
   ].join("\n");
@@ -1771,14 +1795,17 @@ export function buildAppKnowledgeBlock(
 function stageActionDeclaration(
   role: AgentRole,
   platform: string = "online",
-  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null,
+  surface?: string | null
 ): Record<string, unknown> {
+  const isMobile = String(surface || "").trim().toLowerCase() === "mobile";
   const allowedActions = Object.entries(WRITE_ACTION_SCHEMAS)
     .filter(
       ([name, meta]) =>
         name !== "insert_questions_to_exam" &&
         name !== "insert_ce_questions" &&
         name !== "execute_plan" &&
+        (!isMobile || name !== "navigate") &&
         (meta.roles.includes(role) || (role === "teacher" && ceGrantsAllowTool(ceGrants, name, true))) &&
         platformAllows(meta, platform)
     )
@@ -1793,7 +1820,7 @@ function stageActionDeclaration(
     description:
       "Queue a confirmed action card for the user to approve with 1 click (NEVER executes immediately). " +
       "Use this whenever the user asks to start/stop/toggle/bulk-toggle exams, release results, update/delete exams, tag difficulty, register students (when permitted), " +
-      "invigilate live attempts, navigate to a page, or manage Common Entrance, Subject Catalog, exam collaborators, students, teachers, co-admins, classes, promotions, or school settings.\n" +
+      `invigilate live attempts, ${isMobile ? "" : "navigate to a page, "}or manage Common Entrance, Subject Catalog, exam collaborators, students, teachers, co-admins, classes, promotions, or school settings.\n` +
       `Allowed action_type values and params:\n${actionHints}`,
     parameters: {
       type: "object",
@@ -2021,7 +2048,8 @@ function finishResponseDeclaration(): Record<string, unknown> {
 export function buildGeminiToolDeclarations(
   role: AgentRole,
   platform: string = "online",
-  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null,
+  surface?: string | null
 ): Array<Record<string, unknown>> {
   const decls: Array<Record<string, unknown>> = [];
   for (const [name, meta] of Object.entries(READ_TOOL_SCHEMAS)) {
@@ -2035,7 +2063,7 @@ export function buildGeminiToolDeclarations(
       });
     }
   }
-  decls.push(stageActionDeclaration(role, platform, ceGrants));
+  decls.push(stageActionDeclaration(role, platform, ceGrants, surface));
   decls.push(stagePlanDeclaration(role, platform, ceGrants));
   decls.push(editExamQuestionsDeclaration(role));
   decls.push(generateExamQuestionsDeclaration(role));
@@ -2047,9 +2075,10 @@ export function buildGeminiToolDeclarations(
 export function buildOpenAiTools(
   role: AgentRole,
   platform: string = "online",
-  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null
+  ceGrants?: ReadonlyArray<CeTeacherGrantRef> | null,
+  surface?: string | null
 ): Array<Record<string, unknown>> {
-  return buildGeminiToolDeclarations(role, platform, ceGrants).map((d) => ({
+  return buildGeminiToolDeclarations(role, platform, ceGrants, surface).map((d) => ({
     type: "function",
     function: {
       name: d.name,
@@ -2242,6 +2271,12 @@ export function normalizeFollowupsV2(params: {
   }
 
   const isAdmin = params.role === "admin";
+  const isMobileSurface =
+    String(params.pageContext?.surface || params.pageContext?.platform || "")
+      .trim()
+      .toLowerCase() === "mobile";
+  const MOBILE_WEB_NAV_FOLLOWUP_RE =
+    /(?:\/(?:admin|teacher|student)\/[a-z0-9/_-]+|\b(?:left\s+(?:sidebar|nav|navigation|menu)|navigation\s+bar)\b|\b(?:open|take\s+(?:me|you)\s+to|go\s+to|move\s+to|navigate\s+to|switch\s+to|jump\s+to|visit)\s+(?:the\s+)?[a-z0-9 &/'-]{1,42}\s+(?:page|dashboard|portal|screen|tab|view|section)\b|\bwould\s+you\s+like\s+me\s+to\s+open\s+(?:the\s+)?[a-z0-9 &/'-]{1,42}\s+(?:page|tab|section|view)\b)/i;
   const ws = (params.workingState && typeof params.workingState === "object" ? params.workingState : {}) as Record<string, any>;
   const prof = (params.actorProfile && typeof params.actorProfile === "object" ? params.actorProfile : {}) as Record<string, any>;
   const hasProfile = Object.keys(prof).length > 0;
@@ -2255,6 +2290,7 @@ export function normalizeFollowupsV2(params: {
   if (cq && !isAdmin && ADMIN_ONLY_FOLLOWUP_RE.test(cq)) cq = "";
   if (cq && isAdmin && isAdminForbiddenSuggestion(cq, cq)) cq = "";
   if (cq && teacherCannotPromote && PROMOTE_FOLLOWUP_RE.test(cq)) cq = "";
+  if (cq && isMobileSurface && MOBILE_WEB_NAV_FOLLOWUP_RE.test(cq)) cq = "";
 
   const stopToks = new Set(["the", "and", "for", "with", "this", "that", "please", "can", "you"]);
   const recentList = (params.recentPrompts || [])
@@ -2302,6 +2338,7 @@ export function normalizeFollowupsV2(params: {
     if (!isAdmin && (ADMIN_ONLY_FOLLOWUP_RE.test(lbl) || ADMIN_ONLY_FOLLOWUP_RE.test(prm))) return;
     if (isAdmin && isAdminForbiddenSuggestion(lbl, prm)) return;
     if (teacherCannotPromote && (PROMOTE_FOLLOWUP_RE.test(lbl) || PROMOTE_FOLLOWUP_RE.test(prm))) return;
+    if (isMobileSurface && (MOBILE_WEB_NAV_FOLLOWUP_RE.test(lbl) || MOBILE_WEB_NAV_FOLLOWUP_RE.test(prm))) return;
     if (memForbidsExp && /\badd\s+(?:brief\s+)?explanations?\b/i.test(`${lbl} ${prm}`)) return;
     if (!skipDedup && isRecentDuplicate(lbl, prm)) return;
     const key = lbl.toLowerCase();
@@ -2994,13 +3031,18 @@ export function isHowToQuestion(message: string): boolean {
 export function convertUnaskedHowToNavigate<T extends { action_type?: string; title?: string; params?: Record<string, unknown> }>(
   userMessage: string,
   stagedActions: T[],
-  replyMarkdown: string
+  replyMarkdown: string,
+  isMobileSurface = false
 ): {
   stagedActions: T[];
   replyMarkdown: string;
   yesFollowup: { followup_mode: "yes_no"; closing_question: string; followups: Array<{ label: string; prompt: string }> } | null;
 } {
   const actions = Array.isArray(stagedActions) ? [...stagedActions] : [];
+  if (isMobileSurface) {
+    const nonNavMobile = actions.filter((a) => String(a?.action_type || "") !== "navigate");
+    return { stagedActions: nonNavMobile, replyMarkdown, yesFollowup: null };
+  }
   if (!actions.length || !isHowToQuestion(userMessage)) {
     return { stagedActions: actions, replyMarkdown, yesFollowup: null };
   }
