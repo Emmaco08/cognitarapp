@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
@@ -16,13 +17,40 @@ import {
   loadPortalThreadHistoryForAgent,
   verifyPortalThreadOwner,
 } from "@/lib/copilot-history";
-import { validateOnlineAttachments } from "@/lib/copilot-uploads";
+import {
+  MAX_ATTACHMENTS,
+  MAX_VISION_IMAGES,
+  ValidateAttachmentsResult,
+  validateOnlineAttachments,
+} from "@/lib/copilot-uploads";
+import { resolveReadyUploadIdsForAgent } from "@/lib/copilot-upload-sessions";
+import {
+  V12Phase,
+  detectAccidentalCredentialInput,
+  getCopilotV12Capabilities,
+  stripSecretsFromPayload,
+} from "@/lib/copilot-v12";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const MAX_AGENT_BODY_BYTES = 3_500_000;
+
+function inferV12PhaseAndGlyph(label: string): { phase: V12Phase; glyph: string } {
+  const s = String(label || "").toLowerCase();
+  if (/web|search|brows|source|internet|online/.test(s)) return { phase: "research", glyph: "search" };
+  if (/scan|ocr|photo|image|document|extract|paper page/.test(s)) return { phase: "scan", glyph: "scan" };
+  if (/sav|memory|preference|stor/.test(s)) return { phase: "save", glyph: "saving" };
+  if (/writ|draft|generat|question|remediat/.test(s)) return { phase: "write", glyph: "draft" };
+  if (/check|verif|audit|readiness|validat/.test(s)) return { phase: "check", glyph: "verify" };
+  if (/analy|score|result|stat|risk|compare|trend|doctor/.test(s)) return { phase: "analyse", glyph: "analyse" };
+  if (/plan|prepar|stag|action/.test(s)) return { phase: "plan", glyph: "plan" };
+  if (/student|teacher|class|people|account|roster/.test(s)) return { phase: "read", glyph: "people" };
+  if (/school|overview|briefing/.test(s)) return { phase: "read", glyph: "school" };
+  if (/read|fetch|load|lookup|exam|section/.test(s)) return { phase: "read", glyph: "read" };
+  return { phase: "resolve", glyph: "robot" };
+}
 
 async function loadSchoolByok(schoolId: string) {
   try {
@@ -51,14 +79,6 @@ export async function POST(req: NextRequest) {
   if (!gate.ok) return gate.response;
   const { session } = gate;
 
-  void recordPortalFeatureUsage({
-    schoolId: session.schoolId,
-    featureKey: session.role === "admin" ? "admin_copilot" : "teacher_copilot",
-    role: session.role,
-    actorId: session.localId,
-    userAgent: req.headers.get("user-agent"),
-  });
-
   const contentLen = Number(req.headers.get("content-length") || 0);
   if (Number.isFinite(contentLen) && contentLen > MAX_AGENT_BODY_BYTES) {
     return NextResponse.json({ ok: false, error: "payload_too_large", message: "Request exceeds the 3.5 MB size limit." }, { status: 413 });
@@ -81,9 +101,62 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, message: "Invalid JSON payload." }, { status: 400 });
   }
 
-  const attRes = validateOnlineAttachments(body.attachments, MAX_AGENT_BODY_BYTES);
-  if (!attRes.ok) {
-    return NextResponse.json({ ok: false, error: "invalid_attachment", message: attRes.error }, { status: 400 });
+  const privacy: "standard" | "private" =
+    String(body.privacy || "").trim().toLowerCase() === "private" ? "private" : "standard";
+  const isPrivateMode = privacy === "private";
+  const runId = crypto.randomUUID();
+  const clientTurnId = String(body.client_turn_id || "").trim().slice(0, 80) || crypto.randomUUID();
+  const replyToId = String(body.reply_to || "").trim().slice(0, 80) || undefined;
+  const choiceId = String(body.choice_id || "").trim().slice(0, 80) || undefined;
+  const capabilities = getCopilotV12Capabilities();
+
+  if (!isPrivateMode) {
+    void recordPortalFeatureUsage({
+      schoolId: session.schoolId,
+      featureKey: session.role === "admin" ? "admin_copilot" : "teacher_copilot",
+      role: session.role,
+      actorId: session.localId,
+      userAgent: req.headers.get("user-agent"),
+    });
+  }
+
+  const actor: PortalActor = {
+    schoolId: session.schoolId,
+    role: session.role === "admin" ? "admin" : "teacher",
+    localId: session.localId,
+    username: session.username,
+    displayName: session.fullName || session.username,
+  };
+
+  // Validate inline legacy attachments and durable V12 upload IDs
+  const inlineAttRes = validateOnlineAttachments(body.attachments, MAX_AGENT_BODY_BYTES);
+  if (!inlineAttRes.ok) {
+    return NextResponse.json({ ok: false, error: "invalid_attachment", message: inlineAttRes.error }, { status: 400 });
+  }
+
+  let attRes: ValidateAttachmentsResult = inlineAttRes;
+  if (Array.isArray(body.attachment_ids) && body.attachment_ids.length > 0) {
+    const durableRes = await resolveReadyUploadIdsForAgent(actor, body.attachment_ids);
+    if (!durableRes.ok) {
+      return NextResponse.json({ ok: false, error: "upload_not_ready", message: durableRes.error }, { status: 400 });
+    }
+    const mergedAttachments = [...durableRes.attachments, ...inlineAttRes.attachments];
+    if (mergedAttachments.length > MAX_ATTACHMENTS) {
+      return NextResponse.json(
+        { ok: false, error: "too_many_attachments", message: `You can attach up to ${MAX_ATTACHMENTS} files per message.` },
+        { status: 400 }
+      );
+    }
+    const mergedImages = [...durableRes.images, ...inlineAttRes.images].slice(0, MAX_VISION_IMAGES);
+    const mergedText = [durableRes.combinedText, inlineAttRes.combinedText].filter(Boolean).join("\n\n").slice(0, 24_000);
+    attRes = {
+      ok: true,
+      attachments: mergedAttachments,
+      images: mergedImages,
+      combinedText: mergedText,
+      localQuestions: [...durableRes.localQuestions, ...inlineAttRes.localQuestions],
+      meta: [...durableRes.meta, ...inlineAttRes.meta],
+    };
   }
 
   let message = String(body.message || "").trim().slice(0, 1500);
@@ -93,6 +166,58 @@ export async function POST(req: NextRequest) {
   if (!message) {
     return NextResponse.json({ ok: false, message: "Enter a message for Copilot." }, { status: 400 });
   }
+
+  const wantsNdjson = (req.headers.get("accept") || "").toLowerCase().includes("application/x-ndjson");
+
+  // V12 Security Guard: intercept accidental plaintext credentials BEFORE LLM, logs, or persistence
+  if (detectAccidentalCredentialInput(message)) {
+    const safePayload = {
+      ok: true,
+      error_code: "accidental_credential",
+      privacy,
+      run_id: runId,
+      turn_id: clientTurnId,
+      capabilities,
+      reply_markdown:
+        "I stopped before saving that message because it looks like it includes a password or passcode. Never type passwords into Copilot chat.\n\nInstead, ask me to create or reset the account and use the private **Sign-in details** handover sheet to reveal or set the password safely.",
+      proposed_actions: [],
+      followups: {
+        mode: "cards",
+        items: [
+          {
+            label: "Create account with secure handover",
+            prompt: "Register a new account and generate sign-in details in the private handover sheet",
+          },
+          {
+            label: "Reset an account password safely",
+            prompt: "Reset a user's sign-in password using the private handover sheet",
+          },
+        ],
+      },
+    };
+    if (wantsNdjson) {
+      const line = `${JSON.stringify({
+        event: "done",
+        type: "done",
+        run_id: runId,
+        turn_id: clientTurnId,
+        seq: 1,
+        payload: safePayload,
+      })}\n`;
+      return new NextResponse(line, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-store, no-transform",
+        },
+      });
+    }
+    return NextResponse.json(safePayload, {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
   const clientHistory = Array.isArray(body.history)
     ? (body.history as Array<{ role: string; content: string }>).slice(-20)
     : [];
@@ -108,24 +233,28 @@ export async function POST(req: NextRequest) {
   ) {
     rawPageContext.surface = "mobile";
   }
+  if (body.web_search === true) {
+    rawPageContext.web_search_requested = true;
+  }
+  if (replyToId) rawPageContext.reply_to = replyToId;
+  if (choiceId) rawPageContext.choice_id = choiceId;
+  if (isPrivateMode) rawPageContext.privacy = "private";
+
   const pageContext: Record<string, unknown> = rawPageContext;
-  const reqThreadId = String(body.thread_id || "").trim();
-  const regenerateMessageId = String(body.regenerate_message_id || "").trim() || null;
+  const reqThreadId = isPrivateMode ? "" : String(body.thread_id || "").trim();
+  const regenerateMessageId = isPrivateMode ? null : String(body.regenerate_message_id || "").trim() || null;
 
-  const actor: PortalActor = {
-    schoolId: session.schoolId,
-    role: session.role === "admin" ? "admin" : "teacher",
-    localId: session.localId,
-    username: session.username,
-    displayName: session.fullName || session.username,
-  };
-
-  const { getPortalThreadWorkingState, mergePortalThreadWorkingState } = await import("@/lib/copilot-memory");
+  const {
+    getPortalMemorySettings,
+    getPortalThreadWorkingState,
+    mergePortalThreadWorkingState,
+    recordAndCheckLearningSuggestion,
+  } = await import("@/lib/copilot-memory");
 
   let verifiedThread: { id: string; title: string } | null = null;
   let history = clientHistory;
   let workingState: Record<string, unknown> = {};
-  if (reqThreadId) {
+  if (!isPrivateMode && reqThreadId) {
     verifiedThread = await verifyPortalThreadOwner(actor, reqThreadId);
     if (!verifiedThread) {
       return NextResponse.json({ ok: false, error: "not_found", message: "Conversation thread not found." }, { status: 404 });
@@ -141,9 +270,22 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = getClientIp(req);
-  const [settings, byok] = await Promise.all([
+  const [settings, byok, memorySettings] = await Promise.all([
     getPlatformSettings(),
     loadSchoolByok(session.schoolId),
+    isPrivateMode
+      ? Promise.resolve({
+          memory_enabled: false,
+          allow_recall: false,
+          allow_learning: false,
+          allow_recent_context: false,
+        })
+      : getPortalMemorySettings(actor).catch(() => ({
+          memory_enabled: true,
+          allow_recall: true,
+          allow_learning: false,
+          allow_recent_context: true,
+        })),
     ensurePortalAuthoringSchema(),
   ]);
   const maxTurns = byok ? 250 : 60;
@@ -159,17 +301,30 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const persistDone = async (payload: Record<string, unknown>) => {
-    if (!payload || !payload.ok) return payload;
+  const finalizeDone = async (payload: Record<string, unknown>) => {
+    if (!payload) return payload;
+    const scrubbed = stripSecretsFromPayload(payload) as Record<string, unknown>;
     const wsPatch =
-      payload.working_state_patch && typeof payload.working_state_patch === "object"
-        ? (payload.working_state_patch as Record<string, unknown>)
+      scrubbed.working_state_patch && typeof scrubbed.working_state_patch === "object"
+        ? (scrubbed.working_state_patch as Record<string, unknown>)
         : null;
-    const cleanPayload: Record<string, unknown> = { ...payload };
+    const cleanPayload: Record<string, unknown> = {
+      ...scrubbed,
+      privacy,
+      ephemeral: isPrivateMode || undefined,
+      run_id: runId,
+      turn_id: clientTurnId,
+      capabilities,
+    };
     delete cleanPayload.working_state_patch;
+
+    if (!cleanPayload.ok || isPrivateMode) {
+      return cleanPayload;
+    }
+
     try {
       const thId = verifiedThread ? verifiedThread.id : (await createPortalThread(actor, "")).id;
-      if (wsPatch && Object.keys(wsPatch).length) {
+      if (wsPatch && Object.keys(wsPatch).length && memorySettings.allow_recent_context) {
         await mergePortalThreadWorkingState(actor, thId, wsPatch).catch(() => {});
       }
       const saved = await appendOrReplacePortalMessage({
@@ -180,12 +335,27 @@ export async function POST(req: NextRequest) {
         attachmentsMeta: attRes.meta as unknown as Array<Record<string, unknown>>,
         replaceMessageId: regenerateMessageId,
       });
+
+      let learningSuggestion: Record<string, unknown> | null = null;
+      if (
+        capabilities.pattern_learning &&
+        memorySettings.allow_learning &&
+        attRes.attachments.length === 0 &&
+        !replyToId
+      ) {
+        const cand = await recordAndCheckLearningSuggestion(actor, thId, message).catch(() => null);
+        if (cand) {
+          learningSuggestion = cand as unknown as Record<string, unknown>;
+        }
+      }
+
       return {
         ...cleanPayload,
         thread_id: saved.thread_id,
         thread_title: saved.thread_title,
         message_id: saved.id,
         revision: saved.revision,
+        ...(learningSuggestion ? { learning_suggestion: learningSuggestion } : {}),
       };
     } catch {
       return cleanPayload;
@@ -193,12 +363,12 @@ export async function POST(req: NextRequest) {
   };
 
   const pool = buildProviderPoolFromSettings(settings, byok);
-  const wantsNdjson = (req.headers.get("accept") || "").toLowerCase().includes("application/x-ndjson");
 
   if (wantsNdjson) {
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
+        let seq = 0;
         try {
           for await (const ev of runPortalAgentCopilot({
             actor,
@@ -209,17 +379,69 @@ export async function POST(req: NextRequest) {
             validatedAttachments: attRes,
             threadId: verifiedThread?.id || null,
             workingState,
+            privacy,
+            memorySettings,
           })) {
+            seq += 1;
             if (ev.event === "done" && ev.payload) {
-              const enriched = await persistDone(ev.payload);
-              controller.enqueue(encoder.encode(`${JSON.stringify({ event: "done", payload: enriched })}\n`));
+              const enriched = await finalizeDone(ev.payload);
+              controller.enqueue(
+                encoder.encode(
+                  `${JSON.stringify({
+                    event: "done",
+                    type: "done",
+                    run_id: runId,
+                    turn_id: clientTurnId,
+                    seq,
+                    payload: enriched,
+                  })}\n`
+                )
+              );
+            } else if (ev.event === "status") {
+              const { phase, glyph } = inferV12PhaseAndGlyph(ev.label);
+              controller.enqueue(
+                encoder.encode(
+                  `${JSON.stringify({
+                    event: "status",
+                    type: "status",
+                    run_id: runId,
+                    turn_id: clientTurnId,
+                    seq,
+                    phase,
+                    glyph,
+                    label: ev.label,
+                  })}\n`
+                )
+              );
             } else {
-              controller.enqueue(encoder.encode(`${JSON.stringify(ev)}\n`));
+              controller.enqueue(
+                encoder.encode(
+                  `${JSON.stringify({
+                    ...ev,
+                    type: ev.event,
+                    run_id: runId,
+                    turn_id: clientTurnId,
+                    seq,
+                  })}\n`
+                )
+              );
             }
           }
         } catch (err: any) {
+          seq += 1;
           controller.enqueue(
-            encoder.encode(`${JSON.stringify({ event: "error", message: sanitizeCopilotError(err?.message || "Copilot failed.") })}\n`)
+            encoder.encode(
+              `${JSON.stringify({
+                event: "error",
+                type: "error",
+                run_id: runId,
+                turn_id: clientTurnId,
+                seq,
+                code: "agent_error",
+                retryable: true,
+                message: sanitizeCopilotError(err?.message || "Copilot failed."),
+              })}\n`
+            )
           );
         } finally {
           controller.close();
@@ -230,7 +452,7 @@ export async function POST(req: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": "application/x-ndjson; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
+        "Cache-Control": "no-store, no-transform",
       },
     });
   }
@@ -245,12 +467,20 @@ export async function POST(req: NextRequest) {
     validatedAttachments: attRes,
     threadId: verifiedThread?.id || null,
     workingState,
+    privacy,
+    memorySettings,
   })) {
-    if (ev.event === "done") finalPayload = await persistDone(ev.payload);
+    if (ev.event === "done") finalPayload = await finalizeDone(ev.payload);
   }
   if (!finalPayload) {
-    return NextResponse.json({ ok: false, message: "Copilot did not return a response." }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, message: "Copilot did not return a response." },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
   }
-  return NextResponse.json(finalPayload, { status: finalPayload.ok ? 200 : 502 });
+  return NextResponse.json(finalPayload, {
+    status: finalPayload.ok ? 200 : 502,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 

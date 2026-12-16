@@ -9,6 +9,7 @@ import crypto from "node:crypto";
 import { getSql } from "./db";
 import { finalizePortalAttempt } from "./portal-grading";
 import { hashWerkzeugPassword } from "./werkzeug-password";
+import { createProtectedHandover, generateSecureTemporaryPassword } from "./copilot-v12";
 import {
   GRADING_SCALE_PRESETS,
   PLAN_STEP_ACTION_ALLOWLIST,
@@ -1892,7 +1893,8 @@ export async function executePortalV2WriteAction(
     const nextCls = String(params.class_name || params.class || d.student_class || "").trim().slice(0, 60);
     const nextSpec = String(params.specialisation || d.specialisation || "General").trim().slice(0, 60);
     const resetPw = h.parseBool(params.reset_password, false);
-    const tempPw = resetPw ? `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}` : "";
+    const tempPw = resetPw ? generateSecureTemporaryPassword() : "";
+    let handover: Awaited<ReturnType<typeof createProtectedHandover>> | null = null;
     if (resetPw) {
       await sql`
         UPDATE portal_students
@@ -1900,6 +1902,17 @@ export async function executePortalV2WriteAction(
             password_hash = ${hashWerkzeugPassword(tempPw)}, updated_at = NOW()
         WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${sid}
       `;
+      handover = await createProtectedHandover({
+        actor,
+        operationId: `update_student_reset:${sid}:${Date.now()}`,
+        accountKind: "student",
+        accountLocalId: sid,
+        username: String(d.username || ""),
+        fullName: nextName,
+        className: nextCls,
+        policy: "auto",
+        plaintextPassword: tempPw,
+      });
     } else {
       await sql`
         UPDATE portal_students
@@ -1910,9 +1923,22 @@ export async function executePortalV2WriteAction(
     await h.audit(`Updated student '${nextName}' (#${sid})${resetPw ? " + password reset" : ""}`);
     return {
       ok: true,
+      status: "succeeded",
       student_id: sid,
-      ...(tempPw ? { temp_password: tempPw } : {}),
-      message: `Updated student ${nextName} (${nextCls}).${tempPw ? ` Temporary password: ${tempPw}` : ""}`,
+      ...(handover
+        ? {
+            handover_id: handover.handover_id,
+            handover_policy: handover.policy,
+            handover_expires_at: handover.expires_at,
+            handover_subject: {
+              account_kind: "student" as const,
+              username: String(d.username || ""),
+              full_name: nextName,
+              class_name: nextCls,
+            },
+          }
+        : {}),
+      message: `Updated student ${nextName} (${nextCls}).${handover ? " Open Sign-in details to view the new temporary password privately." : ""}`,
       undo_payload: signV2UndoPayload(secret, actor, "update_student", {
         student_id: sid,
         prev_full_name: String(d.full_name || ""),
@@ -1955,7 +1981,8 @@ export async function executePortalV2WriteAction(
         ? params.teaching_classes.split(",").map((c) => c.trim().slice(0, 50)).filter(Boolean)
         : prevClasses;
     const resetPw = h.parseBool(params.reset_password, false);
-    const tempPw = resetPw ? `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}` : "";
+    const tempPw = resetPw ? generateSecureTemporaryPassword() : "";
+    let handover: Awaited<ReturnType<typeof createProtectedHandover>> | null = null;
     if (resetPw) {
       await sql`
         UPDATE portal_teachers
@@ -1964,6 +1991,17 @@ export async function executePortalV2WriteAction(
             class_teacher_of = ${nextForm}, password_hash = ${hashWerkzeugPassword(tempPw)}, updated_at = NOW()
         WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${tid}
       `;
+      handover = await createProtectedHandover({
+        actor,
+        operationId: `update_teacher_reset:${tid}:${Date.now()}`,
+        accountKind: "teacher",
+        accountLocalId: tid,
+        username: String(d.username || ""),
+        fullName: nextName,
+        className: nextClasses[0] || "",
+        policy: "auto",
+        plaintextPassword: tempPw,
+      });
     } else {
       await sql`
         UPDATE portal_teachers
@@ -1976,9 +2014,22 @@ export async function executePortalV2WriteAction(
     await h.audit(`Updated teacher '${nextName}' (#${tid})${resetPw ? " + password reset" : ""}`);
     return {
       ok: true,
+      status: "succeeded",
       teacher_id: tid,
-      ...(tempPw ? { temp_password: tempPw } : {}),
-      message: `Updated teacher ${nextName}.${tempPw ? ` Temporary password: ${tempPw}` : ""}`,
+      ...(handover
+        ? {
+            handover_id: handover.handover_id,
+            handover_policy: handover.policy,
+            handover_expires_at: handover.expires_at,
+            handover_subject: {
+              account_kind: "teacher" as const,
+              username: String(d.username || ""),
+              full_name: nextName,
+              class_name: nextClasses[0] || "",
+            },
+          }
+        : {}),
+      message: `Updated teacher ${nextName}.${handover ? " Open Sign-in details to view the new temporary password privately." : ""}`,
       undo_payload: signV2UndoPayload(secret, actor, "update_teacher", {
         teacher_id: tid,
         prev_full_name: String(d.full_name || ""),
@@ -3201,7 +3252,9 @@ export async function executePortalV2WriteAction(
 
     const fullName = String(params.full_name || "").trim().slice(0, 120);
     const rawUsername = String(params.username || "").trim().slice(0, 60);
-    const password = String(params.password || "").trim() || `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const policy: "auto" | "custom" =
+      String(params.password_policy || "").trim().toLowerCase() === "custom" ? "custom" : "auto";
+    const password = generateSecureTemporaryPassword();
     const studentClass = String(params.class_name || params.student_class || params.class || "").trim().slice(0, 60);
     const specialisation = String(params.specialisation || "General").trim().slice(0, 60) || "General";
     const email = String(params.email || "").trim().slice(0, 120);
@@ -3217,9 +3270,6 @@ export async function executePortalV2WriteAction(
         .replace(/^[._-]+|[._-]+$/g, "");
     if (username.length < 2 || /\s/.test(username)) {
       throw new h.BadRequestError("Enter a valid username with no spaces.");
-    }
-    if (password.length < 4) {
-      throw new h.BadRequestError("Password must be at least 4 characters.");
     }
     if (!studentClass) {
       throw new h.BadRequestError("Select a class for the student.");
@@ -3284,6 +3334,23 @@ export async function executePortalV2WriteAction(
         'teacher', ${actor.localId}, ${teacherName}, TRUE, NOW()
       )
     `;
+
+    // Strictly issue a one-time handover ONLY when directly approved; pending requests have NO active credentials!
+    const handover =
+      status === "approved"
+        ? await createProtectedHandover({
+            actor,
+            operationId: `teacher_register_student:${nextLocalId}`,
+            accountKind: "student",
+            accountLocalId: nextLocalId,
+            username,
+            fullName,
+            className: canonicalClass,
+            policy,
+            plaintextPassword: policy === "auto" ? password : undefined,
+          })
+        : null;
+
     await h.audit(
       status === "approved"
         ? `Registered student '${fullName}' (@${username}) directly into ${canonicalClass}`
@@ -3292,16 +3359,29 @@ export async function executePortalV2WriteAction(
     return {
       ok: true,
       mode,
-      status,
+      status: status === "approved" ? "succeeded" : "pending_approval",
+      account_status: status,
       student_id: nextLocalId,
       username,
       full_name: fullName,
       student_class: canonicalClass,
-      temp_password: password,
+      ...(handover
+        ? {
+            handover_id: handover.handover_id,
+            handover_policy: handover.policy,
+            handover_expires_at: handover.expires_at,
+            handover_subject: {
+              account_kind: "student" as const,
+              username,
+              full_name: fullName,
+              class_name: canonicalClass,
+            },
+          }
+        : { handover_available: false }),
       message:
         status === "approved"
-          ? `Registered ${fullName} (@${username}) directly into ${canonicalClass}. Temporary password: ${password}`
-          : `Submitted ${fullName} (@${username}, ${canonicalClass}) for Administrator approval. Temporary password: ${password}`,
+          ? `Registered ${fullName} (@${username}) into ${canonicalClass}. Open Sign-in details to share credentials privately.`
+          : `Submitted ${fullName} (@${username}, ${canonicalClass}) for Administrator approval. Sign-in details will be available after approval.`,
       undo_payload: signV2UndoPayload(secret, actor, "teacher_register_student", {
         student_id: nextLocalId,
         username,

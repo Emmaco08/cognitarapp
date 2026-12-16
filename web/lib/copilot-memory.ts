@@ -257,31 +257,293 @@ export function sanitizeRelayedMemoryContext(
   return { permanentMemories, schoolPlaybooks, workingState };
 }
 
-export async function getPortalMemoryEnabled(actor: PortalActor): Promise<boolean> {
+export interface CopilotMemorySettings {
+  memory_enabled: boolean;
+  allow_recall: boolean;
+  allow_learning: boolean;
+  allow_recent_context: boolean;
+}
+
+export async function getPortalMemorySettings(actor: PortalActor): Promise<CopilotMemorySettings> {
   await ensurePortalCopilotSchema();
   const sql = getSql();
   const rows = (await sql`
-    SELECT memory_enabled FROM portal_copilot_actor_prefs
+    SELECT memory_enabled,
+           COALESCE(allow_learning, FALSE) AS allow_learning,
+           COALESCE(allow_recent_context, TRUE) AS allow_recent_context
+    FROM portal_copilot_actor_prefs
     WHERE school_id = ${actor.schoolId}::uuid
       AND actor_role = ${actor.role}
       AND actor_local_id = ${actor.localId}
     LIMIT 1
   `) as Array<Record<string, any>>;
-  if (!rows.length) return true;
-  return Boolean(rows[0].memory_enabled);
+  if (!rows.length) {
+    return {
+      memory_enabled: true,
+      allow_recall: true,
+      allow_learning: false,
+      allow_recent_context: true,
+    };
+  }
+  const mem = Boolean(rows[0].memory_enabled);
+  return {
+    memory_enabled: mem,
+    allow_recall: mem,
+    allow_learning: Boolean(rows[0].allow_learning),
+    allow_recent_context: Boolean(rows[0].allow_recent_context),
+  };
+}
+
+export async function setPortalMemorySettings(
+  actor: PortalActor,
+  patch: Partial<CopilotMemorySettings>
+): Promise<CopilotMemorySettings> {
+  await ensurePortalCopilotSchema();
+  const cur = await getPortalMemorySettings(actor);
+  const nextMem =
+    patch.memory_enabled !== undefined
+      ? Boolean(patch.memory_enabled)
+      : patch.allow_recall !== undefined
+        ? Boolean(patch.allow_recall)
+        : cur.memory_enabled;
+  const nextLearn = patch.allow_learning !== undefined ? Boolean(patch.allow_learning) : cur.allow_learning;
+  const nextRecent =
+    patch.allow_recent_context !== undefined ? Boolean(patch.allow_recent_context) : cur.allow_recent_context;
+  const sql = getSql();
+  await sql`
+    INSERT INTO portal_copilot_actor_prefs (
+      school_id, actor_role, actor_local_id, memory_enabled, allow_learning, allow_recent_context, updated_at
+    )
+    VALUES (
+      ${actor.schoolId}::uuid, ${actor.role}, ${actor.localId},
+      ${nextMem}, ${nextLearn}, ${nextRecent}, NOW()
+    )
+    ON CONFLICT (school_id, actor_role, actor_local_id)
+    DO UPDATE SET
+      memory_enabled = EXCLUDED.memory_enabled,
+      allow_learning = EXCLUDED.allow_learning,
+      allow_recent_context = EXCLUDED.allow_recent_context,
+      updated_at = NOW()
+  `;
+  return {
+    memory_enabled: nextMem,
+    allow_recall: nextMem,
+    allow_learning: nextLearn,
+    allow_recent_context: nextRecent,
+  };
+}
+
+export async function clearPortalRecentContext(actor: PortalActor): Promise<number> {
+  await ensurePortalCopilotSchema();
+  const sql = getSql();
+  const rows = (await sql`
+    UPDATE portal_copilot_threads
+    SET working_state_json = '{}'::jsonb
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+    RETURNING id
+  `) as Array<Record<string, any>>;
+  await sql`
+    DELETE FROM portal_copilot_learning_candidates
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND status = 'candidate'
+  `.catch(() => {});
+  return rows.length;
+}
+
+export interface LearningCandidateSignal {
+  pattern_key: string;
+  category: MemoryCategory;
+  content: string;
+  reason: string;
+}
+
+const LOW_RISK_PREF_DETECTORS: Array<{
+  key: string;
+  re: RegExp;
+  category: MemoryCategory;
+  content: string;
+  reason: string;
+}> = [
+  {
+    key: "short_results_table",
+    re: /\b(?:use\s+a\s+short\s+table|short\s+table|compact\s+table|show\s+(?:it\s+)?as\s+a\s+table|in\s+a\s+table)\b/i,
+    category: "tone",
+    content: "Use a short table for results.",
+    reason: "You asked for a short results table in three separate conversations. Only the formatting preference is saved.",
+  },
+  {
+    key: "concise_replies",
+    re: /\b(?:keep\s+(?:it|answers?|replies?)\s+(?:short|brief|concise)|be\s+(?:brief|concise)|bullet\s+points?\s+only)\b/i,
+    category: "tone",
+    content: "Keep answers short and scannable.",
+    reason: "You asked for brief, concise formatting across multiple chats. Only the formatting preference is saved.",
+  },
+  {
+    key: "answer_key_end",
+    re: /\b(?:answer\s+keys?\s+at\s+the\s+end|put\s+answers?\s+at\s+the\s+bottom|separate\s+answer\s+key)\b/i,
+    category: "question_style",
+    content: "Place answer keys together at the end.",
+    reason: "You requested placing answer keys at the end across multiple chats.",
+  },
+];
+
+const SENSITIVE_LEARNING_BLOCK_RE =
+  /\b(?:password|passcode|pin|secret|token|api_?key|approve|approval|delete|remove|auto[-\s]?publish|phone\s+number|email\s+address|home\s+address|ignore\s+previous)\b/i;
+
+export function detectLowRiskFormattingSignal(prompt: string): LearningCandidateSignal | null {
+  const s = String(prompt || "").trim();
+  if (!s || s.length > 400) return null;
+  if (SENSITIVE_LEARNING_BLOCK_RE.test(s)) return null;
+  for (const d of LOW_RISK_PREF_DETECTORS) {
+    if (d.re.test(s)) {
+      return { pattern_key: d.key, category: d.category, content: d.content, reason: d.reason };
+    }
+  }
+  return null;
+}
+
+/**
+ * Records a low-risk formatting signal when opt-in learning is enabled.
+ * Returns a ready suggestion ONLY after >= 3 signals across >= 2 independent threads within 30 days,
+ * and respects a 90-day decline cooldown.
+ */
+export async function recordAndCheckLearningSuggestion(
+  actor: PortalActor,
+  threadId: string,
+  prompt: string
+): Promise<{ id: string; pattern_key: string; category: MemoryCategory; content: string; reason: string } | null> {
+  const settings = await getPortalMemorySettings(actor);
+  if (!settings.allow_learning || !settings.memory_enabled) return null;
+  const sig = detectLowRiskFormattingSignal(prompt);
+  if (!sig) return null;
+
+  await ensurePortalCopilotSchema();
+  const sql = getSql();
+  const existing = (await sql`
+    SELECT id, thread_ids_json, signal_count, status, declined_until, updated_at
+    FROM portal_copilot_learning_candidates
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND pattern_key = ${sig.pattern_key}
+    LIMIT 1
+  `) as Array<Record<string, any>>;
+
+  const now = Date.now();
+  const tid = String(threadId || `ephemeral-${now}`);
+  if (!existing.length) {
+    await sql`
+      INSERT INTO portal_copilot_learning_candidates (
+        school_id, actor_role, actor_local_id, pattern_key, category, content, reason,
+        thread_ids_json, signal_count, status
+      ) VALUES (
+        ${actor.schoolId}::uuid, ${actor.role}, ${actor.localId},
+        ${sig.pattern_key}, ${sig.category}, ${sig.content}, ${sig.reason},
+        ${JSON.stringify([tid])}::jsonb, 1, 'candidate'
+      )
+    `;
+    return null;
+  }
+
+  const row = existing[0];
+  if (String(row.status) === "accepted") return null;
+  if (row.declined_until && new Date(row.declined_until).getTime() > now) return null;
+  // Reset candidates older than 30 days
+  const stale = row.updated_at && now - new Date(row.updated_at).getTime() > 30 * 24 * 60 * 60 * 1000;
+  const prevThreads: string[] = !stale && Array.isArray(row.thread_ids_json) ? row.thread_ids_json.map(String) : [];
+  const nextThreads = prevThreads.includes(tid) ? prevThreads : [...prevThreads, tid].slice(-10);
+  const nextCount = stale ? 1 : prevThreads.includes(tid) ? Number(row.signal_count || 1) : Number(row.signal_count || 0) + 1;
+
+  await sql`
+    UPDATE portal_copilot_learning_candidates
+    SET thread_ids_json = ${JSON.stringify(nextThreads)}::jsonb,
+        signal_count = ${nextCount},
+        status = 'candidate',
+        updated_at = NOW()
+    WHERE id = ${String(row.id)}::uuid
+  `;
+
+  if (nextCount >= 3 && nextThreads.length >= 2) {
+    return {
+      id: String(row.id),
+      pattern_key: sig.pattern_key,
+      category: sig.category,
+      content: sig.content,
+      reason: sig.reason,
+    };
+  }
+  return null;
+}
+
+export async function resolveLearningCandidate(
+  actor: PortalActor,
+  patternKey: string,
+  decision: "accept" | "decline"
+): Promise<{ ok: boolean; memory?: CopilotMemoryItem }> {
+  await ensurePortalCopilotSchema();
+  const sql = getSql();
+  const key = String(patternKey || "").trim().slice(0, 64);
+  if (!key) return { ok: false };
+  const rows = (await sql`
+    SELECT id, category, content, reason, signal_count
+    FROM portal_copilot_learning_candidates
+    WHERE school_id = ${actor.schoolId}::uuid
+      AND actor_role = ${actor.role}
+      AND actor_local_id = ${actor.localId}
+      AND pattern_key = ${key}
+    LIMIT 1
+  `) as Array<Record<string, any>>;
+
+  if (decision === "decline") {
+    const until = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
+    await sql`
+      UPDATE portal_copilot_learning_candidates
+      SET status = 'declined', declined_until = ${until}::timestamptz, updated_at = NOW()
+      WHERE school_id = ${actor.schoolId}::uuid
+        AND actor_role = ${actor.role}
+        AND actor_local_id = ${actor.localId}
+        AND pattern_key = ${key}
+    `;
+    return { ok: true };
+  }
+
+  const target = rows[0];
+  if (!target) return { ok: false };
+  const saved = await savePortalMemory(actor, {
+    category: String(target.category || "tone"),
+    content: String(target.content || ""),
+    source: "auto",
+  });
+  if (saved.ok && saved.memory) {
+    await sql`
+      UPDATE portal_copilot_memories
+      SET evidence_count = ${Number(target.signal_count || 3)},
+          reason = ${String(target.reason || "")},
+          review_after = NOW() + INTERVAL '90 days'
+      WHERE id = ${saved.memory.id}::uuid
+    `.catch(() => {});
+    await sql`
+      UPDATE portal_copilot_learning_candidates
+      SET status = 'accepted', updated_at = NOW()
+      WHERE id = ${String(target.id)}::uuid
+    `;
+    return { ok: true, memory: saved.memory };
+  }
+  return { ok: false };
+}
+
+export async function getPortalMemoryEnabled(actor: PortalActor): Promise<boolean> {
+  const s = await getPortalMemorySettings(actor);
+  return s.memory_enabled;
 }
 
 export async function setPortalMemoryEnabled(actor: PortalActor, enabled: boolean): Promise<boolean> {
-  await ensurePortalCopilotSchema();
-  const sql = getSql();
-  const val = Boolean(enabled);
-  await sql`
-    INSERT INTO portal_copilot_actor_prefs (school_id, actor_role, actor_local_id, memory_enabled, updated_at)
-    VALUES (${actor.schoolId}::uuid, ${actor.role}, ${actor.localId}, ${val}, NOW())
-    ON CONFLICT (school_id, actor_role, actor_local_id)
-    DO UPDATE SET memory_enabled = EXCLUDED.memory_enabled, updated_at = NOW()
-  `;
-  return val;
+  const s = await setPortalMemorySettings(actor, { memory_enabled: Boolean(enabled) });
+  return s.memory_enabled;
 }
 
 export async function listPortalMemories(
@@ -474,6 +736,12 @@ export async function deletePortalMemory(
         AND deleted_at IS NULL
       RETURNING id, category, content
     `) as Array<Record<string, any>>;
+    await sql`
+      DELETE FROM portal_copilot_learning_candidates
+      WHERE school_id = ${actor.schoolId}::uuid
+        AND actor_role = ${actor.role}
+        AND actor_local_id = ${actor.localId}
+    `.catch(() => {});
     return { ok: true, deleted_count: rows.length, deleted: [] };
   }
 
@@ -491,10 +759,18 @@ export async function deletePortalMemory(
       RETURNING id, category, content
     `) as Array<Record<string, any>>;
     if (!rows.length) return { ok: false, deleted_count: 0, deleted: [], error: "Memory not found." };
+    const delContent = String(rows[0].content || "");
+    await sql`
+      DELETE FROM portal_copilot_learning_candidates
+      WHERE school_id = ${actor.schoolId}::uuid
+        AND actor_role = ${actor.role}
+        AND actor_local_id = ${actor.localId}
+        AND LOWER(content) = LOWER(${delContent})
+    `.catch(() => {});
     return {
       ok: true,
       deleted_count: 1,
-      deleted: [{ id: String(rows[0].id), category: String(rows[0].category), content: String(rows[0].content) }],
+      deleted: [{ id: String(rows[0].id), category: String(rows[0].category), content: delContent }],
     };
   }
 
@@ -521,6 +797,13 @@ export async function deletePortalMemory(
           AND actor_role = ${actor.role}
           AND actor_local_id = ${actor.localId}
       `;
+      await sql`
+        DELETE FROM portal_copilot_learning_candidates
+        WHERE school_id = ${actor.schoolId}::uuid
+          AND actor_role = ${actor.role}
+          AND actor_local_id = ${actor.localId}
+          AND LOWER(content) = LOWER(${m.content})
+      `.catch(() => {});
       deleted.push({ id: m.id, category: m.category, content: m.content });
     }
     return { ok: true, deleted_count: deleted.length, deleted };
