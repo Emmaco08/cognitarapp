@@ -977,14 +977,14 @@ WRITE_ACTION_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "roles": ("admin",),
         "reversible": True,
         "cautionary": True,
-        "description": "Admin-only (/admins): create a co-administrator account with a temporary password and Undo. Params: {username: str, password?: str}.",
-        "params_doc": "{username: str, password?: str}",
+        "description": "Admin-only (/admins): create a co-administrator account with their personal full_name, temporary password, and Undo. Params: {username: str, full_name?: str, password?: str}.",
+        "params_doc": "{username: str, full_name?: str, password?: str}",
     },
     "delete_admin": {
         "roles": ("admin",),
         "reversible": False,
         "cautionary": True,
-        "description": "Admin-only (/admins): remove another administrator account (self-deletion and deleting the last remaining admin are strictly blocked). Params: {admin_id?: int, username?: str}.",
+        "description": "Admin-only (/admins): remove another administrator account (self-deletion, deleting the primary Super Admin, and deleting the last remaining admin are strictly blocked). Params: {admin_id?: int, username?: str}.",
         "params_doc": "{admin_id?: int, username?: str}",
     },
     "promote_students": {

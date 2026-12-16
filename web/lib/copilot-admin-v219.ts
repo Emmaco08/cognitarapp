@@ -535,9 +535,17 @@ export async function buildPortalAdminV219InputCard(
     return {
       action_type: "create_admin",
       title: "Create Co-Administrator Account",
-      subtitle: "Provision an additional School Administrator account.",
+      subtitle: "Provision an additional School Administrator account with their own personal name.",
       submit_label: "Create Co-Admin",
       fields: [
+        {
+          name: "full_name",
+          label: "Full Name",
+          type: "text",
+          required: true,
+          value: String(p.full_name || "").trim(),
+          placeholder: "e.g. Mrs. Ngozi Adeyemi",
+        },
         {
           name: "username",
           label: "Admin Username",
@@ -884,25 +892,39 @@ export async function validatePortalAdminV219StagedAction(
     const uname = String(p.username || "").trim();
     if (!uname) {
       const card = await buildPortalAdminV219InputCard(actor, actionType, p, classOptions);
-      if (card) throw new CopilotInputCardError("Enter a username for the new Co-Administrator.", card, ["username"]);
+      if (card) throw new CopilotInputCardError("Enter details for the new Co-Administrator.", card, ["username"]);
       throw new h.BadRequestError("Admin username is required.");
     }
     p.username = uname.slice(0, 60);
-    details.push(`New Co-Administrator: @${p.username}`);
+    const fname = String(p.full_name || "").trim().slice(0, 140);
+    p.full_name = fname || p.username;
+    details.push(`New Co-Administrator: ${p.full_name} (@${p.username})`);
     return { params: p, details };
   }
 
   if (actionType === "delete_admin") {
     await ensurePortalCeSchema();
     const sql = getSql();
-    const rows = (await sql`SELECT local_id, username FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid ORDER BY local_id ASC`) as Array<Record<string, any>>;
+    const [rows, schoolRows] = await Promise.all([
+      sql`SELECT local_id, username, full_name, is_superadmin FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid ORDER BY local_id ASC`,
+      sql`SELECT admin_username FROM schools WHERE id = ${actor.schoolId}::uuid LIMIT 1`,
+    ]);
     if (rows.length <= 1) {
       throw new h.BadRequestError("Cannot delete the last remaining School Administrator account.");
     }
     const qName = String(p.username || "").trim().toLowerCase();
     const qId = p.admin_id ? Number(p.admin_id) : 0;
-    const target = rows.find((r) => (qId && Number(r.local_id) === qId) || (qName && String(r.username || "").toLowerCase() === qName));
+    const target = (rows as Array<Record<string, any>>).find(
+      (r) => (qId && Number(r.local_id) === qId) || (qName && String(r.username || "").toLowerCase() === qName)
+    );
     if (!target) throw new h.BadRequestError("Target administrator account was not found.");
+    const primaryAdminUsername = String(schoolRows[0]?.admin_username || "").trim().toLowerCase();
+    const targetIsSuper =
+      Boolean(target.is_superadmin) ||
+      (Boolean(primaryAdminUsername) && String(target.username || "").trim().toLowerCase() === primaryAdminUsername);
+    if (targetIsSuper) {
+      throw new h.BadRequestError("The primary desktop Super Admin account cannot be removed.");
+    }
     if (
       Number(target.local_id) === Number(actor.localId) ||
       String(target.username || "").toLowerCase() === String(actor.username || "").toLowerCase()
@@ -911,7 +933,10 @@ export async function validatePortalAdminV219StagedAction(
     }
     p.admin_id = Number(target.local_id);
     p.username = String(target.username);
-    details.push(`Remove Co-Administrator: @${p.username}`);
+    const label = String(target.full_name || "").trim()
+      ? `${String(target.full_name).trim()} (@${p.username})`
+      : `@${p.username}`;
+    details.push(`Remove Co-Administrator: ${label}`);
     return { params: p, details };
   }
 
@@ -1671,18 +1696,37 @@ export async function runPortalAdminV219ReadTool(
   }
 
   if (toolName === "list_admins") {
-    const rows = (await sql`
-      SELECT local_id, username, updated_at FROM portal_admins
-      WHERE school_id = ${actor.schoolId}::uuid ORDER BY local_id ASC
-    `) as Array<Record<string, any>>;
+    const [rows, schoolRows, settingsRows] = await Promise.all([
+      sql`
+        SELECT local_id, username, full_name, is_superadmin, updated_at
+        FROM portal_admins
+        WHERE school_id = ${actor.schoolId}::uuid
+        ORDER BY is_superadmin DESC, local_id ASC
+      `,
+      sql`SELECT school_name, admin_username FROM schools WHERE id = ${actor.schoolId}::uuid LIMIT 1`,
+      sql`SELECT school_name FROM portal_school_settings WHERE school_id = ${actor.schoolId}::uuid LIMIT 1`,
+    ]);
+    const liveSchoolName =
+      String(settingsRows[0]?.school_name || "").trim() ||
+      String(schoolRows[0]?.school_name || "").trim() ||
+      "School";
+    const primaryAdminUsername = String(schoolRows[0]?.admin_username || "").trim().toLowerCase();
     return {
-      admins: rows.map((r) => ({
-        id: Number(r.local_id),
-        username: String(r.username || ""),
-        is_current_actor:
-          Number(r.local_id) === Number(actor.localId) ||
-          String(r.username || "").toLowerCase() === String(actor.username || "").toLowerCase(),
-      })),
+      admins: (rows as Array<Record<string, any>>).map((r) => {
+        const uname = String(r.username || "");
+        const isSuper =
+          Boolean(r.is_superadmin) ||
+          (Boolean(primaryAdminUsername) && uname.trim().toLowerCase() === primaryAdminUsername);
+        return {
+          id: Number(r.local_id),
+          username: uname,
+          full_name: isSuper ? liveSchoolName : String(r.full_name || "").trim() || uname,
+          is_super_admin: isSuper,
+          is_current_actor:
+            Number(r.local_id) === Number(actor.localId) ||
+            uname.toLowerCase() === String(actor.username || "").toLowerCase(),
+        };
+      }),
       count: rows.length,
     };
   }
@@ -3162,39 +3206,56 @@ export async function executePortalAdminV219WriteAction(
       if (Number(cnt[0]?.cnt || 0) <= 1) {
         return { ok: false, message: "Cannot remove the last remaining Administrator account." };
       }
-      await sql`DELETE FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${aid}`;
+      await sql`DELETE FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid AND local_id = ${aid} AND COALESCE(is_superadmin, FALSE) = FALSE`;
       return { ok: true, message: "Removed newly created Co-Administrator account.", refresh_hint: "settings" };
     }
     const uname = String(params.username || "").trim().slice(0, 60);
     if (!uname) throw new h.BadRequestError("Admin username is required.");
+    const fullName = String(params.full_name || "").trim().slice(0, 140) || uname;
     const ex = await sql`SELECT 1 FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${uname}) LIMIT 1`;
     if (ex.length) throw new h.BadRequestError(`Administrator '@${uname}' already exists.`);
     const rawPw = String(params.password || "").trim() || `Admin-${crypto.randomBytes(3).toString("hex").toUpperCase()}!`;
     const maxR = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid`;
     const nextId = Number(maxR[0]?.m || 100000) + 1;
     await sql`
-      INSERT INTO portal_admins (school_id, local_id, username, password_hash, updated_at)
-      VALUES (${actor.schoolId}::uuid, ${nextId}, ${uname}, ${hashWerkzeugPassword(rawPw)}, NOW())
+      INSERT INTO portal_admins (
+        school_id, local_id, username, full_name, password_hash, is_superadmin, created_online, updated_at
+      ) VALUES (
+        ${actor.schoolId}::uuid, ${nextId}, ${uname}, ${fullName}, ${hashWerkzeugPassword(rawPw)}, FALSE, TRUE, NOW()
+      )
     `;
-    await h.audit(`Created Co-Administrator '@${uname}'`);
+    await h.audit(`Created Co-Administrator '${fullName}' (@${uname})`);
     return {
       ok: true,
       admin_id: nextId,
       username: uname,
+      full_name: fullName,
       temporary_password: rawPw,
-      message: `Created Co-Administrator '@${uname}' (temporary password: ${rawPw}).`,
+      message: `Created Co-Administrator '${fullName}' (@${uname}) (temporary password: ${rawPw}).`,
       undo_payload: sign({ admin_id: nextId }),
       refresh_hint: "settings",
     };
   }
 
   if (actionType === "delete_admin") {
-    const rows = (await sql`SELECT local_id, username FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid`) as Array<Record<string, any>>;
+    const [rows, schoolRows] = await Promise.all([
+      sql`SELECT local_id, username, full_name, is_superadmin FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid`,
+      sql`SELECT admin_username FROM schools WHERE id = ${actor.schoolId}::uuid LIMIT 1`,
+    ]);
     if (rows.length <= 1) throw new h.BadRequestError("Cannot delete the last remaining School Administrator account.");
     const qId = params.admin_id ? Number(params.admin_id) : 0;
     const qName = String(params.username || "").trim().toLowerCase();
-    const target = rows.find((r) => (qId && Number(r.local_id) === qId) || (qName && String(r.username || "").toLowerCase() === qName));
+    const target = (rows as Array<Record<string, any>>).find(
+      (r) => (qId && Number(r.local_id) === qId) || (qName && String(r.username || "").toLowerCase() === qName)
+    );
     if (!target) throw new h.BadRequestError("Target administrator account was not found.");
+    const primaryAdminUsername = String(schoolRows[0]?.admin_username || "").trim().toLowerCase();
+    const targetIsSuper =
+      Boolean(target.is_superadmin) ||
+      (Boolean(primaryAdminUsername) && String(target.username || "").trim().toLowerCase() === primaryAdminUsername);
+    if (targetIsSuper) {
+      throw new h.BadRequestError("The primary desktop Super Admin account cannot be removed.");
+    }
     if (
       Number(target.local_id) === Number(actor.localId) ||
       String(target.username || "").toLowerCase() === String(actor.username || "").toLowerCase()

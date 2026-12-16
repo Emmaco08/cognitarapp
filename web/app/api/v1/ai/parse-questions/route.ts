@@ -148,7 +148,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Invalid JSON payload." }, { status: 400 });
     }
 
-    const text = String(body.text || "").slice(0, 32000);
+    let text = String(body.text || "").slice(0, 32000);
+    if (!text.trim() && typeof body.file_base64 === "string" && body.file_base64.trim()) {
+      const { extractTextFromBase64Document } = await import("@/lib/document-extract");
+      text = extractTextFromBase64Document(body.file_base64, String(body.file_name || "")).slice(0, 32000);
+    }
     const images = Array.isArray(body.images)
       ? body.images.filter((x): x is string => typeof x === "string" && x.startsWith("data:image/")).slice(0, 8)
       : [];
@@ -156,7 +160,7 @@ export async function POST(req: NextRequest) {
 
     if (!text.trim() && !images.length) {
       return NextResponse.json(
-        { ok: false, message: "Provide extracted document text or scanned page images." },
+        { ok: false, message: "Provide extracted document text, a DOCX/PDF file, or scanned page images." },
         { status: 400 }
       );
     }

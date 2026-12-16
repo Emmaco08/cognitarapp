@@ -1,0 +1,204 @@
+{%- from '_ct_shell.html' import ico, person_avatar, ct_boot_script, admin_shell_start, shell_end with context -%}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>My Profile - {{ school_branding.school_name }} | CogniTara</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/cognitara-favicon.ico') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-web.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-teacher-studio.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cognitara-admin-studio.css') }}">
+  {{ ct_boot_script() }}
+  <style>
+    .prof-wrap { max-width: 660px; }
+    .prof-field { display: grid; gap: 7px; margin-bottom: 18px; }
+    .prof-field label {
+      font-size: 13px;
+      font-weight: 620;
+      color: var(--tc-ink);
+    }
+    .prof-input-wrap { position: relative; display: flex; align-items: center; }
+    .prof-input-ico {
+      position: absolute;
+      left: 13px;
+      color: var(--tc-ink-3);
+      pointer-events: none;
+      display: inline-flex;
+    }
+    .prof-input {
+      width: 100%;
+      height: 42px;
+      padding: 0 42px 0 40px;
+      border-radius: 10px;
+      border: 1px solid var(--tc-line-2);
+      background: var(--tc-surface-2);
+      color: var(--tc-ink);
+      font-size: 14px;
+    }
+    .prof-input:focus {
+      outline: none;
+      border-color: var(--ct-accent);
+      background: var(--tc-surface);
+      box-shadow: 0 0 0 3px var(--ct-accent-soft);
+    }
+    .prof-hint { font-size: 12px; color: var(--tc-ink-3); }
+    .prof-eye {
+      position: absolute;
+      right: 8px;
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      border: 0;
+      background: transparent;
+      color: var(--tc-ink-3);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .prof-eye:hover { color: var(--tc-ink); background: var(--ct-hover); }
+  </style>
+</head>
+<body class="ct-app ad-studio">
+{{ admin_shell_start(active='profile', crumb='My Profile') }}
+
+  <header class="tc-head ct-animate-rise">
+    <div class="tc-head__txt">
+      <h1>My Profile</h1>
+      <p style="margin:4px 0 0;color:var(--tc-ink-2);font-size:14px">
+        {% if admin_user.is_superadmin %}
+          Manage the primary desktop Super Admin credentials and school display name.
+        {% else %}
+          Manage your personal administrator display name, login username, and password.
+        {% endif %}
+      </p>
+    </div>
+    <div class="tc-head__actions">
+      <a class="tc-btn tc-btn--secondary" href="/admin">{{ ico('i-arrow-left', 'ct-ico--sm') }}Back to Dashboard</a>
+    </div>
+  </header>
+
+  {% if success %}
+  <div class="ct-alert ct-alert--ok ct-animate-rise" style="margin-bottom:18px;max-width:660px">
+    {{ ico('i-check-circle') }}
+    <div class="ct-alert__body"><strong>Profile updated</strong><span>{{ success }}</span></div>
+  </div>
+  {% endif %}
+
+  {% if error %}
+  <div class="ct-alert ct-alert--bad ct-alert--shake" style="margin-bottom:18px;max-width:660px">
+    {{ ico('i-alert') }}
+    <div class="ct-alert__body"><strong>Could not save profile</strong><span>{{ error }}</span></div>
+  </div>
+  {% endif %}
+
+  <section class="tc-card prof-wrap" data-ct-reveal>
+    <div class="tc-card__head">
+      <div class="tc-card__title" style="display:flex;align-items:center;gap:14px">
+        {{ person_avatar(admin_user.photo, admin_user.full_name, 'md') }}
+        <div>
+          <h2 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            {{ admin_user.full_name }}
+            {% if admin_user.is_superadmin %}
+            <span class="tc-pill tc-pill--accent">{{ ico('i-shield', 'ct-ico--xs') }}Super Admin</span>
+            {% else %}
+            <span class="tc-pill">Administrator</span>
+            {% endif %}
+          </h2>
+          <p class="tc-mono">@{{ admin_user.username }} · ID #{{ admin_user.id }}</p>
+        </div>
+      </div>
+    </div>
+
+    <form method="POST" action="/admin/profile" enctype="multipart/form-data" style="padding:22px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="prof-field">
+        <label for="full_name">{% if admin_user.is_superadmin %}School Name{% else %}Full Name{% endif %}</label>
+        <div class="prof-input-wrap">
+          <span class="prof-input-ico">{{ ico('i-user', 'ct-ico--sm') }}</span>
+          <input
+            type="text"
+            name="full_name"
+            id="full_name"
+            class="prof-input"
+            value="{{ admin_user.school_name if admin_user.is_superadmin else admin_user.personal_full_name }}"
+            required
+            minlength="2"
+            maxlength="140"
+          >
+        </div>
+        <div class="prof-hint">
+          {% if admin_user.is_superadmin %}
+            As the primary desktop Super Admin, your display name is the school name across CogniTara.
+          {% else %}
+            Updates only your personal administrator name — never changes {{ school_branding.school_name }}.
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="prof-field">
+        <label for="username">Username</label>
+        <div class="prof-input-wrap">
+          <span class="prof-input-ico">{{ ico('i-user', 'ct-ico--sm') }}</span>
+          <input type="text" name="username" id="username" class="prof-input" value="{{ admin_user.username }}" required minlength="3" maxlength="80">
+        </div>
+      </div>
+
+      <div class="prof-field">
+        <label for="photo">Profile Photo <span style="font-weight:450;color:var(--tc-ink-3)">(optional)</span></label>
+        <input type="file" name="photo" id="photo" accept="image/png,image/jpeg,image/webp" class="prof-input" style="padding:8px 12px;height:auto">
+      </div>
+
+      <hr style="border:0;border-top:1px solid var(--tc-line);margin:22px 0 18px">
+      <h3 style="margin:0 0 14px;font-size:14px;font-weight:650;color:var(--tc-ink)">Change Password <span style="font-weight:450;color:var(--tc-ink-3)">(leave blank to keep current password)</span></h3>
+
+      <div class="prof-field">
+        <label for="current_password">Current Password</label>
+        <div class="prof-input-wrap">
+          <span class="prof-input-ico">{{ ico('i-lock', 'ct-ico--sm') }}</span>
+          <input type="password" name="current_password" id="current_password" class="prof-input" autocomplete="current-password" placeholder="Required only when setting a new password">
+          <button type="button" class="prof-eye" onclick="togglePass('current_password', this)" aria-label="Toggle visibility">{{ ico('i-eye', 'ct-ico--sm') }}</button>
+        </div>
+      </div>
+
+      <div class="prof-field">
+        <label for="new_password">New Password</label>
+        <div class="prof-input-wrap">
+          <span class="prof-input-ico">{{ ico('i-lock', 'ct-ico--sm') }}</span>
+          <input type="password" name="new_password" id="new_password" class="prof-input" autocomplete="new-password" minlength="6" placeholder="Minimum 6 characters">
+          <button type="button" class="prof-eye" onclick="togglePass('new_password', this)" aria-label="Toggle visibility">{{ ico('i-eye', 'ct-ico--sm') }}</button>
+        </div>
+      </div>
+
+      <div class="prof-field">
+        <label for="confirm_password">Confirm New Password</label>
+        <div class="prof-input-wrap">
+          <span class="prof-input-ico">{{ ico('i-check-circle', 'ct-ico--sm') }}</span>
+          <input type="password" name="confirm_password" id="confirm_password" class="prof-input" autocomplete="new-password" placeholder="Repeat new password">
+          <button type="button" class="prof-eye" onclick="togglePass('confirm_password', this)" aria-label="Toggle visibility">{{ ico('i-eye', 'ct-ico--sm') }}</button>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:20px">
+        <a href="/admin" class="tc-btn tc-btn--secondary">Cancel</a>
+        <button type="submit" class="tc-btn tc-btn--primary">{{ ico('i-check-circle', 'ct-ico--sm') }}Save Profile</button>
+      </div>
+    </form>
+  </section>
+
+  <script>
+    function togglePass(id, btn) {
+      var input = document.getElementById(id);
+      if (!input) return;
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.innerHTML = CT.icon(show ? "i-eye-off" : "i-eye", "ct-ico--sm");
+    }
+  </script>
+
+{{ shell_end(role='admin') }}
+</body>
+</html>

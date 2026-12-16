@@ -8,6 +8,8 @@
  * - Sanitizes relayed actor profiles with an explicit field allowlist.
  */
 
+import { extractTextFromBase64Document } from "./document-extract";
+
 export interface ValidatedAttachment {
   kind: "image" | "document" | "pdf";
   filename: string;
@@ -138,10 +140,23 @@ export function validateOnlineAttachments(raw: unknown, maxTotalBytes = 3_500_00
     }
     const obj = item as Record<string, unknown>;
     const rawKind = String(obj.kind || "document").trim().toLowerCase();
+    const filename = sanitizeFilename(obj.filename ?? obj.name);
     const kind: "image" | "document" | "pdf" =
-      rawKind === "image" || rawKind === "pdf" ? rawKind : "document";
-    const filename = sanitizeFilename(obj.filename);
-    const rawText = String(obj.extracted_text || "").trim();
+      rawKind === "image"
+        ? "image"
+        : rawKind === "pdf" || filename.toLowerCase().endsWith(".pdf")
+          ? "pdf"
+          : "document";
+    let rawText = String(obj.extracted_text ?? obj.text ?? "").trim();
+    const fileBase64 = typeof obj.file_base64 === "string" ? obj.file_base64.trim() : "";
+    if (!rawText && fileBase64) {
+      const approxB64Bytes = Math.floor((fileBase64.length * 3) / 4);
+      if (approxB64Bytes > maxTotalBytes || totalBytes + approxB64Bytes > maxTotalBytes) {
+        return { ok: false, error: "Attachment payload exceeds the maximum size limit." };
+      }
+      rawText = extractTextFromBase64Document(fileBase64, filename);
+      totalBytes += approxB64Bytes;
+    }
     const rawTextBytes = Buffer.byteLength(rawText, "utf8");
     if (rawTextBytes > maxTotalBytes || totalBytes + rawTextBytes > maxTotalBytes) {
       return { ok: false, error: "Attachment payload exceeds the maximum size limit." };

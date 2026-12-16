@@ -7,10 +7,17 @@ import {
   PortalRole,
   signPortalSession,
 } from "@/lib/portal-auth";
+import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
 import { verifyWerkzeugPassword } from "@/lib/werkzeug-password";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+
+function normalizeAvatarUrl(raw: unknown): string | null {
+  const s = String(raw || "").trim();
+  if (!s || s === "default.png" || s === "None" || s === "null") return null;
+  return s;
+}
 
 function checkSchoolSwitchGate(role: PortalRole, school: Record<string, any>): NextResponse | null {
   if (role === "admin") return null;
@@ -92,12 +99,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, message: "Enter both your username and password." }, { status: 400 });
     }
 
+    await ensurePortalAuthoringSchema();
     const sql = getSql();
     const schoolRows = await sql`
-      SELECT s.id, s.owner_user_id, s.school_code, s.school_name, s.status,
+      SELECT s.id, s.owner_user_id, s.school_code, s.school_name,
+             COALESCE(s.admin_username, '') AS admin_username,
+             s.status,
              s.online_portal_enabled, s.online_teachers_enabled, s.online_students_enabled,
-             s.online_portal_notice, s.online_synced_at
+             s.online_portal_notice, s.online_synced_at,
+             COALESCE(NULLIF(TRIM(ps.school_name), ''), s.school_name) AS live_school_name
       FROM schools s
+      LEFT JOIN portal_school_settings ps ON ps.school_id = s.id
       WHERE UPPER(s.school_code) = ${schoolCode}
       LIMIT 1
     `;
@@ -110,24 +122,53 @@ export async function POST(req: NextRequest) {
     }
 
     const schoolId = String(school.id);
+    const liveSchoolName = String(school.live_school_name || school.school_name || "CogniTara School");
+    const schoolAdminUsername = String(school.admin_username || "").trim();
+
+    const buildSchoolPayload = () => ({
+      school_code: String(school.school_code),
+      school_name: liveSchoolName,
+      online_portal_enabled: Boolean(school.online_portal_enabled),
+      online_students_enabled: Boolean(school.online_students_enabled),
+      online_teachers_enabled: Boolean(school.online_teachers_enabled),
+      online_portal_notice: String(school.online_portal_notice || ""),
+      portal_enabled: Boolean(school.online_portal_enabled),
+      allow_student_login: Boolean(school.online_students_enabled),
+      allow_teacher_login: Boolean(school.online_teachers_enabled),
+      school_notice: String(school.online_portal_notice || ""),
+    });
 
     // Role-less mobile sign-in: check credentials first across all school roles, then check school switches.
     if (isAutoRole) {
       // 1. Check offline portal admin or Cloud school owner
       const adminRows = await sql`
-        SELECT local_id, username, password_hash
+        SELECT local_id, username, full_name, is_superadmin, photo, password_hash
         FROM portal_admins
         WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
         LIMIT 1
       `;
-      let authedAdmin: { localId: number; username: string; fullName: string } | null = null;
+      let authedAdmin: {
+        localId: number;
+        username: string;
+        fullName: string;
+        isSuper: boolean;
+        photoUrl: string | null;
+      } | null = null;
       if (adminRows.length) {
         const ad = adminRows[0] as Record<string, any>;
         if (verifyWerkzeugPassword(password, String(ad.password_hash || ""))) {
+          const isSuper =
+            Boolean(ad.is_superadmin) ||
+            Boolean(schoolAdminUsername && String(ad.username || "").toLowerCase() === schoolAdminUsername.toLowerCase());
+          const fullName = isSuper
+            ? liveSchoolName
+            : String(ad.full_name || "").trim() || String(ad.username);
           authedAdmin = {
             localId: Number(ad.local_id),
             username: String(ad.username),
-            fullName: `${String(school.school_name)} Admin`,
+            fullName,
+            isSuper,
+            photoUrl: normalizeAvatarUrl(ad.photo),
           };
         }
       }
@@ -144,7 +185,9 @@ export async function POST(req: NextRequest) {
             authedAdmin = {
               localId: 0,
               username: String(ow.email),
-              fullName: String(ow.full_name || "School Administrator"),
+              fullName: liveSchoolName,
+              isSuper: true,
+              photoUrl: null,
             };
           }
         }
@@ -157,19 +200,8 @@ export async function POST(req: NextRequest) {
           localId: authedAdmin.localId,
           username: authedAdmin.username,
           fullName: authedAdmin.fullName,
+          isSuperAdmin: authedAdmin.isSuper,
         });
-        const schoolPayload = {
-          school_code: String(school.school_code),
-          school_name: String(school.school_name),
-          online_portal_enabled: Boolean(school.online_portal_enabled),
-          online_students_enabled: Boolean(school.online_students_enabled),
-          online_teachers_enabled: Boolean(school.online_teachers_enabled),
-          online_portal_notice: String(school.online_portal_notice || ""),
-          portal_enabled: Boolean(school.online_portal_enabled),
-          allow_student_login: Boolean(school.online_students_enabled),
-          allow_teacher_login: Boolean(school.online_teachers_enabled),
-          school_notice: String(school.online_portal_notice || ""),
-        };
         const res = NextResponse.json({
           ok: true,
           role: "admin",
@@ -181,10 +213,12 @@ export async function POST(req: NextRequest) {
             role: "admin",
             username: authedAdmin.username,
             full_name: authedAdmin.fullName,
+            is_super_admin: authedAdmin.isSuper,
+            photo_url: authedAdmin.photoUrl,
             school_code: String(school.school_code),
-            school_name: String(school.school_name),
+            school_name: liveSchoolName,
           },
-          school: schoolPayload,
+          school: buildSchoolPayload(),
         });
         attachPortalCookie(res, token, req);
         return res;
@@ -192,7 +226,7 @@ export async function POST(req: NextRequest) {
 
       // 2. Check teacher credentials
       const teacherRows = await sql`
-        SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json
+        SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json, photo
         FROM portal_teachers
         WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
         LIMIT 1
@@ -221,23 +255,14 @@ export async function POST(req: NextRequest) {
               role: "teacher",
               username: String(tc.username),
               full_name: String(tc.full_name || tc.username),
+              is_super_admin: false,
+              photo_url: normalizeAvatarUrl(tc.photo),
               primary_class: String(tc.primary_class || ""),
               assigned_classes: Array.isArray(tc.classes_json) ? tc.classes_json : [],
               school_code: String(school.school_code),
-              school_name: String(school.school_name),
+              school_name: liveSchoolName,
             },
-            school: {
-              school_code: String(school.school_code),
-              school_name: String(school.school_name),
-              online_portal_enabled: Boolean(school.online_portal_enabled),
-              online_students_enabled: Boolean(school.online_students_enabled),
-              online_teachers_enabled: Boolean(school.online_teachers_enabled),
-              online_portal_notice: String(school.online_portal_notice || ""),
-              portal_enabled: Boolean(school.online_portal_enabled),
-              allow_student_login: Boolean(school.online_students_enabled),
-              allow_teacher_login: Boolean(school.online_teachers_enabled),
-              school_notice: String(school.online_portal_notice || ""),
-            },
+            school: buildSchoolPayload(),
           });
           attachPortalCookie(res, token, req);
           return res;
@@ -246,7 +271,7 @@ export async function POST(req: NextRequest) {
 
       // 3. Check student credentials
       const studentRows = await sql`
-        SELECT local_id, username, password_hash, full_name, student_class, specialisation, status
+        SELECT local_id, username, password_hash, full_name, student_class, specialisation, status, photo
         FROM portal_students
         WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
         LIMIT 1
@@ -283,24 +308,15 @@ export async function POST(req: NextRequest) {
               role: "student",
               username: String(st.username),
               full_name: String(st.full_name || st.username),
+              is_super_admin: false,
+              photo_url: normalizeAvatarUrl(st.photo),
               class_name: String(st.student_class || ""),
               student_class: String(st.student_class || ""),
               specialisation: String(st.specialisation || ""),
               school_code: String(school.school_code),
-              school_name: String(school.school_name),
+              school_name: liveSchoolName,
             },
-            school: {
-              school_code: String(school.school_code),
-              school_name: String(school.school_name),
-              online_portal_enabled: Boolean(school.online_portal_enabled),
-              online_students_enabled: Boolean(school.online_students_enabled),
-              online_teachers_enabled: Boolean(school.online_teachers_enabled),
-              online_portal_notice: String(school.online_portal_notice || ""),
-              portal_enabled: Boolean(school.online_portal_enabled),
-              allow_student_login: Boolean(school.online_students_enabled),
-              allow_teacher_login: Boolean(school.online_teachers_enabled),
-              school_notice: String(school.online_portal_notice || ""),
-            },
+            school: buildSchoolPayload(),
           });
           attachPortalCookie(res, token, req);
           return res;
@@ -318,22 +334,11 @@ export async function POST(req: NextRequest) {
     const gateBlocked = checkSchoolSwitchGate(explicitRole, school);
     if (gateBlocked) return gateBlocked;
 
-    const legacySchoolPayload = {
-      school_code: String(school.school_code),
-      school_name: String(school.school_name),
-      online_portal_enabled: Boolean(school.online_portal_enabled),
-      online_students_enabled: Boolean(school.online_students_enabled),
-      online_teachers_enabled: Boolean(school.online_teachers_enabled),
-      online_portal_notice: String(school.online_portal_notice || ""),
-      portal_enabled: Boolean(school.online_portal_enabled),
-      allow_student_login: Boolean(school.online_students_enabled),
-      allow_teacher_login: Boolean(school.online_teachers_enabled),
-      school_notice: String(school.online_portal_notice || ""),
-    };
+    const legacySchoolPayload = buildSchoolPayload();
 
     if (explicitRole === "student") {
       const rows = await sql`
-        SELECT local_id, username, password_hash, full_name, student_class, specialisation, status
+        SELECT local_id, username, password_hash, full_name, student_class, specialisation, status, photo
         FROM portal_students
         WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
         LIMIT 1
@@ -373,11 +378,13 @@ export async function POST(req: NextRequest) {
           role: "student",
           username: String(st.username),
           full_name: String(st.full_name || st.username),
+          is_super_admin: false,
+          photo_url: normalizeAvatarUrl(st.photo),
           class_name: String(st.student_class || ""),
           student_class: String(st.student_class || ""),
           specialisation: String(st.specialisation || ""),
           school_code: String(school.school_code),
-          school_name: String(school.school_name),
+          school_name: liveSchoolName,
         },
         school: legacySchoolPayload,
       });
@@ -387,7 +394,7 @@ export async function POST(req: NextRequest) {
 
     if (explicitRole === "teacher") {
       const rows = await sql`
-        SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json
+        SELECT local_id, username, password_hash, full_name, primary_class, classes_json, specialisations_json, photo
         FROM portal_teachers
         WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
         LIMIT 1
@@ -418,10 +425,12 @@ export async function POST(req: NextRequest) {
           role: "teacher",
           username: String(tc.username),
           full_name: String(tc.full_name || tc.username),
+          is_super_admin: false,
+          photo_url: normalizeAvatarUrl(tc.photo),
           primary_class: String(tc.primary_class || ""),
           assigned_classes: Array.isArray(tc.classes_json) ? tc.classes_json : [],
           school_code: String(school.school_code),
-          school_name: String(school.school_name),
+          school_name: liveSchoolName,
         },
         school: legacySchoolPayload,
       });
@@ -431,19 +440,33 @@ export async function POST(req: NextRequest) {
 
     // Role === "admin": match offline exam.db admin username/password OR CogniTara Cloud school owner email/password
     const adminRows = await sql`
-      SELECT local_id, username, password_hash
+      SELECT local_id, username, full_name, is_superadmin, photo, password_hash
       FROM portal_admins
       WHERE school_id = ${schoolId}::uuid AND LOWER(username) = LOWER(${username})
       LIMIT 1
     `;
-    let authedAdmin: { localId: number; username: string; fullName: string } | null = null;
+    let authedAdmin: {
+      localId: number;
+      username: string;
+      fullName: string;
+      isSuper: boolean;
+      photoUrl: string | null;
+    } | null = null;
     if (adminRows.length) {
       const ad = adminRows[0] as Record<string, any>;
       if (verifyWerkzeugPassword(password, String(ad.password_hash || ""))) {
+        const isSuper =
+          Boolean(ad.is_superadmin) ||
+          Boolean(schoolAdminUsername && String(ad.username || "").toLowerCase() === schoolAdminUsername.toLowerCase());
+        const fullName = isSuper
+          ? liveSchoolName
+          : String(ad.full_name || "").trim() || String(ad.username);
         authedAdmin = {
           localId: Number(ad.local_id),
           username: String(ad.username),
-          fullName: `${String(school.school_name)} Admin`,
+          fullName,
+          isSuper,
+          photoUrl: normalizeAvatarUrl(ad.photo),
         };
       }
     }
@@ -461,7 +484,9 @@ export async function POST(req: NextRequest) {
           authedAdmin = {
             localId: 0,
             username: String(ow.email),
-            fullName: String(ow.full_name || "School Administrator"),
+            fullName: liveSchoolName,
+            isSuper: true,
+            photoUrl: null,
           };
         }
       }
@@ -481,6 +506,7 @@ export async function POST(req: NextRequest) {
       localId: authedAdmin.localId,
       username: authedAdmin.username,
       fullName: authedAdmin.fullName,
+      isSuperAdmin: authedAdmin.isSuper,
     });
     const res = NextResponse.json({
       ok: true,
@@ -493,8 +519,10 @@ export async function POST(req: NextRequest) {
         role: "admin",
         username: authedAdmin.username,
         full_name: authedAdmin.fullName,
+        is_super_admin: authedAdmin.isSuper,
+        photo_url: authedAdmin.photoUrl,
         school_code: String(school.school_code),
-        school_name: String(school.school_name),
+        school_name: liveSchoolName,
       },
       school: legacySchoolPayload,
     });

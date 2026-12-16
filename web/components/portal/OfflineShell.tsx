@@ -86,24 +86,54 @@ function OfflineShellBase({
   const [toasts, setToasts] = useState<OfflineToastItem[]>([]);
   const [teacherHasCeAccess, setTeacherHasCeAccess] = useState(false);
   const [teacherStudentRegMode, setTeacherStudentRegMode] = useState<string>("disabled");
+  const [meUser, setMeUser] = useState<{
+    full_name: string;
+    username: string;
+    is_super_admin: boolean;
+    photo_url: string | null;
+  } | null>(null);
+  const [liveSchoolName, setLiveSchoolName] = useState<string | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profFullName, setProfFullName] = useState("");
+  const [profUsername, setProfUsername] = useState("");
+  const [profCurrentPw, setProfCurrentPw] = useState("");
+  const [profNewPw, setProfNewPw] = useState("");
+  const [profSaving, setProfSaving] = useState(false);
   const palInputRef = useRef<HTMLInputElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (role !== "teacher") return;
-    let alive = true;
+  const fetchMeProfile = React.useCallback(() => {
     fetch("/api/v1/portal/auth/me", { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (!alive || !d?.ok) return;
-        setTeacherHasCeAccess(Boolean(d.teacher_has_ce_access));
-        setTeacherStudentRegMode(String(d.teacher_student_registration_mode || "disabled"));
+        if (!d?.ok) return;
+        if (d.user) {
+          setMeUser({
+            full_name: String(d.user.full_name || d.user.username || ""),
+            username: String(d.user.username || ""),
+            is_super_admin: Boolean(d.user.is_super_admin),
+            photo_url: d.user.photo_url ? String(d.user.photo_url) : null,
+          });
+        }
+        if (d.school?.school_name) {
+          setLiveSchoolName(String(d.school.school_name));
+        }
+        if (role === "teacher") {
+          setTeacherHasCeAccess(Boolean(d.teacher_has_ce_access));
+          setTeacherStudentRegMode(String(d.teacher_student_registration_mode || "disabled"));
+        }
       })
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
   }, [role]);
+
+  useEffect(() => {
+    fetchMeProfile();
+    const onProfileUpdated = () => fetchMeProfile();
+    window.addEventListener("ct:profile-updated", onProfileUpdated);
+    return () => {
+      window.removeEventListener("ct:profile-updated", onProfileUpdated);
+    };
+  }, [fetchMeProfile]);
 
   useEffect(() => {
     const keyMap: Record<string, string> =
@@ -146,11 +176,13 @@ function OfflineShellBase({
     }).catch(() => {});
   }, [role, active]);
 
-  const schoolName = school?.portal_school_name || school?.school_name || "CogniTara School";
+  const schoolName = liveSchoolName || school?.portal_school_name || school?.school_name || "CogniTara School";
   const schoolTerm = school?.current_term || "First Term";
   const schoolSession = school?.academic_session || "2026/2027";
   const schoolInitials = getInitials(schoolName, "CT");
-  const displayUser = username || (role === "admin" ? "Administrator" : "Teacher");
+  const displayUser = meUser?.full_name || username || (role === "admin" ? "Administrator" : "Teacher");
+  const roleBadgeLabel =
+    role === "admin" ? (meUser?.is_super_admin ? "Super Admin" : "Administrator") : "Teacher";
   const nameParts = String(displayUser || schoolName).trim().split(/\s+/).filter(Boolean);
   const honorificRe = /^(dr|mr|mrs|ms|miss|prof|rev|engr|chief|pastor|alhaji|alhaja|mallam|sir|lady)\.?$/i;
   const firstName =
@@ -158,6 +190,73 @@ function OfflineShellBase({
       ? `${nameParts[0]} ${nameParts[1]}`
       : nameParts[0] || schoolName;
   const copilot = useCopilot();
+
+  const openProfileModal = () => {
+    setUserMenuOpen(false);
+    setProfFullName(meUser?.full_name || displayUser || "");
+    setProfUsername(meUser?.username || "");
+    setProfCurrentPw("");
+    setProfNewPw("");
+    setProfileOpen(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = profFullName.trim();
+    const trimmedUser = profUsername.trim();
+    if (trimmedName.length < 2) {
+      showCtToast("Name must be at least 2 characters.", "bad");
+      return;
+    }
+    if (trimmedUser && trimmedUser.length < 3) {
+      showCtToast("Username must be at least 3 characters.", "bad");
+      return;
+    }
+    if (profNewPw && profNewPw.length < 6) {
+      showCtToast("New password must be at least 6 characters.", "bad");
+      return;
+    }
+    setProfSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        full_name: trimmedName,
+      };
+      if (trimmedUser) payload.username = trimmedUser;
+      if (profNewPw) {
+        payload.current_password = profCurrentPw;
+        payload.new_password = profNewPw;
+      }
+      const res = await fetch("/api/v1/portal/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        showCtToast(json.message || "Could not update profile.", "bad");
+        return;
+      }
+      if (json.user) {
+        setMeUser({
+          full_name: String(json.user.full_name || json.user.username || trimmedName),
+          username: String(json.user.username || trimmedUser),
+          is_super_admin: Boolean(json.user.is_super_admin),
+          photo_url: json.user.photo_url ? String(json.user.photo_url) : meUser?.photo_url || null,
+        });
+      }
+      if (json.school?.school_name) {
+        setLiveSchoolName(String(json.school.school_name));
+      }
+      setProfileOpen(false);
+      showCtToast(json.message || "Profile updated.", "ok");
+      window.dispatchEvent(new CustomEvent("ct:profile-updated", { detail: json }));
+    } catch {
+      showCtToast("Could not update profile.", "bad");
+    } finally {
+      setProfSaving(false);
+    }
+  };
 
   useEffect(() => {
     return copilot.registerShellMeta({
@@ -209,6 +308,7 @@ function OfflineShellBase({
         setPaletteOpen(false);
         setUserMenuOpen(false);
         setDrawerOpen(false);
+        setProfileOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -281,6 +381,7 @@ function OfflineShellBase({
       list.push(
         { label: "Class Analytics", hint: "Insights", icon: "i-chart", href: "/teacher/analytics" },
         { label: "Student Progression", hint: "Class Promotion", icon: "i-trend", href: "/teacher/progression" },
+        { label: "Edit My Profile", hint: "Name & Password", icon: "i-settings", run: () => openProfileModal() },
         { label: "Switch Light / Dark Theme", hint: "Appearance", icon: "i-moon", run: () => toggleCtTheme() }
       );
       return list;
@@ -305,9 +406,10 @@ function OfflineShellBase({
       { label: "Audit Logs", hint: "Security", icon: "i-book", href: "/admin/audit-logs" },
       { label: "Warning Logs", hint: "Integrity", icon: "i-alert", href: "/admin/warning-logs" },
       { label: "Licence & Cloud Backups", hint: "Cloud Account", icon: "i-key", href: "/admin/cloud" },
+      { label: "Edit My Profile", hint: "Name & Password", icon: "i-settings", run: () => openProfileModal() },
       { label: "Switch Light / Dark Theme", hint: "Appearance", icon: "i-moon", run: () => toggleCtTheme() },
     ];
-  }, [role, teacherHasCeAccess, teacherStudentRegMode]);
+  }, [role, teacherHasCeAccess, teacherStudentRegMode, meUser, displayUser]);
 
   const filteredCmds = useMemo(() => {
     const q = paletteQuery.trim().toLowerCase();
@@ -417,6 +519,147 @@ function OfflineShellBase({
               <span><kbd className="ct-kbd">Enter</kbd> Open</span>
               <span><kbd className="ct-kbd">Ctrl</kbd><kbd className="ct-kbd">K</kbd> Toggle</span>
             </div>
+          </div>
+        </div>
+      )}
+
+      {profileOpen && (
+        <div
+          className="ct-palette is-open"
+          style={{ display: "flex", zIndex: 90 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !profSaving) setProfileOpen(false);
+          }}
+        >
+          <div
+            className="ct-palette__box"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit Profile"
+            style={{ maxWidth: 460, width: "100%", padding: 0 }}
+          >
+            <div
+              style={{
+                padding: "16px 20px",
+                borderBottom: "1px solid var(--ct-line, rgba(148,163,184,0.2))",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div>
+                <strong style={{ display: "block", fontSize: 15 }}>Edit Profile</strong>
+                <span style={{ fontSize: 12, color: "var(--ct-ink-3)" }}>
+                  {roleBadgeLabel} · {schoolName}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="ct-iconbtn ct-iconbtn--ghost"
+                onClick={() => setProfileOpen(false)}
+                disabled={profSaving}
+                aria-label="Close profile dialog"
+              >
+                <CtIco name="i-x" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveProfile} style={{ padding: 20, display: "grid", gap: 14 }}>
+              <div className="af-field">
+                <label className="af-label">
+                  <span>
+                    {role === "admin" && meUser?.is_super_admin ? "School Name" : "Full Name"}
+                    <span className="af-req">*</span>
+                  </span>
+                </label>
+                <input
+                  className="af-input"
+                  value={profFullName}
+                  onChange={(e) => setProfFullName(e.target.value)}
+                  minLength={2}
+                  maxLength={140}
+                  required
+                  placeholder={
+                    role === "admin" && meUser?.is_super_admin
+                      ? "e.g. Greenfield International Academy"
+                      : "e.g. Mrs. Ngozi Adeyemi"
+                  }
+                />
+                <span style={{ fontSize: 11.5, color: "var(--ct-ink-3)", marginTop: 4, display: "block" }}>
+                  {role === "admin" && meUser?.is_super_admin
+                    ? "As the primary Super Admin, updating this name updates your School Name across the portal."
+                    : "Updates only your personal display name — the school name remains unchanged."}
+                </span>
+              </div>
+
+              {!(role === "admin" && meUser?.is_super_admin && !meUser?.username) && (
+                <div className="af-field">
+                  <label className="af-label">
+                    <span>Username</span>
+                  </label>
+                  <input
+                    className="af-input"
+                    value={profUsername}
+                    onChange={(e) => setProfUsername(e.target.value)}
+                    minLength={3}
+                    maxLength={80}
+                    placeholder="Login username"
+                  />
+                </div>
+              )}
+
+              <div
+                style={{
+                  borderTop: "1px solid var(--ct-line, rgba(148,163,184,0.18))",
+                  paddingTop: 12,
+                  display: "grid",
+                  gap: 12,
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ct-ink-2)" }}>
+                  Change Password (optional)
+                </span>
+                <div className="af-field">
+                  <label className="af-label">
+                    <span>Current Password</span>
+                  </label>
+                  <input
+                    type="password"
+                    className="af-input"
+                    value={profCurrentPw}
+                    onChange={(e) => setProfCurrentPw(e.target.value)}
+                    placeholder="Required only if setting a new password"
+                    autoComplete="current-password"
+                  />
+                </div>
+                <div className="af-field">
+                  <label className="af-label">
+                    <span>New Password</span>
+                  </label>
+                  <input
+                    type="password"
+                    className="af-input"
+                    value={profNewPw}
+                    onChange={(e) => setProfNewPw(e.target.value)}
+                    placeholder="Leave blank to keep current password"
+                    autoComplete="new-password"
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, paddingTop: 6 }}>
+                <button
+                  type="button"
+                  className="tc-btn tc-btn--secondary"
+                  onClick={() => setProfileOpen(false)}
+                  disabled={profSaving}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="tc-btn tc-btn--primary" disabled={profSaving}>
+                  {profSaving ? "Saving..." : "Save Profile"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -700,9 +943,17 @@ function OfflineShellBase({
                   aria-expanded={userMenuOpen}
                 >
                   <span className="ct-avatar ct-avatar--xs ct-avatar--person">
-                    <svg className="ct-avatar__glyph" viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="/static/icons/cognitara-icons.svg#i-person-avatar" />
-                    </svg>
+                    {meUser?.photo_url ? (
+                      <img
+                        src={meUser.photo_url}
+                        alt={displayUser}
+                        style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+                      />
+                    ) : (
+                      <svg className="ct-avatar__glyph" viewBox="0 0 24 24" aria-hidden="true">
+                        <use href="/static/icons/cognitara-icons.svg#i-person-avatar" />
+                      </svg>
+                    )}
                   </span>
                   <span className="ct-userpill__name">{displayUser}</span>
                   <CtIco name="i-chevron-down" />
@@ -710,8 +961,17 @@ function OfflineShellBase({
                 <div className="ct-menu" role="menu">
                   <div className="ct-menu__head">
                     <strong>{displayUser}</strong>
-                    <span>{subtitle || (role === "admin" ? `Administrator · ${schoolName}` : `Teacher · ${schoolName}`)}</span>
+                    <span>{subtitle || `${roleBadgeLabel} · ${schoolName}`}</span>
                   </div>
+                  <button
+                    type="button"
+                    className="ct-menu__item"
+                    role="menuitem"
+                    onClick={openProfileModal}
+                    style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer", textAlign: "left" }}
+                  >
+                    <CtIco name="i-settings" />Edit Profile
+                  </button>
                   {role === "admin" ? (
                     <>
                       <Link className="ct-menu__item" role="menuitem" href="/admin" onClick={() => setUserMenuOpen(false)}>

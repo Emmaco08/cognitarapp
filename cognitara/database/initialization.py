@@ -559,8 +559,76 @@ def init_license_tables(conn):
             "CREATE INDEX IF NOT EXISTS idx_admin_recovery_admin ON admin_recovery_codes(admin_id, used);"
         )
         conn.commit()
+        ensure_admin_identity_schema(conn)
     except Exception as e:
         logger.error(f"Error in init_license_tables: {e}")
+
+
+def ensure_admin_identity_schema(conn):
+    """
+    Idempotently adds individual admin identity columns (full_name, is_superadmin,
+    photo, updated_at) to SQLite `admin` and marks the single desktop-registered
+    primary Super Admin row (`is_superadmin = 1`) if none is marked yet.
+    """
+    try:
+        cur = conn.cursor()
+        exists = cur.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='admin'"
+        ).fetchone()
+        if not exists:
+            return
+
+        admin_cols = {c[1] for c in cur.execute("PRAGMA table_info(admin)").fetchall()}
+        if "full_name" not in admin_cols:
+            cur.execute("ALTER TABLE admin ADD COLUMN full_name TEXT NOT NULL DEFAULT '';")
+        if "is_superadmin" not in admin_cols:
+            cur.execute("ALTER TABLE admin ADD COLUMN is_superadmin INTEGER NOT NULL DEFAULT 0;")
+        if "photo" not in admin_cols:
+            cur.execute("ALTER TABLE admin ADD COLUMN photo TEXT DEFAULT '';")
+        if "updated_at" not in admin_cols:
+            cur.execute("ALTER TABLE admin ADD COLUMN updated_at DATETIME DEFAULT NULL;")
+            cur.execute("UPDATE admin SET updated_at = CURRENT_TIMESTAMP WHERE updated_at IS NULL;")
+
+        super_cnt = int(cur.execute("SELECT COUNT(*) FROM admin WHERE is_superadmin = 1").fetchone()[0] or 0)
+        total_cnt = int(cur.execute("SELECT COUNT(*) FROM admin").fetchone()[0] or 0)
+        if super_cnt == 0 and total_cnt > 0:
+            picked_id = None
+            has_rec = cur.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='admin_recovery_codes'"
+            ).fetchone()
+            if has_rec:
+                rec_row = cur.execute(
+                    """
+                    SELECT rc.admin_id
+                    FROM admin_recovery_codes rc
+                    JOIN admin a ON a.id = rc.admin_id
+                    ORDER BY rc.id ASC
+                    LIMIT 1
+                    """
+                ).fetchone()
+                if rec_row:
+                    picked_id = int(rec_row[0])
+
+            if picked_id is None:
+                sa_row = cur.execute(
+                    "SELECT id FROM admin WHERE LOWER(username) = 'superadmin' ORDER BY id ASC LIMIT 1"
+                ).fetchone()
+                if sa_row:
+                    picked_id = int(sa_row[0])
+
+            if picked_id is None:
+                first_row = cur.execute("SELECT id FROM admin ORDER BY id ASC LIMIT 1").fetchone()
+                if first_row:
+                    picked_id = int(first_row[0])
+
+            if picked_id is not None:
+                cur.execute(
+                    "UPDATE admin SET is_superadmin = 1, updated_at = COALESCE(updated_at, CURRENT_TIMESTAMP) WHERE id = ?",
+                    (picked_id,),
+                )
+        conn.commit()
+    except Exception as e:
+        logger.error(f"Error in ensure_admin_identity_schema: {e}")
 
 
 def _slug_subject_uid(name: str) -> str:

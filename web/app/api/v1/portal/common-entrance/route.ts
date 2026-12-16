@@ -192,7 +192,7 @@ export async function GET(req: NextRequest) {
           ? Number(ceExamRows[0].local_id)
           : 0;
 
-    const [sections, questions] = selectedExamId
+    const [sections, groups, questions] = selectedExamId
       ? await Promise.all([
           sql`
             SELECT local_id, exam_local_id, section_name, section_order, questions_to_show, randomize, active
@@ -201,18 +201,27 @@ export async function GET(req: NextRequest) {
             ORDER BY section_order ASC, local_id ASC
           `,
           sql`
+            SELECT local_id, exam_local_id, section_local_id, group_name, group_type, group_content, group_image_data, display_order
+            FROM portal_ce_question_groups
+            WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${selectedExamId}
+            ORDER BY display_order ASC, local_id ASC
+          `,
+          sql`
             SELECT q.local_id, q.exam_local_id, q.section_local_id, q.group_local_id,
                    q.question, q.option1, q.option2, q.option3, q.option4,
                    q.answer, q.explanation, q.image_data, q.mandatory, q.points, q.display_order,
                    COALESCE(q.difficulty, 'medium') AS difficulty,
-                   COALESCE(s.section_name, 'Section A') AS section_name
+                   COALESCE(s.section_name, 'Section A') AS section_name,
+                   COALESCE(g.group_name, '') AS group_name,
+                   COALESCE(g.group_content, '') AS passage_text
             FROM portal_ce_questions q
             LEFT JOIN portal_ce_sections s ON s.school_id = q.school_id AND s.local_id = q.section_local_id
+            LEFT JOIN portal_ce_question_groups g ON g.school_id = q.school_id AND g.local_id = q.group_local_id
             WHERE q.school_id = ${session.schoolId}::uuid AND q.exam_local_id = ${selectedExamId}
             ORDER BY COALESCE(q.section_local_id, 0) ASC, q.display_order ASC, q.local_id ASC
           `,
         ])
-      : [[], []];
+      : [[], [], []];
 
     const sc = (schoolRows[0] || {}) as Record<string, any>;
     const pset = (psetRows[0] || {}) as Record<string, any>;
@@ -257,6 +266,7 @@ export async function GET(req: NextRequest) {
       exams: ceExamRows,
       selected_exam_id: selectedExamId,
       sections,
+      groups,
       questions,
       candidates: ceStudentRows,
       attempts: ceAttemptRows,
@@ -561,6 +571,138 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, section_local_id: nextId, message: `Added section '${secName}'.` });
     }
 
+    if (action === "update_section") {
+      const secId = Number(body.section_local_id);
+      if (!secId) return NextResponse.json({ ok: false, message: "Invalid section ID." }, { status: 400 });
+      const sRows = await sql`
+        SELECT exam_local_id FROM portal_ce_sections
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${secId}
+        LIMIT 1
+      `;
+      if (!sRows.length) return NextResponse.json({ ok: false, message: "Section not found." }, { status: 404 });
+      const denied = await enforceCe("exam_manager", Number(sRows[0].exam_local_id));
+      if (denied) return denied;
+      const secName = body.section_name !== undefined ? String(body.section_name || "").trim().slice(0, 100) : null;
+      const qToShow = body.questions_to_show !== undefined ? Math.max(0, Math.floor(Number(body.questions_to_show || 0))) : null;
+      const randomize = body.randomize !== undefined ? Boolean(body.randomize) : null;
+      const active = body.active !== undefined ? Boolean(body.active) : null;
+      await sql`
+        UPDATE portal_ce_sections
+        SET section_name = COALESCE(NULLIF(${secName || ""}, ''), section_name),
+            questions_to_show = COALESCE(${qToShow}, questions_to_show),
+            randomize = COALESCE(${randomize}, randomize),
+            active = COALESCE(${active}, active),
+            created_online = TRUE,
+            updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${secId}
+      `;
+      return NextResponse.json({ ok: true, message: "Entrance section updated." });
+    }
+
+    if (action === "delete_section") {
+      const secId = Number(body.section_local_id);
+      if (!secId) return NextResponse.json({ ok: false, message: "Invalid section ID." }, { status: 400 });
+      const sRows = await sql`
+        SELECT exam_local_id FROM portal_ce_sections
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${secId}
+        LIMIT 1
+      `;
+      if (!sRows.length) return NextResponse.json({ ok: false, message: "Section not found." }, { status: 404 });
+      const denied = await enforceCe("exam_manager", Number(sRows[0].exam_local_id));
+      if (denied) return denied;
+      await sql`
+        UPDATE portal_ce_questions SET section_local_id = NULL, updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND section_local_id = ${secId}
+      `;
+      await sql`
+        DELETE FROM portal_ce_sections
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${secId}
+      `;
+      return NextResponse.json({ ok: true, message: "Entrance section removed." });
+    }
+
+    if (action === "add_group") {
+      const examId = Number(body.exam_local_id);
+      const groupName = String(body.group_name || "").trim().slice(0, 140);
+      const groupContent = String(body.group_content || "").trim();
+      const groupType = String(body.group_type || "comprehension").trim().slice(0, 40) || "comprehension";
+      const secId = body.section_local_id ? Number(body.section_local_id) : null;
+      if (!examId || !groupName) {
+        return NextResponse.json({ ok: false, message: "Select an entrance exam and enter a passage group title." }, { status: 400 });
+      }
+      const denied = await enforceCe("exam_manager", examId);
+      if (denied) return denied;
+      const maxRows = await sql`
+        SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id,
+               COALESCE(MAX(display_order), 0)::int AS max_ord
+        FROM portal_ce_question_groups
+        WHERE school_id = ${session.schoolId}::uuid
+      `;
+      const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
+      const nextOrd = Number(maxRows[0]?.max_ord || 0) + 1;
+      const imgData = sanitizePortalImageData(body.group_image_data);
+      await sql`
+        INSERT INTO portal_ce_question_groups (
+          school_id, local_id, exam_local_id, section_local_id, group_name, group_type,
+          group_content, group_image_data, display_order, created_online, updated_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${nextId}, ${examId}, ${secId}, ${groupName}, ${groupType},
+          ${groupContent}, ${imgData}, ${nextOrd}, TRUE, NOW()
+        )
+      `;
+      return NextResponse.json({ ok: true, group_local_id: nextId, message: `Added passage group '${groupName}'.` });
+    }
+
+    if (action === "update_group") {
+      const groupId = Number(body.group_local_id);
+      if (!groupId) return NextResponse.json({ ok: false, message: "Invalid group ID." }, { status: 400 });
+      const gRows = await sql`
+        SELECT exam_local_id FROM portal_ce_question_groups
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${groupId}
+        LIMIT 1
+      `;
+      if (!gRows.length) return NextResponse.json({ ok: false, message: "Passage group not found." }, { status: 404 });
+      const denied = await enforceCe("exam_manager", Number(gRows[0].exam_local_id));
+      if (denied) return denied;
+      const groupName = body.group_name !== undefined ? String(body.group_name || "").trim().slice(0, 140) : null;
+      const groupContent = body.group_content !== undefined ? String(body.group_content || "").trim() : null;
+      const groupType = body.group_type !== undefined ? String(body.group_type || "comprehension").trim().slice(0, 40) : null;
+      const secId = body.section_local_id !== undefined ? (body.section_local_id ? Number(body.section_local_id) : null) : undefined;
+      await sql`
+        UPDATE portal_ce_question_groups
+        SET group_name = COALESCE(NULLIF(${groupName || ""}, ''), group_name),
+            group_content = COALESCE(${groupContent}, group_content),
+            group_type = COALESCE(NULLIF(${groupType || ""}, ''), group_type),
+            section_local_id = CASE WHEN ${secId !== undefined} THEN ${secId ?? null} ELSE section_local_id END,
+            created_online = TRUE,
+            updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${groupId}
+      `;
+      return NextResponse.json({ ok: true, message: "Passage group updated." });
+    }
+
+    if (action === "delete_group") {
+      const groupId = Number(body.group_local_id);
+      if (!groupId) return NextResponse.json({ ok: false, message: "Invalid group ID." }, { status: 400 });
+      const gRows = await sql`
+        SELECT exam_local_id FROM portal_ce_question_groups
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${groupId}
+        LIMIT 1
+      `;
+      if (!gRows.length) return NextResponse.json({ ok: false, message: "Passage group not found." }, { status: 404 });
+      const denied = await enforceCe("exam_manager", Number(gRows[0].exam_local_id));
+      if (denied) return denied;
+      await sql`
+        UPDATE portal_ce_questions SET group_local_id = NULL, updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND group_local_id = ${groupId}
+      `;
+      await sql`
+        DELETE FROM portal_ce_question_groups
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${groupId}
+      `;
+      return NextResponse.json({ ok: true, message: "Passage group removed." });
+    }
+
     if (action === "add_questions") {
       const examId = Number(body.exam_local_id);
       if (!examId) return NextResponse.json({ ok: false, message: "Select a Common Entrance exam." }, { status: 400 });
@@ -575,6 +717,7 @@ export async function POST(req: NextRequest) {
         `;
         secId = sRows.length ? Number(sRows[0].local_id) : null;
       }
+      const defaultGroupId = body.group_local_id ? Number(body.group_local_id) : null;
       const rawItems = Array.isArray(body.questions) ? body.questions : [body];
       const valid = rawItems
         .map((it: any) => {
@@ -596,6 +739,7 @@ export async function POST(req: NextRequest) {
             explanation: String(it.explanation || "").trim(),
             image_data: sanitizePortalImageData(it.image_data),
             section_local_id: it.section_local_id ? Number(it.section_local_id) : secId,
+            group_local_id: it.group_local_id ? Number(it.group_local_id) : defaultGroupId,
             mandatory: Boolean(it.mandatory),
             points: Math.max(1, Math.min(20, Math.floor(Number(it.points || 1)))),
             difficulty,
@@ -618,11 +762,11 @@ export async function POST(req: NextRequest) {
         nextOrd += 1;
         await sql`
           INSERT INTO portal_ce_questions (
-            school_id, local_id, exam_local_id, section_local_id, question,
+            school_id, local_id, exam_local_id, section_local_id, group_local_id, question,
             option1, option2, option3, option4, answer, explanation, image_data,
             mandatory, points, difficulty, display_order, created_online, updated_at
           ) VALUES (
-            ${session.schoolId}::uuid, ${nextId}, ${examId}, ${item.section_local_id}, ${item.question},
+            ${session.schoolId}::uuid, ${nextId}, ${examId}, ${item.section_local_id}, ${item.group_local_id}, ${item.question},
             ${item.option1}, ${item.option2}, ${item.option3}, ${item.option4}, ${item.answer},
             ${item.explanation}, ${item.image_data}, ${item.mandatory}, ${item.points}, ${item.difficulty}, ${nextOrd}, TRUE, NOW()
           )
@@ -639,7 +783,7 @@ export async function POST(req: NextRequest) {
       const qId = Number(body.question_local_id);
       if (!qId) return NextResponse.json({ ok: false, message: "Invalid question ID." }, { status: 400 });
       const qRows = await sql`
-        SELECT exam_local_id, option1, option2, option3, option4
+        SELECT exam_local_id, option1, option2, option3, option4, section_local_id, group_local_id
         FROM portal_ce_questions
         WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
         LIMIT 1
@@ -655,6 +799,10 @@ export async function POST(req: NextRequest) {
       const ans = body.answer !== undefined ? resolveCanonicalAnswer(body.answer, o1, o2, o3, o4) : null;
       const diffRaw = body.difficulty !== undefined ? String(body.difficulty).trim().toLowerCase() : null;
       const difficulty = diffRaw && ["easy", "medium", "hard"].includes(diffRaw) ? diffRaw : null;
+      const nextSecId = body.section_local_id !== undefined ? (body.section_local_id ? Number(body.section_local_id) : null) : qRows[0].section_local_id;
+      const nextGroupId = body.group_local_id !== undefined ? (body.group_local_id ? Number(body.group_local_id) : null) : qRows[0].group_local_id;
+      const nextMandatory = body.mandatory !== undefined ? Boolean(body.mandatory) : null;
+      const nextImage = body.image_data !== undefined ? sanitizePortalImageData(body.image_data) : null;
       await sql`
         UPDATE portal_ce_questions
         SET question = COALESCE(NULLIF(${String(body.question || "").trim()}, ''), question),
@@ -665,6 +813,10 @@ export async function POST(req: NextRequest) {
             answer = COALESCE(${ans}, answer),
             explanation = COALESCE(${body.explanation !== undefined ? String(body.explanation).trim() : null}, explanation),
             difficulty = COALESCE(${difficulty}, difficulty),
+            section_local_id = ${nextSecId},
+            group_local_id = ${nextGroupId},
+            mandatory = COALESCE(${nextMandatory}, mandatory),
+            image_data = COALESCE(${nextImage}, image_data),
             created_online = TRUE,
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid AND local_id = ${qId}
@@ -789,6 +941,7 @@ export async function POST(req: NextRequest) {
 
       let count = 0;
       for (const r of targetRows as Record<string, any>[]) {
+        const wasAlreadyApproved = String(r.status || "").toLowerCase() === "approved";
         await sql`
           UPDATE portal_ce_attempts
           SET status = ${isApprove ? "approved" : "rejected"},
@@ -798,7 +951,7 @@ export async function POST(req: NextRequest) {
               updated_at = NOW()
           WHERE school_id = ${session.schoolId}::uuid AND id = ${r.id}::uuid
         `;
-        if (isApprove) {
+        if (isApprove && !wasAlreadyApproved) {
           const targetClass = String(body.target_class || r.target_class || "JSS 1").trim() || "JSS 1";
           let stuUname = slugUsername(r.username || r.full_name);
           const uCheck = await sql`
@@ -834,6 +987,72 @@ export async function POST(req: NextRequest) {
           ? `Approved and enrolled ${count} Common Entrance candidate(s).`
           : `Rejected ${count} Common Entrance candidate(s).`,
       });
+    }
+
+    if (
+      action === "pause_attempt" ||
+      action === "resume_attempt" ||
+      action === "add_time" ||
+      action === "reset_warnings" ||
+      action === "force_submit"
+    ) {
+      const attemptId = String(body.attempt_id || "").trim();
+      if (!attemptId) return NextResponse.json({ ok: false, message: "Select a candidate sitting." }, { status: 400 });
+      const aRows = await sql`
+        SELECT id, exam_local_id, remaining_time, is_paused, completed_at, warnings_count
+        FROM portal_ce_attempts
+        WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
+        LIMIT 1
+      `;
+      if (!aRows.length) return NextResponse.json({ ok: false, message: "Candidate sitting not found." }, { status: 404 });
+      const att = aRows[0] as Record<string, any>;
+      const denied = await enforceCe("exam_manager", Number(att.exam_local_id));
+      if (denied) return denied;
+
+      if (action === "pause_attempt") {
+        await sql`
+          UPDATE portal_ce_attempts
+          SET is_paused = TRUE, updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
+        `;
+        return NextResponse.json({ ok: true, message: "Candidate sitting paused." });
+      }
+      if (action === "resume_attempt") {
+        await sql`
+          UPDATE portal_ce_attempts
+          SET is_paused = FALSE, updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
+        `;
+        return NextResponse.json({ ok: true, message: "Candidate sitting resumed." });
+      }
+      if (action === "add_time") {
+        const extraMinutes = Math.max(1, Math.min(120, Math.floor(Number(body.minutes || 5))));
+        const extraSeconds = extraMinutes * 60;
+        await sql`
+          UPDATE portal_ce_attempts
+          SET remaining_time = COALESCE(remaining_time, 0) + ${extraSeconds}, updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
+        `;
+        return NextResponse.json({ ok: true, message: `Added ${extraMinutes} minute(s) to candidate sitting.` });
+      }
+      if (action === "reset_warnings") {
+        await sql`
+          UPDATE portal_ce_attempts
+          SET warnings_count = 0, updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
+        `;
+        return NextResponse.json({ ok: true, message: "Candidate warnings cleared." });
+      }
+      // force_submit
+      await sql`
+        UPDATE portal_ce_attempts
+        SET is_paused = FALSE,
+            completed_at = COALESCE(completed_at, NOW()),
+            status = COALESCE(NULLIF(status, ''), 'pending'),
+            updated_at = NOW()
+        WHERE school_id = ${session.schoolId}::uuid AND id = ${attemptId}::uuid
+      `;
+      return NextResponse.json({ ok: true, message: "Candidate sitting submitted." });
     }
 
     if (action === "update_settings") {

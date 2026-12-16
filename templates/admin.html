@@ -123,7 +123,7 @@
         <div class="tc-head__txt">
           <h1>{{ school_branding.school_name }}</h1>
           <div class="tc-head__tags">
-            <span class="tc-pill" id="greetHello">Signed in as {{ username }}</span>
+            <span class="tc-pill" id="greetHello">Welcome back, {{ admin_display_name or session.get('full_name') or username }}</span>
             <span class="tc-pill">{{ ico('i-calendar', 'ct-ico--xs') }}{{ school_branding.current_term }} · {{ school_branding.academic_session }}</span>
             <span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>Local Server Online</span>
           </div>
