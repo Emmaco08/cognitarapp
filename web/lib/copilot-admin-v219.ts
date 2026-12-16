@@ -10,6 +10,7 @@
 import crypto from "node:crypto";
 import { getSql } from "./db";
 import { hashWerkzeugPassword } from "./werkzeug-password";
+import { createProtectedHandover, generateSecureTemporaryPassword } from "./copilot-v12";
 import { resolveStoredAnswerLetter } from "./ai-question-copilot";
 import {
   ensurePortalCeSchema,
@@ -555,12 +556,13 @@ export async function buildPortalAdminV219InputCard(
           placeholder: "e.g. vp_academics",
         },
         {
-          name: "password",
-          label: "Initial Password (optional)",
-          type: "text",
+          name: "password_policy",
+          label: "Initial Password",
+          type: "select",
           required: false,
-          value: String(p.password || "").trim(),
-          placeholder: "Auto-generated if left blank",
+          value: String(p.password_policy || "auto").trim() === "custom" ? "custom" : "auto",
+          options: ["auto", "custom"],
+          placeholder: "Generate automatically (recommended)",
         },
       ],
     };
@@ -2931,7 +2933,9 @@ export async function executePortalAdminV219WriteAction(
     let uname = slugUsername("ce", String(params.username || fullName));
     const exU = await sql`SELECT 1 FROM portal_ce_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${uname}) LIMIT 1`;
     if (exU.length) uname = `${uname}_${crypto.randomBytes(2).toString("hex")}`;
-    const rawPw = String(params.password || "").trim() || `CE-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const policy: "auto" | "custom" =
+      String(params.password_policy || "").trim().toLowerCase() === "custom" ? "custom" : "auto";
+    const rawPw = generateSecureTemporaryPassword();
     const maxR = await sql`SELECT GREATEST(200000, COALESCE(MAX(local_id), 200000))::int AS m FROM portal_ce_students WHERE school_id = ${actor.schoolId}::uuid`;
     const candId = Number(maxR[0]?.m || 200000) + 1;
     await sql`
@@ -2942,13 +2946,34 @@ export async function executePortalAdminV219WriteAction(
         ${hashWerkzeugPassword(rawPw)}, ${String(params.phone || "").trim()}, TRUE, NOW()
       )
     `;
+    const handover = await createProtectedHandover({
+      actor,
+      operationId: `create_ce_candidate:${candId}`,
+      accountKind: "ce_candidate",
+      accountLocalId: candId,
+      username: uname,
+      fullName,
+      className: "Common Entrance",
+      policy,
+      plaintextPassword: policy === "auto" ? rawPw : undefined,
+    });
     await h.audit(`Registered Common Entrance candidate '${fullName}' (@${uname})`);
     return {
       ok: true,
+      status: "succeeded",
       candidate_id: candId,
       username: uname,
-      temporary_password: rawPw,
-      message: `Registered candidate '${fullName}' (username: @${uname}, temporary password: ${rawPw}).`,
+      full_name: fullName,
+      handover_id: handover.handover_id,
+      handover_policy: handover.policy,
+      handover_expires_at: handover.expires_at,
+      handover_subject: {
+        account_kind: "ce_candidate" as const,
+        username: uname,
+        full_name: fullName,
+        class_name: "Common Entrance",
+      },
+      message: `Registered candidate '${fullName}' (@${uname}). Open Sign-in details to share credentials privately.`,
       undo_payload: sign(regCid != null ? { ce_exam_id: regCid, candidate_id: candId } : { candidate_id: candId }),
       refresh_hint: "common_entrance",
     };
@@ -3039,7 +3064,7 @@ export async function executePortalAdminV219WriteAction(
             school_id, local_id, username, password_hash, full_name, email, student_class, specialisation, status, photo, created_online, updated_at
           ) VALUES (
             ${actor.schoolId}::uuid, ${nextSid}, ${stuUname},
-            ${String(r.password_hash || hashWerkzeugPassword("Student123!"))},
+            ${String(r.password_hash || hashWerkzeugPassword(generateSecureTemporaryPassword()))},
             ${String(r.full_name || stuUname)}, ${String(r.email || "")},
             ${targetClass}, 'General', 'approved', ${String(r.photo || "default.png")}, TRUE, NOW()
           )
@@ -3231,7 +3256,9 @@ export async function executePortalAdminV219WriteAction(
     const fullName = String(params.full_name || "").trim().slice(0, 140) || uname;
     const ex = await sql`SELECT 1 FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${uname}) LIMIT 1`;
     if (ex.length) throw new h.BadRequestError(`Administrator '@${uname}' already exists.`);
-    const rawPw = String(params.password || "").trim() || `Admin-${crypto.randomBytes(3).toString("hex").toUpperCase()}!`;
+    const policy: "auto" | "custom" =
+      String(params.password_policy || "").trim().toLowerCase() === "custom" ? "custom" : "auto";
+    const rawPw = generateSecureTemporaryPassword();
     const maxR = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_admins WHERE school_id = ${actor.schoolId}::uuid`;
     const nextId = Number(maxR[0]?.m || 100000) + 1;
     await sql`
@@ -3241,14 +3268,34 @@ export async function executePortalAdminV219WriteAction(
         ${actor.schoolId}::uuid, ${nextId}, ${uname}, ${fullName}, ${hashWerkzeugPassword(rawPw)}, FALSE, TRUE, NOW()
       )
     `;
+    const handover = await createProtectedHandover({
+      actor,
+      operationId: `create_admin:${nextId}`,
+      accountKind: "admin",
+      accountLocalId: nextId,
+      username: uname,
+      fullName,
+      className: "Co-Administrator",
+      policy,
+      plaintextPassword: policy === "auto" ? rawPw : undefined,
+    });
     await h.audit(`Created Co-Administrator '${fullName}' (@${uname})`);
     return {
       ok: true,
+      status: "succeeded",
       admin_id: nextId,
       username: uname,
       full_name: fullName,
-      temporary_password: rawPw,
-      message: `Created Co-Administrator '${fullName}' (@${uname}) (temporary password: ${rawPw}).`,
+      handover_id: handover.handover_id,
+      handover_policy: handover.policy,
+      handover_expires_at: handover.expires_at,
+      handover_subject: {
+        account_kind: "admin" as const,
+        username: uname,
+        full_name: fullName,
+        class_name: "Co-Administrator",
+      },
+      message: `Created Co-Administrator '${fullName}' (@${uname}). Open Sign-in details to share credentials privately.`,
       undo_payload: sign({ admin_id: nextId }),
       refresh_hint: "settings",
     };
@@ -3305,17 +3352,30 @@ export async function executePortalAdminV219WriteAction(
     const maxR = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id < 900000`;
     let nextSid = Number(maxR[0]?.m || 100000);
     const created: Array<Record<string, unknown>> = [];
+    const failed: Array<Record<string, unknown>> = [];
     const createdIds: number[] = [];
+    const batch = rawArr.slice(0, 50);
 
-    for (const item of rawArr.slice(0, 50)) {
+    for (let idx = 0; idx < batch.length; idx++) {
+      const item = batch[idx];
       const fn = String(item.full_name || "").trim().slice(0, 120);
-      if (!fn) continue;
-      let uname = slugUsername("", String(item.username || fn));
+      if (!fn) {
+        failed.push({ index: idx + 1, reason: "Missing full name." });
+        continue;
+      }
+      const requestedUname = String(item.username || "").trim().toLowerCase();
+      let uname = slugUsername("", requestedUname || fn);
       const exU = await sql`SELECT 1 FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = LOWER(${uname}) LIMIT 1`;
-      if (exU.length) uname = `${uname}_${crypto.randomBytes(2).toString("hex")}`;
+      if (exU.length) {
+        if (requestedUname) {
+          failed.push({ index: idx + 1, full_name: fn, username: uname, reason: "Username already taken." });
+          continue;
+        }
+        uname = `${uname}_${crypto.randomBytes(2).toString("hex")}`;
+      }
       const cls = String(item.class_name || item.class || defCls).trim() || "JSS 1";
       const spec = String(item.specialisation || defSpec).trim() || "General";
-      const pw = String(item.password || "").trim() || `Stu-${crypto.randomBytes(2).toString("hex").toUpperCase()}!`;
+      const pw = generateSecureTemporaryPassword();
       nextSid += 1;
       await sql`
         INSERT INTO portal_students (
@@ -3324,16 +3384,41 @@ export async function executePortalAdminV219WriteAction(
           ${actor.schoolId}::uuid, ${nextSid}, ${uname}, ${hashWerkzeugPassword(pw)}, ${fn}, ${cls}, ${spec}, 'approved', TRUE, NOW()
         )
       `;
+      const handover = await createProtectedHandover({
+        actor,
+        operationId: `bulk_register_students:${nextSid}`,
+        accountKind: "student",
+        accountLocalId: nextSid,
+        username: uname,
+        fullName: fn,
+        className: cls,
+        policy: "auto",
+        plaintextPassword: pw,
+      });
       createdIds.push(nextSid);
-      created.push({ id: nextSid, full_name: fn, username: uname, class: cls, temporary_password: pw });
+      created.push({
+        id: nextSid,
+        full_name: fn,
+        username: uname,
+        class: cls,
+        handover_id: handover.handover_id,
+      });
     }
-    await h.audit(`Bulk-registered ${created.length} student(s)`);
+    await h.audit(`Bulk-registered ${created.length} student(s)${failed.length ? ` (${failed.length} failed)` : ""}`);
+    const status = created.length > 0 && failed.length > 0 ? "partial" : created.length > 0 ? "succeeded" : "failed";
     return {
-      ok: true,
+      ok: created.length > 0,
+      status,
+      requested_count: batch.length,
       created_count: created.length,
+      created,
+      failed,
       students: created,
-      message: `Enrolled ${created.length} student(s).`,
-      undo_payload: sign({ student_ids: createdIds }),
+      message:
+        failed.length > 0
+          ? `Registered ${created.length} of ${batch.length} student(s). ${failed.length} record(s) need attention.`
+          : `Registered ${created.length} student(s). Open Sign-in details on any student to share credentials privately.`,
+      undo_payload: createdIds.length ? sign({ student_ids: createdIds }) : undefined,
       refresh_hint: "students",
     };
   }

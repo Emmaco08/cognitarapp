@@ -860,9 +860,17 @@ export async function* runPortalAgentCopilot(params: {
   } | null;
   threadId?: string | null;
   workingState?: Record<string, unknown> | null;
+  privacy?: "standard" | "private";
+  memorySettings?: {
+    memory_enabled?: boolean;
+    allow_recall?: boolean;
+    allow_learning?: boolean;
+    allow_recent_context?: boolean;
+  } | null;
   testOverrides?: PortalAgentTestOverrides;
 }): AsyncGenerator<AgentStreamEvent> {
   const ov = params.testOverrides || {};
+  const isPrivateMode = params.privacy === "private";
   const buildProfileFn = ov.buildActorProfile || buildPortalActorProfile;
   const runReadFn = ov.runReadTool || runPortalReadTool;
   const validateStageFn = ov.validateStagedAction || validatePortalStagedAction;
@@ -897,16 +905,23 @@ export async function* runPortalAgentCopilot(params: {
 
   // Tier 1 Permanent User Memory, School Style Playbooks & Tier 2 Working Chat State
   const memMod = await import("./copilot-memory");
-  let memoryEnabled = true;
+  let memoryEnabled = !isPrivateMode;
+  let allowRecentContext = !isPrivateMode;
   let permanentMemories: Array<{ id?: string; category: string; content: string; active?: boolean }> = [];
   let schoolPlaybooks: Array<{ id?: string; category: string; content: string; active?: boolean }> = [];
   if (!ov.runStep) {
-    try {
-      memoryEnabled = await memMod.getPortalMemoryEnabled(params.actor);
-      permanentMemories = memoryEnabled ? await memMod.listPortalMemories(params.actor, true) : [];
-    } catch {
-      memoryEnabled = true;
-      permanentMemories = [];
+    if (!isPrivateMode) {
+      try {
+        const settings = params.memorySettings || (await memMod.getPortalMemorySettings(params.actor));
+        const recallOn = settings.allow_recall !== undefined ? Boolean(settings.allow_recall) : Boolean(settings.memory_enabled ?? true);
+        memoryEnabled = Boolean(settings.memory_enabled ?? recallOn) && recallOn;
+        allowRecentContext = settings.allow_recent_context !== undefined ? Boolean(settings.allow_recent_context) : true;
+        permanentMemories = memoryEnabled ? await memMod.listPortalMemories(params.actor, true) : [];
+      } catch {
+        memoryEnabled = true;
+        allowRecentContext = true;
+        permanentMemories = [];
+      }
     }
     try {
       schoolPlaybooks = await memMod.listPortalSchoolPlaybooks(params.actor.schoolId, true);
@@ -915,8 +930,8 @@ export async function* runPortalAgentCopilot(params: {
     }
   }
 
-  const wsLive: Record<string, unknown> = { ...(params.workingState || {}) };
-  if (!Object.keys(wsLive).length && params.threadId && !ov.runStep) {
+  const wsLive: Record<string, unknown> = isPrivateMode ? {} : { ...(params.workingState || {}) };
+  if (!isPrivateMode && allowRecentContext && !Object.keys(wsLive).length && params.threadId && !ov.runStep) {
     try {
       Object.assign(wsLive, await memMod.getPortalThreadWorkingState(params.actor, params.threadId));
     } catch {
@@ -947,9 +962,11 @@ export async function* runPortalAgentCopilot(params: {
     }
     if (!Object.keys(cleanP).length) return;
     Object.assign(wsLive, cleanP);
-    Object.assign(wsPatchAccum, cleanP);
-    if (params.threadId && !ov.runStep) {
-      await memMod.mergePortalThreadWorkingState(params.actor, params.threadId, cleanP).catch(() => {});
+    if (!isPrivateMode) {
+      Object.assign(wsPatchAccum, cleanP);
+      if (params.threadId && !ov.runStep) {
+        await memMod.mergePortalThreadWorkingState(params.actor, params.threadId, cleanP).catch(() => {});
+      }
     }
   };
 
@@ -2055,7 +2072,12 @@ export async function* runPortalAgentCopilot(params: {
               call_id: cid,
               tool: tname,
               args: targs,
-              result: { saved: false, reason: "Permanent memory is currently paused by the user in Memory Manager." },
+              result: {
+                saved: false,
+                reason: isPrivateMode
+                  ? "Personal memory is turned off in Private chat."
+                  : "Permanent memory is currently paused by the user in Memory Manager.",
+              },
             });
             madeFreshProgress = true;
             continue;

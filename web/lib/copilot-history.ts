@@ -230,6 +230,149 @@ export async function listPortalThreads(
   }));
 }
 
+export interface ThreadCursorPage {
+  items: Array<{
+    id: string;
+    title: string;
+    pinned: boolean;
+    message_count: number;
+    preview: string;
+    created_at: string;
+    updated_at: string;
+  }>;
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export function encodeThreadCursor(payload: { p: boolean; u: string; i: string; q: string }): string {
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+}
+
+export function decodeThreadCursor(
+  raw: string | null | undefined,
+  expectedQuery: string
+): { p: boolean; u: string; i: string } | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(String(raw), "base64url").toString("utf8"));
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.p !== "boolean" ||
+      typeof parsed.u !== "string" ||
+      !UUID_RE.test(String(parsed.i || "")) ||
+      String(parsed.q || "") !== expectedQuery
+    ) {
+      return null;
+    }
+    return { p: parsed.p, u: parsed.u, i: String(parsed.i) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keyset-paginated thread listing ordered by (pinned DESC, updated_at DESC, id DESC).
+ * Fetches limit + 1 to detect next_cursor cleanly with zero duplicate/skipped rows across edits.
+ */
+export async function listPortalThreadsCursorPage(
+  actor: PortalActor,
+  opts: { query?: string; limit?: number; cursor?: string | null } = {}
+): Promise<ThreadCursorPage> {
+  await ensurePortalCopilotSchema();
+  const sql = getSql();
+  const lim = Math.max(1, Math.min(50, Number(opts.limit) || 20));
+  const q = String(opts.query || "").trim().toLowerCase().slice(0, 80);
+  const cur = decodeThreadCursor(opts.cursor, q);
+  const fetchLimit = lim + 1;
+
+  const rows = (cur
+    ? q
+      ? await sql`
+          SELECT t.id, t.title, t.pinned, t.created_at, t.updated_at,
+                 (SELECT COUNT(*)::int FROM portal_copilot_messages m WHERE m.thread_id = t.id) AS message_count,
+                 (SELECT m.prompt FROM portal_copilot_messages m WHERE m.thread_id = t.id ORDER BY m.turn_index DESC LIMIT 1) AS preview
+          FROM portal_copilot_threads t
+          WHERE t.school_id = ${actor.schoolId}::uuid
+            AND t.actor_role = ${actor.role}
+            AND t.actor_local_id = ${actor.localId}
+            AND (
+              LOWER(t.title) LIKE ${`%${q}%`}
+              OR EXISTS (
+                SELECT 1 FROM portal_copilot_messages m2
+                WHERE m2.thread_id = t.id
+                  AND (LOWER(m2.prompt) LIKE ${`%${q}%`} OR LOWER(m2.reply_markdown) LIKE ${`%${q}%`})
+              )
+            )
+            AND (t.pinned, t.updated_at, t.id) < (${cur.p}, ${cur.u}::timestamptz, ${cur.i}::uuid)
+          ORDER BY t.pinned DESC, t.updated_at DESC, t.id DESC
+          LIMIT ${fetchLimit}
+        `
+      : await sql`
+          SELECT t.id, t.title, t.pinned, t.created_at, t.updated_at,
+                 (SELECT COUNT(*)::int FROM portal_copilot_messages m WHERE m.thread_id = t.id) AS message_count,
+                 (SELECT m.prompt FROM portal_copilot_messages m WHERE m.thread_id = t.id ORDER BY m.turn_index DESC LIMIT 1) AS preview
+          FROM portal_copilot_threads t
+          WHERE t.school_id = ${actor.schoolId}::uuid
+            AND t.actor_role = ${actor.role}
+            AND t.actor_local_id = ${actor.localId}
+            AND (t.pinned, t.updated_at, t.id) < (${cur.p}, ${cur.u}::timestamptz, ${cur.i}::uuid)
+          ORDER BY t.pinned DESC, t.updated_at DESC, t.id DESC
+          LIMIT ${fetchLimit}
+        `
+    : q
+      ? await sql`
+          SELECT t.id, t.title, t.pinned, t.created_at, t.updated_at,
+                 (SELECT COUNT(*)::int FROM portal_copilot_messages m WHERE m.thread_id = t.id) AS message_count,
+                 (SELECT m.prompt FROM portal_copilot_messages m WHERE m.thread_id = t.id ORDER BY m.turn_index DESC LIMIT 1) AS preview
+          FROM portal_copilot_threads t
+          WHERE t.school_id = ${actor.schoolId}::uuid
+            AND t.actor_role = ${actor.role}
+            AND t.actor_local_id = ${actor.localId}
+            AND (
+              LOWER(t.title) LIKE ${`%${q}%`}
+              OR EXISTS (
+                SELECT 1 FROM portal_copilot_messages m2
+                WHERE m2.thread_id = t.id
+                  AND (LOWER(m2.prompt) LIKE ${`%${q}%`} OR LOWER(m2.reply_markdown) LIKE ${`%${q}%`})
+              )
+            )
+          ORDER BY t.pinned DESC, t.updated_at DESC, t.id DESC
+          LIMIT ${fetchLimit}
+        `
+      : await sql`
+          SELECT t.id, t.title, t.pinned, t.created_at, t.updated_at,
+                 (SELECT COUNT(*)::int FROM portal_copilot_messages m WHERE m.thread_id = t.id) AS message_count,
+                 (SELECT m.prompt FROM portal_copilot_messages m WHERE m.thread_id = t.id ORDER BY m.turn_index DESC LIMIT 1) AS preview
+          FROM portal_copilot_threads t
+          WHERE t.school_id = ${actor.schoolId}::uuid
+            AND t.actor_role = ${actor.role}
+            AND t.actor_local_id = ${actor.localId}
+          ORDER BY t.pinned DESC, t.updated_at DESC, t.id DESC
+          LIMIT ${fetchLimit}
+        `) as Array<Record<string, any>>;
+
+  const hasMore = rows.length > lim;
+  const pageRows = hasMore ? rows.slice(0, lim) : rows;
+  const items = pageRows.map((r) => ({
+    id: String(r.id),
+    title: String(r.title || "New conversation"),
+    pinned: Boolean(r.pinned),
+    message_count: Number(r.message_count || 0),
+    preview: String(r.preview || "").slice(0, 120),
+    created_at: new Date(r.created_at).toISOString(),
+    updated_at: new Date(r.updated_at).toISOString(),
+  }));
+
+  const last = items[items.length - 1];
+  const next_cursor =
+    hasMore && last
+      ? encodeThreadCursor({ p: last.pinned, u: last.updated_at, i: last.id, q })
+      : null;
+
+  return { items, next_cursor, has_more: hasMore };
+}
+
 export async function createPortalThread(actor: PortalActor, title = "") {
   await ensurePortalCopilotSchema();
   const sql = getSql();

@@ -209,6 +209,106 @@ export async function ensurePortalCopilotSchema(): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_portal_copilot_undo_expires
         ON portal_copilot_undo_snapshots (expires_at)
       `;
+      await sql`ALTER TABLE portal_copilot_actor_prefs ADD COLUMN IF NOT EXISTS allow_learning BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE portal_copilot_actor_prefs ADD COLUMN IF NOT EXISTS allow_recent_context BOOLEAN NOT NULL DEFAULT TRUE`;
+      await sql`ALTER TABLE portal_copilot_memories ADD COLUMN IF NOT EXISTS evidence_count INTEGER NOT NULL DEFAULT 1`;
+      await sql`ALTER TABLE portal_copilot_memories ADD COLUMN IF NOT EXISTS reason TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_copilot_memories ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ DEFAULT NULL`;
+      await sql`ALTER TABLE portal_copilot_memories ADD COLUMN IF NOT EXISTS review_after TIMESTAMPTZ DEFAULT NULL`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_handovers (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          issuer_role TEXT NOT NULL,
+          issuer_local_id INTEGER NOT NULL,
+          operation_id TEXT NOT NULL DEFAULT '',
+          account_kind TEXT NOT NULL,
+          account_local_id INTEGER NOT NULL,
+          username TEXT NOT NULL,
+          full_name TEXT NOT NULL DEFAULT '',
+          class_name TEXT NOT NULL DEFAULT '',
+          policy TEXT NOT NULL DEFAULT 'auto',
+          ciphertext_enc TEXT NOT NULL DEFAULT '',
+          expires_at TIMESTAMPTZ NOT NULL,
+          consumed_at TIMESTAMPTZ DEFAULT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_handovers_scope
+        ON portal_copilot_handovers (school_id, issuer_role, issuer_local_id, expires_at DESC)
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_operations (
+          operation_id TEXT PRIMARY KEY,
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          action_type TEXT NOT NULL,
+          idempotency_key TEXT NOT NULL,
+          params_hash TEXT NOT NULL,
+          status TEXT NOT NULL,
+          counts_json JSONB DEFAULT NULL,
+          resource_ref TEXT NOT NULL DEFAULT '',
+          resource_version TEXT NOT NULL DEFAULT '',
+          public_summary TEXT NOT NULL DEFAULT '',
+          handover_id TEXT NOT NULL DEFAULT '',
+          undo_available BOOLEAN NOT NULL DEFAULT FALSE,
+          receipt_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_portal_copilot_operations_idem
+        ON portal_copilot_operations (school_id, actor_role, actor_local_id, action_type, idempotency_key)
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_uploads (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          filename TEXT NOT NULL,
+          mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+          kind TEXT NOT NULL DEFAULT 'document',
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          sha256 TEXT NOT NULL DEFAULT '',
+          state TEXT NOT NULL DEFAULT 'uploading',
+          extracted_text TEXT NOT NULL DEFAULT '',
+          data_url_enc TEXT NOT NULL DEFAULT '',
+          error_message TEXT NOT NULL DEFAULT '',
+          expires_at TIMESTAMPTZ NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_portal_copilot_uploads_actor
+        ON portal_copilot_uploads (school_id, actor_role, actor_local_id, expires_at DESC)
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS portal_copilot_learning_candidates (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          school_id UUID NOT NULL,
+          actor_role TEXT NOT NULL,
+          actor_local_id INTEGER NOT NULL,
+          pattern_key TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'tone',
+          content TEXT NOT NULL,
+          reason TEXT NOT NULL DEFAULT '',
+          thread_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+          signal_count INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'candidate',
+          declined_until TIMESTAMPTZ DEFAULT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_portal_copilot_learning_actor_key
+        ON portal_copilot_learning_candidates (school_id, actor_role, actor_local_id, pattern_key)
+      `;
     })().catch((err) => {
       _portalCopilotV213Ready = null;
       throw err;

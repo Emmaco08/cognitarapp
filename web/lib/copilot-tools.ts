@@ -11,6 +11,7 @@ import { getSql } from "./db";
 import { logPortalAudit } from "./portal-audit";
 import { isStudentAnswerCorrect } from "./portal-grading";
 import { hashWerkzeugPassword } from "./werkzeug-password";
+import { createProtectedHandover, generateSecureTemporaryPassword } from "./copilot-v12";
 import { resolveStoredAnswerLetter } from "./ai-question-copilot";
 import { AgentRole, READ_TOOL_CATALOG, WRITE_ACTION_CATALOG } from "./copilot-agent-prompt";
 import { ceGrantsAllowTool, READ_TOOL_SCHEMAS, WRITE_ACTION_SCHEMAS } from "./copilot-schemas";
@@ -1842,7 +1843,9 @@ async function runLegacyPortalWriteAction(
     if (!fullName || !username || !className) throw new CopilotBadRequestError("full_name, username, and class_name are required.");
     const dup = await sql`SELECT 1 FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND LOWER(username) = ${username} LIMIT 1`;
     if (dup.length) throw new CopilotBadRequestError(`Student username '${username}' already exists.`);
-    const tempPw = String(params.password || "").trim() || `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const policy: "auto" | "custom" =
+      String(params.password_policy || "").trim().toLowerCase() === "custom" ? "custom" : "auto";
+    const tempPw = generateSecureTemporaryPassword();
     const maxS = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_students WHERE school_id = ${actor.schoolId}::uuid AND local_id < 900000`;
     const newSid = Number(maxS[0]?.m || 100000) + 1;
     await sql`
@@ -1854,13 +1857,35 @@ async function runLegacyPortalWriteAction(
         ${className}, ${String(params.specialisation || "General").trim().slice(0, 60)}, 'approved', TRUE
       )
     `;
+    const handover = await createProtectedHandover({
+      actor,
+      operationId: `create_student:${newSid}`,
+      accountKind: "student",
+      accountLocalId: newSid,
+      username,
+      fullName,
+      className,
+      policy,
+      plaintextPassword: policy === "auto" ? tempPw : undefined,
+    });
     await audit(`Created student '${fullName}' (@${username}) in ${className}`);
     return {
       ok: true,
+      status: "succeeded",
       student_id: newSid,
       username,
-      temp_password: tempPw,
-      message: `Created student ${fullName} (@${username}, ${className}). Temporary password: ${tempPw}`,
+      full_name: fullName,
+      student_class: className,
+      handover_id: handover.handover_id,
+      handover_policy: handover.policy,
+      handover_expires_at: handover.expires_at,
+      handover_subject: {
+        account_kind: "student" as const,
+        username,
+        full_name: fullName,
+        class_name: className,
+      },
+      message: `Registered ${fullName} (@${username}, ${className}). Open Sign-in details to share credentials privately.`,
       undo_payload: { student_id: newSid },
       refresh_hint: "students",
     };
@@ -1888,7 +1913,9 @@ async function runLegacyPortalWriteAction(
           .split(",")
           .map((c) => c.trim())
           .filter(Boolean);
-    const tempPw = String(params.password || "").trim() || `CT-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const policy: "auto" | "custom" =
+      String(params.password_policy || "").trim().toLowerCase() === "custom" ? "custom" : "auto";
+    const tempPw = generateSecureTemporaryPassword();
     const maxT = await sql`SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS m FROM portal_teachers WHERE school_id = ${actor.schoolId}::uuid`;
     const newTid = Number(maxT[0]?.m || 100000) + 1;
     await sql`
@@ -1900,13 +1927,34 @@ async function runLegacyPortalWriteAction(
         ${String(params.class_teacher_of || "").trim().slice(0, 60)}, TRUE
       )
     `;
+    const handover = await createProtectedHandover({
+      actor,
+      operationId: `create_teacher:${newTid}`,
+      accountKind: "teacher",
+      accountLocalId: newTid,
+      username,
+      fullName,
+      className: classesArr[0] || "",
+      policy,
+      plaintextPassword: policy === "auto" ? tempPw : undefined,
+    });
     await audit(`Created teacher '${fullName}' (@${username})`);
     return {
       ok: true,
+      status: "succeeded",
       teacher_id: newTid,
       username,
-      temp_password: tempPw,
-      message: `Created teacher ${fullName} (@${username}). Temporary password: ${tempPw}`,
+      full_name: fullName,
+      handover_id: handover.handover_id,
+      handover_policy: handover.policy,
+      handover_expires_at: handover.expires_at,
+      handover_subject: {
+        account_kind: "teacher" as const,
+        username,
+        full_name: fullName,
+        class_name: classesArr[0] || "",
+      },
+      message: `Created teacher ${fullName} (@${username}). Open Sign-in details to share credentials privately.`,
       undo_payload: { teacher_id: newTid },
       refresh_hint: "teachers",
     };
