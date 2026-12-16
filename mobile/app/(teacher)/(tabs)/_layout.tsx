@@ -13,7 +13,12 @@ const TEACHER_TABS: NavTabItem[] = [
 export default function TeacherTabsLayout() {
   return (
     <Tabs
-      screenOptions={{ headerShown: false }}
+      detachInactiveScreens={false}
+      screenOptions={{
+        headerShown: false,
+        lazy: true,
+        freezeOnBlur: true,
+      }}
       tabBar={(props) => <CustomBottomNav {...props} items={TEACHER_TABS} />}
     >
       <Tabs.Screen name="home" options={{ title: 'Home' }} />

@@ -44,13 +44,13 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
     setVisible(true);
     opacity.value = 1;
     opacity.value = withDelay(
-      1680,
-      withTiming(0, { duration: 720, easing: EASE_BROWSER })
+      2480,
+      withTiming(0, { duration: 960, easing: EASE_BROWSER })
     );
     const timer = setTimeout(() => {
       setVisible(false);
       onComplete?.();
-    }, 2650);
+    }, 3700);
     return () => clearTimeout(timer);
   }, [mode, reduceMotion, isQa, opacity, onComplete]);
 

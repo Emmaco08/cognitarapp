@@ -14,7 +14,14 @@ import {
   parseMarkdownBlocks,
 } from '../src/components/copilot/CopilotMarkdown';
 import { useAuthStore } from '../src/stores/authStore';
-import { normalizeInputCard } from '../src/api/copilot';
+import { useCopilotStore } from '../src/stores/copilotStore';
+import { appQueryClient } from '../src/api/queryClient';
+import {
+  buildCopilotPromptText,
+  isWebOnlyNavigationText,
+  normalizeAgentTurnPayload,
+  normalizeInputCard,
+} from '../src/api/copilot';
 
 describe('2D LaTeX & KaTeX Math Engine', () => {
   it('parses inline, display, and raw LaTeX formulas into structured math segments', () => {
@@ -180,6 +187,89 @@ describe('Admin Personal Identity vs Superadmin School Identity', () => {
     expect(card?.fields[1].value).toEqual(['SS 3']);
     expect(card?.fields[2].type).toBe('textarea');
     expect(card?.fields[3].type).toBe('boolean');
+  });
+});
+
+describe('Strict Multi-Account Copilot & Cache Isolation', () => {
+  afterEach(() => {
+    useCopilotStore.getState().resetAccountSession();
+    appQueryClient.clear();
+  });
+
+  it('wipes Admin Copilot messages, active thread, and QueryClient cache when switching to a Teacher account', async () => {
+    // 1. Seed active Admin Copilot session and QueryClient cache
+    await useCopilotStore.getState().hydrateForAccount('CT-PEBR6', 'admin', 'superadmin');
+    useCopilotStore.getState().setActiveThread('admin-thread-99', [
+      { id: 'u1', role: 'user', content: 'Audit school finances and teachers' },
+      { id: 'a1', role: 'assistant', content: 'Admin-only audit report.' },
+    ]);
+    useCopilotStore.getState().setDraftText('Private admin draft');
+    appQueryClient.setQueryData(['admin-roster'], { teachers: [{ id: 1 }] });
+
+    expect(useCopilotStore.getState().messages).toHaveLength(2);
+    expect(useCopilotStore.getState().activeThreadId).toBe('admin-thread-99');
+
+    // 2. Simulate sign-out clearing session + cache, followed by Teacher sign-in hydration
+    useCopilotStore.getState().resetAccountSession();
+    appQueryClient.clear();
+
+    expect(useCopilotStore.getState().messages).toHaveLength(0);
+    expect(useCopilotStore.getState().activeThreadId).toBeNull();
+    expect(useCopilotStore.getState().draftText).toBe('');
+    expect(appQueryClient.getQueryData(['admin-roster'])).toBeUndefined();
+
+    // Even if hydrateForAccount is called directly without prior reset, scope switch wipes synchronously
+    useCopilotStore.getState().setActiveThread('stale-admin-thread', [
+      { id: 'u2', role: 'user', content: 'Another admin chat' },
+    ]);
+    await useCopilotStore.getState().hydrateForAccount('CT-PEBR6', 'teacher', 'ada.teacher');
+    expect(useCopilotStore.getState().messages).toHaveLength(0);
+    expect(useCopilotStore.getState().activeThreadId).toBeNull();
+    expect(useCopilotStore.getState().accountScopeKey).toBe('CT-PEBR6|teacher|ada.teacher');
+  });
+});
+
+describe('Mobile-Native Copilot Intelligence & Portal Follow-up Rules', () => {
+  it('prepends /<tool_id> slash commands when a tool is selected without duplicating existing slash prefixes', () => {
+    expect(buildCopilotPromptText('2026 WAEC mathematics syllabus', 'web')).toBe(
+      '/web 2026 WAEC mathematics syllabus'
+    );
+    expect(buildCopilotPromptText('/web already slashed', 'web')).toBe('/web already slashed');
+    expect(buildCopilotPromptText('Run check', null)).toBe('Run check');
+    expect(buildCopilotPromptText('Explain this', 'brief', 'SS 3 Physics average dropped')).toContain(
+      '/brief Explain this'
+    );
+  });
+
+  it('filters out web-only page navigation followups and navigate cards while keeping analytical followups', () => {
+    expect(isWebOnlyNavigationText('Would you like me to open the Results page for you?')).toBe(true);
+    expect(isWebOnlyNavigationText('Open /admin/results in the left sidebar')).toBe(true);
+    expect(isWebOnlyNavigationText('Compare SS 3 Mathematics pass rate with last term')).toBe(false);
+
+    const normalized = normalizeAgentTurnPayload({
+      reply_markdown: 'You can inspect scores inside the Papers tab or ask me to summarize them here.',
+      followup_mode: 'yes_no',
+      closing_question: 'Would you like me to open the Results page for you?',
+      followups: [{ label: 'Yes', prompt: 'Open the Results page' }],
+      proposed_actions: [
+        { action_type: 'navigate', title: 'Open Results', params: { href: '/admin/results' } },
+      ],
+    });
+    expect(normalized.closing_question).toBeUndefined();
+    expect(normalized.followups).toBeUndefined();
+    expect(normalized.followup_mode).toBe('none');
+    expect(normalized.proposed_actions).toBeUndefined();
+
+    const analytical = normalizeAgentTurnPayload({
+      reply_markdown: 'SS 3 Mathematics averaged 74% across 42 submissions.',
+      followup_mode: 'cards',
+      followups: [
+        { label: 'Inspect hardest questions', prompt: 'Show hardest questions in SS 3 Mathematics' },
+        { label: 'Find at-risk students', prompt: 'List at-risk students in SS 3 Mathematics' },
+      ],
+    });
+    expect(analytical.followup_mode).toBe('cards');
+    expect(analytical.followups).toHaveLength(2);
   });
 });
 

@@ -458,22 +458,30 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     // Determine exact body displacement from V11 navigation table (appmotion.md lines 49-53)
     let startX = 0;
     let startY = 0;
+    let startOp = 0.12;
+    let dur: number = V11_DURATIONS.page;
     if (currentIntent === 'back') {
       startX = -32;
-    } else if (currentIntent === 'push' || currentIntent === 'login') {
+    } else if (currentIntent === 'login') {
+      startX = 24;
+      startOp = 0.25;
+      dur = 360;
+    } else if (currentIntent === 'push') {
       startX = 32;
     } else if (currentIntent === 'tab' || hasBottomNav) {
-      startY = 12;
+      startY = 8;
+      startOp = 0.55;
+      dur = 230;
     } else {
       startX = 32;
     }
 
     bodyX.value = startX;
     bodyY.value = startY;
-    bodyOp.value = 0.12;
-    bodyX.value = withTiming(0, { duration: V11_DURATIONS.page, easing: EASE_JS });
-    bodyY.value = withTiming(0, { duration: V11_DURATIONS.page, easing: EASE_JS });
-    bodyOp.value = withTiming(1, { duration: V11_DURATIONS.page, easing: EASE_JS });
+    bodyOp.value = startOp;
+    bodyX.value = withTiming(0, { duration: dur, easing: EASE_JS });
+    bodyY.value = withTiming(0, { duration: dur, easing: EASE_JS });
+    bodyOp.value = withTiming(1, { duration: dur, easing: EASE_JS });
   }, [
     isFocused,
     pathname,
@@ -508,6 +516,36 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     transform: [{ translateX: screenX.value }, { translateY: screenY.value }],
   }));
 
+  // Never show Android's native SwipeRefreshLayout white circle during automatic background fetches
+  // or screen/tab entries; only show when the user explicitly pulls down to refresh.
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handlePullRefresh = useCallback(() => {
+    if (!onRefresh || pullRefreshing) return;
+    setPullRefreshing(true);
+    const started = Date.now();
+    const safety = setTimeout(() => {
+      if (mountedRef.current) setPullRefreshing(false);
+    }, 3200);
+    Promise.resolve(onRefresh())
+      .catch(() => {})
+      .finally(() => {
+        const elapsed = Date.now() - started;
+        const remain = Math.max(0, 260 - elapsed);
+        setTimeout(() => {
+          clearTimeout(safety);
+          if (mountedRef.current) setPullRefreshing(false);
+        }, remain);
+      });
+  }, [onRefresh, pullRefreshing]);
+
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
@@ -536,10 +574,11 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
         refreshControl={
           onRefresh ? (
             <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
+              refreshing={pullRefreshing}
+              onRefresh={handlePullRefresh}
               tintColor={colors.ink}
               colors={[colors.ink]}
+              progressBackgroundColor={colors.paper}
             />
           ) : undefined
         }

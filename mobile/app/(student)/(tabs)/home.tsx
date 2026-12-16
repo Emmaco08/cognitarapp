@@ -18,7 +18,9 @@ import { formatReadableDate, getTimeGreeting } from '../../../src/utils/rbac';
 import {
   Cell,
   DashHead,
-  GlassDashboardSkeleton,
+  GlassBox,
+  GlassHeroCardSkeleton,
+  GlassListSkeleton,
   Icon,
   Note,
   PrimaryButton,
@@ -65,9 +67,10 @@ export default function StudentHomeScreen() {
   const intentNonce = useMotionNavStore((s) => s.intentNonce);
   const [featuredIdx, setFeaturedIdx] = useState(0);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
+    refetchInterval: isFocused ? 45_000 : false,
   });
 
   const openPapers = useMemo<ExamItem[]>(() => {
@@ -162,7 +165,6 @@ export default function StudentHomeScreen() {
     <ScreenFrame
       hasBottomNav
       transitionKind="home"
-      refreshing={isFetching && !initialLoading}
       onRefresh={() => refetch()}
       header={
         <DashHead
@@ -188,7 +190,21 @@ export default function StudentHomeScreen() {
       ) : null}
 
       {initialLoading ? (
-        <GlassDashboardSkeleton />
+        <View style={{ marginTop: 14, gap: 14 }}>
+          <GlassHeroCardSkeleton dark height={212} />
+          <View style={styles.statSkeletonRow}>
+            {['Available', 'Completed', 'Average'].map((lbl) => (
+              <View
+                key={lbl}
+                style={[styles.statSkeletonTile, { backgroundColor: colors.wash }]}
+              >
+                <GlassBox width={40} height={24} radius={7} tone="elevated" />
+                <Text style={[styles.statSkeletonLabel, { color: colors.muted }]}>{lbl}</Text>
+              </View>
+            ))}
+          </View>
+          <GlassListSkeleton rows={2} showAvatar={false} />
+        </View>
       ) : (
         <>
           <HeroTiltView>
@@ -551,5 +567,22 @@ const styles = StyleSheet.create({
     fontSize: 19,
     letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
+  },
+  statSkeletonRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  statSkeletonTile: {
+    flex: 1,
+    borderRadius: 17,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  statSkeletonLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 11.5,
   },
 });

@@ -5,6 +5,7 @@ import { fetchExams, performResultsAction } from '../../src/api';
 import { useUiStore } from '../../src/stores/uiStore';
 import {
   CheckboxRow,
+  GlassListSkeleton,
   Note,
   PrimaryButton,
   ScreenFrame,
@@ -18,7 +19,7 @@ export default function AdminBulkReleasesScreen() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['admin-exams'],
     queryFn: () => fetchExams(),
   });
@@ -48,7 +49,6 @@ export default function AdminBulkReleasesScreen() {
   return (
     <ScreenFrame
       header={<TopBar title="Bulk release" />}
-      refreshing={isFetching}
       onRefresh={() => refetch()}
       footer={
         <View style={{ flex: 1, flexDirection: 'row', gap: 10 }}>
@@ -71,7 +71,9 @@ export default function AdminBulkReleasesScreen() {
         title="Release visibility"
         subtitle="Bulk release updates result visibility for every student who sat the selected papers."
       />
-      {exams.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassListSkeleton rows={5} showAvatar={false} />
+      ) : exams.length === 0 ? (
         <Note text="No exams available." />
       ) : (
         exams.map((e) => (

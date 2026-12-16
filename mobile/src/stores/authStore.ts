@@ -2,11 +2,13 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ApiError,
+  appQueryClient,
   fetchMe,
   getStoredToken,
   loginWithAutoRole,
   logoutSession,
   PortalUser,
+  prefetchRoleWorkspace,
   resolveSchool,
   SCHOOL_KEY,
   SchoolSummary,
@@ -14,6 +16,16 @@ import {
   setUnauthorizedHandler,
 } from '../api';
 import { useMotionNavStore } from '../motion/navigationIntent';
+import { useCopilotStore } from './copilotStore';
+import { useTourStore } from './tourStore';
+
+function clearAccountSessionState() {
+  useMotionNavStore.getState().clearAnchors();
+  useCopilotStore.getState().resetAccountSession();
+  useTourStore.getState().endTour(false).catch(() => {});
+  appQueryClient.cancelQueries().catch(() => {});
+  appQueryClient.clear();
+}
 
 const INTRO_SEEN_KEY = 'ct-mobile-v11-intro-seen';
 const USER_CACHE_KEY = 'ct-mobile-v11-user-cache';
@@ -49,7 +61,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   hydrate: async () => {
     setUnauthorizedHandler(() => {
-      useMotionNavStore.getState().clearAnchors();
+      clearAccountSessionState();
       set({ user: null });
       AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
       setStoredToken(null).catch(() => {});
@@ -172,6 +184,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (!res.ok || !res.user) {
         throw new ApiError(res.error || 'Invalid username or password.', { status: 401 });
       }
+      const prevUser = get().user;
+      const switchingAccount =
+        !prevUser ||
+        prevUser.role !== res.user.role ||
+        prevUser.username.toLowerCase() !== res.user.username.toLowerCase() ||
+        prevUser.school_code.toUpperCase() !== res.user.school_code.toUpperCase();
+      if (switchingAccount) {
+        clearAccountSessionState();
+      }
       const nextSchool = res.school ? { ...school, ...res.school } : school;
       await Promise.all([
         AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user)),
@@ -184,6 +205,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         hasSeenIntro: true,
         isLoading: false,
       });
+      // Silently pre-warm the new user's workspace during the Login -> Home transition
+      prefetchRoleWorkspace(res.user.role);
       return res.user;
     } catch (err) {
       set({ isLoading: false });
@@ -253,7 +276,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setAccessPausedMessage: (msg) => set({ accessPausedMessage: msg }),
 
   signOut: async () => {
-    useMotionNavStore.getState().clearAnchors();
+    clearAccountSessionState();
     await logoutSession();
     await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
     set({ user: null, accessPausedMessage: null });

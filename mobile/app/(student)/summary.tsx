@@ -6,7 +6,17 @@ import { fetchStudentDashboard } from '../../src/api';
 import { useAuthStore } from '../../src/stores/authStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
-import { Cell, Note, Panel, ScreenFrame, Subtitle, TitleBlock, TopBar } from '../../src/components/ui';
+import {
+  Cell,
+  GlassBox,
+  GlassListSkeleton,
+  Note,
+  Panel,
+  ScreenFrame,
+  Subtitle,
+  TitleBlock,
+  TopBar,
+} from '../../src/components/ui';
 import { RiseView, StaggerItem } from '../../src/motion/v11Motion';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
 
@@ -15,7 +25,7 @@ export default function StudentSummaryScreen() {
   const { colors } = useTheme();
   const school = useAuthStore((s) => s.school);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -36,7 +46,6 @@ export default function StudentSummaryScreen() {
   return (
     <ScreenFrame
       header={<TopBar title="Academic standing" />}
-      refreshing={isFetching}
       onRefresh={() => refetch()}
     >
       <RiseView y={15} duration={450} curve="css">
@@ -46,15 +55,26 @@ export default function StudentSummaryScreen() {
       <StaggerItem family="student" index={0}>
         <Panel bordered style={styles.termCard}>
           <Text style={[styles.small, { color: colors.muted }]}>Term average</Text>
-          <Text style={[styles.big, { color: colors.ink }]}>{avg}</Text>
-          <Text style={[styles.desc, { color: colors.muted }]}>
-            Based on {released.length} released paper{released.length === 1 ? '' : 's'}. Pending grades are excluded.
-          </Text>
+          {isLoading && !data ? (
+            <>
+              <GlassBox width={110} height={42} radius={10} tone="elevated" style={{ marginVertical: 8 }} />
+              <GlassBox width="75%" height={14} radius={6} />
+            </>
+          ) : (
+            <>
+              <Text style={[styles.big, { color: colors.ink }]}>{avg}</Text>
+              <Text style={[styles.desc, { color: colors.muted }]}>
+                Based on {released.length} released paper{released.length === 1 ? '' : 's'}. Pending grades are excluded.
+              </Text>
+            </>
+          )}
         </Panel>
       </StaggerItem>
 
       <Subtitle title="By subject" />
-      {released.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassListSkeleton rows={4} showAvatar={false} />
+      ) : released.length === 0 ? (
         <Note text="Released subject scores will appear here." />
       ) : (
         released.map((r, idx) => (

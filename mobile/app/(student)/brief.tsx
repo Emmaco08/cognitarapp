@@ -11,6 +11,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
   CheckboxRow,
+  GlassHeroCardSkeleton,
   Icon,
   PrimaryButton,
   ScreenFrame,
@@ -44,11 +45,12 @@ export default function ExamBriefingScreen() {
   const isTourSample = params.tourSample === '1';
   const examId = Number(params.examId || 0);
 
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
     enabled: !isTourSample,
   });
+  const loadingExam = !isTourSample && isLoading && !data;
 
   const exam = useMemo<ExamItem>(() => {
     if (isTourSample) return TOUR_SAMPLE_EXAM;
@@ -62,7 +64,7 @@ export default function ExamBriefingScreen() {
   const [starting, setStarting] = useState(false);
 
   const handleStart = async () => {
-    if (isTourSample) return;
+    if (isTourSample || loadingExam) return;
     if (!agreed) {
       showToast('Read and accept the instructions first.');
       return;
@@ -135,6 +137,7 @@ export default function ExamBriefingScreen() {
             }
             icon="play"
             loading={starting}
+            disabled={loadingExam}
             onPress={handleStart}
             testID="brief-start-btn"
           />
@@ -142,57 +145,61 @@ export default function ExamBriefingScreen() {
       }
     >
       <TourTarget id="student.brief.hero">
-        <View style={styles.hero}>
-          <Svg
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-            width="100%"
-            height="100%"
-            preserveAspectRatio="none"
-            viewBox="0 0 100 100"
-          >
-            <Defs>
-              <LinearGradient id="briefGrad" x1="0" y1="0" x2="1" y2="0.85">
-                <Stop offset="0" stopColor={isDark ? '#202020' : '#111111'} />
-                <Stop offset="1" stopColor={isDark ? '#333333' : '#282828'} />
-              </LinearGradient>
-            </Defs>
-            <Rect x={0} y={0} width={100} height={100} fill="url(#briefGrad)" />
-          </Svg>
+        {loadingExam ? (
+          <GlassHeroCardSkeleton dark height={206} />
+        ) : (
+          <View style={styles.hero}>
+            <Svg
+              pointerEvents="none"
+              style={StyleSheet.absoluteFill}
+              width="100%"
+              height="100%"
+              preserveAspectRatio="none"
+              viewBox="0 0 100 100"
+            >
+              <Defs>
+                <LinearGradient id="briefGrad" x1="0" y1="0" x2="1" y2="0.85">
+                  <Stop offset="0" stopColor={isDark ? '#202020' : '#111111'} />
+                  <Stop offset="1" stopColor={isDark ? '#333333' : '#282828'} />
+                </LinearGradient>
+              </Defs>
+              <Rect x={0} y={0} width={100} height={100} fill="url(#briefGrad)" />
+            </Svg>
 
-          <View style={styles.motifPos} pointerEvents="none">
-            <SignatureWeave seedKey={exam.title} size={117} paused={!isFocused} />
-          </View>
-
-          <View style={styles.heroTop}>
-            <Text style={styles.micro}>
-              {(exam.is_jamb ? 'JAMB CBT' : `${exam.target_class} · School exam`).toUpperCase()}
-            </Text>
-            <Text style={styles.title}>{exam.title}</Text>
-          </View>
-
-          {/* Dashed ticket tear line with exact left/right semicircular paper notches */}
-          <View style={styles.ticketRow}>
-            <View style={[styles.notch, styles.notchLeft, { backgroundColor: colors.paper }]} />
-            <View style={styles.ticketLine} />
-            <View style={[styles.notch, styles.notchRight, { backgroundColor: colors.paper }]} />
-          </View>
-
-          <View style={styles.ticketStats}>
-            <View style={styles.ticketStat}>
-              <Icon name="clock" size={18} color="#ffffff" />
-              <Text style={styles.ticketVal}>
-                {isPaused ? 'Paused' : `${exam.duration_minutes} min`}
-              </Text>
+            <View style={styles.motifPos} pointerEvents="none">
+              <SignatureWeave seedKey={exam.title} size={117} paused={!isFocused} />
             </View>
-            <View style={styles.ticketStat}>
-              <Icon name="doc" size={18} color="#ffffff" />
-              <Text style={styles.ticketVal}>
-                {exam.question_count} question{exam.question_count === 1 ? '' : 's'}
+
+            <View style={styles.heroTop}>
+              <Text style={styles.micro}>
+                {(exam.is_jamb ? 'JAMB CBT' : `${exam.target_class} · School exam`).toUpperCase()}
               </Text>
+              <Text style={styles.title}>{exam.title}</Text>
+            </View>
+
+            {/* Dashed ticket tear line with exact left/right semicircular paper notches */}
+            <View style={styles.ticketRow}>
+              <View style={[styles.notch, styles.notchLeft, { backgroundColor: colors.paper }]} />
+              <View style={styles.ticketLine} />
+              <View style={[styles.notch, styles.notchRight, { backgroundColor: colors.paper }]} />
+            </View>
+
+            <View style={styles.ticketStats}>
+              <View style={styles.ticketStat}>
+                <Icon name="clock" size={18} color="#ffffff" />
+                <Text style={styles.ticketVal}>
+                  {isPaused ? 'Paused' : `${exam.duration_minutes} min`}
+                </Text>
+              </View>
+              <View style={styles.ticketStat}>
+                <Icon name="doc" size={18} color="#ffffff" />
+                <Text style={styles.ticketVal}>
+                  {exam.question_count} question{exam.question_count === 1 ? '' : 's'}
+                </Text>
+              </View>
             </View>
           </View>
-        </View>
+        )}
       </TourTarget>
 
       {exam.subjects && exam.subjects.length > 1 ? (

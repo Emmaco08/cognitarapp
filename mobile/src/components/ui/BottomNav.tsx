@@ -208,9 +208,16 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
   }, []);
 
   const activeRouteName = state.routes[state.index]?.name;
+  const [pendingRouteName, setPendingRouteName] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPendingRouteName(null);
+  }, [activeRouteName]);
+
+  const visualRouteName = pendingRouteName ?? activeRouteName;
   const activePos = Math.max(
     0,
-    items.findIndex((item) => item.name === activeRouteName)
+    items.findIndex((item) => item.name === visualRouteName)
   );
   const isCopilotActive = items[activePos]?.isCopilot === true;
 
@@ -280,7 +287,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
       {items.map((item) => {
         const route = state.routes.find((r) => r.name === item.name);
         if (!route) return null;
-        const focused = route.name === activeRouteName;
+        const focused = route.name === visualRouteName;
 
         const onPress = () => {
           const event = navigation.emit({
@@ -288,7 +295,8 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             target: route.key,
             canPreventDefault: true,
           });
-          if (!focused && !event.defaultPrevented) {
+          if (route.name !== activeRouteName && !event.defaultPrevented) {
+            setPendingRouteName(route.name);
             setNextNavIntent('tab');
             navigation.navigate(route.name);
           }

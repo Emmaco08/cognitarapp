@@ -439,7 +439,7 @@ export function ParticleUniverse({
     const age = (now - beginMs.value) / 1000;
     const secs = reduced ? 0.001 : now / 1000;
 
-    if (isReplay && isOpening && age >= 2.6) {
+    if (isReplay && isOpening && age >= 3.65) {
       if (!st.replayEnded) {
         st.replayEnded = true;
         runOnJS(notifyReplayDone)();
@@ -449,11 +449,11 @@ export function ParticleUniverse({
       return st.recorder.finishRecordingAsPicture();
     }
 
-    if (isOpening && !isReplay && age >= 1.62 && !st.revealed) {
+    if (isOpening && !isReplay && age >= 2.22 && !st.revealed) {
       st.revealed = true;
       runOnJS(notifyReveal)();
     }
-    if (isOpening && !isReplay && age >= 3.05) {
+    if (isOpening && !isReplay && age >= 3.98) {
       modeSV.value = 0;
     }
     if (mode === 2 && (now - changeMs.value > 1260 || reduced)) {
@@ -468,7 +468,7 @@ export function ParticleUniverse({
     }
 
     const activeMode = modeSV.value;
-    const a = activeMode === 1 ? smoothstep((age - 1.58) / 1.28) : 1;
+    const a = activeMode === 1 ? smoothstep((age - 2.18) / 1.56) : 1;
     const fTop = fieldTopSV.value >= 0 ? fieldTopSV.value : 70;
     const fHeight =
       fieldHeightSV.value > 0 ? fieldHeightSV.value : Math.max(200, height * 0.44);
@@ -515,7 +515,7 @@ export function ParticleUniverse({
     const srcs = st.srcs;
     const cellRects = getCellRects();
 
-    const replayFactor = isReplay ? smoothstep((age - 1.5) / 1.06) : 0;
+    const replayFactor = isReplay ? smoothstep((age - 2.28) / 1.24) : 0;
     const replayScaleShrink = 1 - replayFactor * 0.84;
     const replayBaseX = cx + (tgtX - cx) * replayFactor;
     const replayBaseY = center + (tgtY - center) * replayFactor;
@@ -532,8 +532,8 @@ export function ParticleUniverse({
         const v = noise[n4 + 1];
         const w = noise[n4 + 2];
 
-        const b = smoothstep((age - 1.52 - u * 0.22) / 1.0);
-        const t = smoothstep((age - 0.24 * u) / 0.96);
+        const b = smoothstep((age - 2.3 - u * 0.28) / 1.18);
+        const t = smoothstep((age - 0.34 * u) / 1.42);
         const holdShimmer = t * (1 - b) * (0.07 * Math.sin(age * 5.2 + u * TAU));
         const alpha = cap01((0.26 + 0.7 * t + holdShimmer) * (1 - b));
         if (alpha <= 0.02) {
@@ -793,13 +793,13 @@ export function ParticleUniverse({
       if (activeMode === 2 || activeMode === 1) {
         const b =
           activeMode === 1
-            ? smoothstep((age - 1.54 - u * 0.3) / 1.16)
+            ? smoothstep((age - 2.16 - u * 0.36) / 1.42)
             : smoothstep((morphElapsedSec - u * 0.32) / 0.86);
         let ax = from[m];
         let ay = from[m + 1];
         let az = from[m + 2];
         if (activeMode === 1) {
-          const t = smoothstep((age - 0.24 * u) / 0.96);
+          const t = smoothstep((age - 0.34 * u) / 1.42);
           const th = w * TAU + (1 - t) * 1.6;
           const dist = (1 - t) * (2.9 * v + 0.75);
           ax = markX[j] + dist * Math.cos(th);

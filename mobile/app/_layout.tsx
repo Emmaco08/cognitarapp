@@ -6,7 +6,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as Font from 'expo-font';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { appQueryClient, prefetchRoleWorkspace } from '../src/api/queryClient';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeContext';
 import { useAuthStore } from '../src/stores/authStore';
 import { useCopilotStore } from '../src/stores/copilotStore';
@@ -20,15 +21,6 @@ import { ArtworkBridgeOverlay } from '../src/components/art/ArtworkBridgeOverlay
 import { useMotionNavStore } from '../src/motion/navigationIntent';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 25_000,
-    },
-  },
-});
 
 function AppShell() {
   const { isDark, colors, themeHydrated } = useTheme();
@@ -111,14 +103,21 @@ function AppShell() {
     };
   }, [appReady]);
 
+  const resetCopilotSession = useCopilotStore((s) => s.resetAccountSession);
+
   useEffect(() => {
     if (user) {
       hydrateTour(user.school_code, user.role, user.username).catch(() => {});
       if (user.role !== 'student') {
         hydrateCopilot(user.school_code, user.role, user.username).catch(() => {});
+      } else {
+        resetCopilotSession();
       }
+      prefetchRoleWorkspace(user.role);
+    } else {
+      resetCopilotSession();
     }
-  }, [user, hydrateTour, hydrateCopilot]);
+  }, [user?.school_code, user?.role, user?.username, hydrateTour, hydrateCopilot, resetCopilotSession]);
 
   if (!appReady) {
     return (
@@ -161,7 +160,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <QueryClientProvider client={queryClient}>
+        <QueryClientProvider client={appQueryClient}>
           <ThemeProvider>
             <AppShell />
           </ThemeProvider>

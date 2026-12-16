@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import Svg, { Circle, SvgXml } from 'react-native-svg';
+import Svg, { Circle, Path, Polyline, SvgXml } from 'react-native-svg';
 import {
   CopilotActorProfile,
   CopilotFollowupItem,
@@ -1335,6 +1335,164 @@ export const MemoryEventsStrip: React.FC<{ events: CopilotMemoryEvent[] }> = ({ 
   );
 };
 
+/** Exact return-arrow icon used on portal.cognitara.net Mode A cards & Mode B Yes pill */
+export const ReturnArrowIcon: React.FC<{ size?: number; color: string }> = ({ size = 14, color }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Polyline
+      points="15 10 20 15 15 20"
+      stroke={color}
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M4 4v7a4 4 0 0 0 4 4h12"
+      stroke={color}
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const ThumbUpIcon: React.FC<{ size?: number; color: string; filled?: boolean }> = ({
+  size = 16,
+  color,
+  filled = false,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? color : 'none'}>
+    <Path
+      d="M7 10v12M15 5.88L14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"
+      stroke={color}
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const ThumbDownIcon: React.FC<{ size?: number; color: string; filled?: boolean }> = ({
+  size = 16,
+  color,
+  filled = false,
+}) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? color : 'none'}>
+    <Path
+      d="M17 14V2M9 18.12L10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"
+      stroke={color}
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+const DISLIKE_REASONS = [
+  'Wrong or inaccurate',
+  "Didn't follow instructions",
+  'Forgot earlier chat',
+  'Wrong exam or action',
+  'Incomplete or cut off',
+  'Formatting / math issue',
+];
+
+/** Exact portal.cognitara.net inline "What went wrong? (optional)" dislike feedback card */
+export const CopilotFeedbackCard: React.FC<{
+  busy?: boolean;
+  onSubmit: (reasons: string[], comment: string) => void;
+  onSkip: () => void;
+}> = ({ busy = false, onSubmit, onSkip }) => {
+  const { colors } = useTheme();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [comment, setComment] = useState('');
+
+  const toggleReason = (reason: string) => {
+    setSelected((prev) =>
+      prev.includes(reason) ? prev.filter((r) => r !== reason) : [...prev, reason]
+    );
+  };
+
+  return (
+    <View style={[styles.dislikeCard, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+      <View style={styles.dislikeHeader}>
+        <Text style={[styles.dislikeTitle, { color: colors.ink }]}>What went wrong? (optional)</Text>
+        <Pressable onPress={onSkip} hitSlop={10} accessibilityLabel="Close feedback form">
+          <Icon name="x" size={16} color={colors.muted} />
+        </Pressable>
+      </View>
+
+      <View style={styles.dislikeChipWrap}>
+        {DISLIKE_REASONS.map((reason) => {
+          const active = selected.includes(reason);
+          return (
+            <Pressable
+              key={reason}
+              onPress={() => toggleReason(reason)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              style={[
+                styles.dislikeChip,
+                {
+                  backgroundColor: active ? colors.ink : colors.wash,
+                  borderColor: active ? colors.ink : colors.rule,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.dislikeChipText,
+                  { color: active ? colors.paper : colors.ink },
+                ]}
+              >
+                {reason}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <TextInput
+        value={comment}
+        onChangeText={setComment}
+        placeholder="Tell us what you expected instead..."
+        placeholderTextColor={colors.placeholder}
+        multiline
+        style={[
+          styles.dislikeInput,
+          { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule },
+        ]}
+      />
+
+      <View style={styles.dislikeFoot}>
+        <Text style={[styles.dislikeFootHint, { color: colors.muted }]}>Sent to CogniTara team</Text>
+        <View style={styles.dislikeFootBtns}>
+          <Pressable
+            onPress={onSkip}
+            accessibilityRole="button"
+            style={[styles.dislikeSkipBtn, { borderColor: colors.rule, backgroundColor: colors.paper }]}
+          >
+            <Text style={[styles.dislikeBtnText, { color: colors.ink }]}>Skip</Text>
+          </Pressable>
+          <Pressable
+            disabled={busy}
+            onPress={() => onSubmit(selected, comment.trim())}
+            accessibilityRole="button"
+            style={[
+              styles.dislikeSendBtn,
+              { backgroundColor: colors.ink, opacity: busy ? 0.6 : 1 },
+            ]}
+          >
+            <Text style={[styles.dislikeBtnText, { color: colors.paper }]}>
+              {busy ? 'Sending...' : 'Send feedback'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+};
+
+/** Exact portal.cognitara.net follow-ups: Mode A ("To explore this further:" 2-col cards) & Mode B (prose question + right-aligned [↳ Yes] pill) */
 export const FollowupControls: React.FC<{
   mode?: 'yes_no' | 'cards' | 'none';
   closingQuestion?: string;
@@ -1342,70 +1500,75 @@ export const FollowupControls: React.FC<{
   postFollowups?: CopilotFollowupItem[];
   onPickPrompt: (prompt: string) => void;
   onDismissYesNo: () => void;
-}> = ({ mode, closingQuestion, followups, postFollowups, onPickPrompt, onDismissYesNo }) => {
+}> = ({ mode, closingQuestion, followups, postFollowups, onPickPrompt }) => {
   const { colors } = useTheme();
 
   const pills = postFollowups && postFollowups.length > 0 ? postFollowups : followups ?? [];
 
+  // Mode B (yes_no): clean prose closing question + right-aligned [↳ Yes] pill matching portal.cognitara.net
   if (mode === 'yes_no' && (closingQuestion || pills.length > 0)) {
-    const yesPrompt = pills[0]?.prompt || 'Yes, proceed';
+    const first = pills[0];
+    const yesPrompt = first?.prompt || closingQuestion || 'Yes, proceed';
+    const rawLabel = (first?.label || 'Yes').trim();
+    const yesLabel = rawLabel.length <= 18 ? rawLabel : 'Yes';
     return (
-      <View style={[styles.followPrompt, { backgroundColor: colors.wash }]}>
-        <Text style={[styles.followPromptTitle, { color: colors.ink }]}>
-          {closingQuestion || 'Would you like me to go ahead?'}
-        </Text>
-        <View style={styles.followBtnRow}>
-          <Pressable
-            onPress={() => onPickPrompt(yesPrompt)}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.followBtn,
-              { backgroundColor: colors.ink, opacity: pressed ? 0.85 : 1 },
-            ]}
-          >
-            <Text style={[styles.followBtnText, { color: colors.paper }]}>Yes</Text>
-          </Pressable>
-          <Pressable
-            onPress={onDismissYesNo}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.followBtn,
-              {
-                backgroundColor: colors.paper,
-                borderWidth: 1,
-                borderColor: colors.rule,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.followBtnText, { color: colors.ink }]}>No</Text>
-          </Pressable>
-        </View>
+      <View style={styles.portalYesNoWrap}>
+        {closingQuestion ? (
+          <Text style={[styles.portalClosingQ, { color: colors.ink }]}>{closingQuestion}</Text>
+        ) : null}
+        <Pressable
+          onPress={() => onPickPrompt(yesPrompt)}
+          accessibilityRole="button"
+          accessibilityLabel={yesLabel}
+          style={({ pressed }) => [
+            styles.portalYesPill,
+            {
+              backgroundColor: pressed ? colors.shade : colors.wash,
+              borderColor: pressed ? colors.ink : colors.rule,
+              transform: [{ scale: pressed ? 0.98 : 1 }],
+            },
+          ]}
+        >
+          <ReturnArrowIcon size={14} color={colors.muted} />
+          <Text style={[styles.portalYesPillText, { color: colors.ink }]}>{yesLabel}</Text>
+        </Pressable>
       </View>
     );
   }
 
   if (pills.length === 0 || mode === 'none') return null;
 
+  // Mode A (cards): "To explore this further:" + 2-column side-by-side cards with bottom-left return arrow
+  const cards = pills.slice(0, 2);
   return (
-    <View style={styles.pathsWrap}>
-      {pills.slice(0, 3).map((item, idx) => (
-        <Pressable
-          key={`${item.label}-${idx}`}
-          onPress={() => onPickPrompt(item.prompt)}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.pathBtn,
-            {
-              borderColor: colors.rule,
-              backgroundColor: pressed ? colors.wash : colors.paper,
-            },
-          ]}
-        >
-          <Icon name="arrow-right" size={14} color={colors.muted} />
-          <Text style={[styles.pathText, { color: colors.ink }]}>{item.label}</Text>
-        </Pressable>
-      ))}
+    <View style={styles.portalExploreWrap}>
+      <Text style={[styles.portalExploreLabel, { color: colors.muted }]}>
+        To explore this further:
+      </Text>
+      <View style={styles.portalExploreGrid}>
+        {cards.map((item, idx) => (
+          <Pressable
+            key={`${item.label}-${idx}`}
+            onPress={() => onPickPrompt(item.prompt)}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.portalExploreCard,
+              {
+                backgroundColor: pressed ? colors.shade : colors.wash,
+                borderColor: pressed ? colors.ink : colors.rule,
+                transform: [{ scale: pressed ? 0.985 : 1 }],
+              },
+            ]}
+          >
+            <Text numberOfLines={3} style={[styles.portalExploreCardText, { color: colors.ink }]}>
+              {item.label}
+            </Text>
+            <View style={styles.portalExploreArrow}>
+              <ReturnArrowIcon size={14} color={colors.muted} />
+            </View>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 };
@@ -1775,54 +1938,132 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 12,
   },
-  followPrompt: {
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-    marginTop: 6,
-  },
-  followPromptTitle: {
-    fontFamily: fonts.semibold,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  followBtnRow: {
-    flexDirection: 'row',
-    gap: 9,
-    marginTop: 14,
-  },
-  followBtn: {
-    minWidth: 79,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  followBtnText: {
-    fontFamily: fonts.semibold,
-    fontSize: 14,
-  },
-  pathsWrap: {
-    alignItems: 'flex-start',
-    gap: 7,
-    marginTop: 6,
-  },
-  pathBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  portalExploreWrap: {
+    marginTop: 8,
     gap: 8,
-    borderWidth: 1,
-    borderRadius: 22,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    maxWidth: '100%',
   },
-  pathText: {
-    fontFamily: fonts.semibold,
+  portalExploreLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 12.5,
+    letterSpacing: -0.1,
+  },
+  portalExploreGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  portalExploreCard: {
+    flex: 1,
+    minHeight: 84,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  portalExploreCardText: {
+    fontFamily: fonts.medium,
     fontSize: 13,
     lineHeight: 18,
+    letterSpacing: -0.15,
+  },
+  portalExploreArrow: {
+    alignSelf: 'flex-start',
+  },
+  portalYesNoWrap: {
+    marginTop: 6,
+    gap: 10,
+  },
+  portalClosingQ: {
+    fontFamily: fonts.medium,
+    fontSize: 14.5,
+    lineHeight: 22,
+  },
+  portalYesPill: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+  },
+  portalYesPillText: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+  },
+  dislikeCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 13,
+    marginTop: 6,
+    gap: 10,
+  },
+  dislikeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dislikeTitle: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+  },
+  dislikeChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  dislikeChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  dislikeChipText: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+  },
+  dislikeInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    minHeight: 54,
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    textAlignVertical: 'top',
+  },
+  dislikeFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  dislikeFootHint: {
+    fontFamily: fonts.medium,
+    fontSize: 11.5,
     flexShrink: 1,
+  },
+  dislikeFootBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  dislikeSkipBtn: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+  },
+  dislikeSendBtn: {
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  dislikeBtnText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12.5,
   },
   modalBackdrop: {
     flex: 1,

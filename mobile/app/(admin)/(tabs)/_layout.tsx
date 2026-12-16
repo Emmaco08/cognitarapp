@@ -13,7 +13,12 @@ const ADMIN_TABS: NavTabItem[] = [
 export default function AdminTabsLayout() {
   return (
     <Tabs
-      screenOptions={{ headerShown: false }}
+      detachInactiveScreens={false}
+      screenOptions={{
+        headerShown: false,
+        lazy: true,
+        freezeOnBlur: true,
+      }}
       tabBar={(props) => <CustomBottomNav {...props} items={ADMIN_TABS} />}
     >
       <Tabs.Screen name="home" options={{ title: 'Home' }} />

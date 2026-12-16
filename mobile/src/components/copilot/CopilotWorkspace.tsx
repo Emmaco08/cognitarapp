@@ -19,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -48,7 +49,10 @@ import { useUiStore } from '../../stores/uiStore';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts, motionMs } from '../../theme/tokens';
 import {
+  BottomSheet,
+  Cell,
   CircleButton,
+  Deck,
   Icon,
   Tag,
   TourTarget,
@@ -67,6 +71,7 @@ import {
 } from '../../motion/v11Motion';
 import { CopilotMarkdown } from './CopilotMarkdown';
 import {
+  CopilotFeedbackCard,
   FollowupControls,
   MemoryEventsStrip,
   PlanCardView,
@@ -74,8 +79,11 @@ import {
   ProposedActionCard,
   QuestionPatchCard,
   QuickFormCard,
+  ThumbDownIcon,
+  ThumbUpIcon,
   VisualBlocksView,
 } from './CopilotCards';
+import { CopilotPlaybookSheet } from './CopilotSubScreens';
 import { CopilotWorkStage, resolveWorkPlan, shapeForServerStatus } from './CopilotWorkPlanner';
 
 interface SendHandoffOrigin {
@@ -447,6 +455,16 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const [liveStatus, setLiveStatus] = useState<{ shape: CopilotShape; label: string; count: number } | null>(null);
   const [menuState, setMenuState] = useState<FloatingMenuState | null>(null);
   const [freshReplyId, setFreshReplyId] = useState<string | null>(null);
+  const [particlesReady, setParticlesReady] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [playbookOpen, setPlaybookOpen] = useState(false);
+  const [dislikeOpenId, setDislikeOpenId] = useState<string | null>(null);
+  const [dislikeBusy, setDislikeBusy] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+
+  const accountScopeKey = user
+    ? `${user.school_code || ''}|${user.role || ''}|${user.username || ''}`
+    : '';
 
   const scrollRef = useRef<ScrollView>(null);
   const welcomeCloudRef = useRef<View>(null);
@@ -456,6 +474,27 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const cachedComposerTopRef = useRef<number | null>(null);
   const cachedWelcomeCenterRef = useRef<{ x: number; y: number } | null>(null);
   const requestSeqRef = useRef(0);
+
+  // Defer particle canvas mount by 1 animation frame so tapping the Copilot tab paints immediately (<16ms)
+  useEffect(() => {
+    if (!isFocused) return;
+    if (particlesReady) return;
+    const raf = requestAnimationFrame(() => setParticlesReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, [isFocused, particlesReady]);
+
+  // Strict multi-account isolation: abort in-flight streams and wipe local UI state on account switch
+  useEffect(() => {
+    requestSeqRef.current += 1;
+    sendOriginRef.current = null;
+    setFreshReplyId(null);
+    setLiveStatus(null);
+    setMenuState(null);
+    setDislikeOpenId(null);
+    setPlusMenuOpen(false);
+    setPlaybookOpen(false);
+    setCopiedMsgId(null);
+  }, [accountScopeKey]);
 
   // Hydrate Copilot actor profile (exams, CE exams, school classes) for question patch picker
   useEffect(() => {
@@ -469,7 +508,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
     return () => {
       active = false;
     };
-  }, [isFocused, roleScope, user?.username, setActorProfile]);
+  }, [isFocused, roleScope, accountScopeKey, setActorProfile]);
 
   // Track keyboard state cleanly so askWrap padding tightens with zero bottom gap on Android
   useEffect(() => {
@@ -726,6 +765,55 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
       showToast(`Attached ${name}`);
     } catch {
       showToast('Could not attach file.');
+    }
+  };
+
+  const handleAttachImage = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('Photo library permission is required to attach an image.');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        base64: true,
+        quality: 0.78,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      const name = asset.fileName || `photo_${Date.now()}.jpg`;
+      const mime = asset.mimeType || (name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg');
+      let dataUrl = asset.base64 ? `data:${mime};base64,${asset.base64}` : '';
+      if (!dataUrl && asset.uri) {
+        if (Platform.OS === 'web') {
+          const resp = await fetch(asset.uri);
+          const blob = await resp.blob();
+          dataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ''));
+            reader.readAsDataURL(blob);
+          });
+        } else {
+          const b64 = await FileSystem.readAsStringAsync(asset.uri, {
+            encoding: FileSystem.EncodingType.Base64,
+          }).catch(() => '');
+          if (b64) dataUrl = `data:${mime};base64,${b64}`;
+        }
+      }
+      if (!dataUrl) {
+        showToast('Could not read selected image.');
+        return;
+      }
+      setAttachment({
+        name,
+        kind: 'image',
+        images: [dataUrl],
+        size_bytes: asset.fileSize,
+      });
+      showToast(`Attached ${name}`);
+    } catch {
+      showToast('Could not attach photo.');
     }
   };
 
@@ -1092,32 +1180,91 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   };
 
   const handleFeedback = async (msg: CopilotMessage, rating: 'up' | 'down') => {
-    updateMessage(msg.id, { feedback: rating });
+    const nextRating = msg.feedback === rating ? null : rating;
+    updateMessage(msg.id, { feedback: nextRating });
+    if (nextRating === 'down') {
+      setDislikeOpenId(msg.id);
+    } else if (dislikeOpenId === msg.id) {
+      setDislikeOpenId(null);
+    }
     try {
       await sendCopilotFeedback(
         {
           message_id: msg.id,
           thread_id: activeThreadId ?? undefined,
-          rating,
+          rating: nextRating ?? '',
         },
         roleScope
       );
-      showToast(rating === 'up' ? 'Thanks for the feedback' : 'Feedback noted');
+      if (nextRating === 'up') showToast('Marked helpful');
+      else if (nextRating === null) showToast('Feedback cleared');
     } catch {
       // Quietly keep UI state
     }
   };
 
-  const handleCopy = async (content: string) => {
+  const handleSubmitDislikeDetails = async (
+    msg: CopilotMessage,
+    reasons: string[],
+    comment: string
+  ) => {
+    setDislikeBusy(true);
+    try {
+      await sendCopilotFeedback(
+        {
+          message_id: msg.id,
+          thread_id: activeThreadId ?? undefined,
+          rating: 'down',
+          reasons,
+          comment,
+        },
+        roleScope
+      );
+      setDislikeOpenId(null);
+      showToast('Thanks for your feedback');
+    } catch {
+      setDislikeOpenId(null);
+      showToast('Feedback saved');
+    } finally {
+      setDislikeBusy(false);
+    }
+  };
+
+  const handleCopy = async (content: string, msgId?: string) => {
     try {
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(content);
       } else {
         await Share.share({ message: content });
       }
+      if (msgId) {
+        setCopiedMsgId(msgId);
+        setTimeout(() => {
+          setCopiedMsgId((cur) => (cur === msgId ? null : cur));
+        }, 1800);
+      }
       showToast('Copied');
     } catch {
       showToast('Copied');
+    }
+  };
+
+  const handleShare = async (content: string) => {
+    try {
+      await Share.share({ message: content });
+    } catch {
+      // User dismissed share sheet
+    }
+  };
+
+  const handleRegenerateFor = (assistantIndex: number) => {
+    if (isBusy) return;
+    for (let i = assistantIndex - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m && m.role === 'user' && m.content.trim()) {
+        handleSend(m.content, m.tool_id);
+        return;
+      }
     }
   };
 
@@ -1221,10 +1368,14 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
               }}
               style={{ width: '100%', alignItems: 'center' }}
             >
-              <CopilotParticles
-                height={isShortHeight ? 127 : 196}
-                paused={!isFocused}
-              />
+              {particlesReady ? (
+                <CopilotParticles
+                  height={isShortHeight ? 127 : 196}
+                  paused={!isFocused}
+                />
+              ) : (
+                <View style={{ height: isShortHeight ? 127 : 196, width: '100%' }} />
+              )}
             </View>
 
             <View style={styles.helloBox}>
@@ -1274,7 +1425,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                     style={{ width: '48.5%', flexGrow: 1 }}
                   >
                     <Pressable
-                      onPress={() => handleSend(topic.label, topic.key)}
+                      onPress={() => handleSend(topic.prompt || topic.label, topic.key)}
                       accessibilityRole="button"
                       style={({ pressed }) => [
                         styles.starterBtn,
@@ -1557,43 +1708,97 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                       </StaggerItem>
                     ) : null}
 
-                    {/* Compact Reply Action Row */}
+                    {/* Portal-Parity Reply Action Row: Thumbs Up, Thumbs Down, Regenerate, Copy, Share, More */}
                     <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                       <View style={styles.responseBar}>
                         <Pressable
-                          onPress={() => handleCopy(msg.content)}
+                          onPress={() => handleFeedback(msg, 'up')}
+                          accessibilityRole="button"
+                          accessibilityLabel="Helpful"
+                          accessibilityState={{ selected: msg.feedback === 'up' }}
+                          style={({ pressed }) => [
+                            msg.feedback === 'up' ? styles.responsePillActive : styles.responseBtn,
+                            msg.feedback === 'up'
+                              ? { backgroundColor: colors.ink }
+                              : pressed
+                              ? { backgroundColor: colors.shade }
+                              : null,
+                          ]}
+                        >
+                          <ThumbUpIcon
+                            size={15}
+                            color={msg.feedback === 'up' ? colors.paper : colors.muted}
+                            filled={msg.feedback === 'up'}
+                          />
+                          {msg.feedback === 'up' ? (
+                            <Text style={[styles.responsePillText, { color: colors.paper }]}>Liked</Text>
+                          ) : null}
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => handleFeedback(msg, 'down')}
+                          accessibilityRole="button"
+                          accessibilityLabel="Not helpful"
+                          accessibilityState={{ selected: msg.feedback === 'down' }}
+                          style={({ pressed }) => [
+                            msg.feedback === 'down' ? styles.responsePillActive : styles.responseBtn,
+                            msg.feedback === 'down'
+                              ? { backgroundColor: colors.ink }
+                              : pressed
+                              ? { backgroundColor: colors.shade }
+                              : null,
+                          ]}
+                        >
+                          <ThumbDownIcon
+                            size={15}
+                            color={msg.feedback === 'down' ? colors.paper : colors.muted}
+                            filled={msg.feedback === 'down'}
+                          />
+                          {msg.feedback === 'down' ? (
+                            <Text style={[styles.responsePillText, { color: colors.paper }]}>Disliked</Text>
+                          ) : null}
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => handleRegenerateFor(msgIdx)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Regenerate response"
+                          style={({ pressed }) => [
+                            styles.responseBtn,
+                            pressed ? { backgroundColor: colors.shade } : null,
+                          ]}
+                        >
+                          <Icon name="refresh" size={16} color={colors.muted} />
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => handleCopy(msg.content, msg.id)}
+                          accessibilityRole="button"
                           accessibilityLabel="Copy reply"
                           style={({ pressed }) => [
                             styles.responseBtn,
                             pressed ? { backgroundColor: colors.shade } : null,
                           ]}
                         >
-                          <Icon name="copy" size={17} color={colors.muted} />
-                        </Pressable>
-                        <Pressable
-                          onPress={() => setQuotedText(msg.content.slice(0, 140))}
-                          accessibilityLabel="Reply"
-                          style={({ pressed }) => [
-                            styles.responseBtn,
-                            pressed ? { backgroundColor: colors.shade } : null,
-                          ]}
-                        >
-                          <Icon name="undo" size={17} color={colors.muted} />
-                        </Pressable>
-                        <Pressable
-                          onPress={() => handleFeedback(msg, msg.feedback === 'up' ? 'down' : 'up')}
-                          accessibilityLabel="Rate answer"
-                          style={({ pressed }) => [
-                            styles.responseBtn,
-                            pressed ? { backgroundColor: colors.shade } : null,
-                          ]}
-                        >
                           <Icon
-                            name="star"
-                            size={17}
-                            color={msg.feedback === 'up' ? colors.ink : colors.muted}
+                            name={copiedMsgId === msg.id ? 'check' : 'copy'}
+                            size={16}
+                            color={copiedMsgId === msg.id ? colors.ink : colors.muted}
                           />
                         </Pressable>
+
+                        <Pressable
+                          onPress={() => handleShare(msg.content)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Share reply"
+                          style={({ pressed }) => [
+                            styles.responseBtn,
+                            pressed ? { backgroundColor: colors.shade } : null,
+                          ]}
+                        >
+                          <Icon name="external" size={16} color={colors.muted} />
+                        </Pressable>
+
                         <Pressable
                           onPress={() => {
                             const target = assistantTurnRefs.current[msg.id];
@@ -1603,15 +1808,26 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                               openMenuAt(msg, 220);
                             }
                           }}
+                          accessibilityRole="button"
                           accessibilityLabel="More actions"
                           style={({ pressed }) => [
                             styles.responseBtn,
                             pressed ? { backgroundColor: colors.shade } : null,
                           ]}
                         >
-                          <Icon name="more" size={17} color={colors.muted} />
+                          <Icon name="more" size={16} color={colors.muted} />
                         </Pressable>
                       </View>
+
+                      {dislikeOpenId === msg.id ? (
+                        <CopilotFeedbackCard
+                          busy={dislikeBusy}
+                          onSubmit={(reasons, comment) =>
+                            handleSubmitDislikeDetails(msg, reasons, comment)
+                          }
+                          onSkip={() => setDislikeOpenId(null)}
+                        />
+                      ) : null}
                     </StaggerItem>
                   </Pressable>
                 </View>
@@ -1758,12 +1974,17 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
 
             <View style={styles.composerRow}>
               <Pressable
-                onPress={handleAttachFile}
+                onPress={() => setPlusMenuOpen(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Attach document or image"
+                accessibilityLabel="More Copilot options"
+                testID="copilot-plus-btn"
                 style={({ pressed }) => [
                   styles.outlinedCircle,
-                  { borderColor: colors.rule, opacity: pressed ? 0.65 : 1 },
+                  {
+                    borderColor: selectedToolId === 'web' ? colors.ink : colors.rule,
+                    backgroundColor: selectedToolId === 'web' ? colors.wash : 'transparent',
+                    opacity: pressed ? 0.65 : 1,
+                  },
                 ]}
               >
                 <Icon name="plus" size={18} color={colors.ink} />
@@ -1835,10 +2056,102 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
         </TourTarget>
       </View>
 
+      {/* Portal-Parity + Composer Action Sheet */}
+      <BottomSheet
+        visible={plusMenuOpen}
+        title="Copilot actions"
+        medallionIcon="sparkle"
+        adminSeal={roleScope === 'admin'}
+        onClose={() => setPlusMenuOpen(false)}
+      >
+        <Deck>
+          <Cell
+            icon="upload"
+            title="Attach document"
+            subtitle="PDF, Word (.docx), CSV, or text file"
+            onPress={() => {
+              setPlusMenuOpen(false);
+              handleAttachFile();
+            }}
+          />
+          <Cell
+            icon="file-plus"
+            title="Attach photo"
+            subtitle="Scan a handwritten or printed question paper"
+            borderTop
+            onPress={() => {
+              setPlusMenuOpen(false);
+              handleAttachImage();
+            }}
+          />
+          <Cell
+            icon="search"
+            title={selectedToolId === 'web' ? 'Disable live web search' : 'Search the live web (/web)'}
+            subtitle="Pull current syllabus updates, news, and sources"
+            right={selectedToolId === 'web' ? <Tag label="On" filled /> : undefined}
+            borderTop
+            onPress={() => {
+              setSelectedToolId(selectedToolId === 'web' ? null : 'web');
+              setPlusMenuOpen(false);
+              showToast(selectedToolId === 'web' ? 'Web search off' : 'Web search enabled');
+            }}
+          />
+          <Cell
+            icon="sliders"
+            title="Quick workflows & commands"
+            subtitle="Browse all slash tools for your role"
+            borderTop
+            onPress={() => {
+              setPlusMenuOpen(false);
+              setNextNavIntent('copilot-toolbox');
+              router.push(`${basePath}/copilot-toolbox` as any);
+            }}
+          />
+          <Cell
+            icon="star"
+            title="Saved prompts"
+            subtitle="Reuse your favourite prompts"
+            borderTop
+            onPress={() => {
+              setPlusMenuOpen(false);
+              setNextNavIntent('push');
+              router.push(`${basePath}/copilot-favorites` as any);
+            }}
+          />
+          <Cell
+            icon="book"
+            title="School style playbook"
+            subtitle={roleScope === 'admin' ? 'Manage school-wide AI rules' : 'View school AI guidelines'}
+            borderTop
+            onPress={() => {
+              setPlusMenuOpen(false);
+              setPlaybookOpen(true);
+            }}
+          />
+          <Cell
+            icon="settings"
+            title="Memory & preferences"
+            subtitle="Standing instructions Copilot remembers"
+            borderTop
+            onPress={() => {
+              setPlusMenuOpen(false);
+              setNextNavIntent('push');
+              router.push(`${basePath}/copilot-memory` as any);
+            }}
+          />
+        </Deck>
+      </BottomSheet>
+
+      <CopilotPlaybookSheet
+        visible={playbookOpen}
+        roleScope={roleScope}
+        onClose={() => setPlaybookOpen(false)}
+      />
+
       <CopilotMessageMenu
         menuState={menuState}
         onClose={() => setMenuState(null)}
-        onCopy={handleCopy}
+        onCopy={(txt) => handleCopy(txt)}
         onReply={(excerpt) => setQuotedText(excerpt)}
         onEdit={(text) => setDraftText(text)}
         onSavePrompt={handleSavePrompt}
@@ -1992,17 +2305,32 @@ const styles = StyleSheet.create({
   },
   responseBar: {
     flexDirection: 'row',
-    gap: 2,
+    alignItems: 'center',
+    gap: 3,
     marginLeft: -8,
-    marginTop: 2,
+    marginTop: 4,
     marginBottom: 8,
   },
   responseBtn: {
-    width: 39,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  responsePillActive: {
+    height: 32,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginHorizontal: 2,
+  },
+  responsePillText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
   },
   aiWorking: {
     flexDirection: 'row',

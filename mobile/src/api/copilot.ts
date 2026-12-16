@@ -212,16 +212,27 @@ export function normalizeQuestionPatch(raw: any): CopilotQuestionPatch | null {
   };
 }
 
+const WEB_ONLY_NAV_TEXT_RE =
+  /(?:\/(?:admin|teacher|student)\/[a-z0-9/_-]+|\b(?:left\s+(?:sidebar|nav|navigation|menu)|navigation\s+bar)\b|\b(?:open|take\s+(?:me|you)\s+to|go\s+to|move\s+to|navigate\s+to|switch\s+to|jump\s+to|visit)\s+(?:the\s+)?[a-z0-9 &/'-]{1,42}\s+(?:page|dashboard|portal|screen|tab|view|section)\b|\bwould\s+you\s+like\s+me\s+to\s+open\s+(?:the\s+)?[a-z0-9 &/'-]{1,42}\s+(?:page|tab|section|view)\b)/i;
+
+export function isWebOnlyNavigationText(text?: string | null): boolean {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  return WEB_ONLY_NAV_TEXT_RE.test(s);
+}
+
 function normalizeFollowups(raw: any): CopilotFollowupItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((f: any) => {
-      if (typeof f === 'string') return { label: f, prompt: f };
+      if (typeof f === 'string') return { label: f.trim(), prompt: f.trim() };
       const label = String(f?.label ?? f?.prompt ?? '').trim();
       const prompt = String(f?.prompt ?? f?.label ?? '').trim();
       return label && prompt ? { label, prompt } : null;
     })
-    .filter(Boolean) as CopilotFollowupItem[];
+    .filter((item): item is CopilotFollowupItem =>
+      Boolean(item && !isWebOnlyNavigationText(item.label) && !isWebOnlyNavigationText(item.prompt))
+    );
 }
 
 function normalizePlanSteps(raw: any): Array<{ label: string; status: 'pending' | 'done' | 'active' }> | undefined {
@@ -272,11 +283,13 @@ function extractSources(data: any): Array<{ title: string; url: string }> | unde
   return deduped.length > 0 ? deduped : undefined;
 }
 
-function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string | null) {
+export function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string | null) {
   const baseReply = String(
     data?.reply_markdown ?? data?.reply ?? data?.message ?? data?.content ?? ''
   ).trim();
-  const closingQuestion = typeof data?.closing_question === 'string' ? data.closing_question.trim() : '';
+  const rawClosingQuestion =
+    typeof data?.closing_question === 'string' ? data.closing_question.trim() : '';
+  const closingQuestion = isWebOnlyNavigationText(rawClosingQuestion) ? '' : rawClosingQuestion;
   const rawActions = Array.isArray(data?.proposed_actions)
     ? data.proposed_actions
     : Array.isArray(data?.actions)
@@ -286,9 +299,9 @@ function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string | null) 
     : data?.action_card
     ? [data.action_card]
     : [];
-  const proposedActions = rawActions
-    .map(normalizeProposal)
-    .filter(Boolean) as CopilotProposal[];
+  const proposedActions = (rawActions.map(normalizeProposal).filter(Boolean) as CopilotProposal[]).filter(
+    (a) => a.action_type !== 'navigate' && a.action_type !== 'open_page'
+  );
   const inputCard = normalizeInputCard(data?.input_card);
   const planCard = normalizePlanCard(data?.plan_card);
   const questionPatch = normalizeQuestionPatch(data?.question_patch ?? data?.patch);
@@ -300,7 +313,7 @@ function normalizeAgentTurnPayload(data: any, fallbackThreadId?: string | null) 
   const postFollowups = normalizeFollowups(data?.post_followups);
   const rawFMode = String(data?.followup_mode ?? (followups.length ? 'cards' : 'none')).trim().toLowerCase();
   const followupMode: 'yes_no' | 'cards' | 'none' =
-    rawFMode === 'yes_no' && (closingQuestion || followups.length)
+    rawFMode === 'yes_no' && closingQuestion && followups.length > 0
       ? 'yes_no'
       : followups.length > 0 && rawFMode !== 'none'
       ? 'cards'
@@ -404,6 +417,7 @@ function sendNdjsonRequest(
     xhr.timeout = timeoutMs;
     xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.setRequestHeader('Accept', 'application/x-ndjson, application/json');
+    xhr.setRequestHeader('X-CogniTara-Client', 'mobile');
     if (token) {
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     }
@@ -506,6 +520,22 @@ function sendNdjsonRequest(
   });
 }
 
+export function buildCopilotPromptText(
+  message: string,
+  toolId?: string | null,
+  quotedText?: string | null
+): string {
+  let promptText = message.trim();
+  const cleanTool = String(toolId || '').trim().replace(/^\/+/, '');
+  if (cleanTool && !promptText.startsWith('/')) {
+    promptText = promptText ? `/${cleanTool} ${promptText}` : `/${cleanTool}`;
+  }
+  if (quotedText && quotedText.trim()) {
+    promptText = `Regarding: "${quotedText.trim()}"\n\n${promptText}`;
+  }
+  return promptText;
+}
+
 export async function sendCopilotMessage(
   payload: {
     message: string;
@@ -526,10 +556,7 @@ export async function sendCopilotMessage(
 ): Promise<CopilotSendResult> {
   assertStaffRole(role);
 
-  let promptText = payload.message.trim();
-  if (payload.quoted_text) {
-    promptText = `Regarding: "${payload.quoted_text.trim()}"\n\n${promptText}`;
-  }
+  const promptText = buildCopilotPromptText(payload.message, payload.tool_id, payload.quoted_text);
   const hasAttachment = Boolean(
     payload.attachment_name &&
       (payload.attachment_text || payload.attachment_base64 || (payload.attachment_images && payload.attachment_images.length))
@@ -555,6 +582,7 @@ export async function sendCopilotMessage(
       exam_id: payload.exam_id ?? undefined,
       tool_id: payload.tool_id ?? undefined,
       surface: 'mobile',
+      platform: 'mobile',
     },
     ...(attachments ? { attachments } : {}),
   };
@@ -567,6 +595,7 @@ export async function sendCopilotMessage(
   } else {
     data = await apiRequest<any>('/api/v1/ai/copilot-agent', {
       method: 'POST',
+      headers: { 'X-CogniTara-Client': 'mobile' },
       body: { ...requestBody, stream: false },
       timeoutMs: 75000,
     });
@@ -799,6 +828,18 @@ export async function fetchCopilotThreadDetail(
   };
 }
 
+export async function updateCopilotThread(
+  threadId: string,
+  updates: { title?: string; pinned?: boolean },
+  role?: UserRole
+): Promise<{ ok: boolean; thread?: CopilotThread }> {
+  assertStaffRole(role);
+  return apiRequest(`/api/v1/ai/copilot-threads/${threadId}`, {
+    method: 'PATCH',
+    body: updates,
+  });
+}
+
 export async function deleteCopilotThread(threadId: string, role?: UserRole): Promise<{ ok: boolean }> {
   assertStaffRole(role);
   return apiRequest(`/api/v1/ai/copilot-threads/${threadId}`, { method: 'DELETE' });
@@ -859,24 +900,34 @@ export async function deleteCopilotPrompt(id: string | number, role?: UserRole):
   });
 }
 
+export interface CopilotPlaybookRule {
+  id: string | number;
+  title: string;
+  body: string;
+  category?: string;
+  active: boolean;
+}
+
 export async function fetchCopilotPlaybooks(
   role?: UserRole
-): Promise<{ playbooks: Array<{ id: string | number; title: string; body: string; category?: string }> }> {
+): Promise<{ can_edit: boolean; playbooks: CopilotPlaybookRule[] }> {
   assertStaffRole(role);
   const data = await apiRequest<any>('/api/v1/ai/copilot-playbooks', { method: 'GET' });
   const rawList = Array.isArray(data?.playbooks) ? data.playbooks : [];
   return {
+    can_edit: Boolean(data?.can_edit ?? role === 'admin'),
     playbooks: rawList.map((p: any) => ({
       id: p?.id ?? '',
       title: String(p?.title ?? p?.category ?? 'School guideline'),
       body: String(p?.body ?? p?.content ?? ''),
-      category: p?.category ? String(p.category) : undefined,
+      category: p?.category ? String(p.category) : 'general',
+      active: p?.active !== undefined ? Boolean(p.active) : true,
     })),
   };
 }
 
 export async function saveCopilotPlaybook(
-  payload: { id?: string | number; title: string; body: string; category?: string },
+  payload: { id?: string | number; title?: string; body?: string; category?: string; active?: boolean },
   role?: UserRole
 ): Promise<{ ok: boolean }> {
   assertStaffRole(role);
@@ -885,9 +936,18 @@ export async function saveCopilotPlaybook(
     method: isUpdate ? 'PATCH' : 'POST',
     body: {
       ...(isUpdate ? { id: payload.id } : {}),
-      category: payload.category || payload.title || 'general',
-      content: payload.body,
+      ...(payload.category || payload.title ? { category: payload.category || payload.title || 'general' } : {}),
+      ...(payload.body !== undefined ? { content: payload.body } : {}),
+      ...(payload.active !== undefined ? { active: payload.active } : {}),
     },
+  });
+}
+
+export async function deleteCopilotPlaybook(id: string | number, role?: UserRole): Promise<{ ok: boolean }> {
+  assertStaffRole(role);
+  return apiRequest('/api/v1/ai/copilot-playbooks', {
+    method: 'DELETE',
+    query: { id },
   });
 }
 
@@ -895,20 +955,29 @@ export async function sendCopilotFeedback(
   payload: {
     message_id?: string;
     thread_id?: string;
-    rating: 'up' | 'down';
+    rating: 'up' | 'down' | '';
     reason?: string;
+    reasons?: string[];
+    comment?: string;
   },
   role?: UserRole
 ): Promise<{ ok: boolean }> {
   assertStaffRole(role);
+  const reasonsList =
+    Array.isArray(payload.reasons) && payload.reasons.length > 0
+      ? payload.reasons
+      : payload.reason
+      ? [payload.reason]
+      : [];
   return apiRequest('/api/v1/ai/copilot-feedback', {
     method: 'POST',
     body: {
       message_id: payload.message_id,
       thread_id: payload.thread_id,
       feedback: payload.rating,
-      reasons: payload.reason ? [payload.reason] : [],
-      comment: payload.reason || '',
+      reasons: reasonsList,
+      comment: payload.comment ?? payload.reason ?? '',
+      page_type: 'mobile',
     },
   });
 }

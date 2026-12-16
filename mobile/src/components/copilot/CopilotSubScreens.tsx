@@ -4,13 +4,19 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   addCopilotMemory,
+  CopilotPlaybookRule,
+  CopilotThread,
   deleteCopilotMemory,
+  deleteCopilotPlaybook,
   deleteCopilotPrompt,
   deleteCopilotThread,
   fetchCopilotMemories,
+  fetchCopilotPlaybooks,
   fetchCopilotSavedPrompts,
   fetchCopilotThreadDetail,
   fetchCopilotThreads,
+  saveCopilotPlaybook,
+  updateCopilotThread,
 } from '../../api';
 import { useAuthStore } from '../../stores/authStore';
 import { COPILOT_TOOLS, useCopilotStore } from '../../stores/copilotStore';
@@ -19,15 +25,19 @@ import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import {
   Avatar,
+  BottomSheet,
   Cell,
   CircleButton,
   Deck,
   Gap,
+  GlassListSkeleton,
   Icon,
   Note,
+  Panel,
   PrimaryButton,
   ScreenFrame,
   SecondaryButton,
+  SelectField,
   Subtitle,
   Tag,
   TextField,
@@ -229,6 +239,168 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
   );
 };
 
+export const CopilotPlaybookSheet: React.FC<{
+  visible: boolean;
+  roleScope: 'teacher' | 'admin';
+  onClose: () => void;
+}> = ({ visible, roleScope, onClose }) => {
+  const { colors } = useTheme();
+  const user = useAuthStore((s) => s.user);
+  const showToast = useUiStore((s) => s.showToast);
+  const accountKey = `${user?.school_code || ''}|${user?.role || ''}|${user?.username || ''}`;
+  const [category, setCategory] = useState('Questions');
+  const [content, setContent] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['copilot-playbooks', roleScope, accountKey],
+    queryFn: () => fetchCopilotPlaybooks(roleScope),
+    enabled: visible,
+  });
+
+  const canEdit = Boolean(data?.can_edit ?? roleScope === 'admin');
+  const playbooks = data?.playbooks ?? [];
+
+  const handleAdd = async () => {
+    if (!content.trim()) return;
+    setSaving(true);
+    try {
+      await saveCopilotPlaybook(
+        { category: category.toLowerCase(), body: content.trim() },
+        roleScope
+      );
+      setContent('');
+      await refetch();
+      showToast('Playbook rule saved');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not save playbook rule.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggle = async (rule: CopilotPlaybookRule) => {
+    try {
+      await saveCopilotPlaybook({ id: rule.id, active: !rule.active }, roleScope);
+      await refetch();
+    } catch (err: any) {
+      showToast(err?.message || 'Could not update rule.');
+    }
+  };
+
+  const handleDelete = async (rule: CopilotPlaybookRule) => {
+    try {
+      await deleteCopilotPlaybook(rule.id, roleScope);
+      await refetch();
+      showToast('Playbook rule removed');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not remove rule.');
+    }
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      title="School style playbook"
+      medallionIcon="book"
+      adminSeal={roleScope === 'admin'}
+      onClose={onClose}
+    >
+      <Note
+        plain
+        text={
+          canEdit
+            ? 'Set school-wide exam tone, curriculum standards, and formatting guidelines that Copilot follows automatically for every teacher.'
+            : 'School-wide standards configured by your school administrator. Copilot follows these automatically.'
+        }
+      />
+
+      {canEdit ? (
+        <Panel style={{ marginTop: 10, marginBottom: 14 }}>
+          <SelectField
+            label="Category"
+            value={category}
+            options={['Questions', 'Curriculum', 'Formatting', 'Grading', 'General']}
+            onChange={setCategory}
+          />
+          <TextField
+            label="Guideline"
+            value={content}
+            onChangeText={setContent}
+            placeholder="e.g. Use Nigerian WAEC/NECO phrasing and SI units for SS 3 science."
+          />
+          <Gap size={10} />
+          <PrimaryButton
+            title={saving ? 'Saving...' : 'Add playbook rule'}
+            icon="plus"
+            loading={saving}
+            onPress={handleAdd}
+          />
+        </Panel>
+      ) : null}
+
+      {isLoading && !data ? (
+        <GlassListSkeleton rows={3} showAvatar={false} />
+      ) : playbooks.length === 0 ? (
+        <Note
+          text={
+            canEdit
+              ? 'No school playbook rules yet. Add one above to guide Copilot across your school.'
+              : 'Your school administrator has not added playbook guidelines yet.'
+          }
+        />
+      ) : (
+        <Deck>
+          {playbooks.map((rule, idx) => (
+            <View
+              key={String(rule.id)}
+              style={[
+                styles.playbookRow,
+                idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <View style={styles.playbookTop}>
+                  <Tag label={(rule.category || 'general').toUpperCase()} />
+                  {!rule.active ? <Tag label="Paused" /> : null}
+                </View>
+                <Text
+                  style={[
+                    styles.playbookText,
+                    { color: colors.ink, opacity: rule.active ? 1 : 0.55 },
+                  ]}
+                >
+                  {rule.body}
+                </Text>
+              </View>
+              {canEdit ? (
+                <View style={styles.playbookActions}>
+                  <CircleButton
+                    icon={rule.active ? 'pause' : 'play'}
+                    size={32}
+                    iconSize={14}
+                    transparent
+                    accessibilityLabel={rule.active ? 'Pause rule' : 'Resume rule'}
+                    onPress={() => handleToggle(rule)}
+                  />
+                  <CircleButton
+                    icon="trash"
+                    size={32}
+                    iconSize={15}
+                    transparent
+                    accessibilityLabel="Delete rule"
+                    onPress={() => handleDelete(rule)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ))}
+        </Deck>
+      )}
+    </BottomSheet>
+  );
+};
+
 export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const router = useRouter();
   const { colors } = useTheme();
@@ -238,22 +410,31 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
   const startNewChat = useCopilotStore((s) => s.startNewChat);
   const setActiveThread = useCopilotStore((s) => s.setActiveThread);
   const forgetThreadTopics = useCopilotStore((s) => s.forgetThreadTopics);
+  const accountKey = `${user?.school_code || ''}|${user?.role || ''}|${user?.username || ''}`;
   const [search, setSearch] = useState('');
+  const [playbookOpen, setPlaybookOpen] = useState(false);
+  const [manageThread, setManageThread] = useState<CopilotThread | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [updatingThread, setUpdatingThread] = useState(false);
 
   const basePath = roleScope === 'teacher' ? '/(teacher)' : '/(admin)';
 
-  const { data, isFetching, refetch } = useQuery({
-    queryKey: ['copilot-threads', roleScope],
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['copilot-threads', roleScope, accountKey],
     queryFn: () => fetchCopilotThreads(roleScope),
   });
   const savedQ = useQuery({
-    queryKey: ['copilot-saved-prompts', roleScope],
+    queryKey: ['copilot-saved-prompts', roleScope, accountKey],
     queryFn: () => fetchCopilotSavedPrompts(roleScope),
   });
 
-  const threads = (data?.threads ?? []).filter((t) =>
-    t.title.toLowerCase().includes(search.trim().toLowerCase())
-  );
+  const threads = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (data?.threads ?? []).filter((t) =>
+      q ? t.title.toLowerCase().includes(q) : true
+    );
+    return [...list].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  }, [data?.threads, search]);
   const savedCount = savedQ.data?.prompts?.length ?? 0;
 
   const openThread = async (threadId: string) => {
@@ -267,10 +448,40 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
     }
   };
 
+  const handleTogglePin = async (thread: CopilotThread) => {
+    setUpdatingThread(true);
+    try {
+      await updateCopilotThread(thread.id, { pinned: !thread.pinned }, roleScope);
+      await refetch();
+      setManageThread(null);
+      showToast(thread.pinned ? 'Conversation unpinned' : 'Conversation pinned');
+    } catch {
+      showToast('Unable to update conversation.');
+    } finally {
+      setUpdatingThread(false);
+    }
+  };
+
+  const handleRename = async () => {
+    if (!manageThread || !renameDraft.trim()) return;
+    setUpdatingThread(true);
+    try {
+      await updateCopilotThread(manageThread.id, { title: renameDraft.trim() }, roleScope);
+      await refetch();
+      setManageThread(null);
+      showToast('Conversation renamed');
+    } catch {
+      showToast('Unable to rename conversation.');
+    } finally {
+      setUpdatingThread(false);
+    }
+  };
+
   const handleDelete = async (threadId: string) => {
     try {
       await deleteCopilotThread(threadId, roleScope);
       await forgetThreadTopics(threadId);
+      setManageThread(null);
       refetch();
       showToast('Conversation removed');
     } catch {
@@ -282,7 +493,6 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
     <ScreenFrame
       transitionKind="copilot-library"
       header={<TopBar title="Chats" />}
-      refreshing={isFetching}
       onRefresh={() => refetch()}
       footer={
         <Pressable
@@ -345,9 +555,20 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
           }}
         />
       </StaggerItem>
+      <StaggerItem family="scroll" index={3}>
+        <Cell
+          icon="book"
+          title="School style playbook"
+          subtitle={roleScope === 'admin' ? 'School-wide AI rules' : 'View school AI guidelines'}
+          borderTop
+          onPress={() => setPlaybookOpen(true)}
+        />
+      </StaggerItem>
 
       <Subtitle title="Recent" />
-      {threads.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassListSkeleton rows={4} showAvatar={false} />
+      ) : threads.length === 0 ? (
         <Note text={search ? 'No chats found.' : 'Your conversations will appear here.'} />
       ) : (
         threads.map((t, idx) => {
@@ -362,44 +583,101 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
               >
                 <Pressable
                   onPress={() => openThread(t.id)}
+                  onLongPress={() => {
+                    setManageThread(t);
+                    setRenameDraft(t.title);
+                  }}
                   style={styles.chatRowGrow}
                   accessibilityRole="button"
                 >
-                  <Text numberOfLines={1} style={[styles.chatRowTitle, { color: colors.ink }]}>
-                    {t.title}
-                  </Text>
+                  <View style={styles.chatTitleLine}>
+                    {t.pinned ? <Icon name="star" size={13} color={colors.ink} /> : null}
+                    <Text numberOfLines={1} style={[styles.chatRowTitle, { color: colors.ink, flex: 1 }]}>
+                      {t.title}
+                    </Text>
+                  </View>
                   <Text numberOfLines={1} style={[styles.chatRowSub, { color: colors.muted }]}>
+                    {t.pinned ? 'Pinned · ' : ''}
                     {isCurrent ? 'Current · ' : ''}
                     {t.updated_at ? new Date(t.updated_at).toLocaleDateString() : 'Conversation'}
                   </Text>
                 </Pressable>
                 <CircleButton
-                  icon="trash"
+                  icon="more"
                   size={34}
                   iconSize={16}
                   transparent
-                  accessibilityLabel="Delete conversation"
-                  onPress={() => handleDelete(t.id)}
+                  accessibilityLabel="Manage conversation"
+                  onPress={() => {
+                    setManageThread(t);
+                    setRenameDraft(t.title);
+                  }}
                 />
               </View>
             </StaggerItem>
           );
         })
       )}
+
+      <BottomSheet
+        visible={Boolean(manageThread)}
+        title="Manage chat"
+        onClose={() => setManageThread(null)}
+      >
+        {manageThread ? (
+          <>
+            <TextField
+              label="Rename conversation"
+              value={renameDraft}
+              onChangeText={setRenameDraft}
+              placeholder="Conversation title"
+            />
+            <Gap size={10} />
+            <PrimaryButton
+              title={updatingThread ? 'Saving...' : 'Save title'}
+              icon="check"
+              loading={updatingThread}
+              onPress={handleRename}
+            />
+            <Gap size={10} />
+            <Deck>
+              <Cell
+                icon="star"
+                title={manageThread.pinned ? 'Unpin conversation' : 'Pin to top'}
+                onPress={() => handleTogglePin(manageThread)}
+              />
+              <Cell
+                icon="trash"
+                title="Delete conversation"
+                borderTop
+                onPress={() => handleDelete(manageThread.id)}
+              />
+            </Deck>
+          </>
+        ) : null}
+      </BottomSheet>
+
+      <CopilotPlaybookSheet
+        visible={playbookOpen}
+        roleScope={roleScope}
+        onClose={() => setPlaybookOpen(false)}
+      />
     </ScreenFrame>
   );
 };
 
 export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
+  const user = useAuthStore((s) => s.user);
   const showToast = useUiStore((s) => s.showToast);
   const rememberTopics = useCopilotStore((s) => s.rememberTopics);
   const setRememberTopics = useCopilotStore((s) => s.setRememberTopics);
   const clearRecentTopics = useCopilotStore((s) => s.clearRecentTopics);
+  const accountKey = `${user?.school_code || ''}|${user?.role || ''}|${user?.username || ''}`;
   const [newMemory, setNewMemory] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const { data, isFetching, refetch } = useQuery({
-    queryKey: ['copilot-memories', roleScope],
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['copilot-memories', roleScope, accountKey],
     queryFn: () => fetchCopilotMemories(roleScope),
   });
 
@@ -431,7 +709,6 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
   return (
     <ScreenFrame
       header={<TopBar title="Memory & preferences" />}
-      refreshing={isFetching}
       onRefresh={() => refetch()}
     >
       <StaggerItem family="scroll" index={0}>
@@ -472,7 +749,9 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       />
 
       <Gap size={16} />
-      {(data?.memories ?? []).length === 0 ? (
+      {isLoading && !data ? (
+        <GlassListSkeleton rows={3} showAvatar={false} />
+      ) : (data?.memories ?? []).length === 0 ? (
         <StaggerItem family="scroll" index={2}>
           <Note text="No persistent Copilot memories saved yet." />
         </StaggerItem>
@@ -504,11 +783,13 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
 
 export const CopilotFavoritesView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const router = useRouter();
+  const user = useAuthStore((s) => s.user);
   const showToast = useUiStore((s) => s.showToast);
   const setDraftText = useCopilotStore((s) => s.setDraftText);
+  const accountKey = `${user?.school_code || ''}|${user?.role || ''}|${user?.username || ''}`;
 
-  const { data, isFetching, refetch } = useQuery({
-    queryKey: ['copilot-saved-prompts', roleScope],
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: ['copilot-saved-prompts', roleScope, accountKey],
     queryFn: () => fetchCopilotSavedPrompts(roleScope),
   });
 
@@ -517,10 +798,11 @@ export const CopilotFavoritesView: React.FC<{ roleScope: 'teacher' | 'admin' }> 
   return (
     <ScreenFrame
       header={<TopBar title="Saved prompts" />}
-      refreshing={isFetching}
       onRefresh={() => refetch()}
     >
-      {prompts.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassListSkeleton rows={4} showAvatar={false} />
+      ) : prompts.length === 0 ? (
         <StaggerItem family="scroll" index={0}>
           <Note text="Press and hold a message you sent, then choose Save prompt." />
         </StaggerItem>
@@ -639,6 +921,34 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 12,
     marginTop: 3,
+  },
+  chatTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  playbookRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  playbookTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  playbookText: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  playbookActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   accountFoot: {
     flex: 1,

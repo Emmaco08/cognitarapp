@@ -237,7 +237,7 @@ export function ParticleUniverse({
       const age = (now - begin) / 1000;
       const secs = staticMode ? 0.001 : (now - time) / 1000;
 
-      if (replay && age >= 2.6) {
+      if (replay && age >= 3.65) {
         if (!replayDone) {
           replayDone = true;
           api.onReplayDone?.();
@@ -245,15 +245,15 @@ export function ParticleUniverse({
         cancelAnimationFrame(rafId);
         return;
       }
-      if (isOpening && !replay && age >= 1.62 && !revealed) {
+      if (isOpening && !replay && age >= 2.22 && !revealed) {
         revealed = true;
         api.onOpeningReveal?.();
         api.onOpeningUnlock?.();
       }
-      if (isOpening && !replay && age >= 3.05) mode = 'idle';
+      if (isOpening && !replay && age >= 3.98) mode = 'idle';
       if (mode === 'morph' && now - change > 1260) mode = 'idle';
 
-      const a = isOpening ? smoothstep((age - 1.58) / 1.28) : 1;
+      const a = isOpening ? smoothstep((age - 2.18) / 1.56) : 1;
       const fTop = api.fieldTop ?? 70;
       const fHeight = api.fieldHeight ?? Math.max(200, height * 0.44);
       const cx = width * 0.5;
@@ -412,8 +412,8 @@ export function ParticleUniverse({
         if (mode === 'morph' || isOpening) {
           const b = isOpening
             ? replay
-              ? smoothstep((age - 1.52 - u * 0.22) / 1.0)
-              : smoothstep((age - 1.54 - u * 0.3) / 1.16)
+              ? smoothstep((age - 2.3 - u * 0.28) / 1.18)
+              : smoothstep((age - 2.16 - u * 0.36) / 1.42)
             : smoothstep(((now - change) / 1000 - u * 0.32) / 0.86);
           let ax = from[m];
           let ay = from[m + 1];
@@ -422,7 +422,7 @@ export function ParticleUniverse({
             const ptIdx = Math.floor(r * CT_MARK_COUNT) * 2;
             const ptX = CT_MARK_POINTS[ptIdx];
             const ptY = CT_MARK_POINTS[ptIdx + 1];
-            const t = smoothstep((age - 0.24 * u) / 0.96);
+            const t = smoothstep((age - 0.34 * u) / 1.42);
             const theta = w * TAU + (1 - t) * 1.6;
             const dist = (1 - t) * (2.9 * v + 0.75);
             ax = ptX * 1.04 + dist * Math.cos(theta);
@@ -450,7 +450,7 @@ export function ParticleUniverse({
         const size = sz * depth;
         ctx.globalAlpha = cap01(alpha);
         if (replay) {
-          const f = smoothstep((age - 1.5) / 1.06);
+          const f = smoothstep((age - 2.28) / 1.24);
           ctx.fillRect(
             cx + (tgtX - cx) * f + x * unit * depth * (1 - f * 0.84),
             center + (tgtY - center) * f + y * unit * depth * (1 - f * 0.84),

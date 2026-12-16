@@ -51,6 +51,8 @@ import {
   CircleButton,
   Deck,
   Gap,
+  GlassAnalyticsSkeleton,
+  GlassBox,
   GlassDetailSkeleton,
   GlassPeopleSkeleton,
   Icon,
@@ -74,6 +76,7 @@ import {
 import { InlineMathText } from '../exam/InlineMathText';
 import { formatExamClock } from '../../../app/(student)/sit';
 import { setNextNavIntent } from '../../motion/navigationIntent';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 import {
   EASE_CSS,
   EASE_IN_OUT,
@@ -155,6 +158,7 @@ function MonitorRadarField() {
 
 export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const { colors } = useTheme();
+  const isFocused = useSafeIsFocused();
   const queryClient = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
   const params = useLocalSearchParams<{ examId?: string; tourSample?: string }>();
@@ -168,15 +172,16 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
   const [customMinutes, setCustomMinutes] = useState('5');
   const [busyAction, setBusyAction] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['live-support', roleScope, filterExamId ?? 'all'],
     queryFn: () => fetchLiveSupport(filterExamId),
-    refetchInterval: 10000,
+    refetchInterval: isFocused ? 15_000 : false,
   });
 
   const recentResultsQ = useQuery({
     queryKey: ['live-recent-submissions', roleScope, filterExamId ?? 'all'],
     queryFn: () => fetchResults(filterExamId ? { exam_id: filterExamId } : undefined),
+    refetchInterval: isFocused ? 30_000 : false,
   });
 
   const liveSessions = data?.sessions ?? [];
@@ -251,7 +256,6 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           }
         />
       }
-      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
     >
       <StaggerItem family={roleScope === 'admin' ? 'admin' : 'teacher'} index={0}>
@@ -259,13 +263,22 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           <View style={styles.liveHero}>
             {roleScope === 'admin' ? <AdminRippleOverlay /> : <MonitorRadarField />}
             <StatusBadge onDark pulse={!allPaused} label={allPaused ? 'Sessions paused' : 'Monitoring'} />
-            <Text style={styles.liveHeroNum}>
-              {sessions.length} active session{sessions.length === 1 ? '' : 's'}
-            </Text>
-            <Text style={styles.liveHeroSub}>
-              {(data?.paused_count ?? (isTourSample && liveSessions.length === 0 ? 1 : 0))} paused ·{' '}
-              {(data?.resume_requests_count ?? (isTourSample && liveSessions.length === 0 ? 1 : 0))} resume requests
-            </Text>
+            {isLoading && !data && !isTourSample ? (
+              <View style={{ marginTop: 12, gap: 8 }}>
+                <GlassBox width={190} height={28} radius={8} tone="darkHero" />
+                <GlassBox width={150} height={14} radius={6} tone="darkHero" />
+              </View>
+            ) : (
+              <>
+                <Text style={styles.liveHeroNum}>
+                  {sessions.length} active session{sessions.length === 1 ? '' : 's'}
+                </Text>
+                <Text style={styles.liveHeroSub}>
+                  {(data?.paused_count ?? (isTourSample && liveSessions.length === 0 ? 1 : 0))} paused ·{' '}
+                  {(data?.resume_requests_count ?? (isTourSample && liveSessions.length === 0 ? 1 : 0))} resume requests
+                </Text>
+              </>
+            )}
             <PrimaryButton
               variant="inverted"
               pill
@@ -964,7 +977,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
 export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const school = useAuthStore((s) => s.school);
   const { colors } = useTheme();
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ['portal-analytics', roleScope],
     queryFn: () => fetchAnalytics(),
   });
@@ -983,7 +996,6 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
   return (
     <ScreenFrame
       header={<TopBar title={roleScope === 'admin' ? 'School analytics' : 'Class analytics'} />}
-      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
     >
       <RiseView y={15} duration={450} curve="css">
@@ -994,7 +1006,7 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
       </RiseView>
 
       {isLoading && !data ? (
-        <GlassDetailSkeleton />
+        <GlassAnalyticsSkeleton />
       ) : (
         <>
           <StatRow

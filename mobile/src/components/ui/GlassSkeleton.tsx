@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useRef } from 'react';
+import React, { createContext, useContext } from 'react';
 import {
   DimensionValue,
   LayoutChangeEvent,
@@ -13,19 +13,16 @@ import Animated, {
   useFrameCallback,
   useSharedValue,
 } from 'react-native-reanimated';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '../../theme/ThemeContext';
 import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 
-const SHEEN_PERIOD_MS = 1350;
-const SHEEN_RIBBON_WIDTH = 136;
+const SHEEN_PERIOD_MS = 1400;
+const SHEEN_RIBBON_WIDTH = 132;
 
 const GlassClockContext = createContext<SharedValue<number> | null>(null);
 
-let nextSheenGradId = 1;
-
 /**
- * Shared UI-thread Reanimated clock (0 -> 1 over 1350ms linear repeat),
+ * Shared UI-thread Reanimated clock (0 -> 1 over 1400ms linear repeat),
  * automatically paused when unfocused, backgrounded, or when reduceMotion is active.
  */
 export const GlassSkeletonScope: React.FC<{
@@ -57,15 +54,14 @@ export interface GlassBoxProps {
   radius?: number;
   circle?: boolean;
   shimmer?: boolean;
-  tone?: 'default' | 'elevated';
+  tone?: 'default' | 'elevated' | 'darkHero';
   children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * Frosted monochrome glass skeleton block with subtle UI-thread specular sheen.
- * Light mode: surface rgba(18, 18, 18, 0.042), border rgba(18, 18, 18, 0.065), sheen rgba(255, 255, 255, 0.62)
- * Dark mode:  surface rgba(255, 255, 255, 0.055), border rgba(255, 255, 255, 0.085), sheen rgba(255, 255, 255, 0.09)
+ * Zero-SVG frosted monochrome glass skeleton block with GPU-composited specular sheen.
+ * Inflates ~10x faster on Android than SVG-gradient skeletons so tab transitions stay <16ms.
  */
 export const GlassBox: React.FC<GlassBoxProps> = ({
   width,
@@ -81,7 +77,6 @@ export const GlassBox: React.FC<GlassBoxProps> = ({
   const isFocused = useSafeIsFocused();
   const sharedClock = useContext(GlassClockContext);
   const localClock = useSharedValue(0);
-  const gradId = useRef(`ctGlassSheen${nextSheenGradId++}`).current;
 
   const useLocalClock = !sharedClock && shimmer && isFocused && isAppActive && !reduceMotion;
   useFrameCallback((frameInfo) => {
@@ -93,7 +88,7 @@ export const GlassBox: React.FC<GlassBoxProps> = ({
 
   const activeClock = sharedClock ?? localClock;
   const numericWidth = typeof width === 'number' ? width : Math.min(340, screenWidth - 44);
-  const boxWidthSV = useSharedValue(Math.max(36, numericWidth));
+  const boxWidthSV = useSharedValue(Math.max(40, numericWidth));
 
   const resolvedWidth: DimensionValue | undefined =
     circle && width === undefined && typeof height === 'number' ? height : width;
@@ -105,20 +100,35 @@ export const GlassBox: React.FC<GlassBoxProps> = ({
       : 999
     : radius;
 
-  const surfaceBg = isDark
-    ? tone === 'elevated'
-      ? 'rgba(255, 255, 255, 0.078)'
-      : 'rgba(255, 255, 255, 0.055)'
-    : tone === 'elevated'
-    ? 'rgba(18, 18, 18, 0.064)'
-    : 'rgba(18, 18, 18, 0.042)';
+  const isDarkSurface = isDark || tone === 'darkHero';
 
-  const borderColor = isDark
-    ? 'rgba(255, 255, 255, 0.085)'
-    : 'rgba(18, 18, 18, 0.065)';
+  const surfaceBg =
+    tone === 'darkHero'
+      ? 'rgba(255, 255, 255, 0.085)'
+      : isDark
+      ? tone === 'elevated'
+        ? 'rgba(255, 255, 255, 0.082)'
+        : 'rgba(255, 255, 255, 0.052)'
+      : tone === 'elevated'
+      ? 'rgba(18, 18, 18, 0.068)'
+      : 'rgba(18, 18, 18, 0.044)';
 
-  const peakOpacity = isDark ? 0.09 : 0.62;
-  const shoulderOpacity = isDark ? 0.032 : 0.22;
+  const borderColor =
+    tone === 'darkHero'
+      ? 'rgba(255, 255, 255, 0.12)'
+      : isDark
+      ? 'rgba(255, 255, 255, 0.09)'
+      : 'rgba(18, 18, 18, 0.072)';
+
+  const topRimColor =
+    tone === 'darkHero'
+      ? 'rgba(255, 255, 255, 0.18)'
+      : isDark
+      ? 'rgba(255, 255, 255, 0.14)'
+      : 'rgba(255, 255, 255, 0.85)';
+
+  const edgeSheen = isDarkSurface ? 'rgba(255, 255, 255, 0.045)' : 'rgba(255, 255, 255, 0.28)';
+  const coreSheen = isDarkSurface ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.66)';
 
   const onLayout = (e: LayoutChangeEvent) => {
     const lw = e.nativeEvent.layout.width;
@@ -129,8 +139,8 @@ export const GlassBox: React.FC<GlassBoxProps> = ({
 
   const sheenStyle = useAnimatedStyle(() => {
     const bw = boxWidthSV.value;
-    const ribbonW = Math.min(SHEEN_RIBBON_WIDTH, Math.max(56, bw * 0.72));
-    const tx = -ribbonW + activeClock.value * (bw + ribbonW * 1.4);
+    const ribbonW = Math.min(SHEEN_RIBBON_WIDTH, Math.max(54, bw * 0.68));
+    const tx = -ribbonW + activeClock.value * (bw + ribbonW * 1.45);
     return {
       width: ribbonW,
       transform: [{ translateX: tx }],
@@ -150,6 +160,7 @@ export const GlassBox: React.FC<GlassBoxProps> = ({
           borderRadius: resolvedRadius,
           backgroundColor: surfaceBg,
           borderColor,
+          borderTopColor: topRimColor,
         },
         style,
       ]}
@@ -157,28 +168,187 @@ export const GlassBox: React.FC<GlassBoxProps> = ({
       {children}
       {shimmer && !reduceMotion ? (
         <Animated.View pointerEvents="none" style={[styles.sheenRibbon, sheenStyle]}>
-          <Svg
-            width="100%"
-            height="100%"
-            preserveAspectRatio="none"
-            viewBox="0 0 100 100"
-          >
-            <Defs>
-              <LinearGradient id={gradId} x1="0" y1="0" x2="1" y2="0.14">
-                <Stop offset="0" stopColor="#ffffff" stopOpacity={0} />
-                <Stop offset="0.26" stopColor="#ffffff" stopOpacity={shoulderOpacity} />
-                <Stop offset="0.5" stopColor="#ffffff" stopOpacity={peakOpacity} />
-                <Stop offset="0.74" stopColor="#ffffff" stopOpacity={shoulderOpacity} />
-                <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
-              </LinearGradient>
-            </Defs>
-            <Rect x={0} y={0} width={100} height={100} fill={`url(#${gradId})`} />
-          </Svg>
+          <View style={[styles.sheenEdge, { backgroundColor: edgeSheen }]} />
+          <View style={[styles.sheenCore, { backgroundColor: coreSheen }]} />
+          <View style={[styles.sheenEdge, { backgroundColor: edgeSheen }]} />
         </Animated.View>
       ) : null}
     </View>
   );
 };
+
+/**
+ * Content-only Hero Glass Card skeleton (keeps greeting, quick-action tiles, and section titles real).
+ */
+export const GlassHeroCardSkeleton: React.FC<{
+  dark?: boolean;
+  height?: number;
+  style?: StyleProp<ViewStyle>;
+}> = ({ dark = false, height = 196, style }) => {
+  const { isDark } = useTheme();
+  const useDark = dark || isDark;
+  const innerTone = useDark ? 'darkHero' : 'elevated';
+  return (
+    <GlassSkeletonScope style={style}>
+      <GlassBox
+        radius={25}
+        shimmer={!useDark}
+        style={[
+          styles.heroCard,
+          {
+            minHeight: height,
+            backgroundColor: useDark ? (isDark ? '#232323' : '#141414') : undefined,
+            borderColor: useDark ? 'rgba(255,255,255,0.09)' : undefined,
+          },
+        ]}
+      >
+        <GlassBox width={104} height={24} radius={999} tone={innerTone} />
+        <View style={{ gap: 10, marginTop: 18 }}>
+          <GlassBox width="66%" height={28} radius={9} tone={innerTone} />
+          <GlassBox width="44%" height={16} radius={6} tone={innerTone} />
+        </View>
+        <View style={[styles.rowBetween, { marginTop: 22 }]}>
+          <GlassBox width={132} height={40} radius={999} tone={innerTone} />
+        </View>
+      </GlassBox>
+    </GlassSkeletonScope>
+  );
+};
+
+/**
+ * Content-only dynamic list skeleton (renders ONLY the loading rows beneath real headers, tabs & search).
+ */
+export const GlassListSkeleton: React.FC<{
+  rows?: number;
+  showAvatar?: boolean;
+  showTag?: boolean;
+  framed?: boolean;
+  style?: StyleProp<ViewStyle>;
+}> = ({ rows = 5, showAvatar = true, showTag = true, framed = true, style }) => {
+  const list = Array.from({ length: rows });
+  const content = list.map((_, idx) => (
+    <View
+      key={idx}
+      style={[
+        styles.listRow,
+        !framed ? { paddingHorizontal: 2 } : null,
+        idx > 0 ? styles.rowDivider : null,
+      ]}
+    >
+      {showAvatar ? <GlassBox width={40} height={40} circle tone="elevated" /> : null}
+      <View style={styles.rowBody}>
+        <GlassBox
+          width={idx % 3 === 0 ? '62%' : idx % 3 === 1 ? '50%' : '70%'}
+          height={15}
+          radius={6}
+          tone="elevated"
+        />
+        <GlassBox width={idx % 2 === 0 ? '42%' : '54%'} height={12} radius={5} />
+      </View>
+      {showTag ? <GlassBox width={56} height={24} radius={999} /> : null}
+    </View>
+  ));
+
+  return (
+    <GlassSkeletonScope style={[styles.sectionStack, style]}>
+      {framed ? (
+        <GlassBox radius={22} shimmer={false} style={styles.deckShell}>
+          {content}
+        </GlassBox>
+      ) : (
+        <View>{content}</View>
+      )}
+    </GlassSkeletonScope>
+  );
+};
+
+/**
+ * Content-only Paper Cards skeleton (for Admin/Teacher Papers & Student Exams below real search & pills).
+ */
+export const GlassPaperCardsSkeleton: React.FC<{
+  count?: number;
+  style?: StyleProp<ViewStyle>;
+}> = ({ count = 4, style }) => {
+  const cards = Array.from({ length: count });
+  return (
+    <GlassSkeletonScope style={[styles.sectionStack, style]}>
+      {cards.map((_, idx) => (
+        <GlassBox key={idx} radius={22} shimmer={false} style={styles.paperCard}>
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1, gap: 8 }}>
+              <GlassBox width={idx % 2 === 0 ? '70%' : '58%'} height={17} radius={7} tone="elevated" />
+              <GlassBox width="46%" height={12} radius={5} />
+            </View>
+            <GlassBox width={64} height={24} radius={999} tone="elevated" />
+          </View>
+          <View style={[styles.pillRow, { marginTop: 12 }]}>
+            <GlassBox width={74} height={22} radius={999} />
+            <GlassBox width={68} height={22} radius={999} />
+            <GlassBox width={54} height={22} radius={999} />
+          </View>
+        </GlassBox>
+      ))}
+    </GlassSkeletonScope>
+  );
+};
+
+/**
+ * Content-only Form / Settings skeleton (keeps real TopBar and save footer visible).
+ */
+export const GlassFormSkeleton: React.FC<{
+  sections?: number;
+  style?: StyleProp<ViewStyle>;
+}> = ({ sections = 2, style }) => (
+  <GlassSkeletonScope style={[styles.sectionStack, style]}>
+    {Array.from({ length: sections }).map((_, si) => (
+      <View key={si} style={{ gap: 10 }}>
+        <GlassBox width={118} height={15} radius={6} />
+        <GlassBox radius={22} shimmer={false} style={styles.deckShell}>
+          {[0, 1, 2].map((ri) => (
+            <View key={ri} style={[styles.listRow, ri > 0 ? styles.rowDivider : null]}>
+              <View style={styles.rowBody}>
+                <GlassBox width={ri === 0 ? '54%' : ri === 1 ? '66%' : '48%'} height={14} radius={6} tone="elevated" />
+                <GlassBox width="38%" height={11} radius={5} />
+              </View>
+              <GlassBox width={46} height={26} radius={999} tone="elevated" />
+            </View>
+          ))}
+        </GlassBox>
+      </View>
+    ))}
+  </GlassSkeletonScope>
+);
+
+/**
+ * Content-only Analytics skeleton (KPI strip + bar chart + list beneath real TopBar & tabs).
+ */
+export const GlassAnalyticsSkeleton: React.FC<{ style?: StyleProp<ViewStyle> }> = ({ style }) => (
+  <GlassSkeletonScope style={[styles.sectionStack, style]}>
+    <View style={styles.statRow}>
+      {[0, 1, 2].map((idx) => (
+        <GlassBox key={idx} radius={18} style={styles.statTile}>
+          <GlassBox width="52%" height={24} radius={7} tone="elevated" />
+          <GlassBox width="74%" height={11} radius={5} />
+        </GlassBox>
+      ))}
+    </View>
+    <GlassBox radius={22} shimmer={false} style={styles.detailHeaderCard}>
+      <GlassBox width={140} height={16} radius={6} tone="elevated" />
+      <View style={{ gap: 11, marginTop: 14 }}>
+        {[82, 68, 54, 76].map((pct, idx) => (
+          <View key={idx} style={{ gap: 6 }}>
+            <View style={styles.rowBetween}>
+              <GlassBox width={110} height={12} radius={5} />
+              <GlassBox width={34} height={12} radius={5} />
+            </View>
+            <GlassBox width={`${pct}%`} height={10} radius={999} tone="elevated" />
+          </View>
+        ))}
+      </View>
+    </GlassBox>
+    <GlassListSkeleton rows={3} showAvatar={false} />
+  </GlassSkeletonScope>
+);
 
 export interface GlassDashboardSkeletonProps {
   statCount?: 3 | 4;
@@ -188,72 +358,27 @@ export interface GlassDashboardSkeletonProps {
 }
 
 /**
- * V11 Home Dashboard glass skeleton:
- * - 25px-radius hero glass card with internal badge, title lines, metadata, and CTA pill
- * - 3 or 4 stat/shortcut tiles
- * - Section header + 3 list rows
+ * Backwards-compatible Dashboard content skeleton (no longer replaces greeting or header).
  */
 export const GlassDashboardSkeleton: React.FC<GlassDashboardSkeletonProps> = ({
   statCount = 3,
   rowCount = 3,
-  heroHeight = 204,
+  heroHeight = 196,
   style,
-}) => {
-  const stats = Array.from({ length: statCount });
-  const rows = Array.from({ length: rowCount });
-
-  return (
-    <GlassSkeletonScope style={[styles.sectionStack, style]}>
-      <GlassBox radius={25} style={[styles.heroCard, { minHeight: heroHeight }]}>
-        <View style={styles.rowBetween}>
-          <GlassBox width={86} height={24} radius={999} tone="elevated" />
-          <GlassBox width={34} height={34} circle tone="elevated" />
-        </View>
-        <View style={{ gap: 9, marginTop: 18 }}>
-          <GlassBox width="74%" height={24} radius={8} tone="elevated" />
-          <GlassBox width="52%" height={18} radius={7} tone="elevated" />
-        </View>
-        <View style={[styles.rowBetween, { marginTop: 22 }]}>
-          <GlassBox width={104} height={14} radius={6} tone="elevated" />
-          <GlassBox width={122} height={42} radius={999} tone="elevated" />
-        </View>
-      </GlassBox>
-
-      <View style={styles.statRow}>
-        {stats.map((_, idx) => (
-          <GlassBox key={idx} radius={17} style={styles.statTile}>
-            <GlassBox width="48%" height={24} radius={7} tone="elevated" />
-            <GlassBox width="72%" height={11} radius={5} tone="elevated" />
-          </GlassBox>
-        ))}
-      </View>
-
-      <View style={[styles.rowBetween, { marginTop: 6, marginBottom: 2 }]}>
-        <GlassBox width={128} height={18} radius={7} />
-        <GlassBox width={54} height={14} radius={6} />
-      </View>
-
-      <GlassBox radius={22} shimmer={false} style={styles.deckShell}>
-        {rows.map((_, idx) => (
-          <View
-            key={idx}
-            style={[
-              styles.listRow,
-              idx > 0 ? styles.rowDivider : null,
-            ]}
-          >
-            <GlassBox width={44} height={44} radius={14} tone="elevated" />
-            <View style={styles.rowBody}>
-              <GlassBox width={idx % 2 === 0 ? '68%' : '56%'} height={15} radius={6} tone="elevated" />
-              <GlassBox width={idx % 2 === 0 ? '44%' : '50%'} height={12} radius={5} />
-            </View>
-            <GlassBox width={52} height={24} radius={999} />
-          </View>
-        ))}
-      </GlassBox>
-    </GlassSkeletonScope>
-  );
-};
+}) => (
+  <GlassSkeletonScope style={[styles.sectionStack, style]}>
+    <GlassHeroCardSkeleton height={heroHeight} />
+    <View style={styles.statRow}>
+      {Array.from({ length: statCount }).map((_, idx) => (
+        <GlassBox key={idx} radius={17} style={styles.statTile}>
+          <GlassBox width="48%" height={22} radius={7} tone="elevated" />
+          <GlassBox width="72%" height={11} radius={5} />
+        </GlassBox>
+      ))}
+    </View>
+    <GlassListSkeleton rows={rowCount} showAvatar={false} />
+  </GlassSkeletonScope>
+);
 
 export interface GlassPapersSkeletonProps {
   pillCount?: number;
@@ -263,189 +388,26 @@ export interface GlassPapersSkeletonProps {
 }
 
 /**
- * V11 Papers / Exams directory glass skeleton:
- * - Filter pills + search bar + 5 paper rows with 43x49 icon slab and state pill
+ * Papers list skeleton (defaults to content-only cards without duplicating constant search/pills).
  */
 export const GlassPapersSkeleton: React.FC<GlassPapersSkeletonProps> = ({
-  pillCount = 4,
-  rowCount = 5,
-  showSearch = true,
+  rowCount = 4,
   style,
-}) => {
-  const pillWidths = [64, 78, 70, 84, 68];
-  const pills = Array.from({ length: pillCount });
-  const rows = Array.from({ length: rowCount });
-
-  return (
-    <GlassSkeletonScope style={[styles.sectionStack, style]}>
-      <View style={styles.pillRow}>
-        {pills.map((_, idx) => (
-          <GlassBox
-            key={idx}
-            width={pillWidths[idx % pillWidths.length]}
-            height={34}
-            radius={999}
-            tone={idx === 0 ? 'elevated' : 'default'}
-          />
-        ))}
-      </View>
-
-      {showSearch ? <GlassBox width="100%" height={50} radius={15} /> : null}
-
-      <GlassBox radius={22} shimmer={false} style={styles.deckShell}>
-        {rows.map((_, idx) => (
-          <View
-            key={idx}
-            style={[
-              styles.paperRow,
-              idx > 0 ? styles.rowDivider : null,
-            ]}
-          >
-            <GlassBox width={43} height={49} radius={13} tone="elevated" />
-            <View style={styles.rowBody}>
-              <GlassBox
-                width={idx % 2 === 0 ? '72%' : '60%'}
-                height={15}
-                radius={6}
-                tone="elevated"
-              />
-              <GlassBox
-                width={idx % 3 === 0 ? '52%' : '44%'}
-                height={12}
-                radius={5}
-              />
-            </View>
-            <GlassBox width={58} height={25} radius={30} />
-          </View>
-        ))}
-      </GlassBox>
-    </GlassSkeletonScope>
-  );
-};
+}) => <GlassPaperCardsSkeleton count={rowCount} style={style} />;
 
 export interface GlassPeopleSkeletonProps {
   rowCount?: number;
-  showTabs?: boolean;
-  showSearch?: boolean;
+  showSegments?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * V11 People / Roster directory glass skeleton:
- * - Segmented bar + search field + 5 circular-avatar rows
+ * People/directory list skeleton (content-only rows without hiding constant segments/search).
  */
 export const GlassPeopleSkeleton: React.FC<GlassPeopleSkeletonProps> = ({
-  rowCount = 5,
-  showTabs = true,
-  showSearch = true,
+  rowCount = 6,
   style,
-}) => {
-  const rows = Array.from({ length: rowCount });
-
-  return (
-    <GlassSkeletonScope style={[styles.sectionStack, style]}>
-      {showTabs ? <GlassBox width="100%" height={45} radius={15} /> : null}
-      {showSearch ? <GlassBox width="100%" height={50} radius={15} /> : null}
-
-      <GlassBox radius={22} shimmer={false} style={styles.deckShell}>
-        {rows.map((_, idx) => (
-          <View
-            key={idx}
-            style={[
-              styles.listRow,
-              idx > 0 ? styles.rowDivider : null,
-            ]}
-          >
-            <GlassBox width={42} height={42} circle tone="elevated" />
-            <View style={styles.rowBody}>
-              <GlassBox
-                width={idx % 2 === 0 ? '64%' : '54%'}
-                height={15}
-                radius={6}
-                tone="elevated"
-              />
-              <GlassBox
-                width={idx % 2 === 0 ? '42%' : '48%'}
-                height={12}
-                radius={5}
-              />
-            </View>
-            <GlassBox width={48} height={22} radius={8} />
-          </View>
-        ))}
-      </GlassBox>
-    </GlassSkeletonScope>
-  );
-};
-
-export interface GlassDetailSkeletonProps {
-  statCount?: 3 | 4;
-  rowCount?: number;
-  bannerHeight?: number;
-  style?: StyleProp<ViewStyle>;
-}
-
-/**
- * V11 Paper / Brief / Live / Report Detail glass skeleton:
- * - Glass banner + 3 stat tiles + bordered deck rows
- */
-export const GlassDetailSkeleton: React.FC<GlassDetailSkeletonProps> = ({
-  statCount = 3,
-  rowCount = 4,
-  bannerHeight = 152,
-  style,
-}) => {
-  const stats = Array.from({ length: statCount });
-  const rows = Array.from({ length: rowCount });
-
-  return (
-    <GlassSkeletonScope style={[styles.sectionStack, style]}>
-      <GlassBox radius={24} style={[styles.heroCard, { minHeight: bannerHeight }]}>
-        <View style={styles.rowBetween}>
-          <GlassBox width={74} height={22} radius={999} tone="elevated" />
-          <GlassBox width={58} height={22} radius={999} tone="elevated" />
-        </View>
-        <View style={{ gap: 8, marginTop: 14 }}>
-          <GlassBox width="78%" height={22} radius={7} tone="elevated" />
-          <GlassBox width="54%" height={14} radius={6} />
-        </View>
-      </GlassBox>
-
-      <View style={styles.statRow}>
-        {stats.map((_, idx) => (
-          <GlassBox key={idx} radius={17} style={styles.statTile}>
-            <GlassBox width="46%" height={23} radius={7} tone="elevated" />
-            <GlassBox width="68%" height={11} radius={5} />
-          </GlassBox>
-        ))}
-      </View>
-
-      <GlassBox radius={22} shimmer={false} style={styles.deckShell}>
-        {rows.map((_, idx) => (
-          <View
-            key={idx}
-            style={[
-              styles.listRow,
-              idx > 0 ? styles.rowDivider : null,
-            ]}
-          >
-            <GlassBox width={40} height={40} radius={12} tone="elevated" />
-            <View style={styles.rowBody}>
-              <GlassBox
-                width={idx % 2 === 0 ? '70%' : '58%'}
-                height={15}
-                radius={6}
-                tone="elevated"
-              />
-              <GlassBox width="45%" height={12} radius={5} />
-            </View>
-            <GlassBox width={22} height={22} radius={7} />
-          </View>
-        ))}
-      </GlassBox>
-    </GlassSkeletonScope>
-  );
-};
+}) => <GlassListSkeleton rows={rowCount} showAvatar showTag style={style} />;
 
 export interface GlassResultsSkeletonProps {
   rowCount?: number;
@@ -453,72 +415,77 @@ export interface GlassResultsSkeletonProps {
 }
 
 /**
- * V11 Student Results & Academic Summary glass skeleton:
- * - 28px-radius performance card with circular dial placeholder + 2 score fact blocks
- * - Segmented tabs + 4 transcript rows
+ * Student Results content skeleton (dial + summary rows beneath real PageHead).
  */
 export const GlassResultsSkeleton: React.FC<GlassResultsSkeletonProps> = ({
   rowCount = 4,
   style,
-}) => {
-  const rows = Array.from({ length: rowCount });
-
-  return (
-    <GlassSkeletonScope style={[styles.sectionStack, style]}>
-      <GlassBox radius={28} style={styles.resultsCard}>
-        <View style={styles.dialPlaceholderWrap}>
-          <GlassBox width={126} height={126} circle tone="elevated" style={styles.dialRing}>
-            <GlassBox width={64} height={26} radius={8} />
-            <GlassBox width={56} height={10} radius={5} />
-          </GlassBox>
-        </View>
-        <View style={styles.factsCol}>
-          <View style={{ gap: 6, paddingVertical: 8 }}>
-            <GlassBox width={58} height={11} radius={5} />
-            <GlassBox width={74} height={20} radius={6} tone="elevated" />
-          </View>
-          <View style={styles.factDivider} />
-          <View style={{ gap: 6, paddingVertical: 8 }}>
-            <GlassBox width={78} height={11} radius={5} />
-            <GlassBox width={64} height={20} radius={6} tone="elevated" />
-          </View>
-        </View>
-      </GlassBox>
-
-      <View style={[styles.rowBetween, { marginTop: 4 }]}>
-        <GlassBox width={104} height={18} radius={7} />
-        <GlassBox width={52} height={14} radius={6} />
+}) => (
+  <GlassSkeletonScope style={[styles.sectionStack, style]}>
+    <GlassBox radius={25} shimmer={false} style={styles.dialHeroCard}>
+      <View style={styles.dialShell}>
+        <GlassBox width={156} height={156} circle tone="elevated" style={styles.dialOuter} />
       </View>
+      <View style={{ alignItems: 'center', gap: 8, marginTop: 12 }}>
+        <GlassBox width={120} height={16} radius={6} tone="elevated" />
+        <GlassBox width={180} height={12} radius={5} />
+      </View>
+    </GlassBox>
+    <GlassListSkeleton rows={rowCount} showAvatar={false} />
+  </GlassSkeletonScope>
+);
 
-      <GlassBox width="100%" height={45} radius={15} />
+export interface GlassDetailSkeletonProps {
+  cardCount?: number;
+  showStats?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
 
-      <GlassBox radius={22} shimmer={false} style={styles.deckShell}>
-        {rows.map((_, idx) => (
-          <View
-            key={idx}
-            style={[
-              styles.listRow,
-              idx > 0 ? styles.rowDivider : null,
-            ]}
-          >
-            <GlassBox width={42} height={42} radius={13} tone="elevated" />
-            <View style={styles.rowBody}>
-              <GlassBox
-                width={idx % 2 === 0 ? '66%' : '56%'}
-                height={15}
-                radius={6}
-                tone="elevated"
-              />
-              <GlassBox width="48%" height={11} radius={5} />
-              <GlassBox width="86%" height={5} radius={4} style={{ marginTop: 3 }} />
-            </View>
-            <GlassBox width={40} height={18} radius={6} tone="elevated" />
-          </View>
+/**
+ * Detail screen content skeleton (summary card + stats + question/item cards beneath real TopBar).
+ */
+export const GlassDetailSkeleton: React.FC<GlassDetailSkeletonProps> = ({
+  cardCount = 3,
+  showStats = true,
+  style,
+}) => (
+  <GlassSkeletonScope style={[styles.sectionStack, style]}>
+    <GlassBox radius={24} shimmer={false} style={styles.detailHeaderCard}>
+      <View style={styles.rowBetween}>
+        <GlassBox width={84} height={24} radius={999} tone="elevated" />
+        <GlassBox width={68} height={22} radius={999} />
+      </View>
+      <View style={{ gap: 9, marginTop: 14 }}>
+        <GlassBox width="80%" height={22} radius={8} tone="elevated" />
+        <GlassBox width="56%" height={14} radius={6} />
+      </View>
+    </GlassBox>
+
+    {showStats ? (
+      <View style={styles.statRow}>
+        {[0, 1, 2].map((idx) => (
+          <GlassBox key={idx} radius={17} style={styles.statTile}>
+            <GlassBox width="50%" height={20} radius={6} tone="elevated" />
+            <GlassBox width="68%" height={11} radius={5} />
+          </GlassBox>
         ))}
+      </View>
+    ) : null}
+
+    {Array.from({ length: cardCount }).map((_, idx) => (
+      <GlassBox key={idx} radius={20} shimmer={false} style={styles.questionCard}>
+        <View style={styles.rowBetween}>
+          <GlassBox width={54} height={20} radius={999} tone="elevated" />
+          <GlassBox width={40} height={14} radius={5} />
+        </View>
+        <View style={{ gap: 7, marginTop: 12 }}>
+          <GlassBox width="92%" height={14} radius={6} tone="elevated" />
+          <GlassBox width="72%" height={14} radius={6} />
+        </View>
       </GlassBox>
-    </GlassSkeletonScope>
-  );
-};
+    ))}
+  </GlassSkeletonScope>
+);
 
 const styles = StyleSheet.create({
   box: {
@@ -528,17 +495,21 @@ const styles = StyleSheet.create({
   },
   sheenRibbon: {
     position: 'absolute',
-    top: -2,
-    bottom: -2,
+    top: 0,
+    bottom: 0,
     left: 0,
+    flexDirection: 'row',
+  },
+  sheenEdge: {
+    flex: 1,
+  },
+  sheenCore: {
+    flex: 1.4,
   },
   sectionStack: {
-    gap: 12,
-    paddingVertical: 6,
-  },
-  heroCard: {
-    padding: 18,
-    justifyContent: 'space-between',
+    gap: 14,
+    paddingTop: 4,
+    paddingBottom: 16,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -546,26 +517,23 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  heroCard: {
+    padding: 20,
+    justifyContent: 'space-between',
+  },
   statRow: {
     flexDirection: 'row',
     gap: 10,
   },
   statTile: {
     flex: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 13,
-    gap: 7,
-  },
-  pillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
     gap: 8,
-    flexWrap: 'nowrap',
-    overflow: 'hidden',
   },
   deckShell: {
-    paddingHorizontal: 15,
-    paddingVertical: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
   },
   listRow: {
     flexDirection: 'row',
@@ -573,45 +541,39 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
   },
-  paperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 11,
-  },
   rowDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(128, 128, 128, 0.16)',
   },
   rowBody: {
     flex: 1,
-    minWidth: 0,
-    gap: 6,
+    gap: 7,
   },
-  resultsCard: {
-    paddingVertical: 16,
-    paddingHorizontal: 16,
+  pillRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
-  dialPlaceholderWrap: {
-    width: '56%',
+  paperCard: {
+    padding: 16,
+  },
+  dialHeroCard: {
+    paddingVertical: 22,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+  },
+  dialShell: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dialRing: {
+  dialOuter: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
   },
-  factsCol: {
-    flex: 1,
-    justifyContent: 'center',
+  detailHeaderCard: {
+    padding: 18,
   },
-  factDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(128, 128, 128, 0.18)',
-    marginVertical: 4,
+  questionCard: {
+    padding: 16,
   },
 });

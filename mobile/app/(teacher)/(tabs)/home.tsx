@@ -19,7 +19,8 @@ import {
   BottomSheet,
   Cell,
   DashHead,
-  GlassDashboardSkeleton,
+  GlassBox,
+  GlassListSkeleton,
   Icon,
   Note,
   PaperStatePill,
@@ -50,8 +51,16 @@ export default function TeacherHomeScreen() {
   const school = useAuthStore((s) => s.school);
   const [createOpen, setCreateOpen] = useState(false);
 
-  const examsQ = useQuery({ queryKey: ['teacher-exams'], queryFn: () => fetchExams() });
-  const liveQ = useQuery({ queryKey: ['live-support', 'teacher'], queryFn: () => fetchLiveSupport() });
+  const examsQ = useQuery({
+    queryKey: ['teacher-exams'],
+    queryFn: () => fetchExams(),
+    refetchInterval: isFocused ? 45_000 : false,
+  });
+  const liveQ = useQuery({
+    queryKey: ['live-support', 'teacher'],
+    queryFn: () => fetchLiveSupport(),
+    refetchInterval: isFocused ? 30_000 : false,
+  });
   const studentsQ = useQuery({ queryKey: ['teacher-students'], queryFn: () => fetchTeacherStudents() });
   const resultsQ = useQuery({ queryKey: ['portal-results', 'teacher'], queryFn: () => fetchResults() });
 
@@ -88,11 +97,13 @@ export default function TeacherHomeScreen() {
 
   const pulseDotStyle = useAnimatedStyle(() => ({ opacity: dotOp.value }));
 
-  const refreshAll = () => {
-    examsQ.refetch();
-    liveQ.refetch();
-    studentsQ.refetch();
-    resultsQ.refetch();
+  const refreshAll = async () => {
+    await Promise.all([
+      examsQ.refetch(),
+      liveQ.refetch(),
+      studentsQ.refetch(),
+      resultsQ.refetch(),
+    ]);
   };
 
   const openMethod = (path: string) => {
@@ -108,7 +119,6 @@ export default function TeacherHomeScreen() {
     <ScreenFrame
       hasBottomNav
       transitionKind="home"
-      refreshing={examsQ.isFetching && !initialLoading}
       onRefresh={refreshAll}
       header={
         <DashHead
@@ -162,140 +172,163 @@ export default function TeacherHomeScreen() {
       <TourInviteCard role="teacher" originRoute="/(teacher)/(tabs)/home" />
 
       {initialLoading ? (
-        <GlassDashboardSkeleton />
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12, marginBottom: 4 }}>
+          {['Live exams', 'Students', 'Results'].map((lbl) => (
+            <View
+              key={lbl}
+              style={{
+                flex: 1,
+                borderRadius: 18,
+                paddingVertical: 14,
+                paddingHorizontal: 12,
+                backgroundColor: colors.wash,
+                gap: 6,
+              }}
+            >
+              <GlassBox width={40} height={22} radius={7} tone="elevated" />
+              <Text style={{ fontFamily: fonts.medium, fontSize: 11.5, color: colors.muted }}>
+                {lbl}
+              </Text>
+            </View>
+          ))}
+        </View>
       ) : (
-        <>
-          <StatRow
-            items={[
-              {
-                value: activeCount,
-                label: 'Live exams',
-                onPress: () => {
-                  setNextNavIntent('tab');
-                  router.push('/(teacher)/(tabs)/papers');
-                },
+        <StatRow
+          items={[
+            {
+              value: activeCount,
+              label: 'Live exams',
+              onPress: () => {
+                setNextNavIntent('tab');
+                router.push('/(teacher)/(tabs)/papers');
               },
-              {
-                value: studentCount,
-                label: 'Students',
-                onPress: () => {
-                  setNextNavIntent('tab');
-                  router.push('/(teacher)/(tabs)/classes');
-                },
+            },
+            {
+              value: studentCount,
+              label: 'Students',
+              onPress: () => {
+                setNextNavIntent('tab');
+                router.push('/(teacher)/(tabs)/classes');
               },
-              {
-                value: resultsCount,
-                label: 'Results',
-                onPress: () => {
-                  setNextNavIntent('push');
-                  router.push('/(teacher)/reports' as any);
-                },
+            },
+            {
+              value: resultsCount,
+              label: 'Results',
+              onPress: () => {
+                setNextNavIntent('push');
+                router.push('/(teacher)/reports' as any);
               },
-            ]}
-          />
+            },
+          ]}
+        />
+      )}
 
-          <StaggerItem family="teacher" index={0}>
+      <StaggerItem family="teacher" index={0}>
+        <Pressable
+          onPress={() => {
+            setNextNavIntent('push');
+            router.push('/(teacher)/live' as any);
+          }}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.monitorLink,
+            {
+              backgroundColor: colors.paper,
+              borderColor: colors.rule,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <View style={[styles.pulseBox, { backgroundColor: colors.wash }]}>
+            <Icon name="activity" size={22} color={colors.ink} />
+            <Animated.View
+              style={[
+                styles.pulseDotIndicator,
+                { backgroundColor: colors.ink },
+                pulseDotStyle,
+              ]}
+            />
+          </View>
+          <View style={styles.grow}>
+            <Text style={[styles.monitorTitle, { color: colors.ink }]}>Live support</Text>
+            {liveQ.isLoading && !liveQ.data ? (
+              <GlassBox width={116} height={13} radius={5} style={{ marginTop: 4 }} />
+            ) : (
+              <Text style={[styles.monitorSub, { color: colors.muted }]}>
+                {allPaused
+                  ? 'All sessions paused'
+                  : `${liveSessions.length} active session${liveSessions.length === 1 ? '' : 's'}`}
+              </Text>
+            )}
+          </View>
+          <Icon name="arrow-up-right" size={18} color={colors.ink} />
+        </Pressable>
+      </StaggerItem>
+
+      <Subtitle
+        title="Recent papers"
+        onAction={() => {
+          setNextNavIntent('tab');
+          router.push('/(teacher)/(tabs)/papers');
+        }}
+        style={styles.sectionHead}
+      />
+      {initialLoading ? (
+        <GlassListSkeleton rows={3} showAvatar={false} />
+      ) : recentExams.length === 0 ? (
+        <Note text="Create a blank paper, import questions, or build a JAMB mock to get started." />
+      ) : (
+        recentExams.map((p, idx) => (
+          <StaggerItem key={p.id} family="teacher" index={idx + 1}>
             <Pressable
               onPress={() => {
                 setNextNavIntent('push');
-                router.push('/(teacher)/live' as any);
+                router.push({ pathname: '/(teacher)/paper', params: { examId: String(p.id) } } as any);
               }}
               accessibilityRole="button"
               style={({ pressed }) => [
-                styles.monitorLink,
-                {
-                  backgroundColor: colors.paper,
-                  borderColor: colors.rule,
-                  opacity: pressed ? 0.78 : 1,
-                },
+                styles.paperTile,
+                { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
               ]}
             >
-              <View style={[styles.pulseBox, { backgroundColor: colors.wash }]}>
-                <Icon name="activity" size={22} color={colors.ink} />
-                <Animated.View
-                  style={[
-                    styles.pulseDotIndicator,
-                    { backgroundColor: colors.ink },
-                    pulseDotStyle,
-                  ]}
-                />
+              <View style={[styles.slab, { backgroundColor: colors.wash }]}>
+                <Icon name={p.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
               </View>
               <View style={styles.grow}>
-                <Text style={[styles.monitorTitle, { color: colors.ink }]}>Live support</Text>
-                <Text style={[styles.monitorSub, { color: colors.muted }]}>
-                  {allPaused
-                    ? 'All sessions paused'
-                    : `${liveSessions.length} active session${liveSessions.length === 1 ? '' : 's'}`}
+                <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {p.title}
+                </Text>
+                <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
+                  {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
                 </Text>
               </View>
-              <Icon name="arrow-up-right" size={18} color={colors.ink} />
+              <PaperStatePill live={Boolean(p.is_active)} />
             </Pressable>
           </StaggerItem>
-
-          <Subtitle
-            title="Recent papers"
-            onAction={() => {
-              setNextNavIntent('tab');
-              router.push('/(teacher)/(tabs)/papers');
-            }}
-            style={styles.sectionHead}
-          />
-          {recentExams.length === 0 ? (
-            <Note text="Create a blank paper, import questions, or build a JAMB mock to get started." />
-          ) : (
-            recentExams.map((p, idx) => (
-              <StaggerItem key={p.id} family="teacher" index={idx + 1}>
-                <Pressable
-                  onPress={() => {
-                    setNextNavIntent('push');
-                    router.push({ pathname: '/(teacher)/paper', params: { examId: String(p.id) } } as any);
-                  }}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.paperTile,
-                    { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
-                  ]}
-                >
-                  <View style={[styles.slab, { backgroundColor: colors.wash }]}>
-                    <Icon name={p.is_jamb ? 'layers' : 'doc'} size={20} color={colors.ink} />
-                  </View>
-                  <View style={styles.grow}>
-                    <Text style={[styles.paperTitle, { color: colors.ink }]} numberOfLines={1}>
-                      {p.title}
-                    </Text>
-                    <Text style={[styles.paperSub, { color: colors.muted }]} numberOfLines={1}>
-                      {`${p.target_class} · ${p.question_count} question${p.question_count === 1 ? '' : 's'} · ${p.duration_minutes} min`}
-                    </Text>
-                  </View>
-                  <PaperStatePill live={Boolean(p.is_active)} />
-                </Pressable>
-              </StaggerItem>
-            ))
-          )}
-
-          <Subtitle title="Shortcuts" style={styles.sectionHead} />
-          <View style={styles.duo}>
-            <SecondaryButton
-              title="Import"
-              icon="upload"
-              onPress={() => {
-                setNextNavIntent('push');
-                router.push('/(teacher)/import' as any);
-              }}
-              style={styles.shortcutBtn}
-            />
-            <SecondaryButton
-              title="Analytics"
-              icon="chart"
-              onPress={() => {
-                setNextNavIntent('push');
-                router.push('/(teacher)/analytics' as any);
-              }}
-              style={styles.shortcutBtn}
-            />
-          </View>
-        </>
+        ))
       )}
+
+      <Subtitle title="Shortcuts" style={styles.sectionHead} />
+      <View style={styles.duo}>
+        <SecondaryButton
+          title="Import"
+          icon="upload"
+          onPress={() => {
+            setNextNavIntent('push');
+            router.push('/(teacher)/import' as any);
+          }}
+          style={styles.shortcutBtn}
+        />
+        <SecondaryButton
+          title="Analytics"
+          icon="chart"
+          onPress={() => {
+            setNextNavIntent('push');
+            router.push('/(teacher)/analytics' as any);
+          }}
+          style={styles.shortcutBtn}
+        />
+      </View>
 
       {/* Creation Methods Sheet (.methodGrid: first tile inverted ink) */}
       <BottomSheet
