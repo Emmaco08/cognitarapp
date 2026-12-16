@@ -180,6 +180,15 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
           <div class="adm-field">
+            <label for="full_name">Full Name</label>
+            <div class="adm-input-wrap">
+              <span class="adm-input-ico">{{ ico('i-user', 'ct-ico--sm') }}</span>
+              <input type="text" name="full_name" id="full_name" class="adm-input" placeholder="e.g. Mrs. Ngozi Adeyemi" autocomplete="name" required minlength="2" maxlength="140">
+            </div>
+            <div id="fullNameStatus" class="adm-hint">Personal display name for this administrator</div>
+          </div>
+
+          <div class="adm-field">
             <label for="username">Username</label>
             <div class="adm-input-wrap">
               <span class="adm-input-ico">{{ ico('i-user', 'ct-ico--sm') }}</span>
@@ -240,37 +249,59 @@
           <thead>
             <tr>
               <th>Administrator</th>
+              <th>Username</th>
               <th>Role</th>
               <th style="text-align:right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {% for adm in existing_admins %}
-            <tr id="admin-row-{{ adm.id }}" data-search="{{ (adm.username or '')|lower }}">
+            <tr id="admin-row-{{ adm.id }}" data-search="{{ ((adm.full_name or '') ~ ' ' ~ (adm.username or ''))|lower }}">
               <td>
                 <div class="tc-user-cell">
-                  {{ person_avatar('', adm.username or 'Admin', 'sm') }}
+                  {{ person_avatar(adm.photo or '', adm.full_name or adm.username or 'Admin', 'sm') }}
                   <div>
-                    <strong class="row-title" style="display:block">{{ adm.username }}</strong>
+                    <strong class="row-title" id="admin-name-{{ adm.id }}" style="display:block">{{ adm.full_name or adm.username }}</strong>
                     <span class="tc-mono" style="font-size:11.5px;color:var(--tc-ink-3)">ID #{{ adm.id }}</span>
                   </div>
                 </div>
               </td>
               <td>
-                {% if adm.id == current_admin_id %}
-                <span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>You (Signed In)</span>
-                {% else %}
-                <span class="tc-pill">Administrator</span>
-                {% endif %}
+                <span class="tc-mono" id="admin-uname-{{ adm.id }}" style="font-size:13px;color:var(--tc-ink-2)">@{{ adm.username }}</span>
               </td>
               <td>
-                {% if adm.id == current_admin_id %}
-                <span style="font-size:12px;color:var(--tc-ink-3)">Current session</span>
-                {% else %}
-                <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" style="color:var(--tc-bad)" onclick="removeAdmin({{ adm.id }}, {{ adm.username|tojson|forceescape }})">
-                  {{ ico('i-trash', 'ct-ico--xs') }}Remove
-                </button>
-                {% endif %}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  {% if adm.is_superadmin %}
+                  <span class="tc-pill tc-pill--accent">{{ ico('i-shield', 'ct-ico--xs') }}Super Admin</span>
+                  {% else %}
+                  <span class="tc-pill">Administrator</span>
+                  {% endif %}
+                  {% if adm.id == current_admin_id %}
+                  <span class="tc-pill tc-pill--ok"><i class="tc-dot"></i>You</span>
+                  {% endif %}
+                </div>
+              </td>
+              <td>
+                <div class="tc-actions" style="justify-content:flex-end">
+                  {% if not adm.is_superadmin or current_admin_is_super %}
+                  <button
+                    type="button"
+                    class="tc-btn tc-btn--secondary tc-btn--sm"
+                    onclick="openEditAdminModal({{ adm.id }}, {{ (adm.full_name or adm.username)|tojson|forceescape }}, {{ (adm.username or '')|tojson|forceescape }}, {{ 'true' if adm.is_superadmin else 'false' }})"
+                  >
+                    {{ ico('i-edit', 'ct-ico--xs') }}Edit
+                  </button>
+                  {% endif %}
+                  {% if adm.is_superadmin %}
+                  <span style="font-size:12px;color:var(--tc-ink-3);padding:0 6px">Primary Owner</span>
+                  {% elif adm.id == current_admin_id %}
+                  <span style="font-size:12px;color:var(--tc-ink-3);padding:0 6px">Current session</span>
+                  {% else %}
+                  <button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" style="color:var(--tc-bad)" onclick="removeAdmin({{ adm.id }}, {{ (adm.full_name or adm.username)|tojson|forceescape }})">
+                    {{ ico('i-trash', 'ct-ico--xs') }}Remove
+                  </button>
+                  {% endif %}
+                </div>
               </td>
             </tr>
             {% endfor %}
@@ -278,6 +309,54 @@
         </table>
       </div>
     </section>
+  </div>
+
+  <!-- Edit Administrator Modal -->
+  <div id="editAdminModal" class="ct-palette" hidden style="z-index:1200;align-items:center">
+    <div class="ct-palette__box" role="dialog" aria-modal="true" aria-labelledby="editAdminModalTitle" style="max-width:460px;padding:0;overflow:hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--tc-line)">
+        <div>
+          <h3 id="editAdminModalTitle" style="margin:0;font-size:16px;font-weight:650;color:var(--tc-ink)">Edit Administrator</h3>
+          <p id="editAdminModalSub" style="margin:3px 0 0;font-size:12.5px;color:var(--tc-ink-3)">Update account name, username, or reset password</p>
+        </div>
+        <button type="button" class="ct-iconbtn ct-iconbtn--ghost" onclick="closeEditAdminModal()" aria-label="Close">{{ ico('i-x') }}</button>
+      </div>
+      <form id="editAdminForm" onsubmit="submitEditAdmin(event)" style="padding:20px 22px">
+        <input type="hidden" id="edit_admin_id" value="">
+        <input type="hidden" id="edit_admin_is_super" value="0">
+
+        <div class="adm-field">
+          <label for="edit_full_name" id="editFullNameLabel">Full Name</label>
+          <div class="adm-input-wrap">
+            <span class="adm-input-ico">{{ ico('i-user', 'ct-ico--sm') }}</span>
+            <input type="text" id="edit_full_name" class="adm-input" required minlength="2" maxlength="140">
+          </div>
+          <div id="editFullNameHint" class="adm-hint">Updates only this administrator's personal name</div>
+        </div>
+
+        <div class="adm-field">
+          <label for="edit_username">Username</label>
+          <div class="adm-input-wrap">
+            <span class="adm-input-ico">{{ ico('i-user', 'ct-ico--sm') }}</span>
+            <input type="text" id="edit_username" class="adm-input" required minlength="3" maxlength="80">
+          </div>
+        </div>
+
+        <div class="adm-field" style="margin-bottom:20px">
+          <label for="edit_password">New Password <span style="font-weight:450;color:var(--tc-ink-3)">(optional)</span></label>
+          <div class="adm-input-wrap">
+            <span class="adm-input-ico">{{ ico('i-lock', 'ct-ico--sm') }}</span>
+            <input type="password" id="edit_password" class="adm-input" placeholder="Leave blank to keep current password" minlength="6" autocomplete="new-password">
+            <button type="button" class="adm-eye" onclick="togglePass('edit_password', this)" aria-label="Toggle password visibility">{{ ico('i-eye', 'ct-ico--sm') }}</button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+          <button type="button" class="tc-btn tc-btn--secondary" onclick="closeEditAdminModal()">Cancel</button>
+          <button type="submit" id="editAdminSaveBtn" class="tc-btn tc-btn--primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script>
@@ -289,8 +368,11 @@
       btn.innerHTML = CT.icon(show ? "i-eye-off" : "i-eye", "ct-ico--sm");
     }
 
+    var isFullNameValid = false;
     var isUsernameValid = false;
     var isPassValid = false;
+    var fullNameInput = document.getElementById("full_name");
+    var fullNameStatus = document.getElementById("fullNameStatus");
     var usernameInput = document.getElementById("username");
     var usernameStatus = document.getElementById("usernameStatus");
     var passInput = document.getElementById("password");
@@ -301,8 +383,22 @@
     var submitBtn = document.getElementById("submitBtn");
 
     function updateSubmit() {
-      submitBtn.disabled = !(isUsernameValid && isPassValid);
+      submitBtn.disabled = !(isFullNameValid && isUsernameValid && isPassValid);
     }
+
+    fullNameInput.addEventListener("input", function () {
+      var val = this.value.trim();
+      if (val.length < 2) {
+        isFullNameValid = false;
+        fullNameStatus.className = "adm-hint" + (val.length ? " adm-hint--bad" : "");
+        fullNameStatus.textContent = val.length ? "Enter at least 2 characters." : "Personal display name for this administrator";
+      } else {
+        isFullNameValid = true;
+        fullNameStatus.className = "adm-hint adm-hint--ok";
+        fullNameStatus.textContent = "Personal display name ready.";
+      }
+      updateSubmit();
+    });
 
     var checkTimer = null;
     usernameInput.addEventListener("input", function () {
@@ -380,6 +476,69 @@
 
     passInput.addEventListener("input", validatePasswords);
     confirmInput.addEventListener("input", validatePasswords);
+
+    function openEditAdminModal(id, fullName, username, isSuper) {
+      var modal = document.getElementById("editAdminModal");
+      document.getElementById("edit_admin_id").value = String(id);
+      document.getElementById("edit_admin_is_super").value = isSuper ? "1" : "0";
+      document.getElementById("edit_full_name").value = fullName || "";
+      document.getElementById("edit_username").value = username || "";
+      document.getElementById("edit_password").value = "";
+      document.getElementById("editFullNameLabel").textContent = isSuper ? "School Name (Super Admin Display Name)" : "Full Name";
+      document.getElementById("editFullNameHint").textContent = isSuper
+        ? "As the primary desktop Super Admin, editing this updates the school name everywhere."
+        : "Updates only this administrator's personal name — never changes the school name.";
+      modal.hidden = false;
+      modal.style.display = "flex";
+      setTimeout(function () { document.getElementById("edit_full_name").focus(); }, 20);
+    }
+
+    function closeEditAdminModal() {
+      var modal = document.getElementById("editAdminModal");
+      modal.hidden = true;
+      modal.style.display = "none";
+    }
+
+    async function submitEditAdmin(e) {
+      e.preventDefault();
+      var id = document.getElementById("edit_admin_id").value;
+      var fullName = document.getElementById("edit_full_name").value.trim();
+      var username = document.getElementById("edit_username").value.trim();
+      var password = document.getElementById("edit_password").value;
+      var btn = document.getElementById("editAdminSaveBtn");
+      if (fullName.length < 2) {
+        CT.toast("Name must be at least 2 characters", "bad");
+        return;
+      }
+      if (username.length < 3) {
+        CT.toast("Username must be at least 3 characters", "bad");
+        return;
+      }
+      if (password && password.length < 6) {
+        CT.toast("New password must be at least 6 characters", "bad");
+        return;
+      }
+      btn.disabled = true;
+      try {
+        var res = await fetch("/admin/edit_admin/" + id, {
+          method: "POST",
+          headers: { "X-CSRFToken": window.CSRF_TOKEN, "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+          body: JSON.stringify({ full_name: fullName, username: username, password: password })
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (res.ok && data.success) {
+          closeEditAdminModal();
+          CT.toast(data.message || "Administrator updated", "ok");
+          setTimeout(function () { window.location.reload(); }, 300);
+        } else {
+          CT.toast(data.error || "Could not update administrator", "bad");
+        }
+      } catch (err) {
+        CT.toast("Network error while updating administrator", "bad");
+      } finally {
+        btn.disabled = false;
+      }
+    }
 
     async function removeAdmin(id, name) {
       var ok = await CT.confirm({

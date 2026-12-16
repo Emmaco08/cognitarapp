@@ -533,7 +533,7 @@ CREATE TABLE IF NOT EXISTS portal_school_settings (
     current_term TEXT NOT NULL DEFAULT 'First Term',
     default_result_visibility TEXT NOT NULL DEFAULT 'immediate',
     allow_teacher_release BOOLEAN NOT NULL DEFAULT TRUE,
-    allow_student_review BOOLEAN NOT NULL DEFAULT FALSE,
+    allow_student_review BOOLEAN NOT NULL DEFAULT TRUE,
     anti_cheating_profile TEXT NOT NULL DEFAULT 'medium',
     max_warnings INTEGER NOT NULL DEFAULT 5,
     classes_json JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -546,6 +546,10 @@ CREATE TABLE IF NOT EXISTS portal_admins (
     school_id UUID NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
     local_id INTEGER NOT NULL,
     username TEXT NOT NULL,
+    full_name TEXT NOT NULL DEFAULT '',
+    is_superadmin BOOLEAN NOT NULL DEFAULT FALSE,
+    photo TEXT NOT NULL DEFAULT '',
+    created_online BOOLEAN NOT NULL DEFAULT FALSE,
     password_hash TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (school_id, local_id),
@@ -886,3 +890,13 @@ ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS difficulty_mix_medium INTEGER 
 ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS difficulty_mix_hard INTEGER NOT NULL DEFAULT 20;
 ALTER TABLE portal_exams ADD COLUMN IF NOT EXISTS subject_local_id INTEGER DEFAULT NULL;
 
+-- 31. Individual Admin Identity vs Primary Desktop Superadmin, Profile Photos & Student Review Toggle
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS admin_full_name TEXT DEFAULT '';
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS admin_username TEXT DEFAULT '';
+ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS full_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS is_superadmin BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
+ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS created_online BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
+ALTER TABLE portal_students ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
+ALTER TABLE portal_school_settings ADD COLUMN IF NOT EXISTS allow_student_review BOOLEAN NOT NULL DEFAULT TRUE;

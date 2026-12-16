@@ -88,7 +88,9 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
 {%- set ICONS = url_for('static', filename='icons/cognitara-icons.svg') -%}
 {%- set _school = school_branding if school_branding is defined and school_branding else {'school_name': 'CogniTara School', 'initials': 'CT', 'current_term': 'Active Term', 'academic_session': '2026/2027', 'school_logo': '', 'school_logo_url': ''} -%}
 {%- set _counts = admin_nav_counts if admin_nav_counts is defined and admin_nav_counts else {'exams_count': 0, 'ce_exams_count': 0, 'pending_count': 0} -%}
-{%- set _user = session.get('username') or session.get('user') or (username if username is defined else 'Administrator') -%}
+{%- set _user = admin_display_name if (admin_display_name is defined and admin_display_name) else (session.get('full_name') or session.get('username') or session.get('user') or (username if username is defined else 'Administrator')) -%}
+{%- set _admin_photo = session.get('photo') or '' -%}
+{%- set _is_super = admin_is_superadmin if admin_is_superadmin is defined else session.get('is_superadmin', False) -%}
 <div class="ct-veil" id="loadingOverlay" aria-hidden="true"><div class="ct-spinner"></div></div>
 <div class="ct-toasts" id="ctToasts" role="status" aria-live="polite"></div>
 <div class="ct-scrim" data-ct-drawer-close></div>
@@ -201,12 +203,13 @@ window.CSRF_TOKEN = "{{ csrf_token() }}";
         </a>
         <div class="ct-dropdown" data-ct-dropdown>
           <button type="button" class="ct-userpill" data-ct-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
-            {{ person_avatar('', _user, 'xs') }}
+            {{ person_avatar(_admin_photo, _user, 'xs') }}
             <span class="ct-userpill__name">{{ _user }}</span>
             {{ ico('i-chevron-down') }}
           </button>
           <div class="ct-menu" role="menu">
-            <div class="ct-menu__head"><strong>{{ _user }}</strong><span>Administrator · {{ _school.school_name }}</span></div>
+            <div class="ct-menu__head"><strong>{{ _user }}</strong><span>{% if _is_super %}Super Admin{% else %}Administrator{% endif %} · {{ _school.school_name }}</span></div>
+            <a class="ct-menu__item" role="menuitem" href="/admin/profile">{{ ico('i-user') }}My Profile</a>
             <a class="ct-menu__item" role="menuitem" href="/admin">{{ ico('i-home') }}Admin Dashboard</a>
             <a class="ct-menu__item" role="menuitem" href="/admin/school-settings">{{ ico('i-settings') }}School Settings</a>
             <a class="ct-menu__item" role="menuitem" href="/admin/add_admin">{{ ico('i-shield') }}Manage Administrators</a>
@@ -407,6 +410,7 @@ document.addEventListener("DOMContentLoaded", function () {
     { label: "Add Student", hint: "Register student", icon: "i-plus", go: "/admin/add_student" },
     { label: "Pending Student Approvals", hint: "People", icon: "i-clock", go: "/admin/pending_students" },
     { label: "Administrators", hint: "Manage admins", icon: "i-shield", go: "/admin/add_admin" },
+    { label: "My Profile", hint: "Personal account & password", icon: "i-user", go: "/admin/profile" },
     { label: "Results & Grades", hint: "Reports", icon: "i-chart", go: "/admin/results" },
     { label: "School Analytics", hint: "Insights", icon: "i-trend", go: "/admin/school-analytics" },
     { label: "Exam Attempts", hint: "History", icon: "i-layers", go: "/admin/exam_attempts" },

@@ -528,9 +528,17 @@ def build_admin_v219_input_card(
         return {
             "action_type": "create_admin",
             "title": "Create Co-Administrator",
-            "subtitle": "Provision a new School Administrator account with a secure temporary password.",
+            "subtitle": "Provision a new School Administrator account with a personal name and secure temporary password.",
             "submit_label": "Create Administrator",
             "fields": [
+                {
+                    "name": "full_name",
+                    "label": "Administrator Full Name",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "e.g. Mrs. Ngozi Adeyemi",
+                    "value": str(p.get("full_name") or "").strip(),
+                },
                 {
                     "name": "username",
                     "label": "Administrator Username",
@@ -728,23 +736,35 @@ def validate_admin_v219_staged_action(
 
     if action_type == "create_admin":
         uname = str(p.get("username") or "").strip().lower()
+        fname = str(p.get("full_name") or "").strip()[:120]
         if not uname:
             icard = build_admin_v219_input_card(conn, actor, "create_admin", p, helpers=helpers)
             raise missing_exc_cls("Provide a username for the new Administrator.", icard or {}, ["username"])
         if table_exists(conn, "admin") and conn.execute("SELECT id FROM admin WHERE LOWER(username) = ?", (uname,)).fetchone():
             raise ValueError(f"Administrator username '{uname}' already exists.")
         p["username"] = uname[:60]
-        details.append(f"New Co-Administrator: @{p['username']}")
+        p["full_name"] = fname or p["username"]
+        details.append(f"New Co-Administrator: {p['full_name']} (@{p['username']})")
         return p, details
 
     if action_type == "delete_admin":
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
         row = None
         if p.get("admin_id"):
-            row = conn.execute("SELECT id, username FROM admin WHERE id = ?", (require_int(p["admin_id"], "admin_id"),)).fetchone()
+            row = conn.execute(
+                "SELECT id, username, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE id = ?",
+                (require_int(p["admin_id"], "admin_id"),),
+            ).fetchone()
         elif p.get("username"):
-            row = conn.execute("SELECT id, username FROM admin WHERE LOWER(username) = LOWER(?)", (str(p["username"]).strip(),)).fetchone()
+            row = conn.execute(
+                "SELECT id, username, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE LOWER(username) = LOWER(?)",
+                (str(p["username"]).strip(),),
+            ).fetchone()
         if not row:
             raise ValueError("Administrator account not found.")
+        if int(row["is_superadmin"] or 0) == 1:
+            raise PermissionError("The primary desktop Super Admin account cannot be removed.")
         if int(row["id"]) == int(actor.user_id) or str(row["username"]).strip().lower() == str(actor.username).strip().lower():
             raise PermissionError("You cannot delete your own active administrator account.")
         total_adm = int(conn.execute("SELECT COUNT(*) FROM admin").fetchone()[0] or 0)
@@ -1603,11 +1623,22 @@ def run_admin_v219_read_tool(
     if tool_name == "list_admins":
         if not table_exists(conn, "admin"):
             return {"ok": True, "total": 0, "admins": []}
-        rows = conn.execute("SELECT id, username FROM admin ORDER BY id ASC").fetchall()
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
+        school_name = "CogniTara School"
+        if table_exists(conn, "school_settings"):
+            sr = conn.execute("SELECT school_name FROM school_settings WHERE id = 1").fetchone()
+            if sr and str(sr["school_name"] or "").strip():
+                school_name = str(sr["school_name"]).strip()
+        rows = conn.execute(
+            "SELECT id, username, COALESCE(full_name, '') AS full_name, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin ORDER BY COALESCE(is_superadmin, 0) DESC, id ASC"
+        ).fetchall()
         adms = [
             {
                 "id": int(r["id"]),
                 "username": str(r["username"]),
+                "full_name": school_name if int(r["is_superadmin"] or 0) == 1 else (str(r["full_name"] or "").strip() or str(r["username"])),
+                "is_super_admin": bool(int(r["is_superadmin"] or 0) == 1),
                 "is_current_actor": int(r["id"]) == int(actor.user_id),
             }
             for r in rows
@@ -3324,11 +3355,16 @@ def execute_admin_v219_write_action(
 
     # 20. create_admin
     if action_type == "create_admin":
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
         if undo:
             _verify()
             aid = require_int(undo_payload.get("admin_id"), "admin_id")
             if aid == int(actor.user_id):
                 raise PermissionError("Cannot undo your own active administrator account.")
+            sup_row = conn.execute("SELECT COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE id = ?", (aid,)).fetchone()
+            if sup_row and int(sup_row["is_superadmin"] or 0) == 1:
+                raise PermissionError("The primary desktop Super Admin account cannot be removed.")
             conn.execute("DELETE FROM admin WHERE id = ?", (aid,))
             conn.commit()
             return {"ok": True, "message": "Removed newly created co-administrator account.", "refresh_hint": "admins"}
@@ -3338,30 +3374,45 @@ def execute_admin_v219_write_action(
             raise ValueError("Provide username for the new Administrator.")
         if conn.execute("SELECT id FROM admin WHERE LOWER(username) = ?", (uname,)).fetchone():
             raise ValueError(f"Administrator username '{uname}' already exists.")
+        fname = str(params.get("full_name") or uname).strip()[:140] or uname
         temp_pw = str(params.get("password") or "").strip() or f"ADM-{secrets.token_hex(3).upper()}"
-        cur = conn.execute("INSERT INTO admin (username, password) VALUES (?, ?)", (uname, generate_password_hash(temp_pw)))
+        cur = conn.execute(
+            "INSERT INTO admin (username, password, full_name, is_superadmin, updated_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)",
+            (uname, generate_password_hash(temp_pw), fname),
+        )
         aid = int(cur.lastrowid)
-        write_audit(conn, actor, f"Created co-administrator '@{uname}' (#{aid})")
+        write_audit(conn, actor, f"Created co-administrator '{fname}' (@{uname}, #{aid})")
         conn.commit()
         return {
             "ok": True,
             "admin_id": aid,
             "username": uname,
+            "full_name": fname,
             "temp_password": temp_pw,
-            "message": f"Created co-administrator @{uname}. Temporary password: {temp_pw}",
+            "message": f"Created co-administrator {fname} (@{uname}). Temporary password: {temp_pw}",
             "undo_payload": _sign({"admin_id": aid}),
             "refresh_hint": "admins",
         }
 
     # 21. delete_admin
     if action_type == "delete_admin":
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
         row = None
         if params.get("admin_id"):
-            row = conn.execute("SELECT id, username FROM admin WHERE id = ?", (require_int(params["admin_id"], "admin_id"),)).fetchone()
+            row = conn.execute(
+                "SELECT id, username, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE id = ?",
+                (require_int(params["admin_id"], "admin_id"),),
+            ).fetchone()
         elif params.get("username"):
-            row = conn.execute("SELECT id, username FROM admin WHERE LOWER(username) = LOWER(?)", (str(params["username"]).strip(),)).fetchone()
+            row = conn.execute(
+                "SELECT id, username, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE LOWER(username) = LOWER(?)",
+                (str(params["username"]).strip(),),
+            ).fetchone()
         if not row:
             raise ValueError("Administrator account not found.")
+        if int(row["is_superadmin"] or 0) == 1:
+            raise PermissionError("The primary desktop Super Admin account cannot be removed.")
         target_id = int(row["id"])
         target_u = str(row["username"])
         if target_id == int(actor.user_id) or target_u.strip().lower() == str(actor.username).strip().lower():

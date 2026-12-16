@@ -50,10 +50,15 @@ export default function AdminDashboardPage() {
       const ex = exRes.ok ? await exRes.json() : null;
       const ros = rosRes.ok ? await rosRes.json() : null;
 
-      if (me?.session?.username) setAdminUser(me.session.fullName || me.session.username);
+      if (me?.user?.full_name || me?.user?.username) {
+        setAdminUser(String(me.user.full_name || me.user.username));
+      } else if (me?.session?.username) {
+        setAdminUser(String(me.session.fullName || me.session.username));
+      }
       if (ctrl?.ok && ctrl.school) {
         setSchool({
           ...ctrl.school,
+          ...(me?.school?.school_name ? { school_name: me.school.school_name, portal_school_name: me.school.school_name } : {}),
           school_logo_b64: ex?.school?.school_logo_b64 || "",
         });
       }
@@ -77,6 +82,11 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     void loadAll();
+    const onProfileUpdated = () => void loadAll();
+    window.addEventListener("ct:profile-updated", onProfileUpdated);
+    return () => {
+      window.removeEventListener("ct:profile-updated", onProfileUpdated);
+    };
   }, [loadAll]);
 
   const updateServerGate = async (patch: Record<string, boolean>) => {

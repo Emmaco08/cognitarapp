@@ -61,7 +61,11 @@ def ensure_core_database_initialized(
         CREATE TABLE IF NOT EXISTS admin (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE,
-            password TEXT
+            password TEXT,
+            full_name TEXT NOT NULL DEFAULT '',
+            is_superadmin INTEGER NOT NULL DEFAULT 0,
+            photo TEXT DEFAULT '',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
         """)
 
@@ -413,6 +417,10 @@ def ensure_core_database_initialized(
 
         # Non-destructive column backfills for older databases
         for alter_sql in (
+            "ALTER TABLE admin ADD COLUMN full_name TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE admin ADD COLUMN is_superadmin INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE admin ADD COLUMN photo TEXT DEFAULT ''",
+            "ALTER TABLE admin ADD COLUMN updated_at DATETIME DEFAULT NULL",
             "ALTER TABLE exams ADD COLUMN teacher_id INTEGER",
             "ALTER TABLE exams ADD COLUMN calculator_type TEXT DEFAULT 'none'",
             "ALTER TABLE exams ADD COLUMN max_warnings INTEGER DEFAULT 5",
@@ -501,7 +509,10 @@ def ensure_core_database_initialized(
             _safe_exec(c, idx_sql)
 
         if seed_sample_users:
-            c.execute("INSERT OR IGNORE INTO admin (username, password) VALUES (?, ?)", ("Administrator", "python0877"))
+            c.execute(
+                "INSERT OR IGNORE INTO admin (username, password, is_superadmin, updated_at) VALUES (?, ?, 1, CURRENT_TIMESTAMP)",
+                ("Administrator", "python0877"),
+            )
             c.execute(
                 "INSERT OR IGNORE INTO students (username, password, class, photo, status) VALUES (?, ?, ?, ?, 'approved')",
                 ("student1", "pass123", "Grade 1", "default.png"),
@@ -515,6 +526,7 @@ def ensure_core_database_initialized(
 
         # Run all modular Phase 4.6 + analytics + exam management + v2 licence migrations
         from cognitara.database.initialization import (
+            ensure_admin_identity_schema,
             ensure_deadline_columns,
             ensure_force_submit_column,
             ensure_section_active_column,
@@ -532,6 +544,7 @@ def ensure_core_database_initialized(
         init_exam_management_tables(conn)
         init_phase4_6_schema(conn)
         init_license_tables(conn)
+        ensure_admin_identity_schema(conn)
         init_v221_governance_telemetry_schema(conn)
         from cognitara.services.copilot_history import ensure_copilot_history_tables
         ensure_copilot_history_tables(conn)

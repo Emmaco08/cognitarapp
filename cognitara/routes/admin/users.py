@@ -617,19 +617,72 @@ def check_admin_username():
     if "admin_id" not in session:
         return {"error": "Unauthorized"}, 401
     username = request.args.get("username", "").strip()
+    exclude_id = request.args.get("exclude_id", type=int)
     if not username:
         return {"exists": False}
     conn = get_db_connection()
-    existing = conn.execute("SELECT id FROM admin WHERE LOWER(username) = LOWER(?)", (username,)).fetchone()
+    if exclude_id:
+        existing = conn.execute(
+            "SELECT id FROM admin WHERE LOWER(username) = LOWER(?) AND id != ?",
+            (username, exclude_id),
+        ).fetchone()
+    else:
+        existing = conn.execute("SELECT id FROM admin WHERE LOWER(username) = LOWER(?)", (username,)).fetchone()
     conn.close()
     return {"exists": existing is not None}
 
 
 def _fetch_existing_admins(conn):
+    from cognitara.database.initialization import ensure_admin_identity_schema
+    ensure_admin_identity_schema(conn)
+    school_name = "CogniTara School"
     try:
-        return conn.execute("SELECT id, username FROM admin ORDER BY id ASC").fetchall()
+        s_row = conn.execute("SELECT school_name FROM school_settings WHERE id = 1").fetchone()
+        if s_row and str(s_row["school_name"] or "").strip():
+            school_name = str(s_row["school_name"]).strip()
+    except Exception:
+        pass
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, username,
+                   COALESCE(full_name, '') AS full_name,
+                   COALESCE(is_superadmin, 0) AS is_superadmin,
+                   COALESCE(photo, '') AS photo,
+                   updated_at
+            FROM admin
+            ORDER BY COALESCE(is_superadmin, 0) DESC, id ASC
+            """
+        ).fetchall()
+        out = []
+        for r in rows:
+            is_sup = bool(int(r["is_superadmin"] or 0) == 1)
+            raw_fn = str(r["full_name"] or "").strip()
+            raw_un = str(r["username"] or "").strip()
+            out.append({
+                "id": int(r["id"]),
+                "username": raw_un,
+                "full_name": school_name if is_sup else (raw_fn or raw_un),
+                "personal_full_name": raw_fn,
+                "is_superadmin": is_sup,
+                "photo": str(r["photo"] or "").strip(),
+                "updated_at": r["updated_at"],
+            })
+        return out
     except sqlite3.OperationalError:
         return []
+
+
+def _is_actor_superadmin(conn, admin_id):
+    if not admin_id:
+        return False
+    try:
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
+        row = conn.execute("SELECT COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE id = ?", (admin_id,)).fetchone()
+        return bool(row and int(row["is_superadmin"] or 0) == 1)
+    except Exception:
+        return bool(session.get("is_superadmin"))
 
 
 @admin_users_bp.route("/admin/add_admin", methods=["GET", "POST"])
@@ -639,74 +692,431 @@ def add_admin():
 
     conn = get_db_connection()
     current_admin_id = session.get("admin_id")
+    current_admin_is_super = _is_actor_superadmin(conn, current_admin_id)
 
     if request.method == "POST":
         if not validate_csrf():
             admins = _fetch_existing_admins(conn)
             conn.close()
-            return render_template("add_admin.html", error="Security session expired. Please refresh and try again.", success=None, existing_admins=admins, current_admin_id=current_admin_id)
+            return render_template(
+                "add_admin.html",
+                error="Security session expired. Please refresh and try again.",
+                success=None,
+                existing_admins=admins,
+                current_admin_id=current_admin_id,
+                current_admin_is_super=current_admin_is_super,
+            )
+        raw_full_name_present = "full_name" in request.form
+        full_name = request.form.get("full_name", "").strip()[:140]
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         confirm_password = request.form.get("confirm_password", "")
 
+        if raw_full_name_present and len(full_name) < 2:
+            admins = _fetch_existing_admins(conn)
+            conn.close()
+            return render_template(
+                "add_admin.html",
+                error="Full name must be at least 2 characters.",
+                success=None,
+                existing_admins=admins,
+                current_admin_id=current_admin_id,
+                current_admin_is_super=current_admin_is_super,
+            )
         if not username or len(username) < 3:
             admins = _fetch_existing_admins(conn)
             conn.close()
-            return render_template("add_admin.html", error="Username must be at least 3 characters.", success=None, existing_admins=admins, current_admin_id=current_admin_id)
+            return render_template(
+                "add_admin.html",
+                error="Username must be at least 3 characters.",
+                success=None,
+                existing_admins=admins,
+                current_admin_id=current_admin_id,
+                current_admin_is_super=current_admin_is_super,
+            )
         if not password or len(password) < 6:
             admins = _fetch_existing_admins(conn)
             conn.close()
-            return render_template("add_admin.html", error="Password must be at least 6 characters.", success=None, existing_admins=admins, current_admin_id=current_admin_id)
+            return render_template(
+                "add_admin.html",
+                error="Password must be at least 6 characters.",
+                success=None,
+                existing_admins=admins,
+                current_admin_id=current_admin_id,
+                current_admin_is_super=current_admin_is_super,
+            )
         if password != confirm_password:
             admins = _fetch_existing_admins(conn)
             conn.close()
-            return render_template("add_admin.html", error="Passwords do not match.", success=None, existing_admins=admins, current_admin_id=current_admin_id)
+            return render_template(
+                "add_admin.html",
+                error="Passwords do not match.",
+                success=None,
+                existing_admins=admins,
+                current_admin_id=current_admin_id,
+                current_admin_is_super=current_admin_is_super,
+            )
 
         existing = conn.execute("SELECT id FROM admin WHERE LOWER(username) = LOWER(?)", (username,)).fetchone()
         if existing:
             admins = _fetch_existing_admins(conn)
             conn.close()
-            return render_template("add_admin.html", error=f"Administrator username '{username}' already exists.", success=None, existing_admins=admins, current_admin_id=current_admin_id)
+            return render_template(
+                "add_admin.html",
+                error=f"Administrator username '{username}' already exists.",
+                success=None,
+                existing_admins=admins,
+                current_admin_id=current_admin_id,
+                current_admin_is_super=current_admin_is_super,
+            )
 
+        effective_full_name = full_name or username
         hashed_pw = generate_password_hash(password)
-        conn.execute("INSERT INTO admin (username, password) VALUES (?, ?)", (username, hashed_pw))
-        log_action("Admin", session.get("username", "admin"), f"Created new admin account '{username}'", conn=conn)
+        conn.execute(
+            """
+            INSERT INTO admin (username, password, full_name, is_superadmin, updated_at)
+            VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)
+            """,
+            (username, hashed_pw, effective_full_name),
+        )
+        log_action("Admin", session.get("username", "admin"), f"Created new admin account '{effective_full_name}' (@{username})", conn=conn)
         conn.commit()
         admins = _fetch_existing_admins(conn)
         conn.close()
         return render_template(
             "add_admin.html",
             error=None,
-            success=f"Administrator '{username}' created successfully.",
+            success=f"Administrator '{effective_full_name}' (@{username}) created successfully.",
             existing_admins=admins,
             current_admin_id=current_admin_id,
+            current_admin_is_super=current_admin_is_super,
         )
 
     admins = _fetch_existing_admins(conn)
     conn.close()
-    return render_template("add_admin.html", error=None, success=None, existing_admins=admins, current_admin_id=current_admin_id)
+    return render_template(
+        "add_admin.html",
+        error=None,
+        success=None,
+        existing_admins=admins,
+        current_admin_id=current_admin_id,
+        current_admin_is_super=current_admin_is_super,
+    )
 
 
-@admin_users_bp.route("/admin/delete_admin/<int:target_id>", methods=["POST"])
-def delete_admin(target_id):
+@admin_users_bp.route("/admin/edit_admin/<int:admin_id>", methods=["POST"])
+def edit_admin(admin_id):
     if "admin_id" not in session:
         return {"error": "Unauthorized"}, 401
     if not validate_csrf():
         return {"error": "Invalid CSRF token"}, 403
-    if target_id == session.get("admin_id"):
+
+    payload = request.get_json(silent=True) if request.is_json else None
+    src = payload if isinstance(payload, dict) else request.form
+
+    conn = get_db_connection()
+    try:
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
+
+        actor_id = session.get("admin_id")
+        actor_is_super = _is_actor_superadmin(conn, actor_id)
+        target = conn.execute(
+            "SELECT id, username, COALESCE(full_name, '') AS full_name, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE id = ?",
+            (admin_id,),
+        ).fetchone()
+        if not target:
+            return {"error": "Administrator not found."}, 404
+
+        target_is_super = bool(int(target["is_superadmin"] or 0) == 1)
+        if target_is_super and not actor_is_super:
+            return {"error": "Only the primary Super Admin can edit or reset Super Admin credentials."}, 403
+
+        new_username = str(src.get("username") if src.get("username") is not None else target["username"]).strip()
+        new_full_name = str(src.get("full_name") if src.get("full_name") is not None else target["full_name"]).strip()[:140]
+        new_password = str(src.get("password") or "")
+
+        if len(new_username) < 3:
+            return {"error": "Username must be at least 3 characters."}, 400
+        clash = conn.execute(
+            "SELECT id FROM admin WHERE LOWER(username) = LOWER(?) AND id != ?",
+            (new_username, admin_id),
+        ).fetchone()
+        if clash:
+            return {"error": f"Administrator username '{new_username}' is already taken."}, 409
+        if new_password and len(new_password) < 6:
+            return {"error": "New password must be at least 6 characters."}, 400
+
+        if target_is_super:
+            if new_full_name:
+                if len(new_full_name) < 2:
+                    return {"error": "School name must be at least 2 characters."}, 400
+                conn.execute(
+                    "UPDATE school_settings SET school_name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1",
+                    (new_full_name,),
+                )
+            if new_password:
+                conn.execute(
+                    "UPDATE admin SET username = ?, password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (new_username, generate_password_hash(new_password), admin_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE admin SET username = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (new_username, admin_id),
+                )
+            resolved_display = new_full_name or "CogniTara School"
+            try:
+                s_row = conn.execute("SELECT school_name FROM school_settings WHERE id = 1").fetchone()
+                if s_row and str(s_row["school_name"] or "").strip():
+                    resolved_display = str(s_row["school_name"]).strip()
+            except Exception:
+                pass
+        else:
+            effective_fn = new_full_name or new_username
+            if new_password:
+                conn.execute(
+                    "UPDATE admin SET full_name = ?, username = ?, password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (effective_fn, new_username, generate_password_hash(new_password), admin_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE admin SET full_name = ?, username = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (effective_fn, new_username, admin_id),
+                )
+            resolved_display = effective_fn
+
+        if int(admin_id) == int(actor_id or 0):
+            session["username"] = new_username
+            session["full_name"] = resolved_display
+
+        log_action("Admin", session.get("username", "admin"), f"Updated administrator account '{new_username}' (#{admin_id})", conn=conn)
+        conn.commit()
+
+        if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return {
+                "success": True,
+                "message": f"Administrator '{resolved_display}' updated.",
+                "admin": {
+                    "id": admin_id,
+                    "username": new_username,
+                    "full_name": resolved_display,
+                    "is_superadmin": target_is_super,
+                },
+            }
+        return redirect("/admin/add_admin")
+    finally:
+        conn.close()
+
+
+@admin_users_bp.route("/admin/delete_admin/<int:admin_id>", methods=["POST"])
+def delete_admin(admin_id):
+    if "admin_id" not in session:
+        return {"error": "Unauthorized"}, 401
+    if not validate_csrf():
+        return {"error": "Invalid CSRF token"}, 403
+    if admin_id == session.get("admin_id"):
         return {"error": "You cannot remove your own currently active administrator account."}, 400
     conn = get_db_connection()
     try:
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
         total = conn.execute("SELECT COUNT(*) FROM admin").fetchone()[0]
         if total <= 1:
             return {"error": "At least one administrator account must remain active."}, 400
-        row = conn.execute("SELECT id, username FROM admin WHERE id=?", (target_id,)).fetchone()
+        row = conn.execute(
+            "SELECT id, username, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE id=?",
+            (admin_id,),
+        ).fetchone()
         if not row:
             return {"error": "Administrator not found."}, 404
-        conn.execute("DELETE FROM admin WHERE id=?", (target_id,))
+        if int(row["is_superadmin"] or 0) == 1:
+            return {"error": "The primary desktop Super Admin account cannot be removed."}, 400
+        conn.execute("DELETE FROM admin WHERE id=?", (admin_id,))
         log_action("Admin", session.get("username", "admin"), f"Removed administrator account '{row['username']}'", conn=conn)
         conn.commit()
         return {"success": True, "message": f"Administrator '{row['username']}' removed."}
+    finally:
+        conn.close()
+
+
+@admin_users_bp.route("/admin/profile", methods=["GET", "POST"])
+def admin_profile():
+    if "admin_id" not in session:
+        return redirect("/")
+
+    conn = get_db_connection()
+    try:
+        from cognitara.database.initialization import ensure_admin_identity_schema
+        ensure_admin_identity_schema(conn)
+
+        admin_id = int(session["admin_id"])
+        adm = conn.execute(
+            "SELECT id, username, password, COALESCE(full_name, '') AS full_name, COALESCE(is_superadmin, 0) AS is_superadmin, COALESCE(photo, '') AS photo FROM admin WHERE id = ?",
+            (admin_id,),
+        ).fetchone()
+        if not adm:
+            session.clear()
+            return redirect("/login")
+
+        is_super = bool(int(adm["is_superadmin"] or 0) == 1)
+        school_name = "CogniTara School"
+        s_row = conn.execute("SELECT school_name FROM school_settings WHERE id = 1").fetchone()
+        if s_row and str(s_row["school_name"] or "").strip():
+            school_name = str(s_row["school_name"]).strip()
+
+        def _build_profile_ctx():
+            cur_adm = conn.execute(
+                "SELECT id, username, COALESCE(full_name, '') AS full_name, COALESCE(is_superadmin, 0) AS is_superadmin, COALESCE(photo, '') AS photo FROM admin WHERE id = ?",
+                (admin_id,),
+            ).fetchone()
+            cur_school = school_name
+            sr = conn.execute("SELECT school_name FROM school_settings WHERE id = 1").fetchone()
+            if sr and str(sr["school_name"] or "").strip():
+                cur_school = str(sr["school_name"]).strip()
+            sup = bool(int(cur_adm["is_superadmin"] or 0) == 1)
+            fn = str(cur_adm["full_name"] or "").strip()
+            un = str(cur_adm["username"] or "").strip()
+            return {
+                "id": int(cur_adm["id"]),
+                "username": un,
+                "full_name": cur_school if sup else (fn or un),
+                "personal_full_name": fn or un,
+                "school_name": cur_school,
+                "is_superadmin": sup,
+                "photo": str(cur_adm["photo"] or "").strip(),
+            }
+
+        if request.method == "POST":
+            if not validate_csrf():
+                return render_template(
+                    "admin_profile.html",
+                    admin_user=_build_profile_ctx(),
+                    error="Security session expired. Please refresh and try again.",
+                    success=None,
+                )
+
+            new_name = request.form.get("full_name", "").strip()[:140]
+            new_username = request.form.get("username", "").strip()[:80]
+            current_pw = request.form.get("current_password", "")
+            new_pw = request.form.get("new_password", "")
+            confirm_pw = request.form.get("confirm_password", "")
+            photo_file = request.files.get("photo")
+
+            if len(new_name) < 2:
+                return render_template(
+                    "admin_profile.html",
+                    admin_user=_build_profile_ctx(),
+                    error=("School name" if is_super else "Full name") + " must be at least 2 characters.",
+                    success=None,
+                )
+            if len(new_username) < 3:
+                return render_template(
+                    "admin_profile.html",
+                    admin_user=_build_profile_ctx(),
+                    error="Username must be at least 3 characters.",
+                    success=None,
+                )
+
+            clash = conn.execute(
+                "SELECT id FROM admin WHERE LOWER(username) = LOWER(?) AND id != ?",
+                (new_username, admin_id),
+            ).fetchone()
+            if clash:
+                return render_template(
+                    "admin_profile.html",
+                    admin_user=_build_profile_ctx(),
+                    error=f"Username '{new_username}' is already in use by another administrator.",
+                    success=None,
+                )
+
+            next_pw_hash = None
+            if new_pw or confirm_pw:
+                if not current_pw or not verify_and_upgrade_password(conn, "admin", "id", admin_id, adm["password"], current_pw):
+                    return render_template(
+                        "admin_profile.html",
+                        admin_user=_build_profile_ctx(),
+                        error="Your current password is incorrect.",
+                        success=None,
+                    )
+                if len(new_pw) < 6:
+                    return render_template(
+                        "admin_profile.html",
+                        admin_user=_build_profile_ctx(),
+                        error="New password must be at least 6 characters.",
+                        success=None,
+                    )
+                if new_pw != confirm_pw:
+                    return render_template(
+                        "admin_profile.html",
+                        admin_user=_build_profile_ctx(),
+                        error="New passwords do not match.",
+                        success=None,
+                    )
+                next_pw_hash = generate_password_hash(new_pw)
+
+            next_photo = str(adm["photo"] or "").strip()
+            if photo_file and getattr(photo_file, "filename", ""):
+                safe_user = secure_filename(new_username) or f"admin_{admin_id}"
+                cand_name = f"admin_{safe_user}_{int(datetime.now().timestamp())}.jpg"
+                save_path = get_upload_path(cand_name)
+                if compress_image(photo_file, save_path):
+                    next_photo = cand_name
+                else:
+                    return render_template(
+                        "admin_profile.html",
+                        admin_user=_build_profile_ctx(),
+                        error="Uploaded photo could not be processed. Please choose a valid JPG, PNG, or WEBP image.",
+                        success=None,
+                    )
+
+            if is_super:
+                conn.execute(
+                    "UPDATE school_settings SET school_name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1",
+                    (new_name,),
+                )
+                if next_pw_hash:
+                    conn.execute(
+                        "UPDATE admin SET username = ?, password = ?, photo = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (new_username, next_pw_hash, next_photo, admin_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE admin SET username = ?, photo = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (new_username, next_photo, admin_id),
+                    )
+            else:
+                if next_pw_hash:
+                    conn.execute(
+                        "UPDATE admin SET full_name = ?, username = ?, password = ?, photo = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (new_name, new_username, next_pw_hash, next_photo, admin_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE admin SET full_name = ?, username = ?, photo = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (new_name, new_username, next_photo, admin_id),
+                    )
+
+            session["username"] = new_username
+            session["full_name"] = new_name
+            session["is_superadmin"] = is_super
+            session["photo"] = next_photo
+
+            log_action("Admin", new_username, "Updated administrator profile", conn=conn)
+            conn.commit()
+            return render_template(
+                "admin_profile.html",
+                admin_user=_build_profile_ctx(),
+                error=None,
+                success="Your profile has been saved.",
+            )
+
+        return render_template(
+            "admin_profile.html",
+            admin_user=_build_profile_ctx(),
+            error=None,
+            success=None,
+        )
     finally:
         conn.close()
 

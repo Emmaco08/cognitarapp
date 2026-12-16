@@ -3,7 +3,7 @@ import { getSql } from "@/lib/db";
 import { extractBearerOrCookieToken, resolveAuthenticatedAccount } from "@/lib/auth";
 import { getPortalSessionFromRequest } from "@/lib/portal-auth";
 import { exportOnlinePortalDelta } from "@/lib/portal-sync";
-import { ensurePortalCeSchema } from "@/lib/portal-schema";
+import { ensurePortalAuthoringSchema, ensurePortalCeSchema } from "@/lib/portal-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     if (!schoolId) {
       return NextResponse.json({ ok: false, message: "School admin sign-in required." }, { status: 401 });
     }
-    await ensurePortalCeSchema();
+    await Promise.all([ensurePortalAuthoringSchema(), ensurePortalCeSchema()]);
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const attemptIds = Array.isArray(body?.attempt_ids)
       ? body.attempt_ids.map((x) => String(x || "").trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
@@ -71,6 +71,7 @@ export async function POST(req: NextRequest) {
     const ceAttemptIds = Array.isArray(body?.ce_attempt_ids)
       ? body.ce_attempt_ids.map((x) => String(x || "").trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x))
       : [];
+    const adminIds = parseLocalIds(body?.admin_local_ids);
     const examIds = parseLocalIds(body?.exam_local_ids);
     const questionIds = parseLocalIds(body?.question_local_ids);
     const teacherIds = parseLocalIds(body?.teacher_local_ids);
@@ -132,6 +133,15 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Clear created_online flags on acknowledged rows WITHOUT bumping updated_at
+    if (adminIds.length > 0) {
+      await sql`
+        UPDATE portal_admins
+        SET created_online = FALSE
+        WHERE school_id = ${schoolId}::uuid
+          AND local_id = ANY(${adminIds}::int[])
+          AND updated_at <= ${cutoffIso}::timestamptz
+      `;
+    }
     if (examIds.length > 0) {
       await sql`
         UPDATE portal_exams
@@ -198,6 +208,13 @@ export async function POST(req: NextRequest) {
 
     if (markAllDelta) {
       await Promise.all([
+        sql`
+          UPDATE portal_admins
+          SET created_online = FALSE
+          WHERE school_id = ${schoolId}::uuid
+            AND created_online = TRUE
+            AND updated_at <= ${cutoffIso}::timestamptz
+        `,
         sql`
           UPDATE portal_exams
           SET created_online = FALSE
@@ -280,6 +297,7 @@ export async function POST(req: NextRequest) {
       marked: {
         attempts: attemptIds.length,
         ce_attempts: ceAttemptIds.length,
+        admins: adminIds.length,
         exams: examIds.length,
         questions: questionIds.length,
         teachers: teacherIds.length,

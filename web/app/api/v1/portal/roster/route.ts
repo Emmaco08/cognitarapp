@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import { requirePortalAccess } from "@/lib/portal-auth";
+import { ensurePortalAuthoringSchema } from "@/lib/portal-schema";
 import { hashWerkzeugPassword } from "@/lib/werkzeug-password";
 import { logPortalAudit } from "@/lib/portal-audit";
 import { recordPortalFeatureUsage } from "@/lib/usage-telemetry";
@@ -11,6 +12,7 @@ export async function GET(req: NextRequest) {
   const gate = await requirePortalAccess(req, ["admin", "teacher"]);
   if (!gate.ok) return gate.response;
   const { session } = gate;
+  await ensurePortalAuthoringSchema();
   const sql = getSql();
   if (!req.nextUrl.searchParams.get("check_username")) {
     void recordPortalFeatureUsage({
@@ -24,14 +26,24 @@ export async function GET(req: NextRequest) {
 
   const checkUsername = String(req.nextUrl.searchParams.get("check_username") || "").trim();
   const checkKind = String(req.nextUrl.searchParams.get("kind") || "student").trim().toLowerCase();
+  const excludeLocalId = Number(req.nextUrl.searchParams.get("exclude_local_id") || 0);
   if (checkUsername) {
     let rows: any[] = [];
     if (checkKind === "teacher") {
-      rows = await sql`SELECT 1 FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
+      rows =
+        excludeLocalId > 0
+          ? await sql`SELECT 1 FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) AND local_id <> ${excludeLocalId} LIMIT 1`
+          : await sql`SELECT 1 FROM portal_teachers WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
     } else if (checkKind === "admin") {
-      rows = await sql`SELECT 1 FROM portal_admins WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
+      rows =
+        excludeLocalId > 0
+          ? await sql`SELECT 1 FROM portal_admins WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) AND local_id <> ${excludeLocalId} LIMIT 1`
+          : await sql`SELECT 1 FROM portal_admins WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
     } else {
-      rows = await sql`SELECT 1 FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
+      rows =
+        excludeLocalId > 0
+          ? await sql`SELECT 1 FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) AND local_id <> ${excludeLocalId} LIMIT 1`
+          : await sql`SELECT 1 FROM portal_students WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${checkUsername}) LIMIT 1`;
     }
     return NextResponse.json({ ok: true, available: rows.length === 0 });
   }
@@ -63,7 +75,7 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [studentsRaw, teachersRaw, admins, settingsRows, attemptRows, teacherExamRows] = await Promise.all([
+  const [studentsRaw, teachersRaw, adminsRaw, settingsRows, schoolRows, attemptRows, teacherExamRows] = await Promise.all([
     sql`
       SELECT local_id, username, full_name, email, student_class, specialisation, status,
              COALESCE(registered_by_role, 'admin') AS registered_by_role,
@@ -84,13 +96,14 @@ export async function GET(req: NextRequest) {
     `,
     session.role === "admin"
       ? sql`
-          SELECT local_id, username, updated_at
+          SELECT local_id, username, full_name, is_superadmin, photo, created_online, updated_at
           FROM portal_admins
           WHERE school_id = ${session.schoolId}::uuid
-          ORDER BY local_id ASC
+          ORDER BY is_superadmin DESC, local_id ASC
         `
       : Promise.resolve([]),
-    sql`SELECT classes_json, academic_session, current_term FROM portal_school_settings WHERE school_id = ${session.schoolId}::uuid LIMIT 1`,
+    sql`SELECT school_name, classes_json, academic_session, current_term FROM portal_school_settings WHERE school_id = ${session.schoolId}::uuid LIMIT 1`,
+    sql`SELECT school_name, admin_username FROM schools WHERE id = ${session.schoolId}::uuid LIMIT 1`,
     sql`
       SELECT a.student_local_id, a.exam_local_id, a.score, a.total, a.percentage, a.submitted, e.name AS exam_name
       FROM portal_attempts a
@@ -104,6 +117,41 @@ export async function GET(req: NextRequest) {
       GROUP BY teacher_local_id
     `,
   ]);
+
+  const liveSchoolName =
+    String(settingsRows[0]?.school_name || "").trim() ||
+    String(schoolRows[0]?.school_name || "").trim() ||
+    "School";
+  const primaryAdminUsername = String(schoolRows[0]?.admin_username || "").trim().toLowerCase();
+
+  const admins = (adminsRaw as Record<string, any>[]).map((ad) => {
+    const uname = String(ad.username || "");
+    const rowIsSuper =
+      Boolean(ad.is_superadmin) ||
+      (Boolean(primaryAdminUsername) && uname.trim().toLowerCase() === primaryAdminUsername);
+    const personalName = String(ad.full_name || "").trim() || uname;
+    return {
+      local_id: Number(ad.local_id),
+      username: uname,
+      full_name: rowIsSuper ? liveSchoolName : personalName,
+      personal_full_name: String(ad.full_name || ""),
+      is_superadmin: rowIsSuper,
+      is_super_admin: rowIsSuper,
+      photo_url: String(ad.photo || "").trim() || null,
+      created_online: Boolean(ad.created_online),
+      updated_at: ad.updated_at,
+    };
+  });
+
+  let currentAdminIsSuper = false;
+  if (session.role === "admin") {
+    if (session.localId === 0) {
+      currentAdminIsSuper = true;
+    } else {
+      const meAdmin = admins.find((a) => Number(a.local_id) === session.localId);
+      currentAdminIsSuper = meAdmin ? Boolean(meAdmin.is_super_admin) : Boolean(session.isSuperAdmin);
+    }
+  }
 
   const examsByTeacher = new Map<number, number>();
   for (const row of teacherExamRows as Record<string, any>[]) {
@@ -178,6 +226,7 @@ export async function GET(req: NextRequest) {
     academic_session: String(settingsRows[0]?.academic_session || "2026/2027"),
     class_teacher_of: classTeacherOf,
     current_admin_local_id: session.role === "admin" ? session.localId : null,
+    current_admin_is_super: currentAdminIsSuper,
   });
 }
 
@@ -189,41 +238,76 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) return NextResponse.json({ ok: false, message: "Invalid JSON body." }, { status: 400 });
+    await ensurePortalAuthoringSchema();
     const sql = getSql();
     const action = String(body.action || "").trim();
 
-    // Teacher or Admin: Bulk promote/retain students
-    if (action === "promote_students") {
-      const updates = Array.isArray(body.updates) ? (body.updates as Array<Record<string, any>>) : [];
-      if (!updates.length) {
+    // Teacher or Admin: Bulk promote, retain/repeat, or graduate students
+    if (action === "promote_students" || action === "progress_students") {
+      const rawItems = Array.isArray(body.decisions)
+        ? (body.decisions as Array<Record<string, any>>)
+        : Array.isArray(body.promotions)
+        ? (body.promotions as Array<Record<string, any>>)
+        : Array.isArray(body.updates)
+        ? (body.updates as Array<Record<string, any>>)
+        : [];
+      if (!rawItems.length) {
         return NextResponse.json({ ok: false, message: "No student decisions supplied." }, { status: 400 });
       }
       let promoted = 0;
-      for (const u of updates) {
-        const sid = Number(u.student_local_id);
-        const decision = String(u.decision || "promote");
-        const targetClass = String(u.target_class || "").trim().slice(0, 60);
+      let retained = 0;
+      let graduated = 0;
+      for (const u of rawItems) {
+        const sid = Number(u.student_local_id ?? u.local_id ?? u.student_id);
+        if (!Number.isInteger(sid) || sid <= 0) continue;
+        const decision = String(u.decision || u.action || "promote").trim().toLowerCase();
+        const targetClass = String(u.target_class || u.to_class || "").trim().slice(0, 60);
         const targetSpec = String(u.specialisation || "").trim().slice(0, 60);
-        if (!Number.isInteger(sid)) continue;
-        if (decision === "promote" && targetClass) {
+        if (decision === "graduate" || (decision === "promote" && targetClass.toLowerCase() === "graduated")) {
+          await sql`
+            UPDATE portal_students
+            SET student_class = 'Graduated',
+                status = 'graduated',
+                created_online = TRUE,
+                updated_at = NOW()
+            WHERE school_id = ${session.schoolId}::uuid AND local_id = ${sid}
+          `;
+          graduated++;
+        } else if (decision === "repeat" || decision === "retain") {
+          retained++;
+        } else if (decision === "promote" && targetClass) {
           await sql`
             UPDATE portal_students
             SET student_class = ${targetClass},
                 specialisation = COALESCE(NULLIF(${targetSpec}, ''), specialisation),
+                created_online = TRUE,
                 updated_at = NOW()
             WHERE school_id = ${session.schoolId}::uuid AND local_id = ${sid}
           `;
           promoted++;
         }
       }
+      const totalProcessed = promoted + retained + graduated;
+      const summaryParts: string[] = [];
+      if (promoted > 0) summaryParts.push(`${promoted} promoted`);
+      if (retained > 0) summaryParts.push(`${retained} retained`);
+      if (graduated > 0) summaryParts.push(`${graduated} graduated`);
+      const summaryText = summaryParts.length ? summaryParts.join(", ") : `${totalProcessed} processed`;
       await logPortalAudit({
         schoolId: session.schoolId,
         actorRole: session.role,
         actorUsername: session.username,
         action: "Executed student class progression",
-        details: `${promoted} student(s) promoted`,
+        details: summaryText,
       });
-      return NextResponse.json({ ok: true, promoted, message: `Updated ${promoted} student(s).` });
+      return NextResponse.json({
+        ok: true,
+        promoted,
+        retained,
+        graduated,
+        total_processed: totalProcessed,
+        message: `Processed ${totalProcessed} student(s) (${summaryText}).`,
+      });
     }
 
     if (session.role !== "admin") {
@@ -272,7 +356,7 @@ export async function POST(req: NextRequest) {
     const kind = body.kind === "teacher" ? "teacher" : body.kind === "admin" ? "admin" : "student";
     const username = String(body.username || "").trim().slice(0, 80);
     const password = String(body.password || "");
-    const fullName = String(body.full_name || username).trim().slice(0, 140);
+    const fullName = String(body.full_name || "").trim().slice(0, 140) || username;
 
     if (username.length < 3 || password.length < 4) {
       return NextResponse.json({ ok: false, message: "Username (3+ chars) and password (4+ chars) are required." }, { status: 400 });
@@ -284,22 +368,44 @@ export async function POST(req: NextRequest) {
       if (password.length < 6) {
         return NextResponse.json({ ok: false, message: "Administrator password must be at least 6 characters." }, { status: 400 });
       }
+      const dupRows = await sql`
+        SELECT 1 FROM portal_admins
+        WHERE school_id = ${session.schoolId}::uuid AND LOWER(username) = LOWER(${username})
+        LIMIT 1
+      `;
+      if (dupRows.length) {
+        return NextResponse.json({ ok: false, message: "That administrator username already exists in this school." }, { status: 409 });
+      }
       const maxRows = await sql`
         SELECT GREATEST(100000, COALESCE(MAX(local_id), 100000))::int AS max_id
         FROM portal_admins WHERE school_id = ${session.schoolId}::uuid
       `;
       const nextId = Number(maxRows[0]?.max_id || 100000) + 1;
       await sql`
-        INSERT INTO portal_admins (school_id, local_id, username, password_hash, updated_at)
-        VALUES (${session.schoolId}::uuid, ${nextId}, ${username}, ${pwdHash}, NOW())
+        INSERT INTO portal_admins (
+          school_id, local_id, username, full_name, password_hash, is_superadmin, created_online, updated_at
+        ) VALUES (
+          ${session.schoolId}::uuid, ${nextId}, ${username}, ${fullName}, ${pwdHash}, FALSE, TRUE, NOW()
+        )
       `;
       await logPortalAudit({
         schoolId: session.schoolId,
         actorRole: "admin",
         actorUsername: session.username,
-        action: `Created administrator account "${username}"`,
+        action: `Created administrator account "${fullName}"`,
+        details: `@${username}`,
       });
-      return NextResponse.json({ ok: true, local_id: nextId, message: `Administrator "${username}" created.` }, { status: 201 });
+      return NextResponse.json(
+        {
+          ok: true,
+          local_id: nextId,
+          full_name: fullName,
+          username,
+          is_super_admin: false,
+          message: `Administrator "${fullName}" (@${username}) created.`,
+        },
+        { status: 201 }
+      );
     }
 
     if (kind === "teacher") {
@@ -390,26 +496,158 @@ export async function PATCH(req: NextRequest) {
     if (!Number.isInteger(localId)) {
       return NextResponse.json({ ok: false, message: "Valid local_id required." }, { status: 400 });
     }
+    await ensurePortalAuthoringSchema();
     const sql = getSql();
 
     if (kind === "admin") {
-      const newPassword = String(body.password || "");
-      if (newPassword.length < 4) {
-        return NextResponse.json({ ok: false, message: "Enter a password of at least 4 characters." }, { status: 400 });
+      const [targetRows, schoolRows, actorRows] = await Promise.all([
+        sql`
+          SELECT local_id, username, full_name, is_superadmin
+          FROM portal_admins
+          WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
+          LIMIT 1
+        `,
+        sql`
+          SELECT school_name, admin_username, owner_user_id
+          FROM schools
+          WHERE id = ${session.schoolId}::uuid
+          LIMIT 1
+        `,
+        session.localId > 0
+          ? sql`
+              SELECT local_id, username, is_superadmin
+              FROM portal_admins
+              WHERE school_id = ${session.schoolId}::uuid AND local_id = ${session.localId}
+              LIMIT 1
+            `
+          : Promise.resolve([]),
+      ]);
+
+      const targetRow = targetRows[0];
+      if (!targetRow) {
+        return NextResponse.json({ ok: false, message: "Administrator account not found." }, { status: 404 });
       }
-      const nextHash = hashWerkzeugPassword(newPassword);
-      await sql`
-        UPDATE portal_admins
-        SET password_hash = ${nextHash}, updated_at = NOW()
-        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
-      `;
+      const schoolRow = schoolRows[0];
+      const actorRow = actorRows[0];
+      const primaryAdminUsername = String(schoolRow?.admin_username || "").trim().toLowerCase();
+      const targetIsSuper =
+        Boolean(targetRow.is_superadmin) ||
+        (Boolean(primaryAdminUsername) && String(targetRow.username || "").trim().toLowerCase() === primaryAdminUsername);
+      const actorIsSuper =
+        session.localId === 0 ||
+        Boolean(session.isSuperAdmin) ||
+        Boolean(actorRow?.is_superadmin) ||
+        (Boolean(primaryAdminUsername) &&
+          String(actorRow?.username || session.username || "").trim().toLowerCase() === primaryAdminUsername);
+
+      if (targetIsSuper && !actorIsSuper) {
+        return NextResponse.json(
+          { ok: false, message: "Only the primary Super Admin can edit or reset the Super Admin account." },
+          { status: 403 }
+        );
+      }
+
+      const rawFullName = body.full_name !== undefined ? String(body.full_name || "").trim().slice(0, 140) : null;
+      const rawUsername = body.username !== undefined ? String(body.username || "").trim().slice(0, 80) : null;
+      const newPassword = body.password !== undefined ? String(body.password || "") : "";
+
+      if (rawFullName === null && rawUsername === null && newPassword.length === 0) {
+        return NextResponse.json(
+          { ok: false, message: "Provide full_name, username, or a new password to update." },
+          { status: 400 }
+        );
+      }
+
+      if (rawUsername !== null) {
+        if (rawUsername.length < 3) {
+          return NextResponse.json({ ok: false, message: "Username must be at least 3 characters." }, { status: 400 });
+        }
+        const dupRows = await sql`
+          SELECT 1 FROM portal_admins
+          WHERE school_id = ${session.schoolId}::uuid
+            AND LOWER(username) = LOWER(${rawUsername})
+            AND local_id <> ${localId}
+          LIMIT 1
+        `;
+        if (dupRows.length) {
+          return NextResponse.json({ ok: false, message: "That administrator username is already taken." }, { status: 409 });
+        }
+      }
+
+      if (newPassword.length > 0 && newPassword.length < 6) {
+        return NextResponse.json(
+          { ok: false, message: "Administrator password must be at least 6 characters." },
+          { status: 400 }
+        );
+      }
+
+      const nextUsername = rawUsername !== null ? rawUsername : String(targetRow.username || "");
+      const nextHash = newPassword.length > 0 ? hashWerkzeugPassword(newPassword) : null;
+
+      if (targetIsSuper) {
+        if (rawFullName !== null && rawFullName.length > 0) {
+          await sql`
+            UPDATE schools
+            SET school_name = ${rawFullName},
+                admin_full_name = ${rawFullName},
+                updated_at = NOW()
+            WHERE id = ${session.schoolId}::uuid
+          `;
+          await sql`
+            INSERT INTO portal_school_settings (school_id, school_name, updated_at)
+            VALUES (${session.schoolId}::uuid, ${rawFullName}, NOW())
+            ON CONFLICT (school_id) DO UPDATE SET
+              school_name = EXCLUDED.school_name,
+              updated_at = NOW()
+          `;
+          if (schoolRow?.owner_user_id) {
+            await sql`
+              UPDATE users_hq
+              SET full_name = ${rawFullName}
+              WHERE id = ${String(schoolRow.owner_user_id)}::uuid
+            `;
+          }
+        }
+        if (rawUsername !== null) {
+          await sql`
+            UPDATE schools
+            SET admin_username = ${nextUsername},
+                updated_at = NOW()
+            WHERE id = ${session.schoolId}::uuid
+          `;
+        }
+        await sql`
+          UPDATE portal_admins
+          SET username = ${nextUsername},
+              full_name = CASE WHEN ${rawFullName !== null && rawFullName.length > 0} THEN ${rawFullName || ""} ELSE full_name END,
+              password_hash = COALESCE(${nextHash}, password_hash),
+              updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
+        `;
+      } else {
+        const nextFullName =
+          rawFullName !== null
+            ? rawFullName || nextUsername
+            : String(targetRow.full_name || "").trim() || nextUsername;
+        await sql`
+          UPDATE portal_admins
+          SET username = ${nextUsername},
+              full_name = ${nextFullName},
+              password_hash = COALESCE(${nextHash}, password_hash),
+              created_online = TRUE,
+              updated_at = NOW()
+          WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
+        `;
+      }
+
       await logPortalAudit({
         schoolId: session.schoolId,
         actorRole: "admin",
         actorUsername: session.username,
-        action: `Reset administrator #${localId} password`,
+        action: `Updated administrator #${localId} (@${nextUsername})`,
+        details: newPassword.length > 0 ? "Profile & password updated" : "Profile updated",
       });
-      return NextResponse.json({ ok: true, message: "Administrator password updated." });
+      return NextResponse.json({ ok: true, message: "Administrator account updated." });
     }
 
     if (kind === "teacher") {
@@ -449,7 +687,7 @@ export async function PATCH(req: NextRequest) {
 
     // Student full edit or status update
     const status = body.status !== undefined ? String(body.status).trim().toLowerCase() : null;
-    if (status && !["approved", "pending", "suspended"].includes(status)) {
+    if (status && !["approved", "pending", "suspended", "graduated", "alumni"].includes(status)) {
       return NextResponse.json({ ok: false, message: "Invalid student status." }, { status: 400 });
     }
     const fullName = body.full_name !== undefined ? String(body.full_name || "").trim().slice(0, 140) : null;
@@ -494,17 +732,46 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ ok: false, message: "Valid local_id is required." }, { status: 400 });
   }
 
+  await ensurePortalAuthoringSchema();
   const sql = getSql();
   if (kind === "admin") {
     if (localId === session.localId) {
       return NextResponse.json({ ok: false, message: "You cannot delete your own active administrator account." }, { status: 400 });
+    }
+    const [targetRows, schoolRows] = await Promise.all([
+      sql`
+        SELECT local_id, username, is_superadmin
+        FROM portal_admins
+        WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}
+        LIMIT 1
+      `,
+      sql`
+        SELECT admin_username
+        FROM schools
+        WHERE id = ${session.schoolId}::uuid
+        LIMIT 1
+      `,
+    ]);
+    const targetRow = targetRows[0];
+    if (!targetRow) {
+      return NextResponse.json({ ok: false, message: "Administrator account not found." }, { status: 404 });
+    }
+    const primaryAdminUsername = String(schoolRows[0]?.admin_username || "").trim().toLowerCase();
+    const targetIsSuper =
+      Boolean(targetRow.is_superadmin) ||
+      (Boolean(primaryAdminUsername) && String(targetRow.username || "").trim().toLowerCase() === primaryAdminUsername);
+    if (targetIsSuper) {
+      return NextResponse.json(
+        { ok: false, message: "The primary desktop Super Admin account cannot be removed." },
+        { status: 400 }
+      );
     }
     const countRows = await sql`SELECT COUNT(*)::int AS c FROM portal_admins WHERE school_id = ${session.schoolId}::uuid`;
     if (Number(countRows[0]?.c || 0) <= 1) {
       return NextResponse.json({ ok: false, message: "At least one administrator account must remain active." }, { status: 400 });
     }
     await sql`DELETE FROM portal_admins WHERE school_id = ${session.schoolId}::uuid AND local_id = ${localId}`;
-    await logPortalAudit({ schoolId: session.schoolId, actorRole: "admin", actorUsername: session.username, action: `Deleted administrator #${localId}` });
+    await logPortalAudit({ schoolId: session.schoolId, actorRole: "admin", actorUsername: session.username, action: `Deleted administrator #${localId} (@${targetRow.username})` });
     return NextResponse.json({ ok: true, message: "Administrator removed." });
   }
 

@@ -306,6 +306,8 @@ def create_app(config_class=Config):
         admin_nav_counts = {"exams_count": 0, "ce_exams_count": 0, "pending_count": 0}
         is_class_teacher = False
         teacher_form_class = ""
+        admin_display_name = ""
+        admin_is_superadmin = False
         try:
             from flask import session as _sess
             conn = get_db_connection()
@@ -368,7 +370,7 @@ def create_app(config_class=Config):
                 except Exception:
                     school_class_rows = []
                     school_classes = []
-                if "admin_id" in _sess:
+                if "admin_id" in _sess or _sess.get("role") == "Admin":
                     try:
                         admin_nav_counts["exams_count"] = int(conn.execute("SELECT COUNT(*) FROM exams").fetchone()[0] or 0)
                         admin_nav_counts["ce_exams_count"] = int(conn.execute("SELECT COUNT(*) FROM ce_exams").fetchone()[0] or 0)
@@ -377,6 +379,49 @@ def create_app(config_class=Config):
                         )
                     except Exception:
                         pass
+                    try:
+                        adm_row = None
+                        if _sess.get("admin_id") is not None:
+                            try:
+                                adm_row = conn.execute(
+                                    "SELECT id, username, COALESCE(full_name, '') AS full_name, COALESCE(is_superadmin, 0) AS is_superadmin, COALESCE(photo, '') AS photo FROM admin WHERE id = ?",
+                                    (_sess["admin_id"],),
+                                ).fetchone()
+                            except Exception:
+                                from cognitara.database.initialization import ensure_admin_identity_schema
+                                ensure_admin_identity_schema(conn)
+                                adm_row = conn.execute(
+                                    "SELECT id, username, COALESCE(full_name, '') AS full_name, COALESCE(is_superadmin, 0) AS is_superadmin, COALESCE(photo, '') AS photo FROM admin WHERE id = ?",
+                                    (_sess["admin_id"],),
+                                ).fetchone()
+                        if adm_row:
+                            admin_is_superadmin = bool(int(adm_row["is_superadmin"] or 0) == 1)
+                            raw_fn = str(adm_row["full_name"] or "").strip()
+                            raw_un = str(adm_row["username"] or "").strip()
+                            admin_display_name = (
+                                str(branding["school_name"])
+                                if admin_is_superadmin
+                                else (raw_fn or raw_un or "Administrator")
+                            )
+                            if _sess.get("is_superadmin") != admin_is_superadmin:
+                                _sess["is_superadmin"] = admin_is_superadmin
+                            if _sess.get("full_name") != admin_display_name:
+                                _sess["full_name"] = admin_display_name
+                            if raw_un and _sess.get("username") != raw_un:
+                                _sess["username"] = raw_un
+                            raw_ph = str(adm_row["photo"] or "").strip()
+                            if _sess.get("photo") != raw_ph:
+                                _sess["photo"] = raw_ph
+                        else:
+                            admin_is_superadmin = bool(_sess.get("is_superadmin"))
+                            admin_display_name = (
+                                str(branding["school_name"])
+                                if admin_is_superadmin
+                                else str(_sess.get("full_name") or _sess.get("username") or "Administrator")
+                            )
+                    except Exception:
+                        admin_is_superadmin = bool(_sess.get("is_superadmin"))
+                        admin_display_name = str(_sess.get("full_name") or _sess.get("username") or "Administrator")
                 teacher_has_ce_access = False
                 teacher_student_reg_mode = "disabled"
                 try:
@@ -419,6 +464,8 @@ def create_app(config_class=Config):
             "school_classes": school_classes,
             "school_class_rows": school_class_rows,
             "admin_nav_counts": admin_nav_counts,
+            "admin_display_name": admin_display_name,
+            "admin_is_superadmin": admin_is_superadmin,
             "is_class_teacher": is_class_teacher,
             "teacher_form_class": teacher_form_class,
             "teacher_has_ce_access": teacher_has_ce_access,

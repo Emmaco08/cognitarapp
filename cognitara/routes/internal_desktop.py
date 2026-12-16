@@ -29,7 +29,7 @@ from werkzeug.security import generate_password_hash
 
 from cognitara.config import Config
 from cognitara.database.connection import get_db_connection
-from cognitara.database.initialization import init_license_tables
+from cognitara.database.initialization import ensure_admin_identity_schema, init_license_tables
 from cognitara.extensions import csrf
 from cognitara.routes.preview import _collect_live_telemetry
 from cognitara.security.license_guard import get_license_guard
@@ -994,6 +994,7 @@ def api_internal_setup_superadmin():
     data = request.get_json(silent=True) or {}
     username = str(data.get("username") or "").strip()
     password = str(data.get("password") or "")
+    full_name = str(data.get("full_name") or "").strip()[:140]
     recovery_codes = data.get("recovery_codes") or []
 
     if len(username) < 3 or len(username) > 64:
@@ -1005,13 +1006,36 @@ def api_internal_setup_superadmin():
     conn = get_db_connection()
     try:
         init_license_tables(conn)
-        existing = conn.execute("SELECT id FROM admin WHERE username = ?", (username,)).fetchone()
+        ensure_admin_identity_schema(conn)
+        existing = conn.execute(
+            "SELECT id FROM admin WHERE LOWER(username) = LOWER(?) LIMIT 1",
+            (username,),
+        ).fetchone()
         if existing:
             admin_id = int(existing["id"])
-            conn.execute("UPDATE admin SET password = ? WHERE id = ?", (pwd_hash, admin_id))
+            conn.execute(
+                """
+                UPDATE admin
+                SET username = ?,
+                    password = ?,
+                    full_name = CASE WHEN ? != '' THEN ? ELSE full_name END,
+                    is_superadmin = 1,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (username, pwd_hash, full_name, full_name, admin_id),
+            )
         else:
-            cur = conn.execute("INSERT INTO admin (username, password) VALUES (?, ?)", (username, pwd_hash))
+            cur = conn.execute(
+                """
+                INSERT INTO admin (username, password, full_name, is_superadmin, updated_at)
+                VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)
+                """,
+                (username, pwd_hash, full_name),
+            )
             admin_id = int(cur.lastrowid)
+
+        conn.execute("UPDATE admin SET is_superadmin = 0 WHERE id != ?", (admin_id,))
 
         if isinstance(recovery_codes, list) and recovery_codes:
             conn.execute("DELETE FROM admin_recovery_codes WHERE admin_id = ?", (admin_id,))
@@ -1030,6 +1054,7 @@ def api_internal_setup_superadmin():
         "ok": True,
         "admin_id": admin_id,
         "username": username,
+        "is_superadmin": True,
         "recovery_codes_saved": len(recovery_codes) if isinstance(recovery_codes, list) else 0,
     }), 200
 
@@ -1039,7 +1064,7 @@ def api_internal_portal_merge_online():
     """
     Merges delta exported from CogniTara Online Exam Portal (portal.cognitara.net)
     into this PC's local SQLite exam.db without duplicating or clobbering offline rows.
-    Handles teachers, students, exams, sections, reading passages/groups, questions,
+    Handles admins, teachers, students, exams, sections, reading passages/groups, questions,
     and submitted student attempts/responses.
     """
     payload = request.get_json(silent=True) or {}
@@ -1047,6 +1072,7 @@ def api_internal_portal_merge_online():
     if not isinstance(delta, dict):
         return jsonify({"ok": False, "error": "invalid_payload", "message": "Invalid online delta payload."}), 400
 
+    admins_in = delta.get("admins") or []
     teachers_in = delta.get("teachers") or []
     students_in = delta.get("students") or []
     exams_in = delta.get("exams") or []
@@ -1056,6 +1082,7 @@ def api_internal_portal_merge_online():
     attempts_in = delta.get("attempts") or []
 
     conn = get_db_connection()
+    merged_admins = 0
     merged_teachers = 0
     merged_students = 0
     merged_exams = 0
@@ -1067,6 +1094,7 @@ def api_internal_portal_merge_online():
     merged_scores = 0
     ack_attempt_ids: List[str] = []
 
+    admin_map: Dict[int, int] = {}
     teacher_map: Dict[int, int] = {}
     student_map: Dict[int, int] = {}
     exam_map: Dict[int, int] = {}
@@ -1082,6 +1110,8 @@ def api_internal_portal_merge_online():
             return set()
 
     try:
+        ensure_admin_identity_schema(conn)
+        admin_cols = _table_cols("admin")
         exam_cols = _table_cols("exams")
         question_cols = _table_cols("questions")
         section_cols = _table_cols("exam_sections")
@@ -1089,6 +1119,98 @@ def api_internal_portal_merge_online():
         score_cols = _table_cols("scores")
         teacher_cols = _table_cols("teachers")
         student_cols = _table_cols("students")
+
+        # 0. Merge online-created or updated administrators
+        if admin_cols and isinstance(admins_in, list):
+            for adm in admins_in:
+                if not isinstance(adm, dict):
+                    continue
+                uname = str(adm.get("username") or "").strip()
+                if not uname:
+                    continue
+                online_aid = int(adm.get("local_id") or adm.get("id") or 0)
+                in_full_name = str(adm.get("full_name") or "").strip()[:140]
+                in_pw_hash = str(adm.get("password_hash") or adm.get("password") or "").strip()
+                in_is_super = 1 if adm.get("is_superadmin") or adm.get("is_super_admin") else 0
+
+                existing_adm = None
+                if in_is_super and "is_superadmin" in admin_cols:
+                    existing_adm = conn.execute(
+                        "SELECT id, username, is_superadmin FROM admin WHERE is_superadmin = 1 ORDER BY id ASC LIMIT 1"
+                    ).fetchone()
+                if not existing_adm and 0 < online_aid < 100000:
+                    existing_adm = conn.execute(
+                        "SELECT id, username, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE id = ?",
+                        (online_aid,),
+                    ).fetchone()
+                if not existing_adm:
+                    existing_adm = conn.execute(
+                        "SELECT id, username, COALESCE(is_superadmin, 0) AS is_superadmin FROM admin WHERE LOWER(username) = LOWER(?)",
+                        (uname,),
+                    ).fetchone()
+
+                if existing_adm:
+                    local_aid = int(existing_adm["id"])
+                    if online_aid:
+                        admin_map[online_aid] = local_aid
+                    row_is_super = int(existing_adm["is_superadmin"] or 0) == 1
+                    upd_fields_a: List[str] = []
+                    upd_vals_a: List[Any] = []
+
+                    # Update username only if it doesn't collide with a different local admin
+                    clash = conn.execute(
+                        "SELECT id FROM admin WHERE LOWER(username) = LOWER(?) AND id != ?",
+                        (uname, local_aid),
+                    ).fetchone()
+                    if not clash:
+                        upd_fields_a.append("username = ?")
+                        upd_vals_a.append(uname)
+
+                    if in_pw_hash:
+                        upd_fields_a.append("password = ?")
+                        upd_vals_a.append(in_pw_hash)
+
+                    if "full_name" in admin_cols and not row_is_super and in_full_name:
+                        upd_fields_a.append("full_name = ?")
+                        upd_vals_a.append(in_full_name)
+
+                    if "updated_at" in admin_cols:
+                        upd_fields_a.append("updated_at = CURRENT_TIMESTAMP")
+
+                    if upd_fields_a:
+                        upd_vals_a.append(local_aid)
+                        conn.execute(
+                            f"UPDATE admin SET {', '.join(upd_fields_a)} WHERE id = ?",
+                            tuple(upd_vals_a),
+                        )
+                        merged_admins += 1
+                    continue
+
+                if not in_pw_hash:
+                    continue
+                has_any_super = (
+                    int(conn.execute("SELECT COUNT(*) FROM admin WHERE is_superadmin = 1").fetchone()[0] or 0) > 0
+                    if "is_superadmin" in admin_cols
+                    else True
+                )
+                ins_cols_a = ["username", "password"]
+                ins_vals_a: List[Any] = [uname, in_pw_hash]
+                if "full_name" in admin_cols:
+                    ins_cols_a.append("full_name")
+                    ins_vals_a.append(in_full_name or uname)
+                if "is_superadmin" in admin_cols:
+                    ins_cols_a.append("is_superadmin")
+                    ins_vals_a.append(1 if (in_is_super and not has_any_super) else 0)
+                if "updated_at" in admin_cols:
+                    ins_cols_a.append("updated_at")
+                    ins_vals_a.append(datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))
+                cur_a = conn.execute(
+                    f"INSERT INTO admin ({', '.join(ins_cols_a)}) VALUES ({', '.join(['?'] * len(ins_cols_a))})",
+                    tuple(ins_vals_a),
+                )
+                if online_aid:
+                    admin_map[online_aid] = int(cur_a.lastrowid)
+                merged_admins += 1
 
         # 1. Merge online-created or updated teachers by username
         for tc in teachers_in:
@@ -2408,19 +2530,34 @@ def api_internal_portal_merge_online():
                     )
                     merged_collabs += 1
 
-        # 9d. School settings LWW (`teacher_student_registration_mode`)
+        # 9d. School settings LWW (`school_name`, `allow_student_review`, `teacher_student_registration_mode`)
         ss_in = delta.get("school_settings")
         ss_cols = _table_cols("school_settings")
-        if isinstance(ss_in, dict) and "teacher_student_registration_mode" in ss_cols:
-            in_mode = str(ss_in.get("teacher_student_registration_mode") or "").strip().lower()
-            if in_mode in ("disabled", "pending_approval", "direct_approve"):
-                in_upd = _norm_ts_str(ss_in.get("updated_at")) or datetime.now(timezone.utc).isoformat()
-                cur_ss = conn.execute("SELECT updated_at FROM school_settings WHERE id = 1").fetchone()
-                cur_upd = cur_ss["updated_at"] if cur_ss else None
-                if _parse_ts_epoch(in_upd) >= _parse_ts_epoch(cur_upd):
+        if isinstance(ss_in, dict) and ss_cols:
+            in_upd = _norm_ts_str(ss_in.get("updated_at")) or datetime.now(timezone.utc).isoformat()
+            cur_ss = conn.execute("SELECT updated_at FROM school_settings WHERE id = 1").fetchone()
+            cur_upd = cur_ss["updated_at"] if (cur_ss and "updated_at" in cur_ss.keys()) else None
+            if _parse_ts_epoch(in_upd) >= _parse_ts_epoch(cur_upd):
+                ss_upd_cols: List[str] = []
+                ss_upd_vals: List[Any] = []
+                in_school_name = str(ss_in.get("school_name") or "").strip()[:160]
+                if in_school_name and "school_name" in ss_cols:
+                    ss_upd_cols.append("school_name = ?")
+                    ss_upd_vals.append(in_school_name)
+                if "allow_student_review" in ss_in and "allow_student_review" in ss_cols:
+                    ss_upd_cols.append("allow_student_review = ?")
+                    ss_upd_vals.append(1 if ss_in.get("allow_student_review") else 0)
+                in_mode = str(ss_in.get("teacher_student_registration_mode") or "").strip().lower()
+                if in_mode in ("disabled", "pending_approval", "direct_approve") and "teacher_student_registration_mode" in ss_cols:
+                    ss_upd_cols.append("teacher_student_registration_mode = ?")
+                    ss_upd_vals.append(in_mode)
+                if ss_upd_cols:
+                    if "updated_at" in ss_cols:
+                        ss_upd_cols.append("updated_at = ?")
+                        ss_upd_vals.append(in_upd)
                     conn.execute(
-                        "UPDATE school_settings SET teacher_student_registration_mode = ?, updated_at = ? WHERE id = 1",
-                        (in_mode, in_upd),
+                        f"UPDATE school_settings SET {', '.join(ss_upd_cols)} WHERE id = 1",
+                        tuple(ss_upd_vals),
                     )
 
         # 9e. Online surface usage telemetry rollups (`surface='online'`)
@@ -2440,7 +2577,8 @@ def api_internal_portal_merge_online():
     merged_saved_prompts = int(copilot_sync_stats.get("merged_saved_prompts") or 0)
 
     total_changes = (
-        merged_exams
+        merged_admins
+        + merged_exams
         + updated_exams
         + merged_sections
         + merged_groups
@@ -2472,8 +2610,8 @@ def api_internal_portal_merge_online():
         parts.append(f"{merged_scores} result(s)")
     if merged_ce_exams or merged_ce_questions or merged_ce_students or merged_ce_attempts:
         parts.append(f"{merged_ce_exams + merged_ce_attempts} Common Entrance record(s)")
-    if merged_teachers or merged_students:
-        parts.append(f"{merged_teachers + merged_students} account(s)")
+    if merged_admins or merged_teachers or merged_students:
+        parts.append(f"{merged_admins + merged_teachers + merged_students} account(s)")
     if merged_subjects or merged_ce_perms or merged_collabs:
         parts.append(f"{merged_subjects + merged_ce_perms + merged_collabs} governance record(s)")
     if merged_usage_rows:
@@ -2491,6 +2629,7 @@ def api_internal_portal_merge_online():
 
     return jsonify({
         "ok": True,
+        "merged_admins": merged_admins,
         "merged_teachers": merged_teachers,
         "merged_students": merged_students,
         "merged_exams": merged_exams,
@@ -2515,6 +2654,7 @@ def api_internal_portal_merge_online():
         "total_changes": total_changes,
         "acknowledged_attempt_ids": ack_attempt_ids,
         "acknowledged_ce_attempt_ids": ack_ce_attempt_ids,
+        "acknowledged_admin_ids": sorted(admin_map.keys()),
         "acknowledged_exam_ids": sorted(exam_map.keys()),
         "acknowledged_question_ids": sorted(question_map.keys()),
         "acknowledged_teacher_ids": sorted(teacher_map.keys()),

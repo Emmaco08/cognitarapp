@@ -15,6 +15,7 @@ export interface PortalSessionPayload {
   localId: number;
   username: string;
   fullName: string;
+  isSuperAdmin?: boolean;
   studentClass?: string;
   specialisation?: string;
   exp: number;
@@ -167,14 +168,29 @@ export function getPortalSessionFromRequest(req: NextRequest): PortalSessionPayl
 
 export async function loadSchoolGate(schoolId: string): Promise<PortalSchoolGate | null> {
   const sql = getSql();
-  const rows = await sql`
-    SELECT id, school_code, school_name, status,
-           online_portal_enabled, online_teachers_enabled, online_students_enabled,
-           online_portal_notice, online_synced_at
-    FROM schools
-    WHERE id = ${schoolId}::uuid
-    LIMIT 1
-  `;
+  let rows: any[];
+  try {
+    rows = await sql`
+      SELECT s.id, s.school_code,
+             COALESCE(NULLIF(TRIM(ps.school_name), ''), s.school_name) AS school_name,
+             s.status,
+             s.online_portal_enabled, s.online_teachers_enabled, s.online_students_enabled,
+             s.online_portal_notice, s.online_synced_at
+      FROM schools s
+      LEFT JOIN portal_school_settings ps ON ps.school_id = s.id
+      WHERE s.id = ${schoolId}::uuid
+      LIMIT 1
+    `;
+  } catch {
+    rows = await sql`
+      SELECT id, school_code, school_name, status,
+             online_portal_enabled, online_teachers_enabled, online_students_enabled,
+             online_portal_notice, online_synced_at
+      FROM schools
+      WHERE id = ${schoolId}::uuid
+      LIMIT 1
+    `;
+  }
   if (!rows.length) return null;
   const r = rows[0] as Record<string, any>;
   return {

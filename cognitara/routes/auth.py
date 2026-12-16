@@ -63,12 +63,31 @@ def login():
         conn = get_db_connection()
         
         if role == "Admin":
-            user = conn.execute("SELECT * FROM admin WHERE username=?", (username,)).fetchone()
+            from cognitara.database.initialization import ensure_admin_identity_schema
+            ensure_admin_identity_schema(conn)
+            user = conn.execute(
+                "SELECT * FROM admin WHERE username = ? OR LOWER(username) = LOWER(?) ORDER BY CASE WHEN username = ? THEN 0 ELSE 1 END LIMIT 1",
+                (username, username, username),
+            ).fetchone()
             if user and verify_and_upgrade_password(conn, "admin", "id", user["id"], user["password"], password):
+                ukeys = user.keys()
+                is_super = bool(user["is_superadmin"]) if "is_superadmin" in ukeys else False
+                raw_fname = str(user["full_name"] or "").strip() if "full_name" in ukeys else ""
+                school_name = "CogniTara School"
+                try:
+                    s_row = conn.execute("SELECT school_name FROM school_settings WHERE id = 1").fetchone()
+                    if s_row and str(s_row["school_name"] or "").strip():
+                        school_name = str(s_row["school_name"]).strip()
+                except Exception:
+                    pass
+                display_name = school_name if is_super else (raw_fname or str(user["username"]))
                 session.clear()
                 session.permanent = True
                 session["admin_id"] = user["id"]
                 session["username"] = user["username"]
+                session["is_superadmin"] = is_super
+                session["full_name"] = display_name
+                session["photo"] = (str(user["photo"] or "").strip() if "photo" in ukeys else "")
                 session["role"] = "Admin"
                 conn.close()
                 return redirect("/admin")

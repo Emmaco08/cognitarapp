@@ -211,7 +211,7 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         ${String(sRow.current_term || "First Term").slice(0, 40)},
         ${String(sRow.default_result_visibility || "immediate")},
         ${Boolean(sRow.allow_teacher_release ?? 1)},
-        ${Boolean(sRow.allow_student_review ?? 0)},
+        ${Boolean(sRow.allow_student_review ?? 1)},
         ${String(sRow.anti_cheating_profile || "medium")},
         ${Math.max(1, Math.min(20, Number(sRow.max_warnings || 5)))},
         ${regMode},
@@ -241,24 +241,94 @@ export async function syncSqliteBufferToOnlinePortal(params: {
         updated_at = GREATEST(portal_school_settings.updated_at, EXCLUDED.updated_at)
     `;
 
-    // 2. Admins (exact Werkzeug hashes from offline exam.db)
-    const adminRows = querySqliteTable(db, "SELECT id, username, password FROM admin");
-    const cleanAdmins = adminRows
+    // 2. Admins (exact Werkzeug hashes from offline exam.db + individual full_name/is_superadmin/photo)
+    const adminPragma = querySqliteTable(db, "PRAGMA table_info(admin)");
+    const adminColSet = new Set(adminPragma.map((c) => String(c.name || "").trim()));
+    const adminSelectCols = ["id", "username", "password"];
+    if (adminColSet.has("full_name")) adminSelectCols.push("full_name");
+    if (adminColSet.has("is_superadmin")) adminSelectCols.push("is_superadmin");
+    if (adminColSet.has("photo")) adminSelectCols.push("photo");
+
+    const adminRows = querySqliteTable(db, `SELECT ${adminSelectCols.join(", ")} FROM admin ORDER BY id ASC`);
+    let cleanAdmins = adminRows
       .filter((a) => a.username && a.password)
-      .map((a) => ({
-        local_id: Number(a.id),
-        username: String(a.username).trim(),
-        password_hash: String(a.password),
-      }));
+      .map((a) => {
+        const rawPhoto = adminColSet.has("photo") ? String(a.photo || "").trim() : "";
+        return {
+          local_id: Number(a.id),
+          username: String(a.username).trim(),
+          password_hash: String(a.password),
+          full_name: adminColSet.has("full_name") ? String(a.full_name || "").trim() : "",
+          is_superadmin: adminColSet.has("is_superadmin") ? Boolean(Number(a.is_superadmin || 0) === 1) : false,
+          photo: rawPhoto.startsWith("data:image/") ? rawPhoto : "",
+        };
+      });
+
+    // If older SQLite build lacked `is_superadmin` (or zero rows marked), infer the single primary superadmin
+    if (cleanAdmins.length > 0 && !cleanAdmins.some((a) => a.is_superadmin)) {
+      const recRows = querySqliteTable(db, "SELECT admin_id FROM admin_recovery_codes ORDER BY id ASC LIMIT 1");
+      const recAdminId = recRows.length ? Number(recRows[0].admin_id || 0) : 0;
+      let superIdx = recAdminId > 0 ? cleanAdmins.findIndex((a) => a.local_id === recAdminId) : -1;
+      if (superIdx === -1) {
+        superIdx = cleanAdmins.findIndex((a) => a.username.toLowerCase() === "superadmin");
+      }
+      if (superIdx === -1) {
+        superIdx = 0;
+      }
+      cleanAdmins = cleanAdmins.map((a, idx) => ({ ...a, is_superadmin: idx === superIdx }));
+    }
+
+    // Preserve any existing cloud data-URL photos and online-created co-admins not yet pulled to desktop
+    const existingCloudAdmins = (await sql`
+      SELECT local_id, username, photo, is_superadmin, created_online
+      FROM portal_admins
+      WHERE school_id = ${schoolId}::uuid
+    `) as Array<Record<string, any>>;
+    const existingAdminPhotoByUname = new Map<string, string>();
+    for (const ea of existingCloudAdmins) {
+      const ph = String(ea.photo || "").trim();
+      const un = String(ea.username || "").trim().toLowerCase();
+      if (un && ph.startsWith("data:image/")) {
+        existingAdminPhotoByUname.set(un, ph);
+      }
+    }
+    cleanAdmins = cleanAdmins.map((a) => ({
+      ...a,
+      photo: a.photo || existingAdminPhotoByUname.get(a.username.toLowerCase()) || "",
+    }));
+
     if (cleanAdmins.length) {
+      const desktopAdminUsernamesLower = cleanAdmins.map((a) => a.username.toLowerCase());
+      const desktopAdminLocalIds = cleanAdmins.map((a) => a.local_id);
+      // Remove stale desktop-origin admin rows AND any online-created rows now promoted into desktop SQLite,
+      // while strictly keeping unsynced `created_online = TRUE` co-admins intact!
       await sql`
-        INSERT INTO portal_admins (school_id, local_id, username, password_hash, updated_at)
-        SELECT ${schoolId}::uuid, x.local_id, x.username, x.password_hash, NOW()
+        DELETE FROM portal_admins
+        WHERE school_id = ${schoolId}::uuid
+          AND (
+            (created_online = FALSE AND NOT (local_id = ANY(${desktopAdminLocalIds}::int[])))
+            OR (LOWER(username) = ANY(${desktopAdminUsernamesLower}::text[]) AND NOT (local_id = ANY(${desktopAdminLocalIds}::int[])))
+          )
+      `;
+      await sql`
+        INSERT INTO portal_admins (
+          school_id, local_id, username, password_hash, full_name, is_superadmin, photo, created_online, updated_at
+        )
+        SELECT
+          ${schoolId}::uuid, x.local_id, x.username, x.password_hash,
+          COALESCE(x.full_name, ''), COALESCE(x.is_superadmin, FALSE), COALESCE(x.photo, ''), FALSE, NOW()
         FROM jsonb_to_recordset(${JSON.stringify(cleanAdmins)}::jsonb)
-          AS x(local_id int, username text, password_hash text)
+          AS x(
+            local_id int, username text, password_hash text,
+            full_name text, is_superadmin boolean, photo text
+          )
         ON CONFLICT (school_id, local_id) DO UPDATE SET
           username = EXCLUDED.username,
           password_hash = EXCLUDED.password_hash,
+          full_name = EXCLUDED.full_name,
+          is_superadmin = EXCLUDED.is_superadmin,
+          photo = COALESCE(NULLIF(EXCLUDED.photo, ''), portal_admins.photo),
+          created_online = FALSE,
           updated_at = NOW()
       `;
     }
@@ -1931,7 +2001,21 @@ export async function exportOnlinePortalDelta(schoolId: string) {
   ]);
 
   const usageCutoff = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-  const [subjects, ceTeacherPerms, examCollabs, schoolSettingsRows, onlineUsageRows] = await Promise.all([
+  const [admins, subjects, ceTeacherPerms, examCollabs, schoolSettingsRows, onlineUsageRows] = await Promise.all([
+    syncedAt
+      ? sql`
+          SELECT local_id, username, full_name, password_hash, is_superadmin, photo, created_online, updated_at
+          FROM portal_admins
+          WHERE school_id = ${schoolId}::uuid
+            AND (created_online = TRUE OR updated_at > ${syncedAt}::timestamptz)
+          ORDER BY local_id ASC
+        `
+      : sql`
+          SELECT local_id, username, full_name, password_hash, is_superadmin, photo, created_online, updated_at
+          FROM portal_admins
+          WHERE school_id = ${schoolId}::uuid AND created_online = TRUE
+          ORDER BY local_id ASC
+        `,
     syncedAt
       ? sql`
           SELECT local_id, sync_uid, name, code, department, active, display_order, deleted_at, updated_at
@@ -1969,7 +2053,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
           WHERE school_id = ${schoolId}::uuid
         `,
     sql`
-      SELECT teacher_student_registration_mode, updated_at
+      SELECT school_name, allow_student_review, teacher_student_registration_mode, updated_at
       FROM portal_school_settings
       WHERE school_id = ${schoolId}::uuid
       LIMIT 1
@@ -2043,6 +2127,8 @@ export async function exportOnlinePortalDelta(schoolId: string) {
 
   const exportedSettings = schoolSettingsRows[0]
     ? {
+        school_name: String((schoolSettingsRows[0] as any).school_name || ""),
+        allow_student_review: (schoolSettingsRows[0] as any).allow_student_review !== false,
         teacher_student_registration_mode: String(
           (schoolSettingsRows[0] as any).teacher_student_registration_mode || "disabled"
         ),
@@ -2053,6 +2139,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     : null;
 
   return {
+    admins,
     teachers,
     students,
     exams,
@@ -2076,6 +2163,7 @@ export async function exportOnlinePortalDelta(schoolId: string) {
     copilot_school_playbooks: copilotSchoolPlaybooks,
     copilot_saved_prompts: copilotSavedPrompts,
     summary: {
+      admins: admins.length,
       teachers: teachers.length,
       students: students.length,
       exams: exams.length,

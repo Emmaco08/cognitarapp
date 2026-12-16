@@ -114,7 +114,7 @@ def admin_dashboard():
                          students=students,
                          teachers=teachers, 
                          student_classes=student_classes,
-                         username=session.get("username") or session.get("admin_username") or "Admin",
+                         username=session.get("full_name") or session.get("username") or session.get("admin_username") or "Admin",
                          search_query=search_query,
                          teacher_search=teacher_search,
                          pending_count=pending_count,

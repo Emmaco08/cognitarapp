@@ -11,11 +11,56 @@ export async function ensurePortalAuthoringSchema(): Promise<void> {
   if (!_portalV210Ready) {
     _portalV210Ready = (async () => {
       const sql = getSql();
+      await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS admin_full_name TEXT DEFAULT ''`;
+      await sql`ALTER TABLE schools ADD COLUMN IF NOT EXISTS admin_username TEXT DEFAULT ''`;
       await sql`ALTER TABLE portal_questions ADD COLUMN IF NOT EXISTS image_data TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS group_image_data TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS specialisations_by_class_json JSONB NOT NULL DEFAULT '{}'::jsonb`;
+      await sql`ALTER TABLE portal_teachers ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_students ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS full_name TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS is_superadmin BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE portal_admins ADD COLUMN IF NOT EXISTS created_online BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE portal_school_settings ADD COLUMN IF NOT EXISTS allow_student_review BOOLEAN NOT NULL DEFAULT TRUE`;
       await sql`ALTER TABLE portal_exam_sections ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
       await sql`ALTER TABLE portal_exam_groups ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`;
+
+      // Idempotently backfill portal_admins.is_superadmin = TRUE for schools with zero superadmin rows
+      await sql`
+        WITH picked AS (
+          SELECT DISTINCT ON (pa.school_id)
+            pa.school_id,
+            pa.local_id
+          FROM portal_admins pa
+          JOIN schools s ON s.id = pa.school_id
+          WHERE NOT EXISTS (
+            SELECT 1 FROM portal_admins ex
+            WHERE ex.school_id = pa.school_id AND ex.is_superadmin = TRUE
+          )
+          AND (
+            (NULLIF(TRIM(COALESCE(s.admin_username, '')), '') IS NOT NULL
+              AND LOWER(pa.username) = LOWER(TRIM(s.admin_username)))
+            OR LOWER(pa.username) = 'superadmin'
+            OR pa.created_online = FALSE
+          )
+          ORDER BY
+            pa.school_id,
+            CASE
+              WHEN NULLIF(TRIM(COALESCE(s.admin_username, '')), '') IS NOT NULL
+                   AND LOWER(pa.username) = LOWER(TRIM(s.admin_username)) THEN 0
+              WHEN LOWER(pa.username) = 'superadmin' THEN 1
+              ELSE 2
+            END ASC,
+            pa.local_id ASC
+        )
+        UPDATE portal_admins pa
+        SET is_superadmin = TRUE
+        FROM picked
+        WHERE pa.school_id = picked.school_id
+          AND pa.local_id = picked.local_id
+      `;
+
       await ensurePortalV221Schema();
       await ensureStandardizedBankSchema();
     })().catch((err) => {

@@ -163,7 +163,7 @@ export async function POST(req: NextRequest) {
         SELECT school_name, school_motto, academic_session, current_term,
                school_email, school_phone, school_address,
                anti_cheating_profile, max_warnings, default_result_visibility,
-               allow_teacher_release
+               allow_teacher_release, allow_student_review
         FROM portal_school_settings
         WHERE school_id = ${session.schoolId}::uuid
         LIMIT 1
@@ -224,6 +224,10 @@ export async function POST(req: NextRequest) {
           : typeof body.teachers_can_release_results === "boolean"
           ? body.teachers_can_release_results
           : cur.allow_teacher_release !== false;
+      const allowStudentReview =
+        typeof body.allow_student_review === "boolean"
+          ? body.allow_student_review
+          : cur.allow_student_review !== false;
 
       await sql`
         UPDATE portal_school_settings
@@ -238,6 +242,7 @@ export async function POST(req: NextRequest) {
             max_warnings = ${maxWarnings},
             default_result_visibility = ${defaultVis},
             allow_teacher_release = ${allowTeacherRelease},
+            allow_student_review = ${allowStudentReview},
             teacher_student_registration_mode = COALESCE(${teacherRegMode}, teacher_student_registration_mode),
             updated_at = NOW()
         WHERE school_id = ${session.schoolId}::uuid

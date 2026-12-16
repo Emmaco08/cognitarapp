@@ -137,6 +137,136 @@ export async function POST(req: NextRequest) {
       `;
       return NextResponse.json({ ok: true, message: released ? "Score released to student." : "Score withheld." });
     }
+    if (action === "reset_attempt") {
+      const deleted = await sql`
+        DELETE FROM portal_attempts
+        WHERE id = ${attemptId}::uuid AND school_id = ${session.schoolId}::uuid
+        RETURNING id
+      `;
+      if (!deleted.length) {
+        return NextResponse.json({ ok: false, message: "Attempt not found." }, { status: 404 });
+      }
+      return NextResponse.json({ ok: true, message: "Attempt reset. The student can now retake this exam." });
+    }
+    if (action === "get_script") {
+      const attRows = (await sql`
+        SELECT a.id, a.exam_local_id, a.student_local_id, a.score, a.total, a.percentage,
+               a.grade_label, a.grade_remark, a.answers_json, a.std_result_json, a.std_paper_json,
+               a.submitted, a.completed_at, a.warnings_count, a.results_released,
+               e.name AS exam_name, COALESCE(e.exam_body, '') AS exam_body,
+               COALESCE(s.full_name, s.username, 'Student') AS student_name,
+               s.student_class
+        FROM portal_attempts a
+        LEFT JOIN portal_exams e ON e.school_id = a.school_id AND e.local_id = a.exam_local_id
+        LEFT JOIN portal_students s ON s.school_id = a.school_id AND s.local_id = a.student_local_id
+        WHERE a.id = ${attemptId}::uuid AND a.school_id = ${session.schoolId}::uuid
+        LIMIT 1
+      `) as Array<Record<string, any>>;
+      if (!attRows.length) {
+        return NextResponse.json({ ok: false, message: "Attempt not found." }, { status: 404 });
+      }
+      const r = attRows[0];
+      const answersMap: Record<string, string> =
+        r.answers_json && typeof r.answers_json === "object" && !Array.isArray(r.answers_json)
+          ? (r.answers_json as Record<string, string>)
+          : {};
+      const examBody = String(r.exam_body || "").trim().toLowerCase();
+      let items: Array<{
+        question_id: number | string;
+        subject_name?: string;
+        question_text: string;
+        selected_option: string | null;
+        correct_option: string;
+        is_correct: boolean;
+        explanation: string;
+        options: Record<string, string>;
+      }> = [];
+
+      if (examBody && r.std_paper_json && Array.isArray(r.std_paper_json.questions)) {
+        const stdQs = r.std_paper_json.questions as Array<Record<string, any>>;
+        items = stdQs.map((q, idx) => {
+          const qId = String(q.question_id ?? q.id ?? idx + 1);
+          const optsObj: Record<string, string> = {};
+          if (Array.isArray(q.options)) {
+            for (const o of q.options) {
+              const k = String(o?.key || "").trim().toUpperCase();
+              if (k) optsObj[k] = String(o?.text ?? "");
+            }
+          }
+          const sel = String(answersMap[qId] || "").trim().toUpperCase() || null;
+          const cor = String(q.correct_option ?? q.answer ?? "A").trim().toUpperCase() || "A";
+          return {
+            question_id: qId,
+            subject_name: String(q.subject_name || q.subject_code || "JAMB"),
+            question_text: String(q.body ?? q.question_text ?? q.question ?? ""),
+            selected_option: sel,
+            correct_option: cor,
+            is_correct: Boolean(sel && sel === cor),
+            explanation: String(q.explanation || ""),
+            options: optsObj,
+          };
+        });
+      } else if (Number(r.exam_local_id) > 0) {
+        const qRows = (await sql`
+          SELECT local_id, question, option1, option2, option3, option4, answer, explanation
+          FROM portal_questions
+          WHERE school_id = ${session.schoolId}::uuid AND exam_local_id = ${Number(r.exam_local_id)}
+          ORDER BY COALESCE(section_local_id, 0) ASC, display_order ASC, local_id ASC
+        `) as Array<Record<string, any>>;
+        const resolveLetter = (val: string, opts: { A: string; B: string; C: string; D: string }): string | null => {
+          const clean = String(val || "").trim();
+          if (!clean) return null;
+          const upper = clean.toUpperCase();
+          if (["A", "B", "C", "D"].includes(upper)) return upper;
+          if (upper === "OPTION1") return "A";
+          if (upper === "OPTION2") return "B";
+          if (upper === "OPTION3") return "C";
+          if (upper === "OPTION4") return "D";
+          for (const letter of ["A", "B", "C", "D"] as const) {
+            if (opts[letter].trim().toLowerCase() === clean.toLowerCase()) return letter;
+          }
+          return null;
+        };
+        items = qRows.map((q) => {
+          const opts = {
+            A: String(q.option1 || ""),
+            B: String(q.option2 || ""),
+            C: String(q.option3 || ""),
+            D: String(q.option4 || ""),
+          };
+          const selectedLetter = resolveLetter(answersMap[String(q.local_id)] ?? "", opts);
+          const correctLetter = resolveLetter(String(q.answer || ""), opts) || "A";
+          return {
+            question_id: Number(q.local_id),
+            question_text: String(q.question || ""),
+            selected_option: selectedLetter,
+            correct_option: correctLetter,
+            is_correct: Boolean(selectedLetter && selectedLetter === correctLetter),
+            explanation: String(q.explanation || ""),
+            options: opts,
+          };
+        });
+      }
+
+      return NextResponse.json({
+        ok: true,
+        script: {
+          attempt_id: String(r.id),
+          exam_id: Number(r.exam_local_id || 0),
+          exam_name: String(r.exam_name || "Examination"),
+          exam_body: examBody,
+          student_name: String(r.student_name || "Student"),
+          student_class: String(r.student_class || ""),
+          score: Number(r.score || 0),
+          total: Number(r.total || items.length || 0),
+          percentage: Number(r.percentage || 0),
+          grade_label: String(r.grade_label || ""),
+          warnings_count: Number(r.warnings_count || 0),
+          jamb_result: r.std_result_json || null,
+          items,
+        },
+      });
+    }
     return NextResponse.json({ ok: false, message: "Unsupported action." }, { status: 400 });
   } catch (err) {
     console.error("Portal results POST error:", err);
