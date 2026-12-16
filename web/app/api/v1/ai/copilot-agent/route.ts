@@ -96,10 +96,19 @@ export async function POST(req: NextRequest) {
   const clientHistory = Array.isArray(body.history)
     ? (body.history as Array<{ role: string; content: string }>).slice(-20)
     : [];
-  const pageContext =
+  const rawPageContext =
     body.page_context && typeof body.page_context === "object" && !Array.isArray(body.page_context)
-      ? (body.page_context as Record<string, unknown>)
+      ? { ...(body.page_context as Record<string, unknown>) }
       : {};
+  const clientHeader = String(req.headers.get("x-cognitara-client") || "").trim().toLowerCase();
+  if (
+    clientHeader === "mobile" ||
+    String(rawPageContext.surface || "").trim().toLowerCase() === "mobile" ||
+    String(rawPageContext.platform || "").trim().toLowerCase() === "mobile"
+  ) {
+    rawPageContext.surface = "mobile";
+  }
+  const pageContext: Record<string, unknown> = rawPageContext;
   const reqThreadId = String(body.thread_id || "").trim();
   const regenerateMessageId = String(body.regenerate_message_id || "").trim() || null;
 

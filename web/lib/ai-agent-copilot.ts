@@ -322,6 +322,7 @@ async function tryStageAction(params: {
   memories?: Array<{ content?: string }>;
   userMessage?: string;
   actorProfile?: Record<string, any> | null;
+  isMobileSurface?: boolean;
   validateFn: (
     actor: PortalActor,
     actionType: string,
@@ -332,7 +333,15 @@ async function tryStageAction(params: {
   | { ok: true; card: StagedCard }
   | { ok: false; forbidden: boolean; error: string; input_card?: Record<string, unknown>; missing_fields?: string[] }
 > {
-  const { actor, actionType, stagedActions, deniedAttempts, validateFn, actorProfile } = params;
+  const { actor, actionType, stagedActions, deniedAttempts, validateFn, actorProfile, isMobileSurface } = params;
+  if (isMobileSurface && actionType === "navigate") {
+    return {
+      ok: false,
+      forbidden: false,
+      error:
+        "Web page navigation is not available in the CogniTara Mobile app. Perform the requested lookup or action directly in Copilot, or guide the user to the appropriate mobile tab (Home, Papers, People/Classes, Profile).",
+    };
+  }
   const schema = WRITE_ACTION_SCHEMAS[actionType];
   const meta = WRITE_ACTION_CATALOG[actionType];
   if (!schema || !meta) {
@@ -881,6 +890,8 @@ export async function* runPortalAgentCopilot(params: {
   }
 
   const ctx: Record<string, unknown> = { platform: "online", ...(params.pageContext || {}) };
+  const isMobileSurface =
+    String(ctx.surface || ctx.platform || "").trim().toLowerCase() === "mobile";
   const stagedQs = Array.isArray(ctx.staged_questions) ? (ctx.staged_questions as Array<Record<string, unknown>>) : [];
   const activeSecId = ctx.section_id ? Number(ctx.section_id) : undefined;
 
@@ -1894,6 +1905,7 @@ export async function* runPortalAgentCopilot(params: {
             memories: permanentMemories,
             userMessage: cleanMsg,
             actorProfile,
+            isMobileSurface,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
@@ -1965,6 +1977,7 @@ export async function* runPortalAgentCopilot(params: {
             memories: permanentMemories,
             userMessage: cleanMsg,
             actorProfile,
+            isMobileSurface,
             validateFn: validateStageFn,
           });
           madeFreshProgress = true;
@@ -2346,7 +2359,7 @@ export async function* runPortalAgentCopilot(params: {
                 toolObservations,
                 actorProfile: actorProfile as any,
               }));
-        const howtoConv = convertUnaskedHowToNavigate(cleanMsg, stagedActions, rawReply);
+        const howtoConv = convertUnaskedHowToNavigate(cleanMsg, stagedActions, rawReply, isMobileSurface);
         const finalActions = howtoConv.stagedActions;
         const finalReply = enforceRbacRefusalReply(params.actor.role, howtoConv.replyMarkdown, deniedAttempts, finalActions);
         const closingQ = howtoConv.yesFollowup
@@ -2443,6 +2456,7 @@ export async function* runPortalAgentCopilot(params: {
           memories: permanentMemories,
           userMessage: cleanMsg,
           actorProfile,
+          isMobileSurface,
           validateFn: validateStageFn,
         });
         if (sres.ok) {
@@ -2501,7 +2515,7 @@ export async function* runPortalAgentCopilot(params: {
         continue;
       }
 
-      const howtoConvF = convertUnaskedHowToNavigate(cleanMsg, stagedActions, cleanReply);
+      const howtoConvF = convertUnaskedHowToNavigate(cleanMsg, stagedActions, cleanReply, isMobileSurface);
       const finalActionsF = howtoConvF.stagedActions;
       const guardedReply = enforceRbacRefusalReply(params.actor.role, howtoConvF.replyMarkdown, deniedAttempts, finalActionsF);
       const ctxHint =
@@ -2583,7 +2597,7 @@ export async function* runPortalAgentCopilot(params: {
           toolObservations,
           actorProfile: actorProfile as any,
         });
-  const howtoConvS = convertUnaskedHowToNavigate(cleanMsg, stagedActions, rawSafeReply);
+  const howtoConvS = convertUnaskedHowToNavigate(cleanMsg, stagedActions, rawSafeReply, isMobileSurface);
   const safeActions = howtoConvS.stagedActions;
   const safeReply = howtoConvS.replyMarkdown;
   const recentUserPromptsSafe = [
