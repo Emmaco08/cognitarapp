@@ -20,12 +20,12 @@ export default function RegisterScreen() {
   const school = useAuthStore((s) => s.school);
   const showToast = useUiStore((s) => s.showToast);
 
-  const [classes, setClasses] = useState<string[]>(school?.classes ?? ['SS 3', 'SS 2', 'SS 1', 'JSS 3', 'JSS 2', 'JSS 1']);
-  const [specs, setSpecs] = useState<string[]>(school?.specialisations ?? ['Science', 'Arts', 'Commercial']);
+  const [classes, setClasses] = useState<string[]>(school?.classes ?? []);
+  const [specs, setSpecs] = useState<string[]>(school?.specialisations?.length ? school.specialisations : ['General']);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
-  const [studentClass, setStudentClass] = useState(classes[0] ?? 'SS 3');
-  const [specialisation, setSpecialisation] = useState(specs[0] ?? 'Science');
+  const [studentClass, setStudentClass] = useState(school?.classes?.[0] ?? '');
+  const [specialisation, setSpecialisation] = useState(school?.specialisations?.[0] ?? 'General');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -35,11 +35,13 @@ export default function RegisterScreen() {
       .then((meta) => {
         if (meta.classes.length) {
           setClasses(meta.classes);
-          setStudentClass(meta.classes[0]);
+          setStudentClass((prev) => (prev && meta.classes.includes(prev) ? prev : meta.classes[0]));
         }
         if (meta.specialisations.length) {
           setSpecs(meta.specialisations);
-          setSpecialisation(meta.specialisations[0]);
+          setSpecialisation((prev) =>
+            prev && meta.specialisations.includes(prev) ? prev : meta.specialisations[0]
+          );
         }
       })
       .catch(() => {});

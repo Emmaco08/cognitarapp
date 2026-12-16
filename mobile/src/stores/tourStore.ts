@@ -188,6 +188,8 @@ export const TOUR_STEPS_BY_ROLE: Record<UserRole, TourStep[]> = {
   ],
 };
 
+import type { ScrollView } from 'react-native';
+
 export interface TargetRect {
   x: number;
   y: number;
@@ -195,14 +197,25 @@ export interface TargetRect {
   height: number;
 }
 
+export type TourStatus =
+  | 'loading'
+  | 'unseen'
+  | 'started'
+  | 'dismissed'
+  | 'complete'
+  | 'skipped';
+
 interface TourState {
   active: boolean;
   role: UserRole | null;
   stepIndex: number;
+  activeStepIndex: number;
   originRoute: string | null;
-  tourStatus: 'unseen' | 'started' | 'dismissed' | 'complete' | 'skipped';
+  tourStatus: TourStatus;
   targets: Record<string, TargetRect>;
   accountScopeKey: string | null;
+  activeScrollRef: React.RefObject<ScrollView> | null;
+  activeScrollOffset: number;
 
   hydrateForAccount: (schoolCode: string, role: UserRole, username: string) => Promise<void>;
   startTour: (role: UserRole, originRoute: string) => void;
@@ -212,28 +225,41 @@ interface TourState {
   dismissInvite: () => Promise<void>;
   registerTarget: (id: string, rect: TargetRect) => void;
   unregisterTarget: (id: string) => void;
+  registerScrollRef: (ref: React.RefObject<ScrollView> | null, initialOffset?: number) => void;
+  updateScrollOffset: (y: number) => void;
 }
 
 export const useTourStore = create<TourState>((set, get) => ({
   active: false,
   role: null,
   stepIndex: 0,
+  activeStepIndex: 0,
   originRoute: null,
-  tourStatus: 'unseen',
+  tourStatus: 'loading',
   targets: {},
   accountScopeKey: null,
+  activeScrollRef: null,
+  activeScrollOffset: 0,
 
   hydrateForAccount: async (schoolCode, role, username) => {
+    const scopeKey = `${schoolCode}|${role}|${username}`;
+    if (get().accountScopeKey !== scopeKey) {
+      set({ tourStatus: 'loading', accountScopeKey: scopeKey });
+    }
     const key = scopedPrefKey('tour', schoolCode, role, username);
     try {
       const saved = await AsyncStorage.getItem(key);
-      const status =
+      const status: TourStatus =
         saved === 'started' || saved === 'dismissed' || saved === 'complete' || saved === 'skipped'
           ? saved
           : 'unseen';
-      set({ tourStatus: status, accountScopeKey: `${schoolCode}|${role}|${username}` });
+      if (get().accountScopeKey === scopeKey) {
+        set({ tourStatus: status, accountScopeKey: scopeKey });
+      }
     } catch {
-      set({ tourStatus: 'unseen', accountScopeKey: `${schoolCode}|${role}|${username}` });
+      if (get().accountScopeKey === scopeKey) {
+        set({ tourStatus: 'unseen', accountScopeKey: scopeKey });
+      }
     }
   },
 
@@ -242,6 +268,7 @@ export const useTourStore = create<TourState>((set, get) => ({
       active: true,
       role,
       stepIndex: 0,
+      activeStepIndex: 0,
       originRoute,
       tourStatus: 'started',
     });
@@ -257,23 +284,26 @@ export const useTourStore = create<TourState>((set, get) => ({
     if (!role) return;
     const total = TOUR_STEPS_BY_ROLE[role].length;
     if (stepIndex + 1 < total) {
-      set({ stepIndex: stepIndex + 1 });
+      const next = stepIndex + 1;
+      set({ stepIndex: next, activeStepIndex: next });
     }
   },
 
   prevStep: () => {
     const { stepIndex } = get();
     if (stepIndex > 0) {
-      set({ stepIndex: stepIndex - 1 });
+      const prev = stepIndex - 1;
+      set({ stepIndex: prev, activeStepIndex: prev });
     }
   },
 
   endTour: async (completed) => {
     const origin = get().originRoute;
-    const nextStatus = completed ? 'complete' : 'skipped';
+    const nextStatus: TourStatus = completed ? 'complete' : 'skipped';
     set({
       active: false,
       stepIndex: 0,
+      activeStepIndex: 0,
       originRoute: null,
       tourStatus: nextStatus,
     });
@@ -295,14 +325,42 @@ export const useTourStore = create<TourState>((set, get) => ({
   },
 
   registerTarget: (id, rect) =>
-    set((s) => ({
-      targets: { ...s.targets, [id]: rect },
-    })),
+    set((s) => {
+      const prev = s.targets[id];
+      if (
+        prev &&
+        Math.abs(prev.x - rect.x) < 0.5 &&
+        Math.abs(prev.y - rect.y) < 0.5 &&
+        Math.abs(prev.width - rect.width) < 0.5 &&
+        Math.abs(prev.height - rect.height) < 0.5
+      ) {
+        return s;
+      }
+      return {
+        targets: { ...s.targets, [id]: rect },
+      };
+    }),
 
   unregisterTarget: (id) =>
     set((s) => {
+      if (!(id in s.targets)) return s;
       const next = { ...s.targets };
       delete next[id];
       return { targets: next };
     }),
+
+  registerScrollRef: (ref, initialOffset = 0) =>
+    set({
+      activeScrollRef: ref,
+      activeScrollOffset: initialOffset,
+    }),
+
+  updateScrollOffset: (y) => {
+    // Mutate state field in-place when tour is inactive so normal 60fps scrolling triggers zero Zustand notifications
+    if (get().active) {
+      set({ activeScrollOffset: y });
+    } else {
+      (get() as { activeScrollOffset: number }).activeScrollOffset = y;
+    }
+  },
 }));

@@ -525,10 +525,17 @@ export async function fetchStudentResult(attemptId: string): Promise<StudentResu
         : r.jamb_score != null
         ? Number(r.jamb_score)
         : null,
+    jamb_result: released ? jambResult : null,
     subject_breakdown: rawBreakdown.map((sb: any) => ({
       subject: String(sb?.subject ?? sb?.subject_name ?? sb?.name ?? ''),
       score: Number(sb?.score ?? sb?.correct ?? 0),
       total: Number(sb?.total ?? sb?.questions ?? 0),
+      jamb_scaled:
+        sb?.jamb_scaled != null
+          ? Number(sb.jamb_scaled)
+          : sb?.scaled_score != null
+          ? Number(sb.scaled_score)
+          : undefined,
       percentage:
         sb?.percentage != null
           ? Number(sb.percentage)

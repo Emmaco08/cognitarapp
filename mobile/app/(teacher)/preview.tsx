@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { fetchExamDetail } from '../../src/api';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
+  GlassDetailSkeleton,
   Icon,
   Note,
   Panel,
@@ -24,7 +25,7 @@ export default function TeacherPreviewScreen() {
   const { colors } = useTheme();
   const [showKey, setShowKey] = useState(1);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['exam-detail', examId],
     queryFn: () => fetchExamDetail(examId),
     enabled: examId > 0,
@@ -35,7 +36,7 @@ export default function TeacherPreviewScreen() {
   return (
     <ScreenFrame
       header={<TopBar title="Paper preview" />}
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
     >
       <RiseView y={15} duration={450} curve="css">
@@ -52,17 +53,34 @@ export default function TeacherPreviewScreen() {
         style={{ marginBottom: 16 }}
       />
 
-      {questions.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassDetailSkeleton />
+      ) : questions.length === 0 ? (
         <Note text="Add questions to preview this paper." />
       ) : (
         questions.map((q, idx) => (
-          <StaggerItem key={q.id} family="scroll" index={idx} triggerKey={showKey}>
+          <StaggerItem key={q.id} family="scroll" index={Math.min(idx, 10)} triggerKey={showKey}>
             <Panel bordered style={styles.qCard}>
               <View style={styles.qHead}>
                 <Text style={[styles.qNum, { color: colors.muted }]}>QUESTION {idx + 1}</Text>
                 {showKey === 1 && q.correct_option ? <Tag label={`Key ${q.correct_option}`} inverted /> : null}
               </View>
+
+              {q.passage_text ? (
+                <View style={[styles.passageBox, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+                  <Text style={[styles.subLabel, { color: colors.muted }]}>PASSAGE</Text>
+                  <InlineMathText text={q.passage_text} style={[styles.passageText, { color: colors.ink }]} />
+                </View>
+              ) : null}
+
               <InlineMathText text={q.question_text} style={[styles.stem, { color: colors.ink }]} />
+
+              {q.image_url ? (
+                <View style={[styles.imgWrap, { backgroundColor: colors.wash }]}>
+                  <Image source={{ uri: q.image_url }} style={styles.img} resizeMode="contain" />
+                </View>
+              ) : null}
+
               {(['A', 'B', 'C', 'D'] as const).map((letter) => {
                 const text = (q as any)[`option_${letter.toLowerCase()}`];
                 if (!text) return null;
@@ -92,6 +110,13 @@ export default function TeacherPreviewScreen() {
                   </View>
                 );
               })}
+
+              {showKey === 1 && q.explanation ? (
+                <View style={[styles.explainBox, { borderColor: colors.rule }]}>
+                  <Text style={[styles.subLabel, { color: colors.muted }]}>EXPLANATION</Text>
+                  <InlineMathText text={q.explanation} style={[styles.explainText, { color: colors.muted }]} />
+                </View>
+              ) : null}
             </Panel>
           </StaggerItem>
         ))
@@ -115,10 +140,34 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1,
   },
+  subLabel: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    marginBottom: 4,
+  },
+  passageBox: {
+    borderRadius: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 11,
+  },
+  passageText: {
+    fontFamily: fonts.medium,
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
   stem: {
     fontFamily: fonts.bold,
     fontSize: 16,
     lineHeight: 23,
+  },
+  imgWrap: {
+    borderRadius: 13,
+    padding: 8,
+  },
+  img: {
+    width: '100%',
+    height: 160,
   },
   optRow: {
     flexDirection: 'row',
@@ -136,5 +185,15 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: fonts.medium,
     fontSize: 14,
+  },
+  explainBox: {
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  explainText: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 19,
   },
 });

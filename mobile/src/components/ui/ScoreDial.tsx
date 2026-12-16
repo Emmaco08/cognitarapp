@@ -1,105 +1,176 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  runOnJS,
+  SharedValue,
+  useAnimatedProps,
+  useAnimatedReaction,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
+import { useTourStore } from '../../stores/tourStore';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
+import { useScreenFocusEpoch } from '../../motion/v11Motion';
 import { Icon } from './Icon';
+
+const AnimatedPath: React.ComponentType<any> =
+  typeof Animated.createAnimatedComponent === 'function'
+    ? Animated.createAnimatedComponent(Path)
+    : Path;
+
+const TOTAL_TICKS = 61;
+const TICK_STAGGER_MS = 12;
+const TICK_REVEAL_MS = 370;
+const TOTAL_SWEEP_MS = (TOTAL_TICKS - 1) * TICK_STAGGER_MS + TICK_REVEAL_MS; // 1090ms
 
 export interface ScoreDialProps {
   average: number | null;
   releasedCount: number;
   totalCount?: number;
   highestScore: number | null;
+  onReleasedPress?: () => void;
   onSummaryPress?: () => void;
   onHighestPress?: () => void;
 }
 
+const DialTick: React.FC<{
+  d: string;
+  index: number;
+  active: boolean;
+  sweepMs: SharedValue<number>;
+}> = React.memo(({ d, index, active, sweepMs }) => {
+  const startMs = index * TICK_STAGGER_MS;
+  const restOpacity = active ? 1 : 0.22;
+
+  const animatedProps = useAnimatedProps(() => {
+    const raw = (sweepMs.value - startMs) / TICK_REVEAL_MS;
+    const p = raw <= 0 ? 0 : raw >= 1 ? 1 : raw * raw * (3 - 2 * raw);
+    return {
+      strokeOpacity: 0.05 + (restOpacity - 0.05) * p,
+    };
+  });
+
+  return (
+    <AnimatedPath
+      d={d}
+      stroke="#ffffff"
+      strokeWidth={2.5}
+      strokeLinecap="round"
+      fill="none"
+      animatedProps={animatedProps}
+    />
+  );
+});
+
 /**
- * Exact 1-to-1 port of V11 `.performance`, `.dial`, `@keyframes meter`, and `work.js` score count:
- * - 61 ticks (`0..60`, `meter` 370ms delayed `12i` ms) on 270deg radial sweep.
- * - Released average counts up from 0 over 950ms cubic ease-out: `round(target * (1 - (1 - t)^3))`.
- * - Right 41%: Released (`X of Y`) and Highest score (`N% ↗`).
+ * Exact 1-to-1 UI-thread port of V11 `.performance`, `.dial`, `@keyframes meter`, and `work.js` score count:
+ * - 61 alternating major/minor ticks (`i % 5 === 0` length 16 vs minor length 9) on `viewBox="0 0 180 164"`.
+ * - UI-thread Reanimated 950ms cubic ease-out (`1 - (1 - t)^3`) with throttled integer text updates (~16 steps).
+ * - Shows `'-'` and omits `"Highest score"` when `releasedCount === 0`.
+ * - Supports `onReleasedPress` on `"Released"` (`X of Y`) to open Academic Summary.
  */
 export const ScoreDial: React.FC<ScoreDialProps> = ({
   average,
   releasedCount,
   totalCount,
   highestScore,
+  onReleasedPress,
   onSummaryPress,
   onHighestPress,
 }) => {
   const { isDark, reduceMotion } = useTheme();
-  const targetPct = average !== null ? Math.max(0, Math.min(100, Math.round(average))) : 0;
-  const ticks = 61;
-  const filledTicks = Math.round((targetPct / 100) * ticks);
-  const total = totalCount ?? releasedCount;
+  const isFocused = useSafeIsFocused();
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
 
-  const [displayPct, setDisplayPct] = useState(reduceMotion ? targetPct : 0);
-  // Single sweep progress driving staggered 61-tick reveal (`0..1`, total span = 60*12 + 370 = 1090ms)
-  const [revealTickCount, setRevealTickCount] = useState(reduceMotion ? ticks : 0);
+  const hasReleased = releasedCount > 0 && average !== null;
+  const targetPct = hasReleased ? Math.max(0, Math.min(100, Math.round(average!))) : 0;
+  const filledTicks = hasReleased ? Math.round((targetPct / 100) * TOTAL_TICKS) : 0;
+  const total = totalCount ?? releasedCount;
+  const skipMotion = reduceMotion || tourActive || useTourStore.getState().active;
+
+  const [displayPct, setDisplayPct] = useState<number>(skipMotion ? targetPct : 0);
+  const countSV = useSharedValue(skipMotion ? targetPct : 0);
+  const sweepMs = useSharedValue(skipMotion ? TOTAL_SWEEP_MS : 0);
 
   useEffect(() => {
-    if (average === null) {
+    if (!isFocused) return;
+    if (!hasReleased) {
       setDisplayPct(0);
-      setRevealTickCount(ticks);
+      countSV.value = 0;
+      sweepMs.value = skipMotion
+        ? TOTAL_SWEEP_MS
+        : withTiming(TOTAL_SWEEP_MS, {
+            duration: TOTAL_SWEEP_MS,
+            easing: Easing.linear,
+          });
       return;
     }
-    if (reduceMotion) {
+    if (skipMotion || useTourStore.getState().active) {
       setDisplayPct(targetPct);
-      setRevealTickCount(ticks);
+      countSV.value = targetPct;
+      sweepMs.value = TOTAL_SWEEP_MS;
       return;
     }
 
-    // Exact work.js `animateScores()` cubic ease-out over 950ms + 12ms-staggered 61-tick sweep
-    const start = Date.now();
-    let rafId = 0;
-    let alive = true;
-    const step = () => {
-      if (!alive) return;
-      const elapsed = Date.now() - start;
-      const t = Math.min(1, elapsed / 950);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setDisplayPct(Math.round(targetPct * eased));
-
-      // Each tick i starts at 12*i ms and completes at 12*i + 370 ms
-      const lit = Math.min(ticks, Math.floor(elapsed / 12) + 1);
-      setRevealTickCount(lit);
-
-      if (elapsed < 1100) {
-        rafId = requestAnimationFrame(step);
-      } else {
-        setDisplayPct(targetPct);
-        setRevealTickCount(ticks);
-      }
-    };
-    rafId = requestAnimationFrame(step);
-    return () => {
-      alive = false;
-      cancelAnimationFrame(rafId);
-    };
-  }, [average, targetPct, reduceMotion, ticks]);
-
-  // 61-tick radial arc from 135 deg to 405 deg (270 degree sweep)
-  const segments = useMemo(() => {
-    const cx = 100;
-    const cy = 98;
-    const rInner = 68;
-    const rOuter = 84;
-    return Array.from({ length: ticks }, (_, idx) => {
-      const angleDeg = 135 + (idx / (ticks - 1)) * 270;
-      const rad = (angleDeg * Math.PI) / 180;
-      const x1 = cx + rInner * Math.cos(rad);
-      const y1 = cy + rInner * Math.sin(rad);
-      const x2 = cx + rOuter * Math.cos(rad);
-      const y2 = cy + rOuter * Math.sin(rad);
-      return {
-        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
-        active: idx < filledTicks,
-      };
+    setDisplayPct(0);
+    countSV.value = 0;
+    sweepMs.value = 0;
+    countSV.value = withTiming(targetPct, {
+      duration: 950,
+      easing: Easing.out(Easing.cubic),
     });
-  }, [ticks, filledTicks]);
+    sweepMs.value = withTiming(TOTAL_SWEEP_MS, {
+      duration: TOTAL_SWEEP_MS,
+      easing: Easing.linear,
+    });
+  }, [isFocused, focusEpoch, hasReleased, targetPct, skipMotion, countSV, sweepMs]);
 
+  // Throttle JS text updates to at most ~16 discrete steps over 950ms (zero 60fps JS setState loop)
+  useAnimatedReaction(
+    () => {
+      if (targetPct <= 0) return 0;
+      const val = countSV.value;
+      if (val >= targetPct - 0.35) return targetPct;
+      if (val <= 0.35) return 0;
+      const stepSize = Math.max(1, Math.ceil(targetPct / 16));
+      return Math.min(targetPct, Math.round(val / stepSize) * stepSize);
+    },
+    (nextVal, prevVal) => {
+      if (nextVal !== prevVal && nextVal !== null) {
+        runOnJS(setDisplayPct)(nextVal);
+      }
+    },
+    [targetPct]
+  );
+
+  // Exact V11 geometry from work.js:11 (`M90 13v${i%5===0?16:9}` rotated `i*4.5-135` around `(90, 90)` on `0 0 180 164`)
+  const tickGeometry = useMemo(() => {
+    const cx = 90;
+    const cy = 90;
+    const rOuter = 77; // 90 - 13
+    return Array.from({ length: TOTAL_TICKS }, (_, i) => {
+      const len = i % 5 === 0 ? 16 : 9;
+      const rInner = rOuter - len;
+      const angleDeg = 135 + i * 4.5;
+      const rad = (angleDeg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const x1 = cx + rOuter * cos;
+      const y1 = cy + rOuter * sin;
+      const x2 = cx + rInner * cos;
+      const y2 = cy + rInner * sin;
+      return `M ${x1.toFixed(2)} ${y1.toFixed(2)} L ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+    });
+  }, []);
+
+  const handleReleased = onReleasedPress ?? onSummaryPress;
   const handleHighest = onHighestPress ?? onSummaryPress;
+  const showHighest = releasedCount > 0 && highestScore !== null;
 
   return (
     <View
@@ -113,58 +184,64 @@ export const ScoreDial: React.FC<ScoreDialProps> = ({
       ]}
     >
       <View style={styles.dialBox}>
-        <Svg width="100%" height={172} viewBox="0 0 200 180">
-          {segments.map((seg, i) => {
-            const revealed = i < revealTickCount;
-            const strokeColor = seg.active
-              ? revealed
-                ? '#ffffff'
-                : 'rgba(255,255,255,0.09)'
-              : revealed
-              ? 'rgba(255,255,255,0.22)'
-              : 'rgba(255,255,255,0.06)';
-            return (
-              <Path
-                key={i}
-                d={seg.d}
-                stroke={strokeColor}
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                strokeDasharray={revealed ? undefined : '2 18'}
-              />
-            );
-          })}
+        <Svg width="100%" height={168} viewBox="0 0 180 164">
+          {tickGeometry.map((d, i) => (
+            <DialTick
+              key={i}
+              d={d}
+              index={i}
+              active={i < filledTicks}
+              sweepMs={sweepMs}
+            />
+          ))}
         </Svg>
-        <View style={styles.dialCenter}>
-          <Text style={styles.dialNum}>{average !== null ? `${displayPct}%` : 'N/A'}</Text>
+        <View style={styles.dialCenter} pointerEvents="none">
+          <Text style={styles.dialNum}>{hasReleased ? `${displayPct}%` : '-'}</Text>
           <Text style={styles.dialLabel}>Term average</Text>
         </View>
       </View>
 
       <View style={styles.facts}>
-        <View style={styles.fact}>
-          <Text style={styles.factSub}>Released</Text>
-          <Text style={styles.factVal}>
-            {releasedCount} of {total}
-          </Text>
-        </View>
-
         <Pressable
-          onPress={handleHighest}
-          disabled={!handleHighest}
-          accessibilityRole={handleHighest ? 'button' : 'none'}
-          style={[styles.fact, styles.factBorder]}
+          onPress={handleReleased}
+          disabled={!handleReleased}
+          accessibilityRole={handleReleased ? 'button' : 'none'}
+          accessibilityLabel={`Released ${releasedCount} of ${total}`}
+          style={({ pressed }) => [
+            styles.fact,
+            pressed && handleReleased ? { opacity: 0.72 } : null,
+          ]}
         >
-          <Text style={styles.factSub}>Highest score</Text>
+          <Text style={styles.factSub}>Released</Text>
           <View style={styles.factLinkRow}>
             <Text style={styles.factVal}>
-              {highestScore !== null ? `${Math.round(highestScore)}%` : 'N/A'}
+              {releasedCount} of {total}
             </Text>
-            {highestScore !== null ? (
-              <Icon name="arrow-up-right" size={16} color="#ffffff" />
+            {handleReleased ? (
+              <Icon name="arrow-up-right" size={15} color="rgba(255,255,255,0.75)" />
             ) : null}
           </View>
         </Pressable>
+
+        {showHighest ? (
+          <Pressable
+            onPress={handleHighest}
+            disabled={!handleHighest}
+            accessibilityRole={handleHighest ? 'button' : 'none'}
+            accessibilityLabel={`Highest score ${Math.round(highestScore!)}%`}
+            style={({ pressed }) => [
+              styles.fact,
+              styles.factBorder,
+              pressed && handleHighest ? { opacity: 0.72 } : null,
+            ]}
+          >
+            <Text style={styles.factSub}>Highest score</Text>
+            <View style={styles.factLinkRow}>
+              <Text style={styles.factVal}>{`${Math.round(highestScore!)}%`}</Text>
+              <Icon name="arrow-up-right" size={16} color="#ffffff" />
+            </View>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

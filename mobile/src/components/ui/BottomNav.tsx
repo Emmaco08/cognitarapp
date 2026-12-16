@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   SharedValue,
   useAnimatedStyle,
@@ -194,6 +194,19 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
 }) => {
   const { colors, width, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardOpen(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
   const activeRouteName = state.routes[state.index]?.name;
   const activePos = Math.max(
     0,
@@ -233,6 +246,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
 
   return (
     <View
+      pointerEvents={keyboardOpen ? 'none' : 'auto'}
       style={[
         styles.navBar,
         {
@@ -240,6 +254,16 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
           borderTopColor: colors.rule,
           paddingBottom: Math.max(16, insets.bottom + 10),
         },
+        keyboardOpen
+          ? {
+              height: 0,
+              overflow: 'hidden',
+              paddingTop: 0,
+              paddingBottom: 0,
+              borderTopWidth: 0,
+              opacity: 0,
+            }
+          : null,
       ]}
     >
       <Animated.View

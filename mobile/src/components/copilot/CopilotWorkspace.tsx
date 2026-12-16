@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -13,20 +15,22 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withDelay,
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import {
   CopilotMessage,
   CopilotProposal,
+  dismissCopilotCard,
   executeCopilotAction,
+  fetchCopilotProfile,
   saveCopilotPrompt,
   sendCopilotFeedback,
   sendCopilotMessage,
@@ -46,15 +50,11 @@ import { fonts, motionMs } from '../../theme/tokens';
 import {
   CircleButton,
   Icon,
-  PrimaryButton,
-  ProgressBar,
-  SecondaryButton,
   Tag,
   TourTarget,
 } from '../ui';
 import { CopilotParticles } from '../art/CopilotParticles';
 import type { CopilotShape } from '../art/particleMath';
-import { InlineMathText } from '../exam/InlineMathText';
 import { setNextNavIntent } from '../../motion/navigationIntent';
 import {
   EASE_BROWSER,
@@ -65,12 +65,18 @@ import {
   StaggerItem,
   V11_DURATIONS,
 } from '../../motion/v11Motion';
-
-const WORK_STAGES: Array<{ shape: CopilotShape; label: string }> = [
-  { shape: 'lens', label: 'Finding records' },
-  { shape: 'page', label: 'Reviewing results' },
-  { shape: 'knot', label: 'Preparing summary' },
-];
+import { CopilotMarkdown } from './CopilotMarkdown';
+import {
+  FollowupControls,
+  MemoryEventsStrip,
+  PlanCardView,
+  PrintableCardView,
+  ProposedActionCard,
+  QuestionPatchCard,
+  QuickFormCard,
+  VisualBlocksView,
+} from './CopilotCards';
+import { CopilotWorkStage, resolveWorkPlan, shapeForServerStatus } from './CopilotWorkPlanner';
 
 interface SendHandoffOrigin {
   msgId: string;
@@ -84,61 +90,40 @@ interface FloatingMenuState {
   anchorTop: number;
 }
 
-/** Word-by-word reveal for plain replies <= 900 chars (conversation.js line 373, v9.css line 152) */
-function FlowWordToken({
-  word,
-  delay,
-  style,
-}: {
-  word: string;
-  delay: number;
-  style: any;
-}) {
-  const { reduceMotion } = useTheme();
-  const op = useSharedValue(reduceMotion ? 1 : 0);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      op.value = 1;
-      return;
-    }
-    op.value = 0;
-    const anim = withTiming(1, { duration: 330, easing: EASE_BROWSER });
-    op.value = delay > 0 ? withDelay(delay, anim) : anim;
-  }, [delay, reduceMotion, op]);
-
-  const animStyle = useAnimatedStyle(() => ({ opacity: op.value }));
-
-  return <Animated.Text style={[style, animStyle]}>{word}</Animated.Text>;
-}
-
-function FlowWordsReply({
-  text,
-  animate,
-  style,
-}: {
-  text: string;
-  animate: boolean;
-  style: any;
-}) {
-  const { reduceMotion } = useTheme();
-  const hasRichTokens =
-    text.length > 900 || text.includes('$') || text.includes('\\') || text.includes('```');
-
-  if (!animate || reduceMotion || hasRichTokens) {
-    return <InlineMathText text={text} style={style} />;
+function mapPortalHrefToMobileRoute(href: string, roleScope: 'teacher' | 'admin'): string | null {
+  const clean = (href || '').trim();
+  if (!clean) return null;
+  if (clean.startsWith('/(admin)') || clean.startsWith('/(teacher)') || clean.startsWith('/(student)')) {
+    return clean;
   }
-
-  const words = text.match(/\S+\s*|\s+/g) || [text];
-  const step = Math.min(27, 470 / Math.max(1, words.length));
-
-  return (
-    <View style={styles.flowWordsWrap}>
-      {words.map((w, j) => (
-        <FlowWordToken key={j} word={w} delay={Math.round(j * step)} style={style} />
-      ))}
-    </View>
-  );
+  const lower = clean.toLowerCase();
+  if (roleScope === 'admin') {
+    if (lower.includes('/teachers') || lower.includes('/students') || lower.includes('/add-teacher') || lower.includes('/add-student')) {
+      return '/(admin)/(tabs)/people';
+    }
+    if (lower.includes('/pending')) return '/(admin)/pending-list';
+    if (lower.includes('/common-entrance')) return '/(admin)/entrance';
+    if (lower.includes('/school-settings')) return '/(admin)/settings';
+    if (lower.includes('/support')) return '/(admin)/live';
+    if (lower.includes('/results') || lower.includes('/exam-attempts')) return '/(admin)/reports';
+    if (lower.includes('/analytics')) return '/(admin)/analytics';
+    if (lower.includes('/usage')) return '/(admin)/usage';
+    if (lower.includes('/warning')) return '/(admin)/warnings';
+    if (lower.includes('/audit') || lower.includes('/logs')) return '/(admin)/logs';
+    if (lower.includes('/cloud')) return '/(admin)/cloud';
+    if (lower.includes('/exams')) return '/(admin)/(tabs)/papers';
+    return '/(admin)/(tabs)/home';
+  }
+  if (lower.includes('/create-exam')) return '/(teacher)/create';
+  if (lower.includes('/import-exam')) return '/(teacher)/import';
+  if (lower.includes('/jamb')) return '/(teacher)/jamb';
+  if (lower.includes('/support')) return '/(teacher)/live';
+  if (lower.includes('/progression')) return '/(teacher)/progression';
+  if (lower.includes('/analytics') || lower.includes('/results')) return '/(teacher)/results';
+  if (lower.includes('/common-entrance')) return '/(teacher)/entrance';
+  if (lower.includes('/student')) return '/(teacher)/(tabs)/classes';
+  if (lower.includes('/exams')) return '/(teacher)/(tabs)/papers';
+  return '/(teacher)/(tabs)/home';
 }
 
 /** Outgoing user bubble that flies upward from composer top over 490ms JS (conversation.js line 178) */
@@ -211,7 +196,7 @@ function FlyingUserBubble({
   );
 }
 
-/** Small working particle cloud flying from the welcome cloud center over 590ms JS (conversation.js line 181) */
+/** Small working particle cloud flying from the welcome cloud center over 590ms JS */
 function FlyingWorkCloud({
   originX,
   originY,
@@ -265,7 +250,6 @@ function FlyingWorkCloud({
   );
 }
 
-/** Smooth 380ms segment bar inside Copilot working indicator (v9.css line 45) */
 function WorkProgressSegment({ lit }: { lit: boolean }) {
   const { colors, reduceMotion } = useTheme();
   const op = useSharedValue(lit ? 1 : 0.28);
@@ -291,7 +275,7 @@ function WorkProgressSegment({ lit }: { lit: boolean }) {
   );
 }
 
-/** Exact V11 anchored floating contextual messageMenu (conversation.js lines 214-227, v9.css lines 76-79) */
+/** Exact V11 anchored floating contextual messageMenu */
 function CopilotMessageMenu({
   menuState,
   onClose,
@@ -394,7 +378,7 @@ function CopilotMessageMenu({
         >
           <View style={[styles.floatingMenuExcerptWrap, { borderBottomColor: colors.rule }]}>
             <Text numberOfLines={2} style={[styles.floatingMenuExcerpt, { color: colors.muted }]}>
-              {msg.content.length > 88 ? `${msg.content.slice(0, 88)}…` : msg.content}
+              {msg.content.length > 88 ? `${msg.content.slice(0, 88)}...` : msg.content}
             </Text>
           </View>
           {actions.map((act) => (
@@ -422,6 +406,7 @@ function CopilotMessageMenu({
 
 export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { colors, edge, width, height, reduceMotion, isAppActive, isShortHeight, isCompactWidth } = useTheme();
@@ -433,6 +418,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const suggestionOffset = useCopilotStore((s) => s.suggestionOffset);
   const activeThreadId = useCopilotStore((s) => s.activeThreadId);
   const messages = useCopilotStore((s) => s.messages);
+  const actorProfile = useCopilotStore((s) => s.actorProfile);
   const draftText = useCopilotStore((s) => s.draftText);
   const selectedToolId = useCopilotStore((s) => s.selectedToolId);
   const attachment = useCopilotStore((s) => s.attachment);
@@ -444,6 +430,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const setAttachment = useCopilotStore((s) => s.setAttachment);
   const setQuotedText = useCopilotStore((s) => s.setQuotedText);
   const setIsBusy = useCopilotStore((s) => s.setIsBusy);
+  const setActorProfile = useCopilotStore((s) => s.setActorProfile);
   const appendMessage = useCopilotStore((s) => s.appendMessage);
   const updateMessage = useCopilotStore((s) => s.updateMessage);
   const setActiveThread = useCopilotStore((s) => s.setActiveThread);
@@ -453,8 +440,11 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
 
   const [headlineIndex, setHeadlineIndex] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
-  const [executingId, setExecutingId] = useState<string | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [executingKey, setExecutingKey] = useState<string | null>(null);
+  const [workStages, setWorkStages] = useState<CopilotWorkStage[]>([{ shape: 'robot', label: 'Thinking...' }]);
   const [workStep, setWorkStep] = useState(0);
+  const [liveStatus, setLiveStatus] = useState<{ shape: CopilotShape; label: string; count: number } | null>(null);
   const [menuState, setMenuState] = useState<FloatingMenuState | null>(null);
   const [freshReplyId, setFreshReplyId] = useState<string | null>(null);
 
@@ -465,8 +455,38 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const sendOriginRef = useRef<SendHandoffOrigin | null>(null);
   const cachedComposerTopRef = useRef<number | null>(null);
   const cachedWelcomeCenterRef = useRef<{ x: number; y: number } | null>(null);
+  const requestSeqRef = useRef(0);
 
-  // M070 welcome container entrance (y:36, sc:.93, op:0 -> rest, 660ms JS)
+  // Hydrate Copilot actor profile (exams, CE exams, school classes) for question patch picker
+  useEffect(() => {
+    if (!isFocused || !user) return;
+    let active = true;
+    fetchCopilotProfile(roleScope)
+      .then((prof) => {
+        if (active && prof) setActorProfile(prof);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isFocused, roleScope, user?.username, setActorProfile]);
+
+  // Track keyboard state cleanly so askWrap padding tightens with zero bottom gap on Android
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEvent, () => {
+      setKeyboardOpen(true);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    });
+    const s2 = Keyboard.addListener(hideEvent, () => setKeyboardOpen(false));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
+
   const welcomeProg = useSharedValue(reduceMotion ? 1 : 0);
   const showingWelcome = messages.length === 0 && !isBusy;
 
@@ -491,7 +511,6 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
     };
   });
 
-  // Reanimated micro-animations for rotating headline & refresh spinner
   const headlineOpacity = useSharedValue(1);
   const headlineY = useSharedValue(0);
   const refreshRot = useSharedValue(0);
@@ -516,7 +535,20 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
     [roleScope, recentKeys]
   );
 
-  // Rotate headline every 6900ms when idle, focused, active, not typing, and not reduced motion
+  // Slash command live suggestions when typing `/...`
+  const slashMatches = useMemo(() => {
+    if (!draftText.startsWith('/')) return [];
+    const needle = draftText.slice(1).trim().toLowerCase();
+    return COPILOT_TOOLS.filter(
+      (t) =>
+        t.roles.includes(roleScope) &&
+        (!needle ||
+          t.id.toLowerCase().includes(needle) ||
+          t.label.toLowerCase().includes(needle) ||
+          t.description.toLowerCase().includes(needle))
+    ).slice(0, 5);
+  }, [draftText, roleScope]);
+
   useEffect(() => {
     if (
       reduceMotion ||
@@ -550,19 +582,21 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
     headlineY,
   ]);
 
-  // Step through 3 thinking phases while waiting for API reply
+  // Gently advance fallback work stage ONLY if server hasn't streamed live status yet AND plan has >1 stage
   useEffect(() => {
     if (!isBusy) {
       setWorkStep(0);
+      setLiveStatus(null);
       return;
     }
-    const t1 = setTimeout(() => setWorkStep(1), 640);
-    const t2 = setTimeout(() => setWorkStep(2), 1400);
+    if (liveStatus || workStages.length <= 1) return;
+    const t1 = setTimeout(() => setWorkStep(1), 1100);
+    const t2 = workStages.length > 2 ? setTimeout(() => setWorkStep(2), 2400) : null;
     return () => {
       clearTimeout(t1);
-      clearTimeout(t2);
+      if (t2) clearTimeout(t2);
     };
-  }, [isBusy]);
+  }, [isBusy, liveStatus, workStages.length]);
 
   const headlineAnimStyle = useAnimatedStyle(() => ({
     opacity: headlineOpacity.value,
@@ -577,7 +611,35 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
   const activeTool = COPILOT_TOOLS.find((t) => t.id === selectedToolId);
 
   const scrollToEnd = () => {
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: !reduceMotion }), 100);
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: !reduceMotion }), 110);
+  };
+
+  const invalidateSchoolData = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-roster'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-exams'] });
+    queryClient.invalidateQueries({ queryKey: ['teacher-exams'] });
+    queryClient.invalidateQueries({ queryKey: ['teacher-students'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-ce'] });
+    queryClient.invalidateQueries({ queryKey: ['teacher-ce'] });
+    queryClient.invalidateQueries({ queryKey: ['school-settings'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-control'] });
+    fetchCopilotProfile(roleScope)
+      .then((prof) => {
+        if (prof) setActorProfile(prof);
+      })
+      .catch(() => {});
+  };
+
+  const handleInternalRoute = (href: string) => {
+    if (/^https?:\/\//i.test(href)) {
+      Linking.openURL(href).catch(() => {});
+      return;
+    }
+    const target = mapPortalHrefToMobileRoute(href, roleScope);
+    if (target) {
+      setNextNavIntent('push');
+      router.push(target as any);
+    }
   };
 
   const handleRotateSuggestions = () => {
@@ -598,31 +660,113 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
           'application/json',
           'application/pdf',
           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'image/png',
+          'image/jpeg',
+          'image/webp',
         ],
         copyToCacheDirectory: true,
       });
       if (res.canceled || !res.assets?.[0]) return;
       const asset = res.assets[0];
-      let textContent = '';
-      if (Platform.OS !== 'web' && asset.uri && /\.(txt|csv|json|md)$/i.test(asset.name)) {
-        textContent = await FileSystem.readAsStringAsync(asset.uri).catch(() => '');
+      const name = asset.name || 'upload';
+      const lower = name.toLowerCase();
+      const isImage = /\.(png|jpe?g|webp)$/i.test(lower) || String(asset.mimeType || '').startsWith('image/');
+      const isPdf = lower.endsWith('.pdf') || asset.mimeType === 'application/pdf';
+      const isPlainText = /\.(txt|csv|json|md)$/i.test(lower);
+
+      if (Platform.OS === 'web') {
+        const resp = await fetch(asset.uri);
+        if (isPlainText) {
+          const text = await resp.text();
+          setAttachment({ name, kind: 'document', text: text.slice(0, 20000), size_bytes: asset.size });
+        } else {
+          const blob = await resp.blob();
+          const dataUrl: string = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ''));
+            reader.readAsDataURL(blob);
+          });
+          if (isImage) {
+            setAttachment({ name, kind: 'image', images: [dataUrl], size_bytes: asset.size });
+          } else {
+            const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+            setAttachment({ name, kind: isPdf ? 'pdf' : 'document', file_base64: b64, size_bytes: asset.size });
+          }
+        }
+      } else if (asset.uri) {
+        if (isPlainText) {
+          const textContent = await FileSystem.readAsStringAsync(asset.uri).catch(() => '');
+          setAttachment({ name, kind: 'document', text: textContent.slice(0, 20000), size_bytes: asset.size });
+        } else {
+          const b64 = await FileSystem.readAsStringAsync(asset.uri, {
+            encoding: FileSystem.EncodingType.Base64,
+          }).catch(() => '');
+          if (isImage) {
+            const mime = lower.endsWith('.png')
+              ? 'image/png'
+              : lower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+            setAttachment({
+              name,
+              kind: 'image',
+              images: b64 ? [`data:${mime};base64,${b64}`] : [],
+              size_bytes: asset.size,
+            });
+          } else {
+            setAttachment({
+              name,
+              kind: isPdf ? 'pdf' : 'document',
+              file_base64: b64,
+              size_bytes: asset.size,
+            });
+          }
+        }
       }
-      setAttachment({ name: asset.name, text: textContent.slice(0, 12000) });
-      showToast(`Attached ${asset.name}`);
+      showToast(`Attached ${name}`);
     } catch {
       showToast('Could not attach file.');
     }
   };
 
   const handleSend = async (overrideText?: string, overrideToolId?: string) => {
-    const text = (overrideText ?? draftText).trim();
+    let text = (overrideText ?? draftText).trim();
     const toolId = overrideToolId ?? selectedToolId;
     if (!text || isBusy) return;
+
+    // Handle natural "yes" / "no" typed response to an active yes_no closing question
+    const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+    if (
+      !overrideText &&
+      lastAssistant?.followup_mode === 'yes_no' &&
+      lastAssistant.followups &&
+      lastAssistant.followups.length > 0
+    ) {
+      if (/^(no|nope|nah|not now|cancel)[!.,\s]*$/i.test(text)) {
+        updateMessage(lastAssistant.id, { followup_mode: 'none', followups: [] });
+        setDraftText('');
+        showToast('Okay, skipped.');
+        return;
+      }
+      if (/^(yes|yeah|yep|sure|ok|okay|please do|go ahead)[!.,\s]*$/i.test(text)) {
+        text = lastAssistant.followups[0].prompt || text;
+        updateMessage(lastAssistant.id, { followup_mode: 'none' });
+      }
+    }
 
     const composerTop = cachedComposerTopRef.current ?? Math.max(420, height - 180);
     const cloudCenter = showingWelcome
       ? (cachedWelcomeCenterRef.current ?? { x: width / 2, y: isShortHeight ? 168 : 214 })
       : null;
+
+    const currentAttachment = attachment;
+    const currentQuote = quotedText;
+
+    // Dynamic prompt-aware work plan (never canned 3-step copy on "hi"!)
+    const plannedStages = resolveWorkPlan(text, toolId, Boolean(currentAttachment), roleScope);
+    setWorkStages(plannedStages);
+    setWorkStep(0);
+    setLiveStatus(null);
 
     const userMsgId = `u-${Date.now()}`;
     sendOriginRef.current = {
@@ -632,23 +776,28 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
       cloudCenterY: cloudCenter?.y,
     };
 
+    const recentHistory = messages
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.content }))
+      .filter((m) => m.content.trim().length > 0);
+
     appendMessage({
       id: userMsgId,
       role: 'user',
       content: text,
       tool_id: toolId ?? undefined,
-      attachment_name: attachment?.name,
-      quoted_text: quotedText ?? undefined,
+      attachment_name: currentAttachment?.name,
+      quoted_text: currentQuote ?? undefined,
     });
 
     setDraftText('');
-    const currentAttachment = attachment;
-    const currentQuote = quotedText;
     setAttachment(null);
     setQuotedText(null);
     setSelectedToolId(null);
     setIsBusy(true);
     scrollToEnd();
+
+    const seq = ++requestSeqRef.current;
 
     try {
       const res = await sendCopilotMessage(
@@ -657,12 +806,27 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
           thread_id: activeThreadId,
           tool_id: toolId,
           attachment_name: currentAttachment?.name ?? null,
+          attachment_kind: currentAttachment?.kind,
           attachment_text: currentAttachment?.text ?? null,
+          attachment_base64: currentAttachment?.file_base64 ?? null,
+          attachment_images: currentAttachment?.images,
           quoted_text: currentQuote ?? null,
+          history: recentHistory,
           use_agent: true,
+          onStatus: (label) => {
+            if (requestSeqRef.current !== seq) return;
+            const shape = shapeForServerStatus(label);
+            setLiveStatus((prev) => ({
+              shape,
+              label: label.replace(/\.+$/, ''),
+              count: (prev?.count ?? 0) + 1,
+            }));
+          },
         },
         roleScope
       );
+
+      if (requestSeqRef.current !== seq) return;
 
       if (res.thread_id) {
         setActiveThread(res.thread_id);
@@ -673,15 +837,28 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
       appendMessage({
         id: replyId,
         role: 'assistant',
-        content: res.reply || 'Done.',
+        content: res.reply,
         proposal: res.proposal ?? null,
+        proposed_actions: res.proposed_actions,
+        input_card: res.input_card,
+        plan_card: res.plan_card,
         plan_steps: res.plan_steps,
+        question_patch: res.question_patch,
+        visual_blocks: res.visual_blocks,
+        printable_card: res.printable_card,
+        memory_events: res.memory_events,
+        followup_mode: res.followup_mode,
+        closing_question: res.closing_question,
+        followups: res.followups,
+        post_followups: res.post_followups,
         sources: res.sources,
+        tool_trace: res.tool_trace,
       });
 
       await recordTopicFromMessage(text, roleScope, toolId, res.thread_id ?? activeThreadId ?? undefined);
       scrollToEnd();
     } catch (err: any) {
+      if (requestSeqRef.current !== seq) return;
       const errId = `err-${Date.now()}`;
       setFreshReplyId(errId);
       appendMessage({
@@ -690,35 +867,227 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
         content: err?.message || 'Unable to reach Copilot right now. Please try again.',
       });
     } finally {
-      setIsBusy(false);
+      if (requestSeqRef.current === seq) {
+        setIsBusy(false);
+        setLiveStatus(null);
+      }
     }
   };
 
-  const handleApproveProposal = async (msg: CopilotMessage, proposal: CopilotProposal) => {
-    if (executingId) return;
-    setExecutingId(msg.id);
+  const handleSubmitQuickForm = async (msg: CopilotMessage, values: Record<string, unknown>) => {
+    if (!msg.input_card || executingKey) return;
+    const key = `form:${msg.id}`;
+    setExecutingKey(key);
+    try {
+      const res = await executeCopilotAction(
+        {
+          action_type: msg.input_card.action_type,
+          action_payload: values,
+          thread_id: activeThreadId,
+          message_id: msg.id,
+          card_kind: 'input_card',
+          confirmed: true,
+        },
+        roleScope
+      );
+      updateMessage(msg.id, {
+        input_card: {
+          ...msg.input_card,
+          state: 'applied',
+          result_message: res.summary,
+          undo_payload: res.undo_payload ?? null,
+        },
+        post_followups: res.post_followups && res.post_followups.length ? res.post_followups : msg.post_followups,
+      });
+      invalidateSchoolData();
+      showToast(res.summary || 'Saved');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not complete form.');
+    } finally {
+      setExecutingKey(null);
+    }
+  };
+
+  const handleUndoQuickForm = async (msg: CopilotMessage) => {
+    if (!msg.input_card?.undo_payload || executingKey) return;
+    setExecutingKey(`form:${msg.id}`);
+    try {
+      const res = await executeCopilotAction(
+        {
+          action_type: msg.input_card.action_type,
+          action_payload: {},
+          thread_id: activeThreadId,
+          message_id: msg.id,
+          card_kind: 'input_card',
+          undo: true,
+          undo_payload: msg.input_card.undo_payload,
+          confirmed: true,
+        },
+        roleScope
+      );
+      updateMessage(msg.id, {
+        input_card: { ...msg.input_card, state: 'undone', result_message: res.summary },
+      });
+      invalidateSchoolData();
+      showToast(res.summary || 'Undone');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not undo.');
+    } finally {
+      setExecutingKey(null);
+    }
+  };
+
+  const handleApproveProposal = async (msg: CopilotMessage, proposal: CopilotProposal, actionIndex: number) => {
+    if (executingKey) return;
+    const key = `act:${msg.id}:${actionIndex}`;
+    setExecutingKey(key);
     try {
       const res = await executeCopilotAction(
         {
           action_type: proposal.action_type,
           action_payload: proposal.payload,
           thread_id: activeThreadId,
+          message_id: msg.id,
+          card_kind: 'action',
+          action_index: actionIndex,
+          confirmed: true,
+        },
+        roleScope
+      );
+      const updatedProp: CopilotProposal = {
+        ...proposal,
+        executed: true,
+        state: 'applied',
+        result_summary: res.summary || 'Action completed.',
+        undo_payload: res.undo_payload ?? null,
+        href: res.href ?? proposal.href,
+      };
+      const list = msg.proposed_actions?.length ? [...msg.proposed_actions] : [proposal];
+      list[actionIndex] = updatedProp;
+      updateMessage(msg.id, {
+        proposal: actionIndex === 0 ? updatedProp : msg.proposal,
+        proposed_actions: list,
+        post_followups: res.post_followups && res.post_followups.length ? res.post_followups : msg.post_followups,
+      });
+      invalidateSchoolData();
+      showToast(res.summary || 'Action applied');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not execute action.');
+    } finally {
+      setExecutingKey(null);
+    }
+  };
+
+  const handleUndoProposal = async (msg: CopilotMessage, proposal: CopilotProposal, actionIndex: number) => {
+    if (!proposal.undo_payload || executingKey) return;
+    setExecutingKey(`act:${msg.id}:${actionIndex}`);
+    try {
+      const res = await executeCopilotAction(
+        {
+          action_type: proposal.action_type,
+          action_payload: proposal.payload,
+          thread_id: activeThreadId,
+          message_id: msg.id,
+          card_kind: 'action',
+          action_index: actionIndex,
+          undo: true,
+          undo_payload: proposal.undo_payload,
+          confirmed: true,
+        },
+        roleScope
+      );
+      const updatedProp: CopilotProposal = {
+        ...proposal,
+        executed: false,
+        state: 'undone',
+        result_summary: res.summary || 'Undone.',
+      };
+      const list = msg.proposed_actions?.length ? [...msg.proposed_actions] : [proposal];
+      list[actionIndex] = updatedProp;
+      updateMessage(msg.id, {
+        proposal: actionIndex === 0 ? updatedProp : msg.proposal,
+        proposed_actions: list,
+      });
+      invalidateSchoolData();
+      showToast(res.summary || 'Undone');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not undo action.');
+    } finally {
+      setExecutingKey(null);
+    }
+  };
+
+  const handleExecutePlan = async (msg: CopilotMessage) => {
+    if (!msg.plan_card || executingKey) return;
+    setExecutingKey(`plan:${msg.id}`);
+    try {
+      const res = await executeCopilotAction(
+        {
+          action_type: 'execute_plan',
+          action_payload: {
+            title: msg.plan_card.title,
+            steps: msg.plan_card.steps,
+          },
+          thread_id: activeThreadId,
+          message_id: msg.id,
+          card_kind: 'plan_card',
           confirmed: true,
         },
         roleScope
       );
       updateMessage(msg.id, {
-        proposal: {
-          ...proposal,
-          executed: true,
-          result_summary: res.summary || 'Action completed.',
+        plan_card: {
+          ...msg.plan_card,
+          state: 'applied',
+          result_message: res.summary,
+          undo_payload: res.undo_payload ?? null,
+          steps: msg.plan_card.steps.map((s) => ({ ...s, status: 'done' })),
         },
+        post_followups: res.post_followups && res.post_followups.length ? res.post_followups : msg.post_followups,
       });
-      showToast(res.summary || 'Action applied');
+      invalidateSchoolData();
+      showToast(res.summary || 'Plan complete');
     } catch (err: any) {
-      showToast(err?.message || 'Could not execute action.');
+      showToast(err?.message || 'Could not run plan.');
     } finally {
-      setExecutingId(null);
+      setExecutingKey(null);
+    }
+  };
+
+  const handleApplyPatch = async (
+    msg: CopilotMessage,
+    params: Record<string, unknown>,
+    actionType: string
+  ) => {
+    if (!msg.question_patch || executingKey) return;
+    setExecutingKey(`patch:${msg.id}`);
+    try {
+      const res = await executeCopilotAction(
+        {
+          action_type: actionType,
+          action_payload: params,
+          thread_id: activeThreadId,
+          message_id: msg.id,
+          card_kind: 'patch',
+          confirmed: true,
+        },
+        roleScope
+      );
+      updateMessage(msg.id, {
+        question_patch: {
+          ...msg.question_patch,
+          state: 'applied',
+          result_message: res.summary,
+          undo_payload: res.undo_payload ?? null,
+        },
+        post_followups: res.post_followups && res.post_followups.length ? res.post_followups : msg.post_followups,
+      });
+      invalidateSchoolData();
+      showToast(res.summary || 'Questions added');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not add questions.');
+    } finally {
+      setExecutingKey(null);
     }
   };
 
@@ -735,7 +1104,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
       );
       showToast(rating === 'up' ? 'Thanks for the feedback' : 'Feedback noted');
     } catch {
-      // Quietly accept UI feedback state
+      // Quietly keep UI state
     }
   };
 
@@ -771,14 +1140,24 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
     setMenuState({ msg, anchorTop: topY > 0 ? topY : 220 });
   };
 
-  const currentStage = WORK_STAGES[Math.min(workStep, WORK_STAGES.length - 1)];
+  const fallbackStage = workStages[Math.min(workStep, workStages.length - 1)] ?? {
+    shape: 'robot' as CopilotShape,
+    label: 'Thinking...',
+  };
+  const activeWorkShape = liveStatus?.shape ?? fallbackStage.shape;
+  const activeWorkLabel = liveStatus?.label ?? fallbackStage.label;
+  const workSegmentCount = liveStatus ? Math.min(3, Math.max(1, liveStatus.count)) : workStages.length;
+  const litSegmentIndex = liveStatus ? Math.min(workSegmentCount - 1, liveStatus.count - 1) : workStep;
+
+  const Container = Platform.OS === 'ios' ? KeyboardAvoidingView : View;
+  const containerExtraProps = Platform.OS === 'ios' ? { behavior: 'padding' as const } : {};
 
   return (
-    <KeyboardAvoidingView
+    <Container
       style={[styles.root, { backgroundColor: colors.paper, paddingTop: insets.top }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      {...containerExtraProps}
     >
-      {/* Top Bar (.aiBar: transparent 42x42 icons with 23px strokes) */}
+      {/* Top Bar (.aiBar) */}
       <View style={[styles.topBar, { paddingHorizontal: Math.max(14, edge - 4) }]}>
         <CircleButton
           icon="sidebar"
@@ -801,14 +1180,16 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
           transparent
           accessibilityLabel="New chat"
           onPress={() => {
+            requestSeqRef.current += 1;
             sendOriginRef.current = null;
             setFreshReplyId(null);
+            setLiveStatus(null);
             startNewChat();
           }}
         />
       </View>
 
-      {/* Main Content: Welcome (.todayAI) or Active Conversation */}
+      {/* Main Content */}
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
@@ -925,7 +1306,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
           </Animated.View>
         ) : (
           <View style={[styles.threadList, { overflow: 'visible' }]}>
-            {messages.map((msg) => {
+            {messages.map((msg, msgIdx) => {
               if (msg.role === 'user') {
                 const origin = sendOriginRef.current;
                 const originTop =
@@ -941,10 +1322,15 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
               }
 
               const isFresh = freshReplyId === msg.id;
-              const planSteps =
-                msg.plan_steps && msg.plan_steps.length > 0
-                  ? msg.plan_steps
-                  : ['Set up the draft', 'Add questions', 'Verify the keys'];
+              const isLastTurn = msgIdx === messages.length - 1;
+              const proposals = msg.proposed_actions?.length
+                ? msg.proposed_actions
+                : msg.proposal
+                ? [msg.proposal]
+                : [];
+              const hasWebSourcesBlock = Boolean(
+                msg.visual_blocks?.some((b) => b.type === 'web_sources')
+              );
 
               let childSeq = 0;
 
@@ -968,119 +1354,210 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                     }}
                     style={styles.assistantTurn}
                   >
-                    <FlowWordsReply
-                      text={msg.content}
-                      animate={isFresh}
-                      style={[styles.replyText, { color: colors.ink }]}
-                    />
+                    {msg.content.trim().length > 0 ? (
+                      <CopilotMarkdown
+                        text={msg.content}
+                        animate={isFresh}
+                        onInternalRoute={handleInternalRoute}
+                      />
+                    ) : null}
 
-                    {msg.sources && msg.sources.length > 0 ? (
+                    {msg.memory_events && msg.memory_events.length > 0 ? (
+                      <MemoryEventsStrip events={msg.memory_events} />
+                    ) : null}
+
+                    {msg.visual_blocks && msg.visual_blocks.length > 0 ? (
+                      <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                        <VisualBlocksView blocks={msg.visual_blocks} />
+                      </StaggerItem>
+                    ) : null}
+
+                    {!hasWebSourcesBlock && msg.sources && msg.sources.length > 0 ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                         <View style={styles.sourcesWrap}>
                           {msg.sources.slice(0, 4).map((src, idx) => (
-                            <Tag key={idx} label={src.title} />
+                            <Pressable
+                              key={idx}
+                              onPress={() => Linking.openURL(src.url).catch(() => {})}
+                            >
+                              <Tag label={src.title} />
+                            </Pressable>
                           ))}
                         </View>
                       </StaggerItem>
                     ) : null}
 
-                    {msg.proposal ? (
+                    {msg.printable_card ? (
                       <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
-                        <RiseView
-                          y={8}
-                          duration={410}
-                          curve="js"
-                          triggerKey={`${msg.id}:${executingId === msg.id ? 'work' : msg.proposal.executed ? 'done' : 'ready'}`}
-                        >
-                          <View
-                            style={[
-                              styles.proposalCard,
-                              { backgroundColor: colors.paper, borderColor: colors.rule },
-                            ]}
-                          >
-                            <View style={styles.proposalTop}>
-                              <View style={styles.proposalBadge}>
-                                <Icon name="layers" size={15} color={colors.muted} />
-                                <Text style={[styles.proposalKind, { color: colors.muted }]}>
-                                  Exam plan
-                                </Text>
-                              </View>
-                              <Tag
-                                label={msg.proposal.executed ? 'Complete' : 'For approval'}
-                                inverted={msg.proposal.executed}
-                              />
-                            </View>
-                            <Text style={[styles.proposalTitle, { color: colors.ink }]}>
-                              {msg.proposal.title}
-                            </Text>
-                            <Text style={[styles.proposalSummary, { color: colors.muted }]}>
-                              {msg.proposal.result_summary || msg.proposal.summary}
-                            </Text>
-
-                            {!msg.proposal.executed && executingId !== msg.id ? (
-                              <View style={styles.stepList}>
-                                {planSteps.slice(0, 3).map((stepItem, sIdx) => {
-                                  const label =
-                                    typeof stepItem === 'string' ? stepItem : stepItem.label;
-                                  return (
-                                    <View key={`${sIdx}-${label}`} style={styles.stepRow}>
-                                      <View style={[styles.stepNum, { borderColor: colors.rule }]}>
-                                        <Text style={[styles.stepNumText, { color: colors.ink }]}>
-                                          {sIdx + 1}
-                                        </Text>
-                                      </View>
-                                      <Text style={[styles.stepLabel, { color: colors.ink }]}>
-                                        {label}
-                                      </Text>
-                                    </View>
-                                  );
-                                })}
-                              </View>
-                            ) : null}
-
-                            {executingId === msg.id ? (
-                              <>
-                                <View style={styles.planWorkRow}>
-                                  <CopilotParticles
-                                    small
-                                    shape="book"
-                                    width={48}
-                                    height={48}
-                                    paused={!isFocused}
-                                  />
-                                  <RiseView y={6} duration={350} curve="js">
-                                    <Text style={[styles.planWorkLabel, { color: colors.ink }]}>
-                                      Applying plan...
-                                    </Text>
-                                  </RiseView>
-                                </View>
-                                <ProgressBar percent={66} height={3} style={{ marginTop: 10 }} />
-                              </>
-                            ) : null}
-
-                            {!msg.proposal.executed ? (
-                              <View style={styles.proposalActions}>
-                                <SecondaryButton
-                                  title="Discard"
-                                  compact
-                                  onPress={() => updateMessage(msg.id, { proposal: null })}
-                                  style={{ flex: 0.45 }}
-                                />
-                                <PrimaryButton
-                                  title={executingId === msg.id ? 'Applying...' : 'Approve & run'}
-                                  icon="arrow-right"
-                                  variant="compact"
-                                  loading={executingId === msg.id}
-                                  onPress={() => handleApproveProposal(msg, msg.proposal!)}
-                                  style={{ flex: 1 }}
-                                />
-                              </View>
-                            ) : null}
-                          </View>
-                        </RiseView>
+                        <PrintableCardView card={msg.printable_card} onNotify={showToast} />
                       </StaggerItem>
                     ) : null}
 
+                    {/* Quick Form (input_card: Add teacher, Add student, Create CE, etc.) */}
+                    {msg.input_card ? (
+                      <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                        <QuickFormCard
+                          card={msg.input_card}
+                          busy={executingKey === `form:${msg.id}`}
+                          onSubmit={(vals) => handleSubmitQuickForm(msg, vals)}
+                          onCancel={() => {
+                            updateMessage(msg.id, {
+                              input_card: { ...msg.input_card!, state: 'cancelled' },
+                            });
+                            dismissCopilotCard({ message_id: msg.id, card_kind: 'input_card' }, roleScope).catch(() => {});
+                          }}
+                          onUndo={() => handleUndoQuickForm(msg)}
+                        />
+                      </StaggerItem>
+                    ) : null}
+
+                    {/* Multi-step Plan Card (plan_card) */}
+                    {msg.plan_card ? (
+                      <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                        <PlanCardView
+                          plan={msg.plan_card}
+                          busy={executingKey === `plan:${msg.id}`}
+                          isFocused={isFocused}
+                          onExecute={() => handleExecutePlan(msg)}
+                          onDiscard={() => {
+                            updateMessage(msg.id, {
+                              plan_card: { ...msg.plan_card!, state: 'cancelled' },
+                            });
+                            dismissCopilotCard({ message_id: msg.id, card_kind: 'plan' }, roleScope).catch(() => {});
+                          }}
+                          onUndo={async () => {
+                            if (!msg.plan_card?.undo_payload) return;
+                            setExecutingKey(`plan:${msg.id}`);
+                            try {
+                              const res = await executeCopilotAction(
+                                {
+                                  action_type: 'execute_plan',
+                                  action_payload: {},
+                                  thread_id: activeThreadId,
+                                  message_id: msg.id,
+                                  card_kind: 'plan_card',
+                                  undo: true,
+                                  undo_payload: msg.plan_card.undo_payload,
+                                  confirmed: true,
+                                },
+                                roleScope
+                              );
+                              updateMessage(msg.id, {
+                                plan_card: { ...msg.plan_card, state: 'undone', result_message: res.summary },
+                              });
+                              invalidateSchoolData();
+                              showToast(res.summary || 'Plan undone');
+                            } catch (err: any) {
+                              showToast(err?.message || 'Could not undo plan.');
+                            } finally {
+                              setExecutingKey(null);
+                            }
+                          }}
+                        />
+                      </StaggerItem>
+                    ) : null}
+
+                    {/* Question Patch / Common Entrance Question Picker */}
+                    {msg.question_patch ? (
+                      <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                        <QuestionPatchCard
+                          patch={msg.question_patch}
+                          profile={actorProfile}
+                          roleScope={roleScope}
+                          busy={executingKey === `patch:${msg.id}`}
+                          onApply={(params, actType) => handleApplyPatch(msg, params, actType)}
+                          onDiscard={() => {
+                            updateMessage(msg.id, {
+                              question_patch: { ...msg.question_patch!, state: 'cancelled' },
+                            });
+                            dismissCopilotCard({ message_id: msg.id, card_kind: 'patch' }, roleScope).catch(() => {});
+                          }}
+                          onUndo={async () => {
+                            if (!msg.question_patch?.undo_payload) return;
+                            setExecutingKey(`patch:${msg.id}`);
+                            try {
+                              const actType =
+                                msg.question_patch.target_exam_kind === 'ce_exam' || roleScope === 'admin'
+                                  ? 'add_ce_questions'
+                                  : 'insert_questions_to_exam';
+                              const res = await executeCopilotAction(
+                                {
+                                  action_type: actType,
+                                  action_payload: {},
+                                  thread_id: activeThreadId,
+                                  message_id: msg.id,
+                                  card_kind: 'patch',
+                                  undo: true,
+                                  undo_payload: msg.question_patch.undo_payload,
+                                  confirmed: true,
+                                },
+                                roleScope
+                              );
+                              updateMessage(msg.id, {
+                                question_patch: {
+                                  ...msg.question_patch,
+                                  state: 'undone',
+                                  result_message: res.summary,
+                                },
+                              });
+                              invalidateSchoolData();
+                              showToast(res.summary || 'Questions removed');
+                            } catch (err: any) {
+                              showToast(err?.message || 'Could not undo.');
+                            } finally {
+                              setExecutingKey(null);
+                            }
+                          }}
+                        />
+                      </StaggerItem>
+                    ) : null}
+
+                    {/* Proposed Actions */}
+                    {proposals.map((prop, pIdx) => (
+                      <StaggerItem key={`prop-${pIdx}`} family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                        <ProposedActionCard
+                          proposal={prop}
+                          busy={executingKey === `act:${msg.id}:${pIdx}`}
+                          onApprove={() => handleApproveProposal(msg, prop, pIdx)}
+                          onDiscard={() => {
+                            const list = proposals.map((p, i) =>
+                              i === pIdx ? { ...p, state: 'cancelled' as const } : p
+                            );
+                            updateMessage(msg.id, {
+                              proposal: pIdx === 0 ? list[0] : msg.proposal,
+                              proposed_actions: list,
+                            });
+                            dismissCopilotCard(
+                              { message_id: msg.id, card_kind: 'action', action_index: pIdx },
+                              roleScope
+                            ).catch(() => {});
+                          }}
+                          onUndo={() => handleUndoProposal(msg, prop, pIdx)}
+                          onOpenRoute={handleInternalRoute}
+                        />
+                      </StaggerItem>
+                    ))}
+
+                    {/* Yes/No Prompt or Follow-up Suggestion Pills (on latest turn or post-action) */}
+                    {isLastTurn && !isBusy ? (
+                      <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
+                        <FollowupControls
+                          mode={msg.followup_mode}
+                          closingQuestion={msg.closing_question}
+                          followups={msg.followups}
+                          postFollowups={msg.post_followups}
+                          onPickPrompt={(prompt) => {
+                            updateMessage(msg.id, { followup_mode: 'none', followups: [], post_followups: [] });
+                            handleSend(prompt);
+                          }}
+                          onDismissYesNo={() => {
+                            updateMessage(msg.id, { followup_mode: 'none', followups: [] });
+                          }}
+                        />
+                      </StaggerItem>
+                    ) : null}
+
+                    {/* Compact Reply Action Row */}
                     <StaggerItem family="copilotReply" index={childSeq++} disabled={!isFresh}>
                       <View style={styles.responseBar}>
                         <Pressable
@@ -1146,20 +1623,22 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                 <FlyingWorkCloud
                   originX={sendOriginRef.current?.cloudCenterX}
                   originY={sendOriginRef.current?.cloudCenterY}
-                  shape={currentStage.shape}
+                  shape={activeWorkShape}
                   paused={!isFocused}
                 />
                 <View style={styles.workStatus}>
-                  <RiseView y={6} duration={300} curve="js" triggerKey={workStep}>
+                  <RiseView y={6} duration={280} curve="js" triggerKey={activeWorkLabel}>
                     <Text style={[styles.workLabel, { color: colors.ink }]}>
-                      {currentStage.label}
+                      {activeWorkLabel}
                     </Text>
                   </RiseView>
-                  <View style={styles.workBars}>
-                    {[0, 1, 2].map((idx) => (
-                      <WorkProgressSegment key={idx} lit={idx <= workStep} />
-                    ))}
-                  </View>
+                  {workSegmentCount > 1 ? (
+                    <View style={styles.workBars}>
+                      {Array.from({ length: workSegmentCount }).map((_, idx) => (
+                        <WorkProgressSegment key={idx} lit={idx <= litSegmentIndex} />
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
               </View>
             ) : null}
@@ -1167,7 +1646,41 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
         )}
       </ScrollView>
 
-      {/* Bottom Ask Box Composer (exact v9.css lines 17-27) */}
+      {/* Live Slash-Command Palette above Composer */}
+      {slashMatches.length > 0 ? (
+        <View
+          style={[
+            styles.slashTray,
+            { backgroundColor: colors.paper, borderColor: colors.rule, marginHorizontal: 14 },
+          ]}
+        >
+          {slashMatches.map((tool) => (
+            <Pressable
+              key={tool.id}
+              onPress={() => {
+                setSelectedToolId(tool.id);
+                setDraftText('');
+              }}
+              style={({ pressed }) => [
+                styles.slashRow,
+                { backgroundColor: pressed ? colors.wash : 'transparent' },
+              ]}
+            >
+              <Icon name={tool.icon} size={16} color={colors.ink} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.slashTitle, { color: colors.ink }]}>
+                  /{tool.id} · {tool.label}
+                </Text>
+                <Text numberOfLines={1} style={[styles.slashSub, { color: colors.muted }]}>
+                  {tool.description}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {/* Bottom Ask Box Composer */}
       <View
         ref={askBoxRef}
         collapsable={false}
@@ -1176,7 +1689,13 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
             if (y > 0) cachedComposerTopRef.current = y;
           });
         }}
-        style={[styles.askWrap, { backgroundColor: colors.paper }]}
+        style={[
+          styles.askWrap,
+          {
+            backgroundColor: colors.paper,
+            paddingBottom: keyboardOpen ? 8 : 19,
+          },
+        ]}
       >
         <TourTarget id="copilot.askBox">
           <View
@@ -1229,7 +1748,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
               onChangeText={setDraftText}
               onFocus={() => setInputFocused(true)}
               onBlur={() => setInputFocused(false)}
-              placeholder="Ask Copilot…"
+              placeholder="Ask Copilot..."
               placeholderTextColor={colors.placeholder}
               multiline
               maxLength={3000}
@@ -1238,31 +1757,17 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
             />
 
             <View style={styles.composerRow}>
-              {roleScope === 'teacher' ? (
-                <Pressable
-                  onPress={handleAttachFile}
-                  accessibilityRole="button"
-                  accessibilityLabel="Attach a question file"
-                  style={({ pressed }) => [
-                    styles.outlinedCircle,
-                    { borderColor: colors.rule, opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Icon name="plus" size={18} color={colors.ink} />
-                </Pressable>
-              ) : (
-                <Pressable
-                  onPress={() => handleSend('360 school operations audit', 'audit-school')}
-                  accessibilityRole="button"
-                  accessibilityLabel="School overview"
-                  style={({ pressed }) => [
-                    styles.outlinedCircle,
-                    { borderColor: colors.rule, opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Icon name="shield" size={18} color={colors.ink} />
-                </Pressable>
-              )}
+              <Pressable
+                onPress={handleAttachFile}
+                accessibilityRole="button"
+                accessibilityLabel="Attach document or image"
+                style={({ pressed }) => [
+                  styles.outlinedCircle,
+                  { borderColor: colors.rule, opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <Icon name="plus" size={18} color={colors.ink} />
+              </Pressable>
 
               <Pressable
                 onPress={() => {
@@ -1294,10 +1799,17 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
                 <Icon name="clock" size={18} color={colors.ink} />
               </Pressable>
 
-              {/* Solid ink Send button with UPWARD arrow (M069 seal 400ms CSS, v9.css line 26-27) */}
               <SealView duration={400} triggerKey={isBusy ? 'stop' : 'send'}>
                 <Pressable
-                  onPress={() => (isBusy ? setIsBusy(false) : handleSend())}
+                  onPress={() => {
+                    if (isBusy) {
+                      requestSeqRef.current += 1;
+                      setIsBusy(false);
+                      setLiveStatus(null);
+                    } else {
+                      handleSend();
+                    }
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={isBusy ? 'Stop generating' : 'Send message'}
                   testID="copilot-send-btn"
@@ -1323,7 +1835,6 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
         </TourTarget>
       </View>
 
-      {/* Anchored Floating Contextual Message Menu (450ms long-press or More button, 310ms JS) */}
       <CopilotMessageMenu
         menuState={menuState}
         onClose={() => setMenuState(null)}
@@ -1336,7 +1847,7 @@ export const CopilotWorkspace: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({
           if (lastUser) handleSend(lastUser.content, lastUser.tool_id);
         }}
       />
-    </KeyboardAvoidingView>
+    </Container>
   );
 };
 
@@ -1357,7 +1868,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   scrollContent: {
-    paddingBottom: 12,
+    paddingBottom: 14,
   },
   welcomeScroll: {
     flexGrow: 1,
@@ -1451,7 +1962,7 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     borderBottomRightRadius: 6,
     marginTop: 8,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   userText: {
     fontFamily: fonts.medium,
@@ -1474,95 +1985,10 @@ const styles = StyleSheet.create({
   assistantTurn: {
     gap: 8,
   },
-  replyText: {
-    fontFamily: fonts.medium,
-    fontSize: 16,
-    lineHeight: 26.5,
-    letterSpacing: -0.22,
-  },
   sourcesWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-  },
-  proposalCard: {
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 18,
-    marginVertical: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.03,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 1,
-  },
-  proposalTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  proposalBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  proposalKind: {
-    fontFamily: fonts.semibold,
-    fontSize: 13,
-  },
-  proposalTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    lineHeight: 27,
-    letterSpacing: -0.8,
-    marginTop: 14,
-  },
-  proposalSummary: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 3,
-  },
-  stepList: {
-    marginTop: 15,
-    marginBottom: 4,
-    gap: 10,
-  },
-  stepRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-  },
-  stepNum: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepNumText: {
-    fontFamily: fonts.monoMedium,
-    fontSize: 11,
-  },
-  stepLabel: {
-    fontFamily: fonts.medium,
-    fontSize: 14,
-  },
-  planWorkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    marginTop: 14,
-  },
-  planWorkLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 14,
-  },
-  proposalActions: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 15,
   },
   responseBar: {
     flexDirection: 'row',
@@ -1586,6 +2012,7 @@ const styles = StyleSheet.create({
   },
   workStatus: {
     gap: 8,
+    flex: 1,
   },
   workLabel: {
     fontFamily: fonts.semibold,
@@ -1600,10 +2027,37 @@ const styles = StyleSheet.create({
     width: 22,
     borderRadius: 2,
   },
+  slashTray: {
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 6,
+    marginBottom: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 4,
+  },
+  slashRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  slashTitle: {
+    fontFamily: fonts.semibold,
+    fontSize: 13.5,
+  },
+  slashSub: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    marginTop: 1,
+  },
   askWrap: {
     paddingHorizontal: 14,
     paddingTop: 8,
-    paddingBottom: 19,
   },
   askBox: {
     borderWidth: 1,
@@ -1687,10 +2141,6 @@ const styles = StyleSheet.create({
   },
   upArrow: {
     transform: [{ rotate: '-90deg' }],
-  },
-  flowWordsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
   },
   menuOverlayRoot: {
     flex: 1,

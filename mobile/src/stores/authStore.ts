@@ -13,6 +13,7 @@ import {
   setStoredToken,
   setUnauthorizedHandler,
 } from '../api';
+import { useMotionNavStore } from '../motion/navigationIntent';
 
 const INTRO_SEEN_KEY = 'ct-mobile-v11-intro-seen';
 const USER_CACHE_KEY = 'ct-mobile-v11-user-cache';
@@ -33,6 +34,7 @@ interface AuthState {
   signIn: (username: string, password: string) => Promise<PortalUser>;
   refreshSession: () => Promise<PortalUser | null>;
   updateLocalUser: (patch: Partial<PortalUser>) => void;
+  updateLocalSchool: (patch: Partial<SchoolSummary>) => void;
   setAccessPausedMessage: (msg: string | null) => void;
   signOut: () => Promise<void>;
 }
@@ -47,6 +49,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   hydrate: async () => {
     setUnauthorizedHandler(() => {
+      useMotionNavStore.getState().clearAnchors();
       set({ user: null });
       AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
       setStoredToken(null).catch(() => {});
@@ -79,7 +82,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           ) {
             cachedUser = parsed as PortalUser;
           } else {
-            // Purge corrupt/legacy cache that lacked role (prevents redirect loop)
             await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
           }
         } catch {
@@ -217,13 +219,41 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const current = get().user;
     if (!current) return;
     const updated = { ...current, ...patch };
-    set({ user: updated });
+    const currentSchool = get().school;
+    if (updated.role === 'admin' && updated.is_super_admin && patch.full_name && currentSchool) {
+      const nextSchool = { ...currentSchool, school_name: patch.full_name };
+      updated.school_name = patch.full_name;
+      set({ user: updated, school: nextSchool });
+      AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(nextSchool)).catch(() => {});
+    } else {
+      set({ user: updated });
+    }
     AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(updated)).catch(() => {});
+  },
+
+  updateLocalSchool: (patch) => {
+    const currentSchool = get().school;
+    if (!currentSchool) return;
+    const nextSchool = { ...currentSchool, ...patch };
+    const currentUser = get().user;
+    if (currentUser && patch.school_name) {
+      const nextUser = {
+        ...currentUser,
+        school_name: patch.school_name,
+        ...(currentUser.role === 'admin' && currentUser.is_super_admin ? { full_name: patch.school_name } : {}),
+      };
+      set({ school: nextSchool, user: nextUser });
+      AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(nextUser)).catch(() => {});
+    } else {
+      set({ school: nextSchool });
+    }
+    AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(nextSchool)).catch(() => {});
   },
 
   setAccessPausedMessage: (msg) => set({ accessPausedMessage: msg }),
 
   signOut: async () => {
+    useMotionNavStore.getState().clearAnchors();
     await logoutSession();
     await AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {});
     set({ user: null, accessPausedMessage: null });

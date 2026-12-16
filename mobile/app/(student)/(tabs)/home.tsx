@@ -18,7 +18,9 @@ import { formatReadableDate, getTimeGreeting } from '../../../src/utils/rbac';
 import {
   Cell,
   DashHead,
+  GlassDashboardSkeleton,
   Icon,
+  Note,
   PrimaryButton,
   ProgressBar,
   ScreenFrame,
@@ -32,11 +34,10 @@ import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { ClearSkyCard } from '../../../src/components/exam/ClearSkyCard';
 import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
 import {
-  EASE_CSS,
   EASE_JS,
+  HeroTiltView,
   RiseView,
   StaggerItem,
-  V11_DURATIONS,
 } from '../../../src/motion/v11Motion';
 import {
   setNextNavIntent,
@@ -64,7 +65,7 @@ export default function StudentHomeScreen() {
   const intentNonce = useMotionNavStore((s) => s.intentNonce);
   const [featuredIdx, setFeaturedIdx] = useState(0);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -89,55 +90,6 @@ export default function StudentHomeScreen() {
     data?.stats?.term_average !== null && data?.stats?.term_average !== undefined
       ? `${Math.round(data.stats.term_average)}%`
       : '-';
-
-  // Hero entrance: 3D login tilt (`perspective(850) rotateX(24deg) y:70 op:0 -> rest`, 800ms JS @ 120ms) or standard M021 rise (450ms @ 45ms)
-  const heroProg = useSharedValue(reduceMotion ? 1 : 0);
-  const heroIsLogin = useSharedValue(0);
-  const lastHeroNonceRef = useRef(-1);
-
-  useEffect(() => {
-    if (!isFocused) return;
-    if (reduceMotion) {
-      heroIsLogin.value = 0;
-      heroProg.value = 1;
-      return;
-    }
-    if (lastHeroNonceRef.current === intentNonce) return;
-    lastHeroNonceRef.current = intentNonce;
-    if (intent === 'login') {
-      heroIsLogin.value = 1;
-      heroProg.value = 0;
-      heroProg.value = withDelay(
-        V11_DURATIONS.loginHeroDelay,
-        withTiming(1, { duration: V11_DURATIONS.loginHero, easing: EASE_JS })
-      );
-    } else {
-      heroIsLogin.value = 0;
-      heroProg.value = 0;
-      heroProg.value = withDelay(
-        45,
-        withTiming(1, { duration: 450, easing: EASE_CSS })
-      );
-    }
-  }, [isFocused, intent, intentNonce, reduceMotion, heroProg, heroIsLogin]);
-
-  const heroEnterStyle = useAnimatedStyle(() => {
-    const p = heroProg.value;
-    if (heroIsLogin.value === 1) {
-      return {
-        opacity: p,
-        transform: [
-          { perspective: 850 },
-          { rotateX: `${(1 - p) * 24}deg` },
-          { translateY: (1 - p) * 70 },
-        ],
-      };
-    }
-    return {
-      opacity: p,
-      transform: [{ translateY: (1 - p) * 15 }],
-    };
-  });
 
   // Hero cycling motion (motion.js lines 271-279: EASE_JS 430ms copy, 520ms motif)
   const copyX = useSharedValue(0);
@@ -203,11 +155,14 @@ export default function StudentHomeScreen() {
     [openPapers, featured?.id]
   );
 
+  const schoolNotice = (school?.online_portal_notice || '').trim();
+  const initialLoading = isLoading && !data;
+
   return (
     <ScreenFrame
       hasBottomNav
       transitionKind="home"
-      refreshing={isFetching}
+      refreshing={isFetching && !initialLoading}
       onRefresh={() => refetch()}
       header={
         <DashHead
@@ -228,160 +183,168 @@ export default function StudentHomeScreen() {
         </Text>
       </RiseView>
 
-      <TourTarget id="student.home.hero">
-        {featured ? (
-          <Animated.View style={heroEnterStyle}>
-            <View
-              {...heroPan.panHandlers}
-              style={[
-                styles.heroCard,
-                {
-                  backgroundColor: isDark ? '#202020' : '#141414',
-                  borderColor: isDark ? '#393939' : 'transparent',
-                  borderWidth: isDark ? 1 : 0,
-                },
-              ]}
-            >
-              {/* Radial spotlight matching student.css lines 6-7 */}
-              <Svg
-                pointerEvents="none"
-                style={StyleSheet.absoluteFill}
-                width="100%"
-                height="100%"
-                preserveAspectRatio="none"
-                viewBox="0 0 100 100"
-              >
-                <Defs>
-                  <RadialGradient
-                    id="stuHeroGrad"
-                    cx={isDark ? '86%' : '87%'}
-                    cy={isDark ? '40%' : '35%'}
-                    rx={isDark ? '67%' : '50%'}
-                    ry={isDark ? '142%' : '120%'}
-                  >
-                    <Stop offset="0" stopColor={isDark ? '#393939' : '#303030'} />
-                    <Stop offset="1" stopColor={isDark ? '#202020' : '#141414'} />
-                  </RadialGradient>
-                </Defs>
-                <Rect x={0} y={0} width={100} height={100} fill="url(#stuHeroGrad)" />
-              </Svg>
+      {schoolNotice ? (
+        <Note title="School notice" text={schoolNotice} style={{ marginTop: 12 }} />
+      ) : null}
 
-              {/* Interactive GPU 36-loop 3D Weave sculpture + paper steps */}
-              <Pressable
-                onPress={() => cyclePaper(1)}
-                disabled={countPapers < 2}
-                accessibilityRole={countPapers > 1 ? 'button' : 'none'}
-                accessibilityLabel="Show next exam"
-                style={[styles.motifBtn, isWideTitle ? styles.motifBtnWide : null]}
-              >
-                <Animated.View style={motifAnimStyle}>
-                  <SignatureWeave
-                    seedKey={featured.title}
-                    size={isWideTitle ? 82 : 132}
-                    paused={!isFocused}
-                  />
-                </Animated.View>
-                {countPapers > 1 ? (
-                  <View style={styles.dotStrip}>
-                    {countPapers < 7 ? (
-                      openPapers.map((_, idx) => {
-                        const on = idx === safeIdx;
-                        return (
-                          <View
-                            key={idx}
-                            style={[
-                              styles.motifDot,
-                              {
-                                width: on ? 14 : 5,
-                                backgroundColor: on ? '#ffffff' : '#565656',
-                              },
-                            ]}
-                          />
-                        );
-                      })
-                    ) : (
-                      <Text style={styles.dotCountText}>
-                        {safeIdx + 1} / {countPapers}
-                      </Text>
-                    )}
-                  </View>
-                ) : null}
-              </Pressable>
-
-              <Animated.View
-                style={[
-                  styles.heroCopy,
-                  isWideTitle ? { width: '100%' } : null,
-                  copyAnimStyle,
-                ]}
-              >
-                <StatusBadge
-                  onDark
-                  label={
-                    featured.attempt_status === 'paused'
-                      ? 'Paused'
-                      : featured.attempt_status === 'in_progress'
-                      ? 'In progress'
-                      : 'Available now'
-                  }
-                />
-                <Text
-                  numberOfLines={2}
-                  style={[styles.heroTitle, isWideTitle ? styles.heroTitleCompact : null]}
+      {initialLoading ? (
+        <GlassDashboardSkeleton />
+      ) : (
+        <>
+          <HeroTiltView>
+            <TourTarget id="student.home.hero">
+              {featured ? (
+                <View
+                  {...heroPan.panHandlers}
+                  style={[
+                    styles.heroCard,
+                    {
+                      backgroundColor: isDark ? '#202020' : '#141414',
+                      borderColor: isDark ? '#393939' : 'transparent',
+                      borderWidth: isDark ? 1 : 0,
+                    },
+                  ]}
                 >
-                  {featured.title}
-                </Text>
-                <Text style={[styles.heroMeta, isWideTitle ? { width: '68%' } : null]}>
-                  {featured.question_count} question{featured.question_count === 1 ? '' : 's'} ·{' '}
-                  {featured.duration_minutes} min
-                </Text>
+                  {/* Radial spotlight matching student.css lines 6-7 */}
+                  <Svg
+                    pointerEvents="none"
+                    style={StyleSheet.absoluteFill}
+                    width="100%"
+                    height="100%"
+                    preserveAspectRatio="none"
+                    viewBox="0 0 100 100"
+                  >
+                    <Defs>
+                      <RadialGradient
+                        id="stuHeroGrad"
+                        cx={isDark ? '86%' : '87%'}
+                        cy={isDark ? '40%' : '35%'}
+                        rx={isDark ? '67%' : '50%'}
+                        ry={isDark ? '142%' : '120%'}
+                      >
+                        <Stop offset="0" stopColor={isDark ? '#393939' : '#303030'} />
+                        <Stop offset="1" stopColor={isDark ? '#202020' : '#141414'} />
+                      </RadialGradient>
+                    </Defs>
+                    <Rect x={0} y={0} width={100} height={100} fill="url(#stuHeroGrad)" />
+                  </Svg>
 
-                {featured.attempt_status === 'in_progress' || featured.attempt_status === 'paused' ? (
-                  <View style={[styles.coverage, isWideTitle ? { width: '68%' } : null]}>
-                    <ProgressBar
+                  {/* Interactive GPU 36-loop 3D Weave sculpture + paper steps */}
+                  <Pressable
+                    onPress={() => cyclePaper(1)}
+                    disabled={countPapers < 2}
+                    accessibilityRole={countPapers > 1 ? 'button' : 'none'}
+                    accessibilityLabel="Show next exam"
+                    style={[styles.motifBtn, isWideTitle ? styles.motifBtnWide : null]}
+                  >
+                    <Animated.View style={motifAnimStyle}>
+                      <SignatureWeave
+                        seedKey={featured.title}
+                        size={isWideTitle ? 82 : 132}
+                        paused={!isFocused}
+                      />
+                    </Animated.View>
+                    {countPapers > 1 ? (
+                      <View style={styles.dotStrip}>
+                        {countPapers < 7 ? (
+                          openPapers.map((_, idx) => {
+                            const on = idx === safeIdx;
+                            return (
+                              <View
+                                key={idx}
+                                style={[
+                                  styles.motifDot,
+                                  {
+                                    width: on ? 14 : 5,
+                                    backgroundColor: on ? '#ffffff' : '#565656',
+                                  },
+                                ]}
+                              />
+                            );
+                          })
+                        ) : (
+                          <Text style={styles.dotCountText}>
+                            {safeIdx + 1} / {countPapers}
+                          </Text>
+                        )}
+                      </View>
+                    ) : null}
+                  </Pressable>
+
+                  <Animated.View
+                    style={[
+                      styles.heroCopy,
+                      isWideTitle ? { width: '100%' } : null,
+                      copyAnimStyle,
+                    ]}
+                  >
+                    <StatusBadge
                       onDark
-                      percent={
-                        featured.question_count > 0
-                          ? ((featured.answered_count ?? 0) / featured.question_count) * 100
-                          : 0
+                      label={
+                        featured.attempt_status === 'paused'
+                          ? 'Paused'
+                          : featured.attempt_status === 'in_progress'
+                          ? 'In progress'
+                          : 'Available now'
                       }
                     />
-                    <Text style={styles.coverageText}>
-                      {featured.answered_count ?? 0} of {featured.question_count} answered
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.heroTitle, isWideTitle ? styles.heroTitleCompact : null]}
+                    >
+                      {featured.title}
                     </Text>
-                  </View>
-                ) : null}
+                    <Text style={[styles.heroMeta, isWideTitle ? { width: '68%' } : null]}>
+                      {featured.question_count} question{featured.question_count === 1 ? '' : 's'} ·{' '}
+                      {featured.duration_minutes} min
+                    </Text>
 
-                <PrimaryButton
-                  variant="inverted"
-                  pill
-                  title={
-                    featured.attempt_status === 'paused'
-                      ? 'View session'
-                      : featured.attempt_status === 'in_progress'
-                      ? 'Resume exam'
-                      : 'View exam'
-                  }
-                  onPress={() => openBrief(featured)}
-                  style={{ marginTop: 18 }}
+                    {featured.attempt_status === 'in_progress' || featured.attempt_status === 'paused' ? (
+                      <View style={[styles.coverage, isWideTitle ? { width: '68%' } : null]}>
+                        <ProgressBar
+                          onDark
+                          percent={
+                            featured.question_count > 0
+                              ? ((featured.answered_count ?? 0) / featured.question_count) * 100
+                              : 0
+                          }
+                        />
+                        <Text style={styles.coverageText}>
+                          {featured.answered_count ?? 0} of {featured.question_count} answered
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <PrimaryButton
+                      variant="inverted"
+                      pill
+                      title={
+                        featured.attempt_status === 'paused'
+                          ? 'View session'
+                          : featured.attempt_status === 'in_progress'
+                          ? 'Resume exam'
+                          : 'View exam'
+                      }
+                      onPress={() => openBrief(featured)}
+                      style={{ marginTop: 18 }}
+                    />
+                  </Animated.View>
+                </View>
+              ) : (
+                <ClearSkyCard
+                  hasResults={results.length > 0}
+                  onAction={() => {
+                    setNextNavIntent('tab');
+                    router.push('/(student)/(tabs)/results');
+                  }}
                 />
-              </Animated.View>
-            </View>
-          </Animated.View>
-        ) : (
-          <ClearSkyCard
-            hasResults={results.length > 0}
-            onAction={() => {
-              setNextNavIntent('tab');
-              router.push('/(student)/(tabs)/results');
-            }}
-          />
-        )}
-      </TourTarget>
+              )}
+            </TourTarget>
+          </HeroTiltView>
 
-      <TourInviteCard role="student" originRoute="/(student)/(tabs)/home" />
+          <TourInviteCard role="student" originRoute="/(student)/(tabs)/home" />
 
-      <StatRow
+          <StatRow
         items={[
           {
             value: data?.available_exams?.length ?? 0,
@@ -488,6 +451,8 @@ export default function StudentHomeScreen() {
           })}
         </>
       ) : null}
+        </>
+      )}
     </ScreenFrame>
   );
 }

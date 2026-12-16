@@ -12,11 +12,13 @@ import {
   Cell,
   CircleButton,
   Gap,
+  GlassPeopleSkeleton,
   Icon,
   PageHead,
   ScreenFrame,
   SecondaryButton,
   SegmentedTabs,
+  SelectField,
   TourTarget,
 } from '../../../src/components/ui';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
@@ -30,10 +32,12 @@ export default function AdminPeopleScreen() {
   const [tab, setTab] = useState(0);
   const [tabEntryNonce, setTabEntryNonce] = useState(0);
   const [search, setSearch] = useState('');
-  const [classFilter, setClassFilter] = useState('All');
+  const [classFilter, setClassFilter] = useState('All classes');
+  const [trackFilter, setTrackFilter] = useState('All tracks');
+  const [roleFilter, setRoleFilter] = useState('All roles');
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['admin-roster'],
     queryFn: () => fetchRoster(),
   });
@@ -43,8 +47,20 @@ export default function AdminPeopleScreen() {
     tab === 0 ? 'student' : tab === 1 ? 'teacher' : 'admin';
 
   const classes = useMemo(() => {
-    const list = data?.classes?.length ? data.classes : ['SS 3', 'SS 2', 'SS 1', 'JSS 3'];
-    return ['All', ...list];
+    const list = data?.classes?.length ? data.classes : [];
+    return ['All classes', ...list];
+  }, [data?.classes]);
+
+  const tracks = useMemo(() => {
+    const set = new Set<string>();
+    const map = data?.specialisations_by_class ?? {};
+    Object.values(map).forEach((arr) => {
+      if (Array.isArray(arr)) arr.forEach((t) => t && set.add(t));
+    });
+    (data?.students ?? []).forEach((s) => {
+      if (s.specialisation) set.add(s.specialisation);
+    });
+    return ['All tracks', ...Array.from(set)];
   }, [data]);
 
   const list = useMemo<RosterMember[]>(() => {
@@ -56,21 +72,55 @@ export default function AdminPeopleScreen() {
         : data?.admins ?? [];
     const q = search.trim().toLowerCase();
     return source.filter((m) => {
-      if (tab === 0 && classFilter !== 'All' && m.class_name !== classFilter) return false;
+      if (tab === 0) {
+        if (classFilter !== 'All classes' && m.class_name !== classFilter) return false;
+        if (trackFilter !== 'All tracks' && (m.specialisation || 'General') !== trackFilter) return false;
+      } else if (tab === 1) {
+        if (classFilter !== 'All classes') {
+          const tClasses = m.assigned_classes ?? (m.primary_class ? [m.primary_class] : []);
+          if (!tClasses.includes(classFilter) && m.form_class !== classFilter) return false;
+        }
+        if (roleFilter === 'Form teachers' && !m.form_class) return false;
+        if (roleFilter === 'Subject teachers' && Boolean(m.form_class)) return false;
+      }
       if (!q) return true;
-      return `${m.full_name} ${m.username} ${m.class_name || ''} ${m.specialisation || ''}`
+      return `${m.full_name} ${m.username} ${m.class_name || ''} ${m.form_class || ''} ${(m.assigned_classes ?? []).join(' ')} ${m.specialisation || ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [data, tab, classFilter, search]);
+  }, [data, tab, classFilter, trackFilter, roleFilter, search]);
 
   const pushRoute = (dest: any) => {
     setNextNavIntent('push');
     router.push(dest);
   };
 
-  const hasPendingStrip = tab === 0 && pendingCount > 0;
-  const listTrigger = `${tab}:${classFilter}`;
+  const hasActiveFilter =
+    classFilter !== 'All classes' ||
+    (tab === 0 && trackFilter !== 'All tracks') ||
+    (tab === 1 && roleFilter !== 'All roles');
+
+  const clearFilters = () => {
+    setClassFilter('All classes');
+    setTrackFilter('All tracks');
+    setRoleFilter('All roles');
+  };
+
+  const formatSubtitle = (m: RosterMember): string => {
+    if (m.role === 'student') {
+      const parts = [m.class_name, m.specialisation && m.specialisation !== 'General' ? m.specialisation : null].filter(Boolean);
+      return parts.length ? parts.join(' · ') : `@${m.username}`;
+    }
+    if (m.role === 'teacher') {
+      const classesStr = (m.assigned_classes ?? []).slice(0, 3).join(', ');
+      if (m.form_class) return `Form teacher · ${m.form_class}${classesStr ? ` · ${classesStr}` : ''}`;
+      if (classesStr) return classesStr;
+      return `@${m.username}`;
+    }
+    return m.is_super_admin ? `@${m.username} · Primary superadmin` : `@${m.username} · Administrator`;
+  };
+
+  const listTrigger = `${tab}:${classFilter}:${trackFilter}:${roleFilter}`;
 
   return (
     <ScreenFrame
@@ -81,12 +131,17 @@ export default function AdminPeopleScreen() {
       header={
         <PageHead
           title="People"
-          description={school?.school_name || 'Cedar Heights College'}
+          description={school?.school_name || 'School directory'}
           right={
             <CircleButton
               icon="plus"
               accessibilityLabel={`Add ${activeRole}`}
-              onPress={() => pushRoute({ pathname: '/(admin)/member-form', params: { role: activeRole } })}
+              onPress={() =>
+                pushRoute({
+                  pathname: '/(admin)/member-form',
+                  params: { role: activeRole, mode: 'add' },
+                })
+              }
             />
           }
         />
@@ -99,15 +154,15 @@ export default function AdminPeopleScreen() {
           onChange={(idx) => {
             if (idx !== tab) {
               setTab(idx);
-              setClassFilter('All');
+              setSearch('');
+              clearFilters();
               setTabEntryNonce((n) => n + 1);
             }
           }}
         />
       </TourTarget>
 
-      {/* Soft wash Pending approvals strip matching V11 admin-people (M063 index 0) */}
-      {hasPendingStrip ? (
+      {tab === 0 ? (
         <StaggerItem family="admin" index={0} triggerKey={listTrigger}>
           <Pressable
             onPress={() => pushRoute('/(admin)/pending-list')}
@@ -125,7 +180,6 @@ export default function AdminPeopleScreen() {
         </StaggerItem>
       ) : null}
 
-      {/* Borderless wash .adSearch */}
       <View style={[styles.adSearch, { backgroundColor: colors.wash }]}>
         <Icon name="search" size={17} color={colors.muted} />
         <TextInput
@@ -142,31 +196,61 @@ export default function AdminPeopleScreen() {
         ) : null}
       </View>
 
-      {/* Count + Filter bar */}
       <View style={styles.metaBar}>
         <Text style={[styles.countText, { color: colors.ink }]}>
           {`${list.length} ${activeRole}${list.length === 1 ? '' : 's'}`}
         </Text>
-        {tab === 0 ? (
+        {tab === 0 || tab === 1 ? (
           <Pressable
             onPress={() => setFilterOpen(true)}
             accessibilityRole="button"
             style={({ pressed }) => [styles.filterBtn, { opacity: pressed ? 0.6 : 1 }]}
           >
             <Text style={[styles.filterText, { color: colors.ink }]}>
-              {classFilter === 'All' ? 'Filter' : classFilter}
+              {hasActiveFilter ? 'Filtered' : 'Filter'}
             </Text>
             <Icon name="filter" size={16} color={colors.ink} />
           </Pressable>
         ) : null}
       </View>
 
-      {list.length === 0 ? (
+      {hasActiveFilter ? (
+        <View style={styles.chipsRow}>
+          {classFilter !== 'All classes' ? (
+            <Pressable
+              onPress={() => setClassFilter('All classes')}
+              style={[styles.activeChip, { backgroundColor: colors.ink }]}
+            >
+              <Text style={[styles.activeChipText, { color: colors.paper }]}>{`${classFilter} ×`}</Text>
+            </Pressable>
+          ) : null}
+          {tab === 0 && trackFilter !== 'All tracks' ? (
+            <Pressable
+              onPress={() => setTrackFilter('All tracks')}
+              style={[styles.activeChip, { backgroundColor: colors.ink }]}
+            >
+              <Text style={[styles.activeChipText, { color: colors.paper }]}>{`${trackFilter} ×`}</Text>
+            </Pressable>
+          ) : null}
+          {tab === 1 && roleFilter !== 'All roles' ? (
+            <Pressable
+              onPress={() => setRoleFilter('All roles')}
+              style={[styles.activeChip, { backgroundColor: colors.ink }]}
+            >
+              <Text style={[styles.activeChipText, { color: colors.paper }]}>{`${roleFilter} ×`}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {isLoading && !data ? (
+        <GlassPeopleSkeleton />
+      ) : list.length === 0 ? (
         <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
           <Icon name="users" size={25} color={colors.ink} />
           <Text style={[styles.zeroTitle, { color: colors.ink }]}>No {activeRole}s found</Text>
           <Text style={[styles.zeroSub, { color: colors.muted }]}>
-            Try another search or class filter.
+            Try another search or filter, or tap + to add one.
           </Text>
         </View>
       ) : (
@@ -174,14 +258,14 @@ export default function AdminPeopleScreen() {
           <StaggerItem
             key={`${m.role}-${m.id}`}
             family="admin"
-            index={idx + (hasPendingStrip ? 1 : 0)}
+            index={idx + (tab === 0 ? 1 : 0)}
             triggerKey={listTrigger}
           >
             <Pressable
               onPress={() =>
                 pushRoute({
                   pathname: '/(admin)/member',
-                  params: { id: String(m.id), role: m.role, name: m.full_name, username: m.username },
+                  params: { id: String(m.id), role: m.role },
                 })
               }
               accessibilityRole="button"
@@ -191,17 +275,15 @@ export default function AdminPeopleScreen() {
                 { opacity: pressed ? 0.72 : 1 },
               ]}
             >
-              <Avatar name={m.full_name} size={39} invertedOnDark />
+              <Avatar name={m.full_name} photoUrl={m.photo_url} size={39} invertedOnDark />
               <View style={styles.grow}>
                 <Text style={[styles.personName, { color: colors.ink }]} numberOfLines={1}>
-                  {m.full_name}
+                  {m.role === 'admin' && m.is_super_admin
+                    ? school?.school_name || m.full_name
+                    : m.full_name}
                 </Text>
                 <Text style={[styles.personSub, { color: colors.muted }]} numberOfLines={1}>
-                  {m.role === 'student'
-                    ? `${m.class_name || 'SS 3'} · ${m.specialisation || 'General'}`
-                    : m.role === 'teacher'
-                    ? `${m.form_class ? `Form ${m.form_class} · ` : ''}@${m.username}`
-                    : `@${m.username} · Administrator`}
+                  {formatSubtitle(m)}
                 </Text>
               </View>
               <Icon name="chevron-right" size={15} color={colors.muted} />
@@ -223,28 +305,39 @@ export default function AdminPeopleScreen() {
 
       <BottomSheet
         visible={filterOpen}
-        title="Filter by class"
+        title={tab === 0 ? 'Filter students' : 'Filter teachers'}
         onClose={() => setFilterOpen(false)}
       >
-        {classes.map((cls, idx) => (
-          <Cell
-            key={cls}
-            icon="grad"
-            title={cls === 'All' ? 'All classes' : cls}
-            borderTop={idx > 0}
-            right={
-              <Icon
-                name={cls === classFilter ? 'check' : 'chevron-right'}
-                size={16}
-                color={cls === classFilter ? colors.ink : colors.muted}
-              />
-            }
-            onPress={() => {
-              setClassFilter(cls);
-              setFilterOpen(false);
-            }}
+        <SelectField
+          label="Class"
+          value={classFilter}
+          options={classes}
+          onChange={setClassFilter}
+        />
+        {tab === 0 && tracks.length > 1 ? (
+          <SelectField
+            label="Track / specialisation"
+            value={trackFilter}
+            options={tracks}
+            onChange={setTrackFilter}
           />
-        ))}
+        ) : null}
+        {tab === 1 ? (
+          <SelectField
+            label="Role"
+            value={roleFilter}
+            options={['All roles', 'Form teachers', 'Subject teachers']}
+            onChange={setRoleFilter}
+          />
+        ) : null}
+        <Gap size={12} />
+        <SecondaryButton
+          title="Reset filters"
+          onPress={() => {
+            clearFilters();
+            setFilterOpen(false);
+          }}
+        />
       </BottomSheet>
     </ScreenFrame>
   );
@@ -311,6 +404,21 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 13.5,
   },
+  chipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8,
+  },
+  activeChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  activeChipText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12.5,
+  },
   adPerson: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -347,5 +455,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 13,
     marginTop: 4,
+    textAlign: 'center',
   },
 });

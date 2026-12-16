@@ -1,7 +1,16 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CopilotMessage, CopilotThread, UserRole } from '../api/types';
+import { CopilotActorProfile, CopilotMessage, CopilotThread, UserRole } from '../api/types';
 import { scopedPrefKey } from '../utils/rbac';
+
+export interface CopilotAttachment {
+  name: string;
+  kind?: 'image' | 'document' | 'pdf';
+  text?: string;
+  file_base64?: string;
+  images?: string[];
+  size_bytes?: number;
+}
 
 export interface CopilotTopicMeta {
   key: string;
@@ -186,9 +195,10 @@ interface CopilotState {
   activeThreadId: string | null;
   messages: CopilotMessage[];
   threads: CopilotThread[];
+  actorProfile: CopilotActorProfile | null;
   draftText: string;
   selectedToolId: string | null;
-  attachment: { name: string; text: string } | null;
+  attachment: CopilotAttachment | null;
   quotedText: string | null;
   isBusy: boolean;
   accountScopeKey: string | null;
@@ -201,11 +211,12 @@ interface CopilotState {
   rotateSuggestions: (total: number) => void;
   setActiveThread: (threadId: string | null, messages?: CopilotMessage[]) => void;
   setThreads: (threads: CopilotThread[]) => void;
+  setActorProfile: (profile: CopilotActorProfile | null) => void;
   appendMessage: (msg: CopilotMessage) => void;
   updateMessage: (id: string, patch: Partial<CopilotMessage>) => void;
   setDraftText: (text: string) => void;
   setSelectedToolId: (toolId: string | null) => void;
-  setAttachment: (att: { name: string; text: string } | null) => void;
+  setAttachment: (att: CopilotAttachment | null) => void;
   setQuotedText: (quote: string | null) => void;
   setIsBusy: (busy: boolean) => void;
   startNewChat: () => void;
@@ -218,6 +229,7 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
   activeThreadId: null,
   messages: [],
   threads: [],
+  actorProfile: null,
   draftText: '',
   selectedToolId: null,
   attachment: null,
@@ -312,6 +324,7 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
     })),
 
   setThreads: (threads) => set({ threads }),
+  setActorProfile: (actorProfile) => set({ actorProfile }),
 
   appendMessage: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
 

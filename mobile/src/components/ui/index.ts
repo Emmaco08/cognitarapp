@@ -7,3 +7,4 @@ export * from './BottomNav';
 export * from './BottomSheet';
 export * from './ToastNotice';
 export * from './ScoreDial';
+export * from './GlassSkeleton';

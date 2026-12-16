@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type * as SystemUIType from 'expo-system-ui';
 import { getEdgeInset, SemanticColors, semanticColors, ThemeMode } from './tokens';
 
 const THEME_STORAGE_KEY = 'ct-mobile-v11-theme';
@@ -16,6 +17,7 @@ interface ThemeContextValue {
   mode: ThemeMode;
   isDark: boolean;
   colors: SemanticColors;
+  themeHydrated: boolean;
   reduceMotion: boolean;
   isAppActive: boolean;
   width: number;
@@ -32,6 +34,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [override, setOverride] = useState<ThemeMode | null>(null);
+  const [themeHydrated, setThemeHydrated] = useState<boolean>(false);
   const [reduceMotion, setReduceMotion] = useState<boolean>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -43,14 +46,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    AsyncStorage.getItem(THEME_STORAGE_KEY)
-      .then((saved) => {
-        if (!mounted) return;
-        if (saved === 'dark' || saved === 'light') {
-          setOverride(saved);
-        }
-      })
-      .catch(() => {});
 
     // Check web URL/storage theme hint for deterministic visual tests
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -62,6 +57,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {}
     }
+
+    AsyncStorage.getItem(THEME_STORAGE_KEY)
+      .then((saved) => {
+        if (!mounted) return;
+        if (saved === 'dark' || saved === 'light') {
+          setOverride(saved);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setThemeHydrated(true);
+      });
 
     return () => {
       mounted = false;
@@ -106,6 +113,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const mode: ThemeMode = override ?? (systemScheme === 'dark' ? 'dark' : 'light');
+  const activeColors = semanticColors[mode];
+
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const SystemUI = require('expo-system-ui') as typeof SystemUIType;
+      SystemUI.setBackgroundColorAsync?.(activeColors.paper)?.catch?.(() => {});
+    } catch {
+      // Safe fallback in Node/Jest environment where expo-system-ui ESM is unmapped
+    }
+  }, [activeColors.paper]);
 
   const setMode = useCallback((next: ThemeMode) => {
     setOverride(next);
@@ -127,7 +145,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return {
       mode,
       isDark: mode === 'dark',
-      colors: semanticColors[mode],
+      colors: activeColors,
+      themeHydrated,
       reduceMotion,
       isAppActive: appState === 'active',
       width: safeWidth,
@@ -138,7 +157,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setMode,
       toggleTheme,
     };
-  }, [mode, reduceMotion, appState, width, height, setMode, toggleTheme]);
+  }, [mode, activeColors, themeHydrated, reduceMotion, appState, width, height, setMode, toggleTheme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
@@ -150,6 +169,7 @@ export function useTheme(): ThemeContextValue {
       mode: 'light',
       isDark: false,
       colors: semanticColors.light,
+      themeHydrated: true,
       reduceMotion: false,
       isAppActive: true,
       width: 390,

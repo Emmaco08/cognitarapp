@@ -1,5 +1,13 @@
 import { apiRequest, ApiError } from './client';
-import { ExamItem, ExamQuestion, ExamSection, LiveSessionItem, UserRole } from './types';
+import {
+  ExamItem,
+  ExamPassageGroup,
+  ExamQuestion,
+  ExamSection,
+  LiveSessionItem,
+  ReviewScriptItem,
+  UserRole,
+} from './types';
 
 function assertNotAdminAuthoring(role?: UserRole) {
   if (role === 'admin') {
@@ -30,11 +38,43 @@ export function resolveOptionLetter(
   return 'A';
 }
 
-export function normalizeStaffExam(raw: any, sections?: ExamSection[]): ExamItem {
+export function normalizePassageGroup(raw: any): ExamPassageGroup {
+  const name = String(raw?.group_name ?? raw?.name ?? raw?.title ?? 'Passage group');
+  const content = String(raw?.group_content ?? raw?.passage_text ?? raw?.content ?? '');
+  return {
+    id: Number(raw?.local_id ?? raw?.id ?? 0),
+    exam_id: raw?.exam_local_id != null ? Number(raw.exam_local_id) : raw?.exam_id != null ? Number(raw.exam_id) : undefined,
+    section_id: raw?.section_local_id != null ? Number(raw.section_local_id) : raw?.section_id ?? null,
+    group_name: name,
+    name,
+    group_type: String(raw?.group_type ?? 'comprehension'),
+    group_content: content,
+    passage_text: content,
+    instructions: raw?.instructions ? String(raw.instructions) : undefined,
+    group_image_data: raw?.group_image_data || null,
+    display_order: raw?.display_order != null ? Number(raw.display_order) : 0,
+  };
+}
+
+export function normalizeSection(raw: any): ExamSection {
+  return {
+    id: Number(raw?.local_id ?? raw?.id ?? 0),
+    title: String(raw?.title ?? raw?.section_name ?? 'Section'),
+    instructions: raw?.instructions ?? undefined,
+    subject_name: raw?.subject_name ?? undefined,
+    question_count: raw?.question_count != null ? Number(raw.question_count) : undefined,
+    questions_to_show: raw?.questions_to_show != null ? Number(raw.questions_to_show) : 0,
+    randomize: raw?.randomize !== undefined ? Boolean(raw.randomize) : true,
+    active: raw?.active !== undefined ? Boolean(raw.active) : true,
+    duration_minutes: raw?.duration_minutes != null ? Number(raw.duration_minutes) : undefined,
+    order_index: raw?.order_index ?? (raw?.section_order != null ? Number(raw.section_order) : undefined),
+  };
+}
+
+export function normalizeStaffExam(raw: any, sections?: ExamSection[], groups?: ExamPassageGroup[]): ExamItem {
   const examBody = String(raw?.exam_body || '').trim().toLowerCase();
   const isJamb = Boolean(raw?.is_jamb || examBody);
   const calcType = String(raw?.calculator_type ?? (raw?.allow_calculator === false ? 'none' : 'basic')).toLowerCase();
-  // Always prioritize school-scoped local_id over global Postgres BIGSERIAL id!
   const id = Number(raw?.local_id ?? raw?.exam_id ?? raw?.id ?? 0);
   const title = String(raw?.title ?? raw?.name ?? `Exam #${id}`).trim();
   const stdSubjects: string[] | undefined = Array.isArray(raw?.subjects)
@@ -50,10 +90,12 @@ export function normalizeStaffExam(raw: any, sections?: ExamSection[]): ExamItem
     title,
     subject: String(raw?.subject ?? raw?.subject_tag ?? (isJamb ? 'JAMB UTME' : title)),
     target_class: String(raw?.target_class ?? raw?.exam_class ?? raw?.class ?? ''),
+    specialisation: raw?.specialisation ? String(raw.specialisation) : null,
     duration_minutes: Number(raw?.duration_minutes ?? raw?.duration ?? 60),
     question_count: Number(raw?.question_count ?? 0),
     is_active: raw?.is_active !== undefined ? Boolean(raw.is_active) : Boolean(raw?.active),
     deactivated: Boolean(raw?.deactivated),
+    deactivation_note: raw?.deactivation_note ? String(raw.deactivation_note) : null,
     is_standardized: Boolean(raw?.is_standardized || isJamb),
     is_jamb: isJamb,
     exam_type: isJamb ? 'jamb' : raw?.exam_type ?? 'regular',
@@ -67,25 +109,18 @@ export function normalizeStaffExam(raw: any, sections?: ExamSection[]): ExamItem
         : String(raw?.result_release_policy || 'immediate') === 'immediate',
     results_released: raw?.results_released !== undefined ? Boolean(raw.results_released) : false,
     anti_cheat_enabled: String(raw?.anti_cheating_profile || 'medium').toLowerCase() !== 'off',
+    anti_cheating_profile: raw?.anti_cheating_profile ? String(raw.anti_cheating_profile) : 'medium',
     max_warnings: Number(raw?.max_warnings ?? 5),
     instructions: raw?.instructions ?? undefined,
     created_by_name: raw?.created_by_name ?? raw?.teacher_name ?? undefined,
     created_by_id: raw?.created_by_id ?? (raw?.teacher_local_id != null ? Number(raw.teacher_local_id) : undefined),
+    attempt_count: raw?.attempt_count != null ? Number(raw.attempt_count) : undefined,
+    live_count: raw?.live_count != null ? Number(raw.live_count) : undefined,
+    average_score: raw?.average_score != null ? Number(raw.average_score) : null,
     subjects: stdSubjects,
     sections: sections ?? (Array.isArray(raw?.sections) ? raw.sections.map(normalizeSection) : undefined),
+    groups: groups ?? (Array.isArray(raw?.groups) ? raw.groups.map(normalizePassageGroup) : undefined),
     updated_at: raw?.updated_at ?? undefined,
-  };
-}
-
-export function normalizeSection(raw: any): ExamSection {
-  return {
-    id: Number(raw?.local_id ?? raw?.id ?? 0),
-    title: String(raw?.title ?? raw?.section_name ?? 'Section'),
-    instructions: raw?.instructions ?? undefined,
-    subject_name: raw?.subject_name ?? undefined,
-    question_count: raw?.question_count != null ? Number(raw.question_count) : undefined,
-    duration_minutes: raw?.duration_minutes != null ? Number(raw.duration_minutes) : undefined,
-    order_index: raw?.order_index ?? (raw?.section_order != null ? Number(raw.section_order) : undefined),
   };
 }
 
@@ -107,6 +142,8 @@ export function normalizeStaffQuestion(raw: any): ExamQuestion {
     section_title: raw?.section_title ?? raw?.section_name ?? null,
     section_name: raw?.section_name ?? raw?.section_title ?? null,
     group_id: raw?.group_local_id != null ? Number(raw.group_local_id) : raw?.group_id ?? null,
+    group_name: raw?.group_name ?? raw?.group_title ?? null,
+    group_title: raw?.group_name ?? raw?.group_title ?? null,
     question_text: String(raw?.question_text ?? raw?.question ?? ''),
     option_a: o1,
     option_b: o2,
@@ -115,11 +152,13 @@ export function normalizeStaffQuestion(raw: any): ExamQuestion {
     option_e: raw?.option_e ?? null,
     correct_option: correctLetter,
     explanation: raw?.explanation ?? null,
-    passage_text: raw?.passage_text ?? null,
+    passage_text: raw?.passage_text ?? raw?.group_content ?? null,
     image_url: raw?.image_url ?? (raw?.image_data || null),
     diagram_url: raw?.diagram_url ?? (raw?.image_data || null),
     difficulty: raw?.difficulty ?? 'medium',
     marks: raw?.points != null ? Number(raw.points) : raw?.marks != null ? Number(raw.marks) : 1,
+    points: raw?.points != null ? Number(raw.points) : raw?.marks != null ? Number(raw.marks) : 1,
+    mandatory: Boolean(raw?.mandatory),
   };
 }
 
@@ -139,10 +178,13 @@ function toBackendQuestionPayload(q: Partial<ExamQuestion>): Record<string, unkn
     option4: o4,
     answer: String(q.correct_option ?? (q as any).answer ?? 'A').trim(),
     explanation: q.explanation ?? '',
+    ...(q.passage_text !== undefined ? { passage_text: q.passage_text } : {}),
     ...(image_data !== undefined ? { image_data } : {}),
-    ...(q.section_id ? { section_local_id: Number(q.section_id) } : {}),
-    ...(q.group_id ? { group_local_id: Number(q.group_id) } : {}),
+    ...(q.section_id !== undefined ? { section_local_id: q.section_id ? Number(q.section_id) : null } : {}),
+    ...(q.group_id !== undefined ? { group_local_id: q.group_id ? Number(q.group_id) : null } : {}),
     ...(q.difficulty ? { difficulty: q.difficulty } : {}),
+    ...(q.mandatory !== undefined ? { mandatory: Boolean(q.mandatory) } : {}),
+    ...(q.points != null || q.marks != null ? { points: Number(q.points ?? q.marks ?? 1) } : {}),
   };
 }
 
@@ -151,7 +193,14 @@ export async function fetchExams(query?: {
   class_name?: string;
   search?: string;
   exam_type?: string;
-}): Promise<{ exams: ExamItem[]; classes?: string[]; subjects?: Array<{ id: number; name: string }> }> {
+}): Promise<{
+  exams: ExamItem[];
+  classes?: string[];
+  all_classes?: string[];
+  specialisations_by_class?: Record<string, string[]>;
+  subjects?: Array<{ id: number; name: string }>;
+  school_policy?: Record<string, any>;
+}> {
   const data = await apiRequest<any>('/api/v1/portal/exams', {
     method: 'GET',
     query,
@@ -160,22 +209,35 @@ export async function fetchExams(query?: {
   return {
     exams: rawList.map((e: any) => normalizeStaffExam(e)),
     classes: Array.isArray(data?.classes) ? data.classes.map(String) : undefined,
+    all_classes: Array.isArray(data?.all_classes) ? data.all_classes.map(String) : undefined,
+    specialisations_by_class:
+      data?.specialisations_by_class && typeof data.specialisations_by_class === 'object'
+        ? (data.specialisations_by_class as Record<string, string[]>)
+        : undefined,
     subjects: Array.isArray(data?.subjects)
       ? data.subjects.map((s: any) => ({ id: Number(s?.local_id ?? s?.id ?? 0), name: String(s?.name ?? '') }))
       : undefined,
+    school_policy: data?.school_policy && typeof data.school_policy === 'object' ? data.school_policy : undefined,
   };
 }
 
 export async function fetchExamDetail(examId: number): Promise<{
   exam: ExamItem;
   questions: ExamQuestion[];
-  collaborators?: Array<{ id: number; full_name: string; role_level: string }>;
+  sections: ExamSection[];
+  groups: ExamPassageGroup[];
+  collaborators: Array<{ id: number; full_name: string; username?: string; role_level: string }>;
+  attempts?: Array<Record<string, any>>;
+  teachers?: Array<{ id: number; full_name: string; username?: string }>;
 }> {
   const data = await apiRequest<any>(`/api/v1/portal/exams/${examId}`, { method: 'GET' });
   const sections: ExamSection[] = Array.isArray(data?.sections)
     ? data.sections.map(normalizeSection)
     : [];
-  const exam = normalizeStaffExam(data?.exam ?? data, sections);
+  const groups: ExamPassageGroup[] = Array.isArray(data?.groups)
+    ? data.groups.map(normalizePassageGroup)
+    : [];
+  const exam = normalizeStaffExam(data?.exam ?? data, sections, groups);
   const questions = Array.isArray(data?.questions)
     ? data.questions.map(normalizeStaffQuestion)
     : [];
@@ -183,10 +245,26 @@ export async function fetchExamDetail(examId: number): Promise<{
     ? data.collaborators.map((c: any) => ({
         id: Number(c?.teacher_local_id ?? c?.id ?? 0),
         full_name: String(c?.teacher_name ?? c?.full_name ?? c?.teacher_username ?? 'Teacher'),
+        username: c?.teacher_username ? String(c.teacher_username) : undefined,
         role_level: String(c?.access_role ?? c?.role_level ?? 'editor'),
       }))
     : [];
-  return { exam, questions, collaborators };
+  const teachers = Array.isArray(data?.teachers)
+    ? data.teachers.map((t: any) => ({
+        id: Number(t?.local_id ?? t?.id ?? 0),
+        full_name: String(t?.full_name ?? t?.username ?? 'Teacher'),
+        username: t?.username ? String(t.username) : undefined,
+      }))
+    : undefined;
+  return {
+    exam,
+    questions,
+    sections,
+    groups,
+    collaborators,
+    attempts: Array.isArray(data?.attempts) ? data.attempts : undefined,
+    teachers,
+  };
 }
 
 export async function createRegularExam(
@@ -194,28 +272,36 @@ export async function createRegularExam(
     title: string;
     subject: string;
     target_class: string;
+    specialisation?: string | null;
     duration_minutes: number;
     instructions?: string;
+    calculator_type?: 'none' | 'basic' | 'scientific';
     allow_calculator?: boolean;
     shuffle_questions?: boolean;
     shuffle_options?: boolean;
     show_result_immediately?: boolean;
+    max_warnings?: number;
+    anti_cheating_profile?: string;
   },
   actorRole?: UserRole
 ): Promise<{ ok: boolean; exam: ExamItem }> {
   assertNotAdminAuthoring(actorRole);
+  const calcType = payload.calculator_type ?? (payload.allow_calculator ? 'basic' : 'none');
   const res = await apiRequest<any>('/api/v1/portal/exams', {
     method: 'POST',
     body: {
       name: payload.title.trim(),
       exam_class: payload.target_class,
       target_class: payload.target_class,
+      specialisation: payload.specialisation || 'All',
       subject_tag: payload.subject,
       duration: payload.duration_minutes,
-      calculator_type: payload.allow_calculator ? 'basic' : 'none',
+      calculator_type: calcType,
       randomize_questions: payload.shuffle_questions ?? true,
       randomize_options: payload.shuffle_options ?? true,
       result_release_policy: payload.show_result_immediately === false ? 'withheld' : 'immediate',
+      max_warnings: payload.max_warnings ?? 5,
+      anti_cheating_profile: payload.anti_cheating_profile ?? 'medium',
       active: false,
     },
   });
@@ -228,23 +314,83 @@ export async function createRegularExam(
 export async function updateExam(
   examId: number,
   payload: Record<string, unknown>
-): Promise<{ ok: boolean; exam?: ExamItem }> {
+): Promise<{ ok: boolean; exam?: ExamItem; message?: string }> {
   const action = typeof payload.action === 'string' ? payload.action : '';
 
-  // Structural / collaboration / lifecycle actions go to PATCH /api/v1/portal/exams/[examId]
   if (action) {
     let mappedBody: Record<string, unknown> = { ...payload };
     if (action === 'add_section') {
       mappedBody = {
         action: 'add_section',
         section_name: payload.section_name ?? payload.section_title ?? 'New section',
-        questions_to_show: payload.questions_to_show ?? 0,
+        questions_to_show: Number(payload.questions_to_show ?? 0),
+        randomize: payload.randomize !== undefined ? Boolean(payload.randomize) : true,
+      };
+    } else if (action === 'update_section') {
+      mappedBody = {
+        action: 'update_section',
+        section_local_id: Number(payload.section_local_id ?? payload.section_id ?? 0),
+        section_name: payload.section_name ?? payload.section_title,
+        questions_to_show: payload.questions_to_show != null ? Number(payload.questions_to_show) : undefined,
+        randomize: payload.randomize,
+        active: payload.active,
+      };
+    } else if (action === 'toggle_section_active') {
+      mappedBody = {
+        action: 'toggle_section_active',
+        section_local_id: Number(payload.section_local_id ?? payload.section_id ?? 0),
+        active: Boolean(payload.active),
+      };
+    } else if (action === 'delete_section') {
+      mappedBody = {
+        action: 'delete_section',
+        section_local_id: Number(payload.section_local_id ?? payload.section_id ?? 0),
+      };
+    } else if (action === 'add_group') {
+      mappedBody = {
+        action: 'add_group',
+        group_name: payload.group_name,
+        group_type: payload.group_type ?? 'comprehension',
+        group_content: payload.group_content ?? '',
+        section_local_id: payload.section_local_id ? Number(payload.section_local_id) : null,
+      };
+    } else if (action === 'update_group') {
+      mappedBody = {
+        action: 'update_group',
+        group_local_id: Number(payload.group_local_id ?? payload.group_id ?? 0),
+        group_name: payload.group_name,
+        group_content: payload.group_content,
+        section_local_id: payload.section_local_id !== undefined ? (payload.section_local_id ? Number(payload.section_local_id) : null) : undefined,
+      };
+    } else if (action === 'delete_group') {
+      mappedBody = {
+        action: 'delete_group',
+        group_local_id: Number(payload.group_local_id ?? payload.group_id ?? 0),
       };
     } else if (action === 'transfer' || action === 'transfer_exam') {
       mappedBody = {
         action: 'transfer_exam',
         to_teacher_local_id: Number(payload.to_teacher_local_id ?? payload.new_owner_id ?? 0),
+        keep_as_collaborator: Boolean(payload.keep_as_collaborator),
       };
+    } else if (action === 'add_collaborator') {
+      mappedBody = {
+        action: 'add_collaborator',
+        teacher_local_id: Number(payload.teacher_local_id ?? payload.teacher_id ?? 0),
+        access_role: String(payload.access_role ?? payload.role_level ?? 'editor'),
+      };
+    } else if (action === 'remove_collaborator') {
+      mappedBody = {
+        action: 'remove_collaborator',
+        teacher_local_id: Number(payload.teacher_local_id ?? payload.teacher_id ?? 0),
+      };
+    } else if (action === 'deactivate') {
+      mappedBody = {
+        action: 'deactivate',
+        deactivation_note: String(payload.deactivation_note ?? payload.note ?? '').trim(),
+      };
+    } else if (action === 'reactivate') {
+      mappedBody = { action: 'reactivate' };
     }
     const res = await apiRequest<any>(`/api/v1/portal/exams/${examId}`, {
       method: 'PATCH',
@@ -253,13 +399,14 @@ export async function updateExam(
     return {
       ok: Boolean(res?.ok ?? true),
       exam: res?.exam ? normalizeStaffExam(res.exam) : undefined,
+      message: res?.message,
     };
   }
 
-  // Standard property updates go to PATCH /api/v1/portal/exams with local_id
   const mapped: Record<string, unknown> = { local_id: examId };
   if (payload.title !== undefined || payload.name !== undefined) mapped.name = payload.title ?? payload.name;
   if (payload.target_class !== undefined || payload.exam_class !== undefined) mapped.exam_class = payload.target_class ?? payload.exam_class;
+  if (payload.specialisation !== undefined) mapped.specialisation = payload.specialisation;
   if (payload.subject !== undefined || payload.subject_tag !== undefined) mapped.subject_tag = payload.subject ?? payload.subject_tag;
   if (payload.duration_minutes !== undefined || payload.duration !== undefined) mapped.duration = Number(payload.duration_minutes ?? payload.duration);
   if (payload.is_active !== undefined || payload.active !== undefined) mapped.active = Boolean(payload.is_active ?? payload.active);
@@ -270,6 +417,8 @@ export async function updateExam(
   if (payload.calculator_type !== undefined) mapped.calculator_type = payload.calculator_type;
   if (payload.shuffle_questions !== undefined) mapped.randomize_questions = Boolean(payload.shuffle_questions);
   if (payload.shuffle_options !== undefined) mapped.randomize_options = Boolean(payload.shuffle_options);
+  if (payload.max_warnings !== undefined) mapped.max_warnings = Number(payload.max_warnings);
+  if (payload.anti_cheating_profile !== undefined) mapped.anti_cheating_profile = payload.anti_cheating_profile;
   if (payload.show_result_immediately !== undefined) {
     mapped.result_release_policy = payload.show_result_immediately ? 'immediate' : 'withheld';
   }
@@ -281,12 +430,59 @@ export async function updateExam(
   return {
     ok: Boolean(res?.ok ?? true),
     exam: res?.exam ? normalizeStaffExam(res.exam) : undefined,
+    message: res?.message,
   };
+}
+
+export async function duplicateExamAsDraft(
+  examId: number,
+  actorRole?: UserRole
+): Promise<{ ok: boolean; exam: ExamItem }> {
+  assertNotAdminAuthoring(actorRole);
+  const detail = await fetchExamDetail(examId);
+  const created = await createRegularExam(
+    {
+      title: `${detail.exam.title} (Copy)`,
+      subject: detail.exam.subject,
+      target_class: detail.exam.target_class,
+      specialisation: detail.exam.specialisation,
+      duration_minutes: detail.exam.duration_minutes,
+      calculator_type: (detail.exam.calculator_type as 'none' | 'basic' | 'scientific') || 'none',
+      shuffle_questions: detail.exam.shuffle_questions,
+      shuffle_options: detail.exam.shuffle_options,
+      show_result_immediately: detail.exam.show_result_immediately,
+      max_warnings: detail.exam.max_warnings,
+      anti_cheating_profile: detail.exam.anti_cheating_profile,
+    },
+    actorRole
+  );
+  if (detail.questions.length > 0 && created.exam?.id) {
+    await bulkImportQuestions(
+      created.exam.id,
+      {
+        questions: detail.questions.map((q) => ({
+          question_text: q.question_text,
+          option_a: q.option_a,
+          option_b: q.option_b,
+          option_c: q.option_c,
+          option_d: q.option_d,
+          correct_option: q.correct_option,
+          explanation: q.explanation,
+          difficulty: q.difficulty,
+          mandatory: q.mandatory,
+          points: q.points,
+          image_url: q.image_url,
+        })),
+      },
+      actorRole
+    );
+  }
+  return created;
 }
 
 export async function bulkUpdateExams(payload: {
   exam_ids: number[];
-  action: 'activate' | 'deactivate' | 'release_results' | 'hide_results' | 'delete';
+  action: 'activate' | 'deactivate' | 'soft_deactivate' | 'restore' | 'release_results' | 'hide_results' | 'delete';
 }): Promise<{ ok: boolean; updated_count?: number }> {
   const ids = payload.exam_ids.filter((id) => Number.isInteger(id) && id > 0);
   if (ids.length === 0) return { ok: true, updated_count: 0 };
@@ -304,9 +500,11 @@ export async function bulkUpdateExams(payload: {
     return { ok: true, updated_count: ids.length };
   }
 
-  const actionMap: Record<'activate' | 'deactivate' | 'delete', string> = {
+  const actionMap: Record<'activate' | 'deactivate' | 'soft_deactivate' | 'restore' | 'delete', string> = {
     activate: 'bulk_start',
     deactivate: 'bulk_stop',
+    soft_deactivate: 'bulk_deactivate',
+    restore: 'bulk_reactivate',
     delete: 'bulk_delete',
   };
   const res = await apiRequest<any>(`/api/v1/portal/exams/${ids[0]}`, {
@@ -390,6 +588,7 @@ export async function bulkImportQuestions(
 export async function fetchJambCatalog(): Promise<{
   subjects: Array<{ name: string; years: number[]; available_count: number; topics?: string[] }>;
   modes: Array<{ id: string; label: string; description: string }>;
+  classes?: string[];
 }> {
   const data = await apiRequest<any>('/api/v1/portal/standardized/catalog', { method: 'GET' });
   const topYears: number[] = Array.isArray(data?.years) ? data.years.map(Number) : [];
@@ -404,6 +603,7 @@ export async function fetchJambCatalog(): Promise<{
 
   return {
     subjects,
+    classes: Array.isArray(data?.classes) ? data.classes.map(String) : undefined,
     modes: Array.isArray(data?.modes)
       ? data.modes
       : [
@@ -526,11 +726,13 @@ export async function fetchResults(query?: {
   exam_id?: number;
   class_name?: string;
   search?: string;
+  include_in_progress?: boolean;
 }): Promise<{
   results: Array<{
     attempt_id: string;
     student_id: number;
     student_name: string;
+    username?: string;
     class_name: string;
     exam_id: number;
     exam_title: string;
@@ -540,6 +742,8 @@ export async function fetchResults(query?: {
     percentage: number;
     grade?: string;
     released: boolean;
+    submitted: boolean;
+    warnings_count?: number;
     submitted_at?: string;
   }>;
 }> {
@@ -550,11 +754,12 @@ export async function fetchResults(query?: {
   const rawList = Array.isArray(data?.results) ? data.results : [];
   return {
     results: rawList
-      .filter((r: any) => r?.submitted !== false)
+      .filter((r: any) => (query?.include_in_progress ? true : r?.submitted !== false))
       .map((r: any) => ({
         attempt_id: String(r?.attempt_id ?? r?.id ?? ''),
         student_id: Number(r?.student_local_id ?? r?.student_id ?? 0),
         student_name: String(r?.student_name ?? r?.student_username ?? 'Student'),
+        username: r?.student_username ? String(r.student_username) : undefined,
         class_name: String(r?.class_name ?? r?.student_class ?? r?.exam_class ?? ''),
         exam_id: Number(r?.exam_local_id ?? r?.exam_id ?? 0),
         exam_title: String(r?.exam_title ?? r?.exam_name ?? 'Exam'),
@@ -564,18 +769,39 @@ export async function fetchResults(query?: {
         percentage: Number(r?.percentage ?? 0),
         grade: r?.grade ?? r?.grade_label ?? undefined,
         released: Boolean(r?.released ?? r?.results_released),
-        submitted_at: r?.submitted_at ?? r?.completed_at ?? undefined,
+        submitted: r?.submitted !== false,
+        warnings_count: Number(r?.warnings_count ?? 0),
+        submitted_at: r?.submitted_at ?? r?.completed_at ?? r?.started_at ?? undefined,
       })),
   };
 }
 
 export async function performResultsAction(payload: {
-  action: 'toggle_release' | 'bulk_release' | 'bulk_hide' | 'force_submit' | 'get_script';
+  action: 'toggle_release' | 'bulk_release' | 'bulk_hide' | 'force_submit' | 'get_script' | 'reset_attempt';
   attempt_id?: string;
   exam_id?: number;
   exam_ids?: number[];
   released?: boolean;
-}): Promise<any> {
+}): Promise<{
+  ok: boolean;
+  message?: string;
+  updated?: number;
+  script?: {
+    attempt_id: string;
+    exam_id: number;
+    exam_name: string;
+    exam_body?: string;
+    student_name: string;
+    student_class?: string;
+    score: number;
+    total: number;
+    percentage: number;
+    grade_label?: string;
+    warnings_count?: number;
+    jamb_result?: Record<string, any> | null;
+    items: ReviewScriptItem[];
+  };
+}> {
   if (payload.action === 'bulk_release' || payload.action === 'bulk_hide') {
     const ids = (payload.exam_ids ?? (payload.exam_id ? [payload.exam_id] : [])).filter(
       (id) => Number.isInteger(id) && id > 0
@@ -602,34 +828,63 @@ export async function performResultsAction(payload: {
   });
 }
 
-export async function fetchAnalytics(query?: { class_name?: string; exam_id?: number }): Promise<any> {
-  const raw = await apiRequest<any>('/api/v1/portal/analytics', {
+export async function fetchAnalytics(query?: {
+  exam_id?: number;
+  class_name?: string;
+}): Promise<{
+  average_score: number;
+  pass_rate: number;
+  total_attempts: number;
+  active_exams: number;
+  class_breakdown: Array<{ class_name: string; average: number; attempts: number }>;
+  subject_breakdown: Array<{ subject: string; average: number; attempts: number }>;
+  hardest_questions: Array<{ question_id: number; text: string; accuracy: number; attempts: number }>;
+  at_risk_students: Array<{ student_id: number; name: string; class_name: string; average: number }>;
+}> {
+  const data = await apiRequest<any>('/api/v1/portal/analytics', {
     method: 'GET',
-    query: {
-      className: query?.class_name,
-      examId: query?.exam_id,
-    },
+    query,
   });
-  const kpis = raw?.kpis ?? raw?.summary ?? {};
-  const classStats = Array.isArray(raw?.class_stats)
-    ? raw.class_stats
-    : Array.isArray(raw?.classes)
-    ? raw.classes
+  const ov = data?.overview ?? data ?? {};
+  const rawClasses = Array.isArray(data?.class_stats)
+    ? data.class_stats
+    : Array.isArray(data?.class_breakdown)
+    ? data.class_breakdown
     : [];
+  const rawSubjects = Array.isArray(data?.exam_stats)
+    ? data.exam_stats
+    : Array.isArray(data?.subject_breakdown)
+    ? data.subject_breakdown
+    : [];
+  const rawHardest = Array.isArray(data?.hardest_questions) ? data.hardest_questions : [];
+  const rawAtRisk = Array.isArray(data?.at_risk_students) ? data.at_risk_students : [];
+
   return {
-    ...raw,
-    summary: {
-      total_students: Number(kpis.total_students ?? 0),
-      total_exams: Number(kpis.total_exams ?? 0),
-      total_attempts: Number(kpis.total_attempts ?? 0),
-      average_score: kpis.average_score != null ? Number(kpis.average_score) : null,
-      distinctions: Number(kpis.distinctions ?? 0),
-    },
-    classes: classStats.map((c: any) => ({
-      name: String(c?.name ?? ''),
-      average: Number(c?.average ?? 0),
-      pass_rate: c?.pass_rate != null ? Number(c.pass_rate) : undefined,
-      attempts: c?.attempts != null ? Number(c.attempts) : undefined,
+    average_score: Number(ov?.avg_percentage ?? ov?.average_score ?? 0),
+    pass_rate: Number(ov?.pass_rate ?? 0),
+    total_attempts: Number(ov?.total_attempts ?? 0),
+    active_exams: Number(ov?.active_exams ?? 0),
+    class_breakdown: rawClasses.map((c: any) => ({
+      class_name: String(c?.class_name ?? c?.exam_class ?? c?.student_class ?? 'General'),
+      average: Number(c?.average ?? c?.avg_percentage ?? 0),
+      attempts: Number(c?.attempts ?? c?.attempt_count ?? 0),
+    })),
+    subject_breakdown: rawSubjects.map((s: any) => ({
+      subject: String(s?.subject ?? s?.exam_name ?? s?.name ?? 'Exam'),
+      average: Number(s?.average ?? s?.avg_percentage ?? 0),
+      attempts: Number(s?.attempts ?? s?.attempt_count ?? 0),
+    })),
+    hardest_questions: rawHardest.map((q: any, idx: number) => ({
+      question_id: Number(q?.question_id ?? q?.local_id ?? idx + 1),
+      text: String(q?.text ?? q?.question ?? ''),
+      accuracy: Number(q?.accuracy ?? 0),
+      attempts: Number(q?.attempts ?? 0),
+    })),
+    at_risk_students: rawAtRisk.map((st: any, idx: number) => ({
+      student_id: Number(st?.student_id ?? st?.local_id ?? idx + 1),
+      name: String(st?.name ?? st?.full_name ?? 'Student'),
+      class_name: String(st?.class_name ?? st?.student_class ?? ''),
+      average: Number(st?.average ?? st?.avg_percentage ?? 0),
     })),
   };
 }

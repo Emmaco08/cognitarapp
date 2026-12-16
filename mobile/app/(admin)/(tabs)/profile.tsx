@@ -48,6 +48,11 @@ export default function AdminProfileScreen() {
 
   const serverOnline = control?.portal_enabled !== false;
   const schoolName = school?.school_name || user?.school_name || 'School Portal';
+  const isSuperAdmin = Boolean(user?.is_super_admin);
+  const bannerTitle = isSuperAdmin ? schoolName : user?.full_name || user?.username || 'Administrator';
+  const bannerSubtitle = isSuperAdmin
+    ? `@${user?.username || 'admin'} · Primary superadmin`
+    : `@${user?.username || 'admin'} · Administrator · ${schoolName}`;
 
   const pushRoute = (path: string) => {
     setNextNavIntent('push');
@@ -83,15 +88,15 @@ export default function AdminProfileScreen() {
           <AdminRippleOverlay />
           <View style={styles.whiteAvatar}>
             <Text style={styles.whiteAvatarText}>
-              {getInitials(user?.full_name || 'Admin')}
+              {getInitials(bannerTitle)}
             </Text>
           </View>
           <View style={styles.grow}>
             <Text style={styles.idName} numberOfLines={1}>
-              {user?.full_name || 'Administrator'}
+              {bannerTitle}
             </Text>
             <Text style={styles.idSub} numberOfLines={1}>
-              {`@${user?.username || 'admin'} · Administrator`}
+              {bannerSubtitle}
             </Text>
           </View>
           <Icon name="edit" size={18} color="#ffffff" />

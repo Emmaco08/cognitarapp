@@ -25,8 +25,10 @@ import {
   EASE_JS,
   EASE_OUT,
   StaggerItem,
+  useScreenFocusEpoch,
   useV11PressScale,
 } from '../../motion/v11Motion';
+import { containsMathMarkup, InlineMathText } from '../exam/InlineMathText';
 import { Icon } from './Icon';
 import { LinkButton, TileIcon } from './Button';
 
@@ -39,21 +41,27 @@ export const TourTarget: React.FC<{
   const registerTarget = useTourStore((s) => s.registerTarget);
   const unregisterTarget = useTourStore((s) => s.unregisterTarget);
   const tourActive = useTourStore((s) => s.active);
+  const activeStepIndex = useTourStore((s) => s.activeStepIndex);
 
   const measure = useCallback(() => {
     ref.current?.measureInWindow((x, y, width, height) => {
-      if (width > 0 && height > 0) {
+      if (width > 0 && height > 0 && Number.isFinite(x) && Number.isFinite(y)) {
         registerTarget(id, { x, y, width, height });
       }
     });
   }, [id, registerTarget]);
 
   useEffect(() => {
-    if (tourActive) {
-      const timer = setTimeout(measure, 120);
-      return () => clearTimeout(timer);
-    }
-  }, [tourActive, measure]);
+    if (!tourActive) return;
+    const raf = requestAnimationFrame(measure);
+    const t1 = setTimeout(measure, 32);
+    const t2 = setTimeout(measure, 180);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [tourActive, activeStepIndex, measure]);
 
   useEffect(() => {
     return () => unregisterTarget(id);
@@ -101,10 +109,11 @@ export const Subtitle: React.FC<{
 
 export const Note: React.FC<{
   title?: string;
-  text: string;
+  text?: string;
+  children?: React.ReactNode;
   plain?: boolean;
   style?: StyleProp<ViewStyle>;
-}> = ({ title, text, plain = false, style }) => {
+}> = ({ title, text, children, plain = false, style }) => {
   const { colors } = useTheme();
   return (
     <View
@@ -114,8 +123,21 @@ export const Note: React.FC<{
         style,
       ]}
     >
-      {title ? <Text style={[styles.noteTitle, { color: colors.ink }]}>{title}</Text> : null}
-      <Text style={[styles.noteBody, { color: colors.muted }]}>{text}</Text>
+      {title ? (
+        containsMathMarkup(title) ? (
+          <InlineMathText text={title} style={[styles.noteTitle, { color: colors.ink }]} />
+        ) : (
+          <Text style={[styles.noteTitle, { color: colors.ink }]}>{title}</Text>
+        )
+      ) : null}
+      {text ? (
+        containsMathMarkup(text) ? (
+          <InlineMathText text={text} style={[styles.noteBody, { color: colors.muted }]} />
+        ) : (
+          <Text style={[styles.noteBody, { color: colors.muted }]}>{text}</Text>
+        )
+      ) : null}
+      {children}
     </View>
   );
 };
@@ -123,16 +145,18 @@ export const Note: React.FC<{
 export const Tag: React.FC<{
   label: string;
   inverted?: boolean;
+  filled?: boolean;
   paperBg?: boolean;
   style?: StyleProp<ViewStyle>;
-}> = ({ label, inverted = false, paperBg = false, style }) => {
+}> = ({ label, inverted = false, filled = false, paperBg = false, style }) => {
   const { colors } = useTheme();
+  const isInverted = inverted || filled;
   return (
     <View
       style={[
         styles.tag,
         {
-          backgroundColor: inverted
+          backgroundColor: isInverted
             ? colors.ink
             : paperBg
             ? colors.paper
@@ -145,7 +169,7 @@ export const Tag: React.FC<{
         numberOfLines={1}
         style={[
           styles.tagText,
-          { color: inverted ? colors.paper : colors.muted },
+          { color: isInverted ? colors.paper : colors.muted },
         ]}
       >
         {label}
@@ -250,16 +274,19 @@ export const AdminRippleOverlay: React.FC<{
   triggerKey?: string | number;
 }> = ({ triggerKey = 0 }) => {
   const { reduceMotion } = useTheme();
-  const prog = useSharedValue(reduceMotion ? 1 : 0);
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
+  const skip = reduceMotion || tourActive || useTourStore.getState().active;
+  const prog = useSharedValue(skip ? 1 : 0);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (skip || useTourStore.getState().active) {
       prog.value = 1;
       return;
     }
     prog.value = 0;
     prog.value = withTiming(1, { duration: 1100, easing: EASE_CSS });
-  }, [reduceMotion, triggerKey, prog]);
+  }, [skip, triggerKey, focusEpoch, prog]);
 
   const anim = useAnimatedStyle(() => {
     const p = prog.value;
@@ -411,6 +438,8 @@ export const Deck: React.FC<{
 export const Cell: React.FC<{
   title: string;
   subtitle?: string;
+  titleNode?: React.ReactNode;
+  subtitleNode?: React.ReactNode;
   icon?: string;
   left?: React.ReactNode;
   right?: React.ReactNode;
@@ -423,6 +452,8 @@ export const Cell: React.FC<{
 }> = ({
   title,
   subtitle,
+  titleNode,
+  subtitleNode,
   icon,
   left,
   right,
@@ -445,9 +476,21 @@ export const Cell: React.FC<{
           />
         ) : null)}
       <View style={styles.grow}>
-        <Text style={[styles.cellTitle, { color: colors.ink }]}>{title}</Text>
-        {subtitle ? (
-          <Text style={[styles.cellSub, { color: colors.muted }]}>{subtitle}</Text>
+        {titleNode !== undefined ? (
+          titleNode
+        ) : containsMathMarkup(title) ? (
+          <InlineMathText text={title} style={[styles.cellTitle, { color: colors.ink }]} />
+        ) : (
+          <Text style={[styles.cellTitle, { color: colors.ink }]}>{title}</Text>
+        )}
+        {subtitleNode !== undefined ? (
+          subtitleNode
+        ) : subtitle ? (
+          containsMathMarkup(subtitle) ? (
+            <InlineMathText text={subtitle} style={[styles.cellSub, { color: colors.muted }]} />
+          ) : (
+            <Text style={[styles.cellSub, { color: colors.muted }]}>{subtitle}</Text>
+          )
         ) : null}
       </View>
       {right !== undefined ? (
@@ -492,9 +535,22 @@ const StatButtonBox: React.FC<{
   const { colors, isCompactWidth } = useTheme();
   const { animStyle, onPressIn, onPressOut } = useV11PressScale(!onPress);
 
+  const valText = String(value);
+  const compactVal = valText.length >= 6;
   const inner = (
     <>
-      <Text style={[styles.statVal, { color: colors.ink }]}>{value}</Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.68}
+        style={[
+          styles.statVal,
+          compactVal ? { fontSize: 19, letterSpacing: -0.6 } : null,
+          { color: colors.ink },
+        ]}
+      >
+        {valText}
+      </Text>
       <Text numberOfLines={1} style={[styles.statLabel, { color: colors.muted }]}>
         {label}
       </Text>
@@ -561,12 +617,19 @@ export const ProgressBar: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ percent, onDark = false, height = 5, adminIndex, style }) => {
   const { colors, reduceMotion } = useTheme();
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
+  const skip = reduceMotion || tourActive || useTourStore.getState().active;
   const clamped = Math.max(0, Math.min(100, percent));
   const [trackW, setTrackW] = useState(0);
-  const fillW = useSharedValue(reduceMotion ? clamped : 0);
+  const fillW = useSharedValue(skip ? clamped : 0);
+  const prevEpochRef = useRef(focusEpoch);
 
   useEffect(() => {
-    if (reduceMotion) {
+    const epochChanged = prevEpochRef.current !== focusEpoch;
+    prevEpochRef.current = focusEpoch;
+
+    if (skip || useTourStore.getState().active) {
       fillW.value = clamped;
       return;
     }
@@ -577,10 +640,14 @@ export const ProgressBar: React.FC<{
       const anim = withTiming(clamped, { duration: 780, easing: EASE_JS });
       fillW.value = delay > 0 ? withSequence(withTiming(0, { duration: delay }), anim) : anim;
     } else {
-      // Exact V11 `.progress span`: grow 600ms CSS on mount, transition width 500ms CSS on update
-      fillW.value = withTiming(clamped, { duration: 500, easing: EASE_CSS });
+      if (epochChanged) {
+        fillW.value = 0;
+        fillW.value = withTiming(clamped, { duration: 600, easing: EASE_CSS });
+      } else {
+        fillW.value = withTiming(clamped, { duration: 500, easing: EASE_CSS });
+      }
     }
-  }, [clamped, adminIndex, reduceMotion, fillW]);
+  }, [clamped, adminIndex, skip, focusEpoch, fillW]);
 
   const fillAnim = useAnimatedStyle(() => ({
     width: trackW > 0 ? (trackW * fillW.value) / 100 : `${fillW.value}%`,
@@ -618,10 +685,13 @@ const AnimatedChartBar: React.FC<{
   index: number;
 }> = ({ pct, isHot, index }) => {
   const { colors, reduceMotion } = useTheme();
-  const barProg = useSharedValue(reduceMotion ? 1 : 0);
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
+  const skip = reduceMotion || tourActive || useTourStore.getState().active;
+  const barProg = useSharedValue(skip ? 1 : 0);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (skip || useTourStore.getState().active) {
       barProg.value = 1;
       return;
     }
@@ -629,7 +699,7 @@ const AnimatedChartBar: React.FC<{
     const delay = index * 50;
     const anim = withTiming(1, { duration: 800, easing: EASE_CSS });
     barProg.value = delay > 0 ? withSequence(withTiming(0, { duration: delay }), anim) : anim;
-  }, [pct, index, reduceMotion, barProg]);
+  }, [pct, index, skip, focusEpoch, barProg]);
 
   const barStyle = useAnimatedStyle(() => ({
     height: `${pct * barProg.value}%`,

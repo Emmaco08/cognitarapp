@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { StyleProp, ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -9,6 +9,19 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../theme/ThemeContext';
+import { useTourStore } from '../stores/tourStore';
+import { useMotionNavStore } from './navigationIntent';
+import { useSafeIsFocused } from './useSafeIsFocused';
+
+/**
+ * Incremented by ScreenFrame whenever a screen transitions unfocused -> focused
+ * outside of an active app tour, so tab revisits replay V11 entrance choreography cleanly.
+ */
+export const ScreenFocusEpochContext = createContext<number>(0);
+
+export function useScreenFocusEpoch(): number {
+  return useContext(ScreenFocusEpochContext);
+}
 
 /**
  * Exact V11 motion curves from appmotion.md ("The animation contract").
@@ -57,10 +70,10 @@ export const V11_DURATIONS = {
   loginAvatarDelay: 310,
   loginHero: 800,
   loginHeroDelay: 120,
-  bootAvatar: 490,
-  bootAvatarDelay: 1380,
-  bootBody: 710,
-  bootBodyDelay: 1460,
+  bootAvatar: 540,
+  bootAvatarDelay: 1820,
+  bootBody: 760,
+  bootBodyDelay: 1900,
   copilotMenu: 390,
   copilotWelcome: 660,
   copilotCloudIn: 1000,
@@ -132,7 +145,7 @@ export const STAGGER_PRESETS: Record<StaggerFamily, StaggerConfig> = {
   teacher: { y: 17, scale: 0.98, duration: 430, baseDelay: 40, stepDelay: 36, cap: 11, curve: 'js' },
   admin: { y: 17, scale: 0.975, duration: 475, baseDelay: 0, stepDelay: 38, cap: 13, curve: 'js' },
   gate: { y: 24, duration: 610, baseDelay: 175, stepDelay: 44, cap: 0, curve: 'js' },
-  gateBoot: { y: 24, duration: 610, baseDelay: 1210, stepDelay: 44, cap: 0, curve: 'js' },
+  gateBoot: { y: 24, duration: 610, baseDelay: 1680, stepDelay: 44, cap: 0, curve: 'js' },
   sheet: { y: 18, duration: 450, baseDelay: 75, stepDelay: 36, cap: 12, curve: 'js' },
   copilotRow: { y: 12, duration: 360, baseDelay: 0, stepDelay: 38, cap: 11, curve: 'js' },
   copilotReply: { y: 13, duration: 415, baseDelay: 0, stepDelay: 120, cap: 0, curve: 'js' },
@@ -164,14 +177,16 @@ export const StaggerItem: React.FC<{
   children: React.ReactNode;
 }> = ({ family, index, triggerKey = 0, disabled = false, style, children }) => {
   const { reduceMotion } = useTheme();
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
   const preset = STAGGER_PRESETS[family];
   const delay = computeStaggerDelay(family, index);
-  const skip = disabled || reduceMotion || delay === null;
+  const skip = disabled || reduceMotion || tourActive || useTourStore.getState().active || delay === null;
 
   const progress = useSharedValue(skip ? 1 : 0);
 
   useEffect(() => {
-    if (skip) {
+    if (skip || useTourStore.getState().active) {
       progress.value = 1;
       return;
     }
@@ -179,7 +194,7 @@ export const StaggerItem: React.FC<{
     const easing = preset.curve === 'css' ? EASE_CSS : EASE_JS;
     const anim = withTiming(1, { duration: preset.duration, easing });
     progress.value = delay > 0 ? withDelay(delay, anim) : anim;
-  }, [skip, delay, preset.duration, preset.curve, triggerKey, progress]);
+  }, [skip, delay, preset.duration, preset.curve, triggerKey, focusEpoch, progress]);
 
   const animStyle = useAnimatedStyle(() => {
     const p = progress.value;
@@ -221,18 +236,22 @@ export const SealView: React.FC<{
   children,
 }) => {
   const { reduceMotion } = useTheme();
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
+  const skip = reduceMotion || tourActive || useTourStore.getState().active;
+
   const isAd = variant === 'adPop';
   const startScale = isAd ? 0.5 : 0.2;
   const peakScale = isAd ? 1.08 : 1.09;
   const startRot = isAd ? -22 : -48;
   const peakFrac = isAd ? 0.7 : 0.65;
 
-  const scale = useSharedValue(reduceMotion ? 1 : startScale);
-  const rot = useSharedValue(reduceMotion ? 0 : startRot);
-  const opacity = useSharedValue(reduceMotion ? 1 : 0);
+  const scale = useSharedValue(skip ? 1 : startScale);
+  const rot = useSharedValue(skip ? 0 : startRot);
+  const opacity = useSharedValue(skip ? 1 : 0);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (skip || useTourStore.getState().active) {
       scale.value = 1;
       rot.value = 0;
       opacity.value = 1;
@@ -256,7 +275,7 @@ export const SealView: React.FC<{
     rot.value = delay > 0 ? withDelay(delay, rotAnim) : rotAnim;
     opacity.value = delay > 0 ? withDelay(delay, opAnim) : opAnim;
   }, [
-    reduceMotion,
+    skip,
     duration,
     delay,
     peakFrac,
@@ -264,6 +283,7 @@ export const SealView: React.FC<{
     peakScale,
     startRot,
     triggerKey,
+    focusEpoch,
     scale,
     rot,
     opacity,
@@ -298,10 +318,13 @@ export const RiseView: React.FC<{
   children,
 }) => {
   const { reduceMotion } = useTheme();
-  const progress = useSharedValue(reduceMotion ? 1 : 0);
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
+  const skip = reduceMotion || tourActive || useTourStore.getState().active;
+  const progress = useSharedValue(skip ? 1 : 0);
 
   useEffect(() => {
-    if (reduceMotion) {
+    if (skip || useTourStore.getState().active) {
       progress.value = 1;
       return;
     }
@@ -311,7 +334,7 @@ export const RiseView: React.FC<{
       easing: curve === 'css' ? EASE_CSS : EASE_JS,
     });
     progress.value = delay > 0 ? withDelay(delay, anim) : anim;
-  }, [reduceMotion, duration, delay, curve, triggerKey, progress]);
+  }, [skip, duration, delay, curve, triggerKey, focusEpoch, progress]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -319,6 +342,94 @@ export const RiseView: React.FC<{
   }));
 
   return <Animated.View style={[animStyle, style]}>{children}</Animated.View>;
+};
+
+/**
+ * Shared V11 `arrive()` hero choreography for Student, Teacher, and Admin Home cards:
+ * - Login arrival (`intent === 'login'`): `perspective: 850, rotateX: 24deg -> 0deg, translateY: 70 -> 0, opacity: 0 -> 1`
+ *   over `800ms EASE_JS` after `120ms` delay.
+ * - Normal focus / tab revisit: `translateY: 15 -> 0, opacity: 0 -> 1` over `450ms EASE_CSS` after `45ms` delay.
+ */
+export interface HeroTiltViewProps {
+  triggerKey?: string | number;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}
+
+export const HeroTiltView: React.FC<HeroTiltViewProps> = ({
+  triggerKey = 0,
+  disabled = false,
+  style,
+  children,
+}) => {
+  const { reduceMotion } = useTheme();
+  const isFocused = useSafeIsFocused();
+  const focusEpoch = useScreenFocusEpoch();
+  const tourActive = useTourStore((s) => s.active);
+  const intent = useMotionNavStore((s) => s.intent);
+  const intentNonce = useMotionNavStore((s) => s.intentNonce);
+
+  const skip = disabled || reduceMotion || tourActive || useTourStore.getState().active;
+  const heroProg = useSharedValue(skip ? 1 : 0);
+  const heroIsLogin = useSharedValue(0);
+  const lastLoginNonceRef = useRef<number>(-1);
+
+  useEffect(() => {
+    if (!isFocused) return;
+    if (skip || useTourStore.getState().active) {
+      heroIsLogin.value = 0;
+      heroProg.value = 1;
+      return;
+    }
+
+    const playLoginTilt = intent === 'login' && lastLoginNonceRef.current !== intentNonce;
+    if (playLoginTilt) {
+      lastLoginNonceRef.current = intentNonce;
+      heroIsLogin.value = 1;
+      heroProg.value = 0;
+      heroProg.value = withDelay(
+        V11_DURATIONS.loginHeroDelay,
+        withTiming(1, { duration: V11_DURATIONS.loginHero, easing: EASE_JS })
+      );
+    } else {
+      heroIsLogin.value = 0;
+      heroProg.value = 0;
+      heroProg.value = withDelay(
+        45,
+        withTiming(1, { duration: 450, easing: EASE_CSS })
+      );
+    }
+  }, [
+    isFocused,
+    skip,
+    intent,
+    intentNonce,
+    focusEpoch,
+    triggerKey,
+    heroProg,
+    heroIsLogin,
+  ]);
+
+  const heroEnterStyle = useAnimatedStyle(() => {
+    const p = heroProg.value;
+    if (heroIsLogin.value === 1) {
+      return {
+        opacity: p,
+        transform: [
+          { perspective: 850 },
+          { rotateX: `${(1 - p) * 24}deg` },
+          { translateY: (1 - p) * 70 },
+        ],
+      };
+    }
+    return {
+      opacity: p,
+      transform: [{ translateY: (1 - p) * 15 }],
+    };
+  });
+
+  return <Animated.View style={[heroEnterStyle, style]}>{children}</Animated.View>;
 };
 
 /**

@@ -31,59 +31,53 @@ const queryClient = new QueryClient({
 });
 
 function AppShell() {
-  const { isDark, colors } = useTheme();
+  const { isDark, colors, themeHydrated } = useTheme();
   const hydrate = useAuthStore((s) => s.hydrate);
   const hydrated = useAuthStore((s) => s.hydrated);
   const user = useAuthStore((s) => s.user);
-  const school = useAuthStore((s) => s.school);
-  const hasSeenIntro = useAuthStore((s) => s.hasSeenIntro);
   const hydrateCopilot = useCopilotStore((s) => s.hydrateForAccount);
   const hydrateTour = useTourStore((s) => s.hydrateForAccount);
   const setNavIntent = useMotionNavStore((s) => s.setIntent);
   const markBootComplete = useMotionNavStore((s) => s.markBootComplete);
   const [fontsLoaded, setFontsLoaded] = useState(false);
+  const [bootPrepared, setBootPrepared] = useState(false);
   const [launchMode, setLaunchMode] = useState<'none' | 'gate' | 'home'>('none');
   const bootLaunchedRef = useRef(false);
+  const splashHiddenRef = useRef(false);
 
   useEffect(() => {
     let active = true;
     async function init() {
-      try {
-        await Font.loadAsync({
-          'PlusJakartaSans-Regular': require('../assets/fonts/PlusJakartaSans-Regular.ttf'),
-          'PlusJakartaSans-Medium': require('../assets/fonts/PlusJakartaSans-Medium.ttf'),
-          'PlusJakartaSans-SemiBold': require('../assets/fonts/PlusJakartaSans-SemiBold.ttf'),
-          'PlusJakartaSans-Bold': require('../assets/fonts/PlusJakartaSans-Bold.ttf'),
-          'PlusJakartaSans-ExtraBold': require('../assets/fonts/PlusJakartaSans-ExtraBold.ttf'),
-          'GeistMono-Regular': require('../assets/fonts/GeistMono-Regular.ttf'),
-          'GeistMono-Medium': require('../assets/fonts/GeistMono-Medium.ttf'),
-          'GeistMono-SemiBold': require('../assets/fonts/GeistMono-SemiBold.ttf'),
-          'GeistMono-Bold': require('../assets/fonts/GeistMono-Bold.ttf'),
+      const fontTask = Font.loadAsync({
+        'PlusJakartaSans-Regular': require('../assets/fonts/PlusJakartaSans-Regular.ttf'),
+        'PlusJakartaSans-Medium': require('../assets/fonts/PlusJakartaSans-Medium.ttf'),
+        'PlusJakartaSans-SemiBold': require('../assets/fonts/PlusJakartaSans-SemiBold.ttf'),
+        'PlusJakartaSans-Bold': require('../assets/fonts/PlusJakartaSans-Bold.ttf'),
+        'PlusJakartaSans-ExtraBold': require('../assets/fonts/PlusJakartaSans-ExtraBold.ttf'),
+        'GeistMono-Regular': require('../assets/fonts/GeistMono-Regular.ttf'),
+        'GeistMono-Medium': require('../assets/fonts/GeistMono-Medium.ttf'),
+        'GeistMono-SemiBold': require('../assets/fonts/GeistMono-SemiBold.ttf'),
+        'GeistMono-Bold': require('../assets/fonts/GeistMono-Bold.ttf'),
+      })
+        .catch(() => {
+          // Fallback cleanly if font loader unavailable in Jest/headless env
+        })
+        .finally(() => {
+          if (active) setFontsLoaded(true);
         });
-      } catch {
-        // Fallback cleanly if font loader unavailable in Jest/headless env
-      } finally {
-        if (active) setFontsLoaded(true);
-      }
-      await hydrate();
-    }
-    init();
-    return () => {
-      active = false;
-    };
-  }, [hydrate]);
 
-  useEffect(() => {
-    if (fontsLoaded && hydrated) {
-      SplashScreen.hideAsync().catch(() => {});
+      await Promise.all([fontTask, hydrate()]);
+      if (!active) return;
+
       if (!bootLaunchedRef.current) {
         bootLaunchedRef.current = true;
         // Intro screen runs its own seamless #ct-mark -> Globe particle opening;
         // returning visits (school/login/home) play the #ct-mark replay fly-in overlay.
-        if (user) {
+        const authState = useAuthStore.getState();
+        if (authState.user) {
           setNavIntent('boot');
           setLaunchMode('home');
-        } else if (school?.school_code || hasSeenIntro) {
+        } else if (authState.school?.school_code || authState.hasSeenIntro) {
           setNavIntent('boot');
           setLaunchMode('gate');
         } else {
@@ -92,8 +86,30 @@ function AppShell() {
           setLaunchMode('none');
         }
       }
+      setBootPrepared(true);
     }
-  }, [fontsLoaded, hydrated, user, school, hasSeenIntro, setNavIntent, markBootComplete]);
+    init();
+    return () => {
+      active = false;
+    };
+  }, [hydrate, setNavIntent, markBootComplete]);
+
+  const appReady = fontsLoaded && hydrated && themeHydrated && bootPrepared;
+
+  useEffect(() => {
+    if (!appReady || splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        SplashScreen.hideAsync().catch(() => {});
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [appReady]);
 
   useEffect(() => {
     if (user) {
@@ -104,8 +120,15 @@ function AppShell() {
     }
   }, [user, hydrateTour, hydrateCopilot]);
 
-  if (!fontsLoaded || !hydrated) {
-    return <View style={{ flex: 1, backgroundColor: colors.paper }} />;
+  if (!appReady) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: themeHydrated ? colors.paper : '#121212',
+        }}
+      />
+    );
   }
 
   return (

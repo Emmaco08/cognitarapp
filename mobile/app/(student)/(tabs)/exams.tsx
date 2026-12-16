@@ -8,6 +8,7 @@ import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
 import {
   Cell,
+  GlassPapersSkeleton,
   Icon,
   LinkButton,
   PageHead,
@@ -27,7 +28,7 @@ export default function StudentExamsScreen() {
   const school = useAuthStore((s) => s.school);
   const [tab, setTab] = useState(0);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -110,7 +111,7 @@ export default function StudentExamsScreen() {
   return (
     <ScreenFrame
       hasBottomNav
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       header={<PageHead title="My exams" description={termLabel} />}
     >
@@ -122,7 +123,9 @@ export default function StudentExamsScreen() {
         />
       </TourTarget>
 
-      {tab === 0 && available.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassPapersSkeleton />
+      ) : tab === 0 && available.length === 0 ? (
         active.length > 0 ? (
           <View style={styles.emptyBox}>
             <Icon name="clock" size={35} color={colors.muted} />

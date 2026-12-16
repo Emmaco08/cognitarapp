@@ -13,6 +13,7 @@ import {
   BottomSheet,
   Cell,
   CircleButton,
+  GlassPeopleSkeleton,
   Icon,
   Note,
   PageHead,
@@ -26,8 +27,6 @@ import {
 import { SignatureWeave } from '../../../src/components/art/SignatureWeave';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { StaggerItem } from '../../../src/motion/v11Motion';
-
-const TRACKS = ['All', 'General', 'Science', 'Arts', 'Commercial'];
 
 export default function TeacherClassesScreen() {
   const router = useRouter();
@@ -51,21 +50,34 @@ export default function TeacherClassesScreen() {
     queryFn: () => fetchExams(),
   });
 
+  // Real classes only (NO hardcoded fake classes)
   const classes = useMemo(() => {
-    const list = studentsQ.data?.classes?.length
-      ? studentsQ.data.classes
-      : user?.assigned_classes?.length
-      ? user.assigned_classes
-      : ['SS 3', 'SS 2', 'SS 1', 'JSS 3'];
-    return list;
-  }, [studentsQ.data, user]);
+    const set = new Set<string>();
+    (studentsQ.data?.classes ?? []).forEach((c) => c && set.add(c));
+    (examsQ.data?.classes ?? []).forEach((c) => c && set.add(c));
+    (user?.assigned_classes ?? []).forEach((c) => c && set.add(c));
+    (school?.classes ?? []).forEach((c) => c && set.add(c));
+    (studentsQ.data?.students ?? []).forEach((s) => s.class_name && set.add(s.class_name));
+    return Array.from(set);
+  }, [studentsQ.data, examsQ.data?.classes, user?.assigned_classes, school?.classes]);
 
-  const activeClass = selectedClass || classes[0] || 'SS 3';
+  const activeClass = (selectedClass && classes.includes(selectedClass) ? selectedClass : classes[0]) || '';
 
   const classRoster = useMemo(() => {
     const all = studentsQ.data?.students ?? [];
+    if (!activeClass) return all;
     return all.filter((s) => !s.class_name || s.class_name === activeClass);
   }, [studentsQ.data, activeClass]);
+
+  const trackOptions = useMemo(() => {
+    const set = new Set<string>(['All', 'General']);
+    const map = examsQ.data?.specialisations_by_class ?? school?.specialisations_by_class ?? {};
+    if (activeClass && Array.isArray(map[activeClass])) {
+      map[activeClass].forEach((t) => t && set.add(String(t)));
+    }
+    classRoster.forEach((s) => s.specialisation && set.add(s.specialisation));
+    return Array.from(set);
+  }, [activeClass, classRoster, examsQ.data?.specialisations_by_class, school?.specialisations_by_class]);
 
   const students = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -79,15 +91,16 @@ export default function TeacherClassesScreen() {
     });
   }, [classRoster, trackFilter, search]);
 
-  const papersInClass = (examsQ.data?.exams ?? []).filter((e) => e.target_class === activeClass);
+  const papersInClass = (examsQ.data?.exams ?? []).filter((e) => !activeClass || e.target_class === activeClass);
   const allowAdd =
     canTeacherRegisterStudent(user, school) && studentsQ.data?.registration_mode !== 'disabled';
+  const initialLoading = studentsQ.isLoading && !studentsQ.data;
 
   return (
     <ScreenFrame
       hasBottomNav
       tabEntryNonce={tabEntryNonce}
-      refreshing={studentsQ.isFetching}
+      refreshing={studentsQ.isFetching && !initialLoading}
       onRefresh={() => {
         studentsQ.refetch();
         examsQ.refetch();
@@ -112,120 +125,138 @@ export default function TeacherClassesScreen() {
         />
       }
     >
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.pills}
-      >
-        {classes.map((cls) => {
-          const active = cls === activeClass;
-          return (
-            <Pressable
-              key={cls}
-              onPress={() => {
-                if (cls !== activeClass) {
-                  setSelectedClass(cls);
-                  setTrackFilter('All');
-                  setTabEntryNonce((n) => n + 1);
-                }
-              }}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              style={[
-                styles.pill,
-                { backgroundColor: active ? colors.ink : colors.wash },
-              ]}
-            >
-              <Text style={[styles.pillText, { color: active ? colors.paper : colors.ink }]}>
-                {cls}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      <StaggerItem family="teacher" index={0} triggerKey={activeClass}>
-        <TourTarget id="teacher.classes.header">
-          <View style={styles.courseHeader}>
-            <View style={styles.courseMotif} pointerEvents="none">
-              <SignatureWeave
-                seedKey={activeClass}
-                size={148}
-                strokeColor="#ffffff"
-                paused={!isFocused}
-              />
-            </View>
-            <View style={styles.courseBody}>
-              <Text style={styles.courseMicro}>
-                {user?.form_class === activeClass || activeClass === 'SS 3'
-                  ? 'FORM CLASS'
-                  : 'TEACHING CLASS'}
-              </Text>
-              <Text style={styles.courseTitle}>{activeClass}</Text>
-              <Text style={styles.courseMeta}>
-                {`${classRoster.length} student${classRoster.length === 1 ? '' : 's'} · ${papersInClass.length} paper${papersInClass.length === 1 ? '' : 's'}`}
-              </Text>
-            </View>
-          </View>
-        </TourTarget>
-      </StaggerItem>
-
-      <View style={styles.duo}>
-        <SecondaryButton
-          title="Analytics"
-          icon="chart"
-          onPress={() => {
-            setNextNavIntent('push');
-            router.push('/(teacher)/analytics' as any);
-          }}
-          style={styles.duoBtn}
+      {initialLoading ? (
+        <GlassPeopleSkeleton />
+      ) : classes.length === 0 ? (
+        <Note
+          title="No classes assigned"
+          text="Ask your school administrator to assign your teaching classes in People."
         />
-        <SecondaryButton
-          title="Progression"
-          icon="trend"
-          onPress={() => {
-            setNextNavIntent('push');
-            router.push('/(teacher)/progression' as any);
-          }}
-          style={styles.duoBtn}
-        />
-      </View>
-
-      <Subtitle
-        title="Students"
-        actionLabel={`${trackFilter} ⌄`}
-        onAction={() => setTrackSheetOpen(true)}
-        style={styles.sectionHead}
-      />
-      <TextField
-        icon="search"
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Find a student"
-        containerStyle={{ marginTop: 4, marginBottom: 8 }}
-      />
-
-      {students.length === 0 ? (
-        <Note text="No matching students in this class." />
       ) : (
-        students.map((st, idx) => (
-          <StaggerItem key={st.id} family="scroll" index={idx} triggerKey={`${activeClass}:${trackFilter}`}>
-            <Cell
-              left={<Avatar name={st.full_name} size={42} invertedOnDark />}
-              title={st.full_name}
-              subtitle={st.specialisation || 'General'}
-              right={st.status === 'pending' ? <Tag label="Pending" /> : undefined}
-              borderTop={idx > 0}
+        <>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.pills}
+          >
+            {classes.map((cls) => {
+              const active = cls === activeClass;
+              return (
+                <Pressable
+                  key={cls}
+                  onPress={() => {
+                    if (cls !== activeClass) {
+                      setSelectedClass(cls);
+                      setTrackFilter('All');
+                      setTabEntryNonce((n) => n + 1);
+                    }
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[
+                    styles.pill,
+                    { backgroundColor: active ? colors.ink : colors.wash },
+                  ]}
+                >
+                  <Text style={[styles.pillText, { color: active ? colors.paper : colors.ink }]}>
+                    {cls}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <StaggerItem family="teacher" index={0} triggerKey={activeClass}>
+            <TourTarget id="teacher.classes.header">
+              <View style={styles.courseHeader}>
+                <View style={styles.courseMotif} pointerEvents="none">
+                  <SignatureWeave
+                    seedKey={activeClass}
+                    size={148}
+                    strokeColor="#ffffff"
+                    paused={!isFocused}
+                  />
+                </View>
+                <View style={styles.courseBody}>
+                  <Text style={styles.courseMicro}>
+                    {user?.form_class && user.form_class === activeClass
+                      ? 'FORM CLASS'
+                      : 'TEACHING CLASS'}
+                  </Text>
+                  <Text style={styles.courseTitle}>{activeClass}</Text>
+                  <Text style={styles.courseMeta}>
+                    {`${classRoster.length} student${classRoster.length === 1 ? '' : 's'} · ${papersInClass.length} paper${papersInClass.length === 1 ? '' : 's'}`}
+                  </Text>
+                </View>
+              </View>
+            </TourTarget>
+          </StaggerItem>
+
+          <View style={styles.duo}>
+            <SecondaryButton
+              title="Analytics"
+              icon="chart"
               onPress={() => {
                 setNextNavIntent('push');
-                router.push({
-                  pathname: '/(teacher)/person',
-                  params: { studentId: String(st.id), name: st.full_name, className: st.class_name || activeClass },
-                } as any);
+                router.push('/(teacher)/analytics' as any);
               }}
+              style={styles.duoBtn}
             />
-          </StaggerItem>
-        ))
+            <SecondaryButton
+              title="Progression"
+              icon="trend"
+              onPress={() => {
+                setNextNavIntent('push');
+                router.push('/(teacher)/progression' as any);
+              }}
+              style={styles.duoBtn}
+            />
+          </View>
+
+          <Subtitle
+            title="Students"
+            actionLabel={`${trackFilter} ⌄`}
+            onAction={() => setTrackSheetOpen(true)}
+            style={styles.sectionHead}
+          />
+          <TextField
+            icon="search"
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Find a student"
+            containerStyle={{ marginTop: 4, marginBottom: 8 }}
+          />
+
+          {students.length === 0 ? (
+            <Note text="No matching students in this class." />
+          ) : (
+            students.map((st, idx) => (
+              <StaggerItem key={st.id} family="scroll" index={Math.min(idx, 10)} triggerKey={`${activeClass}:${trackFilter}`}>
+                <Cell
+                  left={<Avatar name={st.full_name} size={42} invertedOnDark />}
+                  title={st.full_name}
+                  subtitle={[st.specialisation || 'General', st.email || `@${st.username}`].filter(Boolean).join(' · ')}
+                  right={st.status === 'pending' ? <Tag label="Pending" /> : undefined}
+                  borderTop={idx > 0}
+                  onPress={() => {
+                    setNextNavIntent('push');
+                    router.push({
+                      pathname: '/(teacher)/person',
+                      params: {
+                        studentId: String(st.id),
+                        name: st.full_name,
+                        username: st.username || '',
+                        className: st.class_name || activeClass,
+                        specialisation: st.specialisation || 'General',
+                        email: st.email || '',
+                      },
+                    } as any);
+                  }}
+                />
+              </StaggerItem>
+            ))
+          )}
+        </>
       )}
 
       {/* Academic Track Filter Sheet */}
@@ -234,7 +265,7 @@ export default function TeacherClassesScreen() {
         title="Academic track"
         onClose={() => setTrackSheetOpen(false)}
       >
-        {TRACKS.map((tr, idx) => (
+        {trackOptions.map((tr, idx) => (
           <Cell
             key={tr}
             icon="grad"

@@ -1,0 +1,1850 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import Svg, { Circle, SvgXml } from 'react-native-svg';
+import {
+  CopilotActorProfile,
+  CopilotFollowupItem,
+  CopilotInputCard,
+  CopilotMemoryEvent,
+  CopilotPlanCard,
+  CopilotPrintableCard,
+  CopilotProposal,
+  CopilotQuestionPatch,
+  CopilotQuestionPatchOp,
+  CopilotVisualBlock,
+} from '../../api/types';
+import { useTheme } from '../../theme/ThemeContext';
+import { fonts } from '../../theme/tokens';
+import { Icon, PrimaryButton, ProgressBar, SecondaryButton, Tag } from '../ui';
+import { CopilotParticles } from '../art/CopilotParticles';
+import { InlineMathText } from '../exam/InlineMathText';
+import { RiseView } from '../../motion/v11Motion';
+
+function escapeHtml(s: string): string {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildPrintableHtml(card: CopilotPrintableCard, includeAnswers: boolean): string {
+  if (card.html && card.html.trim()) return card.html;
+  const title = escapeHtml(card.title || card.exam_name || 'CogniTara Report');
+  const school = escapeHtml(card.school_name || 'CogniTara School');
+  const subtitle = escapeHtml(
+    [card.subtitle, card.class_name, card.subject, card.academic_session, card.current_term]
+      .filter(Boolean)
+      .join(' · ')
+  );
+
+  let bodyHtml = '';
+  if (Array.isArray(card.kpis) && card.kpis.length) {
+    bodyHtml += `<div class="kpis">${card.kpis
+      .map(
+        (k) =>
+          `<div class="kpi"><div class="kpi-l">${escapeHtml(String(k.label))}</div><div class="kpi-v">${escapeHtml(String(k.value))}</div></div>`
+      )
+      .join('')}</div>`;
+  }
+  if (Array.isArray(card.columns) && card.columns.length && Array.isArray(card.rows)) {
+    bodyHtml += `<table><thead><tr>${card.columns.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>`;
+    for (const r of card.rows) {
+      const cells = Array.isArray(r) ? r : Array.isArray(r?.cells) ? r.cells : [];
+      bodyHtml += `<tr>${cells.map((c) => `<td>${escapeHtml(String(c ?? ''))}</td>`).join('')}</tr>`;
+    }
+    bodyHtml += `</tbody></table>`;
+  }
+  if (Array.isArray(card.sections) && card.sections.length) {
+    for (const sec of card.sections) {
+      bodyHtml += `<h3>${escapeHtml(sec.section_name || sec.name || 'Section')}</h3>`;
+      if (Array.isArray(sec.questions)) {
+        bodyHtml += `<ol>${sec.questions
+          .map((q) => {
+            const opts = [
+              q.option1 ? `A. ${escapeHtml(q.option1)}` : '',
+              q.option2 ? `B. ${escapeHtml(q.option2)}` : '',
+              q.option3 ? `C. ${escapeHtml(q.option3)}` : '',
+              q.option4 ? `D. ${escapeHtml(q.option4)}` : '',
+            ]
+              .filter(Boolean)
+              .join(' &nbsp;&nbsp; ');
+            const ans = includeAnswers
+              ? `<div class="ans">Answer: ${escapeHtml(q.answer_letter || q.answer_text || '')}${
+                  q.explanation ? ` (${escapeHtml(q.explanation)})` : ''
+                }</div>`
+              : '';
+            return `<li><div>${escapeHtml(q.question)}</div><div class="opts">${opts}</div>${ans}</li>`;
+          })
+          .join('')}</ol>`;
+      } else if (Array.isArray(sec.items)) {
+        bodyHtml += `<ul>${sec.items.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>`;
+      }
+    }
+  }
+  if (Array.isArray(card.notes) && card.notes.length) {
+    bodyHtml += `<div class="notes">${card.notes.map((n) => `<p>${escapeHtml(n)}</p>`).join('')}</div>`;
+  }
+
+  return `<!doctype html><html><head><meta charset="utf-8"/><style>
+    body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;color:#111;padding:28px;line-height:1.5;}
+    .head{border-bottom:2px solid #111;padding-bottom:12px;margin-bottom:18px;}
+    .school{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#555;}
+    h1{margin:4px 0 4px;font-size:22px;}
+    .sub{font-size:13px;color:#555;}
+    .kpis{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0;}
+    .kpi{border:1px solid #ddd;border-radius:10px;padding:10px 14px;min-width:110px;}
+    .kpi-l{font-size:11px;color:#666;}
+    .kpi-v{font-size:18px;font-weight:700;margin-top:2px;}
+    table{width:100%;border-collapse:collapse;margin:14px 0;font-size:12px;}
+    th,td{border:1px solid #ddd;padding:7px 9px;text-align:left;}
+    th{background:#f5f5f5;font-weight:700;}
+    li{margin-bottom:10px;}
+    .opts{font-size:12.5px;color:#333;margin-top:4px;}
+    .ans{font-size:12px;font-weight:700;margin-top:4px;}
+    .foot{margin-top:22px;font-size:11px;color:#777;border-top:1px solid #eee;padding-top:10px;}
+  </style></head><body>
+    <div class="head"><div class="school">${school}</div><h1>${title}</h1><div class="sub">${subtitle}</div></div>
+    ${bodyHtml}
+    ${card.footer_note ? `<div class="foot">${escapeHtml(card.footer_note)}</div>` : ''}
+  </body></html>`;
+}
+
+/* ============================================================================
+ * 1. QuickFormCard (.quickForm / .closedForm - V11 v9.css lines 47-75)
+ * ==========================================================================*/
+export const QuickFormCard: React.FC<{
+  card: CopilotInputCard;
+  busy?: boolean;
+  onSubmit: (values: Record<string, unknown>) => Promise<void>;
+  onCancel: () => void;
+  onUndo?: () => Promise<void>;
+}> = ({ card, busy, onSubmit, onCancel, onUndo }) => {
+  const { colors } = useTheme();
+  const [values, setValues] = useState<Record<string, string | string[] | boolean>>(() => {
+    const init: Record<string, string | string[] | boolean> = {};
+    for (const f of card.fields) {
+      const seed = f.value !== undefined && f.value !== null ? f.value : f.default;
+      const isMulti =
+        f.type === 'multiselect' || f.type === 'multi_select' || f.type === 'checkbox_group';
+      if (isMulti) {
+        if (Array.isArray(seed)) {
+          init[f.name] = seed.map((item) => String(item).trim()).filter(Boolean);
+        } else if (typeof seed === 'string' && seed.trim()) {
+          init[f.name] = seed
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean);
+        } else {
+          init[f.name] = [];
+        }
+      } else if (f.type === 'boolean') {
+        init[f.name] = Boolean(seed);
+      } else {
+        init[f.name] = seed != null ? String(seed) : '';
+      }
+    }
+    return init;
+  });
+  const [error, setError] = useState('');
+  const [selectField, setSelectField] = useState<string | null>(null);
+
+  if (card.state === 'applied' || card.state === 'undone' || card.state === 'cancelled') {
+    return (
+      <View style={[styles.closedCard, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+        <Icon
+          name={card.state === 'applied' ? 'check' : card.state === 'undone' ? 'undo' : 'x'}
+          size={15}
+          color={colors.ink}
+        />
+        <Text style={[styles.closedText, { color: colors.ink, flex: 1 }]}>
+          {card.result_message ||
+            (card.state === 'applied'
+              ? `${card.title} completed`
+              : card.state === 'undone'
+              ? `${card.title} undone`
+              : `${card.title} dismissed`)}
+        </Text>
+        {card.state === 'applied' && card.undo_payload && onUndo ? (
+          <Pressable
+            onPress={onUndo}
+            disabled={busy}
+            style={[styles.undoPill, { borderColor: colors.rule, backgroundColor: colors.paper }]}
+          >
+            <Icon name="undo" size={13} color={colors.ink} />
+            <Text style={[styles.undoText, { color: colors.ink }]}>Undo</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
+
+  const handlePressSubmit = async () => {
+    setError('');
+    for (const f of card.fields) {
+      const isMulti =
+        f.type === 'multiselect' || f.type === 'multi_select' || f.type === 'checkbox_group';
+      if (isMulti) {
+        const list = Array.isArray(values[f.name]) ? (values[f.name] as string[]) : [];
+        if (f.required && list.length === 0) {
+          setError(`Select at least one option for ${f.label.toLowerCase()}.`);
+          return;
+        }
+      } else if (f.type === 'boolean') {
+        continue;
+      } else if (f.required && !String(values[f.name] ?? '').trim()) {
+        setError(`Enter ${f.label.toLowerCase()}.`);
+        return;
+      }
+    }
+    const payload: Record<string, unknown> = { ...(card.preset_params ?? {}) };
+    for (const f of card.fields) {
+      const isMulti =
+        f.type === 'multiselect' || f.type === 'multi_select' || f.type === 'checkbox_group';
+      if (isMulti) {
+        const list = Array.isArray(values[f.name]) ? (values[f.name] as string[]) : [];
+        if (list.length > 0 || f.required) {
+          payload[f.name] = list;
+        }
+      } else if (f.type === 'boolean') {
+        payload[f.name] = Boolean(values[f.name]);
+      } else {
+        const raw = String(values[f.name] ?? '').trim();
+        if (f.type === 'number') {
+          const num = Number(raw);
+          if (raw && Number.isFinite(num)) payload[f.name] = num;
+        } else if (raw || f.required) {
+          payload[f.name] = raw;
+        }
+      }
+    }
+    await onSubmit(payload);
+  };
+
+  const activeSelectDef = card.fields.find((f) => f.name === selectField);
+
+  return (
+    <View style={[styles.cardShell, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+      <View style={styles.cardTopRow}>
+        <View style={styles.badgeRow}>
+          <Icon name="edit" size={15} color={colors.muted} />
+          <Text style={[styles.cardKind, { color: colors.muted }]}>Quick form</Text>
+        </View>
+        <Pressable onPress={onCancel} hitSlop={8} accessibilityLabel="Dismiss form">
+          <Icon name="x" size={16} color={colors.muted} />
+        </Pressable>
+      </View>
+      <Text style={[styles.formTitle, { color: colors.ink }]}>{card.title}</Text>
+      {card.subtitle ? (
+        <Text style={[styles.cardSub, { color: colors.muted }]}>{card.subtitle}</Text>
+      ) : null}
+
+      <View style={styles.fieldsWrap}>
+        {card.fields.map((f) => {
+          const isMulti =
+            f.type === 'multiselect' || f.type === 'multi_select' || f.type === 'checkbox_group';
+          if (isMulti && Array.isArray(f.options) && f.options.length > 0) {
+            const opts = f.options.map((o) =>
+              typeof o === 'string'
+                ? { value: o, label: o }
+                : { value: String(o.value), label: String(o.label) }
+            );
+            const selectedList = Array.isArray(values[f.name]) ? (values[f.name] as string[]) : [];
+            return (
+              <View key={f.name} style={styles.fieldGroup}>
+                <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                  {f.label}
+                  {f.required ? ' *' : ''}
+                  {selectedList.length > 0 ? ` (${selectedList.length})` : ''}
+                </Text>
+                <View style={styles.chipPickRow}>
+                  {opts.map((opt) => {
+                    const active = selectedList.includes(opt.value);
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: active }}
+                        onPress={() =>
+                          setValues((prev) => {
+                            const cur = Array.isArray(prev[f.name]) ? (prev[f.name] as string[]) : [];
+                            const next = cur.includes(opt.value)
+                              ? cur.filter((x) => x !== opt.value)
+                              : [...cur, opt.value];
+                            return { ...prev, [f.name]: next };
+                          })
+                        }
+                        style={[
+                          styles.chipPick,
+                          {
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            backgroundColor: active ? colors.ink : colors.wash,
+                            borderColor: active ? colors.ink : colors.rule,
+                          },
+                        ]}
+                      >
+                        {active ? <Icon name="check" size={12} color={colors.paper} /> : null}
+                        <Text
+                          style={[
+                            styles.chipPickText,
+                            { color: active ? colors.paper : colors.ink },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          }
+
+          if (f.type === 'boolean') {
+            const checked = Boolean(values[f.name]);
+            return (
+              <View key={f.name} style={styles.fieldGroup}>
+                <Text style={[styles.fieldLabel, { color: colors.muted }]}>{f.label}</Text>
+                <View style={styles.chipPickRow}>
+                  {[
+                    { label: 'Yes', val: true },
+                    { label: 'No', val: false },
+                  ].map((opt) => {
+                    const active = checked === opt.val;
+                    return (
+                      <Pressable
+                        key={opt.label}
+                        onPress={() => setValues((prev) => ({ ...prev, [f.name]: opt.val }))}
+                        style={[
+                          styles.chipPick,
+                          {
+                            backgroundColor: active ? colors.ink : colors.wash,
+                            borderColor: active ? colors.ink : colors.rule,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.chipPickText,
+                            { color: active ? colors.paper : colors.ink },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          }
+
+          const curVal = String(values[f.name] ?? '');
+          if (f.type === 'select' && Array.isArray(f.options) && f.options.length > 0) {
+            const opts = f.options.map((o) =>
+              typeof o === 'string'
+                ? { value: o, label: o }
+                : { value: String(o.value), label: String(o.label) }
+            );
+            const matched = opts.find((o) => o.value === curVal);
+            return (
+              <View key={f.name} style={styles.fieldGroup}>
+                <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                  {f.label}
+                  {f.required ? ' *' : ''}
+                </Text>
+                {opts.length <= 4 ? (
+                  <View style={styles.chipPickRow}>
+                    {opts.map((opt) => {
+                      const active = curVal === opt.value;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          onPress={() => setValues((prev) => ({ ...prev, [f.name]: opt.value }))}
+                          style={[
+                            styles.chipPick,
+                            {
+                              backgroundColor: active ? colors.ink : colors.wash,
+                              borderColor: active ? colors.ink : colors.rule,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.chipPickText,
+                              { color: active ? colors.paper : colors.ink },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <Pressable
+                    onPress={() => setSelectField(f.name)}
+                    style={[
+                      styles.selectTrigger,
+                      { backgroundColor: colors.wash, borderColor: colors.rule },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.selectTriggerText,
+                        { color: matched ? colors.ink : colors.placeholder },
+                      ]}
+                    >
+                      {matched?.label || f.placeholder || `Select ${f.label.toLowerCase()}`}
+                    </Text>
+                    <Icon name="chevron-right" size={16} color={colors.muted} />
+                  </Pressable>
+                )}
+              </View>
+            );
+          }
+
+          const isTextarea = f.type === 'textarea';
+          return (
+            <View key={f.name} style={styles.fieldGroup}>
+              <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                {f.label}
+                {f.required ? ' *' : ''}
+              </Text>
+              <TextInput
+                value={curVal}
+                onChangeText={(txt) => setValues((prev) => ({ ...prev, [f.name]: txt }))}
+                placeholder={f.placeholder || f.label}
+                placeholderTextColor={colors.placeholder}
+                keyboardType={f.type === 'number' ? 'numeric' : 'default'}
+                autoCapitalize={
+                  f.name.includes('user') || f.name.includes('email') ? 'none' : 'sentences'
+                }
+                secureTextEntry={f.type === 'password' || f.name.includes('password')}
+                multiline={isTextarea}
+                numberOfLines={isTextarea ? 3 : 1}
+                style={[
+                  styles.fieldInput,
+                  isTextarea ? { minHeight: 78, textAlignVertical: 'top', paddingTop: 10 } : null,
+                  { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule },
+                ]}
+              />
+            </View>
+          );
+        })}
+      </View>
+
+      {error ? <Text style={[styles.errText, { color: colors.ink }]}>{error}</Text> : null}
+
+      <View style={styles.actionsRow}>
+        <SecondaryButton title="Cancel" compact onPress={onCancel} style={{ flex: 0.44 }} />
+        <PrimaryButton
+          title={busy ? 'Saving...' : card.submit_label || 'Confirm & save'}
+          icon="check"
+          variant="compact"
+          loading={busy}
+          onPress={handlePressSubmit}
+          style={{ flex: 1 }}
+        />
+      </View>
+
+      <Modal
+        visible={Boolean(activeSelectDef)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectField(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setSelectField(null)}>
+          <View style={[styles.pickerSheet, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+            <Text style={[styles.formTitle, { color: colors.ink, marginBottom: 10 }]}>
+              {activeSelectDef?.label}
+            </Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              {(activeSelectDef?.options ?? []).map((o) => {
+                const val = typeof o === 'string' ? o : String(o.value);
+                const lbl = typeof o === 'string' ? o : String(o.label);
+                const active = values[activeSelectDef?.name ?? ''] === val;
+                return (
+                  <Pressable
+                    key={val}
+                    onPress={() => {
+                      if (activeSelectDef) {
+                        setValues((prev) => ({ ...prev, [activeSelectDef.name]: val }));
+                      }
+                      setSelectField(null);
+                    }}
+                    style={[
+                      styles.pickerOption,
+                      { borderBottomColor: colors.rule, backgroundColor: active ? colors.wash : 'transparent' },
+                    ]}
+                  >
+                    <Text style={[styles.pickerOptText, { color: colors.ink }]}>{lbl}</Text>
+                    {active ? <Icon name="check" size={16} color={colors.ink} /> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+};
+
+/* ============================================================================
+ * 2. ProposedActionCard (Single or multi proposed write action with Undo)
+ * ==========================================================================*/
+export const ProposedActionCard: React.FC<{
+  proposal: CopilotProposal;
+  busy?: boolean;
+  onApprove: () => void;
+  onDiscard: () => void;
+  onUndo?: () => void;
+  onOpenRoute?: (href: string) => void;
+}> = ({ proposal, busy, onApprove, onDiscard, onUndo, onOpenRoute }) => {
+  const { colors } = useTheme();
+  const isApplied = proposal.state === 'applied' || proposal.executed;
+  const isClosed = proposal.state === 'undone' || proposal.state === 'cancelled';
+
+  if (isClosed) {
+    return (
+      <View style={[styles.closedCard, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+        <Icon name={proposal.state === 'undone' ? 'undo' : 'x'} size={15} color={colors.muted} />
+        <Text style={[styles.closedText, { color: colors.muted, flex: 1 }]}>
+          {proposal.result_summary ||
+            (proposal.state === 'undone' ? `${proposal.title} undone` : `${proposal.title} discarded`)}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.cardShell, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+      <View style={styles.cardTopRow}>
+        <View style={styles.badgeRow}>
+          <Icon name={proposal.destructive ? 'alert-triangle' : 'layers'} size={15} color={colors.muted} />
+          <Text style={[styles.cardKind, { color: colors.muted }]}>
+            {proposal.destructive ? 'Needs confirmation' : 'Proposed action'}
+          </Text>
+        </View>
+        <Tag
+          label={isApplied ? 'Applied' : 'For approval'}
+          inverted={isApplied}
+        />
+      </View>
+      <Text style={[styles.proposalTitle, { color: colors.ink }]}>{proposal.title}</Text>
+      {proposal.result_summary || proposal.summary ? (
+        <Text style={[styles.cardSub, { color: colors.muted }]}>
+          {proposal.result_summary || proposal.summary}
+        </Text>
+      ) : null}
+
+      {!isApplied && Array.isArray(proposal.details) && proposal.details.length > 0 ? (
+        <View style={styles.detailsList}>
+          {proposal.details.slice(0, 6).map((d, idx) => (
+            <View key={idx} style={styles.detailRow}>
+              <View style={[styles.tinyDot, { backgroundColor: colors.muted }]} />
+              <Text style={[styles.detailText, { color: colors.ink }]}>{d}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {!isApplied ? (
+        <View style={styles.actionsRow}>
+          <SecondaryButton title="Discard" compact onPress={onDiscard} style={{ flex: 0.44 }} />
+          <PrimaryButton
+            title={busy ? 'Applying...' : 'Approve & run'}
+            icon="arrow-right"
+            variant="compact"
+            loading={busy}
+            onPress={onApprove}
+            style={{ flex: 1 }}
+          />
+        </View>
+      ) : (
+        <View style={[styles.actionsRow, { marginTop: 12 }]}>
+          {proposal.href && onOpenRoute ? (
+            <SecondaryButton
+              title="Open"
+              compact
+              onPress={() => onOpenRoute(proposal.href!)}
+              style={{ flex: 1 }}
+            />
+          ) : null}
+          {proposal.undo_payload && onUndo ? (
+            <SecondaryButton
+              title={busy ? 'Undoing...' : 'Undo'}
+              compact
+              onPress={onUndo}
+              style={{ flex: 0.6 }}
+            />
+          ) : null}
+        </View>
+      )}
+    </View>
+  );
+};
+
+/* ============================================================================
+ * 3. PlanCardView (.aiPlan multi-step autonomous plan card)
+ * ==========================================================================*/
+export const PlanCardView: React.FC<{
+  plan: CopilotPlanCard;
+  busy?: boolean;
+  isFocused: boolean;
+  onExecute: () => void;
+  onDiscard: () => void;
+  onUndo?: () => void;
+}> = ({ plan, busy, isFocused, onExecute, onDiscard, onUndo }) => {
+  const { colors } = useTheme();
+  const isApplied = plan.state === 'applied';
+  const isClosed = plan.state === 'undone' || plan.state === 'cancelled';
+
+  if (isClosed) {
+    return (
+      <View style={[styles.closedCard, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+        <Icon name={plan.state === 'undone' ? 'undo' : 'x'} size={15} color={colors.muted} />
+        <Text style={[styles.closedText, { color: colors.muted, flex: 1 }]}>
+          {plan.result_message || `${plan.title} ${plan.state}`}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.cardShell, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+      <View style={styles.cardTopRow}>
+        <View style={styles.badgeRow}>
+          <Icon name="layers" size={15} color={colors.muted} />
+          <Text style={[styles.cardKind, { color: colors.muted }]}>
+            {plan.steps.length}-step plan
+          </Text>
+        </View>
+        <Tag label={isApplied ? 'Complete' : 'For approval'} inverted={isApplied} />
+      </View>
+      <Text style={[styles.proposalTitle, { color: colors.ink }]}>{plan.title}</Text>
+      {plan.result_message || plan.subtitle ? (
+        <Text style={[styles.cardSub, { color: colors.muted }]}>
+          {plan.result_message || plan.subtitle}
+        </Text>
+      ) : null}
+
+      <View style={styles.stepList}>
+        {plan.steps.map((s, idx) => (
+          <View key={idx} style={styles.stepRow}>
+            <View
+              style={[
+                styles.stepNum,
+                {
+                  borderColor: isApplied || s.status === 'done' ? colors.ink : colors.rule,
+                  backgroundColor: isApplied || s.status === 'done' ? colors.ink : 'transparent',
+                },
+              ]}
+            >
+              {isApplied || s.status === 'done' ? (
+                <Icon name="check" size={12} color={colors.paper} />
+              ) : (
+                <Text style={[styles.stepNumText, { color: colors.ink }]}>{idx + 1}</Text>
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.stepLabel, { color: colors.ink }]}>{s.label}</Text>
+              {s.summary ? (
+                <Text style={[styles.stepSub, { color: colors.muted }]}>{s.summary}</Text>
+              ) : null}
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {busy ? (
+        <>
+          <View style={styles.planWorkRow}>
+            <CopilotParticles small shape="book" width={46} height={46} paused={!isFocused} />
+            <RiseView y={6} duration={350} curve="js">
+              <Text style={[styles.planWorkLabel, { color: colors.ink }]}>Running plan steps...</Text>
+            </RiseView>
+          </View>
+          <ProgressBar percent={65} height={3} style={{ marginTop: 8 }} />
+        </>
+      ) : null}
+
+      {!isApplied ? (
+        <View style={styles.actionsRow}>
+          <SecondaryButton title="Discard" compact onPress={onDiscard} style={{ flex: 0.44 }} />
+          <PrimaryButton
+            title={busy ? 'Running...' : 'Run plan'}
+            icon="arrow-right"
+            variant="compact"
+            loading={busy}
+            onPress={onExecute}
+            style={{ flex: 1 }}
+          />
+        </View>
+      ) : plan.undo_payload && onUndo ? (
+        <View style={[styles.actionsRow, { marginTop: 12 }]}>
+          <SecondaryButton title="Undo plan" compact onPress={onUndo} style={{ flex: 1 }} />
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+/* ============================================================================
+ * 4. QuestionPatchCard (Regular + Common Entrance Question Picker + Edit)
+ * ==========================================================================*/
+export const QuestionPatchCard: React.FC<{
+  patch: CopilotQuestionPatch;
+  profile: CopilotActorProfile | null;
+  roleScope: 'teacher' | 'admin';
+  busy?: boolean;
+  onApply: (params: Record<string, unknown>, actionType: string) => Promise<void>;
+  onDiscard: () => void;
+  onUndo?: () => Promise<void>;
+}> = ({ patch, profile, roleScope, busy, onApply, onDiscard, onUndo }) => {
+  const { colors } = useTheme();
+  const isCe = patch.target_exam_kind === 'ce_exam' || roleScope === 'admin';
+  const examChoices = useMemo(
+    () => (isCe ? profile?.accessible_ce_exams ?? [] : profile?.accessible_exams ?? []),
+    [isCe, profile]
+  );
+
+  const [ops, setOps] = useState<CopilotQuestionPatchOp[]>(patch.ops);
+  const [selected, setSelected] = useState<boolean[]>(() => patch.ops.map(() => true));
+  const [targetExamId, setTargetExamId] = useState<string>(() => {
+    if (patch.target_exam_id) return String(patch.target_exam_id);
+    if (patch.default_target === '__new__') return '__new__';
+    if (examChoices.length > 0) return String(examChoices[0].id);
+    return '__new__';
+  });
+  const [newExamName, setNewExamName] = useState(
+    patch.requested_new_name || patch.exam_name || (isCe ? 'Common Entrance Paper' : 'New Draft Exam')
+  );
+  const [newExamClass, setNewExamClass] = useState(
+    patch.class_name || profile?.available_classes?.[0] || profile?.assigned_classes?.[0] || 'JSS 1'
+  );
+  const [showTargetPicker, setShowTargetPicker] = useState(false);
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+
+  if (patch.state === 'applied' || patch.state === 'undone' || patch.state === 'cancelled') {
+    return (
+      <View style={[styles.closedCard, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+        <Icon
+          name={patch.state === 'applied' ? 'check' : patch.state === 'undone' ? 'undo' : 'x'}
+          size={15}
+          color={colors.ink}
+        />
+        <Text style={[styles.closedText, { color: colors.ink, flex: 1 }]}>
+          {patch.result_message ||
+            (patch.state === 'applied'
+              ? `Added ${ops.length} questions`
+              : patch.state === 'undone'
+              ? 'Questions removed (undone)'
+              : 'Question draft discarded')}
+        </Text>
+        {patch.state === 'applied' && patch.undo_payload && onUndo ? (
+          <Pressable
+            onPress={onUndo}
+            style={[styles.undoPill, { borderColor: colors.rule, backgroundColor: colors.paper }]}
+          >
+            <Icon name="undo" size={13} color={colors.ink} />
+            <Text style={[styles.undoText, { color: colors.ink }]}>Undo</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
+
+  const selectedOps = ops.filter((_, i) => selected[i]);
+  const selectedExam = examChoices.find((e) => String(e.id) === targetExamId);
+  const targetLabel =
+    targetExamId === '__new__'
+      ? `+ Create new: ${newExamName}`
+      : selectedExam?.name || patch.exam_name || 'Select target paper';
+
+  const handleApplyPress = async () => {
+    if (!selectedOps.length) return;
+    const actionType = isCe ? 'add_ce_questions' : 'insert_questions_to_exam';
+    const params: Record<string, unknown> = {
+      target_exam_kind: isCe ? 'ce_exam' : 'exam',
+      questions: selectedOps,
+      ops: selectedOps,
+      section_name: patch.section_name || 'Section A',
+      ...(patch.passage_group ? { passage_group: patch.passage_group } : {}),
+    };
+    if (targetExamId === '__new__') {
+      params.create_new_exam = true;
+      params.new_exam_name = newExamName.trim() || 'New Draft Exam';
+      params.new_exam_class = newExamClass.trim() || 'JSS 1';
+      params.target_class = newExamClass.trim() || 'JSS 1';
+    } else {
+      const eid = Number(targetExamId);
+      params.exam_id = eid;
+      params.exam_local_id = eid;
+      if (isCe) params.ce_exam_id = eid;
+    }
+    await onApply(params, actionType);
+  };
+
+  const editingOp = editingIdx !== null ? ops[editingIdx] : null;
+
+  return (
+    <View style={[styles.cardShell, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+      <View style={styles.cardTopRow}>
+        <View style={styles.badgeRow}>
+          <Icon name="book" size={15} color={colors.muted} />
+          <Text style={[styles.cardKind, { color: colors.muted }]}>
+            {isCe ? 'Entrance questions' : 'Draft questions'}
+          </Text>
+        </View>
+        <Tag label={`${selectedOps.length}/${ops.length} selected`} />
+      </View>
+
+      {patch.summary ? (
+        <Text style={[styles.cardSub, { color: colors.muted, marginTop: 6 }]}>{patch.summary}</Text>
+      ) : null}
+
+      {/* Target exam picker */}
+      <Pressable
+        onPress={() => setShowTargetPicker(true)}
+        style={[styles.selectTrigger, { backgroundColor: colors.wash, borderColor: colors.rule, marginTop: 10 }]}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.tinyLabel, { color: colors.muted }]}>Destination paper</Text>
+          <Text numberOfLines={1} style={[styles.selectTriggerText, { color: colors.ink }]}>
+            {targetLabel}
+          </Text>
+        </View>
+        <Icon name="chevron-right" size={16} color={colors.muted} />
+      </Pressable>
+
+      {targetExamId === '__new__' ? (
+        <View style={{ gap: 8, marginTop: 8 }}>
+          <TextInput
+            value={newExamName}
+            onChangeText={setNewExamName}
+            placeholder="New paper title"
+            placeholderTextColor={colors.placeholder}
+            style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
+          />
+          <TextInput
+            value={newExamClass}
+            onChangeText={setNewExamClass}
+            placeholder="Target class"
+            placeholderTextColor={colors.placeholder}
+            style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
+          />
+        </View>
+      ) : null}
+
+      {/* Question preview list */}
+      <View style={styles.qList}>
+        {ops.slice(0, 12).map((op, idx) => {
+          const isChecked = selected[idx];
+          return (
+            <View
+              key={idx}
+              style={[
+                styles.qItem,
+                {
+                  borderColor: isChecked ? colors.ink : colors.rule,
+                  backgroundColor: isChecked ? colors.paper : colors.wash,
+                },
+              ]}
+            >
+              <View style={styles.qHead}>
+                <Pressable
+                  onPress={() =>
+                    setSelected((prev) => prev.map((v, i) => (i === idx ? !v : v)))
+                  }
+                  style={[
+                    styles.checkBox,
+                    {
+                      borderColor: colors.ink,
+                      backgroundColor: isChecked ? colors.ink : 'transparent',
+                    },
+                  ]}
+                >
+                  {isChecked ? <Icon name="check" size={12} color={colors.paper} /> : null}
+                </Pressable>
+                <Text style={[styles.qMeta, { color: colors.muted, flex: 1 }]}>
+                  Q{idx + 1} · Answer {op.answer}
+                  {op.difficulty ? ` · ${op.difficulty}` : ''}
+                </Text>
+                <Pressable onPress={() => setEditingIdx(idx)} hitSlop={8}>
+                  <Icon name="edit" size={14} color={colors.muted} />
+                </Pressable>
+              </View>
+              <InlineMathText
+                text={op.question}
+                style={[styles.qStem, { color: colors.ink }]}
+              />
+              <View style={styles.qOpts}>
+                {(['A', 'B', 'C', 'D'] as const).map((letter, oi) => {
+                  const val = [op.option1, op.option2, op.option3, op.option4][oi];
+                  if (!val) return null;
+                  const isAns = op.answer.toUpperCase() === letter;
+                  return (
+                    <View key={letter} style={styles.qOptRow}>
+                      <Text
+                        style={[
+                          styles.qOptLetter,
+                          { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.bold : fonts.monoRegular },
+                        ]}
+                      >
+                        {letter}.
+                      </Text>
+                      <View style={{ flex: 1 }}>
+                        <InlineMathText
+                          text={val}
+                          style={[
+                            styles.qOptText,
+                            { color: isAns ? colors.ink : colors.muted, fontFamily: isAns ? fonts.semibold : fonts.medium },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          );
+        })}
+        {ops.length > 12 ? (
+          <Text style={[styles.cardSub, { color: colors.muted, textAlign: 'center' }]}>
+            + {ops.length - 12} more question(s) included
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={styles.actionsRow}>
+        <SecondaryButton title="Discard" compact onPress={onDiscard} style={{ flex: 0.4 }} />
+        <PrimaryButton
+          title={busy ? 'Adding...' : `Add ${selectedOps.length} question${selectedOps.length === 1 ? '' : 's'}`}
+          icon="plus"
+          variant="compact"
+          loading={busy}
+          disabled={selectedOps.length === 0}
+          onPress={handleApplyPress}
+          style={{ flex: 1 }}
+        />
+      </View>
+
+      {/* Destination exam picker modal */}
+      <Modal
+        visible={showTargetPicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowTargetPicker(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setShowTargetPicker(false)}>
+          <View style={[styles.pickerSheet, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+            <Text style={[styles.formTitle, { color: colors.ink, marginBottom: 10 }]}>
+              Choose destination paper
+            </Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              <Pressable
+                onPress={() => {
+                  setTargetExamId('__new__');
+                  setShowTargetPicker(false);
+                }}
+                style={[styles.pickerOption, { borderBottomColor: colors.rule }]}
+              >
+                <Text style={[styles.pickerOptText, { color: colors.ink, fontFamily: fonts.bold }]}>
+                  + Create new paper
+                </Text>
+                {targetExamId === '__new__' ? <Icon name="check" size={16} color={colors.ink} /> : null}
+              </Pressable>
+              {examChoices.map((ex) => {
+                const active = String(ex.id) === targetExamId;
+                return (
+                  <Pressable
+                    key={ex.id}
+                    onPress={() => {
+                      setTargetExamId(String(ex.id));
+                      setShowTargetPicker(false);
+                    }}
+                    style={[
+                      styles.pickerOption,
+                      { borderBottomColor: colors.rule, backgroundColor: active ? colors.wash : 'transparent' },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.pickerOptText, { color: colors.ink }]}>{ex.name}</Text>
+                      <Text style={[styles.tinyLabel, { color: colors.muted }]}>
+                        {ex.class_name || ex.target_class || 'School'}
+                      </Text>
+                    </View>
+                    {active ? <Icon name="check" size={16} color={colors.ink} /> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Quick inline edit modal for a drafted question */}
+      <Modal
+        visible={editingIdx !== null && Boolean(editingOp)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingIdx(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setEditingIdx(null)}>
+          <Pressable
+            onPress={() => {}}
+            style={[styles.pickerSheet, { backgroundColor: colors.paper, borderColor: colors.rule }]}
+          >
+            {editingOp && editingIdx !== null ? (
+              <ScrollView style={{ maxHeight: 460 }}>
+                <Text style={[styles.formTitle, { color: colors.ink, marginBottom: 10 }]}>
+                  Edit question {editingIdx + 1}
+                </Text>
+                <View style={{ gap: 8 }}>
+                  <TextInput
+                    multiline
+                    value={editingOp.question}
+                    onChangeText={(txt) =>
+                      setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, question: txt } : it)))
+                    }
+                    placeholder="Question text"
+                    placeholderTextColor={colors.placeholder}
+                    style={[styles.fieldInput, { minHeight: 72, color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
+                  />
+                  {(['option1', 'option2', 'option3', 'option4'] as const).map((key, oi) => (
+                    <TextInput
+                      key={key}
+                      value={editingOp[key] ?? ''}
+                      onChangeText={(txt) =>
+                        setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, [key]: txt } : it)))
+                      }
+                      placeholder={`Option ${['A', 'B', 'C', 'D'][oi]}`}
+                      placeholderTextColor={colors.placeholder}
+                      style={[styles.fieldInput, { color: colors.ink, backgroundColor: colors.wash, borderColor: colors.rule }]}
+                    />
+                  ))}
+                  <View style={styles.chipPickRow}>
+                    {(['A', 'B', 'C', 'D'] as const).map((ltr) => {
+                      const active = editingOp.answer.toUpperCase() === ltr;
+                      return (
+                        <Pressable
+                          key={ltr}
+                          onPress={() =>
+                            setOps((prev) => prev.map((it, i) => (i === editingIdx ? { ...it, answer: ltr } : it)))
+                          }
+                          style={[
+                            styles.chipPick,
+                            {
+                              backgroundColor: active ? colors.ink : colors.wash,
+                              borderColor: active ? colors.ink : colors.rule,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.chipPickText, { color: active ? colors.paper : colors.ink }]}>
+                            Answer {ltr}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <PrimaryButton title="Done" variant="compact" onPress={() => setEditingIdx(null)} />
+                </View>
+              </ScrollView>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
+};
+
+/* ============================================================================
+ * 5. VisualBlocksView (kpi_strip, bar_chart, readiness_ring, diagram_preview, web_sources)
+ * ==========================================================================*/
+export const VisualBlocksView: React.FC<{ blocks: CopilotVisualBlock[] }> = ({ blocks }) => {
+  const { colors } = useTheme();
+  if (!blocks || !blocks.length) return null;
+
+  return (
+    <View style={{ gap: 10, marginTop: 4 }}>
+      {blocks.slice(0, 4).map((b, idx) => {
+        if (b.type === 'kpi_strip' && Array.isArray(b.items) && b.items.length > 0) {
+          return (
+            <View key={idx} style={[styles.visualBox, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+              {b.title ? <Text style={[styles.visualTitle, { color: colors.muted }]}>{b.title}</Text> : null}
+              <View style={styles.kpiGrid}>
+                {b.items.slice(0, 6).map((item, ii) => (
+                  <View
+                    key={ii}
+                    style={[styles.kpiTile, { backgroundColor: colors.paper, borderColor: colors.rule }]}
+                  >
+                    <Text numberOfLines={1} style={[styles.kpiVal, { color: colors.ink }]}>
+                      {String(item.value ?? '')}
+                    </Text>
+                    <Text numberOfLines={1} style={[styles.kpiLbl, { color: colors.muted }]}>
+                      {String(item.label ?? '')}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          );
+        }
+
+        if (b.type === 'bar_chart' && Array.isArray(b.rows) && b.rows.length > 0) {
+          const maxVal = Math.max(1, ...b.rows.map((r) => Number(r.max ?? r.value ?? 0)));
+          return (
+            <View key={idx} style={[styles.visualBox, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+              {b.title ? <Text style={[styles.visualTitle, { color: colors.muted }]}>{b.title}</Text> : null}
+              <View style={{ gap: 9 }}>
+                {b.rows.slice(0, 8).map((r, ri) => {
+                  const pct = Math.max(3, Math.min(100, Math.round((Number(r.value) / maxVal) * 100)));
+                  return (
+                    <View key={ri} style={{ gap: 4 }}>
+                      <View style={styles.barRowHead}>
+                        <Text numberOfLines={1} style={[styles.barLabel, { color: colors.ink }]}>
+                          {r.label}
+                        </Text>
+                        <Text style={[styles.barVal, { color: colors.muted }]}>
+                          {r.value}
+                          {b.unit || ''}
+                        </Text>
+                      </View>
+                      <View style={[styles.barTrack, { backgroundColor: colors.paper }]}>
+                        <View style={[styles.barFill, { width: `${pct}%`, backgroundColor: colors.ink }]} />
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          );
+        }
+
+        if (b.type === 'readiness_ring') {
+          const score = Math.max(0, Math.min(100, Math.round(Number(b.score ?? 0))));
+          const size = 76;
+          const r = 30;
+          const circ = 2 * Math.PI * r;
+          const dashOffset = circ * (1 - score / 100);
+          return (
+            <View key={idx} style={[styles.visualBox, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+              {b.title ? <Text style={[styles.visualTitle, { color: colors.muted }]}>{b.title}</Text> : null}
+              <View style={styles.ringRow}>
+                <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+                  <Svg width={size} height={size}>
+                    <Circle
+                      cx={size / 2}
+                      cy={size / 2}
+                      r={r}
+                      stroke={colors.rule}
+                      strokeWidth={6}
+                      fill="none"
+                    />
+                    <Circle
+                      cx={size / 2}
+                      cy={size / 2}
+                      r={r}
+                      stroke={colors.ink}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                      strokeDasharray={`${circ} ${circ}`}
+                      strokeDashoffset={dashOffset}
+                      rotation={-90}
+                      origin={`${size / 2}, ${size / 2}`}
+                      fill="none"
+                    />
+                  </Svg>
+                  <Text style={[styles.ringVal, { color: colors.ink }]}>{score}%</Text>
+                </View>
+                <View style={{ flex: 1, gap: 5 }}>
+                  {(b.checks ?? []).slice(0, 5).map((c, ci) => (
+                    <View key={ci} style={styles.checkRow}>
+                      <Icon name={c.ok ? 'check' : 'alert-triangle'} size={13} color={c.ok ? colors.ink : colors.muted} />
+                      <Text style={[styles.checkText, { color: colors.ink }]}>{c.label}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </View>
+          );
+        }
+
+        if (b.type === 'diagram_preview' && b.svg) {
+          return (
+            <View key={idx} style={[styles.visualBox, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+              {b.title ? <Text style={[styles.visualTitle, { color: colors.muted }]}>{b.title}</Text> : null}
+              <View style={styles.svgWrap}>
+                <SvgXml xml={b.svg} width="100%" height={180} />
+              </View>
+              {b.caption ? <Text style={[styles.tinyLabel, { color: colors.muted }]}>{b.caption}</Text> : null}
+            </View>
+          );
+        }
+
+        if (b.type === 'web_sources' && Array.isArray(b.items) && b.items.length > 0) {
+          return (
+            <View key={idx} style={[styles.visualBox, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
+              <Text style={[styles.visualTitle, { color: colors.muted }]}>
+                {b.title || 'Web sources'}
+              </Text>
+              <View style={{ gap: 7 }}>
+                {b.items.slice(0, 5).map((src, si) => (
+                  <Pressable
+                    key={si}
+                    onPress={() => {
+                      if (src.url) Linking.openURL(src.url).catch(() => {});
+                    }}
+                    style={[styles.sourceItem, { backgroundColor: colors.paper, borderColor: colors.rule }]}
+                  >
+                    <Text numberOfLines={1} style={[styles.sourceTitle, { color: colors.ink }]}>
+                      {src.title || src.domain || src.url}
+                    </Text>
+                    {src.domain ? (
+                      <Text numberOfLines={1} style={[styles.tinyLabel, { color: colors.muted }]}>
+                        {src.domain}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          );
+        }
+
+        return null;
+      })}
+    </View>
+  );
+};
+
+/* ============================================================================
+ * 6. PrintableCardView (Export / Print PDF via expo-print)
+ * ==========================================================================*/
+export const PrintableCardView: React.FC<{
+  card: CopilotPrintableCard;
+  onNotify: (msg: string) => void;
+}> = ({ card, onNotify }) => {
+  const { colors } = useTheme();
+  const [printing, setPrinting] = useState(false);
+
+  const title = card.title || card.exam_name || 'Printable report';
+  const meta = [
+    card.school_name,
+    card.class_name,
+    card.subject,
+    card.total_questions ? `${card.total_questions} questions` : null,
+    Array.isArray(card.rows) && card.rows.length ? `${card.rows.length} rows` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const handlePrint = async (includeAnswers: boolean) => {
+    setPrinting(true);
+    try {
+      const html = buildPrintableHtml(card, includeAnswers);
+      if (Platform.OS === 'web') {
+        await Print.printAsync({ html });
+      } else {
+        const { uri } = await Print.printToFileAsync({ html });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: title });
+        } else {
+          await Print.printAsync({ html });
+        }
+      }
+      onNotify('PDF ready');
+    } catch {
+      onNotify('Could not export PDF right now.');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  const hasQuestions = Array.isArray(card.sections) && card.sections.some((s) => Array.isArray(s.questions));
+
+  return (
+    <View style={[styles.cardShell, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+      <View style={styles.cardTopRow}>
+        <View style={styles.badgeRow}>
+          <Icon name="doc" size={15} color={colors.muted} />
+          <Text style={[styles.cardKind, { color: colors.muted }]}>Printable PDF</Text>
+        </View>
+        <Tag label="A4 ready" />
+      </View>
+      <Text style={[styles.formTitle, { color: colors.ink, marginTop: 8 }]}>{title}</Text>
+      {meta ? <Text style={[styles.cardSub, { color: colors.muted }]}>{meta}</Text> : null}
+      <View style={styles.actionsRow}>
+        <PrimaryButton
+          title={printing ? 'Preparing...' : 'Export PDF'}
+          icon="doc"
+          variant="compact"
+          loading={printing}
+          onPress={() => handlePrint(Boolean(card.include_answers_default))}
+          style={{ flex: 1 }}
+        />
+        {hasQuestions ? (
+          <SecondaryButton
+            title="With key"
+            compact
+            onPress={() => handlePrint(true)}
+            style={{ flex: 0.6 }}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+};
+
+/* ============================================================================
+ * 7. MemoryEventsStrip & FollowupControls (.followPrompt & .paths)
+ * ==========================================================================*/
+export const MemoryEventsStrip: React.FC<{ events: CopilotMemoryEvent[] }> = ({ events }) => {
+  const { colors } = useTheme();
+  if (!events || !events.length) return null;
+  return (
+    <View style={styles.memoryRow}>
+      {events.slice(0, 3).map((ev, i) => (
+        <View
+          key={i}
+          style={[styles.memoryPill, { backgroundColor: colors.wash, borderColor: colors.rule }]}
+        >
+          <Icon name="star" size={12} color={colors.ink} />
+          <Text numberOfLines={1} style={[styles.memoryText, { color: colors.ink }]}>
+            {ev.label || ev.content || 'Memory updated'}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+};
+
+export const FollowupControls: React.FC<{
+  mode?: 'yes_no' | 'cards' | 'none';
+  closingQuestion?: string;
+  followups?: CopilotFollowupItem[];
+  postFollowups?: CopilotFollowupItem[];
+  onPickPrompt: (prompt: string) => void;
+  onDismissYesNo: () => void;
+}> = ({ mode, closingQuestion, followups, postFollowups, onPickPrompt, onDismissYesNo }) => {
+  const { colors } = useTheme();
+
+  const pills = postFollowups && postFollowups.length > 0 ? postFollowups : followups ?? [];
+
+  if (mode === 'yes_no' && (closingQuestion || pills.length > 0)) {
+    const yesPrompt = pills[0]?.prompt || 'Yes, proceed';
+    return (
+      <View style={[styles.followPrompt, { backgroundColor: colors.wash }]}>
+        <Text style={[styles.followPromptTitle, { color: colors.ink }]}>
+          {closingQuestion || 'Would you like me to go ahead?'}
+        </Text>
+        <View style={styles.followBtnRow}>
+          <Pressable
+            onPress={() => onPickPrompt(yesPrompt)}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.followBtn,
+              { backgroundColor: colors.ink, opacity: pressed ? 0.85 : 1 },
+            ]}
+          >
+            <Text style={[styles.followBtnText, { color: colors.paper }]}>Yes</Text>
+          </Pressable>
+          <Pressable
+            onPress={onDismissYesNo}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.followBtn,
+              {
+                backgroundColor: colors.paper,
+                borderWidth: 1,
+                borderColor: colors.rule,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.followBtnText, { color: colors.ink }]}>No</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  if (pills.length === 0 || mode === 'none') return null;
+
+  return (
+    <View style={styles.pathsWrap}>
+      {pills.slice(0, 3).map((item, idx) => (
+        <Pressable
+          key={`${item.label}-${idx}`}
+          onPress={() => onPickPrompt(item.prompt)}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.pathBtn,
+            {
+              borderColor: colors.rule,
+              backgroundColor: pressed ? colors.wash : colors.paper,
+            },
+          ]}
+        >
+          <Icon name="arrow-right" size={14} color={colors.muted} />
+          <Text style={[styles.pathText, { color: colors.ink }]}>{item.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  cardShell: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 18,
+    marginVertical: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.03,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 1,
+  },
+  closedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginVertical: 4,
+  },
+  closedText: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  undoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  undoText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  cardKind: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+  },
+  formTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.4,
+    marginTop: 8,
+  },
+  proposalTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 20,
+    lineHeight: 25,
+    letterSpacing: -0.65,
+    marginTop: 12,
+  },
+  cardSub: {
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 18.5,
+    marginTop: 3,
+  },
+  fieldsWrap: {
+    gap: 11,
+    marginTop: 14,
+  },
+  fieldGroup: {
+    gap: 5,
+  },
+  fieldLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+  },
+  fieldInput: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: fonts.medium,
+    fontSize: 14,
+  },
+  chipPickRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  chipPick: {
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+  },
+  chipPickText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12.5,
+  },
+  selectTrigger: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  selectTriggerText: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+  },
+  tinyLabel: {
+    fontFamily: fonts.medium,
+    fontSize: 11.5,
+  },
+  errText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12.5,
+    marginTop: 8,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 16,
+  },
+  detailsList: {
+    gap: 6,
+    marginTop: 12,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  tinyDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 7,
+  },
+  detailText: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  stepList: {
+    marginTop: 14,
+    gap: 10,
+  },
+  stepRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  stepNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepNumText: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+  },
+  stepLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  stepSub: {
+    fontFamily: fonts.medium,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  planWorkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+  },
+  planWorkLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+  },
+  qList: {
+    gap: 9,
+    marginTop: 12,
+  },
+  qItem: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 12,
+    gap: 6,
+  },
+  qHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  checkBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qMeta: {
+    fontFamily: fonts.semibold,
+    fontSize: 11.5,
+  },
+  qStem: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  qOpts: {
+    gap: 3,
+    paddingLeft: 4,
+  },
+  qOptRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  qOptLetter: {
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  qOptText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  visualBox: {
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 14,
+    gap: 10,
+  },
+  visualTitle: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    letterSpacing: 0.2,
+    textTransform: 'uppercase',
+  },
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  kpiTile: {
+    minWidth: '46%',
+    flexGrow: 1,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  kpiVal: {
+    fontFamily: fonts.bold,
+    fontSize: 18,
+    letterSpacing: -0.4,
+  },
+  kpiLbl: {
+    fontFamily: fonts.medium,
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  barRowHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  barLabel: {
+    flex: 1,
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+  },
+  barVal: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 12.5,
+  },
+  barTrack: {
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  ringRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  ringVal: {
+    position: 'absolute',
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    letterSpacing: -0.4,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  checkText: {
+    flex: 1,
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  svgWrap: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+  },
+  sourceItem: {
+    borderWidth: 1,
+    borderRadius: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 2,
+  },
+  sourceTitle: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+  },
+  memoryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  memoryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    maxWidth: '100%',
+  },
+  memoryText: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+  },
+  followPrompt: {
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    marginTop: 6,
+  },
+  followPromptTitle: {
+    fontFamily: fonts.semibold,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  followBtnRow: {
+    flexDirection: 'row',
+    gap: 9,
+    marginTop: 14,
+  },
+  followBtn: {
+    minWidth: 79,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  followBtnText: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+  },
+  pathsWrap: {
+    alignItems: 'flex-start',
+    gap: 7,
+    marginTop: 6,
+  },
+  pathBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    maxWidth: '100%',
+  },
+  pathText: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+    flexShrink: 1,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.42)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  pickerSheet: {
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: 18,
+  },
+  pickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderBottomWidth: 1,
+  },
+  pickerOptText: {
+    fontFamily: fonts.medium,
+    fontSize: 15,
+  },
+});

@@ -7,6 +7,7 @@ import { useAuthStore } from '../../../src/stores/authStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
 import { fonts } from '../../../src/theme/tokens';
 import {
+  GlassResultsSkeleton,
   Icon,
   Note,
   PageHead,
@@ -31,13 +32,26 @@ function formatShortDate(iso?: string | null): string {
   }
 }
 
+function waecGradeFromPercent(pct?: number | null): string {
+  if (pct === null || pct === undefined || Number.isNaN(pct)) return '-';
+  if (pct >= 75) return 'A1';
+  if (pct >= 70) return 'B2';
+  if (pct >= 65) return 'B3';
+  if (pct >= 60) return 'C4';
+  if (pct >= 55) return 'C5';
+  if (pct >= 50) return 'C6';
+  if (pct >= 45) return 'D7';
+  if (pct >= 40) return 'E8';
+  return 'F9';
+}
+
 export default function StudentResultsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const school = useAuthStore((s) => s.school);
   const [filterIdx, setFilterIdx] = useState(0);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -77,115 +91,126 @@ export default function StudentResultsScreen() {
   return (
     <ScreenFrame
       hasBottomNav
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       header={<PageHead title="My results" description={termLabel} />}
     >
-      <TourTarget id="student.results.performance">
-        <ScoreDial
-          average={avg}
-          releasedCount={released.length}
-          totalCount={results.length}
-          highestScore={best}
-          onHighestPress={() => {
-            setNextNavIntent('push');
-            if (highestAttempt) {
-              router.push({
-                pathname: '/(student)/score',
-                params: { attemptId: String(highestAttempt.attempt_id) },
-              } as any);
-            } else {
-              router.push('/(student)/summary' as any);
-            }
-          }}
-        />
-      </TourTarget>
-
-      <Subtitle
-        title="Transcript"
-        actionLabel="Details"
-        onAction={() => {
-          setNextNavIntent('push');
-          router.push('/(student)/summary' as any);
-        }}
-      />
-
-      <SegmentedTabs
-        options={['All results', 'Released', 'Pending']}
-        selectedIndex={filterIdx}
-        onChange={setFilterIdx}
-        style={{ marginTop: 4, marginBottom: 8 }}
-      />
-
-      {visibleResults.length === 0 ? (
-        <Note
-          text={
-            filterIdx === 2
-              ? 'No pending results right now.'
-              : 'Completed papers will appear here once submitted. Only released scores count toward your term average.'
-          }
-        />
+      {isLoading && !data ? (
+        <GlassResultsSkeleton />
       ) : (
-        <View style={styles.transcript}>
-          {visibleResults.map((r, idx) => {
-            const dateStr = formatShortDate(r.submitted_at);
-            const detail = r.released
-              ? `${r.score ?? 0} of ${r.total_questions} correct`
-              : 'Awaiting release';
-            return (
-              <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={filterIdx}>
-                <Pressable
-                  onPress={() => {
-                    setNextNavIntent('push');
-                    router.push({
-                      pathname: '/(student)/score',
-                      params: { attemptId: String(r.attempt_id) },
-                    } as any);
-                  }}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.transcriptRow,
-                    idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
-                    { opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <View style={[styles.letterBox, { backgroundColor: colors.wash }]}>
-                    {r.released ? (
-                      <Text style={[styles.letterText, { color: colors.ink }]}>
-                        {r.grade || 'A1'}
-                      </Text>
-                    ) : (
-                      <Icon name="clock" size={20} color={colors.muted} />
-                    )}
-                  </View>
+        <>
+          <TourTarget id="student.results.performance">
+            <ScoreDial
+              average={avg}
+              releasedCount={released.length}
+              totalCount={results.length}
+              highestScore={best}
+              onReleasedPress={() => {
+                setNextNavIntent('push');
+                router.push('/(student)/summary' as any);
+              }}
+              onHighestPress={() => {
+                setNextNavIntent('push');
+                if (highestAttempt) {
+                  router.push({
+                    pathname: '/(student)/score',
+                    params: { attemptId: String(highestAttempt.attempt_id) },
+                  } as any);
+                } else {
+                  router.push('/(student)/summary' as any);
+                }
+              }}
+            />
+          </TourTarget>
 
-                  <View style={styles.grow}>
-                    <Text style={[styles.rowTitle, { color: colors.ink }]}>{r.exam_title}</Text>
-                    <Text style={[styles.rowSub, { color: colors.muted }]}>
-                      {dateStr ? `${dateStr} · ${detail}` : detail}
-                    </Text>
-                    {r.released && r.percentage !== null ? (
-                      <ProgressBar
-                        percent={r.percentage}
-                        height={3}
-                        style={{ marginTop: 10, width: '92%' }}
-                      />
-                    ) : null}
-                  </View>
+          <Subtitle
+            title="Transcript"
+            actionLabel="Details"
+            onAction={() => {
+              setNextNavIntent('push');
+              router.push('/(student)/summary' as any);
+            }}
+          />
 
-                  <View style={styles.rightCluster}>
-                    {r.released && r.percentage !== null ? (
-                      <Text style={[styles.scoreVal, { color: colors.ink }]}>
-                        {Math.round(r.percentage)}%
-                      </Text>
-                    ) : null}
-                    <Icon name="chevron-right" size={16} color={colors.muted} />
-                  </View>
-                </Pressable>
-              </StaggerItem>
-            );
-          })}
-        </View>
+          <SegmentedTabs
+            options={['All results', 'Released', 'Pending']}
+            selectedIndex={filterIdx}
+            onChange={setFilterIdx}
+            style={{ marginTop: 4, marginBottom: 8 }}
+          />
+
+          {visibleResults.length === 0 ? (
+            <Note
+              text={
+                filterIdx === 2
+                  ? 'No pending results right now.'
+                  : 'Completed papers will appear here once submitted. Only released scores count toward your term average.'
+              }
+            />
+          ) : (
+            <View style={styles.transcript}>
+              {visibleResults.map((r, idx) => {
+                const dateStr = formatShortDate(r.submitted_at);
+                const detail = r.released
+                  ? `${r.score ?? 0} of ${r.total_questions} correct`
+                  : 'Awaiting release';
+                const gradeLabel = r.grade || waecGradeFromPercent(r.percentage);
+                return (
+                  <StaggerItem key={r.attempt_id} family="scroll" index={idx} triggerKey={filterIdx}>
+                    <Pressable
+                      onPress={() => {
+                        setNextNavIntent('push');
+                        router.push({
+                          pathname: '/(student)/score',
+                          params: { attemptId: String(r.attempt_id) },
+                        } as any);
+                      }}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.transcriptRow,
+                        idx > 0 ? { borderTopWidth: 1, borderTopColor: colors.rule } : null,
+                        { opacity: pressed ? 0.65 : 1 },
+                      ]}
+                    >
+                      <View style={[styles.letterBox, { backgroundColor: colors.wash }]}>
+                        {r.released ? (
+                          <Text style={[styles.letterText, { color: colors.ink }]}>
+                            {gradeLabel}
+                          </Text>
+                        ) : (
+                          <Icon name="clock" size={20} color={colors.muted} />
+                        )}
+                      </View>
+
+                      <View style={styles.grow}>
+                        <Text style={[styles.rowTitle, { color: colors.ink }]}>{r.exam_title}</Text>
+                        <Text style={[styles.rowSub, { color: colors.muted }]}>
+                          {dateStr ? `${dateStr} · ${detail}` : detail}
+                        </Text>
+                        {r.released && r.percentage !== null ? (
+                          <ProgressBar
+                            percent={r.percentage}
+                            height={3}
+                            style={{ marginTop: 10, width: '92%' }}
+                          />
+                        ) : null}
+                      </View>
+
+                      <View style={styles.rightCluster}>
+                        {r.released && r.percentage !== null ? (
+                          <Text style={[styles.scoreVal, { color: colors.ink }]}>
+                            {Math.round(r.percentage)}%
+                          </Text>
+                        ) : null}
+                        <Icon name="chevron-right" size={16} color={colors.muted} />
+                      </View>
+                    </Pressable>
+                  </StaggerItem>
+                );
+              })}
+            </View>
+          )}
+        </>
       )}
     </ScreenFrame>
   );

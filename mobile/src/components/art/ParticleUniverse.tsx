@@ -43,6 +43,7 @@ export interface ParticleUniverseProps {
   paused?: boolean;
   restartNonce?: number;
   onOpeningReveal?: () => void;
+  onOpeningUnlock?: () => void;
   onReplayDone?: () => void;
   onSwipeChapter?: (delta: -1 | 1) => void;
   onCanvasReady?: (canvas: unknown) => void;
@@ -261,6 +262,7 @@ export function ParticleUniverse({
   paused = false,
   restartNonce = 0,
   onOpeningReveal,
+  onOpeningUnlock,
   onReplayDone,
   onSwipeChapter,
 }: ParticleUniverseProps) {
@@ -332,10 +334,13 @@ export function ParticleUniverse({
 
   useEffect(() => {
     if (reduceMotion) {
-      if (opening && onOpeningReveal) onOpeningReveal();
+      if (opening) {
+        onOpeningReveal?.();
+        onOpeningUnlock?.();
+      }
       if (replay && onReplayDone) onReplayDone();
     }
-  }, [reduceMotion, opening, replay, onOpeningReveal, onReplayDone]);
+  }, [reduceMotion, opening, replay, onOpeningReveal, onOpeningUnlock, onReplayDone]);
 
   useEffect(() => {
     return () => {
@@ -347,14 +352,17 @@ export function ParticleUniverse({
   }, [instanceId]);
 
   const revealRef = useRef(onOpeningReveal);
+  const unlockRef = useRef(onOpeningUnlock);
   const replayDoneRef = useRef(onReplayDone);
   const swipeRef = useRef(onSwipeChapter);
   revealRef.current = onOpeningReveal;
+  unlockRef.current = onOpeningUnlock;
   replayDoneRef.current = onReplayDone;
   swipeRef.current = onSwipeChapter;
 
   const notifyReveal = React.useCallback(() => {
     revealRef.current?.();
+    unlockRef.current?.();
   }, []);
 
   const notifyReplayDone = React.useCallback(() => {
@@ -431,7 +439,7 @@ export function ParticleUniverse({
     const age = (now - beginMs.value) / 1000;
     const secs = reduced ? 0.001 : now / 1000;
 
-    if (isReplay && isOpening && age > 2.02) {
+    if (isReplay && isOpening && age >= 2.6) {
       if (!st.replayEnded) {
         st.replayEnded = true;
         runOnJS(notifyReplayDone)();
@@ -441,11 +449,11 @@ export function ParticleUniverse({
       return st.recorder.finishRecordingAsPicture();
     }
 
-    if (isOpening && !isReplay && age > 1.19 && !st.revealed) {
+    if (isOpening && !isReplay && age >= 1.62 && !st.revealed) {
       st.revealed = true;
       runOnJS(notifyReveal)();
     }
-    if (isOpening && !isReplay && age > 2.43) {
+    if (isOpening && !isReplay && age >= 3.05) {
       modeSV.value = 0;
     }
     if (mode === 2 && (now - changeMs.value > 1260 || reduced)) {
@@ -460,7 +468,7 @@ export function ParticleUniverse({
     }
 
     const activeMode = modeSV.value;
-    const a = activeMode === 1 ? smoothstep((age - 1.15) / 1.06) : 1;
+    const a = activeMode === 1 ? smoothstep((age - 1.58) / 1.28) : 1;
     const fTop = fieldTopSV.value >= 0 ? fieldTopSV.value : 70;
     const fHeight =
       fieldHeightSV.value > 0 ? fieldHeightSV.value : Math.max(200, height * 0.44);
@@ -507,7 +515,7 @@ export function ParticleUniverse({
     const srcs = st.srcs;
     const cellRects = getCellRects();
 
-    const replayFactor = isReplay ? smoothstep((age - 0.9) / 0.88) : 0;
+    const replayFactor = isReplay ? smoothstep((age - 1.5) / 1.06) : 0;
     const replayScaleShrink = 1 - replayFactor * 0.84;
     const replayBaseX = cx + (tgtX - cx) * replayFactor;
     const replayBaseY = center + (tgtY - center) * replayFactor;
@@ -524,9 +532,10 @@ export function ParticleUniverse({
         const v = noise[n4 + 1];
         const w = noise[n4 + 2];
 
-        const b = smoothstep((age - 0.91 - u * 0.18) / 0.82);
-        const t = smoothstep((age - 0.19 * u) / 0.72);
-        const alpha = (0.26 + 0.72 * t) * (1 - b);
+        const b = smoothstep((age - 1.52 - u * 0.22) / 1.0);
+        const t = smoothstep((age - 0.24 * u) / 0.96);
+        const holdShimmer = t * (1 - b) * (0.07 * Math.sin(age * 5.2 + u * TAU));
+        const alpha = cap01((0.26 + 0.7 * t + holdShimmer) * (1 - b));
         if (alpha <= 0.02) {
           xforms[j].set(0, 0, -9999, -9999);
           continue;
@@ -540,7 +549,11 @@ export function ParticleUniverse({
         const x = ax * (1 - b) + replayCos[j] * b + dir * (w - 0.5) * 1.36 * spread;
         const y = ay * (1 - b) + replaySin[j] * b + (v - 0.5) * 1.95 * spread;
 
-        const size = (1.35 * (1 - b) + 0.92 * b) * sizeBoost;
+        const glint =
+          j % 11 === 0
+            ? 1 + 0.18 * Math.max(0, Math.cos(age * 4.4 + u * TAU)) * t * (1 - b)
+            : 1;
+        const size = (1.35 * glint * (1 - b) + 0.92 * b) * sizeBoost;
         const half = size * 0.5;
         const bucket = alpha >= 0.99 ? 9 : Math.max(0, Math.floor(alpha * 9.99));
         srcs[j] = cellRects[bucket];
@@ -780,20 +793,25 @@ export function ParticleUniverse({
       if (activeMode === 2 || activeMode === 1) {
         const b =
           activeMode === 1
-            ? smoothstep((age - 1.12 - u * 0.27) / 0.93)
+            ? smoothstep((age - 1.54 - u * 0.3) / 1.16)
             : smoothstep((morphElapsedSec - u * 0.32) / 0.86);
         let ax = from[m];
         let ay = from[m + 1];
         let az = from[m + 2];
         if (activeMode === 1) {
-          const t = smoothstep((age - 0.19 * u) / 0.72);
+          const t = smoothstep((age - 0.24 * u) / 0.96);
           const th = w * TAU + (1 - t) * 1.6;
           const dist = (1 - t) * (2.9 * v + 0.75);
           ax = markX[j] + dist * Math.cos(th);
           ay = markY[j] + dist * Math.sin(th);
           az = 0;
-          alpha = (0.26 + 0.72 * t) * (1 - b) + alpha * b;
-          sz = 1.35 * (1 - b) + sz * b;
+          const holdShimmer = t * (1 - b) * (0.07 * Math.sin(age * 5.2 + u * TAU));
+          const glint =
+            j % 11 === 0
+              ? 1 + 0.18 * Math.max(0, Math.cos(age * 4.4 + u * TAU)) * t * (1 - b)
+              : 1;
+          alpha = (0.26 + 0.7 * t + holdShimmer) * (1 - b) + alpha * b;
+          sz = 1.35 * glint * (1 - b) + sz * b;
         }
         const spread = Math.sin(b * Math.PI);
         const invB = 1 - b;

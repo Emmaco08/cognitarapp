@@ -1,12 +1,15 @@
 import { apiRequest } from './client';
 import { normalizeTeacherRegMode } from './auth';
-import { normalizeStaffQuestion } from './exams';
+import { normalizePassageGroup, normalizeSection, normalizeStaffQuestion } from './exams';
 import {
   CommonEntranceApplicant,
   CommonEntranceExam,
+  ExamPassageGroup,
   ExamQuestion,
+  ExamSection,
   PortalControlState,
   RosterMember,
+  RosterStudentAttempt,
   UserRole,
 } from './types';
 
@@ -17,11 +20,42 @@ function normalizeRosterMember(raw: any, defaultRole: UserRole): RosterMember {
   const status: RosterMember['status'] =
     rawStatus === 'pending' ? 'pending' : rawStatus === 'suspended' ? 'suspended' : 'active';
   const assignedClasses = Array.isArray(raw?.assigned_classes)
-    ? raw.assigned_classes.map(String)
+    ? raw.assigned_classes.map(String).filter(Boolean)
     : Array.isArray(raw?.classes_json)
-    ? raw.classes_json.map(String)
+    ? raw.classes_json.map(String).filter(Boolean)
     : raw?.primary_class
     ? [String(raw.primary_class)]
+    : undefined;
+
+  const specialisations = Array.isArray(raw?.specialisations)
+    ? raw.specialisations.map(String).filter(Boolean)
+    : Array.isArray(raw?.specialisations_json)
+    ? raw.specialisations_json.map(String).filter(Boolean)
+    : undefined;
+
+  const rawSpecByClass = raw?.specialisations_by_class ?? raw?.specialisations_by_class_json;
+  const specialisationsByClass =
+    rawSpecByClass && typeof rawSpecByClass === 'object' && !Array.isArray(rawSpecByClass)
+      ? (rawSpecByClass as Record<string, string[]>)
+      : undefined;
+
+  const rawPhoto = raw?.photo_url ?? raw?.photo ?? null;
+  const photoUrl =
+    typeof rawPhoto === 'string' && rawPhoto.trim() && rawPhoto.trim().toLowerCase() !== 'default.png'
+      ? rawPhoto.trim()
+      : null;
+
+  const attempts: RosterStudentAttempt[] | undefined = Array.isArray(raw?.attempts)
+    ? raw.attempts.map((a: any) => ({
+        attempt_id: String(a?.attempt_id ?? a?.id ?? ''),
+        exam_id: Number(a?.exam_local_id ?? a?.exam_id ?? 0),
+        exam_title: String(a?.exam_title ?? a?.exam_name ?? 'Exam'),
+        score: Number(a?.score ?? 0),
+        total_questions: Number(a?.total_questions ?? a?.total ?? 0),
+        percentage: Number(a?.percentage ?? 0),
+        released: Boolean(a?.released ?? a?.results_released),
+        submitted_at: a?.submitted_at ?? a?.completed_at ?? undefined,
+      }))
     : undefined;
 
   return {
@@ -30,20 +64,36 @@ function normalizeRosterMember(raw: any, defaultRole: UserRole): RosterMember {
     username: String(raw?.username || '').trim(),
     role,
     class_name: raw?.class_name ?? raw?.student_class ?? null,
+    primary_class: raw?.primary_class ?? assignedClasses?.[0] ?? null,
     specialisation: raw?.specialisation ?? null,
+    specialisations,
+    specialisations_by_class: specialisationsByClass,
     assigned_classes: assignedClasses,
     assigned_subjects: Array.isArray(raw?.assigned_subjects) ? raw.assigned_subjects.map(String) : undefined,
     form_class: raw?.form_class ?? raw?.class_teacher_of ?? null,
     status,
     email: raw?.email ?? null,
-    exam_count: raw?.exam_count != null ? Number(raw.exam_count) : raw?.exams_authored != null ? Number(raw.exams_authored) : undefined,
-    attempts_count: raw?.attempts_count != null ? Number(raw.attempts_count) : raw?.exams_taken != null ? Number(raw.exams_taken) : undefined,
+    photo_url: photoUrl,
+    is_super_admin: Boolean(raw?.is_super_admin ?? raw?.isSuperAdmin),
+    exam_count:
+      raw?.exam_count != null
+        ? Number(raw.exam_count)
+        : raw?.exams_authored != null
+        ? Number(raw.exams_authored)
+        : undefined,
+    attempts_count:
+      raw?.attempts_count != null
+        ? Number(raw.attempts_count)
+        : raw?.exams_taken != null
+        ? Number(raw.exams_taken)
+        : attempts?.length,
     average_score:
       raw?.average_score != null
         ? Number(raw.average_score)
         : raw?.avg_score != null
         ? Number(raw.avg_score)
         : null,
+    attempts,
     created_at: raw?.created_at ?? raw?.updated_at ?? undefined,
   };
 }
@@ -95,6 +145,21 @@ export async function fetchPortalControl(): Promise<PortalControlState> {
   };
 }
 
+export async function fetchSyncDelta(): Promise<{
+  ok: boolean;
+  counts?: Record<string, number>;
+  summary?: string;
+  raw?: any;
+}> {
+  const data = await apiRequest<any>('/api/v1/portal/sync/delta', { method: 'GET' });
+  return {
+    ok: Boolean(data?.ok ?? true),
+    counts: data?.counts,
+    summary: data?.summary,
+    raw: data,
+  };
+}
+
 export async function updatePortalControl(payload: {
   portal_enabled?: boolean;
   allow_student_login?: boolean;
@@ -125,6 +190,9 @@ export async function fetchRoster(query?: {
   admins: RosterMember[];
   pending: RosterMember[];
   classes: string[];
+  specialisations_by_class: Record<string, string[]>;
+  current_admin_local_id?: number;
+  current_admin_is_super?: boolean;
 }> {
   const data = await apiRequest<any>('/api/v1/portal/roster', {
     method: 'GET',
@@ -152,6 +220,14 @@ export async function fetchRoster(query?: {
     admins,
     pending,
     classes: Array.isArray(data?.classes) ? data.classes.map(String) : [],
+    specialisations_by_class:
+      data?.specialisations_by_class && typeof data.specialisations_by_class === 'object'
+        ? (data.specialisations_by_class as Record<string, string[]>)
+        : {},
+    current_admin_local_id:
+      data?.current_admin_local_id != null ? Number(data.current_admin_local_id) : undefined,
+    current_admin_is_super:
+      data?.current_admin_is_super !== undefined ? Boolean(data.current_admin_is_super) : undefined,
   };
 }
 
@@ -163,13 +239,21 @@ export async function createRosterMember(payload: Record<string, unknown>): Prom
     username: payload.username,
     password: payload.password,
     email: payload.email,
+    ...(payload.photo ? { photo: payload.photo } : {}),
   };
   if (kind === 'student') {
     body.student_class = payload.student_class ?? payload.class_name ?? '';
     body.specialisation = payload.specialisation ?? 'General';
+    if (payload.status) body.status = payload.status;
   } else if (kind === 'teacher') {
     if (Array.isArray(payload.classes)) body.classes = payload.classes;
     else if (payload.class_name) body.classes = [String(payload.class_name)];
+    if (payload.specialisations_by_class && typeof payload.specialisations_by_class === 'object') {
+      body.specialisations_by_class = payload.specialisations_by_class;
+    }
+    if (Array.isArray(payload.specialisations)) {
+      body.specialisations = payload.specialisations;
+    }
     if (payload.class_teacher_of !== undefined) body.class_teacher_of = payload.class_teacher_of;
   }
   return apiRequest('/api/v1/portal/roster', {
@@ -181,24 +265,33 @@ export async function createRosterMember(payload: Record<string, unknown>): Prom
 export async function updateRosterMember(payload: Record<string, unknown>): Promise<any> {
   const action = String(payload.action ?? '').toLowerCase();
 
-  // Progression uses POST /api/v1/portal/roster { action: 'promote_students', updates: [...] }
-  if (action === 'progression' || action === 'promote_students') {
+  if (action === 'progression' || action === 'promote_students' || action === 'progress_students') {
     const studentIds = Array.isArray(payload.student_ids)
       ? payload.student_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
       : [];
-    const mode = String(payload.mode ?? 'promote').toLowerCase();
+    const rawMode = String(payload.mode ?? 'promote').toLowerCase();
+    const decision =
+      rawMode === 'graduate' ? 'graduate' : rawMode === 'retain' || rawMode === 'repeat' ? 'retain' : 'promote';
     const targetClass = String(payload.target_class ?? '');
-    const updates = Array.isArray(payload.updates)
-      ? payload.updates
+    const decisions = Array.isArray(payload.decisions)
+      ? payload.decisions
       : studentIds.map((student_local_id) => ({
           student_local_id,
-          new_class: mode === 'graduate' ? 'Graduated' : targetClass,
-          action: mode,
+          decision,
+          target_class: decision === 'graduate' ? 'Graduated' : targetClass,
         }));
+    const updates = decisions.map((d: any) => ({
+      student_local_id: Number(d.student_local_id),
+      decision: d.decision || decision,
+      target_class: d.target_class || targetClass,
+      new_class: d.decision === 'graduate' ? 'Graduated' : d.target_class || targetClass,
+      action: d.decision || decision,
+    }));
     return apiRequest('/api/v1/portal/roster', {
       method: 'POST',
       body: {
         action: 'promote_students',
+        decisions,
         updates,
       },
     });
@@ -233,18 +326,46 @@ export async function updateRosterMember(payload: Record<string, unknown>): Prom
     });
   }
 
-  // Generic direct edit
   const kind = String(payload.kind ?? payload.role ?? 'student').toLowerCase();
   const localId = Number(payload.local_id ?? payload.id ?? 0);
+  const body: Record<string, unknown> = {
+    ...payload,
+    kind,
+    local_id: localId,
+  };
+  if (kind === 'student' && (payload.student_class !== undefined || payload.class_name !== undefined)) {
+    body.student_class = payload.student_class ?? payload.class_name;
+  }
   return apiRequest('/api/v1/portal/roster', {
     method: 'PATCH',
-    body: {
-      ...payload,
-      kind,
-      local_id: localId,
-      student_class: payload.student_class ?? payload.class_name,
-    },
+    body,
   });
+}
+
+export async function bulkApprovePending(studentIds: number[]): Promise<{ ok: boolean; count: number }> {
+  const ids = studentIds.filter((n) => Number.isInteger(n) && n > 0);
+  await Promise.all(
+    ids.map((local_id) =>
+      apiRequest('/api/v1/portal/roster', {
+        method: 'PATCH',
+        body: { kind: 'student', local_id, status: 'approved' },
+      })
+    )
+  );
+  return { ok: true, count: ids.length };
+}
+
+export async function bulkRejectPending(studentIds: number[]): Promise<{ ok: boolean; count: number }> {
+  const ids = studentIds.filter((n) => Number.isInteger(n) && n > 0);
+  await Promise.all(
+    ids.map((local_id) =>
+      apiRequest('/api/v1/portal/roster', {
+        method: 'DELETE',
+        query: { kind: 'student', local_id },
+      })
+    )
+  );
+  return { ok: true, count: ids.length };
 }
 
 export async function deleteRosterMember(params: { id: number; role: string }): Promise<any> {
@@ -257,9 +378,27 @@ export async function deleteRosterMember(params: { id: number; role: string }): 
   });
 }
 
+export async function handoverTeacherExams(params: {
+  anchor_exam_id: number;
+  from_teacher_local_id: number;
+  to_teacher_local_id: number;
+  keep_as_collaborator?: boolean;
+}): Promise<{ ok: boolean; message?: string; updated?: number }> {
+  return apiRequest(`/api/v1/portal/exams/${params.anchor_exam_id}`, {
+    method: 'PATCH',
+    body: {
+      action: 'handover_teacher_exams',
+      from_teacher_local_id: params.from_teacher_local_id,
+      to_teacher_local_id: params.to_teacher_local_id,
+      keep_as_collaborator: Boolean(params.keep_as_collaborator),
+    },
+  });
+}
+
 export async function fetchTeacherStudents(className?: string): Promise<{
   students: RosterMember[];
   classes: string[];
+  specialisations_by_class: Record<string, string[]>;
   registration_mode: 'disabled' | 'approval' | 'direct';
 }> {
   const [meta, roster] = await Promise.all([
@@ -270,6 +409,7 @@ export async function fetchTeacherStudents(className?: string): Promise<{
       admins: [],
       pending: [],
       classes: [] as string[],
+      specialisations_by_class: {} as Record<string, string[]>,
     })),
   ]);
 
@@ -295,6 +435,7 @@ export async function fetchTeacherStudents(className?: string): Promise<{
   return {
     students,
     classes,
+    specialisations_by_class: roster.specialisations_by_class,
     registration_mode: normalizeTeacherRegMode(meta?.mode ?? meta?.registration_mode),
   };
 }
@@ -304,6 +445,7 @@ export async function registerTeacherStudent(payload: {
   username: string;
   class_name: string;
   specialisation?: string;
+  email?: string;
   password: string;
 }): Promise<any> {
   return apiRequest('/api/v1/portal/teacher/students', {
@@ -313,6 +455,7 @@ export async function registerTeacherStudent(payload: {
       username: payload.username.trim(),
       student_class: payload.class_name,
       specialisation: payload.specialisation ?? 'General',
+      ...(payload.email ? { email: payload.email.trim() } : {}),
       password: payload.password,
     },
   });
@@ -323,10 +466,25 @@ export async function fetchCommonEntrance(query?: {
   view?: string;
 }): Promise<{
   exams: CommonEntranceExam[];
+  selected_exam_id: number;
+  sections: ExamSection[];
+  groups: ExamPassageGroup[];
   questions: ExamQuestion[];
+  candidates: CommonEntranceApplicant[];
   applicants: CommonEntranceApplicant[];
-  delegates: Array<{ id: number | string; teacher_id: number; teacher_name: string; exam_id: number; access_level: string }>;
-  settings: Record<string, unknown>;
+  delegates: Array<{
+    id: number | string;
+    sync_uid?: string;
+    teacher_id: number;
+    teacher_name: string;
+    exam_id: number;
+    exam_name?: string;
+    access_level: string;
+  }>;
+  teachers: Array<{ id: number; full_name: string; username: string; primary_class?: string }>;
+  classes: string[];
+  is_global_ce_admin: boolean;
+  settings: Record<string, any>;
   analytics?: Record<string, unknown>;
 }> {
   const data = await apiRequest<any>('/api/v1/portal/common-entrance', {
@@ -334,32 +492,31 @@ export async function fetchCommonEntrance(query?: {
     query: query?.exam_id ? { exam_local_id: query.exam_id } : undefined,
   });
 
+  const sections: ExamSection[] = Array.isArray(data?.sections) ? data.sections.map(normalizeSection) : [];
+  const groups: ExamPassageGroup[] = Array.isArray(data?.groups) ? data.groups.map(normalizePassageGroup) : [];
+
   const exams: CommonEntranceExam[] = Array.isArray(data?.exams)
     ? data.exams.map((ex: any) => ({
         id: Number(ex?.local_id ?? ex?.id ?? 0),
         title: String(ex?.title ?? ex?.name ?? 'Common Entrance'),
+        description: ex?.description ? String(ex.description) : undefined,
         target_class: String(ex?.target_class ?? 'JSS 1'),
         duration_minutes: Number(ex?.duration_minutes ?? ex?.duration ?? 60),
         question_count: Number(ex?.question_count ?? 0),
+        section_count: ex?.section_count != null ? Number(ex.section_count) : undefined,
         applicant_count: Number(ex?.attempt_count ?? ex?.applicant_count ?? 0),
+        pending_review_count: ex?.pending_review_count != null ? Number(ex.pending_review_count) : undefined,
         is_active: ex?.is_active !== undefined ? Boolean(ex.is_active) : Boolean(ex?.active),
         cutoff_score: Number(ex?.cutoff_score ?? ex?.passing_score ?? 50),
+        passing_score: Number(ex?.passing_score ?? ex?.cutoff_score ?? 50),
         results_released: Boolean(ex?.results_released),
+        effective_permission: ex?.effective_permission ? String(ex.effective_permission) : undefined,
       }))
     : [];
 
   const questions: ExamQuestion[] = Array.isArray(data?.questions)
     ? data.questions.map(normalizeStaffQuestion)
     : [];
-
-  // Prefer attempts (which carry UUID id, scores, percentages, and admission decision status); fall back to candidates
-  const rawAttempts = Array.isArray(data?.attempts) ? data.attempts : [];
-  const rawCandidates = Array.isArray(data?.candidates) ? data.candidates : [];
-  const rawApplicants = Array.isArray(data?.applicants)
-    ? data.applicants
-    : rawAttempts.length > 0
-    ? rawAttempts
-    : rawCandidates;
 
   const mapCeStatus = (raw: unknown): CommonEntranceApplicant['status'] => {
     const s = String(raw || 'pending').toLowerCase();
@@ -370,18 +527,39 @@ export async function fetchCommonEntrance(query?: {
     return 'pending';
   };
 
-  const applicants: CommonEntranceApplicant[] = rawApplicants.map((a: any, idx: number) => ({
+  const rawAttempts = Array.isArray(data?.attempts) ? data.attempts : [];
+  const rawCandidates = Array.isArray(data?.candidates) ? data.candidates : [];
+
+  const normalizeApplicant = (a: any, idx: number): CommonEntranceApplicant => ({
     id: a?.id ? String(a.id) : Number(a?.local_id ?? idx + 1),
+    candidate_local_id: a?.student_local_id != null ? Number(a.student_local_id) : a?.local_id != null ? Number(a.local_id) : undefined,
     application_number: String(a?.application_number ?? a?.username ?? `CE-${a?.local_id ?? idx + 1}`),
     full_name: String(a?.full_name ?? a?.username ?? 'Applicant'),
+    username: a?.username ? String(a.username) : undefined,
+    email: a?.email ? String(a.email) : undefined,
     target_class: a?.target_class ?? undefined,
     guardian_phone: a?.guardian_phone ?? a?.phone ?? undefined,
     status: mapCeStatus(a?.status),
     score: a?.score != null ? Number(a.score) : null,
+    total: a?.total != null ? Number(a.total) : null,
     percentage: a?.percentage != null ? Number(a.percentage) : null,
     rank: idx + 1,
     exam_id: a?.exam_local_id != null ? Number(a.exam_local_id) : a?.exam_id != null ? Number(a.exam_id) : undefined,
-  }));
+    exam_name: a?.exam_name ? String(a.exam_name) : undefined,
+    is_paused: Boolean(a?.is_paused),
+    remaining_time: a?.remaining_time != null ? Number(a.remaining_time) : null,
+    warnings_count: Number(a?.warnings_count ?? 0),
+    completed_at: a?.completed_at ?? null,
+    admin_notes: a?.admin_notes ? String(a.admin_notes) : undefined,
+  });
+
+  const candidates = rawCandidates.map(normalizeApplicant);
+  const rawApplicants = Array.isArray(data?.applicants)
+    ? data.applicants
+    : rawAttempts.length > 0
+    ? rawAttempts
+    : rawCandidates;
+  const applicants: CommonEntranceApplicant[] = rawApplicants.map(normalizeApplicant);
 
   const rawDelegates = Array.isArray(data?.ce_permissions)
     ? data.ce_permissions
@@ -390,17 +568,35 @@ export async function fetchCommonEntrance(query?: {
     : [];
   const delegates = rawDelegates.map((d: any, idx: number) => ({
     id: d?.sync_uid ?? d?.id ?? idx,
+    sync_uid: d?.sync_uid ? String(d.sync_uid) : undefined,
     teacher_id: Number(d?.teacher_local_id ?? d?.teacher_id ?? 0),
     teacher_name: String(d?.teacher_name ?? d?.teacher_username ?? 'Teacher'),
-    exam_id: Number(d?.ce_exam_local_id ?? d?.exam_id ?? 0),
+    exam_id: d?.ce_exam_local_id != null ? Number(d.ce_exam_local_id) : 0,
+    exam_name: d?.exam_name ? String(d.exam_name) : undefined,
     access_level: String(d?.permission_level ?? d?.access_level ?? 'questions_only'),
   }));
 
+  const teachers = Array.isArray(data?.teachers)
+    ? data.teachers.map((t: any) => ({
+        id: Number(t?.local_id ?? t?.id ?? 0),
+        full_name: String(t?.full_name ?? t?.username ?? 'Teacher'),
+        username: String(t?.username ?? ''),
+        primary_class: t?.primary_class ? String(t.primary_class) : undefined,
+      }))
+    : [];
+
   return {
     exams,
+    selected_exam_id: Number(data?.selected_exam_id ?? exams[0]?.id ?? 0),
+    sections,
+    groups,
     questions,
+    candidates,
     applicants,
     delegates,
+    teachers,
+    classes: Array.isArray(data?.classes) ? data.classes.map(String) : [],
+    is_global_ce_admin: Boolean(data?.is_global_ce_admin),
     settings: data?.settings ?? {},
     analytics: data?.analytics,
   };
@@ -414,9 +610,12 @@ export async function mutateCommonEntrance(payload: Record<string, unknown>): Pr
     body = {
       action: 'create_exam',
       name: payload.name ?? payload.title,
+      description: payload.description ?? '',
       target_class: payload.target_class ?? 'JSS 1',
       duration: Number(payload.duration ?? payload.duration_minutes ?? 60),
       passing_score: Number(payload.passing_score ?? payload.cutoff_score ?? 50),
+      total_questions_to_show: payload.total_questions_to_show ?? 100,
+      calculator_type: payload.calculator_type ?? 'none',
       active: payload.active ?? true,
     };
   } else if (action === 'toggle_exam') {
@@ -426,19 +625,52 @@ export async function mutateCommonEntrance(payload: Record<string, unknown>): Pr
       active: Boolean(payload.active ?? payload.is_active),
     };
   } else if (action === 'add_question' || action === 'add_questions') {
+    if (Array.isArray(payload.questions)) {
+      body = {
+        action: 'add_questions',
+        exam_local_id: Number(payload.exam_local_id ?? payload.exam_id ?? 0),
+        section_local_id: payload.section_local_id ? Number(payload.section_local_id) : undefined,
+        group_local_id: payload.group_local_id ? Number(payload.group_local_id) : undefined,
+        questions: payload.questions,
+      };
+    } else {
+      const rawImg = payload.image_url ?? payload.image_data;
+      const image_data = typeof rawImg === 'string' && rawImg.startsWith('data:image/') ? rawImg : undefined;
+      body = {
+        action: 'add_questions',
+        exam_local_id: Number(payload.exam_local_id ?? payload.exam_id ?? 0),
+        section_local_id: payload.section_local_id ?? payload.section_id ?? undefined,
+        group_local_id: payload.group_local_id ?? payload.group_id ?? undefined,
+        question: String(payload.question ?? payload.question_text ?? '').trim(),
+        option1: String(payload.option1 ?? payload.option_a ?? '').trim(),
+        option2: String(payload.option2 ?? payload.option_b ?? '').trim(),
+        option3: String(payload.option3 ?? payload.option_c ?? '').trim(),
+        option4: String(payload.option4 ?? payload.option_d ?? '').trim(),
+        answer: String(payload.answer ?? payload.correct_option ?? 'A').trim(),
+        explanation: payload.explanation ?? '',
+        difficulty: payload.difficulty ?? 'medium',
+        mandatory: Boolean(payload.mandatory),
+        ...(image_data ? { image_data } : {}),
+      };
+    }
+  } else if (action === 'edit_question') {
     const rawImg = payload.image_url ?? payload.image_data;
     const image_data = typeof rawImg === 'string' && rawImg.startsWith('data:image/') ? rawImg : undefined;
     body = {
-      action: 'add_questions',
-      exam_local_id: Number(payload.exam_local_id ?? payload.exam_id ?? 0),
-      question: String(payload.question ?? payload.question_text ?? '').trim(),
-      option1: String(payload.option1 ?? payload.option_a ?? '').trim(),
-      option2: String(payload.option2 ?? payload.option_b ?? '').trim(),
-      option3: String(payload.option3 ?? payload.option_c ?? '').trim(),
-      option4: String(payload.option4 ?? payload.option_d ?? '').trim(),
-      answer: String(payload.answer ?? payload.correct_option ?? 'A').trim(),
-      explanation: payload.explanation ?? '',
-      ...(image_data ? { image_data } : {}),
+      action: 'edit_question',
+      question_local_id: Number(payload.question_local_id ?? payload.question_id ?? payload.id ?? 0),
+      question: payload.question ?? payload.question_text,
+      option1: payload.option1 ?? payload.option_a,
+      option2: payload.option2 ?? payload.option_b,
+      option3: payload.option3 ?? payload.option_c,
+      option4: payload.option4 ?? payload.option_d,
+      answer: payload.answer ?? payload.correct_option,
+      explanation: payload.explanation,
+      difficulty: payload.difficulty,
+      section_local_id: payload.section_local_id ?? payload.section_id,
+      group_local_id: payload.group_local_id ?? payload.group_id,
+      mandatory: payload.mandatory,
+      ...(image_data !== undefined ? { image_data } : {}),
     };
   } else if (action === 'delete_question') {
     body = {
@@ -447,12 +679,14 @@ export async function mutateCommonEntrance(payload: Record<string, unknown>): Pr
     };
   } else if (action === 'set_decision' || action === 'convert_applicant') {
     const decision = String(payload.decision ?? (action === 'convert_applicant' ? 'admitted' : '')).toLowerCase();
-    const isApprove = decision === 'admitted' || decision === 'approved' || decision === 'converted' || action === 'convert_applicant';
+    const isApprove =
+      decision === 'admitted' || decision === 'approved' || decision === 'converted' || action === 'convert_applicant';
     const attemptId = String(payload.attempt_id ?? payload.applicant_id ?? '').trim();
     body = {
       action: isApprove ? 'approve_candidates' : 'reject_candidates',
-      attempt_ids: attemptId ? [attemptId] : [],
-      admin_notes: decision === 'waitlisted' ? 'Waitlisted via mobile' : undefined,
+      attempt_ids: attemptId ? [attemptId] : Array.isArray(payload.attempt_ids) ? payload.attempt_ids : [],
+      target_class: payload.target_class,
+      admin_notes: payload.admin_notes ?? (decision === 'waitlisted' ? 'Waitlisted via mobile' : undefined),
     };
   }
 
@@ -473,6 +707,7 @@ export async function fetchSchoolSettings(): Promise<Record<string, any>> {
         s.teachers_can_release_results !== undefined
           ? Boolean(s.teachers_can_release_results)
           : s.allow_teacher_release !== false,
+      allow_student_review: s.allow_student_review !== false,
       teacher_student_registration_mode: normalizeTeacherRegMode(s.teacher_student_registration_mode),
     },
   };
@@ -500,7 +735,9 @@ export async function updateSchoolSettings(payload: Record<string, unknown>): Pr
   });
 }
 
-export async function fetchSubjects(): Promise<{ subjects: Array<{ id: number; name: string; code?: string; question_count?: number }> }> {
+export async function fetchSubjects(): Promise<{
+  subjects: Array<{ id: number; name: string; code?: string; archived?: boolean; question_count?: number }>;
+}> {
   const data = await apiRequest<any>('/api/v1/portal/subjects', { method: 'GET' });
   const rawList = Array.isArray(data?.subjects) ? data.subjects : [];
   return {
@@ -508,7 +745,13 @@ export async function fetchSubjects(): Promise<{ subjects: Array<{ id: number; n
       id: Number(s?.local_id ?? s?.id ?? 0),
       name: String(s?.name ?? ''),
       code: s?.code ?? undefined,
-      question_count: s?.question_count != null ? Number(s.question_count) : s?.exam_count != null ? Number(s.exam_count) : undefined,
+      archived: Boolean(s?.archived ?? s?.is_archived),
+      question_count:
+        s?.question_count != null
+          ? Number(s.question_count)
+          : s?.exam_count != null
+          ? Number(s.exam_count)
+          : undefined,
     })),
   };
 }
@@ -530,8 +773,21 @@ export async function mutateSubject(
 }
 
 export async function fetchLogs(type: 'audit' | 'warnings' = 'audit'): Promise<{
-  audit_logs: Array<{ id: number | string; action: string; actor_name: string; details?: string; created_at: string }>;
-  warning_logs: Array<{ id: number | string; student_name: string; exam_title: string; event_type: string; created_at: string }>;
+  audit_logs: Array<{
+    id: number | string;
+    action: string;
+    actor_name: string;
+    actor_role?: string;
+    details?: string;
+    created_at: string;
+  }>;
+  warning_logs: Array<{
+    id: number | string;
+    student_name: string;
+    exam_title: string;
+    event_type: string;
+    created_at: string;
+  }>;
 }> {
   const data = await apiRequest<any>('/api/v1/portal/logs', {
     method: 'GET',
@@ -555,6 +811,7 @@ export async function fetchLogs(type: 'audit' | 'warnings' = 'audit'): Promise<{
       id: l?.id ?? idx,
       action: String(l?.action ?? ''),
       actor_name: String(l?.actor_name ?? l?.actor_username ?? l?.actor_role ?? 'System'),
+      actor_role: l?.actor_role ? String(l.actor_role) : undefined,
       details: l?.details ?? undefined,
       created_at: String(l?.created_at ?? ''),
     })),
@@ -575,13 +832,16 @@ export async function clearLogs(type: 'audit' | 'warnings'): Promise<{ ok: boole
   });
 }
 
-export async function fetchUsageInsights(): Promise<{
+export async function fetchUsageInsights(days?: number): Promise<{
   adoption_score: number;
   most_used: Array<{ feature: string; count: number }>;
   unused_features: string[];
   summary?: string;
 }> {
-  const data = await apiRequest<any>('/api/v1/portal/usage-insights', { method: 'GET' });
+  const data = await apiRequest<any>('/api/v1/portal/usage-insights', {
+    method: 'GET',
+    query: days ? { days } : undefined,
+  });
   const report = data?.report ?? data ?? {};
   const rawTop = Array.isArray(report?.top_features)
     ? report.top_features
@@ -601,8 +861,4 @@ export async function fetchUsageInsights(): Promise<{
       .filter(Boolean),
     summary: report?.summary,
   };
-}
-
-export async function fetchSyncDelta(): Promise<any> {
-  return apiRequest('/api/v1/portal/sync/delta', { method: 'GET' });
 }

@@ -577,6 +577,8 @@ export default function ExamSittingScreen() {
   const resumeRequested = useSittingStore((s) => s.resumeRequested);
   const syncPending = useSittingStore((s) => s.syncPending);
   const isSubmitting = useSittingStore((s) => s.isSubmitting);
+  const warningsCount = useSittingStore((s) => s.warningsCount);
+  const maxWarnings = useSittingStore((s) => s.maxWarnings);
 
   const selectAnswer = useSittingStore((s) => s.selectAnswer);
   const toggleFlag = useSittingStore((s) => s.toggleFlag);
@@ -597,6 +599,7 @@ export default function ExamSittingScreen() {
   const [zoomScale, setZoomScale] = useState(1);
   const autoSubmittedRef = useRef(false);
   const warnedFinalMinRef = useRef(false);
+  const prevWarningsRef = useRef(warningsCount);
 
   const bodyScrollRef = useRef<ScrollView>(null);
   const subjectScrollRef = useRef<ScrollView>(null);
@@ -699,8 +702,32 @@ export default function ExamSittingScreen() {
         syncNow({ warning_event: 'app_backgrounded' }).catch(() => {});
       }
     });
-    return () => sub.remove();
+    const onWebVis = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !isPaused) {
+        syncNow({ warning_event: 'tab_switch' }).catch(() => {});
+      }
+    };
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onWebVis);
+    }
+    return () => {
+      sub.remove();
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onWebVis);
+      }
+    };
   }, [isTourSample, exam, isPaused, syncNow]);
+
+  useEffect(() => {
+    if (isTourSample) return;
+    if (warningsCount > prevWarningsRef.current) {
+      showToast(
+        `Focus warning ${warningsCount} of ${maxWarnings} recorded. Stay on this exam screen.`,
+        V11_DURATIONS.examToastDuration
+      );
+    }
+    prevWarningsRef.current = warningsCount;
+  }, [warningsCount, maxWarnings, isTourSample, showToast]);
 
   const questions = isTourSample ? SAMPLE_TOUR_QUESTIONS : storeQuestions;
   const activeExamName = isTourSample ? 'Biology' : exam?.title || 'Exam';
@@ -1072,9 +1099,10 @@ export default function ExamSittingScreen() {
                   {hasFigure && (!hasPassage || readerTab === 1) && figureUrl ? (
                     <Image source={{ uri: figureUrl }} style={styles.figureThumb} resizeMode="contain" />
                   ) : (
-                    <Text numberOfLines={5} style={[styles.passageText, { color: colors.ink }]}>
-                      {currentQ.passage_text}
-                    </Text>
+                    <InlineMathText
+                      text={currentQ.passage_text || ''}
+                      style={[styles.passageText, { color: colors.ink }]}
+                    />
                   )}
                 </RiseView>
               </View>
@@ -1443,7 +1471,8 @@ export default function ExamSittingScreen() {
             />
           </ScrollView>
         ) : (
-          <Text
+          <InlineMathText
+            text={currentQ.passage_text || ''}
             style={[
               styles.passageExpanded,
               {
@@ -1452,9 +1481,7 @@ export default function ExamSittingScreen() {
                 lineHeight: Math.round(26 * zoomScale),
               },
             ]}
-          >
-            {currentQ.passage_text}
-          </Text>
+          />
         )}
         <Gap size={16} />
         <View style={styles.zoomBar}>

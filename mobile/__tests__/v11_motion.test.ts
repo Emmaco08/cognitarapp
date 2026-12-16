@@ -94,8 +94,8 @@ describe('V11 Motion Engine (appmotion.md contract)', () => {
     // Gate vs Gate Boot
     expect(computeStaggerDelay('gate', 0)).toBe(175);
     expect(computeStaggerDelay('gate', 2)).toBe(263);
-    expect(computeStaggerDelay('gateBoot', 0)).toBe(1210);
-    expect(computeStaggerDelay('gateBoot', 2)).toBe(1298);
+    expect(computeStaggerDelay('gateBoot', 0)).toBe(1680);
+    expect(computeStaggerDelay('gateBoot', 2)).toBe(1768);
   });
 
   test('navigationIntent store tracks intents, scroll offsets, anchors, and bridge snapshots', () => {

@@ -78,6 +78,7 @@ export function normalizeSchool(raw: any, fallbackCode = ''): SchoolSummary {
     allow_student_login: allowStudent,
     allow_teacher_login: allowTeacher,
     allow_student_self_registration: s.allow_student_self_registration ?? true,
+    allow_student_review: s.allow_student_review !== undefined ? Boolean(s.allow_student_review) : undefined,
     teacher_student_registration_mode:
       s.teacher_student_registration_mode !== undefined
         ? normalizeTeacherRegMode(s.teacher_student_registration_mode)
@@ -86,8 +87,13 @@ export function normalizeSchool(raw: any, fallbackCode = ''): SchoolSummary {
     academic_session: s.academic_session ?? '2026/2027',
     current_term: s.current_term ?? 'First Term',
     school_notice: String(s.school_notice ?? s.online_portal_notice ?? ''),
+    online_portal_notice: String(s.online_portal_notice ?? s.school_notice ?? ''),
     classes: Array.isArray(s.classes) ? s.classes.map(String) : undefined,
     specialisations: Array.isArray(s.specialisations) ? s.specialisations.map(String) : undefined,
+    specialisations_by_class:
+      s.specialisations_by_class && typeof s.specialisations_by_class === 'object'
+        ? (s.specialisations_by_class as Record<string, string[]>)
+        : undefined,
   };
 }
 
@@ -126,6 +132,11 @@ export function normalizeUser(
 
   const username = String(rawUser.username ?? '').trim();
   const fullName = String(rawUser.full_name ?? rawUser.fullName ?? username ?? 'User').trim();
+  const rawPhoto = rawUser.photo_url ?? rawUser.photo ?? null;
+  const photoUrl =
+    typeof rawPhoto === 'string' && rawPhoto.trim() && rawPhoto.trim().toLowerCase() !== 'default.png'
+      ? rawPhoto.trim()
+      : null;
 
   return {
     id: Number(rawUser.local_id ?? rawUser.localId ?? rawUser.id ?? 0),
@@ -151,8 +162,8 @@ export function normalizeUser(
       ? rawUser.assigned_subjects.map(String)
       : undefined,
     form_class: rawUser.form_class ?? rawUser.class_teacher_of ?? null,
-    photo_url: rawUser.photo_url ?? null,
-    is_super_admin: Boolean(rawUser.is_super_admin),
+    photo_url: photoUrl,
+    is_super_admin: Boolean(rawUser.is_super_admin ?? rawUser.isSuperAdmin),
     ce_grants: rawGrants ? rawGrants.map(normalizeCeGrant) : undefined,
     teachers_can_release_results: teacherRelease,
     teacher_student_registration_mode:
@@ -269,9 +280,10 @@ export async function fetchMe(): Promise<{ ok: boolean; user: PortalUser; school
 
 export async function updateMyProfile(payload: {
   full_name?: string;
+  photo?: string | null;
   current_password?: string;
   new_password?: string;
-}): Promise<{ ok: boolean; user?: PortalUser; token?: string; message?: string }> {
+}): Promise<{ ok: boolean; user?: PortalUser; school?: SchoolSummary; token?: string; message?: string }> {
   const isPasswordUpdate = Boolean(payload.new_password || payload.current_password);
   const res = await apiRequest<any>('/api/v1/portal/auth/me', {
     method: 'PATCH',
@@ -283,10 +295,12 @@ export async function updateMyProfile(payload: {
   if (res.token) {
     await setStoredToken(res.token);
   }
-  const normalizedUser = normalizeUser(res.user ?? res.session);
+  const normalizedSchool = res.school ? normalizeSchool(res.school) : undefined;
+  const normalizedUser = normalizeUser(res.user ?? res.session, { school: normalizedSchool });
   return {
     ok: Boolean(res.ok ?? true),
     user: normalizedUser ?? undefined,
+    school: normalizedSchool,
     token: res.token,
     message: res.message,
   };
@@ -324,8 +338,8 @@ export async function fetchRegistrationMeta(schoolCode: string): Promise<{
     ? data.specialisations
     : [];
   return {
-    classes: rawClasses.length ? rawClasses.map(String) : ['SS 3', 'SS 2', 'SS 1', 'JSS 3', 'JSS 2', 'JSS 1'],
-    specialisations: rawSpecs.length ? rawSpecs.map(String) : ['Science', 'Arts', 'Commercial'],
+    classes: rawClasses.map(String).filter(Boolean),
+    specialisations: rawSpecs.length ? rawSpecs.map(String).filter(Boolean) : ['General'],
     allow_self_registration: data.available ?? data.allow_self_registration ?? true,
     username_available: data.username_available,
   };

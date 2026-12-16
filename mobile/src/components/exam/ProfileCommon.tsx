@@ -26,11 +26,19 @@ import { RiseView, SealView, StaggerItem } from '../../motion/v11Motion';
 export const EditProfileScreenView: React.FC = () => {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
+  const school = useAuthStore((s) => s.school);
   const updateLocalUser = useAuthStore((s) => s.updateLocalUser);
+  const updateLocalSchool = useAuthStore((s) => s.updateLocalSchool);
   const showToast = useUiStore((s) => s.showToast);
 
-  const [fullName, setFullName] = useState(user?.full_name ?? '');
+  const isDesktopSuperadmin = user?.role === 'admin' && Boolean(user?.is_super_admin);
+  const initialName = isDesktopSuperadmin
+    ? school?.school_name || user?.full_name || ''
+    : user?.full_name || '';
+
+  const [fullName, setFullName] = useState(initialName);
   const [photoUri, setPhotoUri] = useState<string | null>(user?.photo_url ?? null);
+  const [photoChanged, setPhotoChanged] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const pickPhoto = async () => {
@@ -38,26 +46,40 @@ export const EditProfileScreenView: React.FC = () => {
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.7,
+      quality: 0.55,
+      base64: true,
     });
-    if (!res.canceled && res.assets?.[0]?.uri) {
-      setPhotoUri(res.assets[0].uri);
-      updateLocalUser({ photo_url: res.assets[0].uri });
-      showToast('Profile photo updated');
+    if (!res.canceled && res.assets?.[0]) {
+      const asset = res.assets[0];
+      const mime = asset.mimeType || 'image/jpeg';
+      const dataUrl = asset.base64 ? `data:${mime};base64,${asset.base64}` : asset.uri;
+      setPhotoUri(dataUrl);
+      setPhotoChanged(true);
+      showToast('Photo ready. Tap Save changes to upload.');
     }
   };
 
   const handleSave = async () => {
     const trimmed = fullName.trim();
     if (!trimmed) {
-      showToast('Enter your display name.');
+      showToast(isDesktopSuperadmin ? 'Enter your school name.' : 'Enter your full name.');
       return;
     }
     setSaving(true);
     try {
-      const res = await updateMyProfile({ full_name: trimmed });
-      updateLocalUser({ full_name: res.user?.full_name ?? trimmed, photo_url: photoUri });
-      showToast('Profile updated');
+      const res = await updateMyProfile({
+        full_name: trimmed,
+        ...(photoChanged && photoUri?.startsWith('data:image/') ? { photo: photoUri } : {}),
+      });
+      if (isDesktopSuperadmin) {
+        updateLocalSchool({ school_name: res.school?.school_name ?? trimmed });
+      }
+      updateLocalUser({
+        full_name: res.user?.full_name ?? trimmed,
+        photo_url: res.user?.photo_url ?? photoUri,
+        ...(isDesktopSuperadmin ? { school_name: res.school?.school_name ?? trimmed } : {}),
+      });
+      showToast(isDesktopSuperadmin ? 'School profile updated' : 'Profile updated');
       router.back();
     } catch (err: any) {
       showToast(err?.message || 'Unable to save profile.');
@@ -68,7 +90,7 @@ export const EditProfileScreenView: React.FC = () => {
 
   return (
     <ScreenFrame
-      header={<TopBar title="Edit profile" />}
+      header={<TopBar title={isDesktopSuperadmin ? 'School profile' : 'Edit profile'} />}
       footer={
         <PrimaryButton
           title={saving ? 'Saving...' : 'Save changes'}
@@ -88,12 +110,20 @@ export const EditProfileScreenView: React.FC = () => {
       </View>
 
       <TextField
-        label="Full name"
+        label={isDesktopSuperadmin ? 'School name' : 'Full name'}
         value={fullName}
         onChangeText={setFullName}
-        placeholder="Your full name"
+        placeholder={isDesktopSuperadmin ? 'Official school name' : 'Your full name'}
       />
-      <Note text="Your username and role are managed by your school administrator." />
+      <Note
+        text={
+          isDesktopSuperadmin
+            ? 'This is the primary desktop-registered superadmin account. Updating this name updates the school name across mobile, desktop, and web portal.'
+            : user?.role === 'admin'
+            ? `Signed in as @${user.username || 'admin'} (${school?.school_name || user.school_name}). Updating your name changes your personal admin display name without renaming the school.`
+            : 'Your username and role are managed by your school administrator.'
+        }
+      />
     </ScreenFrame>
   );
 };

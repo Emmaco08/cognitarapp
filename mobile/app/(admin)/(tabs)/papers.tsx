@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { bulkUpdateExams, fetchExams } from '../../../src/api';
 import { useUiStore } from '../../../src/stores/uiStore';
 import { useTheme } from '../../../src/theme/ThemeContext';
@@ -13,11 +13,14 @@ import {
   CircleButton,
   Deck,
   Gap,
+  GlassPapersSkeleton,
   Icon,
   LinkButton,
+  Note,
   PageHead,
   PrimaryButton,
   ScreenFrame,
+  SecondaryButton,
   Subtitle,
   TourTarget,
 } from '../../../src/components/ui';
@@ -26,8 +29,18 @@ import { StaggerItem } from '../../../src/motion/v11Motion';
 
 const STATUS_TABS = ['All', 'Live', 'Inactive', 'Deactivated'];
 
+type BulkActionKind =
+  | 'activate'
+  | 'deactivate'
+  | 'soft_deactivate'
+  | 'restore'
+  | 'release_results'
+  | 'hide_results'
+  | 'delete';
+
 export default function AdminPapersScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { colors, isDark } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
 
@@ -38,22 +51,29 @@ export default function AdminPapersScreen() {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [bulkSheetOpen, setBulkSheetOpen] = useState(false);
+  const [pendingBulkAction, setPendingBulkAction] = useState<{
+    action: BulkActionKind;
+    title: string;
+    body: string;
+    cta: string;
+    icon: string;
+  } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['admin-exams'],
     queryFn: () => fetchExams(),
   });
 
   const allExams = data?.exams ?? [];
-  const liveCount = allExams.filter((e) => e.is_active).length;
+  const liveCount = allExams.filter((e) => e.is_active && !e.deactivated).length;
 
   const classOptions = useMemo(() => {
     const set = new Set<string>();
+    (data?.all_classes ?? data?.classes ?? []).forEach((c) => c && set.add(c));
     allExams.forEach((e) => e.target_class && set.add(e.target_class));
-    if (set.size === 0) ['SS 3', 'SS 2', 'SS 1', 'JSS 3'].forEach((c) => set.add(c));
     return ['All classes', ...Array.from(set)];
-  }, [allExams]);
+  }, [allExams, data?.all_classes, data?.classes]);
 
   const exams = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -78,15 +98,31 @@ export default function AdminPapersScreen() {
     router.push(dest);
   };
 
-  const runBulk = async (action: 'activate' | 'deactivate' | 'release_results') => {
-    if (!selectedIds.length) return;
+  const requestBulkConfirm = (
+    action: BulkActionKind,
+    title: string,
+    body: string,
+    cta: string,
+    icon: string
+  ) => {
+    setBulkSheetOpen(false);
+    setPendingBulkAction({ action, title, body, cta, icon });
+  };
+
+  const executeConfirmedBulk = async () => {
+    if (!selectedIds.length || !pendingBulkAction) return;
     setBulkBusy(true);
     try {
-      await bulkUpdateExams({ exam_ids: selectedIds, action });
+      await bulkUpdateExams({ exam_ids: selectedIds, action: pendingBulkAction.action });
       showToast(`Updated ${selectedIds.length} paper${selectedIds.length === 1 ? '' : 's'}`);
       setSelectedIds([]);
       setSelectMode(false);
-      setBulkSheetOpen(false);
+      setPendingBulkAction(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-exams'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-control'] }),
+        queryClient.invalidateQueries({ queryKey: ['teacher-exams'] }),
+      ]);
       refetch();
     } catch (err: any) {
       showToast(err?.message || 'Bulk action failed.');
@@ -138,7 +174,6 @@ export default function AdminPapersScreen() {
         ) : undefined
       }
     >
-      {/* 1. Borderless wash .adSearch */}
       <View style={[styles.adSearch, { backgroundColor: colors.wash }]}>
         <Icon name="search" size={17} color={colors.muted} />
         <TextInput
@@ -155,7 +190,6 @@ export default function AdminPapersScreen() {
         ) : null}
       </View>
 
-      {/* 2. Horizontal full-pill .adPills */}
       <TourTarget id="admin.papers.pills">
         <ScrollView
           horizontal
@@ -188,7 +222,6 @@ export default function AdminPapersScreen() {
         </Pressable>
       ) : null}
 
-      {/* 3. Inverted dark Common Entrance banner (.adStrip.inverse: M063 index 0) */}
       {!selectMode ? (
         <StaggerItem family="admin" index={0}>
           <Pressable
@@ -215,13 +248,18 @@ export default function AdminPapersScreen() {
       ) : (
         <Subtitle
           title={`${selectedIds.length} selected`}
-          actionLabel="Select visible"
-          onAction={() => setSelectedIds(exams.map((e) => e.id))}
+          actionLabel={selectedIds.length === exams.length && exams.length > 0 ? 'Clear' : 'Select visible'}
+          onAction={() =>
+            setSelectedIds(
+              selectedIds.length === exams.length ? [] : exams.map((e) => e.id)
+            )
+          }
         />
       )}
 
-      {/* 4. Paper rows (.adPaper: M063 indices 1..N) */}
-      {exams.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassPapersSkeleton />
+      ) : exams.length === 0 ? (
         <View style={[styles.zeroBlock, { backgroundColor: colors.wash }]}>
           <Icon name="doc" size={25} color={colors.ink} />
           <Text style={[styles.zeroTitle, { color: colors.ink }]}>No papers here</Text>
@@ -232,6 +270,7 @@ export default function AdminPapersScreen() {
       ) : (
         exams.map((e, idx) => {
           const picked = selectMode && selectedIds.includes(e.id);
+          const statusLabel = e.deactivated ? 'Deactivated' : e.is_active ? 'Live' : 'Inactive';
           return (
             <StaggerItem key={e.id} family="admin" index={idx + 1} triggerKey={listTrigger}>
               <Pressable
@@ -264,20 +303,19 @@ export default function AdminPapersScreen() {
                     {e.title}
                   </Text>
                   <Text style={[styles.adPaperSub, { color: colors.muted }]} numberOfLines={1}>
-                    {`${e.target_class} · ${e.created_by_name || 'Chidi Eze'}`}
+                    {[e.target_class, e.created_by_name].filter(Boolean).join(' · ') || 'School paper'}
                   </Text>
                   <Text style={[styles.adPaperMeta, { color: colors.muted }]} numberOfLines={1}>
                     {`${e.question_count} question${e.question_count === 1 ? '' : 's'} · ${e.duration_minutes} min`}
                   </Text>
                 </View>
-                <AdminStatePill active={Boolean(e.is_active)} label={e.is_active ? 'Live' : 'Inactive'} />
+                <AdminStatePill active={Boolean(e.is_active && !e.deactivated)} label={statusLabel} />
               </Pressable>
             </StaggerItem>
           );
         })
       )}
 
-      {/* 5. Exam records Deck */}
       <Subtitle title="Exam records" style={styles.sectionHead} />
       <StaggerItem family="admin" index={Math.min(exams.length + 1, 8)} triggerKey={listTrigger}>
         <Deck style={styles.adList}>
@@ -317,7 +355,6 @@ export default function AdminPapersScreen() {
       </StaggerItem>
       <Gap size={12} />
 
-      {/* Filter by Class Sheet */}
       <BottomSheet
         visible={filterOpen}
         title="Filter by class"
@@ -344,29 +381,116 @@ export default function AdminPapersScreen() {
         ))}
       </BottomSheet>
 
-      {/* Manage Selected Sheet */}
       <BottomSheet
         visible={bulkSheetOpen}
-        title="Manage papers"
+        title={`Manage ${selectedIds.length} paper${selectedIds.length === 1 ? '' : 's'}`}
         onClose={() => setBulkSheetOpen(false)}
       >
         <Cell
           icon="play"
           title="Start selected"
-          onPress={() => runBulk('activate')}
+          subtitle="Make selected papers available to students"
+          onPress={() =>
+            requestBulkConfirm(
+              'activate',
+              'Start selected exams?',
+              `This opens ${selectedIds.length} exam(s) for eligible students immediately.`,
+              'Start exams',
+              'play'
+            )
+          }
         />
         <Cell
           icon="pause"
           title="Stop selected"
+          subtitle="Close entry for new sittings"
           borderTop
-          onPress={() => runBulk('deactivate')}
+          onPress={() =>
+            requestBulkConfirm(
+              'deactivate',
+              'Stop selected exams?',
+              `This stops ${selectedIds.length} exam(s) so students cannot begin new sittings.`,
+              'Stop exams',
+              'pause'
+            )
+          }
         />
         <Cell
           icon="eye"
           title="Release results"
           borderTop
-          onPress={() => runBulk('release_results')}
+          onPress={() =>
+            requestBulkConfirm(
+              'release_results',
+              'Release results?',
+              `Students will be able to see their released grades for ${selectedIds.length} exam(s).`,
+              'Release results',
+              'eye'
+            )
+          }
         />
+        <Cell
+          icon="lock"
+          title="Hide results"
+          borderTop
+          onPress={() =>
+            requestBulkConfirm(
+              'hide_results',
+              'Hide results?',
+              `Scores for ${selectedIds.length} exam(s) will be withheld from students until released again.`,
+              'Hide results',
+              'lock'
+            )
+          }
+        />
+        <Cell
+          icon="refresh"
+          title="Restore deactivated"
+          borderTop
+          onPress={() =>
+            requestBulkConfirm(
+              'restore',
+              'Restore selected exams?',
+              `Selected deactivated exam(s) will return to inactive status.`,
+              'Restore exams',
+              'refresh'
+            )
+          }
+        />
+        <Cell
+          icon="trash"
+          title="Delete selected"
+          subtitle="Permanently delete papers with no attempts"
+          borderTop
+          onPress={() =>
+            requestBulkConfirm(
+              'delete',
+              'Delete selected exams?',
+              `This permanently removes ${selectedIds.length} selected paper(s). Papers with completed attempts are protected.`,
+              'Delete papers',
+              'trash'
+            )
+          }
+        />
+      </BottomSheet>
+
+      <BottomSheet
+        visible={Boolean(pendingBulkAction)}
+        title={pendingBulkAction?.title || 'Confirm action'}
+        medallionIcon={pendingBulkAction?.icon || 'check'}
+        adminSeal
+        onClose={() => setPendingBulkAction(null)}
+      >
+        <Note plain text={pendingBulkAction?.body || ''} />
+        <Gap size={12} />
+        <PrimaryButton
+          title={bulkBusy ? 'Updating...' : pendingBulkAction?.cta || 'Confirm'}
+          icon={pendingBulkAction?.icon || 'check'}
+          loading={bulkBusy}
+          onPress={executeConfirmedBulk}
+        />
+        <Gap size={10} />
+        <SecondaryButton title="Cancel" onPress={() => setPendingBulkAction(null)} />
       </BottomSheet>
     </ScreenFrame>
   );
@@ -385,8 +509,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     paddingHorizontal: 14,
     minHeight: 46,
-    marginTop: 4,
-    marginBottom: 4,
+    marginTop: 10,
+    marginBottom: 10,
   },
   adSearchInput: {
     flex: 1,
@@ -396,86 +520,81 @@ const styles = StyleSheet.create({
   },
   adPills: {
     gap: 7,
-    paddingVertical: 11,
-    paddingBottom: 14,
+    paddingBottom: 8,
   },
   pill: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    minHeight: 36,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
     borderRadius: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   pillText: {
-    fontFamily: fonts.bold,
-    fontSize: 12,
+    fontFamily: fonts.semibold,
+    fontSize: 13,
   },
   activeClassChip: {
     alignSelf: 'flex-start',
     paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: 30,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   adStripInverse: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
-    borderRadius: 18,
-    paddingVertical: 15,
-    paddingHorizontal: 16,
-    marginTop: 2,
+    borderRadius: 21,
+    paddingVertical: 16,
+    paddingHorizontal: 17,
+    marginTop: 6,
     marginBottom: 10,
   },
   stripTitle: {
     color: '#ffffff',
     fontFamily: fonts.bold,
-    fontSize: 15,
+    fontSize: 15.5,
     letterSpacing: -0.35,
   },
   stripSub: {
-    color: '#cfcfcf',
+    color: 'rgba(255,255,255,0.68)',
     fontFamily: fonts.medium,
-    fontSize: 12,
+    fontSize: 12.5,
     marginTop: 2,
-  },
-  grow: {
-    flex: 1,
-    minWidth: 0,
   },
   adPaper: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
-    paddingVertical: 16,
+    paddingVertical: 15,
   },
   adSheetIcon: {
-    width: 43,
-    height: 49,
-    borderRadius: 13,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  grow: {
+    flex: 1,
+    minWidth: 0,
+  },
   adPaperTitle: {
     fontFamily: fonts.bold,
-    fontSize: 15,
-    letterSpacing: -0.4,
-    lineHeight: 20,
+    fontSize: 15.5,
+    letterSpacing: -0.35,
   },
   adPaperSub: {
     fontFamily: fonts.medium,
-    fontSize: 12,
-    marginTop: 2,
+    fontSize: 12.5,
+    marginTop: 3,
   },
   adPaperMeta: {
     fontFamily: fonts.medium,
-    fontSize: 11,
-    marginTop: 1,
+    fontSize: 11.5,
+    marginTop: 2,
   },
   zeroBlock: {
     alignItems: 'center',
-    paddingVertical: 30,
+    paddingVertical: 28,
     paddingHorizontal: 15,
     borderRadius: 21,
     marginVertical: 8,
@@ -492,15 +611,14 @@ const styles = StyleSheet.create({
   },
   sectionHead: {
     marginTop: 18,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   adList: {
     borderRadius: 21,
-    paddingVertical: 1,
   },
   adTile: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',

@@ -21,9 +21,33 @@ import {
 import { Icon } from '../ui/Icon';
 import { ParticleUniverse } from './ParticleUniverse';
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
 function targetAnchorKey(to: BridgeSnapshot['to']): string {
   if (to === 'home') return 'dashAvatar';
   return `gateSeal:${to}`;
+}
+
+function getFallbackTargetRect(
+  anchorKey: string,
+  width: number,
+  edge: number,
+  topInset: number
+): MeasuredRect {
+  if (anchorKey === 'dashAvatar') {
+    return {
+      x: edge,
+      y: topInset + 12,
+      width: 42,
+      height: 42,
+    };
+  }
+  return {
+    x: width / 2 - 28.5,
+    y: topInset + 124,
+    width: 57,
+    height: 57,
+  };
 }
 
 /**
@@ -139,25 +163,25 @@ function StaticGateClone({
 /**
  * Exact V11 `artworkExit` (experience.js lines 104-135, appmotion.md lines 107-109):
  * Carries the departing Intro particle field or GateArt smoothly to the measured
- * destination Gate seal or Home avatar over 730ms Bridge curve:
+ * (or deterministic Frame-0 fallback) destination Gate seal or Home avatar over 730ms Bridge curve:
  *   translate(dx, dy) rotate(-28deg) scale(0.14), opacity 1 -> 0.62 @ 0.53 -> 0.
  */
 export function ArtworkBridgeOverlay() {
-  const { reduceMotion } = useTheme();
+  const { reduceMotion, width, edge } = useTheme();
+  const insets = useSafeAreaInsets();
   const pendingBridge = useMotionNavStore((s) => s.pendingBridge);
   const anchors = useMotionNavStore((s) => s.anchors);
   const clearBridge = useMotionNavStore((s) => s.clearBridge);
 
-  const [active, setActive] = useState<{
-    snap: BridgeSnapshot;
-    dx: number;
-    dy: number;
-  } | null>(null);
-
+  const [inFlightSnap, setInFlightSnap] = useState<BridgeSnapshot | null>(null);
   const startedIdRef = useRef<number>(0);
+  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progress = useSharedValue(0);
   const dxSV = useSharedValue(0);
   const dySV = useSharedValue(0);
+
+  // Render immediately on Frame 0 from pendingBridge even before useEffect commits inFlightSnap
+  const activeSnap = inFlightSnap ?? (!reduceMotion ? pendingBridge : null);
 
   useEffect(() => {
     if (!pendingBridge) return;
@@ -167,37 +191,29 @@ export function ArtworkBridgeOverlay() {
     }
     if (startedIdRef.current === pendingBridge.id) return;
 
-    const anchorKey = targetAnchorKey(pendingBridge.to);
-    const dest: MeasuredRect | undefined = anchors[anchorKey];
-
-    // Wait briefly for destination layout to measure its seal/avatar before launching
-    if (!dest) {
-      const timeout = setTimeout(() => {
-        if (startedIdRef.current !== pendingBridge.id) {
-          clearBridge(pendingBridge.id);
-        }
-      }, 420);
-      return () => clearTimeout(timeout);
-    }
-
     startedIdRef.current = pendingBridge.id;
+    const anchorKey = targetAnchorKey(pendingBridge.to);
+    const dest =
+      anchors[anchorKey] ?? getFallbackTargetRect(anchorKey, width, edge, insets.top);
+
     const startCx = pendingBridge.rect.x + pendingBridge.rect.width * 0.5;
     const startCy =
       pendingBridge.pivotY ?? pendingBridge.rect.y + pendingBridge.rect.height * 0.5;
     const destCx = dest.x + dest.width * 0.5;
     const destCy = dest.y + dest.height * 0.5;
 
-    const dx = destCx - startCx;
-    const dy = destCy - startCy;
-
-    dxSV.value = dx;
-    dySV.value = dy;
+    dxSV.value = destCx - startCx;
+    dySV.value = destCy - startCy;
     progress.value = 0;
-    setActive({ snap: pendingBridge, dx, dy });
+    setInFlightSnap(pendingBridge);
 
     const bridgeId = pendingBridge.id;
     const finish = () => {
-      setActive((cur) => (cur?.snap.id === bridgeId ? null : cur));
+      if (safetyTimerRef.current) {
+        clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
+      }
+      setInFlightSnap((cur) => (cur?.id === bridgeId ? null : cur));
       clearBridge(bridgeId);
     };
 
@@ -209,9 +225,30 @@ export function ArtworkBridgeOverlay() {
       }
     );
 
-    const safety = setTimeout(finish, V11_DURATIONS.bridge + 180);
-    return () => clearTimeout(safety);
-  }, [pendingBridge, anchors, reduceMotion, clearBridge, progress, dxSV, dySV]);
+    if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
+    safetyTimerRef.current = setTimeout(finish, V11_DURATIONS.bridge + 180);
+  }, [pendingBridge, anchors, reduceMotion, width, edge, insets.top, clearBridge, progress, dxSV, dySV]);
+
+  // Refine target coordinates mid-flight if the destination anchor registers after Frame 0
+  useEffect(() => {
+    if (!activeSnap) return;
+    const anchorKey = targetAnchorKey(activeSnap.to);
+    const measured = anchors[anchorKey];
+    if (!measured) return;
+    const startCx = activeSnap.rect.x + activeSnap.rect.width * 0.5;
+    const startCy =
+      activeSnap.pivotY ?? activeSnap.rect.y + activeSnap.rect.height * 0.5;
+    dxSV.value = measured.x + measured.width * 0.5 - startCx;
+    dySV.value = measured.y + measured.height * 0.5 - startCy;
+  }, [activeSnap, anchors, dxSV, dySV]);
+
+  useEffect(() => {
+    return () => {
+      if (safetyTimerRef.current) {
+        clearTimeout(safetyTimerRef.current);
+      }
+    };
+  }, []);
 
   const animStyle = useAnimatedStyle(() => {
     const p = progress.value;
@@ -229,10 +266,9 @@ export function ArtworkBridgeOverlay() {
     };
   });
 
-  if (!active || reduceMotion) return null;
+  if (!activeSnap || reduceMotion) return null;
 
-  const { snap } = active;
-  const { rect } = snap;
+  const { rect } = activeSnap;
 
   return (
     <View style={styles.layer} pointerEvents="none">
@@ -248,23 +284,23 @@ export function ArtworkBridgeOverlay() {
           animStyle,
         ]}
       >
-        {snap.dataUrl ? (
+        {activeSnap.dataUrl ? (
           <Image
-            source={{ uri: snap.dataUrl }}
+            source={{ uri: activeSnap.dataUrl }}
             style={{ width: rect.width, height: rect.height }}
             resizeMode="contain"
           />
-        ) : snap.from === 'intro' ? (
+        ) : activeSnap.from === 'intro' ? (
           <ParticleUniverse
-            chapter={snap.chapter ?? 5}
+            chapter={activeSnap.chapter ?? 5}
             width={rect.width}
             height={rect.height}
             paused
           />
         ) : (
           <StaticGateClone
-            variant={snap.from}
-            isDark={snap.isDark}
+            variant={activeSnap.from}
+            isDark={activeSnap.isDark}
             width={rect.width}
             height={rect.height}
           />

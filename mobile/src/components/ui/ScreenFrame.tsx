@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   NativeScrollEvent,
@@ -21,19 +21,23 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePathname, useRouter } from 'expo-router';
-import { useIsFocused } from '@react-navigation/native';
+import { NavigationContext } from '@react-navigation/native';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import { useUiStore } from '../../stores/uiStore';
+import { useTourStore } from '../../stores/tourStore';
 import {
+  NavIntent,
   setNextNavIntent,
   useMotionNavStore,
 } from '../../motion/navigationIntent';
+import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 import {
   EASE_CSS,
   EASE_JS,
   RiseView,
   sampleOffsets,
+  ScreenFocusEpochContext,
   V11_DURATIONS,
 } from '../../motion/v11Motion';
 import { Avatar, CircleButton } from './Button';
@@ -46,7 +50,7 @@ export const TopBar: React.FC<{
 }> = ({ title, onBack, right, bordered = false }) => {
   const { colors, edge } = useTheme();
   const router = useRouter();
-  const isFocused = useIsFocused();
+  const isFocused = useSafeIsFocused();
   const handleBack = () => {
     setNextNavIntent('back');
     if (onBack) return onBack();
@@ -134,9 +138,10 @@ export const DashHead: React.FC<{
   onProfilePress: () => void;
 }> = ({ userName, photoUrl, schoolName, subtitle, onProfilePress }) => {
   const { colors, edge, reduceMotion } = useTheme();
-  const isFocused = useIsFocused();
+  const isFocused = useSafeIsFocused();
   const unreadAlerts = useUiStore((s) => s.unreadAlerts);
   const setNotificationsOpen = useUiStore((s) => s.setNotificationsOpen);
+  const tourActive = useTourStore((s) => s.active);
   const registerAnchor = useMotionNavStore((s) => s.registerAnchor);
   const intent = useMotionNavStore((s) => s.intent);
   const intentNonce = useMotionNavStore((s) => s.intentNonce);
@@ -162,7 +167,7 @@ export const DashHead: React.FC<{
   }, [isFocused, measureAvatar]);
 
   useEffect(() => {
-    if (!isFocused || reduceMotion) {
+    if (!isFocused || reduceMotion || tourActive || useTourStore.getState().active) {
       avatarMode.value = 0;
       avatarProg.value = 1;
       return;
@@ -188,7 +193,7 @@ export const DashHead: React.FC<{
       avatarMode.value = 0;
       avatarProg.value = 1;
     }
-  }, [isFocused, intent, intentNonce, reduceMotion, avatarMode, avatarProg]);
+  }, [isFocused, intent, intentNonce, reduceMotion, tourActive, avatarMode, avatarProg]);
 
   const avatarAnimStyle = useAnimatedStyle(() => {
     const mode = avatarMode.value;
@@ -276,8 +281,10 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
 }) => {
   const { colors, edge, width, reduceMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const isFocused = useIsFocused();
+  const isFocused = useSafeIsFocused();
+  const navigation = NavigationContext ? useContext(NavigationContext) : undefined;
   const pathname = usePathname();
+  const tourActive = useTourStore((s) => s.active);
 
   const internalScrollRef = useRef<ScrollView>(null);
   const activeScrollRef = scrollRef ?? internalScrollRef;
@@ -286,6 +293,46 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   const intentNonce = useMotionNavStore((s) => s.intentNonce);
   const saveScrollOffset = useMotionNavStore((s) => s.saveScrollOffset);
   const getScrollOffset = useMotionNavStore((s) => s.getScrollOffset);
+
+  const [focusEpoch, setFocusEpoch] = useState(0);
+  const wasFocusedRef = useRef(isFocused);
+  const hasBlurredOnceRef = useRef(false);
+
+  // Detect stack pops from Android hardware Back / swipe-back gestures via React Navigation beforeRemove
+  useEffect(() => {
+    if (!navigation) return;
+    const unsub = navigation.addListener('beforeRemove', (e: any) => {
+      if (useTourStore.getState().active) return;
+      const actionType = e?.data?.action?.type;
+      if (actionType === 'GO_BACK' || actionType === 'POP' || actionType === 'POP_TO_TOP') {
+        if (useMotionNavStore.getState().intent !== 'back') {
+          setNextNavIntent('back');
+        }
+      }
+    });
+    return unsub;
+  }, [navigation]);
+
+  // Register active ScrollView with tourStore while focused so off-screen tour targets can scroll into view
+  useEffect(() => {
+    if (!isFocused) return;
+    if (scroll) {
+      useTourStore.getState().registerScrollRef(activeScrollRef, getScrollOffset(pathname));
+    } else {
+      useTourStore.getState().registerScrollRef(null, 0);
+    }
+  }, [isFocused, scroll, activeScrollRef, pathname, getScrollOffset]);
+
+  // Track focus -> blur -> focus transitions to increment focusEpoch on tab/stack revisits
+  useEffect(() => {
+    const prev = wasFocusedRef.current;
+    wasFocusedRef.current = isFocused;
+    if (prev && !isFocused) {
+      hasBlurredOnceRef.current = true;
+    } else if (!prev && isFocused && !useTourStore.getState().active) {
+      setFocusEpoch((ep) => ep + 1);
+    }
+  }, [isFocused]);
 
   const isQa =
     Platform.OS === 'web' &&
@@ -300,11 +347,18 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   const screenOp = useSharedValue(1);
 
   const lastPlayedRef = useRef<string>('');
+  const lastTabNonceRef = useRef<number>(tabEntryNonce);
 
   // Run exact V11 body-only (or Copilot full-screen menu) entrance on focus
   useEffect(() => {
     if (!isFocused) return;
-    if (reduceMotion || isQa || transitionKind === 'none') {
+    if (
+      reduceMotion ||
+      isQa ||
+      transitionKind === 'none' ||
+      tourActive ||
+      useTourStore.getState().active
+    ) {
       bodyX.value = 0;
       bodyY.value = 0;
       bodyOp.value = 1;
@@ -314,11 +368,21 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
       return;
     }
 
-    const playKey = `${pathname}:${intentNonce}:${tabEntryNonce}`;
+    const navState = useMotionNavStore.getState();
+    const isUnannouncedReturn =
+      hasBlurredOnceRef.current && navState.intentNonce === navState.consumedNonce;
+
+    const playKey = `${pathname}:${focusEpoch}:${navState.intentNonce}:${tabEntryNonce}:${isUnannouncedReturn ? 'ret' : 'nav'}`;
     if (lastPlayedRef.current === playKey) return;
     lastPlayedRef.current = playKey;
 
-    const currentIntent = useMotionNavStore.getState().intent;
+    const tabNonceChanged = tabEntryNonce !== lastTabNonceRef.current;
+    lastTabNonceRef.current = tabEntryNonce;
+
+    // If an already-mounted screen regains focus without any new intent issued (e.g. Android hardware/gesture Back),
+    // default cleanly to 'back' (-32px) rather than replaying a stale 'push' (+32px).
+    const currentIntent: NavIntent = isUnannouncedReturn ? 'back' : navState.intent;
+    navState.consumeIntent(navState.intentNonce);
 
     // Restore caller's previous scroll offset before paint on Back
     if (currentIntent === 'back' && scroll) {
@@ -358,7 +422,7 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     screenY.value = 0;
     screenOp.value = 1;
 
-    // Returning Home cold boot (appmotion.md line 105): y +42, opacity 0 @ 1460ms over 710ms JS
+    // Returning Home cold boot (appmotion.md line 105): y +42, opacity 0 @ 1900ms over 760ms JS
     if (transitionKind === 'home' && currentIntent === 'boot') {
       bodyX.value = 0;
       bodyY.value = 42;
@@ -375,7 +439,7 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     }
 
     // Explicit local tab entry (e.g. Teacher Classes / Admin People)
-    if (tabEntryNonce > 0) {
+    if (tabNonceChanged && tabEntryNonce > 0) {
       bodyX.value = 0;
       bodyY.value = 12;
       bodyOp.value = 0.12;
@@ -396,10 +460,11 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     let startY = 0;
     if (currentIntent === 'back') {
       startX = -32;
-    } else if (currentIntent === 'tab' || (hasBottomNav && currentIntent !== 'login')) {
+    } else if (currentIntent === 'push' || currentIntent === 'login') {
+      startX = 32;
+    } else if (currentIntent === 'tab' || hasBottomNav) {
       startY = 12;
     } else {
-      // 'push' or 'login' (login arrival uses forward +32x per appmotion.md line 113)
       startX = 32;
     }
 
@@ -412,12 +477,14 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   }, [
     isFocused,
     pathname,
+    focusEpoch,
     intent,
     intentNonce,
     tabEntryNonce,
     transitionKind,
     hasBottomNav,
     reduceMotion,
+    tourActive,
     isQa,
     width,
     scroll,
@@ -443,7 +510,9 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
 
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      saveScrollOffset(pathname, e.nativeEvent.contentOffset.y);
+      const y = e.nativeEvent.contentOffset.y;
+      saveScrollOffset(pathname, y);
+      useTourStore.getState().updateScrollOffset(y);
     },
     [pathname, saveScrollOffset]
   );
@@ -495,34 +564,36 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   );
 
   const inner = (
-    <Animated.View
-      style={[
-        styles.root,
-        {
-          backgroundColor: colors.paper,
-          paddingTop: insets.top,
-        },
-        screenAnimStyle,
-      ]}
-    >
-      {header}
-      {body}
-      {footer ? (
-        <View
-          style={[
-            styles.foot,
-            {
-              backgroundColor: colors.paper,
-              borderTopColor: colors.rule,
-              paddingHorizontal: edge,
-              paddingBottom: hasBottomNav ? 12 : Math.max(20, insets.bottom + 12),
-            },
-          ]}
-        >
-          {footer}
-        </View>
-      ) : null}
-    </Animated.View>
+    <ScreenFocusEpochContext.Provider value={focusEpoch}>
+      <Animated.View
+        style={[
+          styles.root,
+          {
+            backgroundColor: colors.paper,
+            paddingTop: insets.top,
+          },
+          screenAnimStyle,
+        ]}
+      >
+        {header}
+        {body}
+        {footer ? (
+          <View
+            style={[
+              styles.foot,
+              {
+                backgroundColor: colors.paper,
+                borderTopColor: colors.rule,
+                paddingHorizontal: edge,
+                paddingBottom: hasBottomNav ? 12 : Math.max(20, insets.bottom + 12),
+              },
+            ]}
+          >
+            {footer}
+          </View>
+        ) : null}
+      </Animated.View>
+    </ScreenFocusEpochContext.Provider>
   );
 
   if (keyboardAware) {

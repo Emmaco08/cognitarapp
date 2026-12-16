@@ -13,6 +13,7 @@ import {
   CircleButton,
   Deck,
   Gap,
+  GlassPapersSkeleton,
   Icon,
   Note,
   PageHead,
@@ -47,7 +48,7 @@ export default function TeacherPapersScreen() {
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['teacher-exams'],
     queryFn: () => fetchExams(),
   });
@@ -56,11 +57,12 @@ export default function TeacherPapersScreen() {
 
   const classOptions = useMemo(() => {
     const set = new Set<string>();
+    (data?.classes ?? []).forEach((c) => c && set.add(c));
     (user?.assigned_classes ?? []).forEach((c) => c && set.add(c));
+    (school?.classes ?? []).forEach((c) => c && set.add(c));
     allExams.forEach((e) => e.target_class && set.add(e.target_class));
-    if (set.size === 0) ['SS 3', 'SS 2', 'SS 1', 'JSS 3'].forEach((c) => set.add(c));
     return ['All classes', ...Array.from(set)];
-  }, [allExams, user]);
+  }, [allExams, data?.classes, school?.classes, user]);
 
   const exams = useMemo(() => {
     return allExams.filter((e) => {
@@ -79,7 +81,10 @@ export default function TeacherPapersScreen() {
     );
   }, [allExams, search]);
 
-  const term = [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') || 'First term · 2026/27';
+  const term =
+    [school?.current_term, school?.academic_session].filter(Boolean).join(' · ') ||
+    school?.school_name ||
+    'Current term';
   const hasCe = hasTeacherCommonEntranceAccess(user);
 
   const openMethod = (path: string) => {
@@ -132,7 +137,7 @@ export default function TeacherPapersScreen() {
   return (
     <ScreenFrame
       hasBottomNav
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => refetch()}
       header={
         <PageHead
@@ -185,7 +190,9 @@ export default function TeacherPapersScreen() {
         </View>
       </TourTarget>
 
-      {exams.length === 0 ? (
+      {isLoading && !data ? (
+        <GlassPapersSkeleton />
+      ) : exams.length === 0 ? (
         <Note text="No papers match this view." />
       ) : catalogMode ? (
         <View style={styles.paperGrid}>
@@ -293,7 +300,6 @@ export default function TeacherPapersScreen() {
               />
             }
             onPress={() => {
-              setNextNavIntent('push');
               setPaperClass(cls);
               setClassSheetOpen(false);
             }}

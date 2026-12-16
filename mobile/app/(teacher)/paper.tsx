@@ -1,17 +1,26 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { deleteExamQuestion, fetchExamDetail, updateExam } from '../../src/api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Print from 'expo-print';
+import {
+  deleteExam,
+  deleteExamQuestion,
+  duplicateExamAsDraft,
+  fetchExamDetail,
+  updateExam,
+} from '../../src/api';
 import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
+import { canReleaseResults } from '../../src/utils/rbac';
 import {
   BottomSheet,
   Cell,
   CircleButton,
   Gap,
+  GlassDetailSkeleton,
   Icon,
   Note,
   PrimaryButton,
@@ -28,19 +37,23 @@ import { StaggerItem } from '../../src/motion/v11Motion';
 
 export default function TeacherPaperDeskScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ examId?: string; tourSample?: string }>();
   const isTourSample = params.tourSample === '1';
   const examId = Number(params.examId || 0);
   const { colors } = useTheme();
   const user = useAuthStore((s) => s.user);
+  const school = useAuthStore((s) => s.school);
   const showToast = useUiStore((s) => s.showToast);
 
   const [toggling, setToggling] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
   const [confirmStartOpen, setConfirmStartOpen] = useState(false);
   const [confirmStopOpen, setConfirmStopOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['exam-detail', examId],
     queryFn: () => fetchExamDetail(examId),
     enabled: !isTourSample && examId > 0,
@@ -51,10 +64,13 @@ export default function TeacherPaperDeskScreen() {
         id: -1,
         title: 'Cell biology',
         subject: 'Biology',
-        target_class: 'SS 3',
+        target_class: 'Demo Class',
+        specialisation: 'General',
         duration_minutes: 15,
-        question_count: 3,
+        question_count: 1,
         is_active: false,
+        results_released: false,
+        show_result_immediately: false,
       }
     : data?.exam;
 
@@ -68,21 +84,87 @@ export default function TeacherPaperDeskScreen() {
           option_c: 'Nucleus',
           option_d: 'Cytoplasm',
           correct_option: 'B',
+          difficulty: 'medium' as const,
         },
       ]
     : data?.questions ?? [];
 
+  const sections = isTourSample ? [] : data?.sections ?? [];
+  const groups = isTourSample ? [] : data?.groups ?? [];
   const isLive = Boolean(exam?.is_active);
+  const allowRelease = canReleaseResults(user, school);
+
+  const groupNameMap = useMemo(() => {
+    const map = new Map<number, string>();
+    groups.forEach((g) => map.set(g.id, g.group_name));
+    return map;
+  }, [groups]);
+
+  const sectionBuckets = useMemo(() => {
+    if (sections.length === 0) {
+      return [
+        {
+          id: 0,
+          title: `${exam?.subject || 'Paper'} Questions`,
+          active: true,
+          randomize: Boolean(exam?.shuffle_questions),
+          questions_to_show: 0,
+          items: questions,
+        },
+      ];
+    }
+    const sectionIds = new Set(sections.map((s) => s.id));
+    const buckets = sections.map((sec) => ({
+      id: sec.id,
+      title: sec.title,
+      active: sec.active !== false,
+      randomize: Boolean(sec.randomize),
+      questions_to_show: sec.questions_to_show ?? 0,
+      items: questions.filter((q) => q.section_id === sec.id),
+    }));
+    const unassigned = questions.filter((q) => !q.section_id || !sectionIds.has(q.section_id));
+    if (unassigned.length > 0) {
+      buckets.push({
+        id: 0,
+        title: 'General questions',
+        active: true,
+        randomize: Boolean(exam?.shuffle_questions),
+        questions_to_show: 0,
+        items: unassigned,
+      });
+    }
+    return buckets;
+  }, [sections, questions, exam?.subject, exam?.shuffle_questions]);
+
+  const activeSectionsCount = sections.length
+    ? sections.filter((s) => s.active !== false).length
+    : 1;
 
   const handleToggleActive = async () => {
     if (isTourSample || !exam) return;
     setToggling(true);
+    const nextActive = !isLive;
     try {
-      await updateExam(exam.id, { is_active: !isLive });
+      await updateExam(exam.id, { is_active: nextActive });
+      // Instant UI update in both detail & list caches
+      queryClient.setQueryData(['exam-detail', exam.id], (prev: any) =>
+        prev?.exam ? { ...prev, exam: { ...prev.exam, is_active: nextActive } } : prev
+      );
+      queryClient.setQueryData(['teacher-exams'], (prev: any) =>
+        prev?.exams
+          ? {
+              ...prev,
+              exams: prev.exams.map((e: any) => (e.id === exam.id ? { ...e, is_active: nextActive } : e)),
+            }
+          : prev
+      );
       setConfirmStartOpen(false);
       setConfirmStopOpen(false);
-      showToast(isLive ? 'Exam stopped' : 'Exam is now live for students');
-      refetch();
+      showToast(nextActive ? 'Exam is now live for students' : 'Exam stopped');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['exam-detail', exam.id] }),
+        queryClient.invalidateQueries({ queryKey: ['teacher-exams'] }),
+      ]);
     } catch (err: any) {
       showToast(err?.message || 'Unable to update exam status.');
     } finally {
@@ -90,12 +172,135 @@ export default function TeacherPaperDeskScreen() {
     }
   };
 
+  const handleToggleRelease = async () => {
+    if (isTourSample || !exam || !allowRelease) return;
+    setBusyAction(true);
+    const nextReleased = !exam.results_released;
+    try {
+      await updateExam(exam.id, { results_released: nextReleased });
+      queryClient.setQueryData(['exam-detail', exam.id], (prev: any) =>
+        prev?.exam ? { ...prev, exam: { ...prev.exam, results_released: nextReleased } } : prev
+      );
+      setActionsOpen(false);
+      showToast(nextReleased ? 'Results released to students' : 'Results hidden from students');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['exam-detail', exam.id] }),
+        queryClient.invalidateQueries({ queryKey: ['teacher-exams'] }),
+      ]);
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to update result release.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (isTourSample || !exam) return;
+    setBusyAction(true);
+    try {
+      const created = await duplicateExamAsDraft(exam.id, user?.role);
+      setActionsOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['teacher-exams'] });
+      showToast('Draft copy created');
+      if (created.exam?.id) {
+        router.replace({ pathname: '/(teacher)/paper', params: { examId: String(created.exam.id) } } as any);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to duplicate paper.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleExportJson = async () => {
+    if (!exam) return;
+    setActionsOpen(false);
+    try {
+      const payload = JSON.stringify(
+        {
+          exam: {
+            title: exam.title,
+            subject: exam.subject,
+            target_class: exam.target_class,
+            duration_minutes: exam.duration_minutes,
+          },
+          questions,
+        },
+        null,
+        2
+      );
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const blob = new Blob([payload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${exam.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase() || 'paper'}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('JSON exported');
+      } else {
+        await Share.share({ message: payload, title: `${exam.title} JSON` });
+      }
+    } catch {
+      showToast('Unable to export JSON.');
+    }
+  };
+
+  const handlePrintPdf = async () => {
+    if (!exam) return;
+    setActionsOpen(false);
+    try {
+      const itemsHtml = questions
+        .map(
+          (q, idx) =>
+            `<div style="margin-bottom:16px;"><strong>${idx + 1}.</strong> ${q.question_text}<br/><span style="color:#444;">A. ${q.option_a} &nbsp; B. ${q.option_b} &nbsp; C. ${q.option_c} &nbsp; D. ${q.option_d}</span><br/><em>Answer: ${q.correct_option || 'A'}</em></div>`
+        )
+        .join('');
+      const html = `<html><body style="font-family:sans-serif;padding:24px;"><h2>${exam.title}</h2><p>${exam.target_class} · ${exam.duration_minutes} min · ${questions.length} questions</p><hr/>${itemsHtml}</body></html>`;
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.print?.();
+        showToast('Print sheet prepared');
+      } else {
+        await Print.printAsync({ html });
+      }
+    } catch {
+      showToast('Unable to print paper.');
+    }
+  };
+
+  const handleDeletePaper = async () => {
+    if (isTourSample || !exam || isLive) return;
+    setBusyAction(true);
+    try {
+      await deleteExam(exam.id);
+      queryClient.setQueryData(['teacher-exams'], (prev: any) =>
+        prev?.exams ? { ...prev, exams: prev.exams.filter((e: any) => e.id !== exam.id) } : prev
+      );
+      setConfirmDeleteOpen(false);
+      showToast(`${exam.title} deleted`);
+      await queryClient.invalidateQueries({ queryKey: ['teacher-exams'] });
+      router.back();
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to delete paper.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleDeleteQuestion = async (questionId: number) => {
     if (isTourSample || !exam || isLive) return;
     try {
       await deleteExamQuestion(exam.id, questionId, user?.role);
+      queryClient.setQueryData(['exam-detail', exam.id], (prev: any) =>
+        prev?.questions
+          ? { ...prev, questions: prev.questions.filter((q: any) => q.id !== questionId) }
+          : prev
+      );
       showToast('Question removed');
-      refetch();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['exam-detail', exam.id] }),
+        queryClient.invalidateQueries({ queryKey: ['teacher-exams'] }),
+      ]);
     } catch (err: any) {
       showToast(err?.message || 'Unable to remove question.');
     }
@@ -105,6 +310,8 @@ export default function TeacherPaperDeskScreen() {
     setNextNavIntent('push');
     router.push(dest);
   };
+
+  let runningIndex = 0;
 
   return (
     <ScreenFrame
@@ -122,17 +329,17 @@ export default function TeacherPaperDeskScreen() {
           }
         />
       }
-      refreshing={isFetching}
+      refreshing={isFetching && !isLoading}
       onRefresh={() => !isTourSample && refetch()}
       footer={
-        <TourTarget id="teacher.paper.foot" style={{ flex: 1 }}>
+        <TourTarget id="teacher.paper.foot" style={styles.footWrap}>
           <View style={styles.footRow}>
             {isLive ? (
               <SecondaryButton
                 title="Stop exam"
                 icon="stop"
                 onPress={() => setConfirmStopOpen(true)}
-                style={{ flex: 1 }}
+                style={styles.footBtn}
               />
             ) : (
               <>
@@ -143,7 +350,7 @@ export default function TeacherPaperDeskScreen() {
                     !isTourSample &&
                     pushTo({ pathname: '/(teacher)/compose', params: { examId: String(examId) } })
                   }
-                  style={{ flex: 1 }}
+                  style={styles.footBtn}
                 />
                 <PrimaryButton
                   title="Start exam"
@@ -156,7 +363,7 @@ export default function TeacherPaperDeskScreen() {
                     }
                     setConfirmStartOpen(true);
                   }}
-                  style={{ flex: 1 }}
+                  style={styles.footBtn}
                 />
               </>
             )}
@@ -164,198 +371,257 @@ export default function TeacherPaperDeskScreen() {
         </TourTarget>
       }
     >
-      {/* Dark .paperCover matching faculty.css line 61 & builder.js line 64 */}
-      <View style={styles.paperCover}>
-        <Text style={styles.coverOverline}>
-          {`${isLive ? 'LIVE' : 'DRAFT'} · ${(exam?.target_class || 'SS 3').toUpperCase()} · GENERAL`}
-        </Text>
-        <Text style={styles.coverTitle}>{exam?.title || 'Exam paper'}</Text>
-        <Text style={styles.coverMeta}>
-          {`${questions.length} of ${questions.length} questions · ${exam?.duration_minutes ?? 30} min`}
-        </Text>
-      </View>
-
-      {/* Primary pair: Structure & Preview */}
-      <View style={styles.pair}>
-        <SecondaryButton
-          title="Structure"
-          icon="layers"
-          onPress={() =>
-            !isTourSample &&
-            pushTo({ pathname: '/(teacher)/organise', params: { examId: String(examId) } })
-          }
-          style={styles.pairBtn}
-        />
-        <SecondaryButton
-          title="Preview"
-          icon="eye"
-          onPress={() =>
-            !isTourSample &&
-            pushTo({ pathname: '/(teacher)/preview', params: { examId: String(examId) } })
-          }
-          style={styles.pairBtn}
-        />
-      </View>
-
-      {isLive ? (
-        <>
-          <Gap size={12} />
-          <Cell
-            icon="activity"
-            title="Live support"
-            subtitle="Manage active sittings"
-            onPress={() => pushTo('/(teacher)/live')}
-          />
-        </>
+      {isLoading && !data && !isTourSample ? (
+        <GlassDetailSkeleton />
       ) : (
         <>
-          <Subtitle title="Question tools" style={styles.sectionHead} />
-          <TourTarget id="teacher.paper.tools">
-            <View style={styles.quickTools}>
-              {[
-                {
-                  icon: 'book',
-                  label: 'Bank',
-                  onPress: () =>
-                    !isTourSample &&
-                    pushTo({ pathname: '/(teacher)/jamb', params: { examId: String(examId) } }),
-                },
-                {
-                  icon: 'activity',
-                  label: 'Copilot',
-                  onPress: () => {
-                    setNextNavIntent('tab');
-                    router.push('/(teacher)/(tabs)/copilot');
-                  },
-                },
-                {
-                  icon: 'upload',
-                  label: 'Import',
-                  onPress: () =>
-                    !isTourSample &&
-                    pushTo({ pathname: '/(teacher)/import', params: { examId: String(examId) } }),
-                },
-                {
-                  icon: 'sliders',
-                  label: 'Settings',
-                  onPress: () =>
-                    !isTourSample &&
-                    pushTo({ pathname: '/(teacher)/create', params: { examId: String(examId) } }),
-                },
-              ].map((t) => (
-                <Pressable
-                  key={t.label}
-                  onPress={t.onPress}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.quickToolBtn,
-                    { backgroundColor: colors.wash, opacity: pressed ? 0.72 : 1 },
-                  ]}
-                >
-                  <Icon name={t.icon} size={20} color={colors.ink} />
-                  <Text style={[styles.quickToolLabel, { color: colors.ink }]} numberOfLines={1}>
-                    {t.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </TourTarget>
-        </>
-      )}
+          {/* Dark .paperCover matching faculty.css line 61 & builder.js line 64 */}
+          <View style={styles.paperCover}>
+            <Text style={styles.coverOverline}>
+              {`${isLive ? 'LIVE' : 'DRAFT'} · ${(exam?.target_class || 'CLASS').toUpperCase()} · ${(
+                exam?.specialisation && exam.specialisation !== 'All' ? exam.specialisation : 'GENERAL'
+              ).toUpperCase()}`}
+            </Text>
+            <Text style={styles.coverTitle}>{exam?.title || 'Exam paper'}</Text>
+            <Text style={styles.coverMeta}>
+              {`${questions.length} question${questions.length === 1 ? '' : 's'} · ${exam?.duration_minutes ?? 30} min`}
+            </Text>
+          </View>
 
-      <Subtitle
-        title={`${exam?.subject || 'Paper'} Questions`}
-        actionLabel={isLive ? undefined : '+ Add'}
-        onAction={
-          isLive
-            ? undefined
-            : () =>
-                !isTourSample &&
-                pushTo({ pathname: '/(teacher)/compose', params: { examId: String(examId) } })
-        }
-        style={styles.sectionHead}
-      />
-      <Text style={[styles.explainer, { color: colors.muted }]}>
-        {isLive
-          ? 'Live paper · Stop the exam before making changes'
-          : 'Show all · In order'}
-      </Text>
-
-      {questions.length === 0 ? (
-        <Pressable
-          onPress={() =>
-            !isLive &&
-            !isTourSample &&
-            pushTo({ pathname: '/(teacher)/compose', params: { examId: String(examId) } })
-          }
-          accessibilityRole="button"
-          style={[styles.emptyPart, { borderColor: colors.muted }]}
-        >
-          <Text style={[styles.emptyPartText, { color: colors.ink }]}>Add your first question</Text>
-          <Icon name="plus" size={18} color={colors.ink} />
-        </Pressable>
-      ) : (
-        questions.map((q, idx) => (
-          <StaggerItem key={q.id} family="teacher" index={idx}>
-            <Pressable
+          {/* Primary pair: Structure & Preview */}
+          <View style={styles.pair}>
+            <SecondaryButton
+              title="Structure"
+              icon="layers"
               onPress={() =>
-                !isLive &&
                 !isTourSample &&
-                pushTo({
-                  pathname: '/(teacher)/compose',
-                  params: { examId: String(examId), questionId: String(q.id) },
-                })
+                pushTo({ pathname: '/(teacher)/organise', params: { examId: String(examId) } })
               }
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.questionItem,
-                { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
-              ]}
-            >
-              <Text style={[styles.qno, { color: colors.muted }]}>
-                {String(idx + 1).padStart(2, '0')}
-              </Text>
-              <View style={styles.grow}>
-                <InlineMathText
-                  text={q.question_text}
-                  style={[styles.qText, { color: colors.ink }]}
-                />
-                <Text style={[styles.qMeta, { color: colors.muted }]}>
+              style={styles.pairBtn}
+            />
+            <SecondaryButton
+              title="Preview"
+              icon="eye"
+              onPress={() =>
+                !isTourSample &&
+                pushTo({ pathname: '/(teacher)/preview', params: { examId: String(examId) } })
+              }
+              style={styles.pairBtn}
+            />
+          </View>
+
+          {isLive ? (
+            <>
+              <Gap size={12} />
+              <Cell
+                icon="activity"
+                title="Live support"
+                subtitle="Manage active sittings"
+                onPress={() => pushTo({ pathname: '/(teacher)/live', params: { examId: String(examId) } })}
+              />
+            </>
+          ) : (
+            <>
+              <Subtitle title="Question tools" style={styles.sectionHead} />
+              <TourTarget id="teacher.paper.tools">
+                <View style={styles.quickTools}>
                   {[
-                    `Key ${q.correct_option || 'A'}`,
-                    q.image_url ? 'Image' : '',
-                    q.passage_text ? 'Passage' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              </View>
-              {!isLive && !isTourSample ? (
-                <CircleButton
-                  icon="trash"
-                  size={32}
-                  iconSize={15}
-                  transparent
-                  accessibilityLabel="Delete question"
-                  onPress={() => handleDeleteQuestion(Number(q.id))}
-                />
+                    {
+                      icon: 'book',
+                      label: 'Bank',
+                      onPress: () =>
+                        !isTourSample &&
+                        pushTo({ pathname: '/(teacher)/bank', params: { examId: String(examId) } }),
+                    },
+                    {
+                      icon: 'activity',
+                      label: 'Copilot',
+                      onPress: () => {
+                        setNextNavIntent('tab');
+                        router.push('/(teacher)/(tabs)/copilot');
+                      },
+                    },
+                    {
+                      icon: 'upload',
+                      label: 'Import',
+                      onPress: () =>
+                        !isTourSample &&
+                        pushTo({ pathname: '/(teacher)/import', params: { examId: String(examId) } }),
+                    },
+                    {
+                      icon: 'sliders',
+                      label: 'Settings',
+                      onPress: () =>
+                        !isTourSample &&
+                        pushTo({ pathname: '/(teacher)/create', params: { examId: String(examId) } }),
+                    },
+                  ].map((t) => (
+                    <Pressable
+                      key={t.label}
+                      onPress={t.onPress}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.quickToolBtn,
+                        { backgroundColor: colors.wash, opacity: pressed ? 0.72 : 1 },
+                      ]}
+                    >
+                      <Icon name={t.icon} size={20} color={colors.ink} />
+                      <Text style={[styles.quickToolLabel, { color: colors.ink }]} numberOfLines={1}>
+                        {t.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </TourTarget>
+            </>
+          )}
+
+          {sectionBuckets.map((bucket) => (
+            <View key={`${bucket.id}-${bucket.title}`}>
+              <Subtitle
+                title={bucket.title}
+                actionLabel={isLive ? undefined : '+ Add'}
+                onAction={
+                  isLive
+                    ? undefined
+                    : () =>
+                        !isTourSample &&
+                        pushTo({
+                          pathname: '/(teacher)/compose',
+                          params: {
+                            examId: String(examId),
+                            ...(bucket.id > 0 ? { sectionId: String(bucket.id) } : {}),
+                          },
+                        })
+                }
+                style={styles.sectionHead}
+              />
+              <Text style={[styles.explainer, { color: colors.muted }]}>
+                {isLive
+                  ? 'Live paper · Stop the exam before making changes'
+                  : !bucket.active
+                  ? 'Hidden from students'
+                  : `${bucket.questions_to_show ? `Show up to ${bucket.questions_to_show}` : 'Show all'} · ${
+                      bucket.randomize ? 'Shuffled' : 'In order'
+                    }`}
+              </Text>
+
+              {bucket.items.length === 0 ? (
+                <Pressable
+                  onPress={() =>
+                    !isLive &&
+                    !isTourSample &&
+                    pushTo({
+                      pathname: '/(teacher)/compose',
+                      params: {
+                        examId: String(examId),
+                        ...(bucket.id > 0 ? { sectionId: String(bucket.id) } : {}),
+                      },
+                    })
+                  }
+                  accessibilityRole="button"
+                  style={[styles.emptyPart, { borderColor: colors.muted }]}
+                >
+                  <Text style={[styles.emptyPartText, { color: colors.ink }]}>Add your first question</Text>
+                  <Icon name="plus" size={18} color={colors.ink} />
+                </Pressable>
               ) : (
-                <Icon name="chevron-right" size={16} color={colors.muted} />
+                bucket.items.map((q) => {
+                  const idx = runningIndex++;
+                  const grpName = q.group_id ? groupNameMap.get(q.group_id) : undefined;
+                  const diffLabel = q.difficulty
+                    ? q.difficulty.charAt(0).toUpperCase() + q.difficulty.slice(1)
+                    : '';
+                  return (
+                    <StaggerItem key={q.id} family="teacher" index={Math.min(idx, 10)}>
+                      <Pressable
+                        onPress={() =>
+                          !isLive &&
+                          !isTourSample &&
+                          pushTo({
+                            pathname: '/(teacher)/compose',
+                            params: { examId: String(examId), questionId: String(q.id) },
+                          })
+                        }
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.questionItem,
+                          { borderBottomColor: colors.rule, opacity: pressed ? 0.72 : 1 },
+                        ]}
+                      >
+                        <Text style={[styles.qno, { color: colors.muted }]}>
+                          {String(idx + 1).padStart(2, '0')}
+                        </Text>
+                        <View style={styles.grow}>
+                          <InlineMathText
+                            text={q.question_text}
+                            style={[styles.qText, { color: colors.ink }]}
+                          />
+                          <Text style={[styles.qMeta, { color: colors.muted }]}>
+                            {[
+                              `Key ${q.correct_option || 'A'}`,
+                              diffLabel,
+                              q.mandatory ? 'Required' : '',
+                              grpName || '',
+                              q.image_url ? 'Image' : '',
+                              q.passage_text ? 'Passage' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        </View>
+                        {!isLive && !isTourSample ? (
+                          <CircleButton
+                            icon="trash"
+                            size={32}
+                            iconSize={15}
+                            transparent
+                            accessibilityLabel="Delete question"
+                            onPress={() => handleDeleteQuestion(Number(q.id))}
+                          />
+                        ) : (
+                          <Icon name="chevron-right" size={16} color={colors.muted} />
+                        )}
+                      </Pressable>
+                    </StaggerItem>
+                  );
+                })
               )}
-            </Pressable>
-          </StaggerItem>
-        ))
+            </View>
+          ))}
+        </>
       )}
 
-      {/* Paper Actions Sheet */}
+      {/* V11 Paper Actions Sheet */}
       <BottomSheet
         visible={actionsOpen}
         title="Paper actions"
         onClose={() => setActionsOpen(false)}
       >
         <Cell
+          icon="copy"
+          title="Duplicate as draft"
+          subtitle="Clone questions and settings into a new draft"
+          onPress={handleDuplicate}
+        />
+        <Cell
+          icon="download"
+          title="Export questions"
+          subtitle="JSON"
+          borderTop
+          onPress={handleExportJson}
+        />
+        <Cell
+          icon="print"
+          title="Print answer key"
+          subtitle="PDF sheet"
+          borderTop
+          onPress={handlePrintPdf}
+        />
+        <Cell
           icon="eye"
           title="Preview answer key"
+          borderTop
           onPress={() => {
             setActionsOpen(false);
             if (!isTourSample) {
@@ -363,6 +629,15 @@ export default function TeacherPaperDeskScreen() {
             }
           }}
         />
+        {allowRelease ? (
+          <Cell
+            icon={exam?.results_released ? 'eye-off' : 'trophy'}
+            title={exam?.results_released ? 'Hide released results' : 'Release results'}
+            subtitle={exam?.results_released ? 'Currently visible to students' : 'Publish student scores'}
+            borderTop
+            onPress={handleToggleRelease}
+          />
+        ) : null}
         <Cell
           icon="chart"
           title="Exam analytics"
@@ -383,6 +658,18 @@ export default function TeacherPaperDeskScreen() {
             }
           }}
         />
+        {!isLive ? (
+          <Cell
+            icon="trash"
+            title="Delete paper"
+            subtitle="Permanently remove this paper and its questions"
+            borderTop
+            onPress={() => {
+              setActionsOpen(false);
+              setConfirmDeleteOpen(true);
+            }}
+          />
+        ) : null}
       </BottomSheet>
 
       {/* Start Exam Sheet matching builder.js line 135 */}
@@ -395,13 +682,15 @@ export default function TeacherPaperDeskScreen() {
           {exam?.title || 'Exam paper'}
         </Text>
         <Text style={[styles.sheetExamSub, { color: colors.muted }]}>
-          {`${exam?.target_class || 'SS 3'} · General`}
+          {`${exam?.target_class || 'Class'} · ${
+            exam?.specialisation && exam.specialisation !== 'All' ? exam.specialisation : 'General'
+          }`}
         </Text>
         <StatRow
           items={[
             { value: questions.length, label: 'Questions' },
             { value: exam?.duration_minutes ?? 30, label: 'Minutes' },
-            { value: 1, label: 'Sections' },
+            { value: activeSectionsCount, label: 'Sections' },
           ]}
         />
         <Note text="Students in this class will see the paper immediately. Stop the exam before making changes." />
@@ -432,6 +721,29 @@ export default function TeacherPaperDeskScreen() {
         />
         <Gap size={10} />
         <SecondaryButton title="Cancel" onPress={() => setConfirmStopOpen(false)} />
+      </BottomSheet>
+
+      {/* Delete Paper Confirm Sheet */}
+      <BottomSheet
+        visible={confirmDeleteOpen}
+        title="Delete paper?"
+        medallionIcon="trash"
+        onClose={() => setConfirmDeleteOpen(false)}
+      >
+        <Note
+          plain
+          text={`${exam?.title || 'This paper'} and all ${questions.length} question${
+            questions.length === 1 ? '' : 's'
+          } will be permanently removed.`}
+        />
+        <PrimaryButton
+          title={busyAction ? 'Deleting...' : 'Delete paper'}
+          icon="trash"
+          loading={busyAction}
+          onPress={handleDeletePaper}
+        />
+        <Gap size={10} />
+        <SecondaryButton title="Cancel" onPress={() => setConfirmDeleteOpen(false)} />
       </BottomSheet>
     </ScreenFrame>
   );
@@ -545,10 +857,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 3,
   },
+  footWrap: {
+    width: '100%',
+  },
   footRow: {
+    width: '100%',
     flexDirection: 'row',
-    gap: 9,
+    alignItems: 'center',
+    gap: 10,
+  },
+  footBtn: {
     flex: 1,
+    minHeight: 52,
   },
   sheetExamName: {
     fontFamily: fonts.bold,

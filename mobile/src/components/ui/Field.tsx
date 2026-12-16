@@ -213,11 +213,12 @@ export const ToggleRow: React.FC<{
   title: string;
   subtitle?: string;
   value: boolean;
-  onChange: (next: boolean) => void;
+  onChange?: (next: boolean) => void;
+  onValueChange?: (next: boolean) => void;
   disabled?: boolean;
   borderTop?: boolean;
   testID?: string;
-}> = ({ title, subtitle, value, onChange, disabled = false, borderTop = false, testID }) => {
+}> = ({ title, subtitle, value, onChange, onValueChange, disabled = false, borderTop = false, testID }) => {
   const { colors, reduceMotion } = useTheme();
   const thumbX = useSharedValue(value ? 20 : 0);
 
@@ -238,7 +239,12 @@ export const ToggleRow: React.FC<{
 
   return (
     <Pressable
-      onPress={() => !disabled && onChange(!value)}
+      onPress={() => {
+        if (disabled) return;
+        const next = !value;
+        onChange?.(next);
+        onValueChange?.(next);
+      }}
       disabled={disabled}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
@@ -270,6 +276,8 @@ export const ToggleRow: React.FC<{
     </Pressable>
   );
 };
+
+export const SwitchRow = ToggleRow;
 
 export const CheckboxRow: React.FC<{
   label: string;

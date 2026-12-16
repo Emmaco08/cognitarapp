@@ -27,9 +27,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   newArchEnabled: false,
   icon: "./assets/icon.png",
   splash: {
-    image: "./assets/splash-icon.png",
+    image: "./assets/splash-transparent.png",
     resizeMode: "contain",
-    backgroundColor: "#ffffff",
+    backgroundColor: "#121212",
   },
   ios: {
     supportsTablet: true,
@@ -46,6 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: bundleId,
     versionCode: 1,
+    backgroundColor: "#121212",
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       backgroundColor: "#121212",
@@ -68,6 +69,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     "expo-router",
     "expo-secure-store",
+    [
+      "expo-splash-screen",
+      {
+        backgroundColor: "#121212",
+        image: "./assets/splash-transparent.png",
+        imageWidth: 1,
+        dark: {
+          backgroundColor: "#121212",
+          image: "./assets/splash-transparent.png",
+          imageWidth: 1,
+        },
+      },
+    ],
     [
       "expo-font",
       {

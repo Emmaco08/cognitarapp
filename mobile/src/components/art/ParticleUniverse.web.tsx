@@ -18,6 +18,7 @@ export function ParticleUniverse({
   paused = false,
   restartNonce = 0,
   onOpeningReveal,
+  onOpeningUnlock,
   onReplayDone,
   onSwipeChapter,
   onCanvasReady,
@@ -35,6 +36,7 @@ export function ParticleUniverse({
     targetY?: number;
     paused: boolean;
     onOpeningReveal?: () => void;
+    onOpeningUnlock?: () => void;
     onReplayDone?: () => void;
     onSwipeChapter?: (delta: -1 | 1) => void;
   } | null>(null);
@@ -54,6 +56,7 @@ export function ParticleUniverse({
       stateRef.current.targetY = targetY;
       stateRef.current.paused = paused;
       stateRef.current.onOpeningReveal = onOpeningReveal;
+      stateRef.current.onOpeningUnlock = onOpeningUnlock;
       stateRef.current.onReplayDone = onReplayDone;
       stateRef.current.onSwipeChapter = onSwipeChapter;
       if (chapter !== prev) {
@@ -70,6 +73,7 @@ export function ParticleUniverse({
     targetY,
     paused,
     onOpeningReveal,
+    onOpeningUnlock,
     onReplayDone,
     onSwipeChapter,
   ]);
@@ -121,7 +125,10 @@ export function ParticleUniverse({
     let swipeStart: { x: number; y: number } | null = null;
 
     if (staticMode) {
-      if (opening && onOpeningReveal) onOpeningReveal();
+      if (opening) {
+        onOpeningReveal?.();
+        onOpeningUnlock?.();
+      }
       if (replay && onReplayDone) onReplayDone();
     }
 
@@ -144,12 +151,14 @@ export function ParticleUniverse({
       targetY,
       paused,
       onOpeningReveal,
+      onOpeningUnlock,
       onReplayDone,
       onSwipeChapter,
       move(n: number, prev: number) {
         if (mode === 'start' && !revealed) {
           revealed = true;
           api.onOpeningReveal?.();
+          api.onOpeningUnlock?.();
         }
         phase = n;
         dir = n > prev ? 1 : -1;
@@ -228,7 +237,7 @@ export function ParticleUniverse({
       const age = (now - begin) / 1000;
       const secs = staticMode ? 0.001 : (now - time) / 1000;
 
-      if (replay && age > 2.02) {
+      if (replay && age >= 2.6) {
         if (!replayDone) {
           replayDone = true;
           api.onReplayDone?.();
@@ -236,14 +245,15 @@ export function ParticleUniverse({
         cancelAnimationFrame(rafId);
         return;
       }
-      if (isOpening && !replay && age > 1.19 && !revealed) {
+      if (isOpening && !replay && age >= 1.62 && !revealed) {
         revealed = true;
         api.onOpeningReveal?.();
+        api.onOpeningUnlock?.();
       }
-      if (isOpening && !replay && age > 2.43) mode = 'idle';
+      if (isOpening && !replay && age >= 3.05) mode = 'idle';
       if (mode === 'morph' && now - change > 1260) mode = 'idle';
 
-      const a = isOpening ? smoothstep((age - 1.15) / 1.06) : 1;
+      const a = isOpening ? smoothstep((age - 1.58) / 1.28) : 1;
       const fTop = api.fieldTop ?? 70;
       const fHeight = api.fieldHeight ?? Math.max(200, height * 0.44);
       const cx = width * 0.5;
@@ -402,8 +412,8 @@ export function ParticleUniverse({
         if (mode === 'morph' || isOpening) {
           const b = isOpening
             ? replay
-              ? smoothstep((age - 0.91 - u * 0.18) / 0.82)
-              : smoothstep((age - 1.12 - u * 0.27) / 0.93)
+              ? smoothstep((age - 1.52 - u * 0.22) / 1.0)
+              : smoothstep((age - 1.54 - u * 0.3) / 1.16)
             : smoothstep(((now - change) / 1000 - u * 0.32) / 0.86);
           let ax = from[m];
           let ay = from[m + 1];
@@ -412,14 +422,19 @@ export function ParticleUniverse({
             const ptIdx = Math.floor(r * CT_MARK_COUNT) * 2;
             const ptX = CT_MARK_POINTS[ptIdx];
             const ptY = CT_MARK_POINTS[ptIdx + 1];
-            const t = smoothstep((age - 0.19 * u) / 0.72);
+            const t = smoothstep((age - 0.24 * u) / 0.96);
             const theta = w * TAU + (1 - t) * 1.6;
             const dist = (1 - t) * (2.9 * v + 0.75);
             ax = ptX * 1.04 + dist * Math.cos(theta);
             ay = ptY * 1.04 + dist * Math.sin(theta);
             az = 0;
-            alpha = (0.26 + 0.72 * t) * (1 - b) + alpha * b;
-            sz = 1.35 * (1 - b) + sz * b;
+            const holdShimmer = t * (1 - b) * (0.07 * Math.sin(age * 5.2 + u * TAU));
+            const glint =
+              j % 11 === 0
+                ? 1 + 0.18 * Math.max(0, Math.cos(age * 4.4 + u * TAU)) * t * (1 - b)
+                : 1;
+            alpha = (0.26 + 0.7 * t + holdShimmer) * (1 - b) + alpha * b;
+            sz = 1.35 * glint * (1 - b) + sz * b;
           }
           const spread = Math.sin(b * Math.PI);
           x = ax * (1 - b) + x * b + dir * (w - 0.5) * 1.36 * spread;
@@ -435,7 +450,7 @@ export function ParticleUniverse({
         const size = sz * depth;
         ctx.globalAlpha = cap01(alpha);
         if (replay) {
-          const f = smoothstep((age - 0.9) / 0.88);
+          const f = smoothstep((age - 1.5) / 1.06);
           ctx.fillRect(
             cx + (tgtX - cx) * f + x * unit * depth * (1 - f * 0.84),
             center + (tgtY - center) * f + y * unit * depth * (1 - f * 0.84),

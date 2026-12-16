@@ -32,6 +32,7 @@ export interface BridgeSnapshot {
 interface MotionNavState {
   intent: NavIntent;
   intentNonce: number;
+  consumedNonce: number;
   bootComplete: boolean;
   /** Latest measured screen-relative rects for ArtworkBridge & LaunchOverlay targets */
   anchors: Record<string, MeasuredRect>;
@@ -41,8 +42,10 @@ interface MotionNavState {
   pendingBridge: BridgeSnapshot | null;
 
   setIntent: (intent: NavIntent) => void;
+  consumeIntent: (nonce: number) => void;
   markBootComplete: () => void;
   registerAnchor: (key: string, rect: MeasuredRect) => void;
+  clearAnchors: () => void;
   saveScrollOffset: (path: string, y: number) => void;
   getScrollOffset: (path: string) => number;
   startBridge: (snap: Omit<BridgeSnapshot, 'id' | 'createdAt'>) => void;
@@ -54,6 +57,7 @@ let nextBridgeId = 1;
 export const useMotionNavStore = create<MotionNavState>((set, get) => ({
   intent: 'still',
   intentNonce: 0,
+  consumedNonce: 0,
   bootComplete: false,
   anchors: {},
   scrollOffsets: {},
@@ -64,6 +68,13 @@ export const useMotionNavStore = create<MotionNavState>((set, get) => ({
       intent,
       intentNonce: s.intentNonce + 1,
     })),
+
+  consumeIntent: (nonce) => {
+    // Mutate consumedNonce quietly so consuming an intent during focus never triggers redundant store re-renders
+    if (nonce > get().consumedNonce) {
+      (get() as { consumedNonce: number }).consumedNonce = nonce;
+    }
+  },
 
   markBootComplete: () => set({ bootComplete: true }),
 
@@ -86,6 +97,8 @@ export const useMotionNavStore = create<MotionNavState>((set, get) => ({
         },
       };
     }),
+
+  clearAnchors: () => set({ anchors: {} }),
 
   saveScrollOffset: (path, y) => {
     // Mutate map directly without causing React re-renders on every scroll tick

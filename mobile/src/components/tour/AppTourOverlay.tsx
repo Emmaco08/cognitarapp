@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Modal,
+  BackHandler,
+  LayoutChangeEvent,
   PanResponder,
   Pressable,
   StyleSheet,
@@ -8,11 +9,13 @@ import {
   View,
 } from 'react-native';
 import Animated, {
+  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
@@ -23,6 +26,36 @@ import { setNextNavIntent } from '../../motion/navigationIntent';
 import { EASE_BROWSER, EASE_CSS, EASE_JS } from '../../motion/v11Motion';
 import { CircleButton, Icon, LinkButton, PrimaryButton } from '../ui';
 import { CompassIcon } from '../art/SignatureMotif';
+
+const AnimatedPath: React.ComponentType<any> =
+  typeof Animated.createAnimatedComponent === 'function'
+    ? Animated.createAnimatedComponent(Path)
+    : Path;
+
+function buildRoundedRectSubpath(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rRaw: number
+): string {
+  'worklet';
+  const sw = Math.max(0, w);
+  const sh = Math.max(0, h);
+  if (sw <= 0.5 || sh <= 0.5) return '';
+  const r = Math.min(rRaw, sw * 0.5, sh * 0.5);
+  return (
+    `M ${x + r} ${y} ` +
+    `H ${x + sw - r} ` +
+    `A ${r} ${r} 0 0 1 ${x + sw} ${y + r} ` +
+    `V ${y + sh - r} ` +
+    `A ${r} ${r} 0 0 1 ${x + sw - r} ${y + sh} ` +
+    `H ${x + r} ` +
+    `A ${r} ${r} 0 0 1 ${x} ${y + sh - r} ` +
+    `V ${y + r} ` +
+    `A ${r} ${r} 0 0 1 ${x + r} ${y} Z`
+  );
+}
 
 /**
  * Exact V11 `@keyframes guideIn` (`0%: opacity 0, translateY(11px), scale(0.966)` -> rest)
@@ -155,27 +188,113 @@ export const AppTourOverlay: React.FC = () => {
   const prevStep = useTourStore((s) => s.prevStep);
   const endTour = useTourStore((s) => s.endTour);
 
+  const overlayRef = useRef<View>(null);
+  const [overlayOrigin, setOverlayOrigin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [overlaySize, setOverlaySize] = useState<{ w: number; h: number }>({
+    w: width,
+    h: height,
+  });
+  const [cardHeight, setCardHeight] = useState<number>(224);
+
   const steps = role ? TOUR_STEPS_BY_ROLE[role] : [];
   const step = steps[stepIndex];
   const lastRouteRef = useRef<string | null>(null);
   const prevStepRef = useRef<number>(stepIndex);
+  const scrolledKeyRef = useRef<string>('');
+
+  const measureOverlayOrigin = useCallback(() => {
+    overlayRef.current?.measureInWindow((ox, oy, ow, oh) => {
+      if (Number.isFinite(ox) && Number.isFinite(oy)) {
+        setOverlayOrigin((prev) =>
+          Math.abs(prev.x - ox) < 0.5 && Math.abs(prev.y - oy) < 0.5
+            ? prev
+            : { x: ox, y: oy }
+        );
+      }
+      if (ow > 0 && oh > 0) {
+        setOverlaySize((prev) =>
+          Math.abs(prev.w - ow) < 0.5 && Math.abs(prev.h - oh) < 0.5
+            ? prev
+            : { w: ow, h: oh }
+        );
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const raf = requestAnimationFrame(measureOverlayOrigin);
+    const t = setTimeout(measureOverlayOrigin, 40);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
+    };
+  }, [active, stepIndex, width, height, measureOverlayOrigin]);
+
+  const layerW = overlaySize.w > 0 ? overlaySize.w : width;
+  const layerH = overlaySize.h > 0 ? overlaySize.h : height;
 
   const rect = step ? targets[step.targetId] : undefined;
-  const targetSpotX = rect ? Math.max(6, rect.x - 6) : 18;
-  const targetSpotY = rect ? Math.max(insets.top + 6, rect.y - 6) : insets.top + 86;
-  const targetSpotW = rect ? Math.min(width - targetSpotX - 6, rect.width + 12) : width - 36;
-  const targetSpotH = rect ? Math.min(height - targetSpotY - 12, rect.height + 12) : 136;
 
-  const estimatedCardHeight = 232;
-  const spaceBelow = height - (targetSpotY + targetSpotH);
-  const placeBelow = spaceBelow > estimatedCardHeight + 28 || spaceBelow >= targetSpotY;
+  // Subtract overlay window origin so Android status-bar / display-cutout offsets cancel out 100%
+  const localRectX = rect ? rect.x - overlayOrigin.x : 24;
+  const localRectY = rect ? rect.y - overlayOrigin.y : insets.top + 92;
+  const localRectW = rect ? rect.width : layerW - 48;
+  const localRectH = rect ? rect.height : 124;
+
+  // Auto-scroll off-screen scrollable targets into view once per step (matching tour.js:137-141)
+  useEffect(() => {
+    if (!active || !role || !step || !rect) return;
+    const stepKey = `${role}:${stepIndex}:${step.targetId}`;
+    if (scrolledKeyRef.current === stepKey) return;
+
+    const { activeScrollRef, activeScrollOffset } = useTourStore.getState();
+    if (!activeScrollRef?.current) return;
+
+    const topSafe = insets.top + 56;
+    const bottomSafe = layerH - 56;
+    const localTop = rect.y - overlayOrigin.y;
+    const localBottom = localTop + rect.height;
+
+    if (localTop < topSafe || localBottom > bottomSafe) {
+      scrolledKeyRef.current = stepKey;
+      const desiredTop = insets.top + 88;
+      const nextScrollY = Math.max(0, activeScrollOffset + (localTop - desiredTop));
+      activeScrollRef.current.scrollTo({ y: nextScrollY, animated: false });
+      useTourStore.getState().updateScrollOffset(nextScrollY);
+    }
+  }, [active, role, step, stepIndex, rect, overlayOrigin.y, insets.top, layerH]);
+
+  // Exact V11 spotlight & coach placement + clipping math (tour.js lines 142-151)
+  const rawX = rect ? Math.max(6, localRectX - 6) : 18;
+  const rawY = rect ? Math.max(Math.max(6, insets.top + 4), localRectY - 6) : insets.top + 86;
+  const rawW = rect ? Math.min(layerW - rawX - 6, localRectW + 12) : layerW - 36;
+  const rawH = rect ? Math.min(layerH - rawY - 6, localRectH + 12) : 136;
+
+  const bottomMargin = Math.max(14, insets.bottom + 10);
+  const topMargin = Math.max(14, insets.top + 10);
+  const spaceBelow = layerH - (rawY + rawH);
+  const placeBelow = spaceBelow > cardHeight + 30 || spaceBelow >= rawY;
+
   const targetCardTop = placeBelow
-    ? Math.min(height - estimatedCardHeight - Math.max(14, insets.bottom), targetSpotY + targetSpotH + 18)
-    : Math.max(insets.top + 14, targetSpotY - estimatedCardHeight - 18);
+    ? Math.min(layerH - cardHeight - bottomMargin, rawY + rawH + 18)
+    : Math.max(topMargin, rawY - cardHeight - 18);
 
-  const cardLeft = width * 0.046;
-  const cardWidth = width * 0.908;
-  const tipLeft = Math.min(cardWidth - 36, Math.max(28, targetSpotX + targetSpotW / 2 - cardLeft));
+  const clippedH = placeBelow
+    ? Math.min(rawH, targetCardTop - rawY - 10)
+    : Math.min(rawH, rawY + rawH - targetCardTop - cardHeight - 10);
+
+  const targetSpotX = rawX;
+  const targetSpotW = Math.max(0, rawW);
+  const targetSpotH = Math.max(0, clippedH);
+  const targetSpotY = placeBelow ? rawY : rawY + rawH - targetSpotH;
+
+  const cardLeft = layerW * 0.046;
+  const cardWidth = layerW * 0.908;
+  const targetTipLeft = Math.min(
+    cardWidth - 36,
+    Math.max(28, targetSpotX + targetSpotW * 0.5 - cardLeft)
+  );
 
   // Exact V11 spotlight fade (300ms ease), coach guideIn (470ms CSS), position (520ms/500ms/430ms CSS), words (370ms JS)
   const spotFade = useSharedValue(0);
@@ -185,11 +304,36 @@ export const AppTourOverlay: React.FC = () => {
   const animW = useSharedValue(targetSpotW);
   const animH = useSharedValue(targetSpotH);
   const animCardTop = useSharedValue(targetCardTop);
+  const animTipLeft = useSharedValue(targetTipLeft);
   const wordsX = useSharedValue(0);
   const wordsOp = useSharedValue(1);
 
+  const handleClose = useCallback(
+    async (completed: boolean) => {
+      const origin = await endTour(completed);
+      if (origin) {
+        setNextNavIntent('back');
+        router.replace(origin as any);
+      }
+    },
+    [endTour, router]
+  );
+
+  // Intercept Android hardware Back while tour overlay is active
   useEffect(() => {
     if (!active) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleClose(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [active, handleClose]);
+
+  useEffect(() => {
+    if (!active) {
+      scrolledKeyRef.current = '';
+      return;
+    }
     if (reduceMotion) {
       spotFade.value = 1;
       coachEnter.value = 1;
@@ -209,12 +353,14 @@ export const AppTourOverlay: React.FC = () => {
       animW.value = targetSpotW;
       animH.value = targetSpotH;
       animCardTop.value = targetCardTop;
+      animTipLeft.value = targetTipLeft;
     } else {
       animX.value = withTiming(targetSpotX, { duration: 520, easing: EASE_CSS });
       animY.value = withTiming(targetSpotY, { duration: 520, easing: EASE_CSS });
       animW.value = withTiming(targetSpotW, { duration: 500, easing: EASE_CSS });
       animH.value = withTiming(targetSpotH, { duration: 500, easing: EASE_CSS });
       animCardTop.value = withTiming(targetCardTop, { duration: 430, easing: EASE_CSS });
+      animTipLeft.value = withTiming(targetTipLeft, { duration: 520, easing: EASE_CSS });
     }
   }, [
     active,
@@ -224,11 +370,13 @@ export const AppTourOverlay: React.FC = () => {
     targetSpotW,
     targetSpotH,
     targetCardTop,
+    targetTipLeft,
     animX,
     animY,
     animW,
     animH,
     animCardTop,
+    animTipLeft,
   ]);
 
   useEffect(() => {
@@ -255,14 +403,6 @@ export const AppTourOverlay: React.FC = () => {
     }
   }, [active, step, router]);
 
-  const handleClose = async (completed: boolean) => {
-    const origin = await endTour(completed);
-    if (origin) {
-      setNextNavIntent('back');
-      router.replace(origin as any);
-    }
-  };
-
   // Exact V11 swipe threshold: |dx| > 65 and |dy| < 48 (appmotion.md line 173)
   const panResponder = useRef(
     PanResponder.create({
@@ -279,28 +419,30 @@ export const AppTourOverlay: React.FC = () => {
   const spotFadeStyle = useAnimatedStyle(() => ({
     opacity: spotFade.value,
   }));
-  const topScrim = useAnimatedStyle(() => ({
-    height: Math.max(0, animY.value),
+
+  const scrimAnimatedProps = useAnimatedProps(() => {
+    const hole = buildRoundedRectSubpath(
+      animX.value,
+      animY.value,
+      animW.value,
+      animH.value,
+      components.coach.spotRadius
+    );
+    return {
+      d: `M 0 0 H ${layerW} V ${layerH} H 0 Z ${hole}`,
+    };
+  });
+
+  const ringAnimatedProps = useAnimatedProps(() => ({
+    d: buildRoundedRectSubpath(
+      animX.value,
+      animY.value,
+      animW.value,
+      animH.value,
+      components.coach.spotRadius
+    ),
   }));
-  const leftScrim = useAnimatedStyle(() => ({
-    top: animY.value,
-    width: Math.max(0, animX.value),
-    height: animH.value,
-  }));
-  const rightScrim = useAnimatedStyle(() => ({
-    top: animY.value,
-    left: animX.value + animW.value,
-    height: animH.value,
-  }));
-  const bottomScrim = useAnimatedStyle(() => ({
-    top: animY.value + animH.value,
-  }));
-  const haloStyle = useAnimatedStyle(() => ({
-    left: animX.value,
-    top: animY.value,
-    width: animW.value,
-    height: animH.value,
-  }));
+
   const cardPosStyle = useAnimatedStyle(() => ({
     top: animCardTop.value,
     opacity: coachEnter.value,
@@ -309,10 +451,34 @@ export const AppTourOverlay: React.FC = () => {
       { scale: 0.966 + 0.034 * coachEnter.value },
     ],
   }));
+
+  const tipAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: animTipLeft.value - 8 }, { rotate: '45deg' }],
+  }));
+
   const wordsAnimStyle = useAnimatedStyle(() => ({
     opacity: wordsOp.value,
     transform: [{ translateX: wordsX.value }],
   }));
+
+  const handleOverlayLayout = (e: LayoutChangeEvent) => {
+    const { width: lw, height: lh } = e.nativeEvent.layout;
+    if (lw > 0 && lh > 0) {
+      setOverlaySize((prev) =>
+        Math.abs(prev.w - lw) < 0.5 && Math.abs(prev.h - lh) < 0.5
+          ? prev
+          : { w: lw, h: lh }
+      );
+    }
+    measureOverlayOrigin();
+  };
+
+  const handleCardLayout = (e: LayoutChangeEvent) => {
+    const ch = e.nativeEvent.layout.height;
+    if (ch > 40 && Math.abs(ch - cardHeight) > 1) {
+      setCardHeight(ch);
+    }
+  };
 
   if (!active || !role || !step) return null;
 
@@ -320,101 +486,134 @@ export const AppTourOverlay: React.FC = () => {
   const roleLabel = role === 'student' ? 'Student' : role === 'teacher' ? 'Teacher' : 'Admin';
 
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => handleClose(false)}>
-      <View style={styles.layer} {...panResponder.panHandlers}>
-        {/* Animated 4-part Scrim cutout around spotlight (300ms ease fade) */}
+    <View
+      ref={overlayRef}
+      collapsable={false}
+      onLayout={handleOverlayLayout}
+      style={[StyleSheet.absoluteFill, { zIndex: 140 }]}
+      pointerEvents="box-none"
+    >
+      <View
+        style={styles.layer}
+        pointerEvents="auto"
+        {...panResponder.panHandlers}
+      >
+        {/* Single SVG even-odd 23px rounded-rect scrim cutout + 2px white spotlight ring */}
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, spotFadeStyle]}>
-          <Animated.View pointerEvents="none" style={[styles.scrimRect, { top: 0, left: 0, right: 0 }, topScrim]} />
-          <Animated.View pointerEvents="none" style={[styles.scrimRect, { left: 0 }, leftScrim]} />
-          <Animated.View pointerEvents="none" style={[styles.scrimRect, { right: 0 }, rightScrim]} />
-          <Animated.View pointerEvents="none" style={[styles.scrimRect, { left: 0, right: 0, bottom: 0 }, bottomScrim]} />
-          <Animated.View pointerEvents="none" style={[styles.spotHalo, haloStyle]} />
+          <Svg width={layerW} height={layerH} style={StyleSheet.absoluteFill}>
+            <AnimatedPath
+              animatedProps={scrimAnimatedProps}
+              fill="rgba(10, 10, 10, 0.72)"
+              fillRule="evenodd"
+              clipRule="evenodd"
+            />
+            <AnimatedPath
+              animatedProps={ringAnimatedProps}
+              fill="none"
+              stroke="rgba(255, 255, 255, 0.94)"
+              strokeWidth={2}
+            />
+          </Svg>
         </Animated.View>
 
-        {/* Coach Card with directional pointer diamond tip (--tip) */}
+        {/* Coach Card with seamless borderless-seam pointer diamond tip */}
         <Animated.View
-          style={[
-            styles.coachCard,
-            {
-              backgroundColor: colors.coachBg,
-              borderColor: colors.coachRule,
-            },
-            cardPosStyle,
-          ]}
+          onLayout={handleCardLayout}
+          style={[styles.coachCard, cardPosStyle]}
         >
-          {/* Pointer diamond tip pointing toward spotlight target */}
+          {/* Inner card surface (zIndex 1) so tipDiamond (zIndex 3) masks the 1px border underneath seamlessly */}
           <View
             pointerEvents="none"
             style={[
-              styles.tipDiamond,
+              StyleSheet.absoluteFill,
+              styles.coachSurface,
               {
-                left: tipLeft - 8,
                 backgroundColor: colors.coachBg,
-                top: placeBelow ? -7 : undefined,
-                bottom: placeBelow ? undefined : -7,
+                borderColor: colors.coachRule,
               },
             ]}
           />
 
-          <View style={styles.coachBar}>
-            <Text style={[styles.coachStepLabel, { color: colors.muted }]}>
-              {roleLabel.toUpperCase()} TOUR   {stepIndex + 1} / {steps.length}
-            </Text>
-            {isLast ? (
-              <CircleButton
-                icon="x"
-                size={32}
-                iconSize={16}
-                accessibilityLabel="Close tour"
-                onPress={() => handleClose(true)}
-              />
-            ) : (
-              <LinkButton title="Skip" onPress={() => handleClose(false)} size={13} />
-            )}
-          </View>
+          {/* Pointer diamond tip pointing toward spotlight target without any 1px seam line cutting across it */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.tipDiamond,
+              {
+                backgroundColor: colors.coachBg,
+                borderColor: colors.coachRule,
+                top: placeBelow ? -7 : undefined,
+                bottom: placeBelow ? undefined : -7,
+                borderTopWidth: placeBelow ? 1 : 0,
+                borderLeftWidth: placeBelow ? 1 : 0,
+                borderBottomWidth: placeBelow ? 0 : 1,
+                borderRightWidth: placeBelow ? 0 : 1,
+              },
+              tipAnimStyle,
+            ]}
+          />
 
-          <View style={styles.coachProgress}>
-            {steps.map((_, idx) => (
-              <View
-                key={idx}
-                style={[
-                  styles.progressSegment,
-                  {
-                    backgroundColor: idx <= stepIndex ? colors.ink : colors.coachRule,
-                  },
-                ]}
-              />
-            ))}
-          </View>
+          <View style={styles.coachContent}>
+            <View style={styles.coachBar}>
+              <Text style={[styles.coachStepLabel, { color: colors.muted }]}>
+                {roleLabel.toUpperCase()} TOUR   {stepIndex + 1} / {steps.length}
+              </Text>
+              {isLast ? (
+                <CircleButton
+                  icon="x"
+                  size={32}
+                  iconSize={16}
+                  accessibilityLabel="Close tour"
+                  onPress={() => handleClose(true)}
+                />
+              ) : (
+                <LinkButton title="Skip" onPress={() => handleClose(false)} size={13} />
+              )}
+            </View>
 
-          <Animated.View style={wordsAnimStyle}>
-            <Text style={[styles.coachTitle, { color: colors.ink }]}>{step.title}</Text>
-            <Text style={[styles.coachBody, { color: colors.muted }]}>{step.body}</Text>
-          </Animated.View>
+            <View style={styles.coachProgress}>
+              {steps.map((_, idx) => (
+                <View
+                  key={idx}
+                  style={[
+                    styles.progressSegment,
+                    {
+                      backgroundColor: idx <= stepIndex ? colors.ink : colors.coachRule,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
 
-          <View style={styles.coachFoot}>
-            {stepIndex > 0 ? (
-              <CircleButton
-                icon="chevron-left"
-                size={45}
-                iconSize={20}
-                accessibilityLabel="Previous step"
-                onPress={prevStep}
+            <Animated.View style={wordsAnimStyle}>
+              <Text style={[styles.coachTitle, { color: colors.ink }]}>{step.title}</Text>
+              <Text style={[styles.coachBody, { color: colors.muted }]}>{step.body}</Text>
+            </Animated.View>
+
+            <View style={styles.coachFoot}>
+              {stepIndex > 0 ? (
+                <CircleButton
+                  icon="chevron-left"
+                  size={45}
+                  iconSize={20}
+                  accessibilityLabel="Previous step"
+                  onPress={prevStep}
+                />
+              ) : (
+                <CompassIcon size={40} />
+              )}
+              <PrimaryButton
+                title={isLast ? 'Finish tour' : 'Next'}
+                icon={isLast ? 'check' : 'arrow'}
+                variant="compact"
+                pill
+                onPress={() => (isLast ? handleClose(true) : nextStep())}
               />
-            ) : (
-              <CompassIcon size={40} />
-            )}
-            <PrimaryButton
-              title={isLast ? 'Finish tour' : 'Next'}
-              icon={isLast ? 'check' : 'arrow'}
-              variant="compact"
-              pill
-              onPress={() => (isLast ? handleClose(true) : nextStep())}
-            />
+            </View>
           </View>
         </Animated.View>
       </View>
-    </Modal>
+    </View>
   );
 };
 
@@ -459,37 +658,35 @@ const styles = StyleSheet.create({
     flex: 1,
     position: 'relative',
   },
-  scrimRect: {
-    position: 'absolute',
-    backgroundColor: 'rgba(10, 10, 10, 0.69)',
-  },
-  spotHalo: {
-    position: 'absolute',
-    borderRadius: components.coach.spotRadius,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.94)',
-  },
   coachCard: {
     position: 'absolute',
     left: '4.6%',
     right: '4.6%',
     borderRadius: components.coach.radius,
-    borderWidth: 1,
-    paddingTop: 13,
-    paddingHorizontal: 20,
-    paddingBottom: 18,
     shadowColor: '#000',
     shadowOpacity: 0.28,
     shadowRadius: 32,
     shadowOffset: { width: 0, height: 14 },
     elevation: 18,
   },
+  coachSurface: {
+    borderRadius: components.coach.radius,
+    borderWidth: 1,
+    zIndex: 1,
+  },
   tipDiamond: {
     position: 'absolute',
+    left: 0,
     width: 16,
     height: 16,
     borderRadius: 4,
-    transform: [{ rotate: '45deg' }],
+    zIndex: 3,
+  },
+  coachContent: {
+    paddingTop: 13,
+    paddingHorizontal: 20,
+    paddingBottom: 18,
+    zIndex: 4,
   },
   coachBar: {
     flexDirection: 'row',

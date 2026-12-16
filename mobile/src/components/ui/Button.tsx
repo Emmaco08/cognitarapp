@@ -153,6 +153,7 @@ export interface SecondaryButtonProps {
   icon?: string;
   compact?: boolean;
   disabled?: boolean;
+  loading?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   testID?: string;
@@ -164,12 +165,14 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
   icon,
   compact = false,
   disabled = false,
+  loading = false,
   style,
   accessibilityLabel,
   testID,
 }) => {
   const { colors } = useTheme();
-  const { animStyle, onPressIn, onPressOut } = usePressScale(disabled);
+  const isDisabled = disabled || loading;
+  const { animStyle, onPressIn, onPressOut } = usePressScale(isDisabled);
 
   return (
     <Animated.View
@@ -183,7 +186,7 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
         onPress={onPress}
         onPressIn={onPressIn}
         onPressOut={onPressOut}
-        disabled={disabled}
+        disabled={isDisabled}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? title}
         testID={testID}
@@ -193,12 +196,16 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
             backgroundColor: colors.wash,
             minHeight: compact ? components.primary.compactMinHeight : components.primary.minHeight,
             borderRadius: compact ? components.primary.compactRadius : components.primary.radius,
-            opacity: disabled ? 0.42 : 1,
+            opacity: isDisabled ? 0.42 : 1,
             paddingHorizontal: compact ? 14 : 18,
           },
         ]}
       >
-        {icon ? <Icon name={icon} size={compact ? 16 : 18} color={colors.ink} /> : null}
+        {loading ? (
+          <ActivityIndicator size="small" color={colors.ink} />
+        ) : icon ? (
+          <Icon name={icon} size={compact ? 16 : 18} color={colors.ink} />
+        ) : null}
         <Text
           numberOfLines={1}
           style={[

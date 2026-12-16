@@ -6,6 +6,7 @@ import Animated, {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { useMotionNavStore } from '../../motion/navigationIntent';
 import { EASE_BROWSER } from '../../motion/v11Motion';
@@ -18,13 +19,13 @@ export interface LaunchOverlayProps {
 }
 
 /**
- * Full-screen CogniTara #ct-mark particle launch overlay matching motion.js `launch()`
- * and v5.css `.replay { animation: openHome 2s both }` (appmotion.md lines 101-106):
- * - Aims at the actual measured center of Home avatar or Gate art (fallback 50% width, 25% height).
- * - Opaque 0..1200ms, fades 1200..1780ms (580ms ease), removes at 2020ms.
+ * Full-screen CogniTara #ct-mark particle launch overlay:
+ * - Aims at the actual measured center of Home avatar or Gate art (with deterministic Frame-0 fallback).
+ * - Opaque 0..1680ms, fades 1680..2400ms (720ms ease), safety unmount at 2650ms.
  */
 export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
-  const { colors, reduceMotion, width, height } = useTheme();
+  const { colors, reduceMotion, width, height, edge } = useTheme();
+  const insets = useSafeAreaInsets();
   const anchors = useMotionNavStore((s) => s.anchors);
   const [visible, setVisible] = useState(mode !== 'none' && !reduceMotion);
   const opacity = useSharedValue(1);
@@ -42,15 +43,14 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
     }
     setVisible(true);
     opacity.value = 1;
-    // Matches v5.css @keyframes openHome { 0%,60%{opacity:1} 89%,100%{opacity:0} } over 2000ms
     opacity.value = withDelay(
-      1200,
-      withTiming(0, { duration: 580, easing: EASE_BROWSER })
+      1680,
+      withTiming(0, { duration: 720, easing: EASE_BROWSER })
     );
     const timer = setTimeout(() => {
       setVisible(false);
       onComplete?.();
-    }, 2020);
+    }, 2650);
     return () => clearTimeout(timer);
   }, [mode, reduceMotion, isQa, opacity, onComplete]);
 
@@ -60,10 +60,18 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
 
   if (!visible || mode === 'none' || reduceMotion || isQa) return null;
 
-  // Use measured anchor center if available, else exact V11 fallback (50% width, 25% height)
+  // Use measured anchor center if available, else exact deterministic V11 fallback
   const measured = mode === 'home' ? anchors['dashAvatar'] : anchors['gateArt'];
-  const targetX = measured ? measured.x + measured.width * 0.5 : width * 0.5;
-  const targetY = measured ? measured.y + measured.height * 0.5 : height * 0.25;
+  const targetX = measured
+    ? measured.x + measured.width * 0.5
+    : mode === 'home'
+    ? edge + 21
+    : width * 0.5;
+  const targetY = measured
+    ? measured.y + measured.height * 0.5
+    : mode === 'home'
+    ? insets.top + 33
+    : height * 0.25;
 
   return (
     <Animated.View

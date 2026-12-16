@@ -9,19 +9,23 @@ export interface SchoolSummary {
   allow_student_login?: boolean;
   allow_teacher_login?: boolean;
   allow_student_self_registration?: boolean;
+  allow_student_review?: boolean;
   teacher_student_registration_mode?: 'disabled' | 'approval' | 'direct';
   teachers_can_release_results?: boolean;
   academic_session?: string;
   current_term?: string;
   school_notice?: string;
+  online_portal_notice?: string;
   classes?: string[];
   specialisations?: string[];
+  specialisations_by_class?: Record<string, string[]>;
 }
 
 export interface CeGrant {
   exam_id: number;
   exam_title?: string;
   access_level: 'viewer' | 'editor' | 'manager' | 'proctor';
+  permission_level?: 'questions_only' | 'exam_manager' | 'full_access' | 'admin';
   can_view_results?: boolean;
   can_manage_questions?: boolean;
   can_manage_applicants?: boolean;
@@ -68,6 +72,20 @@ export interface ExamOption {
   image_url?: string | null;
 }
 
+export interface ExamPassageGroup {
+  id: number;
+  exam_id?: number;
+  section_id?: number | null;
+  group_name: string;
+  name?: string;
+  group_type?: string;
+  group_content: string;
+  passage_text?: string;
+  instructions?: string;
+  group_image_data?: string | null;
+  display_order?: number;
+}
+
 export interface ExamQuestion {
   id: number | string;
   question_key?: string;
@@ -77,6 +95,7 @@ export interface ExamQuestion {
   section_name?: string | null;
   group_id?: number | null;
   group_title?: string | null;
+  group_name?: string | null;
   subject_name?: string | null;
   question_number?: number;
   question_text: string;
@@ -94,6 +113,8 @@ export interface ExamQuestion {
   difficulty?: string | null;
   topic?: string | null;
   marks?: number;
+  points?: number;
+  mandatory?: boolean;
 }
 
 export interface ExamSection {
@@ -102,6 +123,9 @@ export interface ExamSection {
   instructions?: string;
   subject_name?: string;
   question_count?: number;
+  questions_to_show?: number;
+  randomize?: boolean;
+  active?: boolean;
   duration_minutes?: number;
   order_index?: number;
 }
@@ -111,10 +135,12 @@ export interface ExamItem {
   title: string;
   subject: string;
   target_class: string;
+  specialisation?: string | null;
   duration_minutes: number;
   question_count: number;
   is_active: boolean;
   deactivated?: boolean;
+  deactivation_note?: string | null;
   is_standardized?: boolean;
   is_jamb?: boolean;
   is_common_entrance?: boolean;
@@ -127,12 +153,16 @@ export interface ExamItem {
   results_released?: boolean;
   allow_review?: boolean;
   anti_cheat_enabled?: boolean;
+  anti_cheating_profile?: string;
   max_warnings?: number;
   instructions?: string;
   created_by_name?: string;
   created_by_id?: number;
   attempt_id?: string | null;
   attempt_status?: 'not_started' | 'in_progress' | 'paused' | 'submitted' | 'timed_out' | 'force_submitted';
+  attempt_count?: number;
+  live_count?: number;
+  average_score?: number | null;
   answered_count?: number;
   remaining_seconds?: number | null;
   score?: number | null;
@@ -140,6 +170,7 @@ export interface ExamItem {
   grade?: string | null;
   subjects?: string[];
   sections?: ExamSection[];
+  groups?: ExamPassageGroup[];
   updated_at?: string;
 }
 
@@ -229,6 +260,19 @@ export interface SubmitAttemptResponse {
   message?: string;
 }
 
+export interface ReviewScriptItem {
+  question_id: number | string;
+  number?: number;
+  subject?: string;
+  subject_name?: string;
+  question_text: string;
+  selected_option: string | null;
+  correct_option: string;
+  is_correct: boolean;
+  options: Record<string, string>;
+  explanation?: string | null;
+}
+
 export interface StudentResultDetail {
   attempt_id: string;
   exam_id: number;
@@ -244,16 +288,15 @@ export interface StudentResultDetail {
   remark?: string | null;
   is_jamb?: boolean;
   jamb_score?: number | null;
-  subject_breakdown?: Array<{ subject: string; score: number; total: number; percentage?: number }>;
-  review_items?: Array<{
-    question_id: number | string;
-    question_text: string;
-    selected_option: string | null;
-    correct_option: string;
-    is_correct: boolean;
-    options: Record<string, string>;
-    explanation?: string | null;
+  jamb_result?: Record<string, any> | null;
+  subject_breakdown?: Array<{
+    subject: string;
+    score: number;
+    total: number;
+    percentage?: number;
+    jamb_scaled?: number;
   }>;
+  review_items?: ReviewScriptItem[];
 }
 
 export interface LiveSessionItem {
@@ -275,48 +318,81 @@ export interface LiveSessionItem {
   last_sync_at?: string;
 }
 
+export interface RosterStudentAttempt {
+  attempt_id: string;
+  exam_id: number;
+  exam_title: string;
+  score: number;
+  total_questions: number;
+  percentage: number;
+  released: boolean;
+  submitted_at?: string;
+}
+
 export interface RosterMember {
   id: number;
   full_name: string;
   username: string;
   role: UserRole;
   class_name?: string | null;
+  primary_class?: string | null;
   specialisation?: string | null;
+  specialisations?: string[];
+  specialisations_by_class?: Record<string, string[]>;
   assigned_classes?: string[];
   assigned_subjects?: string[];
   form_class?: string | null;
   status?: 'active' | 'pending' | 'suspended';
   email?: string | null;
+  photo_url?: string | null;
+  is_super_admin?: boolean;
   exam_count?: number;
   attempts_count?: number;
   average_score?: number | null;
+  attempts?: RosterStudentAttempt[];
   created_at?: string;
 }
 
 export interface CommonEntranceExam {
   id: number;
   title: string;
+  description?: string;
   target_class?: string;
   duration_minutes: number;
   question_count: number;
+  section_count?: number;
   applicant_count?: number;
+  pending_review_count?: number;
   is_active: boolean;
   cutoff_score?: number;
+  passing_score?: number;
   results_released?: boolean;
+  effective_permission?: string;
   sections?: ExamSection[];
+  groups?: ExamPassageGroup[];
 }
 
 export interface CommonEntranceApplicant {
   id: string | number;
+  candidate_local_id?: number;
   application_number: string;
   full_name: string;
+  username?: string;
+  email?: string;
   target_class?: string;
   guardian_phone?: string;
   status: 'pending' | 'approved' | 'admitted' | 'waitlisted' | 'declined' | 'converted';
   score?: number | null;
+  total?: number | null;
   percentage?: number | null;
   rank?: number | null;
   exam_id?: number;
+  exam_name?: string;
+  is_paused?: boolean;
+  remaining_time?: number | null;
+  warnings_count?: number;
+  completed_at?: string | null;
+  admin_notes?: string;
 }
 
 export interface PortalControlState {
@@ -346,10 +422,223 @@ export interface CopilotProposal {
   action_type: string;
   title: string;
   summary: string;
+  details?: string[];
   payload: Record<string, unknown>;
   destructive?: boolean;
+  reversible?: boolean;
   executed?: boolean;
+  state?: 'pending' | 'running' | 'applied' | 'undone' | 'cancelled' | 'readonly';
   result_summary?: string;
+  error_message?: string;
+  href?: string;
+  undo_payload?: Record<string, unknown> | null;
+}
+
+export interface CopilotInputField {
+  name: string;
+  label: string;
+  type:
+    | 'text'
+    | 'number'
+    | 'select'
+    | 'multiselect'
+    | 'multi_select'
+    | 'checkbox_group'
+    | 'textarea'
+    | 'password'
+    | 'boolean';
+  required?: boolean;
+  placeholder?: string;
+  value?: string | number | boolean | string[];
+  default?: string | number | boolean | string[];
+  options?: Array<string | { value: string; label: string }>;
+  min?: number;
+  max?: number;
+}
+
+export interface CopilotInputCard {
+  action_type: string;
+  title: string;
+  subtitle?: string;
+  submit_label?: string;
+  preset_params?: Record<string, unknown>;
+  fields: CopilotInputField[];
+  state?: 'pending' | 'running' | 'applied' | 'undone' | 'cancelled';
+  result_message?: string;
+  undo_payload?: Record<string, unknown> | null;
+}
+
+export interface CopilotPlanStep {
+  action_type?: string;
+  title?: string;
+  label: string;
+  summary?: string;
+  details?: string[];
+  params?: Record<string, unknown>;
+  status?: 'pending' | 'done' | 'active' | 'failed';
+}
+
+export interface CopilotPlanCard {
+  title: string;
+  subtitle?: string;
+  steps: CopilotPlanStep[];
+  state?: 'pending' | 'running' | 'applied' | 'undone' | 'cancelled';
+  result_message?: string;
+  undo_payload?: Record<string, unknown> | null;
+}
+
+export interface CopilotQuestionPatchOp {
+  op?: string;
+  action?: string;
+  section?: string;
+  section_name?: string;
+  question: string;
+  option1: string;
+  option2: string;
+  option3?: string;
+  option4?: string;
+  answer: string;
+  explanation?: string;
+  difficulty?: string;
+  mandatory?: boolean;
+  points?: number;
+  target_id?: number;
+  verification?: {
+    ok?: boolean;
+    status?: string;
+    note?: string;
+  };
+}
+
+export interface CopilotQuestionPatch {
+  summary?: string;
+  target_mode?: 'staged' | 'live';
+  target_exam_kind?: 'exam' | 'ce_exam';
+  source_mode?: string;
+  target_exam_id?: number | null;
+  target_section_id?: number | null;
+  exam_name?: string;
+  section_name?: string;
+  class_name?: string;
+  default_target?: string;
+  requested_new_name?: string;
+  passage_group?: {
+    group_name?: string;
+    group_content?: string;
+    title?: string;
+    passage?: string;
+    content?: string;
+  } | null;
+  ops: CopilotQuestionPatchOp[];
+  state?: 'pending' | 'running' | 'applied' | 'undone' | 'cancelled';
+  result_message?: string;
+  undo_payload?: Record<string, unknown> | null;
+}
+
+export interface CopilotVisualBlock {
+  type: 'kpi_strip' | 'bar_chart' | 'readiness_ring' | 'diagram_preview' | 'web_sources';
+  title?: string;
+  query?: string;
+  items?: Array<{
+    label?: string;
+    value?: string | number;
+    title?: string;
+    url?: string;
+    domain?: string;
+    snippet?: string;
+  }>;
+  unit?: string;
+  rows?: Array<{ label: string; value: number; max?: number }>;
+  score?: number;
+  ready?: boolean;
+  checks?: Array<{ ok: boolean; label: string }>;
+  svg?: string;
+  caption?: string;
+}
+
+export interface CopilotPrintableCard {
+  kind?: string;
+  report_type?: string;
+  school_name?: string;
+  school_motto?: string;
+  academic_session?: string;
+  current_term?: string;
+  generated_at?: string;
+  title?: string;
+  subtitle?: string;
+  exam_id?: number;
+  exam_name?: string;
+  class_name?: string;
+  subject?: string;
+  duration?: number;
+  passing_score?: number;
+  total_questions?: number;
+  include_answers_default?: boolean;
+  kpis?: Array<{ label: string; value: string | number }>;
+  columns?: string[];
+  rows?: Array<string[] | { cells?: string[]; class_name?: string }>;
+  notes?: string[];
+  footer_note?: string;
+  sections?: Array<{
+    section_id?: number | null;
+    section_name?: string;
+    name?: string;
+    questions?: Array<{
+      index?: number;
+      question: string;
+      option1?: string;
+      option2?: string;
+      option3?: string;
+      option4?: string;
+      answer_letter?: string;
+      answer_text?: string;
+      explanation?: string;
+    }>;
+    items?: string[];
+  }>;
+  tiers?: any;
+  html?: string;
+}
+
+export interface CopilotFollowupItem {
+  label: string;
+  prompt: string;
+}
+
+export interface CopilotMemoryEvent {
+  action?: string;
+  content?: string;
+  label?: string;
+}
+
+export interface CopilotAccessibleExam {
+  id: number;
+  name: string;
+  class_name?: string;
+  target_class?: string;
+  subject_tag?: string;
+  passing_score?: number;
+  active: boolean;
+  sections: Array<{ id: number; name: string }>;
+}
+
+export interface CopilotActorProfile {
+  display_name: string;
+  username: string;
+  role: 'admin' | 'teacher';
+  school_name: string;
+  current_term: string;
+  academic_session: string;
+  assigned_classes: string[];
+  available_classes: string[];
+  form_class: string;
+  subjects: string[];
+  exam_count: number;
+  ce_exam_count?: number;
+  active_exam_count: number;
+  pending_approvals_count: number;
+  accessible_exams: CopilotAccessibleExam[];
+  accessible_ce_exams: CopilotAccessibleExam[];
 }
 
 export interface CopilotMessage {
@@ -361,8 +650,20 @@ export interface CopilotMessage {
   attachment_name?: string;
   quoted_text?: string;
   proposal?: CopilotProposal | null;
+  proposed_actions?: CopilotProposal[];
+  input_card?: CopilotInputCard | null;
+  plan_card?: CopilotPlanCard | null;
   plan_steps?: Array<{ label: string; status: 'pending' | 'done' | 'active' }>;
+  question_patch?: CopilotQuestionPatch | null;
+  visual_blocks?: CopilotVisualBlock[];
+  printable_card?: CopilotPrintableCard | null;
+  memory_events?: CopilotMemoryEvent[];
+  followup_mode?: 'yes_no' | 'cards' | 'none';
+  closing_question?: string;
+  followups?: CopilotFollowupItem[];
+  post_followups?: CopilotFollowupItem[];
   sources?: Array<{ title: string; url: string }>;
+  tool_trace?: Array<{ tool: string; label?: string }>;
   feedback?: 'up' | 'down' | null;
   is_streaming?: boolean;
   phase?: 'robot' | 'knot' | 'atom' | 'book' | 'chart' | 'page' | 'tick' | 'lens';
