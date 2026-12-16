@@ -37,3 +37,23 @@ export function separateFollowup(text:string) {
   const question = match[1].trim();
   return {text:text.slice(0,match.index).trim(),question:/^(?:would you like|shall I|should I|do you want|can I)\b.+\?$/i.test(question) && !/\bor\b/i.test(question) ? question : ''};
 }
+
+// Collect each explicit quantity independently. Never treat section indices as counts.
+export function questionBatches(text:string) {
+  const groups=Array.from(text.matchAll(/\b(\d{1,3}|twenty|ten|five|fifteen)\s+(?:(?!and\b|section\b|questions?\b)[a-zA-Z'-]+\s+){0,9}(?:questions?|mcqs?|items?)\b/gi));
+  return groups.map(m=>Number(m[1]) || ({five:5,ten:10,fifteen:15,twenty:20} as Record<string,number>)[m[1].toLowerCase()]);
+}
+
+export function validateBatches(plan:unknown, counts:number[], sections:string[], message:string) {
+  if (!Array.isArray(plan) || plan.length!==counts.length || plan.length>4) return null;
+  const normalized=plan.map((b,i)=>{
+    const section=String(b?.section || '').trim().slice(0,90);
+    const topic=String(b?.topic || '').trim().slice(0,200);
+    const known=sections.find(s=>s.toLowerCase()===section.toLowerCase());
+    if (!topic || !section || Number(b?.count)!==counts[i] || counts[i]<1) return null;
+    if (!known && (!/\b(?:new|create|another|add|make)\b/i.test(message) ||
+        !message.toLowerCase().includes(section.toLowerCase()))) return null;
+    return {count:counts[i],topic,section:known||section};
+  });
+  return normalized.every(b=>b!==null) ? normalized : null;
+}

@@ -1,3 +1,5 @@
+import { loadRecentTasks } from "@/lib/copilot-memory";
+import { mobileContinuation } from "@/lib/copilot-continuation";
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
@@ -72,6 +74,7 @@ async function loadSchoolByok(schoolId: string) {
 }
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
   if (!isSameOriginRequest(req)) {
     return NextResponse.json({ ok: false, error: "forbidden", message: "Cross-origin Copilot request blocked." }, { status: 403 });
   }
@@ -317,6 +320,12 @@ export async function POST(req: NextRequest) {
       capabilities,
     };
     delete cleanPayload.working_state_patch;
+    if (pageContext.surface === "mobile" && cleanPayload.ok) {
+      const hints = !isPrivateMode && memorySettings.allow_recent_context && memorySettings.allow_recall &&
+        /^(hi|hey|hello|thanks)\b/i.test(message) ? await loadRecentTasks(actor,verifiedThread?.id || null,message).catch(()=>[]) : [];
+      const follow = await mobileContinuation(cleanPayload,message,actor.role,pool,54000-(Date.now()-startedAt),hints).catch(()=>({}));
+      Object.assign(cleanPayload,stripSecretsFromPayload(follow));
+    }
 
     if (!cleanPayload.ok || isPrivateMode) {
       return cleanPayload;
@@ -337,7 +346,20 @@ export async function POST(req: NextRequest) {
         const task = /\b(?:scores?|results?|grades?)\b/i.test(message) ? "Results analysis"
           : /\b(?:questions?|worksheet|mcqs?)\b/i.test(message) ? "Question preparation"
           : /\b(?:registrations?|admissions?)\b/i.test(message) ? "Registration review" : "";
-        const patch = { ...(task ? {last_topic: task} : {}), ...wsPatch };
+        // Store safe activity labels, never full prompts or learner identities.
+        const topics=[
+          [/\b(?:calculus|derivatives?|integrals?|differentiat\w+)\b/i,"Calculus"],
+          [/\b(?:mechanics|kinematics|physics)\b/i,"Physics"],
+          [/\b(?:geometry|algebra|mathematics)\b/i,"Mathematics"],
+          [/\b(?:biology|genetics)\b/i,"Biology"],
+          [/\b(?:chemistry|stoichiometry)\b/i,"Chemistry"],
+          [/\b(?:live attempts|live sittings|exam warnings?)\b/i,"Live sittings"],
+          [/\b(?:section|sections|exam settings)\b/i,"Exam setup"],
+          [/\b(?:at risk|at-risk|remediation)\b/i,"Learning support"],
+        ] as const;
+        const focus=topics.filter(([pattern])=>pattern.test(message)).map(([,label])=>label);
+        const topic=[...focus,task].filter(Boolean).join(" / ").slice(0,120);
+        const patch = { ...(topic ? {last_topic: topic} : {}), ...wsPatch };
         if (Object.keys(patch).length) await mergePortalThreadWorkingState(actor, thId, patch).catch(() => {});
       }
       let learningSuggestion: Record<string, unknown> | null = null;

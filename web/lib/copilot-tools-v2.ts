@@ -4203,6 +4203,14 @@ export async function validatePortalV2StagedAction(
         `Cannot delete questions from '${ex.name}' because ${attCnt} student attempt(s) already exist. Duplicate the exam instead to edit a clean copy.`
       );
     }
+    // Resolve a bounded snapshot before confirmation. Execution only receives explicit IDs.
+    if(p.all_questions===true){
+      const rows=await sql`SELECT local_id FROM portal_questions WHERE school_id=${actor.schoolId}::uuid AND exam_local_id=${eid} ORDER BY local_id LIMIT 101`;
+      if(!rows.length)throw new h.BadRequestError("This exam has no questions to remove.");
+      if(rows.length>100)throw new h.BadRequestError("This exam has more than 100 questions. Choose a smaller group to review first.");
+      p.question_ids=rows.map(row=>Number(row.local_id));
+      delete p.all_questions;
+    }
     const rawQids = Array.isArray(p.question_ids) ? p.question_ids : [];
     const qids = rawQids.slice(0, 100).map((x) => h.requirePositiveInt(x, "question_id"));
     if (!qids.length) throw new h.BadRequestError("Specify at least one question_id to delete.");

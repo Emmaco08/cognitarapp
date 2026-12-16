@@ -714,6 +714,7 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
     : "";
   const promptLines = [
     `Generate exactly ${count} multiple-choice question(s) on the topic: ${topic}.`,
+    String.raw`For mathematics and scientific expressions in every question, option and explanation, wrap formulas in $...$ and JSON-escape LaTeX backslashes. Examples of JSON strings: "$3x^{4}-2x^{3}$", "$\\frac{a}{b}$". Check each key by solving independently.`,
     className ? `Target class / grade level: ${className}.` : "",
     subject ? `Subject: ${subject}.` : "",
     `Difficulty level: ${difficulty}.`,
