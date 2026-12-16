@@ -34,7 +34,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, message: "Invalid JSON payload." }, { status: 400 });
   }
 
-  const actionType = String(body.action_type || "").trim();
+  const rawActionType = String(body.action_type || "").trim();
+  const actionType = rawActionType === "add_ce_questions" ? "insert_ce_questions" : rawActionType;
   const params =
     body.params && typeof body.params === "object" && !Array.isArray(body.params)
       ? (body.params as Record<string, unknown>)
@@ -47,7 +48,11 @@ export async function POST(req: NextRequest) {
   const messageId = String(body.message_id || "").trim();
   const threadId = String(body.thread_id || "").trim();
   const defaultCardKind =
-    actionType === "insert_questions_to_exam" ? "patch" : actionType === "execute_plan" ? "plan" : "action";
+    actionType === "insert_questions_to_exam" || actionType === "insert_ce_questions"
+      ? "patch"
+      : actionType === "execute_plan"
+        ? "plan"
+        : "action";
   const rawCardKind = String(body.card_kind || defaultCardKind).trim().toLowerCase();
   const cardKind: "action" | "patch" | "input_card" | "plan" =
     rawCardKind === "patch"

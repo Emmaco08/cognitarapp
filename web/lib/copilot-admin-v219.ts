@@ -2416,11 +2416,23 @@ export async function executePortalAdminV219WriteAction(
     let createdCid: number | null = null;
     const createdSectionIds: number[] = [];
 
-    if (params.create_ce_exam && typeof params.create_ce_exam === "object") {
+    const ceCreateSpec =
+      params.create_ce_exam && typeof params.create_ce_exam === "object" && !Array.isArray(params.create_ce_exam)
+        ? (params.create_ce_exam as Record<string, any>)
+        : params.create_new_exam
+          ? {
+              name: String(params.new_exam_name || "Common Entrance Exam").trim(),
+              target_class: String(params.new_exam_class || params.target_class || "JSS 1").trim(),
+              duration: Number(params.new_exam_duration || 60),
+              section_name: String(params.section_name || "Section A").trim(),
+            }
+          : null;
+
+    if (ceCreateSpec) {
       if (actor.role === "teacher") {
         await enforcePortalTeacherCeGate(actor, "create_ce_exam", true, params || {}, h);
       }
-      const cSpec = params.create_ce_exam as Record<string, any>;
+      const cSpec = ceCreateSpec;
       ceName = String(cSpec.name || "").trim().slice(0, 140);
       if (!ceName) throw new h.BadRequestError("New Common Entrance exam name is required.");
       const targetCls = String(cSpec.target_class || cSpec.class_name || "JSS 1").trim().slice(0, 60) || "JSS 1";
@@ -2496,15 +2508,20 @@ export async function executePortalAdminV219WriteAction(
 
     const normalized = rawQs
       .slice(0, 100)
-      .map((q) => {
-        const qt = String(q.question || "").trim();
-        const o1 = String(q.option1 || "").trim();
-        const o2 = String(q.option2 || "").trim();
-        const o3 = String(q.option3 || "").trim();
-        const o4 = String(q.option4 || "").trim();
-        const ans = resolveCanonicalAnswer(q.answer || "A", o1, o2, o3, o4);
+      .map((raw) => {
+        const q =
+          raw && typeof raw === "object" && raw.question && typeof raw.question === "object" && !Array.isArray(raw.question)
+            ? (raw.question as Record<string, any>)
+            : (raw || {});
+        const optsArr = Array.isArray(q.options) ? (q.options as unknown[]) : [];
+        const qt = String(q.question ?? q.question_text ?? q.text ?? "").trim();
+        const o1 = String(q.option1 ?? q.option_a ?? optsArr[0] ?? "").trim();
+        const o2 = String(q.option2 ?? q.option_b ?? optsArr[1] ?? "").trim();
+        const o3 = String(q.option3 ?? q.option_c ?? optsArr[2] ?? "").trim();
+        const o4 = String(q.option4 ?? q.option_d ?? optsArr[3] ?? "").trim();
+        const ans = resolveCanonicalAnswer(q.answer ?? q.correct_option ?? "A", o1, o2, o3, o4);
         return {
-          section: String(q.section || "").trim(),
+          section: String(q.section || q.section_name || raw?.section || raw?.section_name || "").trim(),
           question: qt,
           option1: o1,
           option2: o2,

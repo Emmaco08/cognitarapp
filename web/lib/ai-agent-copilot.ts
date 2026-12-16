@@ -1348,10 +1348,29 @@ export async function* runPortalAgentCopilot(params: {
     const topic = String(spec.topic || cleanMsg).trim().slice(0, 300);
     const count = Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
     const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories, schoolPlaybooks);
-    const passageInstr =
+    const webFactsParts: string[] = [];
+    for (const obs of toolObservations) {
+      if (obs.error || !obs.result || typeof obs.result !== "object") continue;
+      const r = obs.result as Record<string, unknown>;
+      if (obs.tool === "web_search" && Array.isArray(r.results)) {
+        for (const hit of (r.results as Array<Record<string, unknown>>).slice(0, 4)) {
+          const title = String(hit.title || "").trim();
+          const snip = String(hit.snippet || "").trim().slice(0, 650);
+          if (snip) webFactsParts.push(`- ${title}: ${snip}`);
+        }
+      } else if (obs.tool === "read_webpage" && typeof r.content === "string" && r.content.trim()) {
+        const title = String(r.title || r.domain || "Webpage").trim();
+        webFactsParts.push(`- ${title}: ${r.content.trim().slice(0, 1200)}`);
+      }
+    }
+    const webResearchBlock = webFactsParts.length
+      ? `VERIFIED WEB RESEARCH FACTS (strictly base all questions and correct answer keys on these verified facts):\n${webFactsParts.join("\n").slice(0, 2600)}`
+      : "";
+    const baseInstr =
       spec.with_passage || spec.passage_content
         ? `${spec.instructions || ""} Base all questions strictly on the shared comprehension passage about ${topic}.`.trim()
         : spec.instructions || "";
+    const passageInstr = [baseInstr, webResearchBlock].filter(Boolean).join("\n\n").slice(0, 3200);
     const genRes = await genQuestionsFn({
       pool: params.pool,
       topic,
@@ -2434,7 +2453,12 @@ export async function* runPortalAgentCopilot(params: {
       }
 
       const webCallsDone = toolObservations.filter((o) => o.tool === "web_search" || o.tool === "read_webpage").length;
-      if ((hadDuplicate && !madeFreshProgress) || webCallsDone >= 2) {
+      const wantsQuestionsFromResearch = /\b(question|questions|mcq|mcqs|quiz|test|exam\s+items?|draft)\b/i.test(cleanMsg);
+      if (
+        (hadDuplicate && !madeFreshProgress) ||
+        (webCallsDone >= 2 && !wantsQuestionsFromResearch) ||
+        webCallsDone >= 3
+      ) {
         forceNextNone = true;
       }
       continue;
@@ -2586,11 +2610,45 @@ export async function* runPortalAgentCopilot(params: {
     }
   }
 
-  // Grounded synthesis safety net: NEVER return "maximum tool lookup steps"
+  // Grounded synthesis safety net: if we have web or read observations, try one clean tool-free AI synthesis before deterministic fallback
+  let aiSynthesizedReply = "";
+  if (
+    !stagedInputCard &&
+    !ov.runStep &&
+    params.pool.length > 0 &&
+    toolObservations.some((o) => !o.error && (o.tool === "web_search" || o.tool === "read_webpage"))
+  ) {
+    try {
+      const synthOut = await runStepFn({
+        pool: params.pool,
+        role: params.actor.role,
+        pageContext: ctx,
+        actorProfile: actorProfile as unknown as Record<string, unknown> | null,
+        history: params.history,
+        message: cleanMsg,
+        toolObservations,
+        toolChoiceMode: "none",
+        stagedActionsSummary: stagedActions.map((a) => `${a.action_type}: ${a.title}`),
+        permanentMemories,
+        schoolPlaybooks,
+        workingState: wsLive,
+      });
+      if (synthOut.step.type === "final") {
+        const candidate = sanitizeCopilotMarkdown(synthOut.step.reply_markdown || "");
+        if (candidate && candidate.length > 25 && !/^i could not generate a response/i.test(candidate)) {
+          aiSynthesizedReply = candidate;
+        }
+      }
+    } catch {
+      // fall through to grounded fallback
+    }
+  }
+
   const rawSafeReply =
     stagedInputCard && !stagedActions.length
       ? "Fill in the details below to continue."
-      : synthesizeFallbackReply({
+      : aiSynthesizedReply ||
+        synthesizeFallbackReply({
           actor: params.actor,
           stagedActions,
           deniedAttempts,

@@ -2193,12 +2193,17 @@ async function runLegacyPortalWriteAction(
     }> = [];
     for (const raw of rawQs.slice(0, 100)) {
       if (!raw || typeof raw !== "object") continue;
-      const item = raw as Record<string, unknown>;
-      const qText = String(item.question || "").trim().slice(0, 4000);
-      const o1 = String(item.option1 || "").trim().slice(0, 1000);
-      const o2 = String(item.option2 || "").trim().slice(0, 1000);
-      const o3 = String(item.option3 || "").trim().slice(0, 1000);
-      const o4 = String(item.option4 || "").trim().slice(0, 1000);
+      const outer = raw as Record<string, unknown>;
+      const item =
+        outer.question && typeof outer.question === "object" && !Array.isArray(outer.question)
+          ? (outer.question as Record<string, unknown>)
+          : outer;
+      const optsArr = Array.isArray(item.options) ? (item.options as unknown[]) : [];
+      const qText = String(item.question ?? item.question_text ?? item.text ?? "").trim().slice(0, 4000);
+      const o1 = String(item.option1 ?? item.option_a ?? optsArr[0] ?? "").trim().slice(0, 1000);
+      const o2 = String(item.option2 ?? item.option_b ?? optsArr[1] ?? "").trim().slice(0, 1000);
+      const o3 = String(item.option3 ?? item.option_c ?? optsArr[2] ?? "").trim().slice(0, 1000);
+      const o4 = String(item.option4 ?? item.option_d ?? optsArr[3] ?? "").trim().slice(0, 1000);
       if (!qText || !o1 || !o2) continue;
       normalizedQs.push({
         question: qText,
@@ -2206,11 +2211,11 @@ async function runLegacyPortalWriteAction(
         option2: o2,
         option3: o3,
         option4: o4,
-        answer: resolveCanonicalAnswer(item.answer, o1, o2, o3, o4),
+        answer: resolveCanonicalAnswer(item.answer ?? item.correct_option, o1, o2, o3, o4),
         difficulty: normalizeDifficulty(item.difficulty),
         explanation: String(item.explanation || "").trim().slice(0, 2000),
         image_data: sanitizePortalImageData(item.image_data),
-        section: String(item.section || item.section_name || "").trim().slice(0, 100),
+        section: String(item.section || item.section_name || outer.section || outer.section_name || "").trim().slice(0, 100),
       });
     }
     if (!normalizedQs.length) {
@@ -2229,7 +2234,14 @@ async function runLegacyPortalWriteAction(
     const createSpec =
       params.create_exam && typeof params.create_exam === "object" && !Array.isArray(params.create_exam)
         ? (params.create_exam as Record<string, unknown>)
-        : null;
+        : params.create_new_exam
+          ? {
+              name: String(params.new_exam_name || "Draft Exam").trim(),
+              class_name: String(params.new_exam_class || params.class_name || "").trim(),
+              duration: Number(params.new_exam_duration || 45),
+              section_name: String(params.section_name || "Section A").trim(),
+            }
+          : null;
     const passageSpec =
       params.passage_group && typeof params.passage_group === "object" && !Array.isArray(params.passage_group)
         ? (params.passage_group as Record<string, unknown>)

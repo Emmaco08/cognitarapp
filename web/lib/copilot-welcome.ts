@@ -39,13 +39,23 @@ export interface WelcomePayload {
   ok: true;
   greeting_lead: string;
   greeting_name: string;
+  headline_prefix: string;
+  headline_accent: string;
   starters: WelcomeStarter[];
   source: "ai" | "local";
   cached: boolean;
 }
 
+export interface WelcomeRecentExam {
+  name: string;
+  class_name: string;
+  active: boolean;
+  results_released: boolean;
+}
+
 export interface WelcomeSnapshot {
   role: "teacher" | "admin";
+  surface?: "mobile" | "web";
   display_name: string;
   local_hour: number;
   time_bucket: string;
@@ -61,40 +71,67 @@ export interface WelcomeSnapshot {
   paused_attempts_count: number;
   unreleased_exams: string[];
   pending_approvals_count: number;
+  recent_in_app_actions?: string[];
+  recent_exams?: WelcomeRecentExam[];
   recent_thread_titles: string[];
 }
 
 const ALLOWED_ICON_SET = new Set<string>(ALLOWED_STARTER_ICONS);
 const ADMIN_ONLY_STARTER_RE =
   /\b(?:pending\s+students?|pending\s+approvals?|approve\s+(?:all\s+)?(?:pending\s+)?students?|audit\s+logs?|all\s+teachers|teacher\s+workload|add\s+(?:a\s+)?teachers?|add\s+(?:a\s+)?students?|promote\s+students?|school\s+settings|online\s+portal|deactivate\s+exams?|reset\s+(?:student\s+)?attempts?|delete\s+class(?:es)?)\b/i;
+const MOBILE_NAV_FORBIDDEN_RE =
+  /(?:\/(?:admin|teacher|student)\/[a-z0-9/_-]+|\b(?:open|go\s+to|move\s+to|navigate\s+to|switch\s+to|visit)\s+(?:the\s+)?[a-z0-9 &/'-]{1,36}\s+(?:page|dashboard|portal|tab|screen)\b)/i;
+const HONORIFIC_RE =
+  /^(?:mr|mrs|ms|miss|dr|prof|engr|mallam|alhaji|alhaja|chief|pastor|rev|sir|madam)\.?$/i;
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
-const REFRESH_THROTTLE_MS = 90 * 1000;
-const AI_TIMEOUT_MS = 4500;
+const REFRESH_THROTTLE_MS = 8 * 1000;
+const AI_TIMEOUT_MS = 7500;
 
 const _welcomeCache = new Map<string, { expiresAt: number; payload: WelcomePayload }>();
 const _lastRefreshAt = new Map<string, number>();
 const _rotationCounter = new Map<string, number>();
 
 const TIME_GREETINGS: Record<string, string[]> = {
-  early_bird: ["Early bird mode,", "Fresh morning start,", "Up before the bell,", "Good morning,"],
-  morning: ["Good morning,", "Morning focus,", "Ready for today,", "What can I help with,"],
-  afternoon: ["Good afternoon,", "Afternoon check-in,", "How can I help,", "Midday momentum,"],
-  evening: ["Good evening,", "Evening prep,", "Wrapping up today,", "Planning ahead,"],
+  early_bird: ["Early bird mode,", "Good morning,", "Fresh morning start,", "Up before the bell,"],
+  morning: ["Good morning,", "Morning focus,", "Ready for today,", "Good morning,"],
+  afternoon: ["Good afternoon,", "Afternoon check-in,", "Midday momentum,", "Good afternoon,"],
+  evening: ["Good evening,", "Evening prep,", "Wrapping up today,", "Good evening,"],
   late_night: ["Burning the midnight oil,", "Late-night prep,", "Quiet hours focus,", "Still at it,"],
 };
 
 const WELCOME_SYSTEM_PROMPT = [
-  "You craft short, warm, personalized welcome headers and 4 smart starter actions for a school Teacher or Administrator opening CogniTara CBT Copilot.",
+  "You craft a short, warm, deeply personalized welcome header and 4 smart starter actions for a school Teacher or Administrator opening CogniTara CBT Copilot.",
   "Return ONLY valid JSON (no markdown fences, no commentary) with this exact shape:",
-  '{"greeting_lead":"<2-5 word greeting ending with comma or nothing, e.g. Good afternoon,>","starters":[{"icon":"<one of: spark,shield,users,edit,clock,chart,bolt,check,layers>","label":"<concise 2-6 word button label>","prompt":"<complete self-contained action prompt>"}]}',
+  '{"greeting_lead":"<2-4 word time-of-day greeting ending with comma, e.g. Good morning,>","headline_prefix":"<2-3 crisp words leading into the focus, e.g. Ready to polish>","headline_accent":"<2-4 word focused phrase tied to their recent in-app activity, e.g. Biology Quiz?>","starters":[{"icon":"<one of: spark,shield,users,edit,clock,chart,bolt,check,layers>","label":"<concise 2-6 word button label>","prompt":"<complete self-contained action prompt>"}]}',
   "Rules:",
-  "1. Vary greeting_lead naturally using local_hour and time_bucket (e.g. 'Early bird mode,', 'Good afternoon,', 'Evening prep,'). Do NOT include the user's name inside greeting_lead.",
-  "2. Generate 3 or 4 starters tailored to the user's CURRENT live needs.",
-  "3. STRICT RBAC: If role is 'teacher', NEVER suggest Admin-only tasks (pending student approvals, audit logs, teacher lists, school settings, promoting students, Common Entrance, or deactivating exams). If role is 'admin', NEVER suggest creating regular class exams, drafting regular class quizzes, report-card remarks, parent progress briefs, or remediation quizzes - Admins author Common Entrance exams ONLY and oversee school operations.",
-  "4. Never mention any AI vendor names. Never use long dashes (em-dash or en-dash); use commas or ASCII hyphens.",
-  "5. Keep each starter label <= 44 characters and each prompt <= 150 characters.",
+  "1. Base BOTH the headline (headline_prefix + headline_accent) AND the 4 starters primarily on the user's real recent_in_app_actions, recent_exams, live_attempts_count, empty_exams, unreleased_exams, and pending_approvals_count - NOT just recent_thread_titles.",
+  "2. Keep headline_prefix <= 22 chars and headline_accent <= 26 chars so they read like a crisp editorial 2-line question or prompt (e.g. 'Ready to finish' + 'SS 2 Physics?' or 'Check in on' + '3 live sittings?'). Never repeat greeting_lead or the user's name inside headline_prefix/headline_accent.",
+  "3. Generate strictly 4 distinct, immediately useful starters tailored to what this person was actually doing in the app.",
+  "4. If surface is 'mobile', NEVER suggest opening or navigating to web pages ('Open X page', 'Go to dashboard', '/admin/...'). Every starter must execute or analyze directly inside Copilot.",
+  "5. STRICT RBAC: If role is 'teacher', NEVER suggest Admin-only tasks (pending student approvals, audit logs, teacher lists, school settings, promoting students, Common Entrance, or deactivating exams). If role is 'admin', NEVER suggest creating regular class exams, drafting regular class quizzes, report-card remarks, parent progress briefs, or remediation quizzes - Admins author Common Entrance exams ONLY and oversee school operations.",
+  "6. Never mention any AI vendor names. Never use emojis or long dashes (em-dash or en-dash); use commas or ASCII hyphens.",
+  "7. Keep each starter label <= 40 characters and each prompt <= 150 characters.",
 ].join("\n");
+
+export function formatGreetingDisplayName(rawName: string, role: "teacher" | "admin"): string {
+  const cleaned = scrubWelcomeText(String(rawName || "")).replace(/\s+/g, " ").trim();
+  const fallback = role === "admin" ? "Admin" : "Teacher";
+  if (!cleaned) return fallback;
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (!parts.length) return fallback;
+  if (HONORIFIC_RE.test(parts[0])) {
+    if (parts.length >= 2) {
+      const title = parts[0].endsWith(".") || parts[0].length > 4 ? parts[0] : `${parts[0]}.`;
+      return `${title} ${parts[1]}`.slice(0, 32);
+    }
+    return fallback;
+  }
+  if (parts[0].toLowerCase() === "super" && parts[1]?.toLowerCase() === "admin") {
+    return "Super Admin";
+  }
+  return parts[0].slice(0, 28);
+}
 
 export function getTimeBucket(localHour: number): string {
   const h = ((Math.floor(Number(localHour) || 0) % 24) + 24) % 24;
@@ -109,6 +146,7 @@ export function sanitizeRelayedWelcomeSnapshot(raw: unknown): WelcomeSnapshot | 
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const role: "teacher" | "admin" = String(r.role || "").toLowerCase() === "admin" ? "admin" : "teacher";
+  const surface: "mobile" | "web" = String(r.surface || "").toLowerCase() === "mobile" ? "mobile" : "web";
   const localHour = ((Math.floor(Number(r.local_hour ?? 12) || 0) % 24) + 24) % 24;
   const pageType = String(r.page_type || "dashboard").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 32) || "dashboard";
   const strArr = (v: unknown, maxItems: number, maxLen: number) =>
@@ -118,9 +156,20 @@ export function sanitizeRelayedWelcomeSnapshot(raw: unknown): WelcomeSnapshot | 
           .filter(Boolean)
           .slice(0, maxItems)
       : [];
+  const rawRecentExams = Array.isArray(r.recent_exams) ? (r.recent_exams as Array<Record<string, unknown>>) : [];
+  const recentExams: WelcomeRecentExam[] = rawRecentExams
+    .slice(0, 5)
+    .map((ex) => ({
+      name: String(ex?.name || "").trim().slice(0, 70),
+      class_name: String(ex?.class_name || "").trim().slice(0, 32),
+      active: Boolean(ex?.active),
+      results_released: Boolean(ex?.results_released),
+    }))
+    .filter((ex) => ex.name.length > 0);
   return {
     role,
-    display_name: String(r.display_name || (role === "admin" ? "Administrator" : "Teacher")).trim().slice(0, 60),
+    surface,
+    display_name: formatGreetingDisplayName(String(r.display_name || ""), role),
     local_hour: localHour,
     time_bucket: getTimeBucket(localHour),
     page_type: pageType,
@@ -135,6 +184,8 @@ export function sanitizeRelayedWelcomeSnapshot(raw: unknown): WelcomeSnapshot | 
     paused_attempts_count: Math.max(0, Math.min(10000, Math.floor(Number(r.paused_attempts_count || 0) || 0))),
     unreleased_exams: strArr(r.unreleased_exams, 2, 70),
     pending_approvals_count: role === "admin" ? Math.max(0, Math.min(10000, Math.floor(Number(r.pending_approvals_count || 0) || 0))) : 0,
+    recent_in_app_actions: strArr(r.recent_in_app_actions, 6, 90),
+    recent_exams: recentExams,
     recent_thread_titles: strArr(r.recent_thread_titles, 3, 60),
   };
 }
@@ -142,6 +193,7 @@ export function sanitizeRelayedWelcomeSnapshot(raw: unknown): WelcomeSnapshot | 
 function stateFingerprint(snapshot: WelcomeSnapshot): string {
   const payload = JSON.stringify({
     r: snapshot.role,
+    sf: snapshot.surface || "web",
     tb: snapshot.time_bucket,
     pt: snapshot.page_type,
     ex: snapshot.current_exam_name,
@@ -151,6 +203,8 @@ function stateFingerprint(snapshot: WelcomeSnapshot): string {
     la: snapshot.live_attempts_count,
     ue: snapshot.unreleased_exams,
     pa: snapshot.pending_approvals_count,
+    ra: (snapshot.recent_in_app_actions ?? []).slice(0, 4),
+    re: (snapshot.recent_exams ?? []).slice(0, 3).map((x) => `${x.name}:${x.active ? 1 : 0}:${x.results_released ? 1 : 0}`),
   });
   return crypto.createHash("sha256").update(payload).digest("hex").slice(0, 16);
 }
@@ -178,11 +232,59 @@ function cleanGreetingLead(raw: string, displayName: string, fallback: string): 
   return s.length >= 3 ? s : fallback;
 }
 
+function buildDeterministicHeadline(
+  snapshot: WelcomeSnapshot,
+  emptyExams: string[],
+  unreleasedExams: string[],
+  activeExamNames: string[],
+  rotationIdx: number
+): { prefix: string; accent: string } {
+  const isAdmin = snapshot.role === "admin";
+  const candidates: Array<{ prefix: string; accent: string }> = [];
+  if (snapshot.live_attempts_count > 0) {
+    const n = snapshot.live_attempts_count;
+    candidates.push({ prefix: "Keep tabs on", accent: `${n} live sitting${n === 1 ? "" : "s"}?` });
+  }
+  if (isAdmin && snapshot.pending_approvals_count > 0) {
+    const n = snapshot.pending_approvals_count;
+    candidates.push({ prefix: "Ready to clear", accent: `${n} pending approval${n === 1 ? "" : "s"}?` });
+  }
+  if (unreleasedExams.length) {
+    const nm = unreleasedExams[0].slice(0, 22).trim();
+    candidates.push({ prefix: "Time to release", accent: `${nm}?` });
+  }
+  if (emptyExams.length) {
+    const nm = emptyExams[0].slice(0, 22).trim();
+    candidates.push({ prefix: "Add items to", accent: `${nm}?` });
+  }
+  if (activeExamNames.length) {
+    const nm = activeExamNames[0].slice(0, 22).trim();
+    candidates.push({ prefix: "Check progress on", accent: `${nm}?` });
+  }
+  const recentExamsList = snapshot.recent_exams ?? [];
+  if (recentExamsList.length) {
+    const nm = recentExamsList[0].name.slice(0, 22).trim();
+    candidates.push({ prefix: "Pick up where", accent: `${nm} left off?` });
+  }
+  if (isAdmin) {
+    candidates.push(
+      { prefix: "Ready for your", accent: "school overview?" },
+      { prefix: "What should we", accent: "review today?" }
+    );
+  } else {
+    candidates.push(
+      { prefix: "Ready to craft", accent: "your next paper?" },
+      { prefix: "What are we", accent: "teaching today?" }
+    );
+  }
+  return candidates[Math.abs(rotationIdx) % candidates.length];
+}
+
 export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx = 0): WelcomePayload {
   const isAdmin = snapshot.role === "admin";
   const leads = TIME_GREETINGS[snapshot.time_bucket] || TIME_GREETINGS.morning;
   const greetingLead = leads[Math.abs(rotationIdx) % leads.length];
-  const greetingName = scrubWelcomeText(snapshot.display_name || "") || (isAdmin ? "Administrator" : "Teacher");
+  const greetingName = formatGreetingDisplayName(snapshot.display_name || "", snapshot.role);
 
   const techRe = /^(?:ce_|test_|tmp_|debug_|sample_)/i;
   const rawEmpty = Array.isArray(snapshot.empty_exams) ? snapshot.empty_exams.map((s) => String(s || "").trim()).filter(Boolean) : [];
@@ -194,6 +296,7 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
   const activeExamNames = hasRealAny ? rawActive.filter((n) => !techRe.test(n)) : rawActive;
   const subjects = Array.isArray(snapshot.subjects) ? snapshot.subjects : [];
   const assignedClasses = Array.isArray(snapshot.assigned_classes) ? snapshot.assigned_classes : [];
+  const headline = buildDeterministicHeadline(snapshot, emptyExams, unreleasedExams, activeExamNames, rotationIdx);
 
   const starters: WelcomeStarter[] = [];
   const seen = new Set<string>();
@@ -358,6 +461,8 @@ export function buildDeterministicWelcome(snapshot: WelcomeSnapshot, rotationIdx
     ok: true,
     greeting_lead: greetingLead,
     greeting_name: greetingName,
+    headline_prefix: headline.prefix,
+    headline_accent: headline.accent,
     starters: starters.slice(0, 4),
     source: "local",
     cached: false,
@@ -378,7 +483,12 @@ function parseWelcomeJson(raw: string): Record<string, unknown> | null {
 
 function sanitizeAiWelcome(rawAi: Record<string, unknown>, snapshot: WelcomeSnapshot, fallback: WelcomePayload): WelcomePayload {
   const isAdmin = snapshot.role === "admin";
+  const isMobile = snapshot.surface === "mobile";
   const lead = cleanGreetingLead(String(rawAi.greeting_lead || ""), snapshot.display_name, fallback.greeting_lead);
+  const rawPrefix = scrubWelcomeText(String(rawAi.headline_prefix || "")).slice(0, 28);
+  const rawAccent = scrubWelcomeText(String(rawAi.headline_accent || "")).slice(0, 32);
+  const headlinePrefix = rawPrefix.length >= 3 ? rawPrefix : fallback.headline_prefix;
+  const headlineAccent = rawAccent.length >= 3 ? rawAccent : fallback.headline_accent;
 
   const cleaned: WelcomeStarter[] = [];
   const seen = new Set<string>();
@@ -388,11 +498,12 @@ function sanitizeAiWelcome(rawAi: Record<string, unknown>, snapshot: WelcomeSnap
     const obj = item as Record<string, unknown>;
     const rawIcon = String(obj.icon || "spark").trim().toLowerCase();
     const icon: StarterIcon = ALLOWED_ICON_SET.has(rawIcon) ? (rawIcon as StarterIcon) : "spark";
-    const lbl = scrubWelcomeText(String(obj.label || "")).slice(0, 46);
+    const lbl = scrubWelcomeText(String(obj.label || "")).slice(0, 44);
     const prm = scrubWelcomeText(String(obj.prompt || lbl)).slice(0, 160);
     if (!lbl || lbl.length < 3 || !prm) continue;
     if (!isAdmin && (ADMIN_ONLY_STARTER_RE.test(lbl) || ADMIN_ONLY_STARTER_RE.test(prm))) continue;
     if (isAdmin && isAdminForbiddenSuggestion(lbl, prm)) continue;
+    if (isMobile && (MOBILE_NAV_FORBIDDEN_RE.test(lbl) || MOBILE_NAV_FORBIDDEN_RE.test(prm))) continue;
     const key = lbl.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -401,7 +512,8 @@ function sanitizeAiWelcome(rawAi: Record<string, unknown>, snapshot: WelcomeSnap
   }
 
   for (const fb of fallback.starters) {
-    if (cleaned.length >= 3) break;
+    if (cleaned.length >= 4) break;
+    if (isMobile && (MOBILE_NAV_FORBIDDEN_RE.test(fb.label) || MOBILE_NAV_FORBIDDEN_RE.test(fb.prompt))) continue;
     if (!seen.has(fb.label.toLowerCase())) {
       seen.add(fb.label.toLowerCase());
       cleaned.push(fb);
@@ -411,7 +523,9 @@ function sanitizeAiWelcome(rawAi: Record<string, unknown>, snapshot: WelcomeSnap
   return {
     ok: true,
     greeting_lead: lead,
-    greeting_name: snapshot.display_name || fallback.greeting_name,
+    greeting_name: formatGreetingDisplayName(snapshot.display_name || "", snapshot.role) || fallback.greeting_name,
+    headline_prefix: headlinePrefix,
+    headline_accent: headlineAccent,
     starters: cleaned.slice(0, 4),
     source: "ai",
     cached: false,
@@ -422,8 +536,8 @@ async function callWelcomeAiWithWaterfall(
   pool: AiProviderSpec[],
   snapshot: WelcomeSnapshot
 ): Promise<Record<string, unknown> | null> {
-  const userMsg = `Personalize the greeting and 4 starters for this live workspace snapshot:\n${JSON.stringify(snapshot)}`;
-  for (const spec of pool.slice(0, 2)) {
+  const userMsg = `Personalize the greeting, 2-part editorial headline (headline_prefix + headline_accent), and strictly 4 starters grounded in recent_in_app_actions and recent_exams:\n${JSON.stringify(snapshot)}`;
+  for (const spec of pool.slice(0, 4)) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
     try {
@@ -438,8 +552,8 @@ async function callWelcomeAiWithWaterfall(
               system_instruction: { parts: [{ text: WELCOME_SYSTEM_PROMPT }] },
               contents: [{ role: "user", parts: [{ text: userMsg }] }],
               generationConfig: {
-                temperature: 0.6,
-                maxOutputTokens: 320,
+                temperature: 0.65,
+                maxOutputTokens: 480,
                 responseMimeType: "application/json",
               },
             }),
@@ -474,8 +588,8 @@ async function callWelcomeAiWithWaterfall(
             { role: "system", content: WELCOME_SYSTEM_PROMPT },
             { role: "user", content: userMsg },
           ],
-          temperature: 0.6,
-          max_tokens: 320,
+          temperature: 0.65,
+          max_tokens: 480,
         };
         if (spec.id === "nvidia") {
           payload.chat_template_kwargs = { enable_thinking: false };
@@ -525,12 +639,8 @@ export async function generateWelcomeFromSnapshot(params: {
     }
     const lastTs = _lastRefreshAt.get(params.actorKey) || 0;
     if (now - lastTs < REFRESH_THROTTLE_MS) {
-      const nextRot = (_rotationCounter.get(params.actorKey) || 0) + 1;
-      _rotationCounter.set(params.actorKey, nextRot);
-      const leads = TIME_GREETINGS[params.snapshot.time_bucket] || TIME_GREETINGS.morning;
       return {
         ...cached.payload,
-        greeting_lead: leads[nextRot % leads.length],
         cached: true,
       };
     }
@@ -548,7 +658,7 @@ export async function generateWelcomeFromSnapshot(params: {
   const aiAllowed = typeof params.allowAi === "function" ? params.allowAi() : params.allowAi !== false;
   if (aiAllowed && params.pool.length) {
     const rawAi = await callWelcomeAiWithWaterfall(params.pool, params.snapshot).catch(() => null);
-    if (rawAi && (rawAi.greeting_lead || rawAi.starters)) {
+    if (rawAi && (rawAi.greeting_lead || rawAi.headline_prefix || rawAi.starters)) {
       result = sanitizeAiWelcome(rawAi, params.snapshot, fallback);
     }
   }
@@ -557,11 +667,25 @@ export async function generateWelcomeFromSnapshot(params: {
   return result;
 }
 
+function scrubAuditActionForWelcome(action: string, details: string): string {
+  const act = String(action || "").replace(/_/g, " ").trim();
+  let det = String(details || "")
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "")
+    .replace(/\b(?:password|pin|token|secret)\s*[:=]\s*\S+/gi, "")
+    .replace(/\b\d{7,}\b/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (det.length > 68) det = `${det.slice(0, 65).trimEnd()}...`;
+  const combined = det ? `${act}: ${det}` : act;
+  return scrubWelcomeText(combined).slice(0, 90);
+}
+
 export async function collectPortalWelcomeSnapshot(params: {
   actor: PortalActor;
   localHour: number;
   pageType?: string;
   examId?: number | null;
+  surface?: "mobile" | "web";
 }): Promise<WelcomeSnapshot> {
   const profile = await buildPortalActorProfile(params.actor);
   const accessible = Array.isArray(profile.accessible_exams) ? profile.accessible_exams : [];
@@ -574,8 +698,50 @@ export async function collectPortalWelcomeSnapshot(params: {
   let liveAttempts = 0;
   let pausedAttempts = 0;
   let recentTitles: string[] = [];
+  let recentInAppActions: string[] = [];
+  let recentExams: WelcomeRecentExam[] = [];
 
   const sql = getSql();
+  const [auditRows, recentExamRows] = await Promise.all([
+    params.actor.role === "admin"
+      ? sql`
+          SELECT action, details FROM portal_audit_logs
+          WHERE school_id = ${params.actor.schoolId}::uuid
+            AND (actor_username = ${params.actor.username} OR actor_role = 'admin')
+          ORDER BY created_at DESC LIMIT 6
+        `.catch(() => [])
+      : sql`
+          SELECT action, details FROM portal_audit_logs
+          WHERE school_id = ${params.actor.schoolId}::uuid
+            AND actor_username = ${params.actor.username}
+          ORDER BY created_at DESC LIMIT 6
+        `.catch(() => []),
+    accessibleIds.length
+      ? sql`
+          SELECT name, class_name, active, results_released
+          FROM portal_exams
+          WHERE school_id = ${params.actor.schoolId}::uuid
+            AND local_id = ANY(${accessibleIds}::int[])
+          ORDER BY updated_at DESC NULLS LAST, local_id DESC
+          LIMIT 5
+        `.catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  recentInAppActions = (auditRows as Array<Record<string, any>>)
+    .map((r) => scrubAuditActionForWelcome(String(r.action || ""), String(r.details || "")))
+    .filter((s) => s.length >= 4 && !/\b(?:login|logout|signed\s+in)\b/i.test(s))
+    .slice(0, 6);
+
+  recentExams = (recentExamRows as Array<Record<string, any>>)
+    .map((r) => ({
+      name: String(r.name || "").trim().slice(0, 70),
+      class_name: String(r.class_name || "").trim().slice(0, 32),
+      active: Boolean(r.active),
+      results_released: Boolean(r.results_released),
+    }))
+    .filter((ex) => ex.name.length > 0);
+
   if (accessibleIds.length) {
     const [qRows, liveRows, unrelRows] = await Promise.all([
       sql`
@@ -661,7 +827,11 @@ export async function collectPortalWelcomeSnapshot(params: {
 
   return {
     role: params.actor.role,
-    display_name: String(profile.display_name || params.actor.displayName || params.actor.username).trim().slice(0, 60),
+    surface: params.surface || "web",
+    display_name: formatGreetingDisplayName(
+      String(profile.display_name || params.actor.displayName || params.actor.username),
+      params.actor.role
+    ),
     local_hour: cleanHour,
     time_bucket: getTimeBucket(cleanHour),
     page_type: cleanPage,
@@ -676,6 +846,8 @@ export async function collectPortalWelcomeSnapshot(params: {
     paused_attempts_count: pausedAttempts,
     unreleased_exams: unreleasedExams,
     pending_approvals_count: params.actor.role === "admin" ? Number(profile.pending_approvals_count || 0) : 0,
+    recent_in_app_actions: recentInAppActions,
+    recent_exams: recentExams,
     recent_thread_titles: recentTitles,
   };
 }
