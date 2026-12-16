@@ -496,7 +496,7 @@ const QUICK_MATH_DETECTOR_RE =
 
 export function containsMathMarkup(text?: string | null): boolean {
   if (!text) return false;
-  return QUICK_MATH_DETECTOR_RE.test(text);
+  return QUICK_MATH_DETECTOR_RE.test(text) || /[a-zA-Z0-9)]\^-?\d/.test(text);
 }
 
 function readBalancedBraces(
@@ -908,7 +908,8 @@ interface RawMathToken {
 }
 
 function tokenizeMathInput(raw: string): RawMathToken[] {
-  const input = preNormalizeMathInput(raw);
+  const input = preNormalizeMathInput(raw).replace(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|([a-zA-Z0-9)])\^(-?\d+)/g,
+    (match,base,power) => base ? base + toSuperscript(power) : match);
   if (!input) return [];
 
   const tokens: RawMathToken[] = [];

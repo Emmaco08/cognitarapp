@@ -1850,15 +1850,9 @@ export const CopilotFeedbackCard: React.FC<{
   };
 
   return (
-    <View style={[styles.dislikeCard, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
-      <View style={styles.dislikeHeader}>
-        <Text style={[styles.dislikeTitle, { color: colors.ink }]}>What went wrong?</Text>
-        <Pressable onPress={onSkip} hitSlop={10} accessibilityLabel="Close feedback form">
-          <Icon name="x" size={16} color={colors.muted} />
-        </Pressable>
-      </View>
-
-      <View style={styles.dislikeChipWrap}>
+    <View style={{gap:15}}>
+      <Text style={{fontFamily:fonts.regular,color:colors.muted,lineHeight:21}}>Choose any that apply. Your request and response will be shared with Developer HQ.</Text>
+      <View style={{gap:4}}>
         {DISLIKE_REASONS.map((reason) => {
           const active = selected.includes(reason);
           return (
@@ -1870,19 +1864,22 @@ export const CopilotFeedbackCard: React.FC<{
               style={[
                 styles.dislikeChip,
                 {
-                  backgroundColor: active ? colors.ink : colors.wash,
-                  borderColor: active ? colors.ink : colors.rule,
+                  flexDirection:'row',alignItems:'center',gap:12,borderRadius:13,paddingVertical:10,
+                  backgroundColor: active ? colors.wash : colors.paper,
+                  borderColor: active ? colors.rule : 'transparent',
                 },
               ]}
             >
               <Text
                 style={[
-                  styles.dislikeChipText,
-                  { color: active ? colors.paper : colors.ink },
+                  styles.dislikeChipText,{flex:1,fontSize:14,color:colors.ink},
                 ]}
               >
                 {reason}
               </Text>
+              <View style={{borderWidth:1,borderColor:active?colors.ink:colors.rule,width:21,height:21,borderRadius:7,alignItems:'center',justifyContent:'center',backgroundColor:active?colors.ink:colors.paper}}>
+                {active && <Icon name="check" size={14} color={colors.paper}/>}
+              </View>
             </Pressable>
           );
         })}
@@ -1891,7 +1888,7 @@ export const CopilotFeedbackCard: React.FC<{
       <TextInput
         value={comment}
         onChangeText={setComment}
-        placeholder="Tell us what you expected instead..."
+        maxLength={600} placeholder="What did you expect? (optional)"
         placeholderTextColor={colors.placeholder}
         multiline
         style={[
@@ -1901,7 +1898,7 @@ export const CopilotFeedbackCard: React.FC<{
       />
 
       <View style={styles.dislikeFoot}>
-        <Text style={[styles.dislikeFootHint, { color: colors.muted }]}>Shared with HQ</Text>
+
         <View style={styles.dislikeFootBtns}>
           <Pressable
             onPress={onSkip}

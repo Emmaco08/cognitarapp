@@ -364,7 +364,7 @@ function InlineRichLine({
 
   if (!hasMath && !hasInternalLinks) {
     return (
-      <Text style={baseStyle}>
+      <Text selectable style={baseStyle}>
         {tokens.map((tok, idx) => renderInlineSpan(tok, idx))}
       </Text>
     );
@@ -381,7 +381,7 @@ function InlineRichLine({
       {hasMath ? (
         <InlineMathText text={cleanedForMath} style={baseStyle} />
       ) : (
-        <Text style={baseStyle}>
+        <Text selectable style={baseStyle}>
           {tokens.map((tok, idx) => renderInlineSpan(tok, idx))}
         </Text>
       )}
@@ -486,10 +486,16 @@ const SortableMonochromeTable: React.FC<{
     }
   };
 
-  const isCompactFit = headers.length <= 4;
+  const widths = useMemo(() => headers.map((h,i) => {
+    const length = rows.reduce((n,r)=>Math.max(n,(r[i]||'').length), h.length+2);
+    return Math.min(278, Math.max(h === '#' ? 58 : 100, length*8+30));
+  }), [headers,rows]);
+  const [available,setAvailable]=useState(0);
+  const total=widths.reduce((a,b)=>a+b,0);
+  const cell=(i:number)=>({width:widths[i]+Math.max(0,available-total)/headers.length,paddingHorizontal:13,paddingVertical:12,justifyContent:'center' as const});
 
   const renderTableContent = () => (
-    <View style={[styles.tableWrap, isCompactFit ? { width: '100%' } : null]}>
+    <View style={[styles.tableWrap, {width:Math.max(available,total)}]}>
       <View
         style={[
           styles.tableHeaderRow,
@@ -498,7 +504,7 @@ const SortableMonochromeTable: React.FC<{
       >
         {headers.map((h, ci) => {
           const isSorted = sortCol === ci;
-          const isRight = ci > 0;
+          const isRight = numericCols[ci];
           const arrow = isSorted ? (sortDir === 'desc' ? ' ↓' : ' ↑') : '';
           return (
             <Pressable
@@ -509,13 +515,12 @@ const SortableMonochromeTable: React.FC<{
                 isSorted ? (sortDir === 'desc' ? ', descending' : ', ascending') : ''
               }`}
               style={[
-                isCompactFit ? styles.tableCellFit : styles.tableCell,
-                ci === 0 ? (isCompactFit ? styles.tableFirstCellFit : styles.tableFirstCell) : null,
+                cell(ci),
                 { alignItems: isRight ? 'flex-end' : 'flex-start' },
               ]}
             >
               <Text
-                numberOfLines={1}
+
                 style={[
                   styles.tableHeaderText,
                   {
@@ -535,21 +540,20 @@ const SortableMonochromeTable: React.FC<{
         <View
           key={ri}
           style={[
-            styles.tableRow,
+            styles.tableRow, ri%2 ? {backgroundColor:colors.wash} : null,
             ri < sortedRows.length - 1
               ? { borderBottomWidth: 1, borderBottomColor: colors.rule }
               : null,
           ]}
         >
           {headers.map((_, ci) => {
-            const isRight = ci > 0;
+            const isRight = numericCols[ci];
             const isMono = numericCols[ci];
             return (
               <View
                 key={ci}
                 style={[
-                  isCompactFit ? styles.tableCellFit : styles.tableCell,
-                  ci === 0 ? (isCompactFit ? styles.tableFirstCellFit : styles.tableFirstCell) : null,
+                  cell(ci),
                   { alignItems: isRight ? 'flex-end' : 'flex-start' },
                 ]}
               >
@@ -579,24 +583,21 @@ const SortableMonochromeTable: React.FC<{
     <ScrollView
       style={{ maxHeight: maxH }}
       nestedScrollEnabled
-      showsVerticalScrollIndicator={false}
+      showsVerticalScrollIndicator
     >
-      {isCompactFit ? (
-        renderTableContent()
-      ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+
+        <ScrollView horizontal nestedScrollEnabled directionalLockEnabled showsHorizontalScrollIndicator>
           {renderTableContent()}
         </ScrollView>
-      )}
     </ScrollView>
   );
 
   return (
-    <View style={[styles.tableScroll, { borderColor: colors.rule, backgroundColor: colors.paper }]}>
+    <View onLayout={e=>setAvailable(e.nativeEvent.layout.width-2)} style={[styles.tableScroll, { borderColor: colors.rule, backgroundColor: colors.paper }]}>
       <View style={[styles.tableTopBar, { borderBottomColor: colors.rule }]}>
-        <Text style={[styles.tableMetaText, { color: colors.muted }]}>
+        <Text numberOfLines={1} style={[{flex:1},styles.tableMetaText, { color: colors.muted }]}>
           {rows.length} {rows.length === 1 ? 'row' : 'rows'}
-          {sortCol !== null ? ` · Sorted by ${headers[sortCol]}` : ''}
+          {total>available && available>0 ? '  ↔' : ''}{sortCol !== null ? ` · ${headers[sortCol]}` : ''}
         </Text>
         <Pressable
           onPress={() => setExpanded(true)}

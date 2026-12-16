@@ -1,3 +1,4 @@
+import {GlassSkeletonScope,GlassBox} from '../ui/GlassSkeleton';
 import * as Speech from 'expo-speech';
 import * as Clipboard from 'expo-clipboard';
 import { FadeIn, FadeOut, FadeInDown } from 'react-native-reanimated';
@@ -190,14 +191,7 @@ const V12UserBubble: React.FC<{
   return (
     <View ref={ref} collapsable={false} style={styles.userBubbleOuter}>
       <Animated.View style={[{ maxWidth: '88%' }, animStyle]}>
-        <Pressable
-          delayLongPress={450}
-          onLongPress={() => {
-            ref.current?.measureInWindow((_x, y) => {
-              onLongPressMeasure(msg, y);
-            });
-          }}
-          accessibilityRole="text"
+        <View
           style={[styles.userBubble, { backgroundColor: colors.wash }]}
         >
           {msg.quoted_text ? (
@@ -227,7 +221,11 @@ const V12UserBubble: React.FC<{
             <Tag label={msg.attachment_name} style={{ marginBottom: 6 }} />
           ) : null}
 
-          <Text style={[styles.userText, { color: colors.ink }]}>{msg.content}</Text>
+          <Text selectable style={[styles.userText, { color: colors.ink }]}>{msg.content}</Text>
+        </View>
+        <Pressable accessibilityLabel="Message actions" hitSlop={7} style={{alignSelf:'flex-end',paddingHorizontal:10,paddingVertical:4}}
+          onPress={()=>ref.current?.measureInWindow((_x,y)=>onLongPressMeasure(msg,y))}>
+          <Text style={{color:colors.muted,letterSpacing:2}}>•••</Text>
         </Pressable>
       </Animated.View>
     </View>
@@ -308,7 +306,7 @@ const WelcomeIdeaRow: React.FC<{
           styles.ideaRow,
           compact ? { minHeight: 42, paddingVertical: 5 } : null,
           {
-            borderBottomWidth: isLast ? 0 : 1,
+            borderBottomWidth: 0,
             borderBottomColor: colors.rule,
             opacity: pressed ? 0.65 : 1,
           },
@@ -318,7 +316,7 @@ const WelcomeIdeaRow: React.FC<{
           style={[
             styles.ideaTile,
             compact ? { width: 31, height: 31 } : null,
-            { backgroundColor: colors.wash },
+            { backgroundColor: 'transparent' },
           ]}
         >
           <Icon name={icon} size={compact ? 16 : 18} color={colors.ink} />
@@ -333,7 +331,7 @@ const WelcomeIdeaRow: React.FC<{
         >
           {label}
         </Text>
-        <Icon name="arrow-up-right" size={17} color={colors.muted} />
+
       </Pressable>
     </Animated.View>
   );
@@ -517,40 +515,22 @@ export const CopilotWorkspace: React.FC<{
     [welcomeGreetingIndex]
   );
 
-  const rankedTopics = useMemo(
-    () =>
-      rankCopilotTopics(
-        roleScope,
-        privateMode || !memorySettings.allow_recent_context || !memorySettings.allow_recall ? [] : topicLog.map((t) => t.key)
-      ),
-    [roleScope, privateMode, memorySettings.allow_recall, memorySettings.allow_recent_context, topicLog]
-  );
-
   const [ideas, setIdeas] = useState<Array<{key:string;label:string;prompt:string;icon:string}>>([]);
-  const canSuggest = isFocused && !privateMode && memorySettings.allow_recent_context && !messages.length;
+  const canSuggest = isFocused && memorySettings.allow_recall && !privateMode && memorySettings.allow_recent_context && !messages.length;
   useEffect(() => {
     let current = true;
     setIdeas([]);
     if (!canSuggest || !user) return;
-    void fetchCopilotWelcome(roleScope, {refresh: suggestionOffset > 0, examId})
+    void fetchCopilotWelcome(roleScope, {refresh: false, examId})
       .then(data => {
         if (current && data.ok && data.source === 'ai') {
           setIdeas(data.starters.slice(0,3).map((item,i)=>({...item,key:'ai-'+i})));
         }
-      }).catch(() => {}); // Ranked local topics stay available offline.
+      }).catch(() => {});
     return () => { current = false; };
   }, [user, roleScope, examId, canSuggest, suggestionOffset, welcomeGreetingIndex]);
 
-  const visibleSuggestions = useMemo(() => {
-    if (canSuggest && ideas.length) return ideas;
-    if (rankedTopics.length === 0) return [];
-    const out = [];
-    for (let i = 0; i < Math.min(3, rankedTopics.length); i++) {
-      out.push(rankedTopics[(suggestionOffset * 3 + i) % rankedTopics.length]);
-    }
-    return out;
-  }, [rankedTopics, suggestionOffset, canSuggest, ideas]);
-
+  const visibleSuggestions = canSuggest ? ideas : [];
   const lastContinuityThread: CopilotThread | null = useMemo(() => {
     if (privateMode || !memorySettings.allow_recent_context || resumePromptDismissed) return null;
     if (messages.length > 0 || attachments.length > 0) return null;
@@ -722,7 +702,12 @@ export const CopilotWorkspace: React.FC<{
     }
   };
 
+  const historyRequest=useRef(0);
+  const [opening,setOpening]=useState(false);
   const handleNewChat = () => {
+    historyRequest.current++;
+    setOpening(false);
+    stopAudio();
     incoming.current=false;
     setUnread(false);
     if (isBusy) handleStopGeneration();
@@ -734,11 +719,15 @@ export const CopilotWorkspace: React.FC<{
   };
 
   const handleSelectThread = async (threadId: string) => {
+    const request=++historyRequest.current;
+    setDrawerOpen(false);setOpening(true);stopAudio();setShowJumpLatest(false);
+    scrollRef.current?.scrollTo({y:0,animated:false});
     incoming.current=false;
     setUnread(false);
     if (isBusy) handleStopGeneration();
     try {
       const detail = await fetchCopilotThreadDetail(threadId, roleScope);
+      if(request!==historyRequest.current)return;
       setActiveThread(detail.thread.id, detail.messages);
       setAnimatingReplyId(null);
       setFlyingMsgId(null);
@@ -746,7 +735,9 @@ export const CopilotWorkspace: React.FC<{
         scrollRef.current?.scrollToEnd({ animated: false });
       }, 60);
     } catch {
-      showToast('Could not open that chat.');
+      if(request===historyRequest.current)showToast('Could not open that chat.');
+    } finally {
+      if(request===historyRequest.current)setOpening(false);
     }
   };
 
@@ -756,7 +747,7 @@ export const CopilotWorkspace: React.FC<{
     choiceId?: string;
     sourceChoiceMsgId?: string;
   }) => {
-    if (isBusy) return;
+    if (isBusy || opening) return;
 
     // Enforce strict V12 attachment ready gate on ALL send paths (touch, IME, suggestions, tools, retry)
     const hasUnready = attachments.some((a) => a.state !== 'ready');
@@ -1142,6 +1133,9 @@ export const CopilotWorkspace: React.FC<{
   const [ratingId,setRatingId] = useState<string|null>(null);
   const speechRun = useRef(0);
   const [speechPart,setSpeechPart] = useState('');
+  const [progress,setProgress]=useState(0);
+  const [paused,setPaused]=useState(false);
+  const resumeAudio=useRef<()=>void>(()=>{});
   const stopAudio = useCallback(() => {
     speechRun.current++;
     setSpeakingMsgId(null);
@@ -1154,21 +1148,24 @@ export const CopilotWorkspace: React.FC<{
 
   const handleReadAloud = async (msg: CopilotMessage) => {
     const clean = stripMarkdownForSpeech(msg.content);
-    const run=++speechRun.current;
+    let run=++speechRun.current;
     const reset=()=>{if(run===speechRun.current)setSpeakingMsgId(null);};
     const error=()=>{if(run===speechRun.current){reset();showToast('Check your device speech engine and media volume.');}};
     try {
       await Speech.stop();
       if(run!==speechRun.current)return;
       if(speakingMsgId===msg.id || !clean){reset();return;}
-      const parts=clean.match(/[\s\S]{1,650}(?:\s|$)|[\s\S]{1,650}/g) || [clean];
-      setSpeakingMsgId(msg.id);
+      const parts=clean.match(/[\s\S]{1,155}(?:\s|$)|[\s\S]{1,155}/g) || [clean];
+      setPaused(false);setSpeakingMsgId(msg.id);
       const read=(i:number)=>{
         if(run!==speechRun.current)return;
         if(!parts[i]){reset();return;}
+        setProgress((i+1)/parts.length);
+        resumeAudio.current=()=>{run=++speechRun.current;setPaused(false);read(i);};
         setSpeechPart(parts.length>1 ? 'Reading '+(i+1)+' of '+parts.length : 'Reading aloud');
         try {
-          Speech.speak(parts[i],{rate:.96,onDone:()=>read(i+1),onStopped:reset,onError:error});
+          const token=run;
+          Speech.speak(parts[i],{rate:.96,onDone:()=>{if(token===speechRun.current)read(i+1);},onStopped:()=>{if(token===speechRun.current)reset();},onError:()=>{if(token===speechRun.current)error();}});
         }catch{error();}
       };
       read(0);
@@ -1301,7 +1298,17 @@ export const CopilotWorkspace: React.FC<{
               onScroll={handleScroll}
               scrollEventThrottle={32}
             >
-              {messages.length === 0 ? (
+              {opening ? (
+                <GlassSkeletonScope style={{paddingVertical:22,gap:16}}>
+                  {[0,1].map(i=><View key={i} accessibilityLabel="Opening chat" style={{gap:14}}>
+                    <GlassBox width={i?'52%':'68%'} height={56} radius={24} style={{alignSelf:'flex-end',marginBottom:14}}/>
+                    <GlassBox width="54%" height={19}/>
+                    <GlassBox width="97%" height={13}/>
+                    <GlassBox width="90%" height={13}/>
+                    <GlassBox width="64%" height={13} style={{marginBottom:25}}/>
+                  </View>)}
+                </GlassSkeletonScope>
+              ) : messages.length === 0 ? (
                 /* V12 Frame-1 Local Welcome (Zero skeleton, Robot-first sculpture, 3 stable suggestion rows) */
                 <View style={styles.welcomeWrap}>
                   <Pressable
@@ -1354,28 +1361,9 @@ export const CopilotWorkspace: React.FC<{
                     <View
                       style={[
                         styles.ideasSection,
-                        { marginTop: isCompactHeight ? 14 : Math.min(42, Math.max(22, Math.round(height * 0.04))) },
+                        { marginTop: 'auto',paddingTop:22,paddingHorizontal:12 },
                       ]}
                     >
-                      <View style={styles.ideasHeader}>
-                        <Text style={[styles.kicker, { color: colors.muted }]}>
-                          {privateMode
-                            ? 'Quick starts'
-                            : suggestionOffset > 0
-                            ? 'More ideas'
-                            : 'Suggested for you'}
-                        </Text>
-                        <Pressable
-                          onPress={() => rotateSuggestions(rankedTopics.length)}
-                          accessibilityRole="button"
-                          accessibilityLabel="Refresh suggestions"
-                          style={styles.refreshBtn}
-                        >
-                          <Icon name="refresh" size={14} color={colors.muted} />
-                          <Text style={[styles.refreshText, { color: colors.muted }]}>Refresh</Text>
-                        </Pressable>
-                      </View>
-
                       {visibleSuggestions.map((item, idx) => (
                         <WelcomeIdeaRow
                           key={`${item.key}-${suggestionOffset}`}
@@ -1384,7 +1372,7 @@ export const CopilotWorkspace: React.FC<{
                           label={item.label}
                           isLast={idx === visibleSuggestions.length - 1}
                           onPress={() => {
-                            if (item.key === 'scan') {
+                            if (item.key === "scan") {
                               setSelectedToolId('scan');
                               setPlusOpen(true);
                               return;
@@ -1452,9 +1440,9 @@ export const CopilotWorkspace: React.FC<{
                             paused={!isFocused || drawerOpen}
                           />
                         ) : (
-                          <Animated.View entering={msg.id===animatingReplyId && !reduceMotion ? FadeInDown.duration(250).withInitialValues({opacity:0,transform:[{translateY:5}]}) : undefined} style={styles.replyBody}>
+                          <Animated.View entering={msg.id===animatingReplyId && !reduceMotion ? FadeInDown.duration(420).easing(Easing.out(Easing.cubic)).withInitialValues({opacity:0,transform:[{translateY:9}]}) : undefined} style={styles.replyBody}>
                             {msg.content && !promptOnly ? (
-                              <Pressable delayLongPress={360} onLongPress={()=>setMoreActionsMsg(msg)} accessible={false}>
+                              <View>
                               <CopilotMarkdown
                                 text={msg.content}
                                 onInternalRoute={(p) => {
@@ -1471,7 +1459,7 @@ export const CopilotWorkspace: React.FC<{
                                   });
                                 }}
                               />
-                              </Pressable>
+                              </View>
                             ) : null}
 
                             {/* Compact Sources chip row */}
@@ -1806,13 +1794,6 @@ export const CopilotWorkspace: React.FC<{
                               </Pressable>
                             </View>
 
-                            {speakingMsgId===msg.id && <Animated.View entering={reduceMotion?undefined:FadeIn.duration(180)}>
-                              <Pressable accessibilityLabel="Stop narration" onPress={stopAudio} style={{flexDirection:'row',alignItems:'center',gap:10,padding:14,borderRadius:22,backgroundColor:colors.wash}}>
-                                <Icon name="volume" size={18} color={colors.ink}/>
-                                <Text style={{flex:1,fontFamily:fonts.medium,color:colors.ink}}>{speechPart}</Text>
-                                <Text style={{fontFamily:fonts.bold,color:colors.ink}}>Stop</Text>
-                              </Pressable>
-                            </Animated.View>}
                           </Animated.View>
                         )}
                       </View>
@@ -1836,6 +1817,18 @@ export const CopilotWorkspace: React.FC<{
             )}
           </Animated.View>
 
+          {speakingMsgId && <Animated.View entering={reduceMotion?undefined:FadeInDown.duration(240)} exiting={reduceMotion?undefined:FadeOut.duration(140)}
+            style={{backgroundColor:colors.ink,marginHorizontal:16,borderRadius:24,padding:12,marginBottom:8,flexDirection:'row',alignItems:'center',gap:14}}>
+            <Pressable accessibilityLabel={paused?'Resume reading':'Pause reading'} onPress={()=>{if(paused)resumeAudio.current();else{speechRun.current++;setPaused(true);void Speech.stop().catch(()=>{});}}}
+              style={{height:40,width:40,borderRadius:20,backgroundColor:colors.paper,alignItems:'center',justifyContent:'center'}}>
+              <Text style={{color:colors.ink,fontSize:16,fontWeight:'bold'}}>{paused?'▶':'Ⅱ'}</Text>
+            </Pressable>
+            <View style={{flex:1,gap:7}}>
+              <Text style={{fontFamily:fonts.semibold,color:colors.paper}}>{paused?'Paused':speechPart}</Text>
+              <View style={{height:3,backgroundColor:colors.muted,borderRadius:3}}><View style={{height:3,width:`${progress*100}%`,backgroundColor:colors.paper,borderRadius:3}}/></View>
+            </View>
+            <Pressable onPress={stopAudio} accessibilityLabel="Stop reading" hitSlop={10} style={{padding:7}}><Icon name="x" size={19} color={colors.paper}/></Pressable>
+          </Animated.View>}
           {/* V12 Composer (15dp horizontal inset, 11dp bottom, 27dp radius) */}
           <View style={[styles.composerOuter, { paddingHorizontal: isCompactWidth ? 10 : 15 }]}>
             <View
@@ -2046,7 +2039,7 @@ export const CopilotWorkspace: React.FC<{
     if (isBusy) handleStopGeneration();
                     else void handleSend();
                   }}
-                  disabled={!isBusy && sendGuard.blocked}
+                  disabled={opening || (!isBusy && sendGuard.blocked)}
                   accessibilityRole="button"
                   accessibilityLabel={isBusy ? 'Stop response' : 'Send message'}
                   accessibilityHint={!isBusy && sendGuard.blocked ? sendGuard.reason : undefined}
@@ -2182,7 +2175,7 @@ export const CopilotWorkspace: React.FC<{
       <BottomSheet visible={!!selection} onClose={()=>setSelection('')} title="Select text">
         <ScrollView style={{maxHeight:height*.55}}><Text selectable style={{color:colors.ink,fontSize:16,lineHeight:25,paddingBottom:24}}>{selection}</Text></ScrollView>
       </BottomSheet>
-      <BottomSheet visible={!!dislikeMsgId} onClose={()=>setDislikeMsgId(null)} title="Feedback">
+      <BottomSheet visible={!!dislikeMsgId} onClose={()=>setDislikeMsgId(null)} title="What went wrong?">
         {!!dislikeMsgId && <CopilotFeedbackCard busy={!!ratingId} onSubmit={(reasons,comment)=>{
           const m=messages.find(x=>x.id===dislikeMsgId);
           if(m) void rateReply(m,'down',reasons,comment);
@@ -2277,11 +2270,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   welcomeWrap: {
+    flexGrow:1,
     alignItems: 'center',
     width: '100%',
     paddingVertical: 6,
   },
   cloudWrap: {
+    marginTop:'auto',
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',

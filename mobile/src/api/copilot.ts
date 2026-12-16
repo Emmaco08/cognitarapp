@@ -1,3 +1,4 @@
+import { readUploadSession } from './uploadSession';
 import { Platform } from 'react-native';
 import { apiRequest, ApiError, getApiBaseUrl, getStoredToken } from './client';
 import { normalizeStaffQuestion } from './exams';
@@ -1536,7 +1537,7 @@ export async function uploadCopilotFile(
         try {
           parsed = JSON.parse(xhr.responseText || '{}');
         } catch {}
-        if (xhr.status >= 200 && xhr.status < 300 && parsed?.ok === true && parsed?.upload) {
+        if (xhr.status >= 200 && xhr.status < 300 && readUploadSession(parsed)) {
           resolve(parsed);
         } else {
           reject(
@@ -1557,12 +1558,12 @@ export async function uploadCopilotFile(
       body: bodyObj,
       timeoutMs: 45000,
     });
-    if (!created || created.ok !== true || !created.upload) {
+    if (!readUploadSession(created)) {
       throw new ApiError(created?.message || 'Could not upload file.');
     }
   }
 
-  const uploadId = String(created.upload.upload_id);
+  const uploadId = String(readUploadSession(created).upload_id);
   payload.onProgress?.(100);
   payload.onChecking?.();
 
@@ -1570,10 +1571,10 @@ export async function uploadCopilotFile(
     method: 'POST',
     timeoutMs: 30000,
   });
-  if (!completed || completed.ok !== true || !completed.upload) {
+  if (!readUploadSession(completed, uploadId)) {
     throw new ApiError(completed?.message || 'File verification failed.');
   }
-  return completed.upload as DurableUploadResult;
+  return readUploadSession(completed, uploadId) as DurableUploadResult;
 }
 
 export async function fetchCopilotUploadPreview(
@@ -1586,7 +1587,7 @@ export async function fetchCopilotUploadPreview(
     query: { preview: '1' },
   });
   return {
-    upload: res?.upload,
+    upload: readUploadSession(res) ?? undefined,
     preview_data_url: res?.preview_data_url ? String(res.preview_data_url) : undefined,
     preview_text: res?.preview_text ? String(res.preview_text) : undefined,
   };
