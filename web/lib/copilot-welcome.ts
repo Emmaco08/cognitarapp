@@ -114,10 +114,26 @@ const WELCOME_SYSTEM_PROMPT = [
   "7. Keep each starter label <= 40 characters and each prompt <= 150 characters.",
 ].join("\n");
 
-export function formatGreetingDisplayName(rawName: string, role: "teacher" | "admin"): string {
+const INSTITUTION_NAME_RE =
+  /\b(?:school|academy|college|institute|high\s+school|secondary|primary|nursery|international|grammar|model|montessori|seminary|polytechnic|university|group\s+of)\b/i;
+
+export function formatGreetingDisplayName(
+  rawName: string,
+  role: "teacher" | "admin",
+  schoolName?: string
+): string {
   const cleaned = scrubWelcomeText(String(rawName || "")).replace(/\s+/g, " ").trim();
   const fallback = role === "admin" ? "Admin" : "Teacher";
   if (!cleaned) return fallback;
+  const cleanSchool = scrubWelcomeText(String(schoolName || "")).replace(/\s+/g, " ").trim().toLowerCase();
+  if (
+    role === "admin" &&
+    ((cleanSchool && cleaned.toLowerCase() === cleanSchool) ||
+      INSTITUTION_NAME_RE.test(cleaned) ||
+      /^the\s+/i.test(cleaned))
+  ) {
+    return "Admin";
+  }
   const parts = cleaned.split(/\s+/).filter(Boolean);
   if (!parts.length) return fallback;
   if (HONORIFIC_RE.test(parts[0])) {
@@ -830,7 +846,8 @@ export async function collectPortalWelcomeSnapshot(params: {
     surface: params.surface || "web",
     display_name: formatGreetingDisplayName(
       String(profile.display_name || params.actor.displayName || params.actor.username),
-      params.actor.role
+      params.actor.role,
+      String(profile.school_name || "")
     ),
     local_hour: cleanHour,
     time_bucket: getTimeBucket(cleanHour),
