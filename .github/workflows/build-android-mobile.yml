@@ -75,6 +75,25 @@ jobs:
         env:
           CI: "1"
         run: |
+          # Use Google's Maven Central mirror for shared GitHub runners.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'GRADLE'
+          def mirror = { repos ->
+            repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).all { repo ->
+              if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.setUrl('https://maven-central.storage-download.googleapis.com/maven2/')
+              }
+            }
+          }
+          beforeSettings { settings ->
+            mirror(settings.pluginManagement.repositories)
+            mirror(settings.dependencyResolutionManagement.repositories)
+          }
+          beforeProject { p ->
+            mirror(p.buildscript.repositories)
+            mirror(p.repositories)
+          }
+          GRADLE
           chmod +x android/gradlew
           ./android/gradlew -p android assembleRelease bundleRelease \
             -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
