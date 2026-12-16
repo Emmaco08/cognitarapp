@@ -62,6 +62,8 @@ export async function GET(req: NextRequest) {
   const rawExamId = Number(sp.get("exam_id"));
   const examId = Number.isFinite(rawExamId) && rawExamId > 0 ? Math.floor(rawExamId) : null;
   const forceRefresh = sp.get("refresh") === "1" || sp.get("refresh") === "true";
+  const surfaceParam = String(sp.get("surface") || req.headers.get("x-cognitara-client") || "").trim().toLowerCase();
+  const surface: "mobile" | "web" = surfaceParam === "mobile" ? "mobile" : "web";
 
   const actor: PortalActor = {
     schoolId: session.schoolId,
@@ -75,7 +77,7 @@ export async function GET(req: NextRequest) {
   const ip = getClientIp(req);
 
   const [snapshot, settings, byok] = await Promise.all([
-    collectPortalWelcomeSnapshot({ actor, localHour, pageType, examId }),
+    collectPortalWelcomeSnapshot({ actor, localHour, pageType, examId, surface }),
     getPlatformSettings(),
     loadSchoolByok(actor.schoolId),
   ]);
@@ -86,7 +88,7 @@ export async function GET(req: NextRequest) {
     snapshot,
     pool,
     forceRefresh,
-    allowAi: () => checkRateLimit(`welcome:${actorKey}:${ip}`, 12, 60 * 60 * 1000).allowed,
+    allowAi: () => checkRateLimit(`welcome:${actorKey}:${ip}`, 40, 60 * 60 * 1000).allowed,
   });
   return NextResponse.json(payload, { status: 200 });
 }

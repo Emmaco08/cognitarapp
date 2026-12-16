@@ -28,7 +28,13 @@ const NEWS_HINT_RE =
   /\b(latest|news|today|tonight|yesterday|recent|currently|current|now|new|update|updates|announced|announcement|headline|breaking|score|scores|standings|match|fixtures|transfer|transfers|manager|coach|president|governor|minister|price|rate|exchange|release|released|happened|happening|deadline|registration|result|results|this\s+week|this\s+month|right\s+now)\b/i;
 
 const ENCYCLOPEDIC_HINT_RE =
-  /\b(define|definition|meaning\s+of|what\s+is\s+(?:a|an|the)?\s*[a-z]+|theorem|formula|equation|laws?\s+of|periodic\s+table|photosynthesis|mitosis|osmosis|diffusion|grammar|parts\s+of\s+speech|explain\s+how|history\s+of|biography|textbook|diagram|syllabus|curriculum|scheme\s+of\s+work)\b/i;
+  /\b(who\s+(?:is|was|are|were)|what\s+(?:is|was|are|were)|where\s+(?:is|was|are)|when\s+(?:was|did)|why\s+(?:is|do|does|did)|tell\s+me\s+about|facts?\s+about|overview\s+of|summary\s+of|define|definition|meaning\s+of|theorem|formula|equation|laws?\s+of|periodic\s+table|photosynthesis|mitosis|osmosis|diffusion|grammar|parts\s+of\s+speech|explain\s+(?:how|what|why)|history\s+of|biography|textbook|diagram|syllabus|curriculum|scheme\s+of\s+work|jamb|waec|neco|igcse)\b/i;
+
+const GOSSIP_OR_RUMOR_RE =
+  /\b(transfer\s+rumou?rs?|rumou?r|gossip|reacts?\s+to|slams?|blasts?|viral\s+video|net\s+worth\s+leaked|spotted\s+with|girlfriend|wife\s+reacts)\b/i;
+
+const CONVERSATIONAL_QUERY_FILLER_RE =
+  /\b(?:who\s+is\s+(?:he|she|they|that|this)?|who\s+was\s+(?:he|she)?|what\s+is\s+(?:it|that|this)?|tell\s+me\s+(?:more\s+)?about|can\s+you\s+(?:tell\s+me|explain|search|find)|please|search\s+(?:the\s+web\s+)?for)\b/gi;
 
 const OPAQUE_NEWS_REDIRECT_RE = /^https?:\/\/news\.google\.com\/(?:rss\/)?(?:articles|read)\//i;
 
@@ -502,14 +508,57 @@ async function fetchWikipediaHits(query: string, limit = 3): Promise<WebSearchHi
   }
 }
 
-async function searchWikipedia(query: string, limit = 3): Promise<WebSearchHit[]> {
-  const direct = await fetchWikipediaHits(query, limit);
-  if (direct.length > 0) return direct;
-  const reduced = extractTopicKeywords(query);
-  if (reduced && reduced.toLowerCase() !== query.toLowerCase()) {
-    return fetchWikipediaHits(reduced, limit);
+async function fetchWikipediaIntroExtract(articleTitle: string): Promise<string> {
+  const cleanTitle = String(articleTitle || "").replace(/\s*-\s*Wikipedia$/i, "").trim();
+  if (!cleanTitle) return "";
+  const url = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1500&redirects=1&titles=${encodeURIComponent(cleanTitle)}&format=json&utf8=1`;
+  const res = await safeHttpGet(url, {
+    userAgent: BOT_UA,
+    timeoutMs: 4500,
+    maxBytes: 128 * 1024,
+    accept: "application/json",
+  });
+  if (!res.body || res.error) return "";
+  try {
+    const data = JSON.parse(res.body);
+    const pages = data?.query?.pages;
+    if (!pages || typeof pages !== "object") return "";
+    const firstPage = Object.values(pages)[0] as Record<string, unknown> | undefined;
+    const extract = cleanText(String(firstPage?.extract || ""), 1400);
+    return extract;
+  } catch {
+    return "";
   }
-  return [];
+}
+
+function stripConversationalFiller(query: string): string {
+  const cleaned = String(query || "")
+    .replace(CONVERSATIONAL_QUERY_FILLER_RE, " ")
+    .replace(/[?!.]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned.length >= 2 ? cleaned : String(query || "").trim();
+}
+
+async function searchWikipedia(query: string, limit = 3, enrichTopIntro = true): Promise<WebSearchHit[]> {
+  const entityQ = stripConversationalFiller(query);
+  let hits = await fetchWikipediaHits(entityQ, limit);
+  if (!hits.length && entityQ.toLowerCase() !== query.toLowerCase()) {
+    hits = await fetchWikipediaHits(query, limit);
+  }
+  if (!hits.length) {
+    const reduced = extractTopicKeywords(entityQ || query);
+    if (reduced && reduced.toLowerCase() !== entityQ.toLowerCase()) {
+      hits = await fetchWikipediaHits(reduced, limit);
+    }
+  }
+  if (hits.length > 0 && enrichTopIntro) {
+    const intro = await fetchWikipediaIntroExtract(hits[0].title).catch(() => "");
+    if (intro && intro.length > hits[0].snippet.length) {
+      hits[0] = { ...hits[0], snippet: intro };
+    }
+  }
+  return hits;
 }
 
 function scoreSearchHit(
@@ -557,14 +606,17 @@ function scoreSearchHit(
       else if (hit.age_days <= 180) score += 2;
       else if (hit.age_days > 365) score -= 3.5;
     } else if (hit.age_days <= 30) {
-      score += 2;
+      score += 0.5;
     }
   }
 
   if (hit.engine === "news_direct") {
-    if (topical) score += opts.preferFresh ? 3 : 0.5;
+    if (topical) {
+      score += opts.preferFresh ? 3 : -1;
+      if (!opts.preferFresh && GOSSIP_OR_RUMOR_RE.test(hay)) score -= 5;
+    }
   } else if (hit.engine === "news_gnews" || isOpaqueRedirectUrl(hit.url)) {
-    score -= 3;
+    score -= opts.preferFresh ? 3 : 6;
   }
 
   try {
@@ -580,8 +632,12 @@ function scoreSearchHit(
   }
 
   if (hit.engine === "wikipedia") {
-    if (opts.isEncyclopedic && topical) score += 3;
-    else if (opts.preferFresh) score -= 2.5;
+    if (!opts.preferFresh && topical) score += opts.isEncyclopedic ? 7 : 5;
+    else if (opts.preferFresh) score -= 1.5;
+  } else if (hit.engine === "reference") {
+    if (!opts.preferFresh && topical) score += 5.5;
+  } else if (hit.engine === "web") {
+    if (!opts.preferFresh && topical) score += 2.5;
   }
 
   if (topical && opts.preferFresh) {
@@ -609,7 +665,7 @@ async function searchDdgInstant(query: string): Promise<WebSearchHit[]> {
   try {
     const data = JSON.parse(res.body);
     const out: WebSearchHit[] = [];
-    const abs = cleanText(String(data?.AbstractText || ""), 320);
+    const abs = cleanText(String(data?.AbstractText || ""), 900);
     const aUrl = String(data?.AbstractURL || "").trim();
     if (abs && /^https?:\/\//i.test(aUrl)) {
       out.push({
@@ -627,7 +683,7 @@ async function searchDdgInstant(query: string): Promise<WebSearchHit[]> {
     const rels = Array.isArray(data?.RelatedTopics) ? data.RelatedTopics : [];
     for (const r of rels.slice(0, 3)) {
       if (r && typeof r === "object" && r.FirstURL && r.Text && /^https?:\/\//i.test(String(r.FirstURL))) {
-        const txt = cleanText(String(r.Text), 220);
+        const txt = cleanText(String(r.Text), 260);
         out.push({
           title: txt.split(" - ")[0].slice(0, 120),
           url: String(r.FirstURL).trim(),
@@ -660,21 +716,23 @@ export async function runPortalWebSearch(
   const cap = Math.max(1, Math.min(8, Number(maxResults || 5)));
 
   const hasNewsHint = NEWS_HINT_RE.test(cleanQuery);
-  const isEncyclopedic =
-    ENCYCLOPEDIC_HINT_RE.test(cleanQuery) &&
-    !hasNewsHint &&
-    !["day", "week", "month"].includes(normFresh);
+  const curYearStr = String(new Date().getUTCFullYear());
+  const hasCurrentYear = cleanQuery.includes(curYearStr);
   const preferFresh =
-    ["day", "week", "month"].includes(normFresh) || hasNewsHint || !isEncyclopedic;
+    ["day", "week", "month"].includes(normFresh) || hasNewsHint || hasCurrentYear;
+  const isEncyclopedic =
+    !preferFresh &&
+    (ENCYCLOPEDIC_HINT_RE.test(cleanQuery) || cleanQuery.split(/\s+/).length <= 5);
   const effFresh = normFresh || (hasNewsHint ? "week" : "");
 
-  const topicQ = extractTopicKeywords(cleanQuery);
+  const entityQ = stripConversationalFiller(cleanQuery);
+  const topicQ = extractTopicKeywords(entityQ || cleanQuery);
   const rankStops = new Set([
     "the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "are", "was",
     "what", "how", "when", "where", "which", "who", "tell", "about", "find", "search", "web",
-    "latest", "recent", "current", "news", "said", "please", "give", "show",
+    "latest", "recent", "current", "news", "said", "please", "give", "show", "him", "her",
   ]);
-  const topicTokens = cleanQuery
+  const topicTokens = (entityQ || cleanQuery)
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
@@ -687,20 +745,21 @@ export async function runPortalWebSearch(
       searchBingRss(cleanQuery, Math.max(cap, 6)),
       searchGoogleNewsRss(cleanQuery, 4, effFresh),
     ];
-    if (!hasNewsHint) jobs.push(searchWikipedia(cleanQuery, 2));
+    if (!hasNewsHint) jobs.push(searchWikipedia(entityQ || cleanQuery, 2, true));
     const chunks = await Promise.all(jobs);
     combined = chunks.flat();
   } else {
-    const [wikiHits, bingHits, newsHits] = await Promise.all([
-      searchWikipedia(cleanQuery, 3),
-      searchBingRss(cleanQuery, Math.max(cap, 6)),
-      searchBingNewsRss(cleanQuery, 3, ""),
+    const [wikiHits, ddgHits, bingHits, newsHits] = await Promise.all([
+      searchWikipedia(entityQ || cleanQuery, 3, true),
+      searchDdgInstant(topicQ || entityQ || cleanQuery),
+      searchBingRss(entityQ || cleanQuery, Math.max(cap, 6)),
+      searchBingNewsRss(entityQ || cleanQuery, 2, ""),
     ]);
-    combined = [...wikiHits, ...bingHits, ...newsHits];
+    combined = [...wikiHits, ...ddgHits, ...bingHits, ...newsHits];
   }
 
   if (combined.length < 2) {
-    const ddgHits = await searchDdgInstant(topicQ || cleanQuery);
+    const ddgHits = await searchDdgInstant(topicQ || entityQ || cleanQuery);
     combined.push(...ddgHits);
   }
 
