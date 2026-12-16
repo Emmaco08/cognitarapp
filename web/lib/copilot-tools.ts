@@ -1387,6 +1387,7 @@ async function runLegacyPortalWriteAction(
     await audit(`${next ? "Activated" : "Stopped"} exam '${ex.name}' (#${eid})`);
     return {
       ok: true,
+      exam_name: ex.name, exam_id: eid, active: next,
       message: `${next ? "Activated" : "Stopped"} '${ex.name}'.`,
       undo_payload: { exam_id: eid, prev_active: prev },
       refresh_hint: "exams",
@@ -2265,6 +2266,9 @@ async function runLegacyPortalWriteAction(
         image_data: sanitizePortalImageData(item.image_data),
         section: String(item.section || item.section_name || outer.section || outer.section_name || "").trim().slice(0, 100),
       });
+    }
+    if (rawQs.length !== normalizedQs.length) {
+      throw new CopilotBadRequestError("Some selected questions are invalid. Review the full selection before saving. Nothing was added.");
     }
     if (!normalizedQs.length) {
       throw new CopilotBadRequestError("No valid questions with a stem and at least 2 options were provided.");

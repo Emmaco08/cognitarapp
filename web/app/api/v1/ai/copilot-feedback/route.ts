@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
         Record<string, any>
       >;
       const schoolName = String(sRows[0]?.school_name || "Online Portal School").trim();
-      await upsertOrDeleteCopilotFeedbackReport({
+      const mirror = await upsertOrDeleteCopilotFeedbackReport({
         sourceKey: `online:${res.message.id}:r${res.message.revision}`,
         platform: "online",
         schoolId: actor.schoolId,
@@ -102,8 +102,9 @@ export async function POST(req: NextRequest) {
         toolTrace: res.message.tool_trace_json,
         pageType,
       });
-    } catch (hqErr) {
-      console.error("HQ copilot feedback mirror warning:", hqErr);
+      if (!mirror.ok) throw Error("Rejected feedback report");
+    } catch {
+      return NextResponse.json({ok:false, error:"feedback_sync_failed", message:"Could not sync feedback. Please retry."},{status:503});
     }
 
     return NextResponse.json({ ok: true, revision: res.message.revision }, { status: 200 });

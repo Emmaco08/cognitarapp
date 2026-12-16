@@ -1,3 +1,4 @@
+import { distinctQuestions, isSocialTurn, questionRequest, separateFollowup } from "./copilot-turn";
 /**
  * CogniTara Global Agentic Copilot - Online Cloud Portal 3-Tier Agent Orchestrator (Harness v2).
  * Mirrors Offline Studio (`cognitara/services/ai_agent_copilot.py`) 1-to-1.
@@ -897,6 +898,19 @@ export async function* runPortalAgentCopilot(params: {
     return;
   }
 
+  const request = questionRequest(cleanMsg);
+  const startedAt = Date.now();
+  if (!attachmentsList.length && isSocialTurn(cleanMsg)) {
+    const thanks = /^thank/i.test(cleanMsg);
+    yield {event:"done",payload:{
+      ok:true, mode:"local", provider:"local", tool_trace:[],
+      thread_title:thanks?"Thanks":"Hello",
+      reply_markdown:thanks?"You're welcome!":"Hi! What would you like to work on?",
+      followup_mode:"none", closing_question:"", followups:[], proposed_actions:[], question_patch:null,
+    }};
+    return;
+  }
+
   const ctx: Record<string, unknown> = { platform: "online", ...(params.pageContext || {}) };
   const isMobileSurface =
     String(ctx.surface || ctx.platform || "").trim().toLowerCase() === "mobile";
@@ -1366,7 +1380,8 @@ export async function* runPortalAgentCopilot(params: {
     instructions?: string;
   }) => {
     const topic = String(spec.topic || cleanMsg).trim().slice(0, 300);
-    const count = Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
+    const count = request.count || Math.max(1, Math.min(25, Math.round(Number(spec.count || 5) || 5)));
+    if (count > 25) return {ok:true, mode:"local",reply_markdown:"I can prepare up to 25 questions per batch. How many should I prepare first?",proposed_actions:[],followups:[]};
     const incExp = shouldIncludeExplanations(cleanMsg, spec.include_explanations, permanentMemories, schoolPlaybooks);
     const webFactsParts: string[] = [];
     for (const obs of toolObservations) {
@@ -1391,7 +1406,18 @@ export async function* runPortalAgentCopilot(params: {
         ? `${spec.instructions || ""} Base all questions strictly on the shared comprehension passage about ${topic}.`.trim()
         : spec.instructions || "";
     const passageInstr = [baseInstr, webResearchBlock].filter(Boolean).join("\n\n").slice(0, 3200);
-    const genRes = await genQuestionsFn({
+    const targetMeta = matchPortalTargetExam(
+      cleanMsg,
+      ctx,
+      actorProfile as any,
+      request.previous ? undefined : spec.exam_id,
+      request.previous ? undefined : spec.exam_name,
+      spec.section_id,
+      params.history,
+      wsLive,
+      params.actor.role
+    );
+    const generation = {
       pool: params.pool,
       topic,
       count,
@@ -1401,24 +1427,30 @@ export async function* runPortalAgentCopilot(params: {
       instructions: passageInstr,
       includeExplanations: incExp,
       bloomSplit: spec.bloom_split || null,
-    });
-    if (!genRes.ok || !genRes.questions.length) {
+    };
+    const genRes = await genQuestionsFn(generation);
+    let valid = distinctQuestions(genRes.questions || [],count);
+    // Recover missing, repeated or malformed questions without replacing good ones.
+    for (let retry = 0; retry < 2 && valid.length < count && genRes.ok && Date.now()-startedAt < 41000; retry++) {
+      const missing = count-valid.length;
+      const avoid = valid.map(q=>q.question.slice(0,86)).join(" | ");
+      const extra = await genQuestionsFn({
+        ...generation, count:missing, bloomSplit:null,
+        instructions:("Make "+missing+" additional, distinct items with four different options and a correct answer letter. "+passageInstr+
+          "\nDo not repeat these stems: "+avoid).slice(0,3200),
+      }).catch(()=>null);
+      if(!extra?.ok)break;
+      valid=distinctQuestions([...valid,...extra.questions],count);
+    }
+    if (!valid.length || (isMobileSurface && valid.length!==count)) {
       return {
-        ok: false,
-        message: sanitizeCopilotError(genRes.errors?.[0] || "Could not generate questions right now."),
+        ok:true, mode:"local", proposed_actions:[], question_patch:null,
+        reply_markdown:genRes.ok ? "I could verify only "+valid.length+" of "+count+" distinct questions. Nothing was added." :
+          sanitizeCopilotError(genRes.errors?.[0] || "I could not prepare these questions. Nothing was added."),
+        followup_mode:"yes_no",closing_question:"Would you like me to retry the full set?",
+        followups:[{label:"Yes",prompt:cleanMsg}],
       };
     }
-    const targetMeta = matchPortalTargetExam(
-      cleanMsg,
-      ctx,
-      actorProfile as any,
-      spec.exam_id,
-      spec.exam_name,
-      spec.section_id,
-      params.history,
-      wsLive,
-      params.actor.role
-    );
     const wsUpd: Record<string, unknown> = { last_topic: topic.slice(0, 120) };
     if (targetMeta.mode === "existing" && targetMeta.exam_id) {
       wsUpd.active_exam_id = targetMeta.exam_id;
@@ -1428,9 +1460,9 @@ export async function* runPortalAgentCopilot(params: {
     }
     await recordWs(wsUpd);
     const tMode = stagedQs.length ? "staged" : "live";
-    const ops = genRes.questions.slice(0, 25).map((q: any) => {
+    const ops = valid.map((q: any) => {
       const qObj: Record<string, unknown> = {
-        section: String(q.section || targetMeta.section_name || "Section A"),
+        section: String(targetMeta.section_id ? targetMeta.section_name : q.section || targetMeta.section_name || "Section A"),
         question: String(q.question || "").trim(),
         option1: String(q.option1 || "").trim(),
         option2: String(q.option2 || "").trim(),
@@ -1497,6 +1529,7 @@ export async function* runPortalAgentCopilot(params: {
       patchObj.default_target = "__new__";
       patchObj.requested_new_name = targetMeta.requested_new_name;
     }
+    if (valid.length!==count) genReply="I could prepare only "+valid.length+" of "+count+" questions. "+genReply;
     const { visualBlocks } = collectEdtechExtras(patchObj);
     return {
       ok: true,
@@ -1511,7 +1544,7 @@ export async function* runPortalAgentCopilot(params: {
       question_patch: patchObj,
       visual_blocks: visualBlocks,
       printable_card: null,
-      proposed_actions: stagedActions.slice(0, MAX_PROPOSED_ACTIONS),
+      proposed_actions: [],
       memory_events: memoryEvents,
       working_state_patch: wsPatchAccum,
       followups: fup.followups,
@@ -1763,6 +1796,22 @@ export async function* runPortalAgentCopilot(params: {
       followups: fup.followups,
     };
   };
+
+  // An explicit follow-on generation request needs one review card. Do not
+  // send the previous create action back through a free-form planning loop.
+  if (request.generation && request.count && !attachmentsList.length && !request.newPaper &&
+      !ctx.web_search_requested && !/\b(?:parallel|form b|search|web|passage|comprehension|latest|research|image|diagram|upload|duplicate|copy|from my|file|theory|essay)\b/i.test(cleanMsg)
+      && (params.actor.role==="teacher" || /\b(?:common entrance|ce)\b/i.test(cleanMsg))) {
+    const destination=matchPortalTargetExam(cleanMsg,ctx,actorProfile as any,undefined,undefined,undefined,params.history,wsLive,params.actor.role);
+    if(destination.mode==="existing" && destination.exam_id && (destination.explicit_match || wsLive.active_exam_id || request.previous)) {
+      const topic = cleanMsg.match(/\b(?:on|about|covering)\s+(.+?)(?:\s+(?:for|to|into)\s+(?:that|the|this)\s+(?:exam|paper)|$)/i)?.[1] || destination.exam_name;
+      yield {event:"status",label:"Preparing "+request.count+" questions…"};
+      const payload=await handleGenerateQuestions({topic, count:request.count, exam_id:destination.exam_id,
+        exam_name:destination.exam_name, instructions:cleanMsg});
+      yield {event:"done",payload};
+      return;
+    }
+  }
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     const isFinalRound = round >= MAX_TOOL_ROUNDS || forceNextNone;
@@ -2494,7 +2543,7 @@ export async function* runPortalAgentCopilot(params: {
         const countMatch = cleanMsg.match(
           /\b(\d{1,2})\s+(?:[a-z0-9'-]+\s+){0,6}(?:question|questions|mcq|mcqs|items?)\b/i
         );
-        const reqCount = countMatch ? Math.max(1, Math.min(15, Number(countMatch[1]) || 5)) : 5;
+        const reqCount = countMatch ? Math.max(1, Math.min(25, Number(countMatch[1]) || 5)) : 5;
         yield { event: "status", label: "Generating original exam questions from live research..." };
         const payload = await handleGenerateQuestions({
           topic: cleanMsg.slice(0, 160),
@@ -2533,7 +2582,7 @@ export async function* runPortalAgentCopilot(params: {
         const countMatch = cleanMsg.match(
           /\b(\d{1,2})\s+(?:[a-z0-9'-]+\s+){0,6}(?:question|questions|mcq|mcqs|items?)\b/i
         );
-        const reqCount = countMatch ? Math.max(1, Math.min(15, Number(countMatch[1]) || 5)) : 5;
+        const reqCount = countMatch ? Math.max(1, Math.min(25, Number(countMatch[1]) || 5)) : 5;
         yield { event: "status", label: "Generating original exam questions from live research..." };
         const payload = await handleGenerateQuestions({
           topic: cleanMsg.slice(0, 160),
@@ -2584,7 +2633,8 @@ export async function* runPortalAgentCopilot(params: {
         .filter(Boolean);
       const hasNonNav =
         stagedActions.some((a) => a.action_type !== "navigate") || Boolean(stagedInputCard) || Boolean(stagedPlanCard);
-      const rawCleanReply = sanitizeCopilotMarkdown(step.reply_markdown, {
+      const separated = separateFollowup(step.reply_markdown || "");
+      const rawCleanReply = sanitizeCopilotMarkdown(separated.text, {
         hasPendingActions: hasNonNav,
         navigateHrefs: navHrefs,
       });
@@ -2639,12 +2689,16 @@ export async function* runPortalAgentCopilot(params: {
         ? howtoConvF.yesFollowup
         : normalizeFollowupsV2({
             role: params.actor.role,
-            followupMode: guardedReply === howtoConvF.replyMarkdown ? step.followup_mode || "" : "",
+            followupMode: guardedReply === howtoConvF.replyMarkdown
+              ? (separated.question && !step.closing_question ? "yes_no"
+                : isMobileSurface && step.followup_mode==="none" && toolTrace.length &&
+                  !/\b(?:no follow[- ]?ups?|no suggestions?|just the answer)\b/i.test(cleanMsg) ? "cards" : step.followup_mode || "")
+              : "",
             closingQuestion:
               guardedReply === howtoConvF.replyMarkdown
-                ? sanitizeCopilotMarkdown(step.closing_question || "").slice(0, 180)
+                ? sanitizeCopilotMarkdown(step.closing_question || separated.question || "").slice(0, 180)
                 : "",
-            rawFollowups: step.followups || [],
+            rawFollowups: separated.question && !step.closing_question ? [] : step.followups || [],
             contextHint: ctxHint,
             pageContext: ctx,
             toolTrace,

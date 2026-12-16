@@ -143,6 +143,10 @@ export function buildPostConfirmFollowups(
       { label: "Export printable exam paper", prompt: `Export printable exam paper for ${target}` },
     ];
   }
+  if (actionType === "toggle_exam_active" && result.active === false && examName) {
+    return [{label:"Review results",prompt:"Summarize the results for "+examName},
+      {label:"Check unfinished attempts",prompt:"Which attempts are unfinished for "+examName+"?"}];
+  }
   if (actionType === "toggle_exam_active" && examName) {
     return [{ label: "Check live attempts", prompt: `Show live exam attempts for ${examName}` }];
   }

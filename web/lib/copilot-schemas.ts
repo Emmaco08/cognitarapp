@@ -2404,11 +2404,26 @@ export function normalizeFollowupsV2(params: {
     return { followup_mode: "cards", closing_question: "", followups: parsed.slice(0, 2) };
   }
 
-  // Mobile should never pad one useful suggestion with a generic school operation.
+  // Prefer model choices. Only derive alternatives from the subject of this reply.
   if (isMobileSurface) {
-    if (/\b(?:registrations?|approvals?|admissions?)\b/i.test(params.replyMarkdown || "") && isAdmin && !parsed.length) {
-      push("Check registration access", "Which roles can register students under the current school policy?");
-      push("Compare admission stages", "Compare confirmed and pending Common Entrance registrations using current counts.");
+    const evidence = [params.replyMarkdown, ...(params.toolTrace || []).map(t=>t.tool)].join(" ").replace(/_/g," ");
+    if (!parsed.length && !params.deniedAttempts?.length) {
+      if (/\b(?:at[- ]risk|struggling students|below (?:the )?pass)\b/i.test(evidence)) {
+        push("Group by learning gap","Group these students by the skills they need to practise, using available results.");
+        push("Plan a catch-up lesson","Draft a short catch-up lesson for the weakest area in those results.");
+      } else if (/\b(?:live attempts|live sittings|active exams|daily briefing)\b/i.test(evidence)) {
+        push("Check live sittings","Which current sittings are paused or need assistance?");
+        push("Review warnings","Summarize unresolved exam warnings for these papers.");
+      } else if (/\b(?:registrations?|approvals?|admissions?)\b/i.test(evidence) && isAdmin) {
+        push("Check registration access","Which roles can register students under the current school policy?");
+        push("Compare admission stages","Compare confirmed and pending Common Entrance registrations using current counts.");
+      } else if (/\b(?:results|scores|pass rate|class average)\b/i.test(evidence)) {
+        push("Find difficult questions","Which questions had the lowest success rates in these results?");
+        push("Compare classes","Compare these results by class with sample sizes.");
+      } else if (/\b(?:exam readiness|answer key|exam questions)\b/i.test(evidence)) {
+        push("Check for duplicates","Check this paper for repeated questions without changing it.");
+        push("Review answer keys","Which answer keys on this paper need review?");
+      }
     }
     return {followup_mode: parsed.length ? "cards" : "none", closing_question: "", followups: parsed};
   }
@@ -2729,7 +2744,13 @@ export function resolveTargetExamFromContext(params: {
     return null;
   };
 
-  const isAnaphoric = ANAPHORIC_EXAM_RE.test(cleanPrompt);
+  const isAnaphoric = ANAPHORIC_EXAM_RE.test(cleanPrompt) || /\b(?:exam|paper) (?:that )?(?:we|you|i) (?:just )?created|(?:to|into|for) it\b/i.test(cleanPrompt);
+  if (isAnaphoric && !/\bexam\s*#?\d+\b/i.test(cleanPrompt)) {
+    const state = params.workingState;
+    const created = Array.isArray(state?.recent_created_exams) ? state.recent_created_exams.at(-1) : null;
+    const id = Number((/\bcreated\b/i.test(cleanPrompt) && created?.id) || state?.active_exam_id);
+    if (byId.has(id)) return pickExamResult(byId.get(id)!,false);
+  }
   if (!isAnaphoric && EXPLICIT_NEW_EXAM_RE.test(cleanPrompt)) {
     const nm = NEW_EXAM_NAME_RE.exec(cleanPrompt);
     const reqName = nm
@@ -2804,10 +2825,7 @@ export function resolveTargetExamFromContext(params: {
         if (matchedHist) return pickExamResult(matchedHist, false);
       }
     }
-    if (isAnaphoric && exams.length) {
-      const newest = exams.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a), exams[0]);
-      return pickExamResult(newest, false);
-    }
+
   }
 
   const ctx = params.pageContext || {};

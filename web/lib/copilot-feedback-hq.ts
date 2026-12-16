@@ -134,8 +134,8 @@ export function sanitizeFeedbackReportInput(input: FeedbackReportInput): Sanitiz
     action,
     reasons: cleanReasons,
     comment: feedback === "down" ? sanitizeFeedbackText(String(input.comment || ""), 600) : "",
-    promptText: sanitizeFeedbackText(String(input.promptText || ""), 1200),
-    replyMarkdown: sanitizeFeedbackText(String(input.replyMarkdown || ""), 3000),
+    promptText: sanitizeFeedbackText(String(input.promptText || ""), cleanPage === "mobile" ? 1500 : 1200),
+    replyMarkdown: sanitizeFeedbackText(String(input.replyMarkdown || ""), cleanPage === "mobile" ? 32000 : 3000),
     toolTrace: compactTrace,
     pageType: cleanPage,
   };

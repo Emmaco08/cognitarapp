@@ -225,7 +225,11 @@ export function extractQuestionsJsonFromAiText(rawOutput: string): ExtractedAiQu
       option3: o3,
       option4: o4,
       answer: ans,
-      answer_detected: true,
+      answer_detected: (() => {
+        const raw=String(obj.answer ?? obj.correct_answer ?? "").trim();
+        return Boolean(raw) && (/^(?:(?:option|opt|answer|ans)\s*)?[\[(]?[A-D1-4](?:$|[.):\s\]-])/i.test(raw)
+          || [o1,o2,o3,o4].some(o=>o && o.trim().toLowerCase()===raw.toLowerCase()));
+      })(),
       explanation: String(obj.explanation || "").trim(),
       mandatory: Boolean(obj.mandatory),
       image_data: null,
@@ -748,7 +752,7 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
                 contents: [{ role: "user", parts: [{ text: userPrompt }] }],
                 generationConfig: {
                   temperature: 0.35,
-                  maxOutputTokens: 4096,
+                  maxOutputTokens: count>12 ? 8192 : 4096,
                   responseMimeType: "application/json",
                 },
               }),
@@ -800,7 +804,7 @@ export async function generateQuestionsFromTopicWithWaterfall(params: {
           const bodyPayload: Record<string, unknown> = {
             model: m,
             temperature: 0.35,
-            max_tokens: 4096,
+            max_tokens: count>12 ? 8192 : 4096,
             messages: [
               { role: "system", content: TOPIC_GEN_SYSTEM_PROMPT },
               { role: "user", content: userPrompt },

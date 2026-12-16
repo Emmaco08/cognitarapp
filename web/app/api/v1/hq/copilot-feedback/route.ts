@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
     await ensureV290Schema();
 
     const sp = req.nextUrl.searchParams;
+    const offset = Math.max(0, Math.min(2147483647, Math.floor(Number(sp.get("offset")) || 0)));
+    const mobileOnly = sp.get("surface") === "mobile";
     const feedbackFilter = (sp.get("feedback") || "all").trim().toLowerCase();
     const statusFilter = (sp.get("status") || "all").trim().toLowerCase();
     const platformFilter = (sp.get("platform") || "all").trim().toLowerCase();
@@ -53,14 +55,15 @@ export async function GET(req: NextRequest) {
           AND (${rsnParam}::text IS NULL OR reasons_json ? ${rsnParam})
           AND (
             ${likeParam}::text IS NULL
-            OR LOWER(school_name) LIKE ${likeParam} ESCAPE '\'
-            OR LOWER(actor_name) LIKE ${likeParam} ESCAPE '\'
-            OR LOWER(prompt_text) LIKE ${likeParam} ESCAPE '\'
-            OR LOWER(reply_markdown) LIKE ${likeParam} ESCAPE '\'
-            OR LOWER(comment) LIKE ${likeParam} ESCAPE '\'
+            OR LOWER(school_name) LIKE ${likeParam} ESCAPE '\\'
+            OR LOWER(actor_name) LIKE ${likeParam} ESCAPE '\\'
+            OR LOWER(prompt_text) LIKE ${likeParam} ESCAPE '\\'
+            OR LOWER(reply_markdown) LIKE ${likeParam} ESCAPE '\\'
+            OR LOWER(comment) LIKE ${likeParam} ESCAPE '\\'
           )
-        ORDER BY created_at DESC
-        LIMIT 250
+          AND (${mobileOnly}::boolean = false OR page_type = 'mobile')
+        ORDER BY created_at DESC, id DESC
+        LIMIT 251 OFFSET ${offset}
       `,
       sql`
         SELECT
@@ -105,7 +108,8 @@ export async function GET(req: NextRequest) {
           count: Number(row.count || 0),
         })),
       },
-      reports,
+      reports: reports.slice(0,250),
+      next_offset: reports.length > 250 ? offset + 250 : null,
     });
   } catch (err) {
     console.error("HQ copilot-feedback GET error:", err);
