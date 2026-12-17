@@ -33,7 +33,7 @@ import {
   CopilotV12Receipt,
   CopilotVisualBlock,
 } from '../../api/types';
-import { needsReview, questionIssue } from '../../api/copilotReview';
+import { needsReview, questionIssue, reviewSelection } from '../../api/copilotReview';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { Icon, PrimaryButton, ProgressBar, SecondaryButton, Tag } from '../ui';
@@ -952,7 +952,7 @@ export const QuestionPatchCard: React.FC<{
     setExpanded(true);
     setPage(Math.floor(index / REVIEW_PAGE_SIZE));
     const original = ops[index];
-    setEditor({ index, draft: { ...original, answer: needsReview(original) ? '' : original.answer } });
+    setEditor({ index, draft: { ...original, answer: original.answer } });
   };
 
   const cardEnter = useSharedValue(0);
@@ -1037,11 +1037,8 @@ export const QuestionPatchCard: React.FC<{
 
   const window = reviewPage(ops, page);
   const showRows = expanded || ops.length <= REVIEW_PAGE_SIZE;
-  const selectedOps = ops.filter((_, i) => selected[i]);
-  const unresolvedFlaggedIndices = ops
-    .map((q, idx) => ({ q, idx }))
-    .filter(({ q, idx }) => selected[idx] && needsReview(q))
-    .map(({ idx }) => idx);
+  const { questions: selectedOps, invalid: unresolvedFlaggedIndices, flagged: advisory } =
+    reviewSelection(ops, selected);
   const blockedByFlags = unresolvedFlaggedIndices.length > 0;
 
   const selectedExam = examChoices.find((e) => String(e.id) === targetExamId);
@@ -1134,26 +1131,30 @@ export const QuestionPatchCard: React.FC<{
 
       {patch.research ? (
         <Text style={[styles.cardSub, { color: colors.ink, marginTop: 8 }]}>
-          Open Sources above to check the facts. Choose the correct answer for each question you include.
+          Check the sources before approving the suggested answer keys.
         </Text>
       ) : null}
-      {blockedByFlags ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => beginReview(unresolvedFlaggedIndices[0])}
-          style={[
-            styles.closedCard,
-            { backgroundColor: colors.wash, borderColor: colors.ink, marginTop: 8 },
-          ]}
-        >
-          <Icon name="alert" size={15} color={colors.ink} />
-          <Text style={[styles.closedText, { color: colors.ink, flex: 1 }]}>
-            {selectedOps.length - unresolvedFlaggedIndices.length} of {selectedOps.length} checked · Review Q{unresolvedFlaggedIndices[0] + 1}
-          </Text>
-        </Pressable>
-      ) : null}
-
-      {/* Target exam picker */}
+      <View style={{ backgroundColor: colors.wash, padding: 14, borderRadius: 16, marginTop: 12, gap: 8 }}>
+        <Text style={[styles.closedText, { color: colors.ink }]}>
+          {blockedByFlags ? `${unresolvedFlaggedIndices.length} need corrections` :
+            advisory.length ? `${advisory.length} suggested keys to double-check` :
+            selectedOps.length ? 'Ready to add' : 'Choose questions below'}
+        </Text>
+        <Text style={[styles.cardSub, { color: colors.muted }]}>
+          {blockedByFlags ? `Q${unresolvedFlaggedIndices[0]+1} · ${questionIssue(ops[unresolvedFlaggedIndices[0]])}` :
+            advisory.length ? 'Approve the selected questions together to accept their proposed answers, or inspect a flagged item first.' :
+            'Selection covers every page. You can still edit or exclude individual questions.'}
+        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <SecondaryButton compact disabled={busy} title={selectedOps.length === ops.length ? 'Clear all' : 'Select all'}
+            onPress={() => setSelected(ops.map(() => selectedOps.length !== ops.length))} />
+          {blockedByFlags && selectedOps.length > unresolvedFlaggedIndices.length ?
+            <SecondaryButton compact disabled={busy} title="Skip incomplete"
+              onPress={() => setSelected(prev => prev.map((v,i) => v && !unresolvedFlaggedIndices.includes(i)))} /> : null}
+          {advisory.length > 0 && <SecondaryButton compact disabled={busy} title="Check flagged"
+            onPress={() => beginReview(advisory[0])} />}
+        </View>
+      </View>
       <Pressable
         disabled={busy}
         accessibilityRole="button"
@@ -1336,7 +1337,7 @@ export const QuestionPatchCard: React.FC<{
               : blockedByFlags
               ? 'Review Q' + (unresolvedFlaggedIndices[0] + 1)
               : !selectedExam && !creating ? 'Choose paper'
-              : `Add ${selectedOps.length} question${selectedOps.length === 1 ? '' : 's'}`
+              : `Approve & add ${selectedOps.length}`
           }
           icon={blockedByFlags ? 'alert' : 'plus'}
           variant="compact"

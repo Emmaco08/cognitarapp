@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub prerelease tag (leave default for mobile-v1.5.0-preview)"
+        description: "GitHub prerelease tag (leave default for mobile-v1.6.0-preview)"
         required: false
-        default: "mobile-v1.5.0-preview"
+        default: "mobile-v1.6.0-preview"
         type: string
 
 permissions:
@@ -94,6 +94,17 @@ jobs:
             mirror(p.repositories)
           }
           GRADLE
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+            defaultConfig {
+              ndk {
+                abiFilters.clear()
+                abiFilters.addAll(['arm64-v8a','armeabi-v7a'])
+              }
+            }
+          }
+          GRADLE
           chmod +x android/gradlew
           ./android/gradlew -p android assembleRelease bundleRelease \
             -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
@@ -106,23 +117,23 @@ jobs:
         working-directory: mobile
         run: |
           mkdir -p release-dist
-          cp android/app/build/outputs/apk/release/app-release.apk release-dist/CogniTara-Mobile-v1.5.0-android.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab release-dist/CogniTara-Mobile-v1.5.0.aab
+          cp android/app/build/outputs/apk/release/app-release.apk release-dist/CogniTara-Mobile-v1.6.0-android.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab release-dist/CogniTara-Mobile-v1.6.0.aab
 
           # Verify manifest package ID and clean permissions
           AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 | sort -V | tail -n 1)
           if [ -n "$AAPT2" ]; then
-            "$AAPT2" dump badging release-dist/CogniTara-Mobile-v1.5.0-android.apk | grep -E "^(package:|minSdkVersion|targetSdkVersion|uses-permission:|application-label:)"
+            "$AAPT2" dump badging release-dist/CogniTara-Mobile-v1.6.0-android.apk | grep -E "^(package:|minSdkVersion|targetSdkVersion|uses-permission:|application-label:)"
           fi
 
-          (cd release-dist && sha256sum CogniTara-Mobile-v1.5.0-android.apk CogniTara-Mobile-v1.5.0.aab > SHA256SUMS.txt)
+          (cd release-dist && sha256sum CogniTara-Mobile-v1.6.0-android.apk CogniTara-Mobile-v1.6.0.aab > SHA256SUMS.txt)
           ls -lh release-dist/
           cat release-dist/SHA256SUMS.txt
 
       - name: Upload GitHub Actions build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CogniTara-Mobile-Android-Release-v1.5.0
+          name: CogniTara-Mobile-Android-Release-v1.6.0
           path: mobile/release-dist/*
           if-no-files-found: error
           retention-days: 30
@@ -130,46 +141,47 @@ jobs:
       - name: Publish Direct-Download Android Prerelease (preserves Desktop Latest tag)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.inputs.release_tag || 'mobile-v1.5.0-preview' }}
+          TAG: ${{ github.event.inputs.release_tag || 'mobile-v1.6.0-preview' }}
         run: |
-          APK="mobile/release-dist/CogniTara-Mobile-v1.5.0-android.apk"
-          AAB="mobile/release-dist/CogniTara-Mobile-v1.5.0.aab"
+          APK="mobile/release-dist/CogniTara-Mobile-v1.6.0-android.apk"
+          AAB="mobile/release-dist/CogniTara-Mobile-v1.6.0.aab"
           SUMS="mobile/release-dist/SHA256SUMS.txt"
           APK_MB=$(du -m "$APK" | cut -f1)
           AAB_MB=$(du -m "$AAB" | cut -f1)
           SHORT_SHA="${GITHUB_SHA:0:7}"
 
           NOTES=$(cat <<EOF
-          ## CogniTara Mobile v1.5.0 — Copilot Flight Release (Android)
+          ## CogniTara Mobile v1.6.0 — Classroom Release (Android)
 
           Copilot for teachers and school administrators. Android debug signing for testing only.
 
           ### Direct Downloads
-          - **Android Phone APK (\`${APK_MB} MB\`):** \`CogniTara-Mobile-v1.5.0-android.apk\` (installable on Android 7.0+ / API 24-35, \`arm64-v8a\` + \`armeabi-v7a\`)
-          - **Preview App Bundle (\`${AAB_MB} MB\`):** \`CogniTara-Mobile-v1.5.0.aab\`
+          - **Android Phone APK (\`${APK_MB} MB\`):** \`CogniTara-Mobile-v1.6.0-android.apk\` (installable on Android 7.0+ / API 24-35, \`arm64-v8a\` + \`armeabi-v7a\`)
+          - **Preview App Bundle (\`${AAB_MB} MB\`):** \`CogniTara-Mobile-v1.6.0.aab\`
           - **Checksums:** \`SHA256SUMS.txt\`
 
-          ### What's New in v1.5.0
-          - Swipe wide tables, select text directly, and control narration while scrolling.
-          - Verified upload sessions, math rendering, chat loading skeletons and personalized AI starters.
+          ### In this release
+          - Offline drafting and exam recovery, smoother startup and guided role tours.
+          - Copilot draft review with one approval for selected questions across all pages.
+          - Incomplete questions stay editable and can be excluded before saving.
 
-          ### Installation Notes
-          1. Tap \`CogniTara-Mobile-v1.5.0-android.apk\` below to download directly on your Android phone, then allow installing unknown apps when prompted.
-          2. Package ID: \`net.cognitara.mobile\` · Version: \`1.5.0\` (\`versionCode 5\`) · \`VIBRATE\`, \`RECORD_AUDIO\`, and \`SYSTEM_ALERT_WINDOW\` remain blocked.
+          ### Install
+          1. Tap \`CogniTara-Mobile-v1.6.0-android.apk\` below to download directly on your Android phone, then allow installing unknown apps when prompted.
+          2. Package ID: \`net.cognitara.mobile\` · Version: \`1.6.0\` (\`versionCode 6\`) · \`VIBRATE\`, \`RECORD_AUDIO\`, and \`SYSTEM_ALERT_WINDOW\` remain blocked.
           EOF
           )
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$AAB" "$SUMS" --clobber
             gh release edit "$TAG" \
-              --title "CogniTara Mobile v1.5.0 (Copilot Flight Android)" \
+              --title "CogniTara Mobile v1.6.0 (Classroom Android)" \
               --notes "$NOTES" \
               --prerelease \
               --latest=false
           else
             gh release create "$TAG" "$APK" "$AAB" "$SUMS" \
               --target "$GITHUB_SHA" \
-              --title "CogniTara Mobile v1.5.0 (Copilot Flight Android)" \
+              --title "CogniTara Mobile v1.6.0 (Classroom Android)" \
               --notes "$NOTES" \
               --prerelease \
               --latest=false

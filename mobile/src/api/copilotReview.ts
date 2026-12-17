@@ -51,3 +51,17 @@ export function patchKey(thread: string | null | undefined, message: string, und
   const key = prefix + (thread ? thread + ':' : '') + message;
   return key.length <= 120 ? key : prefix + message.slice(-100);
 }
+
+/** Preserve source indices across pages. An advisory flag can be accepted by
+ * staff in bulk, but cannot make an incomplete question insertable. */
+export function reviewSelection(ops: CopilotQuestionPatchOp[], selected: boolean[]) {
+  const invalid: number[] = [];
+  const flagged: number[] = [];
+  const questions = ops.filter((q, i) => {
+    if (!selected[i]) return false;
+    if (questionIssue(q)) invalid.push(i);
+    else if (needsReview(q)) flagged.push(i);
+    return true;
+  });
+  return { questions, invalid, flagged };
+}
