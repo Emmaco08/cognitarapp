@@ -31,6 +31,7 @@ import {
   setNextNavIntent,
   useMotionNavStore,
 } from '../../motion/navigationIntent';
+import { remainingLaunchTrack } from '../../motion/coldLaunch';
 import { useSafeIsFocused } from '../../motion/useSafeIsFocused';
 import {
   EASE_CSS,
@@ -183,11 +184,17 @@ export const DashHead: React.FC<{
       );
     } else if (intent === 'boot') {
       lastAvatarNonceRef.current = intentNonce;
+      const track = remainingLaunchTrack(V11_DURATIONS.bootAvatarDelay, V11_DURATIONS.bootAvatar);
+      if (useMotionNavStore.getState().bootComplete || !track.duration) {
+        avatarMode.value = 0;
+        avatarProg.value = 1;
+        return;
+      }
       avatarMode.value = 2;
       avatarProg.value = 0;
       avatarProg.value = withDelay(
-        V11_DURATIONS.bootAvatarDelay,
-        withTiming(1, { duration: V11_DURATIONS.bootAvatar, easing: EASE_JS })
+        track.delay,
+        withTiming(1, { duration: track.duration, easing: EASE_JS })
       );
     } else {
       avatarMode.value = 0;
@@ -390,6 +397,8 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     // A single UI-thread clock keeps the body and its opacity in lockstep;
     // the header and bottom dock never inherit the page displacement.
     const bootHome = transitionKind === 'home' && intent === 'boot';
+    const track = bootHome ? remainingLaunchTrack(V11_DURATIONS.bootBodyDelay, V11_DURATIONS.bootBody) : null;
+    if (track && (useMotionNavStore.getState().bootComplete || !track.duration)) return;
     entryStart.value = bootHome
       ? { x: 0, y: 42, opacity: 0 }
       : intent === 'tab'
@@ -397,10 +406,10 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
       : { x: intent === 'back' ? -32 : 32, y: 0, opacity: 0.12 };
     progress.value = 0;
     const animation = withTiming(1, {
-      duration: bootHome ? V11_DURATIONS.bootBody : V11_DURATIONS.page,
+      duration: track?.duration ?? V11_DURATIONS.page,
       easing: EASE_JS,
     });
-    progress.value = bootHome ? withDelay(V11_DURATIONS.bootBodyDelay, animation) : animation;
+    progress.value = track?.delay ? withDelay(track.delay, animation) : animation;
   }, [
     isFocused, routeKey, tabEntryNonce, transitionKind, hasBottomNav, inDock,
     reduceMotion, tourActive, isQa, width, scroll, getScrollOffset, activeScrollRef,

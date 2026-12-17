@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -16,14 +16,19 @@ import { ToastNotice } from '../src/components/ui/ToastNotice';
 import { OfflineGate } from '../src/components/system/OfflineGate';
 import { NotificationSheet } from '../src/components/system/NotificationSheet';
 import { AppTourOverlay } from '../src/components/tour/AppTourOverlay';
+import { AdminNavTour } from '../src/components/tour/AdminNavTour';
+import { chooseColdLaunch, type ColdLaunchMode } from '../src/motion/coldLaunch';
 import { LaunchOverlay } from '../src/components/art/LaunchOverlay';
 import { ArtworkBridgeOverlay } from '../src/components/art/ArtworkBridgeOverlay';
 import { useMotionNavStore } from '../src/motion/navigationIntent';
 
+// The custom animation owns the visual transition; do not cover its first
+// frames with Expo Android's default 400ms native fade.
+SplashScreen.setOptions({ duration: 0, fade: false });
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function AppShell() {
-  const { isDark, colors, themeHydrated } = useTheme();
+  const { isDark, colors, themeHydrated, isAppActive } = useTheme();
   const hydrate = useAuthStore((s) => s.hydrate);
   const hydrated = useAuthStore((s) => s.hydrated);
   const user = useAuthStore((s) => s.user);
@@ -33,14 +38,17 @@ function AppShell() {
   const markBootComplete = useMotionNavStore((s) => s.markBootComplete);
   const [fontsLoaded, setFontsLoaded] = useState(false);
   const [bootPrepared, setBootPrepared] = useState(false);
-  const [launchMode, setLaunchMode] = useState<'none' | 'gate' | 'home'>('none');
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [rootLaidOut, setRootLaidOut] = useState(false);
+  const [splashReleased, setSplashReleased] = useState(false);
+  const [launchMode, setLaunchMode] = useState<ColdLaunchMode>('none');
   const bootLaunchedRef = useRef(false);
-  const splashHiddenRef = useRef(false);
+  const hideRequest = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     let active = true;
     async function init() {
-      const fontTask = Font.loadAsync({
+      void Font.loadAsync({
         'PlusJakartaSans-Regular': require('../assets/fonts/PlusJakartaSans-Regular.ttf'),
         'PlusJakartaSans-Medium': require('../assets/fonts/PlusJakartaSans-Medium.ttf'),
         'PlusJakartaSans-SemiBold': require('../assets/fonts/PlusJakartaSans-SemiBold.ttf'),
@@ -58,54 +66,44 @@ function AppShell() {
           if (active) setFontsLoaded(true);
         });
 
-      await Promise.all([fontTask, hydrate()]);
-      if (!active) return;
-
-      if (!bootLaunchedRef.current) {
-        bootLaunchedRef.current = true;
-        // Intro screen runs its own seamless #ct-mark -> Globe particle opening;
-        // returning visits (school/login/home) play the #ct-mark replay fly-in overlay.
-        const authState = useAuthStore.getState();
-        if (authState.user) {
-          setNavIntent('boot');
-          setLaunchMode('home');
-        } else if (authState.school?.school_code || authState.hasSeenIntro) {
-          setNavIntent('boot');
-          setLaunchMode('gate');
-        } else {
-          setNavIntent('still');
-          markBootComplete();
-          setLaunchMode('none');
-        }
-      }
-      setBootPrepared(true);
+      // Font I/O, local session hydration, and the native splash hand-off can overlap.
+      // hydrate() still verifies the live session before protected screens are mounted.
+      await hydrate();
+      if (active) setSessionChecked(true);
     }
-    init();
-    return () => {
-      active = false;
-    };
-  }, [hydrate, setNavIntent, markBootComplete]);
-
-  const appReady = fontsLoaded && hydrated && themeHydrated && bootPrepared;
+    void init();
+    return () => { active = false; };
+  }, [hydrate]);
 
   useEffect(() => {
-    if (!appReady || splashHiddenRef.current) return;
-    splashHiddenRef.current = true;
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        SplashScreen.hideAsync().catch(() => {});
-      });
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      if (raf2) cancelAnimationFrame(raf2);
-    };
-  }, [appReady]);
+    if (!hydrated || bootLaunchedRef.current) return;
+    const mode = chooseColdLaunch(useAuthStore.getState(), sessionChecked);
+    if (mode === null) return;
+    bootLaunchedRef.current = true;
+    setNavIntent(mode === 'none' ? 'still' : 'boot');
+    if (mode === 'none') markBootComplete();
+    setLaunchMode(mode);
+    setBootPrepared(true);
+  }, [hydrated, sessionChecked, setNavIntent, markBootComplete]);
 
+  // Hide the native splash only after a real branded React view has laid out.
+  // Begin the animation after dismissal, never beneath an opaque native splash.
+  useEffect(() => {
+    if (!rootLaidOut || !themeHydrated || !isAppActive || splashReleased) return;
+    let live = true;
+    const frame = requestAnimationFrame(() => {
+      hideRequest.current ??= SplashScreen.hideAsync().catch(() => {});
+      void hideRequest.current.then(() => { if (live) setSplashReleased(true); });
+    });
+    return () => { live = false; cancelAnimationFrame(frame); };
+  }, [rootLaidOut, themeHydrated, isAppActive, splashReleased]);
+
+  const routesReady = fontsLoaded && sessionChecked && bootPrepared && splashReleased;
+  const launchAvailable = bootPrepared && themeHydrated && splashReleased;
   const resetCopilotSession = useCopilotStore((s) => s.resetAccountSession);
 
   useEffect(() => {
+    if (!sessionChecked) return;
     if (user) {
       hydrateTour(user.school_code, user.role, user.username).catch(() => {});
       if (user.role !== 'student') {
@@ -117,41 +115,42 @@ function AppShell() {
     } else {
       resetCopilotSession();
     }
-  }, [user?.school_code, user?.role, user?.username, hydrateTour, hydrateCopilot, resetCopilotSession]);
-
-  if (!appReady) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: themeHydrated ? colors.paper : '#121212',
-        }}
-      />
-    );
-  }
+  }, [sessionChecked, user?.school_code, user?.role, user?.username, hydrateTour, hydrateCopilot, resetCopilotSession]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.paper }}>
+    <View onLayout={() => setRootLaidOut(true)} style={{ flex: 1, backgroundColor: colors.paper }}>
+      {!routesReady && (
+        <View accessibilityLabel="Opening CogniTara" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#121212' }]}>
+          <Image accessible={false} source={require('../assets/adaptive-icon.png')} style={{ width: 160, height: 160 }} resizeMode="contain" />
+          {splashReleased && launchMode === 'none' && <View style={{ alignItems: 'center' }}>
+            <ActivityIndicator color="#ffffff" size="small" />
+            <Text style={{ color: '#ffffff', marginTop: 8 }}>Opening workspace…</Text>
+          </View>}
+        </View>
+      )}
       <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={colors.paper} />
-      <Stack
+      {routesReady && <Stack
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.paper },
           animation: 'none',
         }}
-      />
-      <ArtworkBridgeOverlay />
-      <LaunchOverlay
+      />}
+      {routesReady && <ArtworkBridgeOverlay />}
+      {launchAvailable && <LaunchOverlay
         mode={launchMode}
         onComplete={() => {
           setLaunchMode('none');
           markBootComplete();
         }}
-      />
+      />}
+      {routesReady && <>
       <NotificationSheet />
       <AppTourOverlay />
+      {user?.role === 'admin' && <AdminNavTour ready={launchMode === 'none'} school={user.school_code} username={user.username} />}
       <OfflineGate />
       <ToastNotice />
+      </>}
     </View>
   );
 }

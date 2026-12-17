@@ -23,7 +23,7 @@ import {
   ToggleRow,
   TourTarget,
 } from '../../../src/components/ui';
-import { TourReplayCard } from '../../../src/components/tour/AppTourOverlay';
+import { AdminNavTourReplay } from '../../../src/components/tour/AdminNavTour';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { StaggerItem } from '../../../src/motion/v11Motion';
 
@@ -103,7 +103,7 @@ export default function AdminProfileScreen() {
         </Pressable>
       </StaggerItem>
 
-      <TourReplayCard role="admin" originRoute="/(admin)/(tabs)/profile" />
+      <AdminNavTourReplay />
 
       <Subtitle title="School management" style={styles.sectionHead} />
       <StaggerItem family="admin" index={1}>

@@ -109,6 +109,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const sub = AppState.addEventListener('change', (nextState) => {
       setAppState(nextState);
     });
+    // Cold launch can become active between render and subscription.
+    if (AppState.currentState) setAppState(AppState.currentState);
     return () => sub.remove();
   }, []);
 

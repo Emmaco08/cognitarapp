@@ -30,7 +30,6 @@ import {
   TourTarget,
 } from '../../../src/components/ui';
 import { AdminOrbitCanvas } from '../../../src/components/art/AdminOrbitCanvas';
-import { TourInviteCard } from '../../../src/components/tour/AppTourOverlay';
 import { setNextNavIntent } from '../../../src/motion/navigationIntent';
 import { HeroTiltView, StaggerItem } from '../../../src/motion/v11Motion';
 
@@ -179,7 +178,6 @@ export default function AdminHomeScreen() {
           retry={() => Promise.all(unavailable.map((q) => q.refetch()))}
         />
       ) : null}
-      <TourInviteCard role="admin" originRoute="/(admin)/(tabs)/home" />
 
       {/* Constant 4-tile navigation grid renders immediately without waiting for network */}
       <View style={styles.actionGrid}>

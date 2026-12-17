@@ -27,7 +27,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   newArchEnabled: false,
   icon: "./assets/icon.png",
   splash: {
-    image: "./assets/splash-transparent.png",
+    image: isPreview ? "./assets/adaptive-icon.png" : "./assets/splash-transparent.png",
     resizeMode: "contain",
     backgroundColor: "#121212",
   },
@@ -74,12 +74,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-splash-screen",
       {
         backgroundColor: "#121212",
-        image: "./assets/splash-transparent.png",
-        imageWidth: 1,
+        image: isPreview ? "./assets/adaptive-icon.png" : "./assets/splash-transparent.png",
+        imageWidth: isPreview ? 160 : 1,
         dark: {
           backgroundColor: "#121212",
-          image: "./assets/splash-transparent.png",
-          imageWidth: 1,
+          image: isPreview ? "./assets/adaptive-icon.png" : "./assets/splash-transparent.png",
+          imageWidth: isPreview ? 160 : 1,
         },
       },
     ],

@@ -23,7 +23,7 @@ export default function AdminTabsLayout() {
         freezeOnBlur: false,
         ...transition,
       }}
-      tabBar={(props) => <CustomBottomNav {...props} items={ADMIN_TABS} />}
+      tabBar={(props) => <CustomBottomNav {...props} items={ADMIN_TABS} adminTourDock />}
     >
       <Tabs.Screen name="home" options={{ title: 'Home' }} />
       <Tabs.Screen name="papers" options={{ title: 'Papers' }} />

@@ -379,7 +379,7 @@ export function ParticleUniverse({
   const frameAccumMs = useSharedValue(0);
 
   // Smooth locked 60 FPS VSync clock (caps 120Hz phones cleanly at 60 FPS without choppy 30 FPS drops)
-  useFrameCallback((frameInfo) => {
+  const runtimeFrame = useFrameCallback((frameInfo) => {
     'worklet';
     const rawDt = frameInfo.timeSincePreviousFrame ?? 16.67;
     const dt = rawDt > 50 ? 16.67 : rawDt;
@@ -390,7 +390,11 @@ export function ParticleUniverse({
     } else {
       frameAccumMs.value = nextAccum;
     }
-  }, shouldAnimate);
+  }, false);
+  useEffect(() => {
+    runtimeFrame.setActive(shouldAnimate);
+    return () => runtimeFrame.setActive(false);
+  }, [runtimeFrame, shouldAnimate]);
 
   const picture = useDerivedValue<SkPicture>(() => {
     'worklet';

@@ -40,11 +40,11 @@ export function AdminOrbitCanvas({
       if (!isStatic) {
         rafId = requestAnimationFrame(frameNow);
       }
-      if (pausedRef.current) return;
-      if (!isStatic && t - last < 32) return;
+      if (pausedRef.current && last !== 0) return;
+      if (!isStatic && last !== 0 && t - last < 32) return;
       last = t;
 
-      const s = isStatic ? 0.9 : (t - start) * 0.001;
+      const s = 0.9 + (isStatic ? 0 : (t - start) * 0.001);
       ctx.clearRect(0, 0, 410, 410);
       const scale = isStatic ? 1 : 1 - Math.pow(1 - cap01(s / 0.78), 3);
 
@@ -78,7 +78,7 @@ export function AdminOrbitCanvas({
   }, [reduceMotion, isQa]);
 
   return (
-    <View pointerEvents="none" style={[{ width: size, height: size }, style]}>
+    <View testID="admin-hero-orbit" accessible={false} pointerEvents="none" style={[{ width: size, height: size }, style]}>
       <canvas
         ref={canvasRef}
         aria-hidden="true"

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -10,12 +10,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
-import { setNextNavIntent } from '../../motion/navigationIntent';
+import { setNextNavIntent, useMotionNavStore } from '../../motion/navigationIntent';
 import { DOCK_DURATION } from '../../motion/dockTransition';
 import { EASE_CSS, useV11PressScale } from '../../motion/v11Motion';
 import { useCopilotStore } from '../../stores/copilotStore';
 import { CopilotNavEmblem } from './CopilotEmblem';
 import { Icon } from './Icon';
+import { adminTourAnchor, adminTourIndex, type AdminTourTab } from '../tour/adminTourGeometry';
 
 export interface NavTabItem {
   name: string;
@@ -31,9 +32,31 @@ const NavTabButton: React.FC<{
   onLongPress: () => void;
   copilotBusy?: boolean;
   compactEmblem?: boolean;
+  adminTourDock?: boolean;
+  viewportWidth: number;
+  viewportHeight: number;
   onPress: () => void;
-}> = ({ item, focused, selected, onLongPress, copilotBusy = false, compactEmblem = false, onPress }) => {
+}> = ({ item, focused, selected, onLongPress, copilotBusy = false, compactEmblem = false, adminTourDock = false, viewportWidth, viewportHeight, onPress }) => {
   const { colors, reduceMotion } = useTheme();
+  const pressable = useRef<View>(null);
+  const raised = useRef<View>(null);
+  const measure = useRef(0);
+  const reportTourAnchor = useCallback(() => {
+    if (!adminTourDock || adminTourIndex(item.name) < 0) return;
+    cancelAnimationFrame(measure.current);
+    measure.current = requestAnimationFrame(() => {
+      const target = item.isCopilot ? raised.current : pressable.current;
+      target?.measureInWindow((x, y, width, height) => {
+        if (width <= 0 || height <= 0) return;
+        useMotionNavStore.getState().registerAnchor(adminTourAnchor(item.name as AdminTourTab), { x, y, width, height });
+      });
+    });
+  }, [adminTourDock, item.name, item.isCopilot]);
+  useEffect(() => {
+    reportTourAnchor();
+    return () => cancelAnimationFrame(measure.current);
+  }, [reportTourAnchor, viewportWidth, viewportHeight]);
+
   const { animStyle: pressStyle, onPressIn, onPressOut } = useV11PressScale(false);
 
   // Retarget from the current scale on interrupted taps, never fade out the
@@ -59,6 +82,9 @@ const NavTabButton: React.FC<{
   return (
     <Animated.View style={[styles.tabWrap, pressStyle]}>
       <Pressable
+        ref={adminTourDock ? pressable : undefined}
+        onLayout={adminTourDock ? reportTourAnchor : undefined}
+        collapsable={!adminTourDock}
         onPress={onPress}
         onLongPress={onLongPress}
         onPressIn={onPressIn}
@@ -71,7 +97,9 @@ const NavTabButton: React.FC<{
         style={styles.tabItem}
       >
         {item.isCopilot ? (
-          <CopilotNavEmblem busy={copilotBusy} compact={compactEmblem} />
+          <CopilotNavEmblem busy={copilotBusy} compact={compactEmblem}
+            tourRef={adminTourDock ? raised : undefined}
+            onTourLayout={adminTourDock ? reportTourAnchor : undefined} />
         ) : (
           <Animated.View style={iconPopStyle}>
             <Icon
@@ -99,10 +127,11 @@ const NavTabButton: React.FC<{
   );
 };
 
-export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[] }> = ({
+export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]; adminTourDock?: boolean }> = ({
   state,
   navigation,
   items,
+  adminTourDock = false,
 }) => {
   const { colors, width, height, reduceMotion } = useTheme();
   const copilotBusy = useCopilotStore((s) => s.isBusy);
@@ -226,6 +255,9 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
             onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
             copilotBusy={item.isCopilot ? copilotBusy : false}
             compactEmblem={height <= 670}
+            viewportWidth={width}
+            viewportHeight={height}
+            adminTourDock={adminTourDock && !keyboardOpen}
             onPress={onPress}
           />
         );

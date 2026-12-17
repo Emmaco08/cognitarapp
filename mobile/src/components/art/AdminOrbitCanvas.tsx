@@ -82,7 +82,8 @@ export function AdminOrbitCanvas({
 
   const sizeSV = useSharedValue(size);
   const reduceSV = useSharedValue(reduceMotion);
-  const clockSec = useSharedValue(0);
+  // The resting first frame must be visible even before focus/boot allows ticks.
+  const clockSec = useSharedValue(0.9);
   const accMs = useSharedValue(0);
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function AdminOrbitCanvas({
 
   const shouldAnimate = !reduceMotion && !paused && isAppActive && isFocused && bootComplete;
 
-  useFrameCallback((fi) => {
+  const orbitFrame = useFrameCallback((fi) => {
     'worklet';
     const dt = fi.timeSincePreviousFrame ?? 16.67;
     const clamped = dt > 50 ? 16.67 : dt;
@@ -113,7 +114,12 @@ export function AdminOrbitCanvas({
       clockSec.value += accMs.value * 0.001;
       accMs.value = 0;
     }
-  }, shouldAnimate);
+  }, false);
+  useEffect(() => {
+    // Reanimated 3's autostart is mount-only; explicitly toggle on resume.
+    orbitFrame.setActive(shouldAnimate);
+    return () => orbitFrame.setActive(false);
+  }, [orbitFrame, shouldAnimate]);
 
   const picture = useDerivedValue<SkPicture>(() => {
     'worklet';
@@ -191,7 +197,7 @@ export function AdminOrbitCanvas({
   });
 
   return (
-    <View pointerEvents="none" style={[{ width: size, height: size }, style]}>
+    <View testID="admin-hero-orbit" accessible={false} pointerEvents="none" style={[{ width: size, height: size }, style]}>
       <Canvas style={{ width: size, height: size }}>
         <Picture picture={picture} />
       </Canvas>

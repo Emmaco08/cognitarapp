@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
 import { useMotionNavStore } from '../../motion/navigationIntent';
+import { markLaunchPresentation } from '../../motion/coldLaunch';
 import { EASE_BROWSER, V11_DURATIONS } from '../../motion/v11Motion';
 import { ParticleUniverse } from './ParticleUniverse';
 
@@ -53,6 +54,7 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
       finish();
       return;
     }
+    markLaunchPresentation();
     setVisible(true);
     opacity.value = 1;
     opacity.value = withDelay(
@@ -84,6 +86,7 @@ export function LaunchOverlay({ mode, onComplete }: LaunchOverlayProps) {
 
   return (
     <Animated.View
+      testID="boot-particle-overlay"
       pointerEvents="box-only"
       accessible={false}
       importantForAccessibility="no-hide-descendants"

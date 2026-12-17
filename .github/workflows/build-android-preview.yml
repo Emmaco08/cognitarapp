@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dot/mobile-ultra-review-20261217
+      - dot/android-admin-tour-startup-preview-20261217
     paths:
       - '.github/workflows/build-android-preview.yml'
 
@@ -149,7 +150,7 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not configured}}"
           tools="$sdk/build-tools/35.0.0"
           apk="CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk"
-          "$tools/apksigner" verify "preview-dist/$apk"
+          "$tools/apksigner" verify --print-certs "preview-dist/$apk"
           badging="$("$tools/aapt2" dump badging "preview-dist/$apk")"
           grep -q "^package: name='net.cognitara.mobile.preview' " <<<"$badging"
           grep -q "^application-label:'CogniTara Preview'" <<<"$badging"
@@ -247,7 +248,7 @@ jobs:
   publish-preview:
     name: Attach APK to its own Android prerelease
     needs: [build-preview, verify-native-preview]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dot/mobile-ultra-review-20261217'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dot/mobile-ultra-review-20261217' || github.ref == 'refs/heads/dot/android-admin-tour-startup-preview-20261217')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:

@@ -4,7 +4,7 @@ import Svg, { Path } from 'react-native-svg';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeContext';
 
-export function CopilotNavEmblem({busy=false,compact=false}:{busy?:boolean;compact?:boolean}) {
+export function CopilotNavEmblem({busy=false,compact=false,tourRef,onTourLayout}:{busy?:boolean;compact?:boolean;tourRef?:React.Ref<View>;onTourLayout?:()=>void}) {
   const {colors,reduceMotion,isAppActive}=useTheme();
   const flight=useSharedValue(0);
   useEffect(()=>{
@@ -18,7 +18,7 @@ export function CopilotNavEmblem({busy=false,compact=false}:{busy?:boolean;compa
   const flap=useAnimatedStyle(()=>({transform:[{scaleY:1-.54*flight.value},{translateY:4*flight.value}]}));
   const d=compact?38:44;
   const size=d-11;
-  return <View accessible={false} importantForAccessibility="no-hide-descendants"
+  return <View ref={tourRef} onLayout={onTourLayout} collapsable={!tourRef} accessible={false} importantForAccessibility="no-hide-descendants"
     style={{marginTop:-21,marginBottom:-3,padding:5,borderRadius:30,backgroundColor:colors.paper}}>
     <View style={{backgroundColor:colors.ink,borderRadius:17,width:d,height:d,alignItems:'center',justifyContent:'center'}}>
       <Animated.View style={lift}>
