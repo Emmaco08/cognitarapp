@@ -1,4 +1,5 @@
 import os
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -138,15 +139,41 @@ class PreviewTest(unittest.TestCase):
 
     @patch.object(smoke, 'foreground_preview', return_value=True)
     @patch.object(smoke, 'screenshot_png', return_value=b'fresh mock PNG')
-    @patch.object(smoke.subprocess, 'check_output', return_value=b'Your School ID\nGotit\nRecover School ID by email\n')
+    @patch.object(smoke, 'ocr_modal_frame', return_value='Your School ID\nGotit\nRecover School ID by email\n')
     def test_modal_observation_saves_the_exact_recognized_screenshot(self, ocr, png, focus):
         with tempfile.TemporaryDirectory() as tmp:
             shot = Path(tmp, 'sheet.png')
             smoke.verify_modal(shot, opened=True)
             self.assertEqual(shot.read_bytes(), png.return_value)
             self.assertIn('Recover School ID', shot.with_suffix('.ocr.txt').read_text())
-            self.assertEqual(ocr.call_args.kwargs['input'], png.return_value)
+            self.assertEqual(ocr.call_args.args[:2], (png.return_value, True))
             self.assertEqual(focus.call_count, 2)
+
+    @patch.object(smoke.time, 'sleep')
+    @patch.object(smoke, 'foreground_preview', return_value=True)
+    @patch.object(smoke, 'screenshot_png', side_effect=[b'old timed-out capture', b'new verified capture'])
+    @patch.object(smoke, 'ocr_modal_frame', side_effect=[
+        subprocess.TimeoutExpired('tesseract', 8),
+        'Find your school.\nSchool ID\nContinue\nHelp\n'])
+    def test_ocr_timeout_retries_a_fresh_capture_with_no_weakened_markers(self, ocr, png, focus, sleep):
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = Path(tmp, 'sheet.png')
+            smoke.verify_modal(shot, opened=False)
+            self.assertEqual(shot.read_bytes(), b'new verified capture')
+            self.assertEqual(focus.call_count, 4)
+
+    @patch.object(smoke.time, 'sleep')
+    @patch.object(smoke, 'foreground_preview', return_value=True)
+    @patch.object(smoke, 'screenshot_png', return_value=b'diagnostic capture')
+    @patch.object(smoke, 'ocr_modal_frame', side_effect=subprocess.TimeoutExpired('tesseract', 8))
+    def test_repeated_timeouts_fail_and_preserve_attempt_without_passing(self, ocr, png, focus, sleep):
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = Path(tmp, 'sheet.png')
+            with self.assertRaisesRegex(RuntimeError, 'OCR timed out'):
+                smoke.verify_modal(shot, opened=False)
+            self.assertFalse(shot.exists())
+            self.assertEqual(shot.with_suffix('.last-attempt.png').read_bytes(), b'diagnostic capture')
+            self.assertEqual(shot.with_suffix('.ocr-attempts.txt').read_text().count('OCR timed out'), 3)
 
     def test_release_equivalence_rejects_changed_js_and_incomplete_or_mixed_abis(self):
         with tempfile.TemporaryDirectory() as tmp:

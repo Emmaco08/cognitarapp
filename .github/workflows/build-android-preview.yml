@@ -228,9 +228,10 @@ jobs:
       - name: Check real app launch, navigation, scrolling, and restart on native x86_64
         shell: bash
         run: |
-          if ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -xq eng; then
+          if ! command -v tesseract >/dev/null || ! tesseract --list-langs 2>/dev/null | grep -xq eng \
+            || ! python3 -c 'from PIL import Image' >/dev/null 2>&1; then
             sudo apt-get update -qq -o Acquire::Retries=2
-            sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+            sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng python3-pil
           fi
           tesseract --list-langs | grep -x eng
           bash mobile/scripts/android-preview/verify.sh smoke-dist/CogniTara-QA-x86_64.apk

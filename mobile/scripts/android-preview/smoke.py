@@ -2,6 +2,7 @@
 import argparse
 import csv
 import hashlib
+import io
 import json
 import math
 import os
@@ -96,25 +97,68 @@ def modal_capture_matches(text, opened):
     recover = 'recover school id by email' in words
     if opened:
         return title and recover and 'gotit' in words.replace(' ', '')
-    return 'help' in words.split() and not title and not recover
+    return ('find your school' in words and 'help' in words.split()
+            and not title and not recover)
 
 
-def verify_modal(output, opened, timeout=22):
+def ocr_modal_frame(png, opened, deadline):
+    # Hosted runner and emulator share CPU. Do not oversubscribe via OpenMP.
+    env = dict(os.environ, OMP_THREAD_LIMIT='1', OMP_NUM_THREADS='1', OMP_WAIT_POLICY='PASSIVE')
+    from PIL import Image
+
+    with Image.open(io.BytesIO(png)) as image:
+        w, h = image.size
+
+        def read_region(box, psm):
+            data = io.BytesIO()
+            image.crop(box).save(data, format='PNG')
+            remaining = deadline - time.monotonic()
+            if remaining < .2:
+                raise subprocess.TimeoutExpired('modal screenshot OCR budget', 0)
+            return subprocess.check_output(
+                ['tesseract', 'stdin', 'stdout', '-l', 'eng', '--psm', psm],
+                input=data.getvalue(), stderr=subprocess.DEVNULL, env=env,
+                timeout=min(16, remaining)).decode('utf-8')
+
+        # OCR the content area, ignoring the status bar and the leading part of
+        # the decorative school artwork. It contains either the live form title
+        # or the actual Help sheet title and its two actions.
+        body = read_region((0, round(h * .18), w, round(h * .98)), '11')
+        if opened:
+            return body
+        # Sparse whole-screen OCR can miss the legible short Help label. Check
+        # its distinct header strip at the same instant, from the same PNG.
+        header = read_region((0, round(h * .055), round(w * .30), round(h * .16)), '7')
+        return body + '\n' + header
+
+
+def verify_modal(output, opened, timeout=38):
     deadline = time.monotonic() + timeout
     last = ''
-    while time.monotonic() < deadline:
+    attempted_png = None
+    attempts = []
+    while time.monotonic() < deadline and len(attempts) < 3:
         if foreground_preview():
             png = screenshot_png()
             if foreground_preview():
-                last = subprocess.check_output(
-                    ['tesseract', 'stdin', 'stdout', '-l', 'eng', '--psm', '11'],
-                    input=png, stderr=subprocess.DEVNULL, timeout=8).decode('utf-8')
-                if modal_capture_matches(last, opened):
-                    output.write_bytes(png)
-                    output.with_suffix('.ocr.txt').write_text(last)
-                    return
+                attempted_png = png
+                try:
+                    last = ocr_modal_frame(png, opened, deadline)
+                except subprocess.TimeoutExpired as error:
+                    last = ''
+                    attempts.append(f'OCR timed out after {error.timeout:.2f}s')
+                    print(f'::warning::{attempts[-1]} while checking Help sheet (opened={opened}).', flush=True)
+                else:
+                    if modal_capture_matches(last, opened):
+                        output.write_bytes(png)
+                        output.with_suffix('.ocr.txt').write_text(last)
+                        return
+                    attempts.append('Fresh foreground capture did not contain all expected markers')
         time.sleep(.3)
-    raise RuntimeError(f'Did not verify visible school help sheet (opened={opened}): {last[:240]!r}')
+    if attempted_png is not None:
+        output.with_suffix('.last-attempt.png').write_bytes(attempted_png)
+    output.with_suffix('.ocr-attempts.txt').write_text('\n'.join([*attempts, last]) + '\n')
+    raise RuntimeError(f'Did not verify visible school help sheet (opened={opened}): {attempts!r} {last[:200]!r}')
 
 
 def frames(raw):

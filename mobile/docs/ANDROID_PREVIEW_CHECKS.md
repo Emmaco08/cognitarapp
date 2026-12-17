@@ -23,7 +23,9 @@ one binary are not represented as launching the other.
    accessibility hierarchy checks intro, school, and restart. Android's stock
    UiAutomator dump cannot idle on the animated help sheet, so opening and
    dismissal are also checked with local OCR of fresh emulator screenshots
-   bracketed by top-resumed activity and input-focus checks.
+   bracketed by top-resumed activity and input-focus checks. OCR is single-threaded
+   with bounded retries and checks the content and Help regions of the same
+   screenshot. A timed-out or mismatched capture is never counted as success.
 4. The `Android-smoke-<commit>` artifact includes the comparison of the bundled
    files, `x86_64-qa/metrics.json`, raw Android frame stats, and screenshots
    of the open sheet, its dismissal, and the school screen after process restart.
