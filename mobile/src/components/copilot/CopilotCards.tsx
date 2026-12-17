@@ -304,6 +304,9 @@ export const QuickFormCard: React.FC<{
   const [selectField, setSelectField] = useState<string | null>(null);
 
   if (card.state === 'cancelled') return <DismissedAction title={card.title}/>;
+  if (card.receipt && card.state !== 'undone' && card.state !== 'applied') {
+    return <ReceiptBannerView receipt={card.receipt} busy={busy} onReconcile={onReconcile} />;
+  }
   if (card.state === 'applied' || card.state === 'undone') {
     if (card.state === 'applied' && card.receipt) {
       return (
@@ -675,6 +678,9 @@ export const ProposedActionCard: React.FC<{
   const { colors } = useTheme();
   const isApplied = proposal.state === 'applied' || proposal.executed;
   if (proposal.state === 'cancelled') return <DismissedAction title={proposal.title}/>;
+  if (proposal.state === 'readonly') {
+    return <Text style={[styles.cardSub, { color: colors.ink }]}>{proposal.summary || proposal.title}</Text>;
+  }
   const isClosed = proposal.state === 'undone';
 
   if (isClosed) {
@@ -689,7 +695,7 @@ export const ProposedActionCard: React.FC<{
     );
   }
 
-  if (proposal.receipt && (isApplied || proposal.receipt.status !== 'succeeded')) {
+  if (proposal.receipt) {
     return (
       <ReceiptBannerView
         receipt={proposal.receipt}
@@ -735,7 +741,7 @@ export const ProposedActionCard: React.FC<{
 
       {!isApplied ? (
         <View style={styles.actionsRow}>
-          <SecondaryButton title="Discard" compact onPress={onDiscard} style={{ flex: 0.44 }} />
+          <SecondaryButton title="Discard" compact disabled={busy} onPress={onDiscard} style={{ flex: 0.44 }} />
           <PrimaryButton
             title={busy ? 'Applying...' : 'Approve & run'}
             icon="arrow-right"
@@ -779,10 +785,15 @@ export const PlanCardView: React.FC<{
   onExecute: () => void;
   onDiscard: () => void;
   onUndo?: () => void;
-}> = ({ plan, busy, isFocused, onExecute, onDiscard, onUndo }) => {
+  onReconcile?: (operationId: string) => void;
+}> = ({ plan, busy, isFocused, onExecute, onDiscard, onUndo, onReconcile }) => {
   const { colors } = useTheme();
   const isApplied = plan.state === 'applied';
   if (plan.state === 'cancelled') return <DismissedAction title={plan.title}/>;
+  if (plan.receipt && plan.state !== 'undone') {
+    return <ReceiptBannerView receipt={plan.receipt} busy={busy} onReconcile={onReconcile}
+      onUndo={plan.receipt.status === 'succeeded' && plan.undo_payload ? onUndo : undefined}/>;
+  }
   const isClosed = plan.state === 'undone';
 
   if (isClosed) {
@@ -850,13 +861,12 @@ export const PlanCardView: React.FC<{
               <Text style={[styles.planWorkLabel, { color: colors.ink }]}>Running plan steps...</Text>
             </RiseView>
           </View>
-          <ProgressBar percent={65} height={3} style={{ marginTop: 8 }} />
         </>
       ) : null}
 
       {!isApplied ? (
         <View style={styles.actionsRow}>
-          <SecondaryButton title="Discard" compact onPress={onDiscard} style={{ flex: 0.44 }} />
+          <SecondaryButton title="Discard" compact disabled={busy} onPress={onDiscard} style={{ flex: 0.44 }} />
           <PrimaryButton
             title={busy ? 'Running...' : 'Run plan'}
             icon="arrow-right"
@@ -1028,7 +1038,9 @@ export const QuestionPatchCard: React.FC<{
   const targetLabel =
     targetExamId === '__new__'
       ? `+ Create new: ${newExamName}`
-      : selectedExam?.name || 'Choose an inactive paper';
+      : selectedExam ? [selectedExam.name, selectedExam.class_name, '#' + selectedExam.id,
+          Number(selectedExam.id) === patch.target_exam_id ? patch.section_name : null].filter(Boolean).join(' · ')
+        : 'Choose an inactive paper';
 
   const handleApplyPress = async () => {
     if (busy || incompleteTarget || !selectedOps.length || blockedByFlags || selectedOps.length > 100) return;
@@ -1971,11 +1983,7 @@ const AnimatedFollowupItem: React.FC<{
   return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
 };
 
-/**
- * Exact V12.1 follow-ups (MOTION.md lines 25-27 & design.css lines 174-187):
- * - Mode A ("To explore this further:" + 1-2 equal-width cards in one row, bottom-left bent ReturnArrowIcon)
- * - Mode B (plain 14.5/22 closing question + right-aligned [↳ Yes] [↳ No] pill pair, both retiring together)
- */
+/** Full-sentence next requests and explicit yes/no choices. */
 export const FollowupControls: React.FC<{
   mode?: 'yes_no' | 'cards' | 'none';
   closingQuestion?: string;
@@ -2056,44 +2064,24 @@ export const FollowupControls: React.FC<{
 
   if (pills.length === 0 || (mode === 'none' && !postFollowups?.length) || disabled) return null;
 
-  // Mode A (cards): "To explore this further:" + 1-2 equal-width cards in one row
-  const cards = pills.slice(0, 2);
   return (
     <View style={styles.portalExploreWrap}>
-      <AnimatedFollowupItem delay={15}>
-        <Text style={[styles.portalExploreLabel, { color: colors.muted }]}>
-          To explore this further:
-        </Text>
-      </AnimatedFollowupItem>
-      <View style={styles.portalExploreGrid}>
-        {cards.map((item, idx) => (
-          <AnimatedFollowupItem
-            key={`${item.label}-${idx}`}
-            delay={75 + idx * 70}
-            style={{ flex: 1 }}
-          >
-            <Pressable
-              onPress={() => onPickPrompt(item.prompt)}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.portalExploreCard,
-                {
-                  backgroundColor: pressed ? colors.shade : colors.wash,
-                  borderColor: pressed ? colors.ink : colors.rule,
-                  transform: [{ scale: pressed ? 0.975 : 1 }],
-                },
-              ]}
-            >
-              <Text style={[styles.portalExploreCardText, { color: colors.ink }]}>
-                {item.label}
-              </Text>
-              <View style={styles.portalExploreArrow}>
-                <ReturnArrowIcon size={14} color={colors.muted} />
-              </View>
-            </Pressable>
-          </AnimatedFollowupItem>
-        ))}
-      </View>
+      <Text accessibilityRole="header" style={[styles.portalExploreLabel, {color:colors.muted}]}>Ask next</Text>
+      {pills.slice(0,2).map((item,idx) => (
+        <AnimatedFollowupItem key={item.prompt} delay={30 + 55 * idx}>
+          <Pressable
+            onPress={() => onPickPrompt(item.prompt)}
+            accessibilityRole="button"
+            accessibilityLabel={item.prompt}
+            accessibilityHint="Send this follow-up to Copilot"
+            style={({pressed}) => [styles.portalExploreCard, {
+              backgroundColor:pressed ? colors.shade : colors.wash,
+            }]}>
+            <ReturnArrowIcon size={16} color={colors.muted}/>
+            <Text style={[styles.portalExploreCardText,{color:colors.ink}]}>{item.prompt}</Text>
+          </Pressable>
+        </AnimatedFollowupItem>
+      ))}
     </View>
   );
 };
@@ -2463,38 +2451,13 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 12,
   },
-  portalExploreWrap: {
-    marginTop: 8,
-    gap: 8,
-  },
-  portalExploreLabel: {
-    fontFamily: fonts.medium,
-    fontSize: 12.5,
-    letterSpacing: -0.1,
-  },
-  portalExploreGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
+  portalExploreWrap: {gap:8, marginTop:2},
+  portalExploreLabel: {fontFamily:fonts.semibold, fontSize:13, letterSpacing:-.1},
   portalExploreCard: {
-    flex: 1,
-    minHeight: 84,
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-    justifyContent: 'space-between',
-    gap: 10,
+    minHeight:48, borderRadius:17, paddingHorizontal:14, paddingVertical:12,
+    alignItems:'center', flexDirection:'row', gap:12,
   },
-  portalExploreCardText: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    lineHeight: 18,
-    letterSpacing: -0.15,
-  },
-  portalExploreArrow: {
-    alignSelf: 'flex-start',
-  },
+  portalExploreCardText: {flex:1, fontFamily:fonts.medium, fontSize:14, lineHeight:21},
   portalYesNoWrap: {
     marginTop: 6,
     gap: 10,

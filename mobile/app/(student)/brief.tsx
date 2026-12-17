@@ -13,6 +13,7 @@ import { fonts } from '../../src/theme/tokens';
 import {
   CheckboxRow,
   GlassHeroCardSkeleton,
+  GlassListSkeleton,
   Icon,
   PrimaryButton,
   ScreenFrame,
@@ -47,7 +48,7 @@ export default function ExamBriefingScreen() {
   const isTourSample = params.tourSample === '1';
   const examId = Number(params.examId || 0);
 
-  const { data, error, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, isPaused: queryPaused, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
     enabled: !isTourSample,
@@ -70,8 +71,11 @@ export default function ExamBriefingScreen() {
     return (
       <ScreenFrame header={<TopBar title="Exam briefing" />}>
         {loadingExam ? (
-          <GlassHeroCardSkeleton dark height={206} />
-        ) : error ? (
+          <>
+            <GlassHeroCardSkeleton height={190} action={false} label="Loading exam briefing" style={{ marginTop: 9 }} />
+            <GlassListSkeleton rows={3} leading="icon" framed={false} showTag={false} label="Loading instructions" />
+          </>
+        ) : error || queryPaused ? (
           <StudentLoadIssue error={error} retry={refetch} busy={isFetching} testID="brief-retry" />
         ) : (
           <>

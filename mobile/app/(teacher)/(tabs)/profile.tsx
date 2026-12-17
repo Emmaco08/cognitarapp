@@ -39,7 +39,9 @@ export default function TeacherProfileScreen() {
     queryKey: ['live-support', 'teacher'],
     queryFn: () => fetchLiveSupport(),
   });
-  const liveCount = liveQ.data?.sessions?.length ?? 0;
+  const liveCount = liveQ.isError || liveQ.isPaused
+    ? 'Unknown'
+    : liveQ.data ? String(liveQ.data.sessions.length) : 'Checking';
 
   const schoolName = school?.school_name || user?.school_name || 'School Portal';
 
@@ -93,7 +95,7 @@ export default function TeacherProfileScreen() {
             icon="activity"
             title="Live support"
             compact
-            right={<Tag label={String(liveCount)} />}
+            right={<Tag label={liveCount} />}
             onPress={() => pushRoute('/(teacher)/live')}
           />
           <TourTarget id="teacher.profile.reports">

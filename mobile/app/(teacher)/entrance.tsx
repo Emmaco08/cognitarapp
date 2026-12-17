@@ -22,7 +22,7 @@ export default function TeacherCommonEntranceScreen() {
   const user = useAuthStore((s) => s.user);
   const hasGrant = hasTeacherCommonEntranceAccess(user);
 
-  const { data, isLoading, isFetching, isError, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['teacher-ce'],
     queryFn: () => fetchCommonEntrance(),
     enabled: hasGrant,
@@ -46,7 +46,7 @@ export default function TeacherCommonEntranceScreen() {
         <Note text="You do not currently have a Common Entrance delegation grant. Contact your school administrator for access." />
       ) : isLoading && !data ? (
         <GlassPapersSkeleton />
-      ) : isError && !data ? (
+      ) : (isError || isPaused) && !data ? (
         <Note text="We couldn't load the assigned papers.">
           <SecondaryButton title="Try again" onPress={() => void refetch()} />
         </Note>

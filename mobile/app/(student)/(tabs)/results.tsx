@@ -55,7 +55,7 @@ export default function StudentResultsScreen() {
   const school = useAuthStore((s) => s.school);
   const [filterIdx, setFilterIdx] = useState(0);
 
-  const { data, error, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -100,11 +100,11 @@ export default function StudentResultsScreen() {
       onRefresh={() => refetch()}
       header={<PageHead title="My results" description={termLabel} />}
     >
-      {error ? (
+      {error || isPaused ? (
         <StudentLoadIssue error={error} retry={refetch} busy={isFetching} stale={!!data} testID="results-retry" />
       ) : null}
 
-      {!data && error ? null : isLoading && !data ? (
+      {!data && (error || isPaused) ? null : isLoading && !data ? (
         <GlassResultsSkeleton />
       ) : (
         <>

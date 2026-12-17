@@ -37,6 +37,7 @@ import {
   updateRosterMember,
 } from '../../api';
 import { useAuthStore } from '../../stores/authStore';
+import { StaffLoadIssue } from './StaffLoadIssue';
 import { jambBreakdown } from './jambBreakdown';
 import { useUiStore } from '../../stores/uiStore';
 import { useTheme } from '../../theme/ThemeContext';
@@ -54,7 +55,8 @@ import {
   Gap,
   GlassAnalyticsSkeleton,
   GlassBox,
-  GlassDetailSkeleton,
+  GlassFormSkeleton,
+  GlassSkeletonScope,
   GlassPeopleSkeleton,
   Icon,
   Note,
@@ -112,9 +114,10 @@ const TOUR_SAMPLE_SESSIONS: LiveSessionItem[] = [
 function MonitorRadarField() {
   const { reduceMotion, isAppActive } = useTheme();
   const pulse = useSharedValue(0);
+  const isFocused = useSafeIsFocused();
 
   useEffect(() => {
-    if (reduceMotion || !isAppActive) {
+    if (reduceMotion || !isAppActive || !isFocused) {
       pulse.value = 0;
       return;
     }
@@ -126,7 +129,7 @@ function MonitorRadarField() {
       -1,
       false
     );
-  }, [reduceMotion, isAppActive, pulse]);
+  }, [reduceMotion, isAppActive, isFocused, pulse]);
 
   const anim = useAnimatedStyle(() => ({
     transform: [
@@ -160,7 +163,7 @@ function MonitorRadarField() {
 }
 
 export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
-  const { colors } = useTheme();
+  const { colors, isAppActive } = useTheme();
   const isFocused = useSafeIsFocused();
   const queryClient = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
@@ -175,21 +178,26 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
   const [customMinutes, setCustomMinutes] = useState('5');
   const [busyAction, setBusyAction] = useState(false);
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['live-support', roleScope, filterExamId ?? 'all'],
     queryFn: () => fetchLiveSupport(filterExamId),
-    refetchInterval: isFocused ? 15_000 : false,
+    enabled: !isTourSample,
+    refetchInterval: isFocused && isAppActive && !isTourSample ? 15_000 : false,
   });
 
   const recentResultsQ = useQuery({
     queryKey: ['live-recent-submissions', roleScope, filterExamId ?? 'all'],
     queryFn: () => fetchResults(filterExamId ? { exam_id: filterExamId } : undefined),
-    refetchInterval: isFocused ? 30_000 : false,
+    enabled: !isTourSample,
+    refetchInterval: isFocused && isAppActive && !isTourSample ? 30_000 : false,
   });
 
-  const liveSessions = data?.sessions ?? [];
-  const sessions = isTourSample && liveSessions.length === 0 ? TOUR_SAMPLE_SESSIONS : liveSessions;
-  const recentSubmissions = (recentResultsQ.data?.results ?? []).slice(0, 3);
+  const unavailable = !isTourSample && (isError || isPaused || !data);
+  const liveSessions = unavailable || isTourSample ? [] : data?.sessions ?? [];
+  const sessions = isTourSample ? TOUR_SAMPLE_SESSIONS : liveSessions;
+  const recentUnavailable = !isTourSample && (recentResultsQ.isError || recentResultsQ.isPaused);
+  const recentSubmissions = isTourSample || recentUnavailable ? [] : (recentResultsQ.data?.results ?? []).slice(0, 3);
+  const refreshMonitor = isTourSample ? undefined : () => Promise.all([refetch(), recentResultsQ.refetch()]);
   const filtered = useMemo(() => {
     return sessions.filter((s) => {
       if (filterIdx === 1) return s.is_paused;
@@ -203,17 +211,29 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
   const allPaused = sessions.length > 0 && sessions.every((s) => s.is_paused);
   const listFamily = roleScope === 'admin' ? 'admin' : 'scroll';
 
+  useEffect(() => {
+    // A failed poll must not leave a destructive confirmation waiting behind
+    // a retry, and a refreshed roster must not keep a completed attempt open.
+    if (unavailable || !sessions.length) setForceAllOpen(false);
+    if (selected && !sessions.some((s) => s.attempt_id === selected.attempt_id)) setSelected(null);
+    if (confirmForceStudent && !sessions.some((s) => s.attempt_id === confirmForceStudent.attempt_id)) {
+      setConfirmForceStudent(null);
+    }
+  }, [unavailable, sessions, selected, confirmForceStudent]);
+
   const runAction = async (
     action: Parameters<typeof sendSupportAction>[0]['action'],
     attemptId?: string,
     minutes?: number
   ) => {
-    if (isTourSample && attemptId === 'tour-sample-1') {
+    if (isTourSample) {
       showToast('Preview action (tour sample)');
       setSelected(null);
       setConfirmForceStudent(null);
       return;
     }
+    if (busyAction || unavailable || !sessions.length) return;
+    if (attemptId && !sessions.some((s) => s.attempt_id === attemptId)) return;
     setBusyAction(true);
     try {
       await sendSupportAction({
@@ -255,31 +275,39 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
               size={38}
               iconSize={18}
               accessibilityLabel="Refresh"
-              onPress={() => refetch()}
+              disabled={!refreshMonitor || isFetching}
+              onPress={() => refreshMonitor?.()}
             />
           }
         />
       }
-      onRefresh={() => refetch()}
+      onRefresh={refreshMonitor}
     >
       <StaggerItem family={roleScope === 'admin' ? 'admin' : 'teacher'} index={0}>
         <TourTarget id={roleScope === 'admin' ? 'admin.live.banner' : 'teacher.live.hero'}>
           <View style={styles.liveHero}>
             {roleScope === 'admin' ? <AdminRippleOverlay /> : <MonitorRadarField />}
-            <StatusBadge onDark pulse={!allPaused} label={allPaused ? 'Sessions paused' : 'Monitoring'} />
+            <StatusBadge
+              onDark
+              pulse={!isTourSample && !unavailable && !allPaused && sessions.length > 0}
+              label={isTourSample ? 'Preview' : isLoading ? 'Checking sessions' : unavailable
+                ? 'Connection needed' : allPaused ? 'Sessions paused' : 'Monitoring'}
+            />
             {isLoading && !data && !isTourSample ? (
-              <View style={{ marginTop: 12, gap: 8 }}>
-                <GlassBox width={190} height={28} radius={8} tone="darkHero" />
-                <GlassBox width={150} height={14} radius={6} tone="darkHero" />
-              </View>
+              <GlassSkeletonScope label="Loading session totals" style={{ marginTop: 12, gap: 8 }}>
+                <GlassBox width="68%" height={28} radius={8} tone="darkHero" />
+                <GlassBox width="53%" height={14} radius={6} tone="darkHero" />
+              </GlassSkeletonScope>
+            ) : unavailable ? (
+              <Text style={styles.liveHeroNum}>Status unavailable</Text>
             ) : (
               <>
                 <Text style={styles.liveHeroNum}>
                   {sessions.length} active session{sessions.length === 1 ? '' : 's'}
                 </Text>
                 <Text style={styles.liveHeroSub}>
-                  {(data?.paused_count ?? (isTourSample && liveSessions.length === 0 ? 1 : 0))} paused ·{' '}
-                  {(data?.resume_requests_count ?? (isTourSample && liveSessions.length === 0 ? 1 : 0))} resume requests
+                  {isTourSample ? 1 : data?.paused_count} paused ·{' '}
+                  {isTourSample ? 1 : data?.resume_requests_count} resume requests
                 </Text>
               </>
             )}
@@ -290,6 +318,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
               title={allPaused ? 'Resume all' : 'Pause all'}
               icon={allPaused ? 'play' : 'pause'}
               loading={busyAction}
+              disabled={unavailable || !sessions.length}
               onPress={() => runAction(allPaused ? 'resume_all' : 'pause_all')}
               style={styles.liveHeroCta}
             />
@@ -324,7 +353,13 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       </ScrollView>
 
       {isLoading && !data && !isTourSample ? (
-        <GlassPeopleSkeleton />
+        <GlassPeopleSkeleton label="Loading active sessions" />
+      ) : unavailable ? (
+        <StaffLoadIssue
+          title={recentUnavailable ? 'Sessions and submissions unavailable' : 'Live sessions unavailable'}
+          retry={recentUnavailable && refreshMonitor ? refreshMonitor : refetch}
+          busy={isFetching || (recentUnavailable && recentResultsQ.isFetching)}
+        />
       ) : filtered.length === 0 ? (
         <Note text="No matching active exam sessions right now." />
       ) : (
@@ -365,7 +400,9 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
         </>
       )}
 
-      {recentSubmissions.length > 0 ? (
+      {!unavailable && recentUnavailable ? (
+        <StaffLoadIssue title="Recent submissions unavailable" retry={recentResultsQ.refetch} busy={recentResultsQ.isFetching} />
+      ) : recentSubmissions.length > 0 ? (
         <>
           <Subtitle title="Recent submissions" style={{ marginTop: 22, marginBottom: 4 }} />
           <Deck>
@@ -396,7 +433,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       ) : null}
 
       <BottomSheet
-        visible={Boolean(selected)}
+        visible={!unavailable && Boolean(selected)}
         title={selected?.student_name || 'Live session'}
         medallionIcon="activity"
         adminSeal={roleScope === 'admin'}
@@ -495,7 +532,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       </BottomSheet>
 
       <BottomSheet
-        visible={Boolean(confirmForceStudent)}
+        visible={!unavailable && Boolean(confirmForceStudent)}
         title={`Force submit ${confirmForceStudent?.student_name || 'student'}?`}
         medallionIcon="stop"
         adminSeal={roleScope === 'admin'}
@@ -521,7 +558,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       </BottomSheet>
 
       <BottomSheet
-        visible={forceAllOpen}
+        visible={forceAllOpen && !unavailable && !isTourSample && liveSessions.length > 0}
         title="Submit all papers?"
         medallionIcon="stop"
         adminSeal={roleScope === 'admin'}
@@ -536,6 +573,7 @@ export const LiveSupportView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           icon="stop"
           loading={busyAction}
           onPress={async () => {
+            if (isTourSample || busyAction || unavailable || !liveSessions.length) return;
             setBusyAction(true);
             try {
               for (const s of liveSessions) {
@@ -584,12 +622,20 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
   const [loadingScript, setLoadingScript] = useState(false);
   const [updating, setUpdating] = useState(false);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['portal-results', roleScope],
     queryFn: () => fetchResults(),
   });
 
-  const canRelease = canReleaseResults(user, school);
+  const ledgerReady = !!data && !isError && !isPaused;
+  const canRelease = ledgerReady && canReleaseResults(user, school);
+
+  useEffect(() => {
+    if (!ledgerReady) {
+      setSelectedRow(null);
+      setConfirmResetRow(null);
+    }
+  }, [ledgerReady]);
 
   const rows = useMemo(() => {
     const all = data?.results ?? [];
@@ -658,7 +704,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
   };
 
   const handleResetAttempt = async () => {
-    if (!confirmResetRow) return;
+    if (!ledgerReady || !confirmResetRow) return;
     setUpdating(true);
     try {
       await performResultsAction({
@@ -760,6 +806,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
               size={38}
               iconSize={18}
               accessibilityLabel="Export CSV"
+              disabled={!ledgerReady || !rows.length}
               onPress={handleExportCsv}
             />
           }
@@ -769,7 +816,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       onRefresh={() => refetch()}
       footer={
         <View style={styles.duoRow}>
-          <SecondaryButton title="Print PDF" icon="print" onPress={handlePrintLedger} style={{ flex: 1 }} />
+          <SecondaryButton title="Print PDF" disabled={!ledgerReady || !rows.length} icon="print" onPress={handlePrintLedger} style={{ flex: 1 }} />
           {roleScope === 'admin' ? (
             <TourTarget id="admin.reports.releases" style={{ flex: 1 }}>
               <PrimaryButton
@@ -782,7 +829,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
               />
             </TourTarget>
           ) : (
-            <SecondaryButton title="Export CSV" icon="download" onPress={handleExportCsv} style={{ flex: 1 }} />
+            <SecondaryButton title="Export CSV" disabled={!ledgerReady || !rows.length} icon="download" onPress={handleExportCsv} style={{ flex: 1 }} />
           )}
         </View>
       }
@@ -801,7 +848,9 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       <Gap size={10} />
 
       {isLoading && !data ? (
-        <GlassPeopleSkeleton />
+        <GlassPeopleSkeleton label="Loading grades" />
+      ) : !ledgerReady ? (
+        <StaffLoadIssue title="Grades unavailable" retry={refetch} busy={isFetching} />
       ) : rows.length === 0 ? (
         <Note text="No results match this filter." />
       ) : (
@@ -846,7 +895,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
 
       {/* Selected attempt actions sheet */}
       <BottomSheet
-        visible={Boolean(selectedRow)}
+        visible={ledgerReady && Boolean(selectedRow)}
         title={selectedRow?.student_name || 'Script summary'}
         medallionIcon="trophy"
         adminSeal={roleScope === 'admin'}
@@ -899,7 +948,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
 
       {/* Confirm reset attempt sheet */}
       <BottomSheet
-        visible={Boolean(confirmResetRow)}
+        visible={ledgerReady && Boolean(confirmResetRow)}
         title="Reset student attempt?"
         medallionIcon="undo"
         adminSeal={roleScope === 'admin'}
@@ -1011,7 +1060,7 @@ export const ResultsLedgerView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
 export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const school = useAuthStore((s) => s.school);
   const { colors } = useTheme();
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['portal-analytics', roleScope],
     queryFn: () => fetchAnalytics(),
   });
@@ -1041,12 +1090,16 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
 
       {isLoading && !data ? (
         <GlassAnalyticsSkeleton />
+      ) : isError || isPaused || !data ? (
+        <StaffLoadIssue title="Analytics unavailable" retry={refetch} busy={isFetching} />
       ) : (
         <>
           <StatRow
             items={[
               { value: data?.total_attempts ?? 0, label: 'Submissions' },
-              { value: `${Math.round(data?.pass_rate ?? 0)}%`, label: 'Pass rate' },
+              data?.pass_rate != null
+                ? { value: `${Math.round(data.pass_rate)}%`, label: 'Pass rate' }
+                : { value: data?.students_assessed ?? '-', label: 'Assessed' },
               {
                 value: data?.total_attempts ? `${Math.round(data.average_score)}%` : '-',
                 label: 'Average',
@@ -1144,7 +1197,7 @@ export const AnalyticsDashboardView: React.FC<{ roleScope: 'teacher' | 'admin' }
 export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ roleScope }) => {
   const queryClient = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['roster-progression', roleScope],
     queryFn: () => fetchRoster({ role: 'student' }),
   });
@@ -1177,15 +1230,25 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
     [data, sourceClass]
   );
 
+  const selectionCurrent = useMemo(() => {
+    if (!data || isError || isPaused || !selectedIds.length) return false;
+    const eligible = new Set(studentsInClass.map((student) => student.id));
+    return selectedIds.every((id) => eligible.has(id));
+  }, [data, isError, isPaused, selectedIds, studentsInClass]);
+
+  useEffect(() => {
+    if (!selectionCurrent) {
+      setConfirmOpen(false);
+      if (selectedIds.length) setSelectedIds([]);
+    }
+  }, [selectionCurrent, selectedIds.length]);
+
   const toggleId = (id: number) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handleConfirmApply = async () => {
-    if (!selectedIds.length) {
-      showToast('Select at least one student.');
-      return;
-    }
+    if (!selectionCurrent || saving) return;
     const mode = action.toLowerCase();
     const targetClass = mode === 'graduate' ? 'Graduated' : mode === 'retain' ? sourceClass : destClass;
     if (mode === 'promote' && !targetClass) {
@@ -1231,7 +1294,7 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
           title={saving ? 'Applying...' : `Apply (${selectedIds.length})`}
           icon="check"
           loading={saving}
-          disabled={selectedIds.length === 0}
+          disabled={!selectionCurrent}
           onPress={() => setConfirmOpen(true)}
         />
       }
@@ -1241,7 +1304,13 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       </RiseView>
 
       {isLoading && !data ? (
-        <GlassPeopleSkeleton />
+        <GlassSkeletonScope label="Loading classes and students">
+          <GlassFormSkeleton sections={3} />
+          <Gap size={20} />
+          <GlassPeopleSkeleton rowCount={3} />
+        </GlassSkeletonScope>
+      ) : isError || isPaused || !data ? (
+        <StaffLoadIssue title="Class list unavailable" retry={refetch} busy={isFetching} />
       ) : classes.length === 0 ? (
         <Note text="No school classes configured yet. Configure classes in School Settings first." />
       ) : (
@@ -1290,7 +1359,7 @@ export const ProgressionView: React.FC<{ roleScope: 'teacher' | 'admin' }> = ({ 
       )}
 
       <BottomSheet
-        visible={confirmOpen}
+        visible={confirmOpen && selectionCurrent}
         title={`${action} ${selectedIds.length} student${selectedIds.length === 1 ? '' : 's'}?`}
         medallionIcon="trend"
         adminSeal={roleScope === 'admin'}
@@ -1501,13 +1570,15 @@ function ComposeAnswerRow({
 
 export const QuestionComposeView: React.FC<{
   title: string;
+  onBack?: () => void;
+  textOnly?: boolean;
   initial?: Partial<ExamQuestion>;
   sections?: ExamSection[];
   groups?: ExamPassageGroup[];
   defaultSectionId?: number;
   onSave: (q: Partial<ExamQuestion>) => Promise<void>;
   onSaveAndNext?: (q: Partial<ExamQuestion>) => Promise<void>;
-}> = ({ title, initial, sections, groups, defaultSectionId, onSave, onSaveAndNext }) => {
+}> = ({ title, onBack, textOnly, initial, sections, groups, defaultSectionId, onSave, onSaveAndNext }) => {
   const { colors, reduceMotion } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
 
@@ -1670,7 +1741,7 @@ export const QuestionComposeView: React.FC<{
         setOptB('');
         setOptC('');
         setOptD('');
-        setCorrect('A');
+        setCorrect(textOnly ? '' : 'A');
         setExplanation('');
         setImageUrl(null);
       } else {
@@ -1712,7 +1783,7 @@ export const QuestionComposeView: React.FC<{
 
   return (
     <ScreenFrame
-      header={<TopBar title={title} bordered />}
+      header={<TopBar title={title} onBack={onBack} bordered />}
       footer={
         onSaveAndNext && !initial?.id ? (
           <View style={styles.duoRow}>
@@ -1760,14 +1831,14 @@ export const QuestionComposeView: React.FC<{
           >
             <Text style={[styles.fxLabel, { color: colors.ink }]}>ƒx Formula</Text>
           </Pressable>
-          <Pressable
+          {!textOnly ? <Pressable
             onPress={pickDiagram}
             accessibilityRole="button"
             style={[styles.editorToolBtn, { backgroundColor: colors.wash }]}
           >
             <Icon name="camera" size={16} color={colors.ink} />
             <Text style={[styles.editorToolText, { color: colors.ink }]}>Image</Text>
-          </Pressable>
+          </Pressable> : null}
         </View>
       </View>
 
@@ -1795,6 +1866,7 @@ export const QuestionComposeView: React.FC<{
       ) : null}
 
       <Subtitle title="Answer choices" style={{ marginTop: 22 }} />
+      {textOnly ? <Note plain text="Tap a letter to choose the correct answer." /> : null}
       {optionRows.map((row, idx) => (
         <StaggerItem key={row.key} family="scroll" index={idx}>
           <ComposeAnswerRow

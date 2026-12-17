@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -11,10 +11,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { useUiStore } from '../../stores/uiStore';
-import { useSittingStore } from '../../stores/sittingStore';
+import { usePathname, useRouter } from 'expo-router';
+import { appQueryClient } from '../../api/queryClient';
+import { useAuthStore } from '../../stores/authStore';
+import { savedExamHint, useSittingStore } from '../../stores/sittingStore';
 import { useTourStore } from '../../stores/tourStore';
 import { EASE_CSS } from '../../motion/v11Motion';
-import { PrimaryButton, StatusBadge } from '../ui';
+import { PrimaryButton, SecondaryButton, StatusBadge } from '../ui';
 import { SignalWave } from '../art/SignatureMotif';
 
 /**
@@ -32,7 +35,24 @@ export const OfflineGate: React.FC = () => {
   const isRestored = useUiStore((s) => s.isRestored);
   const setOffline = useUiStore((s) => s.setOffline);
   const finishConnectionRestore = useUiStore((s) => s.finishConnectionRestore);
-  const activeAttemptId = useSittingStore((s) => s.attemptId);
+  const path = usePathname();
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const schoolCode = useAuthStore((s) => s.school?.school_code);
+  const accessPaused = useAuthStore((s) => Boolean(s.accessPausedMessage));
+  const signedIn = !!user?.username && !!schoolCode && user.school_code === schoolCode && !accessPaused;
+  const staff = signedIn && (user?.role === 'teacher' || user?.role === 'admin');
+  const loaded = useSittingStore((s) => !!s.exam && !!s.attemptId && !!s.questions.length && !s.receipt);
+  const inExam = signedIn && user?.role === 'student' && loaded;
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setSaved(false);
+    if (isOffline && !loaded && signedIn && user?.role === 'student') {
+      savedExamHint().then((hint) => { if (current) setSaved(!!hint); }).catch(() => {});
+    }
+    return () => { current = false; };
+  }, [isOffline, user, signedIn, loaded]);
   const syncNow = useSittingStore((s) => s.syncNow);
   const tourActive = useTourStore((s) => s.active);
   const endTour = useTourStore((s) => s.endTour);
@@ -45,8 +65,8 @@ export const OfflineGate: React.FC = () => {
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state) => {
-      const offline = state.isConnected === false;
-      setOffline(offline);
+      if (state.isConnected === false) setOffline(true);
+      else if (state.isConnected === true) setOffline(false);
     });
     return () => unsubscribe();
   }, [setOffline]);
@@ -84,8 +104,11 @@ export const OfflineGate: React.FC = () => {
   // Recovery text `resume-net` (550ms) + `exit-net` at 1340ms (420ms) + unmount at 1750ms
   useEffect(() => {
     if (!isRestored) return;
-    if (activeAttemptId) {
+    if (inExam) {
       syncNow().catch(() => {});
+    } else if (user?.role === 'student') {
+      // Native React Query doesn't automatically listen to NetInfo.
+      appQueryClient.invalidateQueries({ queryKey: ['student-dashboard'] }).catch(() => {});
     }
     if (!reduceMotion) {
       textY.value = 20;
@@ -108,7 +131,8 @@ export const OfflineGate: React.FC = () => {
     return () => clearTimeout(timer);
   }, [
     isRestored,
-    activeAttemptId,
+    inExam,
+    user?.role,
     syncNow,
     finishConnectionRestore,
     reduceMotion,
@@ -119,8 +143,8 @@ export const OfflineGate: React.FC = () => {
   ]);
 
   const handleRetry = async () => {
-    const state = await NetInfo.fetch();
-    if (state.isConnected === false) {
+    const state = await NetInfo.fetch().catch(() => null);
+    if (!state?.isConnected) {
       setStatusLine('Still offline. Check Wi-Fi or mobile data.');
     } else {
       setOffline(false);
@@ -138,50 +162,72 @@ export const OfflineGate: React.FC = () => {
   }));
 
   if (!isOffline && !isRestored) return null;
+  // These two workspaces have their own local-save and reconnect states.
+  // A full-screen gate must not consume time from an already loaded paper.
+  if ((inExam && path === '/sit') || (staff && path === '/offline-drafts')) return null;
 
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent>
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => {}}>
       <Animated.View
         style={[
-          styles.root,
+          { flex: 1 },
           {
             backgroundColor: colors.paper,
-            paddingTop: Math.max(48, insets.top + 24),
-            paddingBottom: Math.max(28, insets.bottom + 18),
           },
           gateAnimStyle,
         ]}
       >
-        <View style={styles.head}>
-          <StatusBadge label={isRestored ? 'Online' : 'Offline'} />
-          {!isRestored ? <Text style={[styles.micro, { color: colors.muted }]}>NETWORK</Text> : null}
-        </View>
-
-        <View style={styles.body}>
-          <SignalWave restored={isRestored} />
-          <Animated.View style={textAnimStyle}>
-            <Text style={[styles.title, { color: colors.ink }]}>
-              {isRestored ? 'Back\n' : 'Connection\n'}
-              <Text style={styles.accent}>{isRestored ? 'online.' : 'lost.'}</Text>
-            </Text>
-            <Text style={[styles.desc, { color: colors.muted }]}>
-              {isRestored
-                ? 'Connection restored. Returning to your screen...'
-                : activeAttemptId
-                ? 'Keep this screen open. Your exam timer is still running and pending answers are saved locally.'
-                : "Your place is saved. We'll reconnect when your network returns."}
-            </Text>
-          </Animated.View>
-        </View>
-
-        {!isRestored ? (
-          <View style={styles.foot}>
-            <PrimaryButton title="Try again" icon="refresh" onPress={handleRetry} />
-            <Text style={[styles.statusNote, { color: colors.muted }]}>{statusLine}</Text>
+        <ScrollView contentContainerStyle={[styles.root, {
+          paddingTop: Math.max(32, insets.top + 18),
+          paddingBottom: Math.max(20, insets.bottom + 12),
+        }]}>
+          <View style={styles.head}>
+            <StatusBadge label={isRestored ? 'Online' : 'Offline'} />
+            {!isRestored ? <Text style={[styles.micro, { color: colors.muted }]}>NETWORK</Text> : null}
           </View>
-        ) : (
-          <View style={{ height: 84 }} />
-        )}
+
+          <View style={styles.body}>
+            <SignalWave restored={isRestored} />
+            <Animated.View style={textAnimStyle}>
+              <Text style={[styles.title, { color: colors.ink }]}>
+                {isRestored ? 'Back\n' : 'Connection\n'}
+                <Text style={styles.accent}>{isRestored ? 'online.' : 'lost.'}</Text>
+              </Text>
+              <Text style={[styles.desc, { color: colors.muted }]}>
+                {isRestored
+                  ? 'Connection restored. Returning to your screen...'
+                  : inExam
+                  ? 'Return to your paper. The timer may still be running. Reconnect to send answers and confirm submission.'
+                  : saved
+                  ? 'This phone has a saved exam. Reconnect to verify your session and resume from Home. The clock may still be running.'
+                  : staff
+                  ? 'You can work on drafts here. Sending a paper to school requires a connection.'
+                  : 'Check your Wi-Fi or mobile data. We’ll reconnect when your network returns.'}
+              </Text>
+            </Animated.View>
+          </View>
+
+          {!isRestored ? (
+            <View style={styles.foot}>
+              {staff ? (
+                <PrimaryButton title="Open offline drafts" icon="doc" testID="offline-staff-drafts"
+                  onPress={() => router.push((user?.role === 'teacher'
+                    ? '/(teacher)/offline-drafts' : '/(admin)/offline-drafts') as any)} />
+              ) : inExam ? (
+                <PrimaryButton title="Return to exam" icon="doc" testID="offline-back-to-exam"
+                  onPress={() => router.push('/(student)/sit')} />
+              ) : null}
+              {staff || inExam ? (
+                <SecondaryButton title="Try again" icon="refresh" onPress={handleRetry} />
+              ) : (
+                <PrimaryButton title="Try again" icon="refresh" onPress={handleRetry} />
+              )}
+              <Text style={[styles.statusNote, { color: colors.muted }]}>{statusLine}</Text>
+            </View>
+          ) : (
+            <View style={{ height: 84 }} />
+          )}
+        </ScrollView>
       </Animated.View>
     </Modal>
   );
@@ -189,8 +235,9 @@ export const OfflineGate: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 25,
+    gap: 16,
     justifyContent: 'space-between',
   },
   head: {

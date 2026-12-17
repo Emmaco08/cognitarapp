@@ -1,4 +1,4 @@
-import { apiRequest } from './client';
+import { apiRequest, ApiError } from './client';
 import { normalizeTeacherRegMode } from './auth';
 import { normalizePassageGroup, normalizeSection, normalizeStaffQuestion } from './exams';
 import {
@@ -213,7 +213,10 @@ export async function fetchRoster(query?: {
     method: 'GET',
     query,
   });
-  const allStudentsRaw = Array.isArray(data?.students) ? data.students : [];
+  if (data?.ok === false || !Array.isArray(data?.students)) {
+    throw new ApiError('Incomplete school directory.', { status: 502, code: 'invalid_roster' });
+  }
+  const allStudentsRaw = data.students;
   const allStudents: RosterMember[] = allStudentsRaw.map((s: any) => normalizeRosterMember(s, 'student'));
   const explicitPending = Array.isArray(data?.pending)
     ? data.pending.map((s: any) => normalizeRosterMember(s, 'student'))
@@ -416,17 +419,15 @@ export async function fetchTeacherStudents(className?: string): Promise<{
   specialisations_by_class: Record<string, string[]>;
   registration_mode: 'disabled' | 'approval' | 'direct';
 }> {
+  // Recent registrations alone are not a class roster. Both responses must
+  // arrive so a failed refresh cannot overwrite complete, cached data with [].
   const [meta, roster] = await Promise.all([
-    apiRequest<any>('/api/v1/portal/teacher/students', { method: 'GET' }).catch(() => ({})),
-    fetchRoster({ role: 'student', class_name: className }).catch(() => ({
-      students: [] as RosterMember[],
-      teachers: [],
-      admins: [],
-      pending: [],
-      classes: [] as string[],
-      specialisations_by_class: {} as Record<string, string[]>,
-    })),
+    apiRequest<any>('/api/v1/portal/teacher/students', { method: 'GET' }),
+    fetchRoster({ role: 'student', class_name: className }),
   ]);
+  if (meta?.ok === false || (!Array.isArray(meta?.allowed_classes) && !Array.isArray(meta?.recent_students))) {
+    throw new ApiError('Could not verify assigned classes.', { status: 502, code: 'invalid_teacher_roster' });
+  }
 
   const recentRaw = Array.isArray(meta?.recent_students) ? meta.recent_students : [];
   const mergedMap = new Map<number, RosterMember>();

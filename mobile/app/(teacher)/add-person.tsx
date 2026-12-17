@@ -1,3 +1,4 @@
+import { StaffLoadIssue } from '../../src/components/staff/StaffLoadIssue';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -5,6 +6,7 @@ import { fetchExams, fetchTeacherStudents, registerTeacherStudent } from '../../
 import { useAuthStore } from '../../src/stores/authStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import {
+  GlassFormSkeleton,
   Note,
   PrimaryButton,
   ScreenFrame,
@@ -60,9 +62,11 @@ export default function TeacherAddPersonScreen() {
     if (!trackOptions.includes(track)) setTrack('General');
   }, [track, trackOptions]);
 
-  const mode = user?.teacher_student_registration_mode ?? school?.teacher_student_registration_mode ?? 'approval';
+  const mode = studentsQ.data?.registration_mode;
+  const canRegister = studentsQ.isSuccess && !studentsQ.isPaused && mode !== 'disabled' && classes.length > 0;
 
   const handleSave = async () => {
+    if (!canRegister || saving) return;
     if (!fullName.trim() || !username.trim() || password.length < 4) {
       showToast('Enter student name, username, and a temporary password (4+ chars).');
       return;
@@ -99,7 +103,7 @@ export default function TeacherAddPersonScreen() {
           title={saving ? 'Registering...' : 'Register student'}
           icon="plus"
           loading={saving}
-          disabled={classes.length === 0}
+          disabled={!canRegister}
           onPress={handleSave}
         />
       }
@@ -130,19 +134,25 @@ export default function TeacherAddPersonScreen() {
         placeholder="At least 4 characters"
         autoCapitalize="none"
       />
-      {classes.length > 0 ? (
+      {studentsQ.isLoading ? (
+        <GlassFormSkeleton sections={1} label="Loading assigned classes" />
+      ) : studentsQ.isError || studentsQ.isPaused ? (
+        <StaffLoadIssue title="Registration settings unavailable" retry={studentsQ.refetch} busy={studentsQ.isFetching} />
+      ) : classes.length > 0 ? (
         <SelectField label="Class" value={studentClass || classes[0]} options={classes} onChange={setStudentClass} />
       ) : (
         <Note text="No classes are configured for your account yet." />
       )}
       <SelectField label="Track" value={track} options={trackOptions} onChange={setTrack} />
-      <Note
-        text={
-          mode === 'direct'
+      {studentsQ.isSuccess && !studentsQ.isPaused ? (
+        <Note
+          text={mode === 'disabled'
+            ? 'Your school has turned off teacher registration of students.'
+            : mode === 'direct'
             ? 'This student will be added immediately to the class roster.'
-            : 'Your school administrator must approve this registration before the student can sign in.'
-        }
-      />
+            : 'Your school administrator must approve this registration before the student can sign in.'}
+        />
+      ) : null}
     </ScreenFrame>
   );
 }

@@ -13,7 +13,8 @@ import {
   Cell,
   CircleButton,
   Gap,
-  GlassPeopleSkeleton,
+  GlassBox,
+  GlassListSkeleton,
   Icon,
   PageHead,
   PaginationBar,
@@ -45,7 +46,7 @@ export default function AdminPeopleScreen() {
     queryFn: () => fetchRoster(),
   });
 
-  const pendingCount = data?.pending?.length ?? 0;
+  const ready = Boolean(data) && !isError && !isPaused;
   const activeRole: 'student' | 'teacher' | 'admin' =
     tab === 0 ? 'student' : tab === 1 ? 'teacher' : 'admin';
 
@@ -178,7 +179,11 @@ export default function AdminPeopleScreen() {
           >
             <Icon name="users" size={20} color={colors.ink} />
             <Text style={[styles.stripLabel, { color: colors.ink }]}>Pending approvals</Text>
-            <Text style={[styles.stripCount, { color: colors.ink }]}>{isError || isPaused ? '?' : !data ? '...' : pendingCount}</Text>
+            {isLoading && !data ? (
+              <GlassBox width={24} height={14} />
+            ) : ready ? (
+              <Text style={[styles.stripCount, { color: colors.ink }]}>{data?.pending.length}</Text>
+            ) : null}
             <Icon name="chevron-right" size={16} color={colors.muted} />
           </Pressable>
         </StaggerItem>
@@ -189,26 +194,34 @@ export default function AdminPeopleScreen() {
         <TextInput
           value={search}
           onChangeText={setSearch}
+          accessibilityLabel={`Search ${activeRole}s`}
           placeholder={`Search ${activeRole}s`}
           placeholderTextColor={colors.placeholder}
           style={[styles.adSearchInput, { color: colors.ink }]}
         />
         {search.length > 0 ? (
-          <Pressable onPress={() => setSearch('')} accessibilityLabel="Clear search">
+          <Pressable hitSlop={12} accessibilityRole="button" onPress={() => setSearch('')} accessibilityLabel="Clear search">
             <Icon name="x" size={16} color={colors.muted} />
           </Pressable>
         ) : null}
       </View>
 
       <View style={styles.metaBar}>
-        <Text style={[styles.countText, { color: colors.ink }]}>
-          {`${list.length} ${activeRole}${list.length === 1 ? '' : 's'}`}
-        </Text>
+        {isLoading && !data ? (
+          <GlassBox width="32%" height={14} tone="elevated" />
+        ) : (
+          <Text style={[styles.countText, { color: colors.ink }]}>
+            {ready ? `${list.length} ${activeRole}${list.length === 1 ? '' : 's'}` : 'Count unavailable'}
+          </Text>
+        )}
         {tab === 0 || tab === 1 ? (
           <Pressable
+            hitSlop={8}
+            disabled={!ready}
+            accessibilityState={{ disabled: !ready }}
             onPress={() => setFilterOpen(true)}
             accessibilityRole="button"
-            style={({ pressed }) => [styles.filterBtn, { opacity: pressed ? 0.6 : 1 }]}
+            style={({ pressed }) => [styles.filterBtn, { opacity: !ready ? 0.45 : pressed ? 0.6 : 1 }]}
           >
             <Text style={[styles.filterText, { color: colors.ink }]}>
               {hasActiveFilter ? 'Filtered' : 'Filter'}
@@ -248,7 +261,7 @@ export default function AdminPeopleScreen() {
       ) : null}
 
       {isLoading && !data ? (
-        <GlassPeopleSkeleton />
+        <GlassListSkeleton framed={false} label="Loading school directory" />
       ) : isError || isPaused || !data ? (
         <AdminRetry title="School directory unavailable" retry={refetch} busy={isFetching} />
       ) : list.length === 0 ? (
@@ -409,6 +422,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   countText: {
+    flexShrink: 1,
     fontFamily: fonts.bold,
     fontSize: 15,
     letterSpacing: -0.35,

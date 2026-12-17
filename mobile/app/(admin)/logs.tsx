@@ -9,7 +9,7 @@ import {
   Cell,
   Deck,
   Gap,
-  GlassPeopleSkeleton,
+  GlassListSkeleton,
   Note,
   PaginationBar,
   ScreenFrame,
@@ -95,7 +95,7 @@ export default function AdminAuditLogsScreen() {
       <Gap size={4} />
 
       {isLoading && !data ? (
-        <GlassPeopleSkeleton />
+        <GlassListSkeleton leading="icon" label="Loading audit log" />
       ) : isError || isPaused || !data ? (
         <AdminRetry title="Audit log unavailable" retry={refetch} busy={isFetching} />
       ) : filtered.length === 0 ? (

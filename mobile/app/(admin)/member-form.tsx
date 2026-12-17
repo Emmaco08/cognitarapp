@@ -12,7 +12,7 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
   Avatar,
-  GlassDetailSkeleton,
+  GlassFormSkeleton,
   Gap,
   Icon,
   Note,
@@ -227,7 +227,7 @@ export default function AdminMemberFormScreen() {
     return (
       <ScreenFrame header={<TopBar title={isEdit ? `Edit ${roleLabel}` : `Add ${roleLabel}`} />}>
         {rosterQ.isLoading ? (
-          <GlassDetailSkeleton />
+          <GlassFormSkeleton label="Loading account details" />
         ) : isEdit && rosterQ.data && !existingMember ? (
           <Note title="Account not found" text="Go back to People and select an existing account." />
         ) : (

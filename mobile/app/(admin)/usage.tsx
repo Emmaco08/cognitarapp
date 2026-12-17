@@ -6,7 +6,7 @@ import {
   Cell,
   Deck,
   Gap,
-  GlassDetailSkeleton,
+  GlassAnalyticsSkeleton,
   Note,
   ProgressBar,
   ScreenFrame,
@@ -56,7 +56,7 @@ export default function AdminUsageInsightsScreen() {
       <Gap size={12} />
 
       {isLoading && !data ? (
-        <GlassDetailSkeleton />
+        <GlassAnalyticsSkeleton chart={false} label="Loading school usage" />
       ) : isError || isPaused || !data ? (
         <AdminRetry title="Usage report unavailable" retry={refetch} busy={isFetching} />
       ) : (

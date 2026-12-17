@@ -11,6 +11,7 @@ import { fonts } from '../../src/theme/tokens';
 import {
   Cell,
   GlassBox,
+  GlassSkeletonScope,
   GlassListSkeleton,
   Note,
   Panel,
@@ -27,7 +28,7 @@ export default function StudentSummaryScreen() {
   const { colors } = useTheme();
   const school = useAuthStore((s) => s.school);
 
-  const { data, error, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -55,20 +56,20 @@ export default function StudentSummaryScreen() {
         <TitleBlock title="Term overview" subtitle={termLabel} />
       </RiseView>
 
-      {error ? (
+      {error || isPaused ? (
         <StudentLoadIssue error={error} retry={refetch} busy={isFetching} stale={!!data} testID="summary-retry" />
       ) : null}
 
-      {!data && error ? null : (
+      {!data && (error || isPaused) ? null : (
         <>
           <StaggerItem family="student" index={0}>
             <Panel bordered style={styles.termCard}>
               <Text style={[styles.small, { color: colors.muted }]}>Term average</Text>
               {isLoading && !data ? (
-                <>
+                <GlassSkeletonScope label="Loading term average">
                   <GlassBox width={110} height={42} radius={10} tone="elevated" style={{ marginVertical: 8 }} />
                   <GlassBox width="75%" height={14} radius={6} />
-                </>
+                </GlassSkeletonScope>
               ) : (
                 <>
                   <Text style={[styles.big, { color: colors.ink }]}>{avg}</Text>
@@ -82,7 +83,7 @@ export default function StudentSummaryScreen() {
 
           <Subtitle title="By subject" />
           {isLoading && !data ? (
-            <GlassListSkeleton rows={4} showAvatar={false} />
+            <GlassListSkeleton rows={4} leading="icon" framed={false} label="Loading subject scores" />
           ) : released.length === 0 ? (
             <Note text="Released subject scores will appear here." />
           ) : (

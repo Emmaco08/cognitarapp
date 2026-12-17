@@ -718,10 +718,11 @@ export interface CopilotUploadAttachment {
   kind: 'image' | 'pdf' | 'document';
   mime_type?: string;
   size_bytes?: number;
-  state: 'uploading' | 'checking' | 'ready' | 'failed' | 'unsupported';
+  state: 'preparing' | 'uploading' | 'checking' | 'ready' | 'failed' | 'unsupported';
   progress: number;
   error_message?: string;
   preview_uri?: string;
+  local_uri?: string;
   data_url?: string;
   file_base64?: string;
   text?: string;
@@ -750,6 +751,7 @@ export interface CopilotMessage {
     preview_uri?: string;
     upload_id?: string;
   }>;
+  focus_label?: string;
   quoted_text?: string;
   reply_to_id?: string;
   privacy?: 'standard' | 'private';

@@ -27,7 +27,7 @@ export default function TeacherComposeQuestionScreen() {
   const existing = questionId > 0 ? data?.questions?.find((q) => q.id === questionId) : undefined;
 
   if (!data) {
-    return <PaperLoadState title="Question" loading={isLoading} retry={examId > 0 ? () => void refetch() : undefined} />;
+    return <PaperLoadState form title="Question" loading={isLoading} retry={examId > 0 ? () => void refetch() : undefined} />;
   }
 
   if (questionId > 0 && !existing) {

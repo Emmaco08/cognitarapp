@@ -1,3 +1,4 @@
+import { StaffLoadIssue } from '../../../src/components/staff/StaffLoadIssue';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -13,7 +14,7 @@ import {
   BottomSheet,
   Cell,
   CircleButton,
-  GlassPeopleSkeleton,
+  GlassClassesSkeleton,
   Icon,
   Note,
   PageHead,
@@ -33,7 +34,7 @@ import { StaggerItem } from '../../../src/motion/v11Motion';
 export default function TeacherClassesScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const { colors } = useTheme();
+  const { colors, isCompactWidth } = useTheme();
   const user = useAuthStore((s) => s.user);
   const school = useAuthStore((s) => s.school);
 
@@ -97,18 +98,18 @@ export default function TeacherClassesScreen() {
 
   const papersInClass = (examsQ.data?.exams ?? []).filter((e) => !activeClass || e.target_class === activeClass);
   const allowAdd =
-    canTeacherRegisterStudent(user, school) && studentsQ.data?.registration_mode !== 'disabled';
-  const initialLoading = studentsQ.isLoading && !studentsQ.data;
+    studentsQ.isSuccess && !studentsQ.isPaused &&
+    canTeacherRegisterStudent(user, school) && studentsQ.data.registration_mode !== 'disabled';
+  const initialLoading = studentsQ.isLoading || (!classes.length && examsQ.isLoading);
+  const refresh = () => Promise.all([studentsQ.refetch(), examsQ.refetch()]);
+  const papersReady = examsQ.isSuccess && !examsQ.isPaused;
 
   return (
     <ScreenFrame
       hasBottomNav
       tabEntryNonce={tabEntryNonce}
       refreshing={studentsQ.isFetching && !initialLoading}
-      onRefresh={() => {
-        studentsQ.refetch();
-        examsQ.refetch();
-      }}
+      onRefresh={refresh}
       header={
         <PageHead
           title="Classes"
@@ -130,7 +131,11 @@ export default function TeacherClassesScreen() {
       }
     >
       {initialLoading ? (
-        <GlassPeopleSkeleton />
+        <GlassClassesSkeleton />
+      ) : studentsQ.isError || studentsQ.isPaused || !studentsQ.data ? (
+        <StaffLoadIssue title="Class list unavailable" retry={refresh} busy={studentsQ.isFetching} />
+      ) : !classes.length && !papersReady ? (
+        <StaffLoadIssue title="Class assignments unavailable" retry={refresh} busy={examsQ.isFetching} />
       ) : classes.length === 0 ? (
         <Note
           title="No classes assigned"
@@ -189,17 +194,21 @@ export default function TeacherClassesScreen() {
                   </Text>
                   <Text style={styles.courseTitle}>{activeClass}</Text>
                   <Text style={styles.courseMeta}>
-                    {`${classRoster.length} student${classRoster.length === 1 ? '' : 's'} · ${papersInClass.length} paper${papersInClass.length === 1 ? '' : 's'}`}
+                    {`${classRoster.length} student${classRoster.length === 1 ? '' : 's'}`}
+                    {papersReady ? ` · ${papersInClass.length} paper${papersInClass.length === 1 ? '' : 's'}` : ''}
                   </Text>
                 </View>
               </View>
             </TourTarget>
           </StaggerItem>
 
+          {examsQ.isError || examsQ.isPaused ? (
+            <StaffLoadIssue title="Paper count unavailable" retry={examsQ.refetch} busy={examsQ.isFetching} />
+          ) : null}
           <View style={styles.duo}>
             <SecondaryButton
               title="Analytics"
-              icon="chart"
+              icon={isCompactWidth ? undefined : 'chart'}
               onPress={() => {
                 setNextNavIntent('push');
                 router.push('/(teacher)/analytics' as any);
@@ -208,7 +217,7 @@ export default function TeacherClassesScreen() {
             />
             <SecondaryButton
               title="Progression"
-              icon="trend"
+              icon={isCompactWidth ? undefined : 'trend'}
               onPress={() => {
                 setNextNavIntent('push');
                 router.push('/(teacher)/progression' as any);

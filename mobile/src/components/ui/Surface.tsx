@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  LayoutChangeEvent,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -37,47 +36,10 @@ export const TourTarget: React.FC<{
   id: string;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-}> = ({ id, children, style }) => {
-  const ref = useRef<View>(null);
-  const registerTarget = useTourStore((s) => s.registerTarget);
-  const unregisterTarget = useTourStore((s) => s.unregisterTarget);
-  const tourActive = useTourStore((s) => s.active);
-  const activeStepIndex = useTourStore((s) => s.activeStepIndex);
-
-  const measure = useCallback(() => {
-    ref.current?.measureInWindow((x, y, width, height) => {
-      if (width > 0 && height > 0 && Number.isFinite(x) && Number.isFinite(y)) {
-        registerTarget(id, { x, y, width, height });
-      }
-    });
-  }, [id, registerTarget]);
-
-  useEffect(() => {
-    if (!tourActive) return;
-    const raf = requestAnimationFrame(measure);
-    const t1 = setTimeout(measure, 32);
-    const t2 = setTimeout(measure, 180);
-    return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, [tourActive, activeStepIndex, measure]);
-
-  useEffect(() => {
-    return () => unregisterTarget(id);
-  }, [id, unregisterTarget]);
-
-  const onLayout = (_e: LayoutChangeEvent) => {
-    measure();
-  };
-
-  return (
-    <View ref={ref} onLayout={onLayout} collapsable={false} style={style}>
-      {children}
-    </View>
-  );
-};
+}> = ({ children, style }) => (
+  // Keep the original layout boundaries without measuring live screens for the guide.
+  <View style={style}>{children}</View>
+);
 
 export const TitleBlock: React.FC<{
   title: string;

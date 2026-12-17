@@ -18,7 +18,8 @@ import {
   CircleButton,
   Deck,
   Gap,
-  GlassDetailSkeleton,
+  GlassFormSkeleton,
+  GlassListSkeleton,
   Note,
   Panel,
   PrimaryButton,
@@ -274,7 +275,11 @@ export default function AdminSchoolSettingsScreen() {
       <Gap size={10} />
 
       {settingsQ.isLoading && !settingsQ.data ? (
-        <GlassDetailSkeleton />
+        tab === 1 || tab === 2 ? (
+          <GlassListSkeleton leading={tab === 1 ? 'icon' : 'none'} label="Loading school settings" />
+        ) : (
+          <GlassFormSkeleton label="Loading school settings" />
+        )
       ) : settingsQ.isError || settingsQ.isPaused || !settingsQ.data ? (
         <AdminRetry title="School settings unavailable" retry={settingsQ.refetch} busy={settingsQ.isFetching} />
       ) : tab === 0 ? (
@@ -389,7 +394,7 @@ export default function AdminSchoolSettingsScreen() {
           <SecondaryButton title="Add to subject catalogue" icon="plus" onPress={handleAddSubject} />
           <Gap size={10} />
           {subjectsQ.isLoading ? (
-            <GlassDetailSkeleton />
+            <GlassListSkeleton rows={3} leading="icon" label="Loading subjects" />
           ) : subjectsQ.isError || subjectsQ.isPaused ? (
             <AdminRetry title="Subjects unavailable" retry={subjectsQ.refetch} busy={subjectsQ.isFetching} />
           ) : subjects.length === 0 ? (

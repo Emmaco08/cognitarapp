@@ -32,6 +32,7 @@ const USER_CACHE_KEY = 'ct-mobile-v11-user-cache';
 
 interface AuthState {
   hydrated: boolean;
+  needsSessionCheck: boolean;
   hasSeenIntro: boolean;
   school: SchoolSummary | null;
   user: PortalUser | null;
@@ -53,6 +54,7 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   hydrated: false,
+  needsSessionCheck: false,
   hasSeenIntro: false,
   school: null,
   user: null,
@@ -90,7 +92,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             parsed &&
             (parsed.role === 'student' || parsed.role === 'teacher' || parsed.role === 'admin') &&
             typeof parsed.username === 'string' &&
-            parsed.username.length > 0
+            parsed.username.length > 0 &&
+            typeof parsed.school_code === 'string' && !!parsed.school_code.trim() &&
+            parsed.school_code === school?.school_code &&
+            Number.isSafeInteger(parsed.id)
           ) {
             cachedUser = parsed as PortalUser;
           } else {
@@ -107,12 +112,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         hasSeenIntro: introFlag === 'yes',
         school,
         user: cachedUser,
+        needsSessionCheck: !!cachedUser,
         hydrated: true,
       });
 
       if (token) {
         try {
-          const me = await fetchMe();
+          // Bound splash time on a poor network. A local hint is never
+          // enough to start an exam or confirm a submission.
+          const me = await fetchMe(cachedUser ? 5000 : undefined);
           if (me.ok && me.user) {
             const mergedSchool = me.school
               ? { ...(school ?? {}), ...me.school }
@@ -124,7 +132,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(me.user)),
               AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(mergedSchool)),
             ]);
-            set({ user: me.user, school: mergedSchool });
+            set({ user: me.user, school: mergedSchool, needsSessionCheck: false });
           }
         } catch (err) {
           if (err instanceof ApiError && err.isUnauthorized) {
@@ -201,6 +209,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       ]);
       set({
         user: res.user,
+        needsSessionCheck: false,
         school: nextSchool,
         hasSeenIntro: true,
         isLoading: false,
@@ -218,20 +227,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   refreshSession: async () => {
+    const before = get().user;
     try {
       const res = await fetchMe();
+      if (before !== get().user) return null;
       if (res.ok && res.user) {
+        if (before && (before.id !== res.user.id || before.role !== res.user.role ||
+            before.school_code !== res.user.school_code || before.username !== res.user.username)) {
+          throw new ApiError('Sign in again to confirm this account.', { status: 401 });
+        }
         const nextSchool = res.school ? { ...(get().school ?? {}), ...res.school } : get().school;
         await AsyncStorage.setItem(USER_CACHE_KEY, JSON.stringify(res.user)).catch(() => {});
         if (nextSchool) {
           await AsyncStorage.setItem(SCHOOL_KEY, JSON.stringify(nextSchool)).catch(() => {});
         }
-        set({ user: res.user, school: nextSchool });
+        if (before !== get().user) return null;
+        set({ user: res.user, school: nextSchool, needsSessionCheck: false, accessPausedMessage: null });
         return res.user;
       }
       return null;
     } catch (err) {
-      if (err instanceof ApiError && err.isPaused) {
+      if (before !== get().user) return null;
+      if (err instanceof ApiError && err.isUnauthorized) {
+        // /me can report an ended session inside an HTTP 200 response.
+        clearAccountSessionState();
+        set({ user: null, needsSessionCheck: false });
+        await Promise.all([setStoredToken(null), AsyncStorage.removeItem(USER_CACHE_KEY).catch(() => {})]);
+      } else if (err instanceof ApiError && err.isPaused) {
         set({ accessPausedMessage: err.schoolNotice || err.message });
       }
       return null;

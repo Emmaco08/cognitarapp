@@ -283,6 +283,7 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
   const insets = useSafeAreaInsets();
   const isFocused = useSafeIsFocused();
   const navigation = NavigationContext ? useContext(NavigationContext) : undefined;
+  const inDock = hasBottomNav || navigation?.getState().type === 'tab';
   const pathname = usePathname();
   // usePathname() is global, even on hidden tabs. Different instances of
   // /paper (and different roles' /home routes) must not share scroll state.
@@ -316,16 +317,6 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     return unsub;
   }, [navigation]);
 
-  // Register active ScrollView with tourStore while focused so off-screen tour targets can scroll into view
-  useEffect(() => {
-    if (!isFocused) return;
-    if (scroll) {
-      useTourStore.getState().registerScrollRef(activeScrollRef, getScrollOffset(routeKey));
-    } else {
-      useTourStore.getState().registerScrollRef(null, 0);
-    }
-  }, [isFocused, scroll, activeScrollRef, routeKey, getScrollOffset]);
-
   // Track focus -> blur -> focus transitions for stack returns ONLY.
   // Never increment focusEpoch on bottom-nav tab switches so cards never blink, reset to opacity 0, or re-stagger.
   useEffect(() => {
@@ -333,10 +324,10 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     wasFocusedRef.current = isFocused;
     if (prev && !isFocused) {
       hasBlurredOnceRef.current = true;
-    } else if (!prev && isFocused && !hasBottomNav && !useTourStore.getState().active) {
+    } else if (!prev && isFocused && !inDock && !useTourStore.getState().active) {
       setFocusEpoch((ep) => ep + 1);
     }
-  }, [isFocused, hasBottomNav]);
+  }, [isFocused, inDock]);
 
   const isQa =
     Platform.OS === 'web' &&
@@ -389,6 +380,10 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
       return;
     }
 
+    // The tab navigator blends retained scenes, including their headers.
+    // Don't erase the incoming body and animate it again on focus. Local
+    // People/Classes filters are not route switches and retain their entry.
+    if (inDock && arrival?.intent === 'tab') return;
     const intent = localSwitch ? 'tab' : arrival?.intent;
     if (!intent || intent === 'still' || (transitionKind === 'gate' && intent === 'boot')) return;
 
@@ -407,7 +402,7 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     });
     progress.value = bootHome ? withDelay(V11_DURATIONS.bootBodyDelay, animation) : animation;
   }, [
-    isFocused, routeKey, tabEntryNonce, transitionKind, hasBottomNav,
+    isFocused, routeKey, tabEntryNonce, transitionKind, hasBottomNav, inDock,
     reduceMotion, tourActive, isQa, width, scroll, getScrollOffset, activeScrollRef,
     entryStart, progress, screenX, screenY, screenOp,
   ]);
@@ -460,9 +455,8 @@ export const ScreenFrame: React.FC<ScreenFrameProps> = ({
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const y = e.nativeEvent.contentOffset.y;
       saveScrollOffset(routeKey, y);
-      if (isFocused) useTourStore.getState().updateScrollOffset(y);
     },
-    [routeKey, saveScrollOffset, isFocused]
+    [routeKey, saveScrollOffset]
   );
 
   const body = scroll ? (

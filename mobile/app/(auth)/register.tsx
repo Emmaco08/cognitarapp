@@ -7,7 +7,7 @@ import { useAuthStore } from '../../src/stores/authStore';
 import { EntryFeedback } from '../../src/components/entry/EntryFeedback';
 import { RegistrationChoice } from '../../src/components/entry/RegistrationChoice';
 import {
-  GlassBox, Icon, PrimaryButton, ScreenFrame, TextField, TitleBlock, TopBar,
+  GlassFormSkeleton, Icon, PrimaryButton, ScreenFrame, TextField, TitleBlock, TopBar,
 } from '../../src/components/ui';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
@@ -20,7 +20,7 @@ export default function RegisterScreen() {
   const { colors } = useTheme();
   const school = useAuthStore((s) => s.school);
   const code = school?.school_code ?? '';
-  const { data, error, isFetching, refetch } = useQuery({
+  const { data, error, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['registration-options', code],
     queryFn: () => fetchRegistrationMeta(code),
     enabled: !!code,
@@ -49,7 +49,7 @@ export default function RegisterScreen() {
   const invalidName = fullName.trim().length < 2;
   const invalidUser = username.trim().length < 3;
   const invalidPassword = checks.some((check) => !check.met);
-  const ready = !blocked && !error && !isFetching && !!studentClass;
+  const ready = !blocked && !error && !isPaused && !isFetching && !!studentClass;
 
   const handleRegister = async () => {
     if (submitting || !ready) return;
@@ -147,13 +147,10 @@ export default function RegisterScreen() {
           />
           {attempted && invalidUser ? <EntryFeedback title="Use at least 3 characters" /> : null}
           {isFetching && !data ? (
-            <View style={styles.loading}>
-              <GlassBox width="100%" height={54} radius={15} />
-              <GlassBox width="100%" height={54} radius={15} />
-            </View>
-          ) : error || !studentClass ? (
+            <GlassFormSkeleton sections={2} label="Loading classes and specialisations" />
+          ) : error || isPaused || !studentClass ? (
             <EntryFeedback
-              {...(error ? portalIssue(error) : { title: 'No classes found', detail: 'Ask your school to check its class list.' })}
+              {...(error || isPaused ? portalIssue(error) : { title: 'No classes found', detail: 'Ask your school to check its class list.' })}
               busy={isFetching}
               onRetry={() => refetch()}
             />
@@ -222,7 +219,6 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   hint: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, padding: 14, gap: 9, marginTop: 14 },
   copy: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19, letterSpacing: -0.25 },
-  loading: { gap: 16, marginTop: 22 },
   checks: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   check: { flexDirection: 'row', gap: 5, alignItems: 'center', minWidth: '45%', flexShrink: 1 },
 });

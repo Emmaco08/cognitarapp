@@ -32,7 +32,7 @@ export default function StudentExamsScreen() {
   const school = useAuthStore((s) => s.school);
   const [tab, setTab] = useState(0);
 
-  const { data, error, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
   });
@@ -130,12 +130,12 @@ export default function StudentExamsScreen() {
         />
       </TourTarget>
 
-      {error ? (
+      {error || isPaused ? (
         <StudentLoadIssue error={error} retry={refetch} busy={isFetching} stale={!!data} testID="exams-retry" />
       ) : null}
 
-      {!data && error ? null : isLoading && !data ? (
-        <GlassPapersSkeleton />
+      {!data && (error || isPaused) ? null : isLoading && !data ? (
+        <GlassPapersSkeleton layout={tab === 2 ? 'list' : 'exam'} label="Loading exams" />
       ) : tab === 0 && available.length === 0 ? (
         active.length > 0 ? (
           <View style={styles.emptyBox}>

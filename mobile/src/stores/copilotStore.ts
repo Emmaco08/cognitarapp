@@ -1,3 +1,4 @@
+import type { CopilotFocus } from '../api/copilotContext';
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -288,6 +289,9 @@ interface CopilotState {
   welcomeGreetingIndex: number;
   welcomeShapeIndex: number; // Always 0 ('robot') on fresh mount / account switch (V12.1)
   centerRetapNonce: number;
+  chatEpoch: number;
+  focus: CopilotFocus | null;
+  setFocus: (focus: CopilotFocus | null) => void;
   activeThreadId: string | null;
   messages: CopilotMessage[];
   threads: CopilotThread[];
@@ -342,10 +346,11 @@ interface CopilotState {
 }
 
 const DEFAULT_MEMORY_SETTINGS: CopilotV12MemorySettings = {
-  memory_enabled: true,
-  allow_recall: true,
+  // Do not offer account history before the owner's choices have loaded.
+  memory_enabled: false,
+  allow_recall: false,
   allow_learning: false,
-  allow_recent_context: true,
+  allow_recent_context: false,
 };
 
 export const useCopilotStore = create<CopilotState>((set, get) => ({
@@ -355,6 +360,9 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
   welcomeGreetingIndex: 0,
   welcomeShapeIndex: 0,
   centerRetapNonce: 0,
+  chatEpoch: 0,
+  focus: null,
+  setFocus: (focus) => set({ focus }),
   activeThreadId: null,
   messages: [],
   threads: [],
@@ -384,6 +392,8 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
     const prevScope = get().accountScopeKey;
     if (prevScope !== nextScope) {
       set({
+        chatEpoch: get().chatEpoch + 1,
+        focus: null,
         activeThreadId: null,
         messages: [],
         threads: [],
@@ -491,8 +501,14 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
 
   setActiveThread: (threadId, messages) =>
     set((s) => ({
+      // Loading another conversation resets private inputs. Assigning the
+      // server ID to a just-created thread must preserve the current focus.
+      ...(messages !== undefined || (s.activeThreadId && threadId !== s.activeThreadId) ? {
+        chatEpoch: s.chatEpoch + 1, focus: null, draftText: '', attachment: null, attachments: [],
+        quotedText: null, replyToId: null, selectedToolId: null, webSearchEnabled: false, isBusy: false,
+      } : {}),
       activeThreadId: threadId,
-      messages: messages ?? s.messages,
+      messages: messages ?? (s.activeThreadId && threadId !== s.activeThreadId ? [] : s.messages),
       privateMode: threadId ? false : s.privateMode,
     })),
 
@@ -515,7 +531,7 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
 
   addUploadAttachment: (att) =>
     set((s) => ({
-      attachments: [...s.attachments.slice(0, 4), att],
+      attachments: s.attachments.length >= 5 || s.attachments.some(a => a.local_id === att.local_id) ? s.attachments : [...s.attachments, att],
     })),
 
   updateUploadAttachment: (localId, patch) =>
@@ -536,6 +552,10 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
   setPrivateMode: (enabled) =>
     set((s) => ({
       privateMode: enabled,
+      isBusy: false,
+      chatEpoch: s.chatEpoch + 1,
+      selectedToolId: null,
+      focus: null,
       // Switching into or out of private mode clears ephemeral session cleanly
       activeThreadId: null,
       messages: [],
@@ -562,6 +582,8 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
 
   startNewChat: (opts) =>
     set((s) => ({
+      chatEpoch: s.chatEpoch + 1,
+      focus: null,
       activeThreadId: null,
       messages: [],
       draftText: '',
@@ -581,6 +603,8 @@ export const useCopilotStore = create<CopilotState>((set, get) => ({
 
   resetAccountSession: () =>
     set({
+      chatEpoch: get().chatEpoch + 1,
+      focus: null,
       rememberTopics: true,
       topicLog: [],
       suggestionOffset: 0,

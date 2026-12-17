@@ -19,7 +19,8 @@ import {
   updateCopilotThread,
 } from '../../api';
 import { useAuthStore } from '../../stores/authStore';
-import { COPILOT_TOOLS, useCopilotStore } from '../../stores/copilotStore';
+import { toolDraft } from './copilotWorkflows';
+import { COPILOT_TOPICS, COPILOT_TOOLS, useCopilotStore } from '../../stores/copilotStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
@@ -137,7 +138,7 @@ export const CopilotToolboxView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
 
   const chooseTool = (toolId: string, label: string) => {
     setSelectedToolId(toolId);
-    setDraftText(label);
+    if (!useCopilotStore.getState().draftText.trim()) setDraftText(toolDraft(toolId) || COPILOT_TOPICS[toolId]?.prompt || label);
     setNextNavIntent('back');
     router.back();
   };
@@ -254,13 +255,13 @@ export const CopilotPlaybookSheet: React.FC<{
   const [content, setContent] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['copilot-playbooks', roleScope, accountKey],
     queryFn: () => fetchCopilotPlaybooks(roleScope),
     enabled: visible,
   });
 
-  const canEdit = Boolean(data?.can_edit ?? roleScope === 'admin');
+  const canEdit = roleScope === 'admin' && data?.can_edit === true;
   const playbooks = data?.playbooks ?? [];
 
   const handleAdd = async () => {
@@ -341,7 +342,9 @@ export const CopilotPlaybookSheet: React.FC<{
         </Panel>
       ) : null}
 
-      {isLoading && !data ? (
+      {isError && !data ? (
+        <SecondaryButton title="Could not load. Try again" icon="refresh" onPress={() => void refetch()} />
+      ) : isLoading && !data ? (
         <GlassListSkeleton rows={3} showAvatar={false} />
       ) : playbooks.length === 0 ? (
         <Note
@@ -421,7 +424,7 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
 
   const basePath = roleScope === 'teacher' ? '/(teacher)' : '/(admin)';
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['copilot-threads', roleScope, accountKey],
     queryFn: () => fetchCopilotThreads(roleScope),
   });
@@ -440,9 +443,13 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
   const pagedThreads = usePagination(threads, 12, search);
   const savedCount = savedQ.data?.prompts?.length ?? 0;
 
+  const opening = React.useRef(0);
   const openThread = async (threadId: string) => {
+    const ticket = ++opening.current;
+    const epoch = useCopilotStore.getState().chatEpoch;
     try {
       const detail = await fetchCopilotThreadDetail(threadId, roleScope);
+      if (ticket !== opening.current || epoch !== useCopilotStore.getState().chatEpoch) return;
       setActiveThread(detail.thread.id, detail.messages);
       setNextNavIntent('back');
       router.back();
@@ -569,7 +576,9 @@ export const CopilotLibraryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = 
       </StaggerItem>
 
       <Subtitle title="Recent" />
-      {isLoading && !data ? (
+      {isError && !data ? (
+        <SecondaryButton title="Could not load. Try again" icon="refresh" onPress={() => void refetch()} />
+      ) : isLoading && !data ? (
         <GlassListSkeleton rows={4} showAvatar={false} />
       ) : threads.length === 0 ? (
         <Note text={search ? 'No chats found.' : 'Your conversations will appear here.'} />
@@ -681,7 +690,7 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
   const [newMemory, setNewMemory] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['copilot-memories', roleScope, accountKey],
     queryFn: () => fetchCopilotMemories(roleScope),
   });
@@ -754,7 +763,9 @@ export const CopilotMemoryView: React.FC<{ roleScope: 'teacher' | 'admin' }> = (
       />
 
       <Gap size={16} />
-      {isLoading && !data ? (
+      {isError && !data ? (
+        <SecondaryButton title="Could not load. Try again" icon="refresh" onPress={() => void refetch()} />
+      ) : isLoading && !data ? (
         <GlassListSkeleton rows={3} showAvatar={false} />
       ) : (data?.memories ?? []).length === 0 ? (
         <StaggerItem family="scroll" index={2}>
@@ -793,7 +804,7 @@ export const CopilotFavoritesView: React.FC<{ roleScope: 'teacher' | 'admin' }> 
   const setDraftText = useCopilotStore((s) => s.setDraftText);
   const accountKey = `${user?.school_code || ''}|${user?.role || ''}|${user?.username || ''}`;
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['copilot-saved-prompts', roleScope, accountKey],
     queryFn: () => fetchCopilotSavedPrompts(roleScope),
   });
@@ -805,7 +816,9 @@ export const CopilotFavoritesView: React.FC<{ roleScope: 'teacher' | 'admin' }> 
       header={<TopBar title="Saved prompts" />}
       onRefresh={() => refetch()}
     >
-      {isLoading && !data ? (
+      {isError && !data ? (
+        <SecondaryButton title="Could not load. Try again" icon="refresh" onPress={() => void refetch()} />
+      ) : isLoading && !data ? (
         <GlassListSkeleton rows={4} showAvatar={false} />
       ) : prompts.length === 0 ? (
         <StaggerItem family="scroll" index={0}>

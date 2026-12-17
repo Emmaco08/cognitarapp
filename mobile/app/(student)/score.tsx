@@ -39,7 +39,7 @@ export default function StudentScoreSlipScreen() {
   const { colors, reduceMotion } = useTheme();
   const [selectedReviewIdx, setSelectedReviewIdx] = useState<number | null>(null);
 
-  const { data, error, isLoading, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['student-result', attemptId],
     queryFn: () => fetchStudentResult(attemptId),
     enabled: attemptId.length > 0,
@@ -79,7 +79,7 @@ export default function StudentScoreSlipScreen() {
     released && !isJamb && data?.allow_review && Array.isArray(data?.review_items)
       ? data.review_items
       : [];
-  const activeReview = !error && selectedReviewIdx !== null ? reviewItems[selectedReviewIdx] : null;
+  const activeReview = !error && !isPaused && selectedReviewIdx !== null ? reviewItems[selectedReviewIdx] : null;
 
   const jambResult = data?.jamb_result;
   const isUtme = String(jambResult?.exam_body || '').toLowerCase() === 'jamb';
@@ -121,10 +121,10 @@ export default function StudentScoreSlipScreen() {
 
       {!attemptId ? (
         <Note text="Open a paper from My results to view its slip." />
-      ) : error ? (
+      ) : error || isPaused ? (
         <StudentLoadIssue error={error} retry={refetch} busy={isFetching} testID="slip-retry" />
       ) : !data ? (
-        <GlassDetailSkeleton />
+        <GlassDetailSkeleton variant="slip" label="Loading result slip" />
       ) : (
         <>
           <Animated.View style={cardPrintStyle}>

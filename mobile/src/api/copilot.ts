@@ -1,3 +1,4 @@
+import { focusContext, type CopilotFocus } from './copilotContext';
 import { readUploadSession } from './uploadSession';
 import { Platform } from 'react-native';
 import { apiRequest, ApiError, getApiBaseUrl, getStoredToken } from './client';
@@ -45,7 +46,7 @@ export function generateClientUuid(): string {
 }
 
 function assertStaffRole(role?: UserRole) {
-  if (role === 'student') {
+  if (role !== 'teacher' && role !== 'admin') {
     throw new ApiError('Copilot is only available to teachers and school administrators.', {
       status: 403,
       code: 'STUDENT_COPILOT_FORBIDDEN',
@@ -59,7 +60,7 @@ export function normalizeProposal(raw: any): CopilotProposal | null {
     ? raw.details.map(String).filter(Boolean)
     : undefined;
   const detailsText = detailsArr ? detailsArr.join(' · ') : '';
-  const rawState = String(raw.state ?? raw.persisted_state ?? '').trim().toLowerCase();
+  const rawState = String(raw.persisted_state ?? raw.state ?? '').trim().toLowerCase();
   const state: CopilotProposal['state'] =
     rawState === 'applied' || rawState === 'done'
       ? 'applied'
@@ -90,14 +91,16 @@ export function normalizeProposal(raw: any): CopilotProposal | null {
     result_summary: raw.result_summary ?? raw.resultMsg ?? raw.persisted_message ? String(raw.result_summary ?? raw.resultMsg ?? raw.persisted_message) : undefined,
     href: raw.href ? String(raw.href) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
-    receipt: normalizeV12Receipt(raw.receipt),
+    receipt: normalizeV12Receipt(raw.result_meta
+      ? { ...raw.result_meta, public_summary: raw.persisted_message }
+      : raw.receipt),
     idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
 
 export function normalizeInputCard(raw: any): CopilotInputCard | null {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.fields) || !raw.fields.length) return null;
-  const rawState = String(raw.state ?? raw.persisted_state ?? '').trim().toLowerCase();
+  const rawState = String(raw.persisted_state ?? raw.state ?? '').trim().toLowerCase();
   const state: CopilotInputCard['state'] =
     rawState === 'applied' || rawState === 'done'
       ? 'applied'
@@ -158,14 +161,16 @@ export function normalizeInputCard(raw: any): CopilotInputCard | null {
     state,
     result_message: raw.result_message ?? raw.persisted_message ? String(raw.result_message ?? raw.persisted_message) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
-    receipt: normalizeV12Receipt(raw.receipt),
+    receipt: normalizeV12Receipt(raw.result_meta
+      ? { ...raw.result_meta, public_summary: raw.persisted_message }
+      : raw.receipt),
     idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
 
 export function normalizePlanCard(raw: any): CopilotPlanCard | null {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.steps) || !raw.steps.length) return null;
-  const rawState = String(raw.state ?? raw.persisted_state ?? '').trim().toLowerCase();
+  const rawState = String(raw.persisted_state ?? raw.state ?? '').trim().toLowerCase();
   const state: CopilotPlanCard['state'] =
     rawState === 'applied' || rawState === 'done'
       ? 'applied'
@@ -189,7 +194,9 @@ export function normalizePlanCard(raw: any): CopilotPlanCard | null {
     state,
     result_message: raw.result_message ?? raw.persisted_message ? String(raw.result_message ?? raw.persisted_message) : undefined,
     undo_payload: raw.undo_payload && typeof raw.undo_payload === 'object' ? raw.undo_payload : null,
-    receipt: normalizeV12Receipt(raw.receipt),
+    receipt: normalizeV12Receipt(raw.result_meta
+      ? { ...raw.result_meta, public_summary: raw.persisted_message }
+      : raw.receipt),
     idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : undefined,
   };
 }
@@ -510,17 +517,14 @@ export function normalizeAgentTurnPayload(
         }
       : null;
 
+  const empty = !baseReply && !blockedReason && !inputCard && !proposedActions.length && !planCard &&
+    !questionPatch && !visualBlocks.length && !printableCard && !data?.receipt && !closingQuestion;
   return {
-    ok,
+    ok: ok && !empty,
     thread_id: data?.thread_id ?? fallbackThreadId ?? undefined,
     thread_title: data?.thread_title ? String(data.thread_title) : undefined,
     reply:
-      blockedReason || baseReply ||
-      (inputCard || proposedActions.length || planCard || questionPatch
-        ? ''
-        : ok
-        ? 'Done.'
-        : 'Copilot could not verify that response. Please retry.'),
+      blockedReason || baseReply || (empty ? 'Copilot returned no answer. Check the request and try again.' : ''),
     proposal: proposedActions[0] ?? null,
     proposed_actions: proposedActions.length ? proposedActions : undefined,
     input_card: inputCard,
@@ -536,7 +540,8 @@ export function normalizeAgentTurnPayload(
     post_followups: postFollowups.length ? postFollowups : undefined,
     learning_suggestion: learningSuggestion,
     receipt: normalizeV12Receipt(data?.receipt),
-    error_code: data?.error_code ? String(data.error_code) : undefined,
+    error_code: data?.error_code ? String(data.error_code) : data?.error || data?.ok === false ? 'unverified'
+      : empty ? 'empty_response' : undefined,
     privacy: data?.privacy === 'private' ? ('private' as const) : ('standard' as const),
     sources,
     tool_trace: toolTrace,
@@ -634,8 +639,11 @@ export async function fetchCopilotProfile(role?: UserRole): Promise<CopilotActor
     method: 'GET',
     query: { include_profile: '1' },
   });
-  const p = data?.profile;
-  if (!p || typeof p !== 'object') return null;
+  return normalizeCopilotProfile(data?.profile, role);
+}
+
+function normalizeCopilotProfile(p: any, role?: UserRole): CopilotActorProfile | null {
+  if (!p || typeof p !== 'object' || role !== p.role || !p.username) return null;
   return {
     display_name: String(p.display_name ?? ''),
     username: String(p.username ?? ''),
@@ -653,8 +661,8 @@ export async function fetchCopilotProfile(role?: UserRole): Promise<CopilotActor
     subjects: Array.isArray(p.subjects) ? p.subjects.map(String) : [],
     exam_count: Number(p.exam_count ?? 0),
     ce_exam_count: p.ce_exam_count != null ? Number(p.ce_exam_count) : undefined,
-    active_exam_count: Number(p.active_exam_count ?? 0),
-    pending_approvals_count: Number(p.pending_approvals_count ?? 0),
+    active_exam_count: Number(p.active_exam_count ?? NaN),
+    pending_approvals_count: Number(p.pending_approvals_count ?? NaN),
     accessible_exams: Array.isArray(p.accessible_exams) ? p.accessible_exams : [],
     accessible_ce_exams: Array.isArray(p.accessible_ce_exams) ? p.accessible_ce_exams : [],
   };
@@ -777,8 +785,13 @@ export function buildCopilotPromptText(
   if (cleanTool && !promptText.startsWith('/')) {
     promptText = promptText ? `/${cleanTool} ${promptText}` : `/${cleanTool}`;
   }
-  if (quotedText && quotedText.trim()) {
-    promptText = `Regarding: "${quotedText.trim()}"\n\n${promptText}`;
+  // The portal trims requests at 1,500 characters. Preserve the actual
+  // question and leading command. A quote may take only the remaining space.
+  const quote = quotedText?.trim();
+  const prefix = '\n\nQuoted context: ';
+  const remaining = 1500 - promptText.length - prefix.length;
+  if (quote && remaining > 8) {
+    promptText += prefix + (quote.length > remaining ? quote.slice(0, remaining - 1) + '…' : quote);
   }
   return promptText;
 }
@@ -788,6 +801,7 @@ export async function sendCopilotMessage(
     message: string;
     thread_id?: string | null;
     tool_id?: string | null;
+    focus?: CopilotFocus | null;
     exam_id?: number | null;
     attachment_ids?: string[];
     attachment_text?: string | null;
@@ -811,6 +825,10 @@ export async function sendCopilotMessage(
   assertStaffRole(role);
 
   const promptText = buildCopilotPromptText(payload.message, payload.tool_id, payload.quoted_text);
+  if (promptText.length > 1500) throw new ApiError('Shorten your message to fit the selected tool.', { status: 400 });
+  if (detectAccidentalCredentialClient(promptText)) {
+    throw new ApiError('Remove the password or key before sending.', { status: 400 });
+  }
   const hasDurableIds = Array.isArray(payload.attachment_ids) && payload.attachment_ids.length > 0;
   const hasInlineAttachment = Boolean(
     !hasDurableIds &&
@@ -842,7 +860,7 @@ export async function sendCopilotMessage(
     web_search: payload.web_search === true ? true : undefined,
     history: payload.history ?? undefined,
     page_context: {
-      exam_id: payload.exam_id ?? undefined,
+      ...(payload.focus ? focusContext(payload.focus, role) : { exam_id: payload.exam_id ?? undefined }),
       tool_id: payload.tool_id ?? undefined,
       surface: 'mobile',
       platform: 'mobile',
@@ -862,10 +880,16 @@ export async function sendCopilotMessage(
       method: 'POST',
       headers: { 'X-CogniTara-Client': 'mobile' },
       body: { ...requestBody, stream: false },
+      signal: payload.signal,
       timeoutMs: 75000,
     });
   }
 
+  if (payload.signal?.aborted) throw new ApiError('Response stopped.', { code: 'ABORTED' });
+  if ((payload.thread_id && data?.thread_id && !isPrivate && data.thread_id !== payload.thread_id) ||
+      (data?.turn_id && data.turn_id !== requestBody.client_turn_id)) {
+    throw new ApiError('This response belongs to a different chat. Open the conversation again.', { status: 409 });
+  }
   return normalizeAgentTurnPayload({ ...data, prompt: promptText }, isPrivate ? null : payload.thread_id, {
     webRequested: payload.web_search === true || payload.tool_id === 'web',
   });
@@ -987,6 +1011,9 @@ export async function executeCopilotAction(
   role?: UserRole
 ): Promise<CopilotExecuteResult> {
   assertStaffRole(role);
+  if (payload.confirmed !== true) {
+    throw new ApiError('Review and confirm this action first.', { status: 400 });
+  }
   const blockedAdminActions = new Set([
     'create_regular_exam',
     'create_jamb_exam',
@@ -995,7 +1022,10 @@ export async function executeCopilotAction(
     'create_exam',
     'create_jamb_cbt_exam',
   ]);
-  if (role === 'admin' && blockedAdminActions.has(payload.action_type)) {
+  const steps = payload.action_type === 'execute_plan' && Array.isArray(payload.action_payload.steps)
+    ? payload.action_payload.steps : [];
+  if (role === 'admin' && (blockedAdminActions.has(payload.action_type) ||
+      steps.some(step => blockedAdminActions.has(step?.action_type)))) {
     throw new ApiError('Administrators can only execute authoring actions on Common Entrance exams.', {
       status: 403,
       code: 'ADMIN_COPILOT_AUTHORING_FORBIDDEN',
@@ -1167,7 +1197,11 @@ export async function fetchCopilotThreadDetail(
 ): Promise<{ thread: CopilotThread; messages: CopilotMessage[] }> {
   assertStaffRole(role);
   const data = await apiRequest<any>(`/api/v1/ai/copilot-threads/${threadId}`, { method: 'GET' });
-  const rawRecords = Array.isArray(data?.messages) ? data.messages : [];
+  if (data?.ok === false || !Array.isArray(data?.messages) ||
+      (data?.thread?.id != null && String(data.thread.id) !== threadId)) {
+    throw new ApiError('Could not verify this conversation.', { status: 409 });
+  }
+  const rawRecords = data.messages;
   const messages: CopilotMessage[] = [];
 
   for (const rec of rawRecords) {
@@ -1193,6 +1227,8 @@ export async function fetchCopilotThreadDetail(
         post_followups: normalized.post_followups,
         sources: normalized.sources,
         tool_trace: normalized.tool_trace,
+        error_code: normalized.error_code,
+        receipt: normalized.receipt,
         feedback: rec.feedback === 'up' || rec.feedback === 'down' ? rec.feedback : null,
       });
       continue;
@@ -1241,6 +1277,8 @@ export async function fetchCopilotThreadDetail(
         post_followups: normalized.post_followups,
         sources: normalized.sources,
         tool_trace: normalized.tool_trace,
+        error_code: normalized.error_code,
+        receipt: normalized.receipt,
         feedback: rec?.feedback === 'up' || rec?.feedback === 'down' ? rec.feedback : null,
       });
     }
@@ -1344,7 +1382,7 @@ export async function fetchCopilotPlaybooks(
   const data = await apiRequest<any>('/api/v1/ai/copilot-playbooks', { method: 'GET' });
   const rawList = Array.isArray(data?.playbooks) ? data.playbooks : [];
   return {
-    can_edit: Boolean(data?.can_edit ?? role === 'admin'),
+    can_edit: role === 'admin' && data?.can_edit === true,
     playbooks: rawList.map((p: any) => ({
       id: p?.id ?? '',
       title: String(p?.title ?? p?.category ?? 'School guideline'),
@@ -1484,12 +1522,13 @@ export async function fetchCopilotWelcome(
 
 export interface CopilotThreadsCursorPage {
   items: CopilotThread[];
+  profile?: CopilotActorProfile | null;
   next_cursor: string | null;
   has_more: boolean;
 }
 
 export async function fetchCopilotThreadsPage(
-  opts: { query?: string; cursor?: string | null; limit?: number } = {},
+  opts: { query?: string; cursor?: string | null; limit?: number; includeProfile?: boolean } = {},
   role?: UserRole
 ): Promise<CopilotThreadsCursorPage> {
   assertStaffRole(role);
@@ -1499,6 +1538,7 @@ export async function fetchCopilotThreadsPage(
       ...(opts.query ? { q: opts.query } : {}),
       ...(opts.cursor ? { cursor: opts.cursor } : {}),
       limit: opts.limit ?? 24,
+      ...(opts.includeProfile ? { include_profile: '1' } : {}),
     },
   });
   const rawList = Array.isArray(data?.items)
@@ -1515,6 +1555,7 @@ export async function fetchCopilotThreadsPage(
   }));
   return {
     items,
+    ...(opts.includeProfile ? {profile: normalizeCopilotProfile(data?.profile, role)} : {}),
     next_cursor: typeof data?.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null,
     has_more: Boolean(data?.has_more && data?.next_cursor),
   };
@@ -1538,6 +1579,7 @@ export async function uploadCopilotFile(
     data_url?: string;
     file_base64?: string;
     extracted_text?: string;
+    signal?: AbortSignal;
     onProgress?: (percent: number) => void;
     onChecking?: () => void;
   },
@@ -1550,9 +1592,11 @@ export async function uploadCopilotFile(
     data_url: payload.data_url,
     file_base64: payload.file_base64,
     extracted_text: payload.extracted_text,
-    auto_complete: false,
+    auto_complete: true,
   };
 
+  const cancelled = () => new ApiError('Upload cancelled.', { code: 'ABORTED' });
+  if (payload.signal?.aborted) throw cancelled();
   let created: any;
   if (typeof XMLHttpRequest !== 'undefined' && payload.onProgress) {
     const token = await getStoredToken();
@@ -1561,16 +1605,27 @@ export async function uploadCopilotFile(
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url, true);
       xhr.timeout = 45000;
+      if (payload.signal?.aborted) return reject(cancelled());
+      const abort = () => { xhr.abort(); reject(cancelled()); };
+      payload.signal?.addEventListener('abort', abort, {once:true});
+      xhr.onloadend = () => payload.signal?.removeEventListener('abort', abort);
+      xhr.onabort = () => reject(cancelled());
       xhr.setRequestHeader('Content-Type', 'application/json');
       xhr.setRequestHeader('X-CogniTara-Client', 'mobile');
       if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
       if (Platform.OS === 'web') xhr.withCredentials = true;
 
       if (xhr.upload) {
+        xhr.upload.onload = () => payload.onChecking?.();
+        let last = 0;
         xhr.upload.onprogress = (ev) => {
           if (ev.lengthComputable && ev.total > 0) {
-            const pct = Math.min(95, Math.max(5, Math.round((ev.loaded / ev.total) * 95)));
-            payload.onProgress?.(pct);
+            const pct = Math.min(100, Math.floor((ev.loaded / ev.total) * 100));
+            if (pct > last) {
+              last = pct;
+              if (pct === 100) payload.onChecking?.();
+              else payload.onProgress?.(pct);
+            }
           }
         };
       }
@@ -1598,6 +1653,7 @@ export async function uploadCopilotFile(
     created = await apiRequest<any>('/api/v1/ai/copilot-uploads', {
       method: 'POST',
       body: bodyObj,
+      signal: payload.signal,
       timeoutMs: 45000,
     });
     if (!readUploadSession(created)) {
@@ -1605,14 +1661,19 @@ export async function uploadCopilotFile(
     }
   }
 
-  const uploadId = String(readUploadSession(created).upload_id);
-  payload.onProgress?.(100);
+  if (payload.signal?.aborted) throw cancelled();
+  const initial = readUploadSession(created);
+  if (initial.state === 'ready') return initial as DurableUploadResult;
+  if (initial.state !== 'checking') throw new ApiError('The file could not be verified. Please retry.');
+  const uploadId = String(initial.upload_id);
   payload.onChecking?.();
 
   const completed = await apiRequest<any>(`/api/v1/ai/copilot-uploads/${uploadId}/complete`, {
     method: 'POST',
     timeoutMs: 30000,
+    signal: payload.signal,
   });
+  if (payload.signal?.aborted) throw cancelled();
   if (!readUploadSession(completed, uploadId)) {
     throw new ApiError(completed?.message || 'File verification failed.');
   }
@@ -1724,22 +1785,28 @@ export async function reconcileCopilotOperation(
   };
 }
 
+// Production returns flat flags. Gateways may return a nested settings object.
+// Never turn recall back on by default when a malformed response is received.
+function readMemorySettings(data: any): CopilotV12MemorySettings {
+  if (data?.ok !== true) throw new ApiError('Could not verify memory settings.');
+  const s = data.settings ?? data;
+  const recall = s.allow_recall ?? s.memory_enabled;
+  return {
+    memory_enabled: (s.memory_enabled ?? recall) === true,
+    allow_recall: recall === true && s.memory_enabled !== false,
+    allow_learning: s.allow_learning === true,
+    allow_recent_context: s.allow_recent_context === true,
+  };
+}
+
 export async function fetchCopilotMemoriesV12(
   role?: UserRole
 ): Promise<{ memories: CopilotMemoryItem[]; settings: CopilotV12MemorySettings }> {
   assertStaffRole(role);
   const data = await apiRequest<any>('/api/v1/ai/copilot-memories', { method: 'GET' });
-  const rawSettings = data?.settings || {};
-  const enabled = data?.memory_enabled !== undefined ? Boolean(data.memory_enabled) : true;
   return {
     memories: Array.isArray(data?.memories) ? data.memories : [],
-    settings: {
-      memory_enabled: rawSettings.memory_enabled !== undefined ? Boolean(rawSettings.memory_enabled) : enabled,
-      allow_recall: rawSettings.allow_recall !== undefined ? Boolean(rawSettings.allow_recall) : enabled,
-      allow_learning: rawSettings.allow_learning !== undefined ? Boolean(rawSettings.allow_learning) : false,
-      allow_recent_context:
-        rawSettings.allow_recent_context !== undefined ? Boolean(rawSettings.allow_recent_context) : true,
-    },
+    settings: readMemorySettings(data),
   };
 }
 
@@ -1752,13 +1819,14 @@ export async function updateCopilotMemorySettings(
     method: 'PATCH',
     body: patch,
   });
-  const s = data?.settings || {};
-  return {
-    memory_enabled: Boolean(s.memory_enabled ?? patch.memory_enabled ?? true),
-    allow_recall: Boolean(s.allow_recall ?? patch.allow_recall ?? true),
-    allow_learning: Boolean(s.allow_learning ?? patch.allow_learning ?? false),
-    allow_recent_context: Boolean(s.allow_recent_context ?? patch.allow_recent_context ?? true),
-  };
+  const saved = readMemorySettings(data);
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined && ((data.settings ?? data)[key] !== value ||
+        saved[key as keyof CopilotV12MemorySettings] !== value)) {
+      throw new ApiError('Could not confirm that preference.');
+    }
+  }
+  return saved;
 }
 
 export async function editCopilotMemory(

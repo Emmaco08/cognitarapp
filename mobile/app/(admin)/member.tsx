@@ -25,6 +25,7 @@ import {
   Deck,
   Gap,
   GlassDetailSkeleton,
+  GlassListSkeleton,
   Note,
   PrimaryButton,
   ScreenFrame,
@@ -96,6 +97,8 @@ export default function AdminMemberDetailScreen() {
     return pool.find((m) => m.id === memberId);
   }, [rosterQ.data, memberId, role]);
 
+  const scriptsReady = resultsQ.isSuccess && !resultsQ.isPaused;
+  const papersReady = examsQ.isSuccess && !examsQ.isPaused;
   const studentAttempts = useMemo(() => {
     if (role !== 'student') return [];
     return (resultsQ.data?.results ?? []).filter((r) => r.student_id === memberId);
@@ -250,7 +253,7 @@ export default function AdminMemberDetailScreen() {
       }
     >
       {rosterQ.isLoading && !member ? (
-        <GlassDetailSkeleton />
+        <GlassDetailSkeleton variant="profile" label="Loading account details" showStats={role !== 'admin'} />
       ) : rosterQ.isError || rosterQ.isPaused ? (
         <AdminRetry title="Account unavailable" retry={rosterQ.refetch} busy={rosterQ.isFetching} />
       ) : !member ? (
@@ -273,8 +276,8 @@ export default function AdminMemberDetailScreen() {
               <View style={styles.statsRow}>
                 {[
                   { val: member.class_name || '-', label: 'Class' },
-                  { val: studentAttempts.length, label: 'Scripts' },
-                  { val: studentAvg != null ? `${studentAvg}%` : '-', label: 'Average' },
+                  { val: scriptsReady ? studentAttempts.length : '-', label: 'Scripts' },
+                  { val: scriptsReady && studentAvg != null ? `${studentAvg}%` : '-', label: 'Average' },
                 ].map((s) => (
                   <View key={s.label} style={[styles.statBox, { backgroundColor: colors.wash }]}>
                     <Text style={[styles.statVal, { color: colors.ink }]} numberOfLines={1}>
@@ -309,9 +312,9 @@ export default function AdminMemberDetailScreen() {
                 />
               </Deck>
 
-              <Subtitle title={`Exam scripts (${studentAttempts.length})`} />
+              <Subtitle title={scriptsReady ? `Exam scripts (${studentAttempts.length})` : 'Exam scripts'} />
               {resultsQ.isLoading ? (
-                <GlassDetailSkeleton />
+                <GlassListSkeleton rows={3} leading="icon" label="Loading exam scripts" />
               ) : resultsQ.isError || resultsQ.isPaused ? (
                 <AdminRetry title="Exam scripts unavailable" retry={resultsQ.refetch} busy={resultsQ.isFetching} />
               ) : studentAttempts.length === 0 ? (
@@ -341,7 +344,7 @@ export default function AdminMemberDetailScreen() {
               <View style={styles.statsRow}>
                 {[
                   { val: (member.assigned_classes ?? []).length || (member.primary_class ? 1 : 0), label: 'Classes' },
-                  { val: teacherExams.length, label: 'Papers' },
+                  { val: papersReady ? teacherExams.length : '-', label: 'Papers' },
                   { val: member.form_class || 'None', label: 'Form class' },
                 ].map((s) => (
                   <View key={s.label} style={[styles.statBox, { backgroundColor: colors.wash }]}>
@@ -389,15 +392,15 @@ export default function AdminMemberDetailScreen() {
               </Deck>
 
               <Subtitle
-                title={`Owned papers (${teacherExams.length})`}
-                actionLabel={teacherExams.length > 0 && otherTeachers.length > 0 ? 'Hand over all' : undefined}
+                title={papersReady ? `Owned papers (${teacherExams.length})` : 'Owned papers'}
+                actionLabel={papersReady && teacherExams.length > 0 && otherTeachers.length > 0 ? 'Hand over all' : undefined}
                 onAction={() => {
                   setTargetTeacher(otherTeachers[0]?.full_name || '');
                   setHandoverOpen(true);
                 }}
               />
               {examsQ.isLoading ? (
-                <GlassDetailSkeleton />
+                <GlassListSkeleton rows={3} leading="paper" label="Loading owned papers" />
               ) : examsQ.isError || examsQ.isPaused ? (
                 <AdminRetry title="Exam papers unavailable" retry={examsQ.refetch} busy={examsQ.isFetching} />
               ) : teacherExams.length === 0 ? (

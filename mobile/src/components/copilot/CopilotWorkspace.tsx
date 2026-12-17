@@ -13,7 +13,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -47,7 +46,7 @@ import {
   dismissCopilotCard,
   executeCopilotAction,
   fetchCopilotMemoriesV12,
-  fetchCopilotProfile,
+  buildCopilotPromptText,
   fetchCopilotThreadDetail,
   fetchCopilotThreadsPage,
   generateClientUuid,
@@ -65,7 +64,7 @@ import {
   getCopilotGreeting,
   getV12HeadlinePair,
   isCopilotSendBlocked,
-  rankCopilotTopics,
+  COPILOT_TOPICS,
   useCopilotStore,
 } from '../../stores/copilotStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -73,6 +72,12 @@ import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/tokens';
 import { BottomSheet, Icon, Tag } from '../ui';
 import { fetchCopilotWelcome } from '../../api/copilot';
+import { completedHistory, focusChoices, focusLabel, resolveFocus, scopeFor, type CopilotFocus } from '../../api/copilotContext';
+import { CopilotFocusSheet } from './CopilotFocusSheet';
+import { matchingChoice, suggestedTurns, isAtLatest } from './copilotConversation';
+import { uploadLimit, attachmentRequest, uploadStatus, imageMime } from '../../api/copilotAttachments';
+import { toolDraft, workflowIdeas } from './copilotWorkflows';
+import { canRoleVisitPath } from '../../utils/rbac';
 import { patchKey } from '../../api/copilotReview';
 import { CopilotParticles } from '../art/CopilotParticles';
 import { setNextNavIntent } from '../../motion/navigationIntent';
@@ -112,7 +117,7 @@ function mapPortalHrefToMobileRoute(href: string, roleScope: 'teacher' | 'admin'
   const clean = (href || '').trim();
   if (!clean) return null;
   if (clean.startsWith('/(admin)') || clean.startsWith('/(teacher)') || clean.startsWith('/(student)')) {
-    return clean;
+    return canRoleVisitPath(roleScope, clean) ? clean : null;
   }
   const lower = clean.toLowerCase();
   if (roleScope === 'admin') {
@@ -154,14 +159,11 @@ function stripMarkdownForSpeech(md: string): string {
     .trim();
 }
 
-function copyTextCrossPlatform(text: string, onDone: () => void) {
-  void Clipboard.setStringAsync(text).then(ok => {
-    if (ok) onDone();
-    else void Share.share({message:text});
-  }).catch(()=>Share.share({message:text}).catch(()=>{}));
+function copyTextCrossPlatform(text: string, done: (success: boolean) => void) {
+  void Clipboard.setStringAsync(text).then(done, () => done(false));
 }
 
-/** V12.1 right-aligned outgoing user bubble with 520ms E flight and 450ms long-press */
+/** Outgoing messages reveal actions on demand, not as a permanent second row. */
 const V12UserBubble: React.FC<{
   msg: CopilotMessage;
   animateFlight: boolean;
@@ -178,23 +180,28 @@ const V12UserBubble: React.FC<{
       return;
     }
     prog.value = 0;
-    prog.value = withTiming(1, { duration: 520, easing: EASE_V12 });
+    prog.value = withTiming(1, { duration: 220, easing: EASE_V12 });
   }, [shouldFly, prog]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: 0.15 + 0.85 * prog.value,
     transform: [
-      { translateY: (1 - prog.value) * 65 },
-      { scale: 0.91 + 0.09 * prog.value },
+      { translateY: (1 - prog.value) * 12 },
+      { scale: 0.98 + 0.02 * prog.value },
     ],
   }));
 
   return (
     <View ref={ref} collapsable={false} style={styles.userBubbleOuter}>
       <Animated.View style={[{ maxWidth: '88%' }, animStyle]}>
-        <View
-          style={[styles.userBubble, { backgroundColor: colors.wash }]}
+        <Pressable
+          accessibilityRole="button" accessibilityLabel={msg.content}
+          accessibilityHint="Show options to copy, reply or edit this message"
+          onPress={() => ref.current?.measureInWindow((_x,y) => onLongPressMeasure(msg,y))}
+          onLongPress={() => ref.current?.measureInWindow((_x,y) => onLongPressMeasure(msg,y))}
+          style={({pressed}) => [styles.userBubble, {backgroundColor:pressed ? colors.shade : colors.wash}]}
         >
+          {msg.focus_label && <Text style={[styles.quotedInlineText, { color: colors.muted, marginBottom: 5 }]} numberOfLines={2}>{msg.focus_label}</Text>}
           {msg.quoted_text ? (
             <View style={[styles.quotedInline, { borderLeftColor: colors.muted }]}>
               <Text numberOfLines={2} style={[styles.quotedInlineText, { color: colors.muted }]}>
@@ -208,7 +215,7 @@ const V12UserBubble: React.FC<{
               {msg.attachments_meta.map((att, idx) => (
                 <View key={`${att.name}-${idx}`} style={[styles.sentAttChip, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
                   {att.kind === 'image' && att.preview_uri ? (
-                    <Image source={{ uri: att.preview_uri }} style={styles.sentAttThumb} />
+                    <Image resizeMethod="resize" source={{ uri: att.preview_uri }} style={styles.sentAttThumb} />
                   ) : (
                     <Icon name={att.kind === 'image' ? 'image' : 'doc'} size={14} color={colors.ink} />
                   )}
@@ -222,11 +229,7 @@ const V12UserBubble: React.FC<{
             <Tag label={msg.attachment_name} style={{ marginBottom: 6 }} />
           ) : null}
 
-          <Text selectable style={[styles.userText, { color: colors.ink }]}>{msg.content}</Text>
-        </View>
-        <Pressable accessibilityLabel="Message actions" hitSlop={7} style={{alignSelf:'flex-end',paddingHorizontal:10,paddingVertical:4}}
-          onPress={()=>ref.current?.measureInWindow((_x,y)=>onLongPressMeasure(msg,y))}>
-          <Text style={{color:colors.muted,letterSpacing:2}}>•••</Text>
+          <Text style={[styles.userText, { color: colors.ink }]}>{msg.content}</Text>
         </Pressable>
       </Animated.View>
     </View>
@@ -355,6 +358,21 @@ export const CopilotWorkspace: React.FC<{
   const messages = useCopilotStore((s) => s.messages);
   const threads = useCopilotStore((s) => s.threads);
   const actorProfile = useCopilotStore((s) => s.actorProfile);
+  const scope = useCopilotStore((s) => s.accountScopeKey);
+  const epoch = useCopilotStore((s) => s.chatEpoch);
+  const scopeMatches = Boolean(scope && scope === scopeFor(user, roleScope));
+  const currentChat = () => {
+    const state = useCopilotStore.getState();
+    return !!scope && state.accountScopeKey === scope && state.chatEpoch === epoch &&
+      scopeFor(useAuthStore.getState().user, roleScope) === scope;
+  };
+  const focus = useCopilotStore(s => s.focus);
+  const setFocus = useCopilotStore(s => s.setFocus);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileReload, setProfileReload] = useState(0);
+  const choices = useMemo(() => focusChoices(actorProfile, roleScope), [actorProfile, roleScope]);
+  const checkedFocus = useMemo(() => focus ? resolveFocus(focus, choices) : null, [choices, focus]);
   const draftText = useCopilotStore((s) => s.draftText);
   const selectedToolId = useCopilotStore((s) => s.selectedToolId);
   const legacyAttachment = useCopilotStore((s) => s.attachment);
@@ -402,10 +420,13 @@ export const CopilotWorkspace: React.FC<{
   const [playbookOpen, setPlaybookOpen] = useState(false);
   const [sourcesModal, setSourcesModal] = useState<{ sources: CopilotSourceItem[]; index: number | null } | null>(null);
   const [handoverReceipt, setHandoverReceipt] = useState<CopilotV12Receipt | null>(null);
-  const [previewAttachment, setPreviewAttachment] = useState<CopilotUploadAttachment | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewAttachment = attachments.find(a => a.local_id === previewId) ?? null;
+  const uploads = useRef(new Map<string, AbortController>());
+  const recovery = useRef<{id:string; files:CopilotUploadAttachment[]}|null>(null);
   const [bubbleMenu, setBubbleMenu] = useState<{ msg: CopilotMessage; top: number } | null>(null);
-  const [moreActionsMsg, setMoreActionsMsg] = useState<CopilotMessage | null>(null);
   const [dislikeMsgId, setDislikeMsgId] = useState<string | null>(null);
+  const learningLock = useRef(false);
   const cardLock = useRef(false);
   const [cardBusyKey, setCardBusyKey] = useState<string | null>(null);
   const [flyingMsgId, setFlyingMsgId] = useState<string | null>(null);
@@ -421,8 +442,51 @@ export const CopilotWorkspace: React.FC<{
   const waitingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nearBottomRef = useRef(true);
   const viewport = useRef(0);
+  const extent = useRef(0);
+  const top = useRef(0);
+  const targetStart = useRef<number | null>(null);
+  const layoutFrame = useRef<number | null>(null);
   const incoming = useRef(false);
   const lastRetapRef = useRef(centerRetapNonce);
+
+  // Abort obsolete responses on logout, switching histories and private mode.
+  // Epoch distinguishes even two fresh chats (both have null thread IDs).
+  useEffect(() => {
+    setFocusOpen(false);
+    setPreviewId(null); setBubbleMenu(null); setSelection(''); setDislikeMsgId(null);
+    setSavedOpen(false); setMemoryOpen(false); setSettingsOpen(false);
+    setDrawerOpen(false); setToolsOpen(false); setPlusOpen(false); setPlaybookOpen(false);
+    setSourcesModal(null); setHandoverReceipt(null);
+    setUnread(false); setShowJumpLatest(false);
+    nearBottomRef.current = true;
+    top.current = 0;
+    incoming.current = false;
+    targetStart.current = null;
+    recovery.current = null;
+    return () => {
+      if (layoutFrame.current != null) cancelAnimationFrame(layoutFrame.current);
+      uploads.current.forEach((controller, id) => {
+        controller.abort();
+        const state = useCopilotStore.getState();
+        if (state.chatEpoch === epoch) state.updateUploadAttachment(id, {
+          state:'failed', error_message:'Upload paused. Retry to continue.',
+        });
+      });
+      uploads.current.clear();
+      abortRef.current?.abort();
+      abortRef.current = null;
+      if (waitingTimerRef.current) clearTimeout(waitingTimerRef.current);
+      waitingTimerRef.current = null;
+      const state = useCopilotStore.getState();
+      if (state.chatEpoch === epoch && state.isBusy) {
+        const last = state.messages[state.messages.length - 1];
+        if (last?.is_streaming) state.updateMessage(last.id, {
+          is_streaming: false, stopped: true, content: 'Response stopped.',
+        });
+        state.setIsBusy(false);
+      }
+    };
+  }, [epoch]);
 
   // Main canvas aside animation when Chats drawer opens (+25% / .94 / .58 over 450ms E)
   const asideProg = useSharedValue(0);
@@ -440,66 +504,67 @@ export const CopilotWorkspace: React.FC<{
     ],
   }));
 
-  // Tab-entry subtle lift (+12 -> 0, opacity 0.2 -> 1 in 365ms E)
-  const tabReveal = useSharedValue(reduceMotion ? 1 : 0);
-  useEffect(() => {
-    if (isFocused) {
-      if (reduceMotion) {
-        tabReveal.value = 1;
-      } else {
-        tabReveal.value = 0;
-        tabReveal.value = withTiming(1, { duration: 365, easing: EASE_V12 });
-      }
-    }
-  }, [isFocused, reduceMotion, tabReveal]);
-
-  const contentRevealStyle = useAnimatedStyle(() => ({
-    opacity: 0.2 + 0.8 * tabReveal.value,
-    transform: [{ translateY: (1 - tabReveal.value) * 12 }],
-  }));
-
   // Hydrate profile, recent threads, and V12 memory settings quietly in the background (NEVER blocks frame 1!)
   useEffect(() => {
-    if (!isFocused || !user) return;
+    if (!isFocused || !user || !scopeMatches) return;
     let active = true;
-    void fetchCopilotProfile(roleScope)
-      .then((p) => {
-        if (active && p) setActorProfile(p);
+    setProfileLoading(true);
+    // One scoped profile + first page, rather than fetching all chats twice.
+    void fetchCopilotThreadsPage({ limit: 8, includeProfile: true }, roleScope)
+      .then(({items, profile}) => {
+        if (!active || useCopilotStore.getState().accountScopeKey !== scope) return;
+        setThreads(items);
+        setActorProfile(profile?.username.toLowerCase() === user.username.toLowerCase() ? profile : null);
       })
-      .catch(() => {});
-    void fetchCopilotThreadsPage({ limit: 8 }, roleScope)
-      .then((res) => {
-        if (active) setThreads(res.items);
-      })
-      .catch(() => {});
+      .catch(() => { if (active && useCopilotStore.getState().accountScopeKey === scope) setActorProfile(null); })
+      .finally(() => { if (active) setProfileLoading(false); });
+    const settingsOnOpen = useCopilotStore.getState().memorySettings;
     void fetchCopilotMemoriesV12(roleScope)
       .then((res) => {
-        if (active) setMemorySettings(res.settings);
+        const state = useCopilotStore.getState();
+        if (active && state.accountScopeKey === scope && settingsOnOpen === state.memorySettings) setMemorySettings(res.settings);
       })
       .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [isFocused, user, roleScope, setActorProfile, setThreads, setMemorySettings]);
+    return () => { active = false; };
+  }, [isFocused, user, roleScope, scopeMatches, scope, profileReload, setActorProfile, setThreads, setMemorySettings]);
+
+  // An editor link is a hint, never evidence that this user can access a paper.
+  const handledPaper = useRef<number | null>(null);
+  useEffect(() => {
+    if (!examId) { handledPaper.current = null; return; }
+    if (!scopeMatches || !isFocused || roleScope !== 'teacher' || profileLoading ||
+        handledPaper.current === examId || isBusy) return;
+    handledPaper.current = examId;
+    router.setParams({ examId: '' });
+    const paper = choices.papers.find(p => p.examId === examId);
+    if (!paper) {
+      showToast('Paper unavailable. Choose a paper from Focus.');
+      setFocusOpen(true);
+      return;
+    }
+    if (messages.length || draftText.trim() || attachments.length || legacyAttachment) {
+      showToast('Current chat kept. Choose Focus to change the paper.');
+      return;
+    }
+    setFocus(paper);
+  }, [examId, scopeMatches, isFocused, roleScope, profileLoading, choices, router, isBusy,
+    messages.length, draftText, attachments.length, legacyAttachment, setFocus, showToast]);
 
   // Center tab re-tap: scroll to latest if in conversation, or morph welcome sculpture +1!
   useEffect(() => {
     if (centerRetapNonce !== lastRetapRef.current) {
       lastRetapRef.current = centerRetapNonce;
       if (messages.length > 0) {
-        scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
+        jumpToLatest();
       } else {
         setCloudMorphNonce((n) => n + 1);
       }
     }
   }, [centerRetapNonce, messages.length, reduceMotion]);
 
-  const scrollToEndIfSticky = useCallback(() => {
-    if (!nearBottomRef.current) return;
-    setTimeout(() => {
-      if(nearBottomRef.current)scrollRef.current?.scrollToEnd({ animated: !reduceMotion });
-    }, 36);
-  }, [reduceMotion]);
+  const scrollToEndIfSticky = () => {
+    if (nearBottomRef.current) queuePosition();
+  };
 
   // Frame-1 local welcome data (zero network dependency, zero skeleton!)
 
@@ -518,12 +583,12 @@ export const CopilotWorkspace: React.FC<{
   );
 
   const [ideas, setIdeas] = useState<Array<{key:string;label:string;prompt:string;icon:string}>>([]);
-  const canSuggest = isFocused && memorySettings.allow_recall && !privateMode && memorySettings.allow_recent_context && !messages.length;
+  const canSuggest = scopeMatches && isFocused && !focus && memorySettings.allow_recall && !privateMode && memorySettings.allow_recent_context && !messages.length;
   useEffect(() => {
     let current = true;
     setIdeas([]);
     if (!canSuggest || !user) return;
-    void fetchCopilotWelcome(roleScope, {refresh: false, examId})
+    void fetchCopilotWelcome(roleScope, {refresh: false})
       .then(data => {
         if (current && data.ok && data.source === 'ai') {
           setIdeas(data.starters.slice(0,3).map((item,i)=>({...item,key:'ai-'+i})));
@@ -532,7 +597,13 @@ export const CopilotWorkspace: React.FC<{
     return () => { current = false; };
   }, [user, roleScope, examId, canSuggest, suggestionOffset, welcomeGreetingIndex]);
 
-  const visibleSuggestions = canSuggest ? ideas : [];
+  // Always offer useful tasks without waiting for an AI welcome request.
+  // Private chats draw only on the explicitly selected focus, not past use.
+  const visibleSuggestions = [
+    ...(canSuggest ? ideas.slice(0, 2) : []),
+    ...workflowIdeas(roleScope, checkedFocus, privateMode ? null : actorProfile),
+  ].filter((item, i, list) => list.findIndex(other => other.label === item.label) === i)
+    .slice(0, height <= 670 ? 2 : 3);
   const lastContinuityThread: CopilotThread | null = useMemo(() => {
     if (privateMode || !memorySettings.allow_recent_context || resumePromptDismissed) return null;
     if (messages.length > 0 || attachments.length > 0) return null;
@@ -540,8 +611,8 @@ export const CopilotWorkspace: React.FC<{
   }, [privateMode, memorySettings.allow_recent_context, resumePromptDismissed, messages.length, attachments.length, threads]);
 
   const selectedToolMeta = useMemo(
-    () => COPILOT_TOOLS.find((t) => t.id === selectedToolId) ?? null,
-    [selectedToolId]
+    () => COPILOT_TOOLS.find((t) => t.id === selectedToolId && t.roles.includes(roleScope)) ?? null,
+    [selectedToolId, roleScope]
   );
 
   const sendGuard = useMemo(
@@ -549,137 +620,128 @@ export const CopilotWorkspace: React.FC<{
     [draftText, attachments, legacyAttachment]
   );
 
-  // Durable Upload Helper (Pick -> uploading % -> checking -> ready | failed)
-  const startDurableUpload = useCallback(
-    async (item: CopilotUploadAttachment) => {
-      updateUploadAttachment(item.local_id, {
-        state: 'uploading',
-        progress: 12,
-        error_message: undefined,
-      });
-      try {
-        const res = await uploadCopilotFile(
-          {
-            filename: item.name,
-            mime_type: item.mime_type,
-            data_url: item.data_url,
-            file_base64: item.file_base64,
-            extracted_text: item.text,
-            onProgress: (pct) => {
-              updateUploadAttachment(item.local_id, { state: 'uploading', progress: pct });
-            },
-            onChecking: () => {
-              updateUploadAttachment(item.local_id, { state: 'checking', progress: 100 });
-            },
-          },
-          roleScope
-        );
-        updateUploadAttachment(item.local_id, {
-          upload_id: res.upload_id,
-          state: 'ready',
-          progress: 100,
-          size_bytes: res.size_bytes,
-          expires_at: res.expires_at,
-          error_message: undefined,
-        });
-      } catch (err: any) {
-        updateUploadAttachment(item.local_id, {
-          state: 'failed',
-          progress: 0,
-          error_message: err?.message || 'Upload failed. Tap retry.',
-        });
+  // Preview local media before network work. Retain only enough to retry a
+  // failed transfer; a ready session only needs its ID and preview URI.
+  const startDurableUpload = async (item: CopilotUploadAttachment) => {
+    const id = item.local_id;
+    if (!currentChat() || uploads.current.has(id)) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    uploads.current.set(id, controller);
+    const current = () => !signal.aborted && currentChat() && uploads.current.get(id) === controller &&
+      useCopilotStore.getState().attachments.some(a => a.local_id === id);
+    const update = (patch: Partial<CopilotUploadAttachment>) => {
+      if (current()) updateUploadAttachment(id, patch);
+    };
+    update({state: 'preparing', progress: 0, error_message: undefined});
+    try {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      if (!current()) return;
+      const uri = item.local_uri || item.preview_uri || '';
+      let data = item.file_base64 || item.data_url?.split(',')[1] || '';
+      if (!data && uri.startsWith('data:')) data = uri.slice(uri.indexOf(',') + 1);
+      if (!data && uri && Platform.OS !== 'web') {
+        const info = await FileSystem.getInfoAsync(uri);
+        if (!current()) return;
+        if (!info.exists) throw Error('File is no longer available. Choose it again.');
+        if (info.size <= uploadLimit) data = await FileSystem.readAsStringAsync(uri, {encoding:'base64'});
+        else return update({state:'unsupported', error_message:'Over 2.4 MB. Choose a smaller file.'});
       }
-    },
-    [roleScope, updateUploadAttachment]
-  );
+      if (!current()) return;
+      if (!data) throw Error('Could not read this file. Choose it again.');
+      const bytes = Math.floor(data.length * .75) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+      if (bytes > uploadLimit) {
+        return update({ state: 'unsupported', file_base64: undefined, error_message:
+          item.kind === 'image' ? 'Over 2.4 MB. Crop the photo or try Compact.' : 'Choose a file under 2.4 MB.' });
+      }
+      const image = item.kind === 'image';
+      const mime = image ? imageMime(data) : item.mime_type;
+      if (image && !mime) return update({state:'unsupported', file_base64:undefined, error_message:'Use a JPG, PNG or WebP image.'});
+      update({state:'uploading', size_bytes:bytes, mime_type:mime || undefined});
+      const res = await uploadCopilotFile({
+        filename: item.name,
+        mime_type: mime || undefined,
+        data_url: image ? 'data:' + mime + ';base64,' + data : undefined,
+        file_base64: image ? undefined : data,
+        signal,
+        onProgress: pct => update({state:'uploading', progress:pct}),
+        onChecking: () => update({state:'checking', progress:100}),
+      }, roleScope);
+      update({upload_id:res.upload_id, state:'ready', progress:100, size_bytes:res.size_bytes,
+        expires_at:res.expires_at, error_message:undefined, file_base64:undefined, data_url:undefined});
+    } catch (err: any) {
+      update({state:'failed', progress:0, error_message:err?.message || 'Upload failed. Try again.'});
+    } finally {
+      if (uploads.current.get(id) === controller) uploads.current.delete(id);
+    }
+  };
 
-  const handlePickImage = async (fromCamera: boolean) => {
-    if (attachments.length >= 5) {
+  const attach = (item: CopilotUploadAttachment) => {
+    if (!currentChat()) return;
+    if (useCopilotStore.getState().attachments.length >= 5) {
       showToast('You can attach up to 5 files per message.');
       return;
     }
+    addUploadAttachment(item);
+    void startDurableUpload(item);
+  };
+
+  const handlePickImage = async (fromCamera: boolean, detailed: boolean) => {
+    if (attachments.length >= 5) return showToast('You can attach up to 5 files per message.');
     try {
-      const perm = fromCamera
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        showToast(fromCamera ? 'Camera permission is required.' : 'Photo library permission is required.');
-        return;
+      if (fromCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!currentChat()) return;
+        if (!perm.granted) return showToast('Camera permission is required.');
       }
-      const res = fromCamera
-        ? await ImagePicker.launchCameraAsync({ base64: true, quality: 0.72 })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            base64: true,
-            quality: 0.72,
-          });
-      if (res.canceled || !res.assets?.length) return;
-      const asset = res.assets[0];
-      const name = asset.fileName || `photo_${Date.now()}.jpg`;
-      const mime = asset.mimeType || 'image/jpeg';
-      const dataUrl = asset.base64 ? `data:${mime};base64,${asset.base64}` : undefined;
-      const localItem: CopilotUploadAttachment = {
-        local_id: generateClientUuid(),
-        name,
-        kind: 'image',
-        mime_type: mime,
-        size_bytes: asset.fileSize ?? (asset.base64 ? Math.round(asset.base64.length * 0.75) : 0),
-        state: 'uploading',
-        progress: 10,
-        preview_uri: asset.uri,
-        data_url: dataUrl,
+      // The system photo picker grants access to the selected image only.
+      // On Android its JPEG export does not carry the original file's EXIF.
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['images'], base64: Platform.OS !== 'web', quality: detailed ? .91 : .66,
       };
-      addUploadAttachment(localItem);
-      void startDurableUpload(localItem);
+      const res = fromCamera ? await ImagePicker.launchCameraAsync(options) :
+        await ImagePicker.launchImageLibraryAsync(options);
+      if (res.canceled || !res.assets?.length || !currentChat()) return;
+      const asset = res.assets[0];
+      attach({
+        local_id: generateClientUuid(), name: asset.fileName || 'Photo.jpg', kind:'image',
+        mime_type:asset.mimeType || 'image/jpeg', state:'preparing', progress:0,
+        preview_uri:asset.uri, file_base64:asset.base64 || undefined,
+      });
     } catch {
-      showToast('Could not read image.');
+      if (currentChat()) showToast('Could not read the image. Try a JPG or PNG.');
     }
   };
 
   const handlePickFile = async () => {
-    if (attachments.length >= 5) {
-      showToast('You can attach up to 5 files per message.');
-      return;
-    }
+    if (attachments.length >= 5) return showToast('You can attach up to 5 files per message.');
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: ['application/pdf', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/*'],
         copyToCacheDirectory: true,
       });
-      if (res.canceled || !res.assets?.length) return;
+      if (res.canceled || !res.assets?.length || !currentChat()) return;
       const asset = res.assets[0];
-      const name = asset.name || `document_${Date.now()}.pdf`;
+      const name = asset.name || 'Document';
       const mime = asset.mimeType || 'application/octet-stream';
       const isImg = mime.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(name);
       const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(name);
-
-      let b64 = '';
-      if (Platform.OS !== 'web' && asset.uri) {
-        b64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' }).catch(() => '');
-      }
-      const localItem: CopilotUploadAttachment = {
-        local_id: generateClientUuid(),
-        name,
-        kind: isImg ? 'image' : isPdf ? 'pdf' : 'document',
-        mime_type: mime,
-        size_bytes: asset.size ?? 0,
-        state: 'uploading',
-        progress: 10,
-        preview_uri: isImg ? asset.uri : undefined,
-        data_url: isImg && b64 ? `data:${mime};base64,${b64}` : undefined,
-        file_base64: !isImg && b64 ? b64 : undefined,
-      };
-      addUploadAttachment(localItem);
-      void startDurableUpload(localItem);
+      attach({
+        local_id:generateClientUuid(), name, kind: isImg ? 'image' : isPdf ? 'pdf' : 'document',
+        mime_type:mime, local_uri:asset.uri, size_bytes:asset.size, state:'preparing', progress:0,
+        preview_uri:isImg ? asset.uri : undefined,
+      });
     } catch {
-      showToast('Could not read selected file.');
+      if (currentChat()) showToast('Could not read selected file.');
     }
   };
 
   const handleRemoveAttachment = (localId: string) => {
-    const found = attachments.find((a) => a.local_id === localId);
+    const found = attachments.find(a => a.local_id === localId);
+    uploads.current.get(localId)?.abort();
+    uploads.current.delete(localId);
     removeUploadAttachment(localId);
-    if (found?.upload_id) {
+    if (found?.upload_id && currentChat()) {
       void deleteCopilotUpload(found.upload_id, roleScope).catch(() => {});
     }
   };
@@ -699,18 +761,23 @@ export const CopilotWorkspace: React.FC<{
       updateMessage(lastMsg.id, {
         is_streaming: false,
         stopped: true,
-        content: lastMsg.content || 'Stopped before finishing.',
+        content: 'Stopped before finishing.',
       });
     }
   };
 
   const historyRequest=useRef(0);
   const [opening,setOpening]=useState(false);
+  useEffect(() => {
+    if (opening || !messages.length) return;
+    queuePosition();
+  }, [opening, epoch, messages.length]);
   const handleNewChat = () => {
     historyRequest.current++;
     setOpening(false);
     stopAudio();
-    incoming.current=false;
+    cancelAnchor();
+    nearBottomRef.current = true;
     setUnread(false);
     if (isBusy) handleStopGeneration();
     startNewChat({ keepPrivate: false });
@@ -722,20 +789,20 @@ export const CopilotWorkspace: React.FC<{
 
   const handleSelectThread = async (threadId: string) => {
     const request=++historyRequest.current;
+    if (!currentChat()) return;
     setDrawerOpen(false);setOpening(true);stopAudio();setShowJumpLatest(false);
     scrollRef.current?.scrollTo({y:0,animated:false});
-    incoming.current=false;
+    cancelAnchor();
+    nearBottomRef.current = true;
     setUnread(false);
     if (isBusy) handleStopGeneration();
     try {
       const detail = await fetchCopilotThreadDetail(threadId, roleScope);
-      if(request!==historyRequest.current)return;
+      if(request!==historyRequest.current || !currentChat())return;
       setActiveThread(detail.thread.id, detail.messages);
       setAnimatingReplyId(null);
       setFlyingMsgId(null);
-      setTimeout(() => {
-        scrollRef.current?.scrollToEnd({ animated: false });
-      }, 60);
+      nearBottomRef.current = true;
     } catch {
       if(request===historyRequest.current)showToast('Could not open that chat.');
     } finally {
@@ -749,7 +816,18 @@ export const CopilotWorkspace: React.FC<{
     choiceId?: string;
     sourceChoiceMsgId?: string;
   }) => {
-    if (isBusy || opening) return;
+    if (isBusy || opening || abortRef.current || useCopilotStore.getState().isBusy || !currentChat()) return;
+    if (attachments !== useCopilotStore.getState().attachments) return;
+    if (focus && !checkedFocus) {
+      showToast('Choose or clear your paper or class before sending.');
+      setFocusOpen(true);
+      return;
+    }
+    // Quick replies must not silently send an unrelated file, quote or typed draft.
+    if (opts?.overrideText && (attachments.length || legacyAttachment || quotedText || draftText.trim() || selectedToolId)) {
+      showToast('Send or clear your draft before choosing another prompt.');
+      return;
+    }
 
     // Enforce strict V12 attachment ready gate on ALL send paths (touch, IME, suggestions, tools, retry)
     const hasUnready = attachments.some((a) => a.state !== 'ready');
@@ -759,24 +837,36 @@ export const CopilotWorkspace: React.FC<{
     }
 
     const rawText = (opts?.overrideText ?? draftText).trim();
+    const hasPhoto = attachments.some(a => a.kind === 'image') || legacyAttachment?.kind === 'image';
     const activeTool = opts?.overrideToolId !== undefined ? opts.overrideToolId : selectedToolId;
+    if (activeTool && !COPILOT_TOOLS.some(t => t.id === activeTool && t.roles.includes(roleScope))) {
+      showToast('Choose a tool available for your account.');
+      return;
+    }
+    const explicitScan = activeTool === 'scan' && (!rawText || /\b(?:scan|extract|import)\b/i.test(rawText));
+    const outgoingTool = activeTool === 'scan' && !explicitScan ? null : webSearchEnabled && !activeTool ? 'web' : activeTool;
+    const requested = (attachments.length || legacyAttachment) ? attachmentRequest(rawText, hasPhoto, outgoingTool) : rawText;
+    if (buildCopilotPromptText(requested, outgoingTool, quotedText).length > 1500) {
+      showToast('Shorten your message to fit the selected tool.');
+      return;
+    }
     const readyUploadIds = attachments
       .filter((a) => a.state === 'ready' && a.upload_id)
       .map((a) => a.upload_id!);
 
-    if (!rawText && readyUploadIds.length === 0 && !legacyAttachment) {
+    if (readyUploadIds.length !== attachments.length || attachments.some(item =>
+      item.expires_at && Date.parse(item.expires_at) <= Date.now())) {
+      showToast('Remove and reattach the expired or unavailable file.');
       return;
     }
-
-    // Retire yes/no choice pills on the originating assistant turn if triggered from Yes
-    if (opts?.sourceChoiceMsgId) {
-      updateMessage(opts.sourceChoiceMsgId, { choice_resolved: 'yes' });
+    if (!rawText && readyUploadIds.length === 0 && !legacyAttachment) {
+      return;
     }
 
     Keyboard.dismiss();
 
     // V12 Client-side Accidental Credential Guard (blocks before dispatch & history!)
-    if (detectAccidentalCredentialClient(rawText)) {
+    if (detectAccidentalCredentialClient(rawText) || detectAccidentalCredentialClient(quotedText || '')) {
       const warnId = `acc-cred-${Date.now()}`;
       appendMessage({
         id: warnId,
@@ -796,13 +886,17 @@ export const CopilotWorkspace: React.FC<{
         ],
       });
       setDraftText('');
+      setQuotedText(null);
       scrollToEndIfSticky();
       return;
     }
 
-    const userMsgId = `u-${Date.now()}`;
-    const assistantMsgId = `a-${Date.now() + 1}`;
-    const displayContent = rawText || `Uploaded ${attachments.map((a) => a.name).join(', ')}`;
+    if (opts?.sourceChoiceMsgId) updateMessage(opts.sourceChoiceMsgId, { choice_resolved:'yes' });
+    const turnId = generateClientUuid();
+    const userMsgId = 'u-' + turnId;
+    const assistantMsgId = 'a-' + turnId;
+    const displayContent = rawText || requested;
+    recovery.current = {id:userMsgId, files:attachments};
     const sentAttachmentsMeta = attachments.map((a) => ({
       name: a.name,
       kind: a.kind,
@@ -827,7 +921,8 @@ export const CopilotWorkspace: React.FC<{
       id: userMsgId,
       role: 'user',
       content: displayContent,
-      tool_id: activeTool ?? undefined,
+      tool_id: outgoingTool ?? undefined,
+      focus_label: checkedFocus ? focusLabel(checkedFocus) : undefined,
       quoted_text: currentQuote ?? undefined,
       reply_to_id: currentReplyTo ?? undefined,
       privacy: privateMode ? 'private' : 'standard',
@@ -838,7 +933,7 @@ export const CopilotWorkspace: React.FC<{
     appendMessage({
       id: assistantMsgId,
       role: 'assistant',
-      content: firstStage.label,
+      content: hasPhoto ? 'Sending image for review…' : firstStage.label,
       is_streaming: true,
       phase: firstStage.shape,
       waiting_long: false,
@@ -855,35 +950,29 @@ export const CopilotWorkspace: React.FC<{
     setUnread(false);
     scrollToEndIfSticky();
 
-    if (!privateMode && memorySettings.allow_recent_context) {
-      void recordTopicFromMessage(displayContent, roleScope, activeTool, activeThreadId ?? undefined);
-    }
-
     const controller = new AbortController();
     abortRef.current = controller;
+    const ownsRequest = () => abortRef.current === controller && !controller.signal.aborted && currentChat();
 
     // 8-second silence waiting state (MOTION.md #34)
     const armWaitingTimer = () => {
       if (waitingTimerRef.current) clearTimeout(waitingTimerRef.current);
       waitingTimerRef.current = setTimeout(() => {
-        updateMessage(assistantMsgId, { waiting_long: true });
+        if (ownsRequest()) updateMessage(assistantMsgId, { waiting_long: true });
       }, 8000);
     };
     armWaitingTimer();
 
 
     try {
-      const historyPayload = messages
-        .filter((m) => !m.is_streaming && m.content)
-        .slice(-14)
-        .map((m) => ({ role: m.role, content: m.content }));
+      const historyPayload = completedHistory(messages, privateMode, detectAccidentalCredentialClient);
 
       const res = await sendCopilotMessage(
         {
-          message: rawText,
+          message: requested,
           thread_id: privateMode ? null : activeThreadId,
-          tool_id: useWeb && !activeTool ? 'web' : activeTool,
-          exam_id: examId ?? undefined,
+          tool_id: outgoingTool,
+          focus: checkedFocus,
           attachment_ids: readyUploadIds.length ? readyUploadIds : undefined,
           attachment_name: !readyUploadIds.length ? legacyAttachment?.name : undefined,
           attachment_kind: !readyUploadIds.length ? legacyAttachment?.kind : undefined,
@@ -893,12 +982,13 @@ export const CopilotWorkspace: React.FC<{
           quoted_text: currentQuote,
           reply_to: currentReplyTo,
           choice_id: opts?.choiceId,
-          client_turn_id: generateClientUuid(),
+          client_turn_id: turnId,
           privacy: privateMode ? 'private' : 'standard',
           web_search: useWeb,
           history: historyPayload,
           signal: controller.signal,
           onStatus: (label, meta) => {
+            if (!ownsRequest()) return;
             armWaitingTimer();
             const nextGlyph = shapeForServerStatus(label, meta?.glyph);
             updateMessage(assistantMsgId, {
@@ -910,13 +1000,17 @@ export const CopilotWorkspace: React.FC<{
         },
         roleScope
       );
+      if (!ownsRequest()) return;
 
       if (waitingTimerRef.current) {
         clearTimeout(waitingTimerRef.current);
         waitingTimerRef.current = null;
       }
 
-      if (!privateMode && res.thread_id && res.thread_id !== activeThreadId) {
+      if (res.ok && !res.error_code && !privateMode && useCopilotStore.getState().memorySettings.allow_recent_context) {
+        void recordTopicFromMessage(displayContent, roleScope, outgoingTool, res.thread_id || activeThreadId || undefined);
+      }
+      if (res.ok && !privateMode && res.thread_id && res.thread_id !== activeThreadId) {
         setActiveThread(res.thread_id);
       }
 
@@ -943,17 +1037,21 @@ export const CopilotWorkspace: React.FC<{
         post_followups: res.post_followups,
         learning_suggestion: res.learning_suggestion,
         receipt: res.receipt,
-        error_code: res.error_code,
+        error_code: res.error_code || (!res.ok ? 'unverified' : undefined),
         sources: res.sources,
         tool_trace: res.tool_trace,
       });
 
-      if (!privateMode) {
-        void fetchCopilotThreadsPage({ limit: 8 }, roleScope)
-          .then((r) => setThreads(r.items))
-          .catch(() => {});
+      // Update the current thread locally. Opening Chats loads the server list.
+      if (!privateMode && res.ok && res.thread_id) {
+        const threadsNow = useCopilotStore.getState().threads;
+        const existing = threadsNow.find(t => t.id === res.thread_id);
+        setThreads([{...existing, id: res.thread_id,
+          title: res.thread_title || existing?.title || displayContent.slice(0, 54)},
+          ...threadsNow.filter(t => t.id !== res.thread_id)].slice(0, 8));
       }
     } catch (err: any) {
+      if (!ownsRequest()) return;
       if (waitingTimerRef.current) {
         clearTimeout(waitingTimerRef.current);
         waitingTimerRef.current = null;
@@ -966,8 +1064,10 @@ export const CopilotWorkspace: React.FC<{
         error_code: err?.isNetwork ? 'offline' : 'error',
       });
     } finally {
-      abortRef.current = null;
-      setIsBusy(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        if (currentChat()) setIsBusy(false);
+      }
     }
   };
 
@@ -985,9 +1085,16 @@ export const CopilotWorkspace: React.FC<{
     const busyKey = `${params.msgId}:${params.cardKind}:${params.actionIndex ?? 0}`;
     if (cardLock.current || cardBusyKey) return;
     const current = useCopilotStore.getState();
-    if (current.activeThreadId !== activeThreadId || current.privateMode !== privateMode) return;
+    if (!currentChat() || current.activeThreadId !== activeThreadId || current.privateMode !== privateMode) return;
     const before = current.messages.find(m => m.id === params.msgId);
     if (!before) return;
+    if (params.cardKind !== 'patch') {
+      const card = params.cardKind === 'plan' ? before.plan_card : params.cardKind === 'input_card'
+        ? before.input_card : before.proposed_actions?.[params.actionIndex ?? 0] ?? before.proposal;
+      if (!card || (params.undo
+        ? card.state !== 'applied' || !card.undo_payload || (card.receipt && card.receipt.status !== 'succeeded')
+        : card.state !== 'pending' || card.receipt)) return;
+    }
     if (params.cardKind === 'patch') {
       const patch = before.question_patch;
       if (!patch || (params.undo
@@ -996,9 +1103,12 @@ export const CopilotWorkspace: React.FC<{
     }
     cardLock.current = true;
     setCardBusyKey(busyKey);
+    // A retry after reconnect must reuse the same operation key, including
+    // cards restored from history. The server scopes keys by actor and action.
     const idem = params.idempotencyKey || (params.cardKind === 'patch'
       ? patchKey(activeThreadId, params.msgId, Boolean(params.undo))
-      : generateClientUuid());
+      : ['mobile', params.cardKind, params.actionIndex ?? 0, params.undo ? 'undo' : 'run',
+          params.msgId.slice(-80)].join(':'));
 
     try {
       const res = await executeCopilotAction(
@@ -1018,7 +1128,7 @@ export const CopilotWorkspace: React.FC<{
       );
 
       const latest = useCopilotStore.getState();
-      if (current.accountScopeKey !== latest.accountScopeKey || current.activeThreadId !== latest.activeThreadId ||
+      if (!currentChat() || current.accountScopeKey !== latest.accountScopeKey || current.activeThreadId !== latest.activeThreadId ||
         current.privateMode !== latest.privateMode) return;
       const targetMsg = latest.messages.find((m) => m.id === params.msgId);
       if (!targetMsg) return;
@@ -1125,7 +1235,7 @@ export const CopilotWorkspace: React.FC<{
     try {
       const res = await reconcileCopilotOperation(operationId, roleScope);
       const latest = useCopilotStore.getState();
-      if (current.accountScopeKey !== latest.accountScopeKey || current.activeThreadId !== latest.activeThreadId ||
+      if (!currentChat() || current.accountScopeKey !== latest.accountScopeKey || current.activeThreadId !== latest.activeThreadId ||
         current.privateMode !== latest.privateMode) return;
       if (res.found && res.receipt) {
         const target = latest.messages.find((m) => m.id === msgId);
@@ -1158,9 +1268,16 @@ export const CopilotWorkspace: React.FC<{
               receipt: res.receipt,
             },
           });
-        } else if (target?.proposal?.receipt?.operation_id === operationId) {
+        } else if (target?.plan_card?.receipt?.operation_id === operationId) {
           updateMessage(msgId, {
-            proposal: { ...target.proposal, receipt: res.receipt },
+            plan_card: { ...target.plan_card, receipt: res.receipt,
+              state: res.receipt.status === 'succeeded' ? 'applied' : 'pending' },
+          });
+        } else if (target?.proposal?.receipt?.operation_id === operationId ||
+                   target?.proposed_actions?.some(p => p.receipt?.operation_id === operationId)) {
+          updateMessage(msgId, {
+            proposal: target.proposal?.receipt?.operation_id === operationId
+              ? { ...target.proposal, receipt: res.receipt } : target.proposal,
             proposed_actions: target.proposed_actions?.map((p) =>
               p.receipt?.operation_id === operationId ? { ...p, receipt: res.receipt } : p
             ),
@@ -1237,14 +1354,93 @@ export const CopilotWorkspace: React.FC<{
     finally{setRatingId(null);}
   };
 
+  // Follow the bottom only while pinned. Layout callbacks handle keyboard,
+  // composer, text reflow and late-arriving controls even without onScroll.
+  const applyPosition = (offset: number) => {
+    top.current = Math.max(0, offset);
+    const pinned = isAtLatest(extent.current, viewport.current, top.current, nearBottomRef.current);
+    if (pinned) setUnread(false);
+    nearBottomRef.current = pinned;
+    setShowJumpLatest(!pinned);
+  };
+  const positionChat = () => {
+    if (!messages.length || !viewport.current || !extent.current || opening) return;
+    if (targetStart.current !== null) {
+      const y = Math.min(Math.max(0, extent.current - viewport.current), targetStart.current);
+      targetStart.current = null;
+      scrollRef.current?.scrollTo({ y, animated:false });
+      applyPosition(y);
+    } else if (nearBottomRef.current && !incoming.current) {
+      scrollRef.current?.scrollToEnd({animated:false});
+      applyPosition(extent.current - viewport.current);
+    } else if (!incoming.current) applyPosition(top.current);
+  };
+  const queuePosition = () => {
+    if (layoutFrame.current != null) cancelAnimationFrame(layoutFrame.current);
+    layoutFrame.current = requestAnimationFrame(() => {
+      layoutFrame.current = null;
+      if (currentChat()) positionChat();
+    });
+  };
+  const cancelAnchor = () => {
+    incoming.current = false;
+    targetStart.current = null;
+    if (layoutFrame.current != null) cancelAnimationFrame(layoutFrame.current);
+    layoutFrame.current = null;
+  };
+  const jumpToLatest = () => {
+    cancelAnchor();
+    nearBottomRef.current = true;
+    setShowJumpLatest(false);
+    setUnread(false);
+    scrollRef.current?.scrollToEnd({animated:false});
+    top.current = Math.max(0, extent.current - viewport.current);
+  };
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-    const distFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-    const isNear = distFromBottom < (nearBottomRef.current ? 105 : 46);
-    if(isNear)setUnread(false);
-    nearBottomRef.current = isNear;
-    if (messages.length > 0) {
-      setShowJumpLatest(!isNear);
+    if (!messages.length || opening) return;
+    viewport.current = layoutMeasurement.height;
+    extent.current = contentSize.height;
+    applyPosition(contentOffset.y);
+  };
+
+  // Recover the exact failed draft, without firing another request or mixing
+  // files into a new message the person has started writing.
+  const restoreDraft = (ask: CopilotMessage) => {
+    if (!currentChat() || ask.role !== 'user' || isBusy) return;
+    if (draftText.trim() || attachments.length || quotedText || legacyAttachment || selectedToolId) {
+      showToast('Send or clear your current draft first.');
+      return;
+    }
+    setDraftText(ask.content);
+    setQuotedText(ask.quoted_text ?? null, ask.reply_to_id);
+    setSelectedToolId(ask.tool_id ?? null);
+    setWebSearchEnabled(ask.tool_id === 'web');
+    const files = recovery.current?.id === ask.id ? recovery.current.files : [];
+    const ready = files.filter(a => a.upload_id && (!a.expires_at || Date.parse(a.expires_at) > Date.now()));
+    ready.forEach(addUploadAttachment);
+    if (ask.attachment_name || ready.length !== (ask.attachments_meta?.length || 0)) {
+      showToast('Check your files. Attach any missing items again.');
+    } else if (ask.focus_label !== (checkedFocus ? focusLabel(checkedFocus) : undefined)) {
+      showToast('Check the class or paper before sending.');
+    }
+    inputRef.current?.focus();
+  };
+
+  const choosePreference = async (msg: CopilotMessage, decision: 'accept'|'decline') => {
+    if (!currentChat() || privateMode || msg.privacy === 'private' || !msg.learning_suggestion ||
+        !memorySettings.allow_learning || learningLock.current || msg.learning_decision) return;
+    learningLock.current = true;
+    try {
+      const result = await resolveCopilotLearningSuggestion(msg.learning_suggestion.pattern_key, decision, roleScope);
+      if (!currentChat()) return;
+      if (result?.ok !== true) throw Error('Not confirmed');
+      updateMessage(msg.id, {learning_decision:decision === 'accept' ? 'accepted' : 'declined'});
+      if (decision === 'accept') showToast('Preference remembered');
+    } catch {
+      if (currentChat()) showToast('Could not confirm your choice. Try again.');
+    } finally {
+      learningLock.current = false;
     }
   };
 
@@ -1262,15 +1458,32 @@ export const CopilotWorkspace: React.FC<{
     }
     setSelectedToolId(tool.id);
     if (!draftText.trim()) {
-      setDraftText(tool.label);
+      setDraftText(toolDraft(tool.id) || COPILOT_TOPICS[tool.id]?.prompt || tool.label);
     }
     inputRef.current?.focus();
   };
 
+  const chooseFocus = (selected: CopilotFocus | null, prompt?: string) => {
+    if (!currentChat()) return;
+    if (prompt && (draftText.trim() || attachments.length || legacyAttachment || quotedText || selectedToolId)) {
+      showToast('Clear or send your existing draft first.');
+      setFocusOpen(false);
+      return;
+    }
+    setFocus(selected);
+    setFocusOpen(false);
+    if (prompt) {
+      setWebSearchEnabled(false);
+      setDraftText(prompt);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  };
   const isCompactHeight = height <= 670;
   const isCompactWidth = width <= 354;
   const padH = isCompactWidth ? 16 : 22;
   const headlineSize = isCompactHeight ? 29 : Math.min(41, Math.max(32, Math.round(width * 0.094)));
+
+  if (!scopeMatches) return <View style={{ flex:1, backgroundColor:colors.paper }} />;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.paper }]}>
@@ -1334,7 +1547,7 @@ export const CopilotWorkspace: React.FC<{
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 4 : 0}
         >
-          <Animated.View style={[{ flex: 1 }, contentRevealStyle]}>
+          <Animated.View style={{ flex: 1 }}>
             <ScrollView
               ref={scrollRef}
               style={{ flex: 1 }}
@@ -1345,8 +1558,9 @@ export const CopilotWorkspace: React.FC<{
               ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              onLayout={e=>{viewport.current=e.nativeEvent.layout.height;}}
-              onScrollBeginDrag={()=>{incoming.current=false;}}
+              onLayout={e => { viewport.current = e.nativeEvent.layout.height; queuePosition(); }}
+              onContentSizeChange={(_, h) => { extent.current = h; queuePosition(); }}
+              onScrollBeginDrag={cancelAnchor}
               onScroll={handleScroll}
               scrollEventThrottle={32}
             >
@@ -1434,6 +1648,16 @@ export const CopilotWorkspace: React.FC<{
                         />
                       ))}
                     </View>
+                  ) : attachments.some(item => item.kind === 'image') && !draftText && !selectedToolId ? (
+                    <View style={{gap:4, paddingVertical:12, marginTop:'auto'}}>
+                      {['Describe what is visible in this image.', 'Explain this diagram step by step.', roleScope === 'teacher' ? 'Draft three original exam questions based on this image.' : 'Draft three Common Entrance questions based on this image.'].map(text =>
+                        <Pressable key={text} onPress={() => { setDraftText(text); inputRef.current?.focus(); }}
+                          accessibilityRole="button" accessibilityHint="Add this question to your draft"
+                          style={({pressed})=>({minHeight:44,justifyContent:'center',paddingHorizontal:14,paddingVertical:10,
+                            backgroundColor:pressed ? colors.shade : colors.wash,borderRadius:16})}>
+                          <Text style={{fontFamily:fonts.medium,fontSize:14,lineHeight:20,color:colors.ink}}>{text}</Text>
+                        </Pressable>)}
+                    </View>
                   ) : null}
                 </View>
               ) : (
@@ -1470,6 +1694,12 @@ export const CopilotWorkspace: React.FC<{
                       ? [msg.proposal]
                       : [];
 
+                    const ask = messages[msgIdx - 1];
+                    const ready = isLatestAssistant && !isBusy && !opening && !msg.error_code && !msg.stopped &&
+                      !msg.is_streaming && !msg.choice_resolved && !cardBusyKey && !msg.id.startsWith('acc-cred-');
+                    const yesNo = ready && !msg.proposal && !msg.proposed_actions?.length && !msg.input_card &&
+                      !msg.plan_card && !msg.question_patch && !msg.receipt && matchingChoice(ask, msg, roleScope);
+                    const extra = ready && !yesNo ? suggestedTurns(roleScope, ask, msg, messages.slice(Math.max(0, msgIdx - 9), msgIdx - 1)) : [];
                     const actions = [...proposals,msg.input_card,msg.plan_card,msg.question_patch].filter(Boolean);
                     const resolved = actions.length>0 && actions.every(a=>a?.state==='applied'||a?.state==='cancelled'||a?.state==='undone');
                     const promptOnly = resolved && /\b(?:confirm|review below|fill in|click|approve|tap|ready to)\b/i.test(msg.content);
@@ -1478,10 +1708,8 @@ export const CopilotWorkspace: React.FC<{
                         if(!isLatestAssistant || msg.is_streaming || !incoming.current)return;
                         incoming.current=false;
                         const {height:h,y}=e.nativeEvent.layout;
-                        if(viewport.current && h>viewport.current*.85){
-                          setShowJumpLatest(true);
-                          requestAnimationFrame(()=>scrollRef.current?.scrollTo({y:Math.max(0,y-18),animated:!reduceMotion}));
-                        }else scrollToEndIfSticky();
+                        if (viewport.current && h > viewport.current * .85) targetStart.current = Math.max(0, y - 16);
+                        queuePosition();
                       }}>
                         {msg.stopped && <Tag label="Stopped" />}
                         {msg.is_streaming ? (
@@ -1492,7 +1720,7 @@ export const CopilotWorkspace: React.FC<{
                             paused={!isFocused || drawerOpen}
                           />
                         ) : (
-                          <Animated.View entering={msg.id===animatingReplyId && !reduceMotion ? FadeInDown.duration(420).easing(Easing.out(Easing.cubic)).withInitialValues({opacity:0,transform:[{translateY:9}]}) : undefined} style={styles.replyBody}>
+                          <Animated.View entering={msg.id===animatingReplyId && !reduceMotion ? FadeInDown.duration(210).easing(Easing.out(Easing.cubic)).withInitialValues({opacity:0,transform:[{translateY:9}]}) : undefined} style={styles.replyBody}>
                             {msg.content && !promptOnly ? (
                               <View>
                               <CopilotMarkdown
@@ -1648,6 +1876,7 @@ export const CopilotWorkspace: React.FC<{
                             {msg.plan_card ? (
                               <PlanCardView
                                 plan={msg.plan_card}
+                                onReconcile={(opId) => void handleReconcileOperation(msg.id, opId)}
                                 isFocused={isFocused}
                                 busy={cardBusyKey === `${msg.id}:plan:0`}
                                 onExecute={() => {
@@ -1748,51 +1977,22 @@ export const CopilotWorkspace: React.FC<{
                               />
                             ) : null}
 
-                            {msg.learning_suggestion ? (
+                            {msg.learning_suggestion && !privateMode && msg.privacy !== 'private' && memorySettings.allow_learning ? (
                               <CopilotLearningSuggestionCard
                                 suggestion={msg.learning_suggestion}
                                 decision={msg.learning_decision}
-                                onAccept={() => {
-                                  updateMessage(msg.id, { learning_decision: 'accepted' });
-                                  void resolveCopilotLearningSuggestion(
-                                    msg.learning_suggestion!.pattern_key,
-                                    'accept',
-                                    roleScope
-                                  ).catch(() => {});
-                                  showToast('Preference remembered');
-                                }}
-                                onDecline={() => {
-                                  updateMessage(msg.id, { learning_decision: 'declined' });
-                                  void resolveCopilotLearningSuggestion(
-                                    msg.learning_suggestion!.pattern_key,
-                                    'decline',
-                                    roleScope
-                                  ).catch(() => {});
-                                }}
+                                onAccept={() => void choosePreference(msg,'accept')}
+                                onDecline={() => void choosePreference(msg,'decline')}
                               />
                             ) : null}
 
-                            {/* V12.1 FollowupControls: Mode A cards or Mode B right-aligned [Yes] [No] pair */}
-                            <FollowupControls
-                              mode={msg.post_followups?.length?'cards':msg.followup_mode}
-                              closingQuestion={msg.closing_question}
-                              followups={msg.followups}
-                              postFollowups={msg.post_followups}
-                              choiceResolved={msg.choice_resolved}
-                              disabled={!isLatestAssistant}
-                              onPickPrompt={(prompt) => {
-                                void handleSend({
-                                  overrideText: prompt,
-                                  sourceChoiceMsgId: msg.followup_mode === 'yes_no' ? msg.id : undefined,
-                                });
-                              }}
-                              onDismissYesNo={() => {
-                                // V12.1: Retire both Yes and No locally without sending affirmative text or writing
-                                updateMessage(msg.id, { choice_resolved: 'no' });
-                              }}
-                            />
-
-                            {/* Assistant action bar: Copy, Read aloud, More actions */}
+                            {(msg.error_code || msg.stopped) && isLatestAssistant && ask?.role === 'user' ? (
+                              <Pressable accessibilityRole="button" accessibilityLabel="Restore draft" onPress={() => restoreDraft(ask)}
+                                style={[styles.recover, {backgroundColor:colors.wash}]}>
+                                <Icon name="refresh" size={16} color={colors.ink}/>
+                                <Text style={{fontFamily:fonts.semibold,color:colors.ink}}>Restore draft</Text>
+                              </Pressable>
+                            ) : !msg.error_code && !msg.stopped && !!msg.content && !promptOnly ? (
                             <View style={styles.responseBar}>
                               {!privateMode && msg.privacy!=='private' && !msg.stopped && activeThreadId ? (['up','down'] as const).map(direction=>{
                                 const Thumb=direction==='up'?ThumbUpIcon:ThumbDownIcon;
@@ -1812,8 +2012,10 @@ export const CopilotWorkspace: React.FC<{
                               }):null}
                               <Pressable
                                 onPress={() =>
-                                  copyTextCrossPlatform(msg.content, () => showToast('Copied answer'))
+                                  copyTextCrossPlatform(msg.content, ok => showToast(ok ? 'Copied answer' : 'Could not copy answer'))
                                 }
+                                onLongPress={() => setSelection(msg.content)}
+                                accessibilityHint="Hold to select part of the answer"
                                 accessibilityRole="button"
                                 accessibilityLabel="Copy answer"
                                 style={styles.responseIconBtn}
@@ -1837,16 +2039,33 @@ export const CopilotWorkspace: React.FC<{
                                   color={speakingMsgId === msg.id ? colors.paper : colors.muted}
                                 />
                               </Pressable>
-                              <Pressable
-                                onPress={() => setMoreActionsMsg(msg)}
-                                accessibilityRole="button"
-                                accessibilityLabel="More actions"
-                                style={styles.responseIconBtn}
-                              >
-                                <Icon name="more" size={17} color={colors.muted} />
+                              <Pressable accessibilityRole="button" accessibilityLabel="Reply to this"
+                                onPress={() => { setQuotedText(msg.content.slice(0, 280), msg.id); inputRef.current?.focus(); }}
+                                style={styles.responseIconBtn}>
+                                <Icon name="undo" size={18} color={colors.muted}/>
                               </Pressable>
+                              {isLatestAssistant && ask?.role === 'user' && !actions.length && !msg.receipt && (
+                                <Pressable accessibilityRole="button" accessibilityLabel="Try again"
+                                  accessibilityHint="Restore this request for review before resending"
+                                  onPress={() => restoreDraft(ask)} style={styles.responseIconBtn}>
+                                  <Icon name="refresh" size={17} color={colors.muted}/>
+                                </Pressable>
+                              )}
                             </View>
-
+                            ) : null}
+                            {ready && (yesNo || extra.length > 0) ? (
+                              <FollowupControls
+                                mode={yesNo ? 'yes_no' : 'cards'}
+                                closingQuestion={yesNo ? msg.closing_question : undefined}
+                                followups={yesNo ? msg.followups : extra}
+                                onPickPrompt={(prompt) => {
+                                  const latest = useCopilotStore.getState().messages;
+                                  if (latest[latest.length - 1]?.id !== msg.id || !currentChat()) return;
+                                  void handleSend({ overrideText:prompt, sourceChoiceMsgId:yesNo ? msg.id : undefined });
+                                }}
+                                onDismissYesNo={() => updateMessage(msg.id, { choice_resolved:'no' })}
+                              />
+                            ) : null}
                           </Animated.View>
                         )}
                       </View>
@@ -1857,10 +2076,10 @@ export const CopilotWorkspace: React.FC<{
             </ScrollView>
 
             {/* Jump to latest pill when user scrolled up */}
-            {showJumpLatest && messages.length>0 && (
+            {showJumpLatest && !opening && messages.length>0 && (
               <Animated.View entering={reduceMotion?undefined:FadeInDown.duration(190)} exiting={reduceMotion?undefined:FadeOut.duration(120)}
                 style={{position:'absolute',bottom:10,alignSelf:'center'}}>
-                <Pressable onPress={()=>{nearBottomRef.current=true;setUnread(false);setShowJumpLatest(false);scrollRef.current?.scrollToEnd({animated:!reduceMotion});}}
+                <Pressable onPress={jumpToLatest}
                   accessibilityRole="button" accessibilityLabel="Jump to latest"
                   style={[styles.jumpLatestBtn,{backgroundColor:unread?colors.ink:colors.paper,borderWidth:1,borderColor:colors.rule}]}>
                   <Icon name="chevron-down" size={19} color={unread?colors.paper:colors.ink}/>
@@ -1908,7 +2127,7 @@ export const CopilotWorkspace: React.FC<{
                       <Pressable
                         onPress={() => setQuotedText(null, null)}
                         hitSlop={8}
-                        accessibilityLabel="Remove quote"
+                        accessibilityRole="button" accessibilityLabel="Remove quote"
                       >
                         <Icon name="x" size={15} color={colors.muted} />
                       </Pressable>
@@ -1921,12 +2140,13 @@ export const CopilotWorkspace: React.FC<{
                       style={[styles.assetRow, { backgroundColor: colors.wash }]}
                     >
                       <Pressable
-                        onPress={() => setPreviewAttachment(att)}
+                        onPress={() => setPreviewId(att.local_id)}
+                        accessibilityRole="button" accessibilityLabel={'Preview ' + att.name}
                         style={styles.assetThumbPress}
                       >
                         {att.kind === 'image' && (att.preview_uri || att.data_url) ? (
                           <Image
-                            source={{ uri: att.preview_uri || att.data_url }}
+                            resizeMethod="resize" source={{ uri: att.preview_uri || att.data_url }}
                             style={styles.assetThumb}
                           />
                         ) : (
@@ -1937,29 +2157,23 @@ export const CopilotWorkspace: React.FC<{
                       </Pressable>
 
                       <Pressable
-                        onPress={() => setPreviewAttachment(att)}
+                        onPress={() => setPreviewId(att.local_id)}
                         style={{ flex: 1, minWidth: 0 }}
                       >
                         <Text numberOfLines={1} style={[styles.assetName, { color: colors.ink }]}>
                           {att.name}
                         </Text>
-                        <Text numberOfLines={1} style={[styles.assetState, { color: colors.muted }]}>
-                          {att.state === 'uploading'
-                            ? `Uploading ${att.progress}%`
-                            : att.state === 'checking'
-                            ? 'Checking file...'
-                            : att.state === 'ready'
-                            ? 'Ready'
-                            : att.error_message || 'Upload failed'}
+                        <Text style={[styles.assetState, { color: colors.muted }]}>
+                          {uploadStatus(att)}
                         </Text>
-                        {att.state === 'uploading' || att.state === 'checking' ? (
+                        {att.state === 'uploading' && att.progress > 0 ? (
                           <View style={[styles.assetProgressTrack, { backgroundColor: colors.rule }]}>
                             <View
                               style={[
                                 styles.assetProgressFill,
                                 {
                                   backgroundColor: colors.ink,
-                                  width: `${Math.max(8, att.progress)}%`,
+                                  width: `${att.progress}%`,
                                 },
                               ]}
                             />
@@ -1969,7 +2183,7 @@ export const CopilotWorkspace: React.FC<{
 
                       {att.state === 'failed' ? (
                         <Pressable
-                          onPress={() => void startDurableUpload(att)}
+                          accessibilityRole="button" onPress={() => void startDurableUpload(att)}
                           hitSlop={6}
                           accessibilityLabel={`Retry ${att.name}`}
                           style={styles.assetActionBtn}
@@ -1979,7 +2193,7 @@ export const CopilotWorkspace: React.FC<{
                       ) : null}
 
                       <Pressable
-                        onPress={() => handleRemoveAttachment(att.local_id)}
+                        accessibilityRole="button" onPress={() => handleRemoveAttachment(att.local_id)}
                         hitSlop={6}
                         accessibilityLabel={`Remove ${att.name}`}
                         style={styles.assetActionBtn}
@@ -1991,6 +2205,19 @@ export const CopilotWorkspace: React.FC<{
                 </ScrollView>
               ) : null}
 
+              {focus && <View style={styles.focusRow}>
+                <Pressable accessibilityRole="button" accessibilityLabel={'Change focus: ' + focusLabel(focus)}
+                  disabled={opening || isBusy} onPress={() => setFocusOpen(true)} style={[styles.focusPill, {backgroundColor: colors.wash}]}>
+                  <Icon name="target" size={14} color={colors.ink}/>
+                  <Text numberOfLines={1} style={[styles.selectedToolText,{color:colors.ink, flexShrink: 1}]}>
+                    {checkedFocus ? focusLabel(focus) : 'Check focus'}
+                  </Text>
+                  <Icon name="chevron-down" size={14} color={colors.muted}/>
+                </Pressable>
+                <Pressable disabled={opening || isBusy} onPress={() => setFocus(null)} accessibilityLabel="Clear focus" accessibilityRole="button" style={styles.toolCircleBtn}>
+                  <Icon name="x" size={16} color={colors.ink}/>
+                </Pressable>
+              </View>}
               {/* Selected tool chip */}
               {selectedToolMeta && selectedToolMeta.id !== 'web' ? (
                 <View style={styles.selectedToolRow}>
@@ -1999,7 +2226,7 @@ export const CopilotWorkspace: React.FC<{
                     <Text style={[styles.selectedToolText, { color: colors.ink }]}>
                       {selectedToolMeta.label}
                     </Text>
-                    <Pressable onPress={() => setSelectedToolId(null)} hitSlop={6}>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Clear tool" onPress={() => setSelectedToolId(null)} hitSlop={6}>
                       <Icon name="x" size={13} color={colors.muted} />
                     </Pressable>
                   </View>
@@ -2010,9 +2237,11 @@ export const CopilotWorkspace: React.FC<{
                 ref={inputRef}
                 value={draftText}
                 onChangeText={setDraftText}
+                editable={!opening}
                 onFocus={() => setComposerFocused(true)}
                 onBlur={() => setComposerFocused(false)}
-                placeholder={webSearchEnabled ? 'Search the web...' : 'Ask Copilot...'}
+                placeholder={attachments.some(a => a.kind === 'image') && selectedToolId !== 'scan'
+                  ? 'Ask about the image…' : webSearchEnabled ? 'Search the web…' : 'Ask Copilot…'}
                 placeholderTextColor={colors.placeholder}
                 multiline
                 maxLength={1500}
@@ -2030,7 +2259,8 @@ export const CopilotWorkspace: React.FC<{
                   }
                 }}
                 accessibilityLabel="Message Copilot"
-                style={[styles.composerInput, { color: colors.ink }]}
+                style={[styles.composerInput, { color: colors.ink },
+                  Platform.OS === 'web' && {outlineStyle:'none'} as any]}
               />
 
               <View style={styles.composerToolsRow}>
@@ -2056,19 +2286,28 @@ export const CopilotWorkspace: React.FC<{
                   ]}
                 >
                   <Icon name="sliders" size={15} color={colors.ink} />
-                  <Text style={[styles.toolsPillText, { color: colors.ink }]}>Tools</Text>
+                  {!isCompactWidth && <Text style={[styles.toolsPillText, { color: colors.ink }]}>Tools</Text>}
                 </Pressable>
 
+                {!focus && <Pressable accessibilityLabel="Focus this chat" accessibilityRole="button"
+                  disabled={opening || isBusy} onPress={() => { Keyboard.dismiss(); setFocusOpen(true); }}
+                  style={({ pressed }) => [styles.toolsPillBtn, { backgroundColor: pressed ? colors.shade : colors.wash, paddingHorizontal: 10 }]}>
+                  <Icon name="target" size={16} color={colors.ink} />
+                  {width >= 350 && <Text style={[styles.toolsPillText, { color: colors.ink }]}>Focus</Text>}
+                </Pressable>}
                 <View style={{ flex: 1 }} />
 
                 {/* Web Search Globe Toggle */}
                 <Pressable
-                  onPress={() => setWebSearchEnabled(!webSearchEnabled)}
+                  onPress={() => {
+                    if (webSearchEnabled && selectedToolId === 'web') setSelectedToolId(null);
+                    setWebSearchEnabled(!webSearchEnabled);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel="Search the web"
                   accessibilityState={{ selected: webSearchEnabled }}
                   style={[
-                    webSearchEnabled ? styles.webPillActive : styles.toolCircleBtn,
+                    webSearchEnabled && width >= 400 ? styles.webPillActive : styles.toolCircleBtn,
                     {
                       backgroundColor: webSearchEnabled ? colors.ink : 'transparent',
                     },
@@ -2079,7 +2318,7 @@ export const CopilotWorkspace: React.FC<{
                     size={webSearchEnabled ? 15 : 20}
                     color={webSearchEnabled ? colors.paper : colors.ink}
                   />
-                  {webSearchEnabled ? (
+                  {webSearchEnabled && width >= 400 ? (
                     <Text style={[styles.toolsPillText, { color: colors.paper }]}>Web</Text>
                   ) : null}
                 </Pressable>
@@ -2087,9 +2326,7 @@ export const CopilotWorkspace: React.FC<{
                 {/* Send / Stop button with strict V12 attachment guard */}
                 <Pressable
                   onPress={() => {
-                    incoming.current=false;
-    setUnread(false);
-    if (isBusy) handleStopGeneration();
+                    if (isBusy) handleStopGeneration();
                     else void handleSend();
                   }}
                   disabled={opening || (!isBusy && sendGuard.blocked)}
@@ -2113,7 +2350,10 @@ export const CopilotWorkspace: React.FC<{
       </Animated.View>
 
       {/* V12 Drawers, Sheets & Modals */}
-      <CopilotChatsDrawer
+      {focusOpen && <CopilotFocusSheet role={roleScope} profile={actorProfile} {...choices}
+        focus={focus} loading={profileLoading} onRefresh={() => setProfileReload(n => n+1)}
+        onClose={() => setFocusOpen(false)} onPick={chooseFocus} />}
+      <CopilotChatsDrawer key={"CopilotChatsDrawer-" + scope}
         visible={drawerOpen}
         roleScope={roleScope}
         activeThreadId={activeThreadId}
@@ -2129,6 +2369,9 @@ export const CopilotWorkspace: React.FC<{
         onClose={() => setSettingsOpen(false)}
         privateMode={privateMode}
         onTogglePrivate={(next) => {
+          historyRequest.current++;
+          setOpening(false);
+          if (isBusy) handleStopGeneration();
           setPrivateMode(next);
           showToast(next ? 'Private chat started' : 'Standard chat restored');
         }}
@@ -2141,8 +2384,8 @@ export const CopilotWorkspace: React.FC<{
         visible={plusOpen}
         roleScope={roleScope}
         onClose={() => setPlusOpen(false)}
-        onPickCamera={() => void handlePickImage(true)}
-        onPickPhotos={() => void handlePickImage(false)}
+        onPickCamera={detailed => void handlePickImage(true, detailed)}
+        onPickPhotos={detailed => void handlePickImage(false, detailed)}
         onPickFiles={() => void handlePickFile()}
         onQuickPrompt={(prompt, toolId) => void handleSend({ overrideText: prompt, overrideToolId: toolId })}
         onOpenSaved={() => setSavedOpen(true)}
@@ -2156,23 +2399,25 @@ export const CopilotWorkspace: React.FC<{
         onSelectTool={handleSelectToolFromPalette}
       />
 
-      <CopilotMemoryModal
+      <CopilotMemoryModal key={"CopilotMemoryModal-" + scope}
         visible={memoryOpen}
         roleScope={roleScope}
         onClose={() => setMemoryOpen(false)}
       />
 
-      <CopilotSavedPromptsModal
+      <CopilotSavedPromptsModal key={"CopilotSavedPromptsModal-" + scope}
         visible={savedOpen}
         roleScope={roleScope}
         onClose={() => setSavedOpen(false)}
         onUsePrompt={(prompt) => {
+          if (!currentChat()) return;
+          if (draftText.trim()) return showToast('Finish or clear your current draft first.');
           setDraftText(prompt);
           inputRef.current?.focus();
         }}
       />
 
-      <CopilotPlaybookSheet
+      <CopilotPlaybookSheet key={"CopilotPlaybookSheet-" + scope}
         visible={playbookOpen}
         roleScope={roleScope}
         onClose={() => setPlaybookOpen(false)}
@@ -2195,26 +2440,27 @@ export const CopilotWorkspace: React.FC<{
       <CopilotAttachmentPreviewModal
         visible={Boolean(previewAttachment)}
         attachment={previewAttachment}
-        onClose={() => setPreviewAttachment(null)}
+        onClose={() => setPreviewId(null)}
         onRetry={(att) => void startDurableUpload(att)}
         onRemove={handleRemoveAttachment}
       />
 
-      <CopilotBubbleMenuModal
+      <CopilotBubbleMenuModal key={"CopilotBubbleMenuModal-" + scope + '-' + epoch}
         visible={Boolean(bubbleMenu)}
         msg={bubbleMenu?.msg ?? null}
         anchorTop={bubbleMenu?.top ?? 180}
         onClose={() => setBubbleMenu(null)}
-        onCopy={(txt) => copyTextCrossPlatform(txt, () => showToast('Copied message'))}
+        onCopy={(txt) => copyTextCrossPlatform(txt, ok => showToast(ok ? 'Copied message' : 'Could not copy message'))}
         onReply={(m) => {
-          setQuotedText(m.content.slice(0, 140), m.id);
+          setQuotedText(m.content.slice(0, 280), m.id);
           inputRef.current?.focus();
         }}
-        onEditAsNew={(m) => {
-          setDraftText(m.content);
-          inputRef.current?.focus();
-        }}
+        onEditAsNew={restoreDraft}
         onSavePrompt={(m) => {
+          if (privateMode || m.privacy === 'private' || detectAccidentalCredentialClient(m.content)) {
+            showToast('Private or sensitive messages cannot be saved as prompts.');
+            return;
+          }
           void saveCopilotPrompt(
             { title: m.content.slice(0, 42), prompt: m.content },
             roleScope
@@ -2224,7 +2470,7 @@ export const CopilotWorkspace: React.FC<{
         }}
       />
 
-      {/* Assistant More Actions bottom sheet (Reply, Retry, Helpful, Report issue) */}
+      {/* Long-press Copy to select a passage. */}
       <BottomSheet visible={!!selection} onClose={()=>setSelection('')} title="Select text">
         <ScrollView style={{maxHeight:height*.55}}><Text selectable style={{color:colors.ink,fontSize:16,lineHeight:25,paddingBottom:24}}>{selection}</Text></ScrollView>
       </BottomSheet>
@@ -2233,48 +2479,6 @@ export const CopilotWorkspace: React.FC<{
           const m=messages.find(x=>x.id===dislikeMsgId);
           if(m) void rateReply(m,'down',reasons,comment);
         }} onSkip={()=>setDislikeMsgId(null)}/>}
-      </BottomSheet>
-      <BottomSheet
-        visible={Boolean(moreActionsMsg)}
-        onClose={() => setMoreActionsMsg(null)}
-        title="Reply actions"
-      >
-        {moreActionsMsg ? (
-          <View style={styles.moreSheetList}>
-            <Pressable style={[styles.moreSheetRow,{borderBottomColor:colors.rule}]} onPress={()=>{copyTextCrossPlatform(moreActionsMsg.content,()=>showToast('Copied answer'));setMoreActionsMsg(null);}}>
-              <Icon name="copy" size={18} color={colors.ink}/><Text style={[styles.moreSheetText,{color:colors.ink}]}>Copy answer</Text>
-            </Pressable>
-            <Pressable style={[styles.moreSheetRow,{borderBottomColor:colors.rule}]} onPress={()=>{const text=moreActionsMsg.content;setMoreActionsMsg(null);setTimeout(()=>setSelection(text),260);}}>
-              <Icon name="edit" size={18} color={colors.ink}/><Text style={[styles.moreSheetText,{color:colors.ink}]}>Select text</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                const m = moreActionsMsg;
-                setMoreActionsMsg(null);
-                setQuotedText(m.content.slice(0, 140), m.id);
-                inputRef.current?.focus();
-              }}
-              style={[styles.moreSheetRow, { borderBottomColor: colors.rule }]}
-            >
-              <Icon name="undo" size={18} color={colors.ink} />
-              <Text style={[styles.moreSheetText, { color: colors.ink }]}>Reply to this</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                const idx = messages.findIndex((x) => x.id === moreActionsMsg.id);
-                const prevUser = idx > 0 ? messages[idx - 1] : null;
-                setMoreActionsMsg(null);
-                if (prevUser?.role === 'user') {
-                  void handleSend({ overrideText: prevUser.content });
-                }
-              }}
-              style={[styles.moreSheetRow, { borderBottomColor: colors.rule }]}
-            >
-              <Icon name="refresh" size={18} color={colors.ink} />
-              <Text style={[styles.moreSheetText, { color: colors.ink }]}>Try again</Text>
-            </Pressable>
-          </View>
-        ) : null}
       </BottomSheet>
     </View>
   );
@@ -2425,14 +2629,14 @@ const styles = StyleSheet.create({
   userBubbleOuter: {
     width: '100%',
     alignItems: 'flex-end',
-    marginTop: 6,
-    marginBottom: 24,
+    marginTop: 8,
+    marginBottom: 19,
   },
   userBubble: {
     borderTopLeftRadius: 23,
     borderTopRightRadius: 23,
     borderBottomLeftRadius: 23,
-    borderBottomRightRadius: 5,
+    borderBottomRightRadius: 10,
     paddingVertical: 12,
     paddingHorizontal: 17,
   },
@@ -2555,15 +2759,13 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 12.5,
   },
+  recover: {flexDirection:'row', alignSelf:'flex-start', alignItems:'center', gap:8, borderRadius:22, paddingHorizontal:15, minHeight:44},
   responseBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
+    flexDirection:'row', flexWrap:'wrap', alignItems:'center', marginLeft:-8, gap:1,
   },
   responseIconBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2593,7 +2795,7 @@ const styles = StyleSheet.create({
     zIndex: 25,
   },
   composerBox: {
-    borderRadius: 27,
+    borderRadius: 24,
     borderWidth: 1,
     padding: 10,
     shadowColor: '#000',
@@ -2656,17 +2858,20 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   assetActionBtn: {
-    width: 32,
-    height: 32,
+    width: 40,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  focusRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, gap: 6 },
+  focusPill: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, minHeight: 40, borderRadius: 19 },
   selectedToolRow: {
     flexDirection: 'row',
     paddingHorizontal: 6,
     marginBottom: 4,
   },
   selectedToolChip: {
+    maxWidth:'100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -2675,6 +2880,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   selectedToolText: {
+    flexShrink:1,
     fontFamily: fonts.semibold,
     fontSize: 12,
   },
@@ -2728,18 +2934,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moreSheetList: {
-    gap: 2,
-  },
-  moreSheetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    minHeight: 50,
-    borderBottomWidth: 1,
-  },
-  moreSheetText: {
-    fontFamily: fonts.semibold,
-    fontSize: 14.5,
-  },
+
 });

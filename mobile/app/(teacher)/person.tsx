@@ -1,3 +1,4 @@
+import { StaffLoadIssue } from '../../src/components/staff/StaffLoadIssue';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -12,7 +13,7 @@ import {
   Cell,
   Deck,
   Gap,
-  GlassDetailSkeleton,
+  GlassAnalyticsSkeleton,
   Note,
   Panel,
   ScreenFrame,
@@ -51,7 +52,7 @@ export default function TeacherPersonDetailScreen() {
   const [scriptFilter, setScriptFilter] = useState<'wrong' | 'all'>('wrong');
   const [loadingAttemptId, setLoadingAttemptId] = useState<string | null>(null);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, isPaused, refetch } = useQuery({
     queryKey: ['portal-results', 'teacher'],
     queryFn: () => fetchResults(),
   });
@@ -59,9 +60,9 @@ export default function TeacherPersonDetailScreen() {
   const attempts = useMemo(
     () =>
       (data?.results ?? []).filter(
-        (r) =>
-          (params.studentId && r.student_id === Number(params.studentId)) ||
-          r.student_name === studentName
+        (r) => params.studentId
+          ? r.student_id === Number(params.studentId)
+          : r.student_name === studentName
       ),
     [data?.results, params.studentId, studentName]
   );
@@ -119,7 +120,9 @@ export default function TeacherPersonDetailScreen() {
       </View>
 
       {isLoading && !data ? (
-        <GlassDetailSkeleton />
+        <GlassAnalyticsSkeleton chart={false} label="Loading student exam history" />
+      ) : isError || isPaused || !data ? (
+        <StaffLoadIssue title="Exam history unavailable" retry={refetch} busy={isFetching} />
       ) : (
         <>
           <Gap size={12} />

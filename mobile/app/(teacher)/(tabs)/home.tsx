@@ -20,6 +20,7 @@ import {
   Cell,
   DashHead,
   GlassBox,
+  GlassStatsSkeleton,
   GlassListSkeleton,
   Icon,
   Note,
@@ -114,7 +115,9 @@ export default function TeacherHomeScreen() {
 
   const recentExams = exams.slice(0, 3);
   const initialLoading = examsQ.isLoading && !examsQ.data;
-  const failedStats = examsQ.isError || studentsQ.isError || resultsQ.isError || liveQ.isError;
+  const totals = [examsQ, studentsQ, resultsQ];
+  const failedStats = [...totals, liveQ].some((q) => q.isError || q.isPaused);
+  const loadingTotals = totals.every((q) => q.isLoading);
 
   return (
     <ScreenFrame
@@ -177,27 +180,8 @@ export default function TeacherHomeScreen() {
           <SecondaryButton title="Try again" onPress={refreshAll} />
         </Note>
       ) : null}
-      {initialLoading ? (
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12, marginBottom: 4 }}>
-          {['Live exams', 'Students', 'Results'].map((lbl) => (
-            <View
-              key={lbl}
-              style={{
-                flex: 1,
-                borderRadius: 18,
-                paddingVertical: 14,
-                paddingHorizontal: 12,
-                backgroundColor: colors.wash,
-                gap: 6,
-              }}
-            >
-              <GlassBox width={40} height={22} radius={7} tone="elevated" />
-              <Text style={{ fontFamily: fonts.medium, fontSize: 11.5, color: colors.muted }}>
-                {lbl}
-              </Text>
-            </View>
-          ))}
-        </View>
+      {loadingTotals ? (
+        <GlassStatsSkeleton labels={['Live exams', 'Students', 'Results']} />
       ) : (
         <StatRow
           items={[
@@ -280,8 +264,8 @@ export default function TeacherHomeScreen() {
         style={styles.sectionHead}
       />
       {initialLoading ? (
-        <GlassListSkeleton rows={3} showAvatar={false} />
-      ) : examsQ.isError && !examsQ.data ? (
+        <GlassListSkeleton rows={3} leading="paper" framed={false} label="Loading recent papers" />
+      ) : (examsQ.isError || examsQ.isPaused) && !examsQ.data ? (
         <Note text="Recent papers couldn't load." />
       ) : recentExams.length === 0 ? (
         <Note text="Create a blank paper, import questions, or build a JAMB mock to get started." />

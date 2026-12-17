@@ -82,7 +82,7 @@ export default function AdminBulkReleasesScreen() {
         subtitle="Bulk release updates result visibility for every student who sat the selected papers."
       />
       {isLoading && !data ? (
-        <GlassListSkeleton rows={5} showAvatar={false} />
+        <GlassListSkeleton rows={5} leading="paper" label="Loading results for release" />
       ) : isError || isPaused || !data ? (
         <AdminRetry title="Papers unavailable" retry={refetch} busy={isFetching} />
       ) : exams.length === 0 ? (

@@ -478,8 +478,9 @@ export default function TeacherPaperDeskScreen() {
                       icon: 'activity',
                       label: 'Copilot',
                       onPress: () => {
+                        if (isTourSample) return;
                         setNextNavIntent('tab');
-                        router.push('/(teacher)/(tabs)/copilot');
+                        router.push({ pathname: '/(teacher)/(tabs)/copilot', params: { examId: String(examId) } });
                       },
                     },
                     {

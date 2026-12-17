@@ -10,6 +10,7 @@ import { useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { ExamItem, fetchStudentDashboard } from '../../../src/api';
+import { RecoveryPrompt } from '../../../src/components/exam/RecoveryPrompt';
 import { EntryFeedback } from '../../../src/components/entry/EntryFeedback';
 import { answerProgress, homePapers, portalIssue, resultPreview } from '../../../src/utils/entry';
 import { useAuthStore } from '../../../src/stores/authStore';
@@ -20,7 +21,7 @@ import {
   BottomSheet,
   Cell,
   DashHead,
-  GlassBox,
+  GlassStatsSkeleton,
   GlassHeroCardSkeleton,
   GlassListSkeleton,
   Icon,
@@ -81,7 +82,7 @@ export default function StudentHomeScreen() {
     setFilter('');
   };
 
-  const { data, error, isFetching, refetch } = useQuery({
+  const { data, error, isFetching, isLoading, isPaused, refetch } = useQuery({
     queryKey: ['student-dashboard'],
     queryFn: fetchStudentDashboard,
     refetchInterval: isFocused && isAppActive ? 45_000 : false,
@@ -178,7 +179,7 @@ export default function StudentHomeScreen() {
   );
 
   const schoolNotice = (school?.online_portal_notice || '').trim();
-  const initialLoading = !data && !error;
+  const initialLoading = !data && isLoading;
   const motifSize = isWideTitle ? 86 : isCompactWidth ? 96 : 124;
 
   return (
@@ -205,11 +206,13 @@ export default function StudentHomeScreen() {
         </Text>
       </RiseView>
 
+      <RecoveryPrompt data={error ? undefined : data} focused={isFocused} onResume={openBrief} />
+
       {schoolNotice ? (
         <Note title="School notice" text={schoolNotice} style={{ marginTop: 12 }} />
       ) : null}
 
-      {error ? (
+      {error || isPaused ? (
         <EntryFeedback
           {...(data
             ? { title: 'Showing the last update', detail: 'The exam list may have changed.', icon: 'refresh' }
@@ -221,20 +224,10 @@ export default function StudentHomeScreen() {
       ) : null}
 
       {initialLoading ? (
-        <View style={{ marginTop: 14, gap: 14 }}>
-          <GlassHeroCardSkeleton dark height={212} />
-          <View style={styles.statSkeletonRow}>
-            {['Available', 'Completed', 'Average'].map((lbl) => (
-              <View
-                key={lbl}
-                style={[styles.statSkeletonTile, { backgroundColor: colors.wash }]}
-              >
-                <GlassBox width={40} height={24} radius={7} tone="elevated" />
-                <Text style={[styles.statSkeletonLabel, { color: colors.muted }]}>{lbl}</Text>
-              </View>
-            ))}
-          </View>
-          <GlassListSkeleton rows={2} showAvatar={false} />
+        <View style={{ marginTop: 19 }}>
+          <GlassHeroCardSkeleton label="Loading next exam" height={198} />
+          <GlassStatsSkeleton labels={['Available', 'Completed', 'Average']} />
+          <GlassListSkeleton rows={2} leading="icon" framed={false} label="Loading activity" />
         </View>
       ) : data ? (
         <>
@@ -590,22 +583,5 @@ const styles = StyleSheet.create({
     fontSize: 19,
     letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
-  },
-  statSkeletonRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  statSkeletonTile: {
-    flex: 1,
-    borderRadius: 17,
-    paddingVertical: 14,
-    paddingHorizontal: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  statSkeletonLabel: {
-    fontFamily: fonts.semibold,
-    fontSize: 11.5,
   },
 });

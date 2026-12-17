@@ -1,3 +1,4 @@
+import { StaffLoadIssue } from '../../src/components/staff/StaffLoadIssue';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -15,7 +16,8 @@ import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
   Gap,
-  GlassPapersSkeleton,
+  GlassDetailSkeleton,
+  GlassFormSkeleton,
   Icon,
   Note,
   PaginationBar,
@@ -77,22 +79,27 @@ export default function TeacherQuestionBankScreen() {
               uniqueKey: `${ex.id}:${q.id}`,
             }));
           } catch {
-            return [] as BankQuestionItem[];
+            return null;
           }
         })
       );
-      const flat = settled.flat();
+      const loaded = settled.filter((items): items is NonNullable<typeof items> => items !== null);
+      if (settled.length && !loaded.length) throw new Error('Source papers unavailable.');
       const seen = new Set<string>();
-      return flat.filter((item) => {
+      const items: BankQuestionItem[] = loaded.flat().filter((item) => {
         const norm = item.question_text.trim().toLowerCase();
         if (!norm || seen.has(norm)) return false;
         seen.add(norm);
         return true;
       });
+      return { items, missing: settled.length - loaded.length };
     },
   });
 
-  const bankItems = bankQ.data ?? [];
+  const bankItems = bankQ.data?.items ?? [];
+  const targetReady = targetDetailQ.isSuccess && !targetDetailQ.isPaused &&
+    targetDetailQ.data.exam.id === targetExamId && !targetDetailQ.data.exam.is_active;
+  const canCopy = targetReady && bankQ.isSuccess && !bankQ.isPaused && !copying;
   const sections = targetDetailQ.data?.sections ?? [];
   const sectionOptions = useMemo(
     () => (sections.length > 0 ? sections.map((s) => s.title) : ['Default section']),
@@ -125,6 +132,7 @@ export default function TeacherQuestionBankScreen() {
   };
 
   const handleCopySelected = async () => {
+    if (!canCopy) return;
     if (!targetExamId) {
       showToast('Open a paper first to copy questions into it.');
       return;
@@ -134,7 +142,12 @@ export default function TeacherQuestionBankScreen() {
       showToast('Select at least one question to copy.');
       return;
     }
-    const chosenSectionId = sections.find((s) => s.title === targetSection)?.id ?? null;
+    if (chosen.length !== selectedKeys.length) {
+      showToast('The question list changed. Select the questions again.');
+      setSelectedKeys([]);
+      return;
+    }
+    const chosenSectionId = (sections.find((s) => s.title === targetSection) ?? sections[0])?.id ?? null;
     setCopying(true);
     try {
       await bulkImportQuestions(
@@ -173,13 +186,13 @@ export default function TeacherQuestionBankScreen() {
     <ScreenFrame
       header={<TopBar title="Question bank" />}
       refreshing={bankQ.isFetching && !bankQ.isLoading}
-      onRefresh={() => bankQ.refetch()}
+      onRefresh={() => Promise.all([bankQ.refetch(), targetExamId > 0 && targetDetailQ.refetch()])}
       footer={
         <PrimaryButton
           title={copying ? 'Adding...' : `Add selected (${selectedKeys.length})`}
           icon="plus"
           loading={copying}
-          disabled={selectedKeys.length === 0}
+          disabled={!canCopy || selectedKeys.length === 0}
           onPress={handleCopySelected}
         />
       }
@@ -191,7 +204,15 @@ export default function TeacherQuestionBankScreen() {
         />
       </RiseView>
 
-      {sections.length > 0 ? (
+      {!targetExamId ? (
+        <Note text="Open a draft paper to copy questions into it." />
+      ) : targetDetailQ.isLoading ? (
+        <GlassFormSkeleton sections={1} label="Loading destination paper" />
+      ) : targetDetailQ.isError || targetDetailQ.isPaused ? (
+        <StaffLoadIssue title="Destination unavailable" retry={targetDetailQ.refetch} busy={targetDetailQ.isFetching} />
+      ) : !targetReady ? (
+        <Note text="Select a draft paper before adding questions." />
+      ) : sections.length > 0 ? (
         <SelectField
           label="Destination section"
           value={sectionOptions.includes(targetSection) ? targetSection : sectionOptions[0]}
@@ -234,10 +255,21 @@ export default function TeacherQuestionBankScreen() {
       </ScrollView>
       <Gap size={4} />
 
-      {bankQ.isLoading && !bankQ.data ? (
-        <GlassPapersSkeleton />
+      {bankQ.data?.missing && !bankQ.isError && !bankQ.isPaused ? (
+        <StaffLoadIssue
+          title="Some papers couldn't load"
+          detail="Only questions from available papers are shown."
+          retry={bankQ.refetch} busy={bankQ.isFetching}
+        />
+      ) : null}
+      {bankQ.isLoading ? (
+        <GlassDetailSkeleton variant="questions" label="Loading reusable questions" />
+      ) : bankQ.isError || bankQ.isPaused ? (
+        <StaffLoadIssue title="Question bank unavailable" retry={bankQ.refetch} busy={bankQ.isFetching} />
       ) : filtered.length === 0 ? (
-        <Note text="No reusable questions found in your other papers yet." />
+        bankQ.data?.missing ? null : (
+          <Note text={bankItems.length ? 'No questions match this filter.' : 'No reusable questions found in your other papers yet.'} />
+        )
       ) : (
         <>
           {pagedBank.items.map((item, idx) => {

@@ -11,7 +11,7 @@ import {
   Cell,
   Deck,
   Gap,
-  GlassDetailSkeleton,
+  GlassAccessSkeleton,
   Icon,
   Note,
   PrimaryButton,
@@ -182,7 +182,7 @@ export default function AdminCloudScreen() {
       onRefresh={refresh}
     >
       {isLoading && !data ? (
-        <GlassDetailSkeleton />
+        <GlassAccessSkeleton />
       ) : !data ? (
         <>
           <Note title="Portal status unavailable" text="Check your connection before managing access." />

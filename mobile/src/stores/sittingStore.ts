@@ -1,7 +1,10 @@
 import { create } from 'zustand';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useUiStore } from './uiStore';
+import { ExamDraft, readDraft, removeDraft, storeDraft, studentScope } from './examJournal';
 import { useAuthStore } from './authStore';
 import {
+  ApiError,
+  getApiBaseUrl,
   ExamItem,
   ExamQuestion,
   StartExamResponse,
@@ -10,27 +13,6 @@ import {
   submitStudentAttempt,
   syncStudentAttempt,
 } from '../api';
-
-const SITTING_STORAGE_KEY = 'ct-mobile-v11-active-sitting';
-
-export interface PersistedSittingSnapshot {
-  attemptId: string;
-  exam: ExamItem;
-  questions: ExamQuestion[];
-  answers: Record<string, string>;
-  pendingAnswers: Record<string, string>;
-  flagged: Array<number | string>;
-  currentIndex: number;
-  selectedSubject: string;
-  remainingSeconds: number;
-  deadlineMs: number;
-  isPaused: boolean;
-  pauseReason: string | null;
-  resumeRequested: boolean;
-  warningsCount: number;
-  maxWarnings: number;
-  idempotencyKey: string;
-}
 
 interface SittingState {
   attemptId: string | null;
@@ -55,6 +37,10 @@ interface SittingState {
   syncError: boolean;
   idempotencyKey: string | null;
   receipt: SubmitAttemptResponse | null;
+  // A journal contains no question text, answer keys, clock or authorization.
+  // It must not be used as a substitute for a live school-approved paper.
+  recovery: { examId: number; cursorId?: string | number } | null;
+  accessBlocked: boolean;
 
   hydrateSitting: (attemptId?: string) => Promise<boolean>;
   beginExam: (exam: ExamItem) => Promise<void>;
@@ -74,13 +60,12 @@ const notSynced: SyncOutcome = { forceSubmitted: false, synced: false };
 
 // One school can share a device across students. A cached paper must never
 // become another student's active attempt, even if their local IDs match.
-function accountKey() {
-  const { user } = useAuthStore.getState();
-  if (user?.role !== 'student' || !user.school_code || !user.username) return null;
-  return [SITTING_STORAGE_KEY, user.school_code.toUpperCase(), user.username.toLowerCase(), user.id]
-    .map((part) => encodeURIComponent(part))
-    .join(':');
+function scope() {
+  const { user, school } = useAuthStore.getState();
+  return studentScope(user, school, getApiBaseUrl());
 }
+
+const accountKey = () => scope()?.owner ?? null;
 
 let generation = 0;
 let syncFlight: Promise<SyncOutcome> | null = null;
@@ -102,69 +87,56 @@ function enqueue(write: () => Promise<void>) {
   return task;
 }
 
-function persistSnapshot(state: SittingState, markActive = false) {
-  const owner = accountKey();
-  if (!owner || !state.attemptId || !state.exam || !state.deadlineMs || !state.idempotencyKey || state.receipt) return;
+function persistSnapshot(state: SittingState) {
+  const owner = scope();
+  const draft = asDraft(state);
+  if (!owner || !draft || state.receipt) return;
   const session = generation;
-  const snap: PersistedSittingSnapshot = {
-    attemptId: state.attemptId,
-    exam: state.exam,
-    questions: state.questions,
-    answers: state.answers,
-    pendingAnswers: state.pendingAnswers,
-    flagged: state.flagged,
-    currentIndex: state.currentIndex,
-    selectedSubject: state.selectedSubject,
-    remainingSeconds: state.remainingSeconds,
-    deadlineMs: state.deadlineMs,
-    isPaused: state.isPaused,
-    pauseReason: state.pauseReason,
-    resumeRequested: state.resumeRequested,
-    warningsCount: state.warningsCount,
-    maxWarnings: state.maxWarnings,
-    idempotencyKey: state.idempotencyKey,
-  };
   const report = (localSaveError: boolean) => {
     if (session === generation && useSittingStore.getState().localSaveError !== localSaveError) {
       useSittingStore.setState({ localSaveError });
     }
   };
-  return enqueue(async () => {
-    await AsyncStorage.setItem(owner + ':' + snap.attemptId, JSON.stringify(snap));
-    if (markActive || state.localSaveError) await AsyncStorage.setItem(owner, snap.attemptId);
-  }).then(() => report(false), () => report(true));
+  return enqueue(() => storeDraft(owner, draft)).then(() => report(false), () => report(true));
 }
 
-async function readSnapshot(attemptId?: string) {
-  const owner = accountKey();
+async function readSnapshot(attemptId?: string, serverConfirmed = false) {
+  const owner = scope();
   if (!owner) return null;
-  try {
-    await writes;
-    const id = attemptId || await AsyncStorage.getItem(owner);
-    if (!id) return null;
-    const scoped = await AsyncStorage.getItem(owner + ':' + id);
-    // Import an old, unscoped V11 snapshot only after the server has verified
-    // that this exact attempt belongs to the signed-in student.
-    const raw = scoped ?? (attemptId ? await AsyncStorage.getItem(SITTING_STORAGE_KEY) : null);
-    if (!raw) return null;
-    const snap = JSON.parse(raw) as PersistedSittingSnapshot;
-    if (snap.attemptId !== id || !snap.exam || !Array.isArray(snap.questions) ||
-        !Number.isFinite(snap.deadlineMs) || !snap.idempotencyKey) return null;
-    return snap;
-  } catch {
-    return null;
-  }
+  await writes;
+  const saved = await readDraft(owner, attemptId, serverConfirmed).catch(() => {
+    throw new Error('This phone couldn’t read your saved answers. Reopen the app or ask your invigilator for help.');
+  });
+  return owner.owner === accountKey() ? saved : null;
+}
+
+// Read only metadata for the home/reconnect prompt. Keep the paper locked
+// until the authenticated portal returns this student's actual questions.
+export async function savedExamHint() {
+  const session = generation;
+  const saved = await readSnapshot();
+  if (!saved || session !== generation || useSittingStore.getState().receipt?.attempt_id === saved.attemptId) return null;
+  return { attemptId: saved.attemptId, examId: saved.examId, pending: Object.keys(saved.pendingAnswers).length };
 }
 
 function forgetSnapshot(attemptId: string | null) {
-  const owner = accountKey();
+  const owner = scope();
   if (!owner || !attemptId) return;
-  return enqueue(async () => {
-    await AsyncStorage.removeItem(owner + ':' + attemptId);
-    if (await AsyncStorage.getItem(owner) === attemptId) await AsyncStorage.removeItem(owner);
-    const old = await AsyncStorage.getItem(SITTING_STORAGE_KEY);
-    if (old && JSON.parse(old)?.attemptId === attemptId) await AsyncStorage.removeItem(SITTING_STORAGE_KEY);
-  }).catch(() => {});
+  return enqueue(() => removeDraft(owner, attemptId)).catch(() => {});
+}
+
+function asDraft(state: SittingState): ExamDraft | null {
+  const examId = state.exam?.id ?? state.recovery?.examId;
+  if (!examId || !state.attemptId || !state.idempotencyKey) return null;
+  return {
+    attemptId: state.attemptId,
+    examId,
+    pendingAnswers: state.pendingAnswers,
+    flagged: state.flagged,
+    cursorId: state.questions[state.currentIndex]?.id ?? state.recovery?.cursorId,
+    warningsCount: state.warningsCount,
+    idempotencyKey: state.idempotencyKey,
+  };
 }
 
 const initial = {
@@ -190,6 +162,8 @@ const initial = {
   syncError: false,
   idempotencyKey: null,
   receipt: null,
+  recovery: null,
+  accessBlocked: false,
 };
 
 export const useSittingStore = create<SittingState>((set, get) => ({
@@ -200,26 +174,16 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     if (get().isSubmitting) return false;
     const session = generation;
     const snap = await readSnapshot(attemptId);
-    if (!snap || generation !== session || !snap.questions.length) return false;
+    if (!snap || generation !== session) return false;
     nextSession();
     set({
       ...initial,
       attemptId: snap.attemptId,
-      exam: snap.exam,
-      questions: snap.questions,
-      answers: { ...snap.answers, ...snap.pendingAnswers },
-      pendingAnswers: snap.pendingAnswers ?? {},
-      flagged: Array.isArray(snap.flagged) ? snap.flagged : [],
-      currentIndex: Math.max(0, Math.min(snap.currentIndex || 0, snap.questions.length - 1)),
-      selectedSubject: snap.selectedSubject ?? '',
-      remainingSeconds: snap.isPaused ? snap.remainingSeconds : Math.max(0, Math.ceil((snap.deadlineMs - Date.now()) / 1000)),
-      deadlineMs: snap.deadlineMs,
-      isPaused: Boolean(snap.isPaused),
-      pauseReason: snap.pauseReason ?? null,
-      resumeRequested: Boolean(snap.resumeRequested),
-      warningsCount: snap.warningsCount ?? 0,
-      maxWarnings: snap.maxWarnings ?? 5,
-      syncPending: Object.keys(snap.pendingAnswers ?? {}).length > 0,
+      recovery: { examId: snap.examId, cursorId: snap.cursorId },
+      pendingAnswers: snap.pendingAnswers,
+      flagged: snap.flagged,
+      warningsCount: snap.warningsCount,
+      syncPending: Object.keys(snap.pendingAnswers).length > 0,
       idempotencyKey: snap.idempotencyKey,
     });
     return true;
@@ -228,11 +192,25 @@ export const useSittingStore = create<SittingState>((set, get) => ({
   beginExam: async (exam) => {
     const owner = accountKey();
     if (!owner) throw new Error('Sign in as a student to open this paper.');
+    if (useUiStore.getState().isOffline) throw new Error('Reconnect to open your exam.');
+    const auth = useAuthStore.getState();
+    if (auth.needsSessionCheck) {
+      const verified = await auth.refreshSession();
+      if (!verified || owner !== accountKey()) throw new Error('Reconnect and verify your school account before resuming.');
+    }
+    const { school, accessPausedMessage } = useAuthStore.getState();
+    if (accessPausedMessage || school?.portal_enabled === false || school?.allow_student_login === false) {
+      throw new Error('Your school has paused access. Check with your invigilator.');
+    }
     if (get().isSubmitting) throw new Error('Please wait for submission to finish.');
     if (exam.attempt_id && await get().hydrateSitting(exam.attempt_id)) {
+      if (owner !== accountKey() || get().attemptId !== exam.attempt_id ||
+          (get().exam?.id ?? get().recovery?.examId) !== exam.id) {
+        throw new Error('The saved exam does not match this paper. Refresh My exams.');
+      }
       // On a late resume, /start can finalise an expired attempt immediately.
       // Let /sync merge the last local edits first, including at the deadline.
-      if (get().syncPending || get().isSyncing) {
+      if (get().syncPending || get().isSyncing || get().warningsCount > 0) {
         const { forceSubmitted, synced } = await get().syncNow();
         if (forceSubmitted) return;
         if (!synced || get().syncPending) {
@@ -243,7 +221,8 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     if (owner !== accountKey()) throw new Error('The signed-in student changed.');
     const session = generation;
     const res = await startStudentExam(exam.id);
-    if (session !== generation || res.exam.id !== exam.id) throw new Error('The exam session changed.');
+    if (session !== generation || owner !== accountKey() || res.exam.id !== exam.id ||
+        (exam.attempt_id && res.attempt_id !== exam.attempt_id)) throw new Error('The exam session changed.');
     await get().initFromStart(res);
   },
 
@@ -263,14 +242,14 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     }
 
     const session = generation;
-    const saved = get().attemptId === res.attempt_id ? null : await readSnapshot(res.attempt_id);
+    const saved = get().attemptId === res.attempt_id ? null : await readSnapshot(res.attempt_id, true);
     if (session !== generation || get().isSubmitting) throw new Error('The exam session changed.');
-    const candidate = get().attemptId === res.attempt_id ? get() : saved;
-    const previous = candidate?.exam?.id === res.exam.id ? candidate : null;
+    const candidate = get().attemptId === res.attempt_id ? asDraft(get()) : saved;
+    const previous = candidate?.examId === res.exam.id ? candidate : null;
     const ids = new Set(res.questions.map((q) => String(q.id)));
     const pending = Object.fromEntries(Object.entries(previous?.pendingAnswers ?? {})
       .filter(([id]) => ids.has(id)));
-    const currentId = previous?.questions[previous.currentIndex]?.id;
+    const currentId = previous?.cursorId;
     const index = Math.max(0, res.questions.findIndex((q) => String(q.id) === String(currentId)));
     const question = res.questions[index];
     const remaining = Math.max(0, Math.round(Number.isFinite(res.remaining_seconds)
@@ -299,12 +278,13 @@ export const useSittingStore = create<SittingState>((set, get) => ({
       maxWarnings: res.max_warnings ?? res.exam.max_warnings ?? 5,
       idempotencyKey: previous?.idempotencyKey || `ct-submit-${res.attempt_id}-${Date.now()}`,
     });
-    await persistSnapshot(get(), true);
+    await persistSnapshot(get());
   },
 
   selectAnswer: (questionId, optionValue) => {
     const active = get();
-    if (!active.attemptId || active.isPaused || active.isSubmitting || active.receipt ||
+    if (!active.attemptId || !active.exam || active.accessBlocked || active.warningsCount >= active.maxWarnings ||
+        active.isPaused || active.isSubmitting || active.receipt ||
         !active.deadlineMs || Date.now() >= active.deadlineMs) return;
     set((s) => {
       const qKey = String(questionId);
@@ -321,7 +301,8 @@ export const useSittingStore = create<SittingState>((set, get) => ({
 
   toggleFlag: (questionId) => {
     const active = get();
-    if (!active.attemptId || active.isPaused || active.isSubmitting || active.receipt ||
+    if (!active.attemptId || !active.exam || active.accessBlocked || active.warningsCount >= active.maxWarnings ||
+        active.isPaused || active.isSubmitting || active.receipt ||
         !active.deadlineMs || Date.now() >= active.deadlineMs) return;
     set((s) => {
       const target = String(questionId);
@@ -373,6 +354,15 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     const attemptId = s.attemptId;
     const session = generation;
     if (!attemptId || s.isSubmitting || s.receipt) return notSynced;
+    if (useUiStore.getState().isOffline) {
+      // Keep focus warnings while disconnected. The next heartbeat sends
+      // the cumulative count even if the student has not changed an answer.
+      if (extra?.warning_event) {
+        set({ warningsCount: s.warningsCount + 1 });
+        persistSnapshot(get());
+      }
+      return notSynced;
+    }
     if (syncFlight) {
       const result = await syncFlight;
       if (!extra || result.forceSubmitted || session !== generation) return result;
@@ -381,6 +371,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     const pending = s.pendingAnswers;
     const warnings = s.warningsCount + (extra?.warning_event ? 1 : 0);
     set({ isSyncing: true, warningsCount: warnings });
+    if (extra?.warning_event) persistSnapshot(get());
 
     syncFlight = (async () => {
       try {
@@ -412,6 +403,7 @@ export const useSittingStore = create<SittingState>((set, get) => ({
           pendingAnswers,
           syncPending: Object.keys(pendingAnswers).length > 0,
           syncError: false,
+          accessBlocked: false,
           remainingSeconds: remaining,
           deadlineMs: hasTime ? Date.now() + remaining * 1000 : current.deadlineMs,
           isPaused: Boolean(res.is_paused),
@@ -419,12 +411,15 @@ export const useSittingStore = create<SittingState>((set, get) => ({
           resumeRequested: Boolean(res.resume_requested),
           warningsCount: Math.max(current.warningsCount, res.warnings_count ?? warnings),
         });
-        persistSnapshot(get());
-        return { forceSubmitted: false, synced: true };
-      } catch {
-        if (session === generation) {
-          set({ syncError: true });
+        if (Object.keys(pending).length || current.localSaveError || current.warningsCount !== get().warningsCount) {
           persistSnapshot(get());
+        }
+        return { forceSubmitted: false, synced: true };
+      } catch (error) {
+        if (session === generation) {
+          const denied = error instanceof ApiError && (error.isPaused || [401, 403, 404].includes(error.status));
+          set({ syncError: true, accessBlocked: get().accessBlocked || denied });
+          if (get().localSaveError) persistSnapshot(get());
         }
         return notSynced;
       } finally {
@@ -442,19 +437,23 @@ export const useSittingStore = create<SittingState>((set, get) => ({
     const attemptId = s.attemptId;
     if (s.receipt) return Promise.resolve(s.receipt);
     if (submitFlight) return submitFlight;
-    if (!attemptId || s.isPaused) return Promise.reject(new Error('No active attempt to submit.'));
+    if (!attemptId || !s.exam || s.isPaused || s.accessBlocked) return Promise.reject(new Error('No active attempt to submit.'));
+    if (useUiStore.getState().isOffline) return Promise.reject(new Error('Reconnect to submit this paper.'));
     const session = generation;
+    // After an outage, /sync must adjudicate pauses, extensions, focus
+    // warnings and expired attempts before a terminal /submit is allowed.
+    const check = syncFlight ?? (s.syncError || s.warningsCount >= s.maxWarnings ? s.syncNow() : null);
     set({ isSubmitting: true });
 
     // The portal can also finalise a paper during sync. Wait for that response
     // before posting a final answer set, and share this flight across triggers.
     submitFlight = (async () => {
       try {
-        if (syncFlight) await syncFlight;
+        if (check && !(await check).synced) throw new Error('Waiting for school confirmation.');
         if (session !== generation) throw new Error('The exam session changed.');
         const current = get();
         if (current.receipt) return current.receipt;
-        if (current.isPaused || (timedOut && current.deadlineMs && current.deadlineMs > Date.now() &&
+        if (current.isPaused || current.accessBlocked || useUiStore.getState().isOffline || (timedOut && current.deadlineMs && current.deadlineMs > Date.now() &&
             current.deadlineMs !== s.deadlineMs)) {
           throw new Error('The invigilator updated your exam time.');
         }
@@ -472,6 +471,12 @@ export const useSittingStore = create<SittingState>((set, get) => ({
         set({ receipt: confirmed, pendingAnswers: {}, syncPending: false, syncError: false });
         await forgetSnapshot(attemptId);
         return confirmed;
+      } catch (error) {
+        if (session === generation && error instanceof ApiError) {
+          const denied = error.isPaused || [401, 403, 404].includes(error.status);
+          set({ syncError: true, accessBlocked: get().accessBlocked || denied });
+        }
+        throw error;
       } finally {
         if (session === generation) {
           submitFlight = null;
@@ -498,4 +503,13 @@ useAuthStore.subscribe(() => {
   nextSession();
   // Keep unsynced work for the original account, never visible to the next login.
   useSittingStore.setState(initial);
+});
+
+// Never replay a submit against a stale local clock after connectivity loss.
+// The first authenticated heartbeat reconciles the live invigilator state.
+useUiStore.subscribe((state, before) => {
+  if (state.isOffline && !before.isOffline) {
+    const sitting = useSittingStore.getState();
+    if (sitting.exam && !sitting.receipt) useSittingStore.setState({ syncError: true });
+  }
 });

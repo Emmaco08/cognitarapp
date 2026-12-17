@@ -130,7 +130,7 @@ export default function AdminHomeScreen() {
 
       <TourTarget id="admin.home.hero">
         {heroLoading ? (
-          <GlassHeroCardSkeleton dark height={196} />
+          <GlassHeroCardSkeleton height={188} label="Loading school status" />
         ) : (
           <HeroTiltView>
             <Pressable
@@ -309,7 +309,7 @@ export default function AdminHomeScreen() {
         style={styles.sectionHead}
       />
       {examsLoading ? (
-        <GlassListSkeleton rows={2} showAvatar={false} />
+        <GlassListSkeleton rows={2} framed={false} leading="paper" threeLines label="Loading live exams" />
       ) : noExams ? (
         <AdminRetry title="Live exams unavailable" retry={examsQ.refetch} busy={examsQ.isFetching} />
       ) : visibleLiveExams.length === 0 ? (

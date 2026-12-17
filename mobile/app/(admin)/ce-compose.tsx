@@ -1,6 +1,6 @@
 import { AdminRetry } from '../../src/components/admin/AdminRetry';
 import { requestedExam } from '../../src/components/admin/entrance';
-import { GlassDetailSkeleton, Note, ScreenFrame, TopBar } from '../../src/components/ui';
+import { GlassFormSkeleton, Note, ScreenFrame, TopBar } from '../../src/components/ui';
 import { setNextNavIntent } from '../../src/motion/navigationIntent';
 import React from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -33,7 +33,7 @@ export default function AdminCommonEntranceComposeScreen() {
     return (
       <ScreenFrame header={<TopBar title={title} />}>
         {isLoading ? (
-          <GlassDetailSkeleton />
+          <GlassFormSkeleton label="Loading entrance question" />
         ) : isError || isPaused ? (
           <AdminRetry title="Entrance paper unavailable" retry={refetch} busy={isFetching} />
         ) : exam?.is_active ? (

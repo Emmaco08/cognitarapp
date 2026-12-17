@@ -515,7 +515,10 @@ export async function submitStudentAttempt(
       warnings_count: payload.warnings_count,
       idempotency_key: payload.idempotency_key,
     },
-    retries: 2,
+    // A lost response may still have committed a submission. Let the
+    // sitting store check /sync before retrying a terminal write.
+    timeoutMs: 12000,
+    retries: 0,
   });
   if (raw?.ok !== true || raw.result?.attempt_id !== attemptId) {
     throw new Error('Submission not confirmed. Please try again.');

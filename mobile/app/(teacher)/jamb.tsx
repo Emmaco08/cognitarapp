@@ -8,7 +8,7 @@ import { useUiStore } from '../../src/stores/uiStore';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { fonts } from '../../src/theme/tokens';
 import {
-  BottomSheet, Cell, Deck, Gap, GlassDetailSkeleton, Icon, Note, PrimaryButton,
+  BottomSheet, Cell, Deck, Gap, GlassFormSkeleton, GlassListSkeleton, Icon, Note, PrimaryButton,
   ScreenFrame, SecondaryButton, SelectField, Subtitle, TextField, TitleBlock, TopBar,
 } from '../../src/components/ui';
 import { RiseView } from '../../src/motion/v11Motion';
@@ -163,11 +163,11 @@ export default function TeacherJambBuilderScreen() {
     >
       <TitleBlock title="Build a paper" subtitle="Choose a format, then review it before it goes live." />
       {loading ? (
-        <GlassDetailSkeleton />
+        <GlassFormSkeleton label="Loading JAMB paper options" />
       ) : !names.length ? (
         <Note
           title="Subject list unavailable"
-          text={catalogQ.isError ? "We couldn't load the JAMB bank." : 'There are no published JAMB subjects yet.'}
+          text={catalogQ.isError || catalogQ.isPaused ? "We couldn't load the JAMB bank." : 'There are no published JAMB subjects yet.'}
         >
           <SecondaryButton title="Try again" onPress={() => void catalogQ.refetch()} />
         </Note>
@@ -232,8 +232,8 @@ export default function TeacherJambBuilderScreen() {
           {mode === 'topic' ? (
             <RiseView key={subjectId} y={9} duration={260} curve="css">
               {topicsQ.isLoading ? (
-                <Note text="Loading topics..." />
-              ) : topicsQ.isError ? (
+                <GlassListSkeleton rows={1} showAvatar={false} label="Loading topics" />
+              ) : topicsQ.isError || topicsQ.isPaused ? (
                 <Note text="We couldn't load the topic list.">
                   <SecondaryButton title="Try again" onPress={() => void topicsQ.refetch()} />
                 </Note>

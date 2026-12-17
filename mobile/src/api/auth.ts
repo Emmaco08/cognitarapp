@@ -255,9 +255,9 @@ export async function loginWithAutoRole(params: {
   };
 }
 
-export async function fetchMe(): Promise<{ ok: boolean; user: PortalUser; school?: SchoolSummary }> {
+export async function fetchMe(timeoutMs?: number): Promise<{ ok: boolean; user: PortalUser; school?: SchoolSummary }> {
   const data = await apiRequest<any>('/api/v1/portal/auth/me', {
-    method: 'GET',
+    method: 'GET', timeoutMs,
   });
   if (data?.ok === false || data?.authenticated === false) {
     throw new ApiError('Your session has expired. Please sign in again.', {

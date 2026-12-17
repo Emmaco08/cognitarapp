@@ -1,731 +1,323 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BackHandler,
-  LayoutChangeEvent,
+  AccessibilityInfo,
+  findNodeHandle,
+  Modal,
   PanResponder,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import Animated, {
-  useAnimatedProps,
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from 'react-native-reanimated';
-import Svg, { Path } from 'react-native-svg';
-import { useRouter } from 'expo-router';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../../theme/ThemeContext';
-import { components, fonts } from '../../theme/tokens';
+import type { UserRole } from '../../api/types';
+import { EASE_JS } from '../../motion/v11Motion';
 import { TOUR_STEPS_BY_ROLE, useTourStore } from '../../stores/tourStore';
-import { UserRole } from '../../api/types';
-import { setNextNavIntent } from '../../motion/navigationIntent';
-import { EASE_BROWSER, EASE_CSS, EASE_JS } from '../../motion/v11Motion';
-import { CircleButton, Icon, LinkButton, PrimaryButton } from '../ui';
+import { useTheme } from '../../theme/ThemeContext';
+import { fonts, motionMs } from '../../theme/tokens';
 import { CompassIcon } from '../art/SignatureMotif';
+import { CircleButton, Icon, PrimaryButton } from '../ui';
+import { PracticeCard } from './PracticeCard';
 
-const AnimatedPath: React.ComponentType<any> =
-  typeof Animated.createAnimatedComponent === 'function'
-    ? Animated.createAnimatedComponent(Path)
-    : Path;
+const roleName = { student: 'Student', teacher: 'Teacher', admin: 'Admin' };
+const twoDigits = (n: number) => String(n).padStart(2, '0');
 
-function buildRoundedRectSubpath(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  rRaw: number
-): string {
-  'worklet';
-  const sw = Math.max(0, w);
-  const sh = Math.max(0, h);
-  if (sw <= 0.5 || sh <= 0.5) return '';
-  const r = Math.min(rRaw, sw * 0.5, sh * 0.5);
+type EntryProps = { role: UserRole; originRoute: string };
+
+function TourEntry({ role, originRoute, replay }: EntryProps & { replay: boolean }) {
+  const { colors } = useTheme();
+  const accountRole = useTourStore((s) => s.role);
+  const status = useTourStore((s) => s.tourStatus);
+  const position = useTourStore((s) => !s.active && s.tourStatus === 'started' ? s.stepIndex : 0);
+  const start = useTourStore((s) => s.startTour);
+  const dismiss = useTourStore((s) => s.dismissInvite);
+  const total = TOUR_STEPS_BY_ROLE[role].length;
+  if (accountRole !== role || status === 'loading') return null;
+  if (!replay && status !== 'unseen' && status !== 'started') return null;
+  const resume = !replay && position > 0;
+  const title = replay ? 'App tour' : resume ? 'Continue tour' : 'Take a quick tour';
+  const detail = resume ? 'Step ' + (position + 1) + ' of ' + total :
+    roleName[role] + ' practice · ' + total + ' steps';
+
   return (
-    `M ${x + r} ${y} ` +
-    `H ${x + sw - r} ` +
-    `A ${r} ${r} 0 0 1 ${x + sw} ${y + r} ` +
-    `V ${y + sh - r} ` +
-    `A ${r} ${r} 0 0 1 ${x + sw - r} ${y + sh} ` +
-    `H ${x + r} ` +
-    `A ${r} ${r} 0 0 1 ${x} ${y + sh - r} ` +
-    `V ${y + r} ` +
-    `A ${r} ${r} 0 0 1 ${x + r} ${y} Z`
+    <View style={[styles.entry, { backgroundColor: colors.paper, borderColor: colors.rule }]}>
+      <Pressable
+        onPress={() => start(role, originRoute, replay)}
+        accessibilityRole="button"
+        accessibilityLabel={title + ', ' + detail}
+        testID={replay ? 'tour-replay' : 'tour-start'}
+        style={({ pressed }) => [styles.entryBody, { opacity: pressed ? 0.65 : 1 }]}
+      >
+        <CompassIcon />
+        <View style={styles.flex}>
+          <Text style={[styles.entryTitle, { color: colors.ink }]}>{title}</Text>
+          <Text style={[styles.entryNote, { color: colors.muted }]}>{detail}</Text>
+        </View>
+        <Icon name={replay ? 'chevron-right' : 'arrow'} size={18} color={colors.ink} />
+      </Pressable>
+      {!replay ? (
+        <CircleButton
+          icon="x" size={44} iconSize={16} transparent
+          accessibilityLabel="Dismiss tour invitation"
+          onPress={() => void dismiss()}
+        />
+      ) : null}
+    </View>
   );
 }
 
+export const TourInviteCard = (props: EntryProps) => <TourEntry {...props} replay={false} />;
+export const TourReplayCard = (props: EntryProps) => <TourEntry {...props} replay />;
+
 /**
- * Exact V11 `@keyframes guideIn` (`0%: opacity 0, translateY(11px), scale(0.966)` -> rest)
+ * A practice space, not a tour through production screens. Keep the launch route
+ * mounted: no live exam initialisation, remote tools, school mutations or races
+ * between a route replacement, loading skeletons and spotlight measurement.
  */
-const GuideInCard: React.FC<{
-  duration: number;
-  delay?: number;
-  children: React.ReactNode;
-}> = ({ duration, delay = 0, children }) => {
-  const { reduceMotion } = useTheme();
-  const p = useSharedValue(reduceMotion ? 1 : 0);
+export function AppTourOverlay() {
+  const role = useTourStore((s) => s.active ? s.role : null);
+  return role ? <TourGuide key={role} role={role} /> : null;
+}
 
-  useEffect(() => {
-    if (reduceMotion) {
-      p.value = 1;
-      return;
-    }
-    p.value = 0;
-    const anim = withTiming(1, { duration, easing: EASE_CSS });
-    p.value = delay > 0 ? withDelay(delay, anim) : anim;
-  }, [reduceMotion, duration, delay, p]);
-
-  const style = useAnimatedStyle(() => ({
-    opacity: p.value,
-    transform: [
-      { translateY: (1 - p.value) * 11 },
-      { scale: 0.966 + 0.034 * p.value },
-    ],
-  }));
-
-  return <Animated.View style={style}>{children}</Animated.View>;
-};
-
-export const TourInviteCard: React.FC<{ role: UserRole; originRoute: string }> = ({
-  role,
-  originRoute,
-}) => {
-  const { colors } = useTheme();
-  const tourStatus = useTourStore((s) => s.tourStatus);
-  const startTour = useTourStore((s) => s.startTour);
-  const dismissInvite = useTourStore((s) => s.dismissInvite);
-
-  if (tourStatus !== 'unseen') return null;
-
-  const roleLabel = role === 'student' ? 'Student' : role === 'teacher' ? 'Teacher' : 'Admin';
-  const stepCount = TOUR_STEPS_BY_ROLE[role].length;
-
-  return (
-    <GuideInCard duration={550} delay={250}>
-      <View
-        style={[
-          styles.inviteCard,
-          {
-            backgroundColor: colors.paper,
-            borderColor: colors.rule,
-          },
-        ]}
-      >
-        <Pressable
-          onPress={() => startTour(role, originRoute)}
-          accessibilityRole="button"
-          style={styles.inviteMain}
-        >
-          <CompassIcon />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.inviteTitle, { color: colors.ink }]}>Take a quick tour</Text>
-            <Text style={[styles.inviteSub, { color: colors.muted }]}>
-              {roleLabel} guide · {stepCount} steps
-            </Text>
-          </View>
-          <Icon name="arrow" size={18} color={colors.ink} />
-        </Pressable>
-        <CircleButton
-          icon="x"
-          size={34}
-          iconSize={16}
-          transparent
-          accessibilityLabel="Dismiss tour invitation"
-          onPress={() => dismissInvite()}
-        />
-      </View>
-    </GuideInCard>
-  );
-};
-
-export const TourReplayCard: React.FC<{ role: UserRole; originRoute: string }> = ({
-  role,
-  originRoute,
-}) => {
-  const { colors } = useTheme();
-  const startTour = useTourStore((s) => s.startTour);
-  const roleLabel = role === 'student' ? 'Student' : role === 'teacher' ? 'Teacher' : 'Admin';
-  const stepCount = TOUR_STEPS_BY_ROLE[role].length;
-
-  return (
-    <GuideInCard duration={550} delay={250}>
-      <Pressable
-        onPress={() => startTour(role, originRoute)}
-        accessibilityRole="button"
-        style={[
-          styles.replayCard,
-          {
-            backgroundColor: colors.paper,
-            borderColor: colors.rule,
-          },
-        ]}
-      >
-        <CompassIcon />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[styles.inviteTitle, { color: colors.ink }]}>App tour</Text>
-          <Text style={[styles.inviteSub, { color: colors.muted }]}>
-            {roleLabel} guide · {stepCount} steps
-          </Text>
-        </View>
-        <Icon name="chevron-right" size={17} color={colors.muted} />
-      </Pressable>
-    </GuideInCard>
-  );
-};
-
-export const AppTourOverlay: React.FC = () => {
-  const router = useRouter();
-  const { colors, width, height, reduceMotion } = useTheme();
+function TourGuide({ role }: { role: UserRole }) {
+  const { colors, edge, reduceMotion, isCompactWidth, isShortHeight, isAppActive } = useTheme();
   const insets = useSafeAreaInsets();
-  const active = useTourStore((s) => s.active);
-  const role = useTourStore((s) => s.role);
-  const stepIndex = useTourStore((s) => s.stepIndex);
-  const targets = useTourStore((s) => s.targets);
-  const nextStep = useTourStore((s) => s.nextStep);
-  const prevStep = useTourStore((s) => s.prevStep);
-  const endTour = useTourStore((s) => s.endTour);
+  const index = useTourStore((s) => s.stepIndex);
+  const next = useTourStore((s) => s.nextStep);
+  const previous = useTourStore((s) => s.prevStep);
+  const goTo = useTourStore((s) => s.goToStep);
+  const end = useTourStore((s) => s.endTour);
+  const steps = TOUR_STEPS_BY_ROLE[role];
+  const current = steps[index];
+  const last = index === steps.length - 1;
+  const [contents, setContents] = useState(false);
+  const [trials, setTrials] = useState<Record<number, number>>({});
+  const heading = useRef<Text>(null);
+  const scroll = useRef<ScrollView>(null);
+  const small = isCompactWidth || isShortHeight;
+  const previousIndex = useRef(index);
+  const progress = useSharedValue(1);
+  const direction = useSharedValue(1);
+  const back = useCallback(() => {
+    if (contents) setContents(false);
+    else if (index > 0) previous();
+    else void end(false);
+  }, [contents, index, previous, end]);
 
-  const overlayRef = useRef<View>(null);
-  const [overlayOrigin, setOverlayOrigin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [overlaySize, setOverlaySize] = useState<{ w: number; h: number }>({
-    w: width,
-    h: height,
-  });
-  const [cardHeight, setCardHeight] = useState<number>(224);
-
-  const steps = role ? TOUR_STEPS_BY_ROLE[role] : [];
-  const step = steps[stepIndex];
-  const lastRouteRef = useRef<string | null>(null);
-  const prevStepRef = useRef<number>(stepIndex);
-  const scrolledKeyRef = useRef<string>('');
-
-  const measureOverlayOrigin = useCallback(() => {
-    overlayRef.current?.measureInWindow((ox, oy, ow, oh) => {
-      if (Number.isFinite(ox) && Number.isFinite(oy)) {
-        setOverlayOrigin((prev) =>
-          Math.abs(prev.x - ox) < 0.5 && Math.abs(prev.y - oy) < 0.5
-            ? prev
-            : { x: ox, y: oy }
-        );
-      }
-      if (ow > 0 && oh > 0) {
-        setOverlaySize((prev) =>
-          Math.abs(prev.w - ow) < 0.5 && Math.abs(prev.h - oh) < 0.5
-            ? prev
-            : { w: ow, h: oh }
-        );
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!active) return;
-    const raf = requestAnimationFrame(measureOverlayOrigin);
-    const t = setTimeout(measureOverlayOrigin, 40);
-    return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(t);
-    };
-  }, [active, stepIndex, width, height, measureOverlayOrigin]);
-
-  const layerW = overlaySize.w > 0 ? overlaySize.w : width;
-  const layerH = overlaySize.h > 0 ? overlaySize.h : height;
-
-  const rect = step ? targets[step.targetId] : undefined;
-
-  // Subtract overlay window origin so Android status-bar / display-cutout offsets cancel out 100%
-  const localRectX = rect ? rect.x - overlayOrigin.x : 24;
-  const localRectY = rect ? rect.y - overlayOrigin.y : insets.top + 92;
-  const localRectW = rect ? rect.width : layerW - 48;
-  const localRectH = rect ? rect.height : 124;
-
-  // Auto-scroll off-screen scrollable targets into view once per step (matching tour.js:137-141)
-  useEffect(() => {
-    if (!active || !role || !step || !rect) return;
-    const stepKey = `${role}:${stepIndex}:${step.targetId}`;
-    if (scrolledKeyRef.current === stepKey) return;
-
-    const { activeScrollRef, activeScrollOffset } = useTourStore.getState();
-    if (!activeScrollRef?.current) return;
-
-    const topSafe = insets.top + 56;
-    const bottomSafe = layerH - 56;
-    const localTop = rect.y - overlayOrigin.y;
-    const localBottom = localTop + rect.height;
-
-    if (localTop < topSafe || localBottom > bottomSafe) {
-      scrolledKeyRef.current = stepKey;
-      const desiredTop = insets.top + 88;
-      const nextScrollY = Math.max(0, activeScrollOffset + (localTop - desiredTop));
-      activeScrollRef.current.scrollTo({ y: nextScrollY, animated: false });
-      useTourStore.getState().updateScrollOffset(nextScrollY);
-    }
-  }, [active, role, step, stepIndex, rect, overlayOrigin.y, insets.top, layerH]);
-
-  // Exact V11 spotlight & coach placement + clipping math (tour.js lines 142-151)
-  const rawX = rect ? Math.max(6, localRectX - 6) : 18;
-  const rawY = rect ? Math.max(Math.max(6, insets.top + 4), localRectY - 6) : insets.top + 86;
-  const rawW = rect ? Math.min(layerW - rawX - 6, localRectW + 12) : layerW - 36;
-  const rawH = rect ? Math.min(layerH - rawY - 6, localRectH + 12) : 136;
-
-  const bottomMargin = Math.max(14, insets.bottom + 10);
-  const topMargin = Math.max(14, insets.top + 10);
-  const spaceBelow = layerH - (rawY + rawH);
-  const placeBelow = spaceBelow > cardHeight + 30 || spaceBelow >= rawY;
-
-  const targetCardTop = placeBelow
-    ? Math.min(layerH - cardHeight - bottomMargin, rawY + rawH + 18)
-    : Math.max(topMargin, rawY - cardHeight - 18);
-
-  const clippedH = placeBelow
-    ? Math.min(rawH, targetCardTop - rawY - 10)
-    : Math.min(rawH, rawY + rawH - targetCardTop - cardHeight - 10);
-
-  const targetSpotX = rawX;
-  const targetSpotW = Math.max(0, rawW);
-  const targetSpotH = Math.max(0, clippedH);
-  const targetSpotY = placeBelow ? rawY : rawY + rawH - targetSpotH;
-
-  const cardLeft = layerW * 0.046;
-  const cardWidth = layerW * 0.908;
-  const targetTipLeft = Math.min(
-    cardWidth - 36,
-    Math.max(28, targetSpotX + targetSpotW * 0.5 - cardLeft)
-  );
-
-  // Exact V11 spotlight fade (300ms ease), coach guideIn (470ms CSS), position (520ms/500ms/430ms CSS), words (370ms JS)
-  const spotFade = useSharedValue(0);
-  const coachEnter = useSharedValue(0);
-  const animX = useSharedValue(targetSpotX);
-  const animY = useSharedValue(targetSpotY);
-  const animW = useSharedValue(targetSpotW);
-  const animH = useSharedValue(targetSpotH);
-  const animCardTop = useSharedValue(targetCardTop);
-  const animTipLeft = useSharedValue(targetTipLeft);
-  const wordsX = useSharedValue(0);
-  const wordsOp = useSharedValue(1);
-
-  const handleClose = useCallback(
-    async (completed: boolean) => {
-      const origin = await endTour(completed);
-      if (origin) {
-        setNextNavIntent('back');
-        router.replace(origin as any);
+  // Only deliberate horizontal gestures win over vertical reading/large type.
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) =>
+      Math.abs(g.dx) > 24 && Math.abs(g.dx) > 2 * Math.abs(g.dy),
+    onPanResponderRelease: (_, g) => {
+      if (Math.abs(g.dx) > 65 && Math.abs(g.dy) < 48) {
+        if (g.dx < 0) next();
+        else previous();
       }
     },
-    [endTour, router]
-  );
-
-  // Intercept Android hardware Back while tour overlay is active
-  useEffect(() => {
-    if (!active) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      handleClose(false);
-      return true;
-    });
-    return () => sub.remove();
-  }, [active, handleClose]);
+  }), [next, previous]);
 
   useEffect(() => {
-    if (!active) {
-      scrolledKeyRef.current = '';
-      return;
-    }
-    if (reduceMotion) {
-      spotFade.value = 1;
-      coachEnter.value = 1;
-    } else {
-      spotFade.value = 0;
-      coachEnter.value = 0;
-      spotFade.value = withTiming(1, { duration: 300, easing: EASE_BROWSER });
-      coachEnter.value = withTiming(1, { duration: 470, easing: EASE_CSS });
-    }
-  }, [active, reduceMotion, spotFade, coachEnter]);
-
-  useEffect(() => {
-    if (!active) return;
-    if (reduceMotion) {
-      animX.value = targetSpotX;
-      animY.value = targetSpotY;
-      animW.value = targetSpotW;
-      animH.value = targetSpotH;
-      animCardTop.value = targetCardTop;
-      animTipLeft.value = targetTipLeft;
-    } else {
-      animX.value = withTiming(targetSpotX, { duration: 520, easing: EASE_CSS });
-      animY.value = withTiming(targetSpotY, { duration: 520, easing: EASE_CSS });
-      animW.value = withTiming(targetSpotW, { duration: 500, easing: EASE_CSS });
-      animH.value = withTiming(targetSpotH, { duration: 500, easing: EASE_CSS });
-      animCardTop.value = withTiming(targetCardTop, { duration: 430, easing: EASE_CSS });
-      animTipLeft.value = withTiming(targetTipLeft, { duration: 520, easing: EASE_CSS });
-    }
-  }, [
-    active,
-    reduceMotion,
-    targetSpotX,
-    targetSpotY,
-    targetSpotW,
-    targetSpotH,
-    targetCardTop,
-    targetTipLeft,
-    animX,
-    animY,
-    animW,
-    animH,
-    animCardTop,
-    animTipLeft,
-  ]);
-
-  useEffect(() => {
-    if (!active) return;
-    const dir = stepIndex >= prevStepRef.current ? 1 : -1;
-    prevStepRef.current = stepIndex;
-    if (!reduceMotion) {
-      wordsX.value = dir * 16;
-      wordsOp.value = 0.1;
-      wordsX.value = withTiming(0, { duration: 370, easing: EASE_JS });
-      wordsOp.value = withTiming(1, { duration: 370, easing: EASE_JS });
-    }
-  }, [active, stepIndex, reduceMotion, wordsX, wordsOp]);
-
-  useEffect(() => {
-    if (!active || !step) {
-      lastRouteRef.current = null;
-      return;
-    }
-    if (lastRouteRef.current !== step.route) {
-      lastRouteRef.current = step.route;
-      setNextNavIntent('still');
-      router.replace(step.route as any);
-    }
-  }, [active, step, router]);
-
-  // Exact V11 swipe threshold: |dx| > 65 and |dy| < 48 (appmotion.md line 173)
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 24 && Math.abs(g.dy) < 48,
-      onPanResponderRelease: (_, g) => {
-        if (Math.abs(g.dx) > 65 && Math.abs(g.dy) < 48) {
-          if (g.dx < 0) nextStep();
-          else prevStep();
-        }
-      },
-    })
-  ).current;
-
-  const spotFadeStyle = useAnimatedStyle(() => ({
-    opacity: spotFade.value,
-  }));
-
-  const scrimAnimatedProps = useAnimatedProps(() => {
-    const hole = buildRoundedRectSubpath(
-      animX.value,
-      animY.value,
-      animW.value,
-      animH.value,
-      components.coach.spotRadius
-    );
-    return {
-      d: `M 0 0 H ${layerW} V ${layerH} H 0 Z ${hole}`,
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || contents) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      if (e.key === 'ArrowRight') next();
+      else previous();
     };
-  });
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [contents, next, previous]);
 
-  const ringAnimatedProps = useAnimatedProps(() => ({
-    d: buildRoundedRectSubpath(
-      animX.value,
-      animY.value,
-      animW.value,
-      animH.value,
-      components.coach.spotRadius
-    ),
-  }));
+  useEffect(() => {
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    if (Platform.OS === 'web') return;
+    const frame = requestAnimationFrame(() => {
+      const tag = findNodeHandle(heading.current);
+      if (tag !== null) AccessibilityInfo.setAccessibilityFocus(tag);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [index, contents]);
 
-  const cardPosStyle = useAnimatedStyle(() => ({
-    top: animCardTop.value,
-    opacity: coachEnter.value,
-    transform: [
-      { translateY: (1 - coachEnter.value) * 11 },
-      { scale: 0.966 + 0.034 * coachEnter.value },
-    ],
-  }));
-
-  const tipAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: animTipLeft.value - 8 }, { rotate: '45deg' }],
-  }));
-
-  const wordsAnimStyle = useAnimatedStyle(() => ({
-    opacity: wordsOp.value,
-    transform: [{ translateX: wordsX.value }],
-  }));
-
-  const handleOverlayLayout = (e: LayoutChangeEvent) => {
-    const { width: lw, height: lh } = e.nativeEvent.layout;
-    if (lw > 0 && lh > 0) {
-      setOverlaySize((prev) =>
-        Math.abs(prev.w - lw) < 0.5 && Math.abs(prev.h - lh) < 0.5
-          ? prev
-          : { w: lw, h: lh }
-      );
+  React.useLayoutEffect(() => {
+    direction.value = previousIndex.current > index ? -1 : 1;
+    previousIndex.current = index;
+    if (reduceMotion || !isAppActive) {
+      progress.value = 1;
+      return;
     }
-    measureOverlayOrigin();
-  };
+    progress.value = 0;
+    progress.value = withTiming(1, { duration: motionMs.tourText, easing: EASE_JS });
+  }, [index, contents, reduceMotion, isAppActive, direction, progress]);
 
-  const handleCardLayout = (e: LayoutChangeEvent) => {
-    const ch = e.nativeEvent.layout.height;
-    if (ch > 40 && Math.abs(ch - cardHeight) > 1) {
-      setCardHeight(ch);
-    }
-  };
-
-  if (!active || !role || !step) return null;
-
-  const isLast = stepIndex === steps.length - 1;
-  const roleLabel = role === 'student' ? 'Student' : role === 'teacher' ? 'Teacher' : 'Admin';
-
+  const chapterStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (1 - progress.value) * direction.value * 16 }],
+    opacity: 0.3 + progress.value * 0.7,
+  }));
+  const progressText = 'Step ' + (index + 1) + ' of ' + steps.length;
+  const title = contents ? 'All topics' : current.title + ' ' + current.accent;
   return (
-    <View
-      ref={overlayRef}
-      collapsable={false}
-      onLayout={handleOverlayLayout}
-      style={[StyleSheet.absoluteFill, { zIndex: 140 }]}
-      pointerEvents="box-none"
-    >
+    <Modal visible animationType="none" statusBarTranslucent onRequestClose={back}>
       <View
-        style={styles.layer}
-        pointerEvents="auto"
-        {...panResponder.panHandlers}
+        testID="tour-guide"
+        accessibilityViewIsModal
+        onAccessibilityEscape={() => void end(false)}
+        style={[styles.page, { backgroundColor: colors.paper, paddingTop: insets.top,
+          paddingLeft: insets.left, paddingRight: insets.right }]}
       >
-        {/* Single SVG even-odd 23px rounded-rect scrim cutout + 2px white spotlight ring */}
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, spotFadeStyle]}>
-          <Svg width={layerW} height={layerH} style={StyleSheet.absoluteFill}>
-            <AnimatedPath
-              animatedProps={scrimAnimatedProps}
-              fill="rgba(10, 10, 10, 0.72)"
-              fillRule="evenodd"
-              clipRule="evenodd"
-            />
-            <AnimatedPath
-              animatedProps={ringAnimatedProps}
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.94)"
-              strokeWidth={2}
-            />
-          </Svg>
-        </Animated.View>
-
-        {/* Coach Card with seamless borderless-seam pointer diamond tip */}
-        <Animated.View
-          onLayout={handleCardLayout}
-          style={[styles.coachCard, cardPosStyle]}
-        >
-          {/* Inner card surface (zIndex 1) so tipDiamond (zIndex 3) masks the 1px border underneath seamlessly */}
-          <View
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              styles.coachSurface,
-              {
-                backgroundColor: colors.coachBg,
-                borderColor: colors.coachRule,
-              },
-            ]}
-          />
-
-          {/* Pointer diamond tip pointing toward spotlight target without any 1px seam line cutting across it */}
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.tipDiamond,
-              {
-                backgroundColor: colors.coachBg,
-                borderColor: colors.coachRule,
-                top: placeBelow ? -7 : undefined,
-                bottom: placeBelow ? undefined : -7,
-                borderTopWidth: placeBelow ? 1 : 0,
-                borderLeftWidth: placeBelow ? 1 : 0,
-                borderBottomWidth: placeBelow ? 0 : 1,
-                borderRightWidth: placeBelow ? 0 : 1,
-              },
-              tipAnimStyle,
-            ]}
-          />
-
-          <View style={styles.coachContent}>
-            <View style={styles.coachBar}>
-              <Text style={[styles.coachStepLabel, { color: colors.muted }]}>
-                {roleLabel.toUpperCase()} TOUR   {stepIndex + 1} / {steps.length}
+        <View style={[styles.shell, { paddingHorizontal: edge }]}>
+          <View style={styles.header}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={contents ? 'Return to current step' : 'All tour topics'}
+              accessibilityState={{ expanded: contents }}
+              onPress={() => setContents(!contents)}
+              style={({ pressed }) => [styles.indexButton, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Icon name="menu" size={19} color={colors.ink} />
+              <Text style={[styles.guideName, { color: colors.ink }]}>{roleName[role]} tour</Text>
+              <Icon name={contents ? 'chevron-up' : 'chevron-down'} size={15} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              onPress={() => void end(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Skip tour"
+              testID="tour-skip"
+              style={({ pressed }) => [styles.skip, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Text style={[styles.skipText, { color: colors.muted }]}>Skip</Text>
+            </Pressable>
+          </View>
+          <View style={styles.progress} accessibilityRole="progressbar" accessible
+            accessibilityLabel="Tour progress"
+            accessibilityValue={{ min: 1, max: steps.length, now: index + 1, text: progressText }}>
+            {steps.map((_, i) => (
+              <View key={i} style={[styles.bar, { backgroundColor: i <= index ? colors.ink : colors.shade }]} />
+            ))}
+          </View>
+          <ScrollView
+            ref={scroll}
+            style={styles.flex}
+            contentContainerStyle={[styles.content, { paddingVertical: small ? 16 : 28 }]}
+            {...(contents ? {} : swipe.panHandlers)}
+          >
+            <Animated.View style={chapterStyle}>
+              <View style={styles.kicker}>
+                <Text style={[styles.micro, { color: colors.muted }]}>
+                  {twoDigits(index + 1)} / {twoDigits(steps.length)}
+                </Text>
+                <View style={[styles.rule, { backgroundColor: colors.rule }]} />
+                <Text style={[styles.location, { color: colors.muted }]}>
+                  {contents ? 'Choose a step' : current.location}
+                </Text>
+              </View>
+              <Text
+                ref={heading}
+                accessible
+                accessibilityRole="header"
+                accessibilityLabel={contents ? title : progressText + '. ' + title}
+                accessibilityLiveRegion="polite"
+                testID="tour-heading"
+                style={[styles.title, { color: colors.ink, fontSize: small ? 32 : 40, lineHeight: small ? 37 : 46 }]}
+              >
+                {contents ? title : current.title}
+                {!contents ? (
+                  <Text style={[styles.accent, { fontSize: small ? 36 : 45, lineHeight: small ? 39 : 49 }]}>
+                    {'\n'}{current.accent}
+                  </Text>
+                ) : null}
               </Text>
-              {isLast ? (
-                <CircleButton
-                  icon="x"
-                  size={32}
-                  iconSize={16}
-                  accessibilityLabel="Close tour"
-                  onPress={() => handleClose(true)}
-                />
+
+              {contents ? (
+                <View style={styles.topics}>
+                  {steps.map((item, i) => (
+                    <Pressable
+                      key={i}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: index === i }}
+                      testID={'tour-topic-' + i}
+                      onPress={() => { goTo(i); setContents(false); }}
+                      style={({ pressed }) => [styles.topic, { backgroundColor: pressed || index === i ? colors.wash : colors.paper }]}
+                    >
+                      <Icon name={item.icon} size={19} color={colors.ink} />
+                      <Text style={[styles.topicTitle, { color: colors.ink }]}>{item.title} {item.accent}</Text>
+                      <Icon name={index === i ? 'check' : 'chevron-right'} size={16} color={colors.muted} />
+                    </Pressable>
+                  ))}
+                </View>
               ) : (
-                <LinkButton title="Skip" onPress={() => handleClose(false)} size={13} />
+                <>
+                  <Text style={[styles.body, { color: colors.muted, fontSize: small ? 14 : 16, lineHeight: small ? 21 : 25,
+                    marginTop: small ? 10 : 16, marginBottom: small ? 20 : 30 }]}>
+                    {current.body}
+                  </Text>
+                  <PracticeCard
+                    key={index}
+                    step={current}
+                    choice={trials[index]}
+                    onChoose={(value) => setTrials((seen) => ({ ...seen, [index]: value }))}
+                  />
+                </>
               )}
-            </View>
-
-            <View style={styles.coachProgress}>
-              {steps.map((_, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.progressSegment,
-                    {
-                      backgroundColor: idx <= stepIndex ? colors.ink : colors.coachRule,
-                    },
-                  ]}
-                />
-              ))}
-            </View>
-
-            <Animated.View style={wordsAnimStyle}>
-              <Text style={[styles.coachTitle, { color: colors.ink }]}>{step.title}</Text>
-              <Text style={[styles.coachBody, { color: colors.muted }]}>{step.body}</Text>
             </Animated.View>
-
-            <View style={styles.coachFoot}>
-              {stepIndex > 0 ? (
-                <CircleButton
-                  icon="chevron-left"
-                  size={45}
-                  iconSize={20}
-                  accessibilityLabel="Previous step"
-                  onPress={prevStep}
-                />
-              ) : (
-                <CompassIcon size={40} />
-              )}
+          </ScrollView>
+          <View style={[styles.footer, { borderColor: colors.rule, paddingBottom: Math.max(14, insets.bottom + 8) }]}>
+            {!contents ? (
+              <CircleButton icon={index ? 'arrow-left' : 'grid'} size={54} iconSize={20}
+                accessibilityLabel={index ? 'Previous step' : 'Browse all steps'}
+                onPress={index ? previous : () => setContents(true)} />
+            ) : null}
+            <View style={styles.flex}>
               <PrimaryButton
-                title={isLast ? 'Finish tour' : 'Next'}
-                icon={isLast ? 'check' : 'arrow'}
-                variant="compact"
                 pill
-                onPress={() => (isLast ? handleClose(true) : nextStep())}
+                title={contents ? 'Back to guide' : last ? 'Finish tour' : 'Next'}
+                testID="tour-next"
+                icon={contents ? 'arrow-left' : last ? 'check' : 'arrow'}
+                onPress={() => {
+                  if (contents) setContents(false);
+                  else if (last) void end(true);
+                  else next();
+                }}
               />
             </View>
           </View>
-        </Animated.View>
+        </View>
       </View>
-    </View>
+    </Modal>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  inviteCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 19,
-    marginVertical: 14,
-    paddingHorizontal: 12,
-    gap: 8,
+  flex: { flex: 1, minWidth: 0 },
+  entry: {
+    flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 19,
+    marginVertical: 14, paddingLeft: 12, paddingRight: 6,
   },
-  inviteMain: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    minHeight: 67,
-  },
-  replayCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 19,
-    marginVertical: 14,
-    paddingHorizontal: 14,
-    minHeight: 67,
-    gap: 11,
-  },
-  inviteTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 14,
-    letterSpacing: -0.25,
-  },
-  inviteSub: {
-    fontFamily: fonts.medium,
-    fontSize: 11.5,
-    marginTop: 2,
-  },
-  layer: {
-    flex: 1,
-    position: 'relative',
-  },
-  coachCard: {
-    position: 'absolute',
-    left: '4.6%',
-    right: '4.6%',
-    borderRadius: components.coach.radius,
-    shadowColor: '#000',
-    shadowOpacity: 0.28,
-    shadowRadius: 32,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 18,
-  },
-  coachSurface: {
-    borderRadius: components.coach.radius,
-    borderWidth: 1,
-    zIndex: 1,
-  },
-  tipDiamond: {
-    position: 'absolute',
-    left: 0,
-    width: 16,
-    height: 16,
-    borderRadius: 4,
-    zIndex: 3,
-  },
-  coachContent: {
-    paddingTop: 13,
-    paddingHorizontal: 20,
-    paddingBottom: 18,
-    zIndex: 4,
-  },
-  coachBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 36,
-  },
-  coachStepLabel: {
-    fontFamily: fonts.monoMedium,
-    fontSize: 10.5,
-    letterSpacing: 0.8,
-  },
-  coachProgress: {
-    flexDirection: 'row',
-    gap: 4,
-    marginTop: 6,
-    marginBottom: 16,
-  },
-  progressSegment: {
-    flex: 1,
-    height: 3.5,
-    borderRadius: 10,
-  },
-  coachTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    lineHeight: 27,
-    letterSpacing: -0.95,
-  },
-  coachBody: {
-    fontFamily: fonts.medium,
-    fontSize: 14,
-    lineHeight: 21.5,
-    marginTop: 8,
-    marginBottom: 18,
-  },
-  coachFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
+  entryBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 69, paddingVertical: 10, paddingRight: 6 },
+  entryTitle: { fontFamily: fonts.bold, fontSize: 14, letterSpacing: -0.3 },
+  entryNote: { fontFamily: fonts.medium, fontSize: 11.5, marginTop: 3 },
+  page: { flex: 1 },
+  shell: { width: '100%', flex: 1, alignSelf: 'center', maxWidth: 560 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 58, gap: 14 },
+  indexButton: { minHeight: 48, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  guideName: { fontFamily: fonts.bold, fontSize: 16, letterSpacing: -0.5, flexShrink: 1 },
+  skip: { minHeight: 48, minWidth: 48, justifyContent: 'center', alignItems: 'flex-end' },
+  skipText: { fontFamily: fonts.semibold, fontSize: 14 },
+  progress: { flexDirection: 'row', gap: 5, paddingBottom: 6 },
+  bar: { flex: 1, height: 3.5, borderRadius: 2 },
+  content: { flexGrow: 1, justifyContent: 'center' },
+  kicker: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 13 },
+  micro: { fontFamily: fonts.monoMedium, fontSize: 11, letterSpacing: 0.7 },
+  rule: { width: 1, height: 14 },
+  location: { fontFamily: fonts.semibold, fontSize: 13, flexShrink: 1, letterSpacing: -0.15 },
+  title: { fontFamily: fonts.bold, letterSpacing: -1.9 },
+  accent: { fontFamily: fonts.serif, fontStyle: 'italic', fontWeight: '400', letterSpacing: -1.6 },
+  body: { fontFamily: fonts.medium, letterSpacing: -0.24 },
+  topics: { marginTop: 14 },
+  topic: { flexDirection: 'row', minHeight: 56, alignItems: 'center', gap: 12, padding: 12, borderRadius: 16 },
+  topicTitle: { flex: 1, fontSize: 14, letterSpacing: -0.25, fontFamily: fonts.semibold },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1, paddingTop: 14 },
 });

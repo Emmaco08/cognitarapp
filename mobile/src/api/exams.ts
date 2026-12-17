@@ -188,6 +188,16 @@ function toBackendQuestionPayload(q: Partial<ExamQuestion>): Record<string, unkn
   };
 }
 
+// Some gateways can return an HTML sign-in page or an error envelope with
+// status 200. An empty array is valid; a missing array is not an empty term.
+function requiredRows(data: any, key: string, acceptBareArray = false): any[] {
+  const rows = acceptBareArray && Array.isArray(data) ? data : data?.[key];
+  if (data?.ok === false || !Array.isArray(rows)) {
+    throw new ApiError('The portal returned an incomplete list.', { status: 502, code: 'invalid_' + key });
+  }
+  return rows;
+}
+
 export async function fetchExams(query?: {
   status?: string;
   class_name?: string;
@@ -205,7 +215,7 @@ export async function fetchExams(query?: {
     method: 'GET',
     query,
   });
-  const rawList = Array.isArray(data?.exams) ? data.exams : Array.isArray(data) ? data : [];
+  const rawList = requiredRows(data, 'exams', true);
   return {
     exams: rawList.map((e: any) => normalizeStaffExam(e)),
     classes: Array.isArray(data?.classes) ? data.classes.map(String) : undefined,
@@ -529,7 +539,7 @@ export async function deleteExam(examId: number): Promise<{ ok: boolean }> {
 
 export async function fetchExamQuestions(examId: number): Promise<{ questions: ExamQuestion[] }> {
   const data = await apiRequest<any>(`/api/v1/portal/exams/${examId}/questions`, { method: 'GET' });
-  const rawList = Array.isArray(data?.questions) ? data.questions : Array.isArray(data) ? data : [];
+  const rawList = requiredRows(data, 'questions', true);
   return { questions: rawList.map(normalizeStaffQuestion) };
 }
 
@@ -688,7 +698,7 @@ export async function fetchLiveSupport(examId?: number): Promise<{
     method: 'GET',
     query: examId ? { exam_id: examId } : undefined,
   });
-  const rawSessions = Array.isArray(data?.sessions) ? data.sessions : [];
+  const rawSessions = requiredRows(data, 'sessions');
   const sessions: LiveSessionItem[] = rawSessions.map((s: any) => {
     const isPaused = Boolean(s?.is_paused);
     const resumeReq = Boolean(s?.resume_requested);
@@ -772,7 +782,7 @@ export async function fetchResults(query?: {
     method: 'GET',
     query: query?.exam_id ? { exam_id: query.exam_id } : undefined,
   });
-  const rawList = Array.isArray(data?.results) ? data.results : [];
+  const rawList = requiredRows(data, 'results');
   return {
     results: rawList
       .filter((r: any) => (query?.include_in_progress ? true : r?.submitted !== false))
@@ -854,7 +864,8 @@ export async function fetchAnalytics(query?: {
   class_name?: string;
 }): Promise<{
   average_score: number;
-  pass_rate: number;
+  pass_rate: number | null;
+  students_assessed: number | null;
   total_attempts: number;
   active_exams: number;
   class_breakdown: Array<{ class_name: string; average: number; attempts: number }>;
@@ -866,7 +877,16 @@ export async function fetchAnalytics(query?: {
     method: 'GET',
     query,
   });
-  const ov = data?.overview ?? data ?? {};
+  // Current portal uses kpis; previous servers return overview or top-level totals.
+  // Never show a failed or truncated response as a term with no submissions.
+  const ov = data?.kpis ?? data?.overview ?? data;
+  const attempts = ov?.total_attempts;
+  const mean = ov?.avg_percentage ?? ov?.average_score;
+  if (data?.ok === false || attempts == null || attempts === '' ||
+      !Number.isSafeInteger(Number(attempts)) || Number(attempts) < 0 ||
+      (Number(attempts) > 0 && (mean == null || mean === '' || !Number.isFinite(Number(mean))))) {
+    throw new ApiError('Incomplete analytics report.', { status: 502, code: 'invalid_analytics' });
+  }
   const rawClasses = Array.isArray(data?.class_stats)
     ? data.class_stats
     : Array.isArray(data?.class_breakdown)
@@ -878,15 +898,20 @@ export async function fetchAnalytics(query?: {
     ? data.subject_breakdown
     : [];
   const rawHardest = Array.isArray(data?.hardest_questions) ? data.hardest_questions : [];
-  const rawAtRisk = Array.isArray(data?.at_risk_students) ? data.at_risk_students : [];
+  const rawAtRisk = Array.isArray(data?.needs_attention)
+    ? data.needs_attention
+    : Array.isArray(data?.at_risk_students) ? data.at_risk_students : [];
 
   return {
-    average_score: Number(ov?.avg_percentage ?? ov?.average_score ?? 0),
-    pass_rate: Number(ov?.pass_rate ?? 0),
-    total_attempts: Number(ov?.total_attempts ?? 0),
+    average_score: Number(mean ?? 0),
+    // The current server publishes per-class percentages, not a school pass rate.
+    pass_rate: ov.pass_rate != null && Number.isFinite(Number(ov.pass_rate)) ? Number(ov.pass_rate) : null,
+    students_assessed: ov.students_assessed != null && Number.isFinite(Number(ov.students_assessed))
+      ? Number(ov.students_assessed) : null,
+    total_attempts: Number(attempts),
     active_exams: Number(ov?.active_exams ?? 0),
     class_breakdown: rawClasses.map((c: any) => ({
-      class_name: String(c?.class_name ?? c?.exam_class ?? c?.student_class ?? 'General'),
+      class_name: String(c?.class_name ?? c?.name ?? c?.exam_class ?? c?.student_class ?? 'General'),
       average: Number(c?.average ?? c?.avg_percentage ?? 0),
       attempts: Number(c?.attempts ?? c?.attempt_count ?? 0),
     })),
@@ -905,7 +930,7 @@ export async function fetchAnalytics(query?: {
       student_id: Number(st?.student_id ?? st?.local_id ?? idx + 1),
       name: String(st?.name ?? st?.full_name ?? 'Student'),
       class_name: String(st?.class_name ?? st?.student_class ?? ''),
-      average: Number(st?.average ?? st?.avg_percentage ?? 0),
+      average: Number(st?.average ?? st?.avg ?? st?.avg_percentage ?? 0),
     })),
   };
 }

@@ -1,3 +1,4 @@
+import { OfflineDraftLink } from '../../../src/offline/OfflineDraftLink';
 import { AdminRetry } from '../../../src/components/admin/AdminRetry';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -69,6 +70,20 @@ export default function AdminPapersScreen() {
   });
 
   const allExams = data?.exams ?? [];
+  const selectionCurrent = useMemo(() => {
+    if (!data || isError || isPaused || !selectedIds.length) return false;
+    const available = new Set(data.exams.map((e) => e.id));
+    return selectedIds.every((id) => available.has(id));
+  }, [data, isError, isPaused, selectedIds]);
+
+  React.useEffect(() => {
+    // An interrupted refresh must not revive an old delete/release confirmation.
+    if (!selectionCurrent) {
+      setBulkSheetOpen(false);
+      setPendingBulkAction(null);
+      if (selectedIds.length) setSelectedIds([]);
+    }
+  }, [selectionCurrent, selectedIds.length]);
   const liveCount = allExams.filter((e) => e.is_active && !e.deactivated).length;
 
   const classOptions = useMemo(() => {
@@ -113,7 +128,7 @@ export default function AdminPapersScreen() {
   };
 
   const executeConfirmedBulk = async () => {
-    if (!selectedIds.length || !pendingBulkAction) return;
+    if (!selectionCurrent || !pendingBulkAction || bulkBusy) return;
     setBulkBusy(true);
     try {
       await bulkUpdateExams({ exam_ids: selectedIds, action: pendingBulkAction.action });
@@ -171,7 +186,7 @@ export default function AdminPapersScreen() {
           <PrimaryButton
             title={`Manage selected (${selectedIds.length})`}
             icon="sliders"
-            disabled={isError || isPaused || selectedIds.length === 0}
+            disabled={!selectionCurrent}
             loading={bulkBusy}
             onPress={() => setBulkSheetOpen(true)}
           />
@@ -226,6 +241,8 @@ export default function AdminPapersScreen() {
         </Pressable>
       ) : null}
 
+      {!selectMode ? <OfflineDraftLink role="admin" /> : null}
+
       {!selectMode ? (
         <StaggerItem family="admin" index={0}>
           <Pressable
@@ -262,7 +279,7 @@ export default function AdminPapersScreen() {
       )}
 
       {isLoading && !data ? (
-        <GlassPapersSkeleton />
+        <GlassPapersSkeleton layout="admin" />
       ) : isError || isPaused || !data ? (
         <AdminRetry title="Papers unavailable" retry={refetch} busy={isFetching} />
       ) : exams.length === 0 ? (
@@ -401,7 +418,7 @@ export default function AdminPapersScreen() {
       </BottomSheet>
 
       <BottomSheet
-        visible={bulkSheetOpen}
+        visible={bulkSheetOpen && selectionCurrent}
         title={`Manage ${selectedIds.length} paper${selectedIds.length === 1 ? '' : 's'}`}
         onClose={() => setBulkSheetOpen(false)}
       >
@@ -494,7 +511,7 @@ export default function AdminPapersScreen() {
       </BottomSheet>
 
       <BottomSheet
-        visible={Boolean(pendingBulkAction)}
+        visible={selectionCurrent && Boolean(pendingBulkAction)}
         title={pendingBulkAction?.title || 'Confirm action'}
         medallionIcon={pendingBulkAction?.icon || 'check'}
         adminSeal

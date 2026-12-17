@@ -1,0 +1,148 @@
+"""Anonymous smoke of one ARM preview on a disposable Android emulator, not a physical device."""
+import argparse
+import csv
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PKG = 'net.cognitara.mobile.preview'
+
+
+def run(*args, timeout=35):
+    return subprocess.check_output(list(map(str, args)), text=True, timeout=timeout).strip()
+
+
+def shell(*args):
+    return run('adb', 'shell', *args)
+
+
+def target_in(xml, label):
+    """Match only exact accessibility labels of the preview under test."""
+    for node in ET.fromstring(xml).iter('node'):
+        if node.get('package') != PKG or label not in (node.get('text'), node.get('content-desc')):
+            continue
+        box = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
+        if box:
+            x1, y1, x2, y2 = map(int, box.groups())
+            if x2 > x1 and y2 > y1:
+                return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def target(label, timeout=35):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            xml = run('adb', 'exec-out', 'uiautomator', 'dump', '/dev/tty', timeout=16)
+            start = xml.index('<hierarchy')
+            end = xml.index('</hierarchy>') + len('</hierarchy>')
+            pos = target_in(xml[start:end], label)
+            if pos:
+                return pos
+        except (ValueError, ET.ParseError, subprocess.SubprocessError):
+            # A transition or a busy Accessibility service can briefly return no root.
+            pass
+        time.sleep(.4)
+    raise RuntimeError(f'Did not observe {label!r} in {PKG} within {timeout}s')
+
+
+def frames(raw):
+    # The column set varies with API level, so parse by name, not index.
+    samples = []
+    columns = None
+    for row in csv.reader(raw.splitlines()):
+        if row and row[0] == 'Flags':
+            columns = row
+        elif columns and len(row) >= len(columns) - 1 and row[0] == '0':
+            data = dict(zip(columns, row))
+            start = int(data['IntendedVsync'])
+            end = int(data['FrameCompleted'])
+            if 0 < start < end < 2**63 - 1:
+                samples.append((end - start) / 1_000_000)
+    if not samples:
+        raise RuntimeError('No valid HWUI frame samples; cannot verify frame timing')
+    samples.sort()
+    return {'samples': len(samples), 'median_ms': round(statistics.median(samples), 2),
+            'p95_ms': round(samples[math.ceil(.95 * len(samples)) - 1], 2),
+            'over_50ms': sum(ms > 50 for ms in samples)}
+
+
+def cold_start(label):
+    started = time.monotonic()
+    result = shell('am', 'start', '-W', '-S', '-n', PKG + '/.MainActivity')
+    elapsed = re.search(r'TotalTime:\s*(\d+)', result)
+    if not re.search(r'Status:\s*ok', result) or not elapsed:
+        raise RuntimeError('Launch did not return a completed activity: ' + result)
+    pos = target(label)
+    return {'activity_total_ms': int(elapsed.group(1)),
+            'label_observed_ms': round((time.monotonic() - started) * 1000)}, pos
+
+
+def observe(apk, output):
+    if not re.fullmatch(r'emulator-\d+', os.getenv('ANDROID_SERIAL', '')):
+        raise RuntimeError('Refusing to run outside an explicitly selected disposable emulator')
+    if shell('getprop', 'ro.kernel.qemu') != '1' or run('adb', 'emu', 'avd', 'name').splitlines()[0].strip() != 'cognitara_ci':
+        raise RuntimeError('Not a disposable cognitara_ci emulator')
+    if shell('pm', 'list', 'packages', PKG):
+        raise RuntimeError('Preview already installed. Use a fresh disposable emulator.')
+    abi = shell('getprop', 'ro.product.cpu.abilist').split(',')
+    if 'arm64-v8a' not in abi:
+        raise RuntimeError('ARM64 translation unavailable: ' + ', '.join(abi))
+    result = {'apk_sha256': hashlib.sha256(apk.read_bytes()).hexdigest(), 'abi': abi,
+              'android': shell('getprop', 'ro.build.version.release'), 'display': shell('wm', 'size')}
+    output.mkdir(exist_ok=True, parents=True)
+    # Previous builds accidentally contained incomplete x86 libraries.
+    installed = run('adb', 'install', '--abi', 'arm64-v8a', apk, timeout=120)
+    if 'Success' not in installed:
+        raise RuntimeError('Install did not succeed: ' + installed)
+    try:
+        result['first_launch'], _ = cold_start('Skip')
+        # Skip is mounted before its reveal animation enables touches.
+        time.sleep(3)
+        skip = target('Skip')
+        shell('dumpsys', 'gfxinfo', PKG, 'reset')
+        t0 = time.monotonic()
+        shell('input', 'tap', *skip)
+        target('Help')
+        result['skip_to_school_observed_ms'] = round((time.monotonic() - t0) * 1000)
+        for phase in ('navigation', 'scroll'):
+            if phase == 'scroll':
+                # Fixed 720 x 1200 / 360dpi (~320 x 533dp) forces the form to scroll.
+                shell('dumpsys', 'gfxinfo', PKG, 'reset')
+                for y1, y2 in [(895, 355), (350, 880)] * 2:
+                    shell('input', 'swipe', 436, y1, 436, y2, 425)
+            raw = shell('dumpsys', 'gfxinfo', PKG, 'framestats')
+            (output / (phase + '.txt')).write_text(raw)
+            result[phase] = frames(raw)
+        # Open a real native sheet without typing a school ID, email or password.
+        shell('input', 'tap', *target('Help'))
+        target('Your School ID')
+        shell('input', 'keyevent', 'KEYCODE_BACK')
+        target('Help')
+        result['returning_launch'], _ = cold_start('Help')
+        result['visible_after_restart'] = True
+        report = json.dumps(result, indent=2)
+        print(report, flush=True)
+        (output / 'metrics.json').write_text(report + '\n')
+    except Exception:
+        # Fresh CI emulator, no authenticated accounts. Never collect a full device log.
+        (output / 'failure.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15))
+        (output / 'crash.txt').write_text(shell('logcat', '-b', 'crash', '-d', '-t', 120))
+        raise
+    finally:
+        run('adb', 'uninstall', PKG)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('apk', type=Path)
+    parser.add_argument('output', type=Path)
+    args = parser.parse_args()
+    observe(args.apk, args.output)

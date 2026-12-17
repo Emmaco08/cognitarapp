@@ -1,3 +1,4 @@
+import { StaffLoadIssue } from '../../src/components/staff/StaffLoadIssue';
 import React, { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -13,6 +14,7 @@ import { fonts } from '../../src/theme/tokens';
 import {
   CircleButton,
   Gap,
+  GlassFormSkeleton,
   Note,
   Panel,
   PrimaryButton,
@@ -40,8 +42,8 @@ export default function TeacherImportScreen() {
   const user = useAuthStore((s) => s.user);
   const showToast = useUiStore((s) => s.showToast);
 
-  const { data } = useQuery({ queryKey: ['teacher-exams'], queryFn: () => fetchExams() });
-  const draftExams = (data?.exams ?? []).filter((e) => !e.is_active);
+  const papers = useQuery({ queryKey: ['teacher-exams'], queryFn: () => fetchExams() });
+  const draftExams = (papers.data?.exams ?? []).filter((e) => !e.is_active);
   const [paperId, setPaperId] = useState(Number(params.examId) || 0);
   const [rawText, setRawText] = useState('');
   const [pickedFile, setPickedFile] = useState<{
@@ -67,7 +69,8 @@ export default function TeacherImportScreen() {
   const sections = detail.data?.sections ?? [];
   const sectionLabels = sections.map(s => s.title + ' · #' + s.id);
   const section = sections.length === 1 ? sections[0] : sections.find(s => s.id === sectionId);
-  const ready = user?.role === 'teacher' && detail.isSuccess && !detail.isFetching &&
+  const ready = user?.role === 'teacher' && papers.isSuccess && !papers.isPaused &&
+    detail.isSuccess && !detail.isPaused && !detail.isFetching &&
     detail.data.exam.id === paperId && !detail.data.exam.is_active &&
     (!sections.length || (section && section.id > 0));
   const current = parsed[index];
@@ -241,7 +244,11 @@ export default function TeacherImportScreen() {
         subtitle="Upload a DOCX, PDF, CSV, JSON, or text file, or paste questions directly."
       />
 
-      {draftExams.length > 0 ? (
+      {papers.isLoading ? (
+        <GlassFormSkeleton sections={1} label="Loading draft papers" />
+      ) : papers.isError || papers.isPaused ? (
+        <StaffLoadIssue title="Draft papers unavailable" retry={papers.refetch} busy={papers.isFetching} />
+      ) : draftExams.length > 0 ? (
         <SelectField
           label="Destination draft paper"
           value={paperLabels[draftExams.findIndex(e => e.id === paperId)] || ''}
@@ -256,11 +263,11 @@ export default function TeacherImportScreen() {
         <Note text="Create an inactive draft paper before importing questions." />
       )}
 
-      {targetExam ? (
-        detail.isError ? (
+      {targetExam && papers.isSuccess && !papers.isPaused ? (
+        detail.isError || detail.isPaused ? (
           <SecondaryButton compact title="Retry loading sections" onPress={() => void detail.refetch()} />
-        ) : detail.isFetching ? (
-          <Note text="Checking the draft and its sections…" />
+        ) : detail.isLoading ? (
+          <GlassFormSkeleton sections={1} label="Loading draft sections" />
         ) : detail.data?.exam.is_active ? (
           <Note text="This paper is live. Choose another draft." />
         ) : sections.length ? (

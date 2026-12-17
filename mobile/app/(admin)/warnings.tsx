@@ -12,7 +12,7 @@ import {
   CircleButton,
   Deck,
   Gap,
-  GlassPeopleSkeleton,
+  GlassListSkeleton,
   Note,
   PaginationBar,
   PrimaryButton,
@@ -129,7 +129,7 @@ export default function AdminWarningsScreen() {
       <Gap size={12} />
 
       {isLoading && !data ? (
-        <GlassPeopleSkeleton />
+        <GlassListSkeleton leading="icon" label="Loading exam warnings" />
       ) : isError || isPaused || !data ? (
         <AdminRetry title="Exam warnings unavailable" retry={refetch} busy={isFetching} />
       ) : warnings.length === 0 ? (

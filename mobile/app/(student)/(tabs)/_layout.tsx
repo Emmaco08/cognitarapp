@@ -1,5 +1,6 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
+import { useDockTransition } from '../../../src/motion/dockTransition';
 import { CustomBottomNav, NavTabItem } from '../../../src/components/ui';
 
 const STUDENT_TABS: NavTabItem[] = [
@@ -10,13 +11,16 @@ const STUDENT_TABS: NavTabItem[] = [
 ];
 
 export default function StudentTabsLayout() {
+  const { transition, listeners } = useDockTransition();
   return (
     <Tabs
       detachInactiveScreens={false}
+      screenListeners={listeners}
       screenOptions={{
         headerShown: false,
         lazy: false,
         freezeOnBlur: false,
+        ...transition,
       }}
       tabBar={(props) => <CustomBottomNav {...props} items={STUDENT_TABS} />}
     >

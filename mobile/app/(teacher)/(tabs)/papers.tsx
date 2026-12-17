@@ -1,3 +1,4 @@
+import { OfflineDraftLink } from '../../../src/offline/OfflineDraftLink';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -51,7 +52,7 @@ export default function TeacherPapersScreen() {
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
-  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, isPaused, refetch } = useQuery({
     queryKey: ['teacher-exams'],
     queryFn: () => fetchExams(),
   });
@@ -194,9 +195,11 @@ export default function TeacherPapersScreen() {
         </View>
       </TourTarget>
 
+      <OfflineDraftLink role="teacher" />
+
       {isLoading && !data ? (
-        <GlassPapersSkeleton />
-      ) : isError && !data ? (
+        <GlassPapersSkeleton layout={catalogMode ? 'grid' : 'list'} />
+      ) : (isError || isPaused) && !data ? (
         <Note title="Papers unavailable" text="We couldn't load your exams.">
           <SecondaryButton title="Try again" onPress={() => void refetch()} />
         </Note>

@@ -1,3 +1,4 @@
+import { uploadStatus } from '../../api/copilotAttachments';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -38,6 +39,7 @@ import {
   CopilotV12MemorySettings,
   CopilotV12Receipt,
   deleteCopilotMemory,
+  detectAccidentalCredentialClient,
   deleteCopilotPrompt,
   deleteCopilotThread,
   editCopilotMemory,
@@ -69,13 +71,16 @@ const V12Switch: React.FC<{
   value: boolean;
   onValueChange: (next: boolean) => void;
   accessibilityLabel?: string;
-}> = ({ value, onValueChange, accessibilityLabel }) => {
+  disabled?: boolean;
+}> = ({ value, onValueChange, accessibilityLabel, disabled }) => {
   const { colors } = useTheme();
   return (
     <Pressable
       onPress={() => onValueChange(!value)}
       accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
+      disabled={disabled}
+      accessibilityState={{ checked: value, disabled }}
+      aria-checked={value}
       accessibilityLabel={accessibilityLabel}
       style={{
         width: 48,
@@ -260,8 +265,8 @@ export const CopilotAddContextSheet: React.FC<{
   visible: boolean;
   roleScope: 'teacher' | 'admin';
   onClose: () => void;
-  onPickCamera: () => void;
-  onPickPhotos: () => void;
+  onPickCamera: (detailed: boolean) => void;
+  onPickPhotos: (detailed: boolean) => void;
   onPickFiles: () => void;
   onQuickPrompt: (prompt: string, toolId?: string) => void;
   onOpenSaved: () => void;
@@ -278,6 +283,7 @@ export const CopilotAddContextSheet: React.FC<{
   onOpenPlaybook,
 }) => {
   const { colors } = useTheme();
+  const [detailed, setDetailed] = useState(false);
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Add context">
@@ -288,7 +294,7 @@ export const CopilotAddContextSheet: React.FC<{
           label="Camera"
           onPress={() => {
             onClose();
-            onPickCamera();
+            onPickCamera(detailed);
           }}
         />
         <StaggerTile
@@ -297,7 +303,7 @@ export const CopilotAddContextSheet: React.FC<{
           label="Photos"
           onPress={() => {
             onClose();
-            onPickPhotos();
+            onPickPhotos(detailed);
           }}
         />
         <StaggerTile
@@ -311,6 +317,19 @@ export const CopilotAddContextSheet: React.FC<{
         />
       </View>
 
+      {Platform.OS !== 'web' && <View style={{marginVertical:8,gap:4}}>
+        <View style={{flexDirection:'row',gap:5,backgroundColor:colors.wash,padding:3,borderRadius:18}}>
+          {['Compact','Fine detail'].map((option,i)=>
+            <Pressable key={option} accessibilityRole="button" accessibilityLabel={option}
+              accessibilityState={{selected:detailed === !!i}} onPress={() => setDetailed(!!i)}
+              style={{flex:1,backgroundColor:detailed === !!i ? colors.paper : 'transparent',borderRadius:16,minHeight:44,alignItems:'center',justifyContent:'center'}}>
+              <Text style={[styles.rowSub,{color:colors.ink}]}>{option}</Text>
+            </Pressable>)}
+        </View>
+        <Text style={[styles.rowSub,{color:colors.muted}]}>
+          {detailed ? 'For small print and diagrams. Limit: 2.4 MB.' : 'Smaller photo uploads. Limit: 2.4 MB.'}
+        </Text>
+      </View>}
       <Text style={[styles.sectionKicker, { color: colors.muted }]}>From school</Text>
       <View style={styles.sheetList}>
         <Pressable
@@ -1482,12 +1501,12 @@ export const CopilotMemoryModal: React.FC<{
 
   const [loading, setLoading] = useState(false);
   const [memories, setMemories] = useState<CopilotMemoryItem[]>([]);
-  const [settings, setSettings] = useState<CopilotV12MemorySettings>({
-    memory_enabled: true,
-    allow_recall: true,
-    allow_learning: false,
-    allow_recent_context: true,
-  });
+  const settings = useCopilotStore(s => s.memorySettings);
+  const scope = useCopilotStore(s => s.accountScopeKey);
+  const belongs = useCallback(() => !!scope && useCopilotStore.getState().accountScopeKey === scope,[scope]);
+  const revision = useRef(0);
+  const toggleLock = useRef(false);
+  const [writingSetting, setWritingSetting] = useState(false);
   const [draftNote, setDraftNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [expandedWhyId, setExpandedWhyId] = useState<string | number | null>(null);
@@ -1495,41 +1514,49 @@ export const CopilotMemoryModal: React.FC<{
   const [editingText, setEditingText] = useState('');
 
   const loadData = useCallback(async () => {
+    if (!belongs() || toggleLock.current) return;
+    const request = ++revision.current;
     setLoading(true);
     try {
       const res = await fetchCopilotMemoriesV12(roleScope);
+      if (!belongs() || request !== revision.current) return;
       setMemories(res.memories);
-      setSettings(res.settings);
       setStoreMemorySettings(res.settings);
     } catch {
-      // Keep local fallback
+      if (belongs() && request === revision.current) showToast('Could not refresh saved preferences.');
     } finally {
-      setLoading(false);
+      if (request === revision.current) setLoading(false);
     }
-  }, [roleScope, setStoreMemorySettings]);
+  }, [belongs, roleScope, setStoreMemorySettings, showToast]);
 
   useEffect(() => {
     if (visible) void loadData();
   }, [visible, loadData]);
 
   const handleToggle = async (patch: Partial<CopilotV12MemorySettings>) => {
-    const optimistic = { ...settings, ...patch };
-    setSettings(optimistic);
-    setStoreMemorySettings(optimistic);
+    if (!belongs() || toggleLock.current || loading) return;
+    toggleLock.current = true;
+    setWritingSetting(true);
+    revision.current++;
     try {
       const saved = await updateCopilotMemorySettings(patch, roleScope);
-      setSettings(saved);
-      setStoreMemorySettings(saved);
+      if (belongs()) setStoreMemorySettings(saved);
     } catch {
-      void loadData();
+      if (belongs()) showToast('That setting was not confirmed. Try again.');
+    } finally {
+      toggleLock.current = false;
+      setWritingSetting(false);
     }
   };
 
   const handleAdd = async () => {
-    if (!draftNote.trim() || saving) return;
+    if (!draftNote.trim() || saving || !belongs()) return;
+    if (detectAccidentalCredentialClient(draftNote)) return showToast('Remove the password or key first.');
     setSaving(true);
     try {
-      await addCopilotMemory(draftNote.trim(), roleScope);
+      const result = await addCopilotMemory(draftNote.trim(), roleScope);
+      if (!belongs()) return;
+      if (result?.ok !== true) throw Error('This change was not confirmed.');
       setDraftNote('');
       showToast('Preference saved');
       await loadData();
@@ -1541,9 +1568,12 @@ export const CopilotMemoryModal: React.FC<{
   };
 
   const handleSaveEdit = async (id: string | number) => {
-    if (!editingText.trim()) return;
+    if (!editingText.trim() || !belongs()) return;
+    if (detectAccidentalCredentialClient(editingText)) return showToast('Remove the password or key first.');
     try {
-      await editCopilotMemory(id, editingText.trim(), undefined, roleScope);
+      const result = await editCopilotMemory(id, editingText.trim(), undefined, roleScope);
+      if (!belongs()) return;
+      if (result?.ok !== true) throw Error('This change was not confirmed.');
       setEditingId(null);
       showToast('Preference updated');
       await loadData();
@@ -1553,19 +1583,26 @@ export const CopilotMemoryModal: React.FC<{
   };
 
   const handleForget = async (id: string | number) => {
-    setMemories((prev) => prev.filter((m) => m.id !== id));
+    if (!belongs()) return;
     try {
-      await deleteCopilotMemory(id, roleScope);
+      const result = await deleteCopilotMemory(id, roleScope);
+      if (!belongs()) return;
+      if (result?.ok !== true) throw Error('This change was not confirmed.');
+      setMemories((prev) => prev.filter((m) => m.id !== id));
       showToast('Preference forgotten');
     } catch {
-      void loadData();
+      showToast('Could not forget this preference.');
     }
   };
 
   const handleClearRecent = async () => {
     try {
-      await clearCopilotRecentContext(roleScope);
+      const result = await clearCopilotRecentContext(roleScope);
+      if (!belongs()) return;
+      if (result?.ok !== true) throw Error('This change was not confirmed.');
       await clearRecentTopics();
+      if (!belongs()) return;
+      useCopilotStore.getState().dismissResumePrompt();
       showToast('Recent chat context cleared');
     } catch {
       showToast('Could not clear recent context');
@@ -1609,6 +1646,7 @@ export const CopilotMemoryModal: React.FC<{
               </Text>
             </View>
             <V12Switch
+              disabled={loading || writingSetting}
               value={settings.allow_recall}
               onValueChange={(v) => void handleToggle({ allow_recall: v, memory_enabled: v })}
               accessibilityLabel="Use saved preferences"
@@ -1623,6 +1661,7 @@ export const CopilotMemoryModal: React.FC<{
               </Text>
             </View>
             <V12Switch
+              disabled={loading || writingSetting}
               value={settings.allow_learning}
               onValueChange={(v) => void handleToggle({ allow_learning: v })}
               accessibilityLabel="Suggest patterns to remember"
@@ -1637,6 +1676,7 @@ export const CopilotMemoryModal: React.FC<{
               </Text>
             </View>
             <V12Switch
+              disabled={loading || writingSetting}
               value={settings.allow_recent_context}
               onValueChange={(v) => void handleToggle({ allow_recent_context: v })}
               accessibilityLabel="Use recent chat context"
@@ -1795,6 +1835,10 @@ export const CopilotSavedPromptsModal: React.FC<{
 
   const handleSave = async () => {
     if (!title.trim() || !body.trim() || saving) return;
+    if (detectAccidentalCredentialClient(title) || detectAccidentalCredentialClient(body)) {
+      showToast('Remove the password or key before saving.');
+      return;
+    }
     setSaving(true);
     try {
       await saveCopilotPrompt({ title: title.trim(), prompt: body.trim() }, roleScope);
@@ -1970,7 +2014,7 @@ export const CopilotAttachmentPreviewModal: React.FC<{
       <View style={{ gap: 12 }}>
         <View style={[styles.previewFrame, { backgroundColor: colors.wash, borderColor: colors.rule }]}>
           {attachment.kind === 'image' && imgSrc ? (
-            <Image source={{ uri: imgSrc }} style={styles.previewImg} resizeMode="contain" />
+            <Image resizeMethod="resize" source={{ uri: imgSrc }} style={styles.previewImg} resizeMode="contain" />
           ) : (
             <View style={styles.previewDocSummary}>
               <Icon name="doc" size={30} color={colors.ink} />
@@ -1998,9 +2042,9 @@ export const CopilotAttachmentPreviewModal: React.FC<{
           ) : null}
         </View>
 
-        {attachment.error_message ? (
-          <Text style={[styles.errorLine, { color: colors.ink }]}>{attachment.error_message}</Text>
-        ) : null}
+        <Text accessibilityLiveRegion="polite" style={[styles.rowSub,{color:colors.ink}]}>
+          {uploadStatus(attachment)}
+        </Text>
 
         <View style={styles.modalBtnPair}>
           {attachment.state === 'failed' && onRetry ? (
@@ -2094,14 +2138,14 @@ export const CopilotBubbleMenuModal: React.FC<{
                 onCopy(msg.content);
                 onClose();
               }}
-              style={styles.bubbleMenuItem}
+              accessibilityRole="button" style={styles.bubbleMenuItem}
             >
               <Icon name="copy" size={17} color={colors.ink} />
               <Text style={[styles.bubbleMenuText, { color: colors.ink }]}>Copy text</Text>
             </Pressable>
             <Pressable
               onPress={() => setSelectTextOpen(true)}
-              style={styles.bubbleMenuItem}
+              accessibilityRole="button" style={styles.bubbleMenuItem}
             >
               <Icon name="doc" size={17} color={colors.ink} />
               <Text style={[styles.bubbleMenuText, { color: colors.ink }]}>Select text</Text>
@@ -2111,7 +2155,7 @@ export const CopilotBubbleMenuModal: React.FC<{
                 onReply(msg);
                 onClose();
               }}
-              style={styles.bubbleMenuItem}
+              accessibilityRole="button" style={styles.bubbleMenuItem}
             >
               <Icon name="undo" size={17} color={colors.ink} />
               <Text style={[styles.bubbleMenuText, { color: colors.ink }]}>Reply</Text>
@@ -2121,7 +2165,7 @@ export const CopilotBubbleMenuModal: React.FC<{
                 onEditAsNew(msg);
                 onClose();
               }}
-              style={styles.bubbleMenuItem}
+              accessibilityRole="button" style={styles.bubbleMenuItem}
             >
               <Icon name="edit" size={17} color={colors.ink} />
               <Text style={[styles.bubbleMenuText, { color: colors.ink }]}>Edit as new</Text>
@@ -2131,7 +2175,7 @@ export const CopilotBubbleMenuModal: React.FC<{
                 onSavePrompt(msg);
                 onClose();
               }}
-              style={styles.bubbleMenuItem}
+              accessibilityRole="button" style={styles.bubbleMenuItem}
             >
               <Icon name="star" size={17} color={colors.ink} />
               <Text style={[styles.bubbleMenuText, { color: colors.ink }]}>Save prompt</Text>

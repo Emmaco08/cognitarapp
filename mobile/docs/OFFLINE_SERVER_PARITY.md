@@ -1,6 +1,6 @@
 # Mobile and the school’s offline server
 
-**Scope:** source comparison against `mobile/android-ios` at `2e7d61e`, plus this mobile upgrade. This is not a device or live-school certification.
+**Scope:** mobile preview at `abb538f41502` plus the offline drafts and recovery upgrade. This is not a device or live-school certification.
 
 The phone talks to the HTTPS school portal. It does **not** host a school database, talk directly to the Windows exam engine, or let a new student sign in and start a paper with no server. Continuing an already loaded attempt during a connection drop is a different capability.
 
@@ -15,6 +15,15 @@ The phone talks to the HTTPS school portal. It does **not** host a school databa
 | Updated: Admin → Manage access → Cloud backups | Lists recent snapshot metadata. Create a snapshot on the PC under **Backups → Send backup to Cloud**. Refresh on the phone to check the list. The access-control PATCH is not a backup API. |
 
 For a cloud-to-PC import, open **Cloud → Import from Cloud** on the school computer. Desktop applies the changes locally and requests acknowledgement. Refresh the phone afterwards. A zero count or a sync timestamp alone is not proof that an individual result reached the PC.
+
+## Staff → Papers → Offline drafts
+
+- Sign in on this device first. Teachers can write regular paper drafts and administrators can write Common Entrance drafts without a network. Set title, class, subject and duration; add, edit or remove text and maths questions, passages, mandatory flags, explanations and A–D answer keys. A local timed **Test run** grades all questions and reveals explanations; it never starts a real sitting, creates a student record or contacts a grading API.
+- Native drafts use device-only secure storage scoped to the portal, school, role, account ID and username. They stay on the device until deleted and **are not a backup**. The web preview uses memory only. Save each question explicitly. Maximum 10 drafts, 200 questions per draft, approximately 210 KiB combined. No diagrams or arbitrary files.
+- Teacher **Import desktop JSON** accepts text and maths from a CogniTara Windows exam export under 200 KB. Check the keys after import. Group passages are placed alongside the question. The offline editor copies questions, not the PC's random-draw, licence, invigilation or release settings.
+- Teacher **Export for PC** opens the share sheet with a **plain-text answer key**. Use only a trusted transfer method to the correct school. On the PC use Teacher → Import exam with the JSON file. The PC checks class and subject access and creates a new inactive regular paper. Do not import the same file twice. This does not merge changes with an existing paper or import admission exams.
+- **Send to portal** is a separate, optional step. Reconnect, select an inactive regular paper (teacher) or Common Entrance paper (admin), choose a section and confirm. All draft questions go to the one reviewed section. The app rechecks the session and destination, rejects matching stems, and saves a pending marker before appending. It does not activate a paper or silently retry. If confirmation is lost, inspect the destination and remove any questions already added before retrying. The portal currently does not provide an atomic version check or a unique receipt for this bulk operation, so avoid concurrent writers.
+- Windows file contracts: [teacher import](../../cognitara/routes/teacher.py) and [admin export](../../cognitara/routes/admin/exams.py). Portal contracts: [regular](../../web/app/api/v1/portal/exams/[examId]/questions/route.ts) and [Common Entrance](../../web/app/api/v1/portal/common-entrance/route.ts). Run `npm test -- --runInBand __tests__/offlineDrafts.test.ts` for serialization, key validation, account separation, interrupted saves, receipt and recheck tests.
 
 ## What still needs the PC or a separate integration
 

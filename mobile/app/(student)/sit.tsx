@@ -594,7 +594,9 @@ export default function ExamSittingScreen() {
   const tickSecond = useSittingStore((s) => s.tickSecond);
   const syncNow = useSittingStore((s) => s.syncNow);
   const submitExam = useSittingStore((s) => s.submitExam);
-  const hydrateSitting = useSittingStore((s) => s.hydrateSitting);
+  const offline = useUiStore((s) => s.isOffline);
+  const accessBlocked = useSittingStore((s) => s.accessBlocked);
+  const locked = accessBlocked || warningsCount >= maxWarnings;
 
   const [mapOpen, setMapOpen] = useState(false);
   const [mapFilter, setMapFilter] = useState(0);
@@ -659,12 +661,6 @@ export default function ExamSittingScreen() {
     }
   }, [currentIndex]);
 
-  useEffect(() => {
-    if (!isTourSample && !exam) {
-      hydrateSitting().catch(() => {});
-    }
-  }, [isTourSample, exam, hydrateSitting]);
-
   // One route change for all receipts: timer, manual submit, invigilator,
   // answer sync, or a reconnect while another screen has focus.
   useEffect(() => {
@@ -693,20 +689,20 @@ export default function ExamSittingScreen() {
         showToast(FINAL_MINUTE_NOTICE, V11_DURATIONS.examToastDuration);
       }
       if (left > 0) nextRetry.current = 0;
-      else if (Date.now() >= nextRetry.current && !useSittingStore.getState().isSubmitting) {
+      else if (!offline && !locked && Date.now() >= nextRetry.current && !useSittingStore.getState().isSubmitting) {
         submitExpired();
       }
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [isTourSample, exam, receipt, isPaused, tickSecond, submitExpired, showToast]);
+  }, [isTourSample, exam, receipt, isPaused, tickSecond, submitExpired, showToast, offline, locked]);
 
   useEffect(() => {
     if (isTourSample || !exam || receipt) return;
     const heartbeat = () => {
       const state = useSittingStore.getState();
-      if (state.isPaused || state.remainingSeconds > 0) void syncNow();
+      if (state.isPaused || state.accessBlocked || state.warningsCount >= state.maxWarnings || state.remainingSeconds > 0) void syncNow();
     };
     if (useSittingStore.getState().syncPending) heartbeat();
     const id = setInterval(heartbeat, 12000);
@@ -865,6 +861,26 @@ export default function ExamSittingScreen() {
     }
   };
 
+  if (!isTourSample && exam && locked && !receipt) {
+    return (
+      <View style={[styles.pauseCenter, { backgroundColor: colors.paper }]}>
+        <Icon name="shield" size={38} color={colors.ink} />
+        <Gap size={18} />
+        <Text accessibilityRole="header" style={[styles.pauseTitle, { color: colors.ink }]}>
+          {accessBlocked ? 'Access restricted' : 'Warning limit reached'}
+        </Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.pauseDesc, { color: colors.muted }]}>
+          Editing is locked. Reconnect and check with your invigilator. Your school must confirm the exam status.
+        </Text>
+        <Gap size={18} />
+        <PrimaryButton title="Check status" icon="refresh" loading={isSyncing} disabled={offline}
+          onPress={() => void syncNow()} />
+        <Gap size={12} />
+        <SecondaryButton title="Return home" onPress={() => router.replace('/(student)/(tabs)/home')} />
+      </View>
+    );
+  }
+
   // Paused View (exact V11 holdCenter screen with 14-ring M037 breatheHold + M038 860ms seal)
   if (!isTourSample && isPaused) {
     return (
@@ -923,7 +939,8 @@ export default function ExamSittingScreen() {
             </View>
           ) : (
             <SecondaryButton
-              title="Request to resume"
+              disabled={offline}
+              title={offline ? 'Reconnect to request' : 'Request to resume'}
               icon="play"
               onPress={handleRequestResume}
               style={{ marginTop: 22, maxWidth: 260 }}
@@ -956,7 +973,8 @@ export default function ExamSittingScreen() {
         <PrimaryButton
           pill
           loading={isSubmitting}
-          title={isSubmitting ? 'Submitting…' : 'Retry submission'}
+          disabled={offline}
+          title={isSubmitting ? 'Submitting…' : offline ? 'Waiting for connection' : 'Retry submission'}
           onPress={submitExpired}
           testID="retry-timeout-btn"
           style={{ maxWidth: 280 }}
@@ -973,12 +991,13 @@ export default function ExamSittingScreen() {
           { backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center', padding: 24 },
         ]}
       >
-        <Note text="No active exam session found." />
+        <Note title="Reopen from Home" text="Reconnect to verify your school account and resume an interrupted exam." />
+        <Gap size={18} />
         <PrimaryButton
-          title="Back to exams"
+          title="Return home"
           onPress={() => {
             setNextNavIntent('tab');
-            router.replace('/(student)/(tabs)/exams');
+            router.replace('/(student)/(tabs)/home');
           }}
         />
       </View>
@@ -1048,6 +1067,20 @@ export default function ExamSittingScreen() {
           </View>
         </View>
       </TourTarget>
+
+      {!isTourSample && (offline || syncError || (localSaveError && syncPending)) ? (
+        <View style={[styles.connection, { backgroundColor: colors.wash, marginHorizontal: edge }]}>
+          <Icon name={localSaveError ? 'alert' : 'wifi'} size={16} color={colors.ink} />
+          <Text accessibilityLiveRegion="polite" testID="exam-connection"
+            style={[styles.connectionText, { color: colors.ink }]}>
+            {localSaveError && syncPending
+              ? 'Device save failed. Keep this screen open and reconnect now.'
+              : offline
+              ? 'Offline. Keep answering. Time is running. Reconnect to submit.'
+              : 'Waiting for your school. Keep this paper open.'}
+          </Text>
+        </View>
+      ) : null}
 
       <Animated.View style={[{ flex: 1 }, bodyEnterStyle]}>
         <ScrollView
@@ -1224,7 +1257,7 @@ export default function ExamSittingScreen() {
                   : answeredCount > 0 ? 'Answers saved' : 'Answers save automatically'}
               </Text>
             </View>
-            {!isTourSample && !isSyncing && (syncError || (localSaveError && syncPending)) ? (
+            {!isTourSample && !offline && !isSyncing && (syncError || (localSaveError && syncPending)) ? (
               <SecondaryButton compact title="Retry sync" onPress={() => void syncNow()} style={{ alignSelf: 'center', marginTop: 10 }} />
             ) : null}
           </ShiftItem>
@@ -1475,13 +1508,14 @@ export default function ExamSittingScreen() {
         ) : null}
 
         <Text style={[styles.irreversible, { color: colors.muted }]}>
-          {submitError || (syncPending
+          {offline ? 'You’re offline. Keep this paper open and reconnect to submit.' : submitError || (syncPending
             ? 'Your unsynced answers will be sent with this paper. You can’t change them after submission.'
             : 'You can’t change your answers after submission.')}
         </Text>
         <PrimaryButton
           pill
-          title={isSubmitting ? 'Submitting…' : submitError ? 'Retry submission' : 'Submit paper'}
+          disabled={offline}
+          title={isSubmitting ? 'Submitting…' : offline ? 'Waiting for connection' : submitError ? 'Retry submission' : 'Submit paper'}
           icon="check"
           loading={isSubmitting}
           onPress={handleSubmit}
@@ -1517,7 +1551,7 @@ export default function ExamSittingScreen() {
         </Text>
         <PrimaryButton pill title="Keep working" onPress={() => setLeaveOpen(false)} />
         {syncPending ? (
-          <SecondaryButton title={isSyncing ? 'Syncing…' : 'Sync answers now'} onPress={() => void syncNow()} />
+          <SecondaryButton disabled={offline} title={offline ? 'Reconnect to sync' : isSyncing ? 'Syncing…' : 'Sync answers now'} onPress={() => void syncNow()} />
         ) : null}
         <Pressable
           onPress={() => {
@@ -1755,6 +1789,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
   },
+  connection: {
+    flexDirection: 'row', alignItems: 'center', gap: 9,
+    paddingVertical: 9, paddingHorizontal: 12, borderRadius: 14,
+  },
+  connectionText: { flex: 1, fontFamily: fonts.semibold, fontSize: 12, lineHeight: 18 },
   saveLine: {
     flexDirection: 'row',
     alignItems: 'center',

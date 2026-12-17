@@ -3,6 +3,7 @@ import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-nat
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,7 +11,8 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../../theme/ThemeContext';
 import { components, fonts } from '../../theme/tokens';
 import { setNextNavIntent } from '../../motion/navigationIntent';
-import { EASE_CSS, useV11PressScale, V11_DURATIONS } from '../../motion/v11Motion';
+import { DOCK_DURATION } from '../../motion/dockTransition';
+import { EASE_CSS, useV11PressScale } from '../../motion/v11Motion';
 import { useCopilotStore } from '../../stores/copilotStore';
 import { CopilotNavEmblem } from './CopilotEmblem';
 import { Icon } from './Icon';
@@ -34,24 +36,24 @@ const NavTabButton: React.FC<{
   const { colors, reduceMotion } = useTheme();
   const { animStyle: pressStyle, onPressIn, onPressOut } = useV11PressScale(false);
 
-  // Crisp, non-blinking active icon lift
-  const popProgress = useSharedValue(1);
-
+  // Retarget from the current scale on interrupted taps, never fade out the
+  // icon the user just selected. Both resting states retain their exact size.
+  const iconScale = useSharedValue(1);
   useEffect(() => {
-    if (!focused || reduceMotion) {
-      popProgress.value = 1;
-      return;
+    if (reduceMotion) {
+      iconScale.value = 1;
+    } else if (focused) {
+      iconScale.value = withSequence(
+        withTiming(1.075, { duration: 80, easing: EASE_CSS }),
+        withTiming(1, { duration: DOCK_DURATION - 80, easing: EASE_CSS })
+      );
+    } else {
+      iconScale.value = withTiming(1, { duration: 90, easing: EASE_CSS });
     }
-    popProgress.value = 0;
-    popProgress.value = withTiming(1, {
-      duration: V11_DURATIONS.navIconPop,
-      easing: EASE_CSS,
-    });
-  }, [focused, reduceMotion, popProgress]);
+  }, [focused, reduceMotion, iconScale]);
 
   const iconPopStyle = useAnimatedStyle(() => ({
-    opacity: 0.2 + 0.8 * popProgress.value,
-    transform: [{ scale: 0.84 + 0.16 * popProgress.value }],
+    transform: [{ scale: iconScale.value }],
   }));
 
   return (
@@ -146,7 +148,7 @@ export const CustomBottomNav: React.FC<BottomTabBarProps & { items: NavTabItem[]
       return;
     }
     indicatorX.value = withTiming(targetLeft, {
-      duration: V11_DURATIONS.navIndicator,
+      duration: DOCK_DURATION,
       easing: EASE_CSS,
     });
     indicatorOpacity.value = withTiming(isCopilotActive ? 0 : 1, {

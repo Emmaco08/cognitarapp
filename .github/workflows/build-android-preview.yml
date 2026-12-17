@@ -51,7 +51,21 @@ jobs:
           npm test -- --runInBand
 
       - name: Generate Android project
-        run: npx --no-install expo prebuild --platform android --no-install
+        run: |
+          npx --no-install expo prebuild --platform android --no-install
+          # The legacy RN plugin does not set APK abiFilters. Without this,
+          # prebuilt AARs leak incomplete x86 libraries into an ARM-only app.
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+            defaultConfig {
+              ndk {
+                abiFilters.clear()
+                abiFilters.addAll(['arm64-v8a', 'armeabi-v7a'])
+              }
+            }
+          }
+          GRADLE
 
       - name: Prepare Android build tools
         run: |
@@ -125,12 +139,19 @@ jobs:
           badging="$("$tools/aapt2" dump badging "preview-dist/$apk")"
           grep -q "^package: name='net.cognitara.mobile.preview' " <<<"$badging"
           grep -q "^application-label:'CogniTara Preview'" <<<"$badging"
-          unzip -l "preview-dist/$apk" | awk '
-            $4 == "assets/index.android.bundle" { bundle = 1 }
-            $4 == "lib/arm64-v8a/libhermes.so" { arm64 = 1 }
-            $4 == "lib/armeabi-v7a/libhermes.so" { armv7 = 1 }
-            END { exit !(bundle && arm64 && armv7) }
-          '
+          unzip -Z1 "preview-dist/$apk" > "$RUNNER_TEMP/apk-files"
+          grep -Fxq 'assets/index.android.bundle' "$RUNNER_TEMP/apk-files"
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in hermes reactnative expo-modules-core reanimated rnscreens rnskia worklets; do
+              grep -Fxq "lib/$abi/lib$lib.so" "$RUNNER_TEMP/apk-files"
+            done
+          done
+          if grep '^lib/' "$RUNNER_TEMP/apk-files" | grep -Ev '^lib/(arm64-v8a|armeabi-v7a)/'; then
+            echo "::error::Unexpected native architecture."
+            exit 1
+          fi
+          python3 scripts/android-preview/check_alignment.py --preview "preview-dist/$apk" > "$RUNNER_TEMP/alignment.json"
+          cat "$RUNNER_TEMP/alignment.json"
           (cd preview-dist && sha256sum "$apk" > SHA256SUMS.txt)
 
       - name: Upload signed preview and checksum
@@ -142,9 +163,54 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  verify-native-preview:
+    name: Verify the installable preview on a fresh Android emulator
+    needs: build-preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: mobile/scripts/android-preview
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: CogniTara-Android-Preview-${{ github.sha }}
+          path: preview-dist
+
+      - name: Verify artifact and fetch the reference preview
+        shell: bash
+        run: |
+          mkdir -p native-check
+          (cd preview-dist && sha256sum --check SHA256SUMS.txt)
+          python3 -m unittest discover -s mobile/scripts/android-preview
+          ref=abb538f4150248e86fbc89286a482fd7862cfd08
+          archive="https://github.com/${GITHUB_REPOSITORY}/releases/download/mobile-preview-$ref/CogniTara-Preview-${ref:0:12}-android.apk"
+          if curl -fSsL --proto '=https' --retry 1 --max-time 80 "$archive" -o reference.download; then
+            echo 'd3b874b785267f034b3bcc91f012cb300798fc8a4714d857c8114fa18906260d  reference.download' | sha256sum --check -
+            mv reference.download baseline.apk
+          else
+            echo '::warning::Previous preview unavailable; only measuring candidate.'
+          fi
+
+      - name: Run anonymous Android launch, navigation, scroll and restart checks
+        shell: bash
+        run: |
+          bash mobile/scripts/android-preview/verify.sh \
+            "preview-dist/CogniTara-Preview-${GITHUB_SHA:0:12}-android.apk" baseline.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-smoke-${{ github.sha }}
+          path: native-check/
+          retention-days: 7
+          if-no-files-found: warn
+
   publish-preview:
     name: Attach APK to its own Android prerelease
-    needs: build-preview
+    needs: [build-preview, verify-native-preview]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dot/mobile-ultra-review-20261217'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -187,7 +253,7 @@ jobs:
           cat > "$RUNNER_TEMP/cognitara-preview-notes.md" <<EOF
           Android preview for source commit \`$GITHUB_SHA\`.
 
-          Download **$apk** to install alongside the existing app as **CogniTara Preview** (Android 7.0+; ARM64 and ARMv7). This uses a test signing key, not a Play Store release. Verify the APK against **SHA256SUMS.txt**.
+          Download **$apk** to install alongside the existing app as **CogniTara Preview** (Android 7.0+; ARM64 and ARMv7, 4 KB page-size test devices). This uses a test signing key, not a Play Store release. Verify the APK against **SHA256SUMS.txt**.
 
           The APK uses the standard school portal. Use a test school to try changes without modifying real school records. Direct school LAN support is not included.
           EOF

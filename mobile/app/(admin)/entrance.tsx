@@ -268,7 +268,7 @@ export default function AdminCommonEntranceScreen() {
       }
     >
       {isLoading && !data ? (
-        <GlassDetailSkeleton />
+        <GlassDetailSkeleton variant="entrance" label="Loading Common Entrance" />
       ) : isError || isPaused || !data ? (
         <AdminRetry title="Common Entrance unavailable" retry={refetch} busy={isFetching} />
       ) : (

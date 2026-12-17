@@ -10,7 +10,7 @@ import { fonts } from '../../src/theme/tokens';
 import {
   Deck,
   Gap,
-  GlassDetailSkeleton,
+  GlassFormSkeleton,
   Icon,
   Note,
   PrimaryButton,
@@ -245,13 +245,13 @@ export default function TeacherCreateExamScreen() {
     return [...list, 'Other / Custom'];
   }, [subjectCatalog, subject]);
 
-  if ((!metaQ.data && metaQ.isError) || (isEditing && !detailQ.data && detailQ.isError)) {
+  if ((!metaQ.data && (metaQ.isError || metaQ.isPaused)) || (isEditing && !detailQ.data && (detailQ.isError || detailQ.isPaused))) {
     return (
       <ScreenFrame header={<TopBar title={isEditing ? 'Exam settings' : 'New exam'} />}>
         <Note title="Exam settings unavailable" text="We couldn't load the details needed for this paper.">
           <SecondaryButton title="Try again" onPress={() => {
-            if (metaQ.isError) void metaQ.refetch();
-            if (isEditing && detailQ.isError) void detailQ.refetch();
+            if (metaQ.isError || metaQ.isPaused) void metaQ.refetch();
+            if (isEditing && (detailQ.isError || detailQ.isPaused)) void detailQ.refetch();
           }} />
         </Note>
       </ScreenFrame>
@@ -280,7 +280,7 @@ export default function TeacherCreateExamScreen() {
       </RiseView>
 
       {initialLoading ? (
-        <GlassDetailSkeleton />
+        <GlassFormSkeleton label="Loading exam settings" />
       ) : (
         <>
           {classes.length === 0 ? (
